@@ -600,7 +600,7 @@ fn a_rounded_node_is_ringed_by_a_stroked_path_over_its_own_fill() {
         panic!("one stroked path, got {ring:?}");
     };
     assert_eq!(*fill, None);
-    assert_eq!(stroke.unwrap().width, 2.0);
+    assert_eq!(stroke.as_ref().unwrap().width, 2.0);
     // The stroke lies inside the node's box, which is what is repainted.
     let bounds = context.node(save).unwrap().bounds;
     let outline = path.bounds();
@@ -686,7 +686,7 @@ fn a_node_can_set_its_ring_or_have_none() {
     let [Primitive::Path { stroke, path, .. }] = own.as_slice() else {
         panic!("one ring in the node's own colour, got {own:?}");
     };
-    assert_eq!(stroke.unwrap().width, 3.0);
+    assert_eq!(stroke.as_ref().unwrap().width, 3.0);
     let bounds = context.node(save).unwrap().bounds;
     assert!(path.bounds().x >= bounds.x + 1.0, "inset from the edge");
     assert!(rings(&context).is_empty(), "the theme's colour is not used");
