@@ -47,6 +47,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Caps and joins for a stroked path: `Path::with_cap` (`LineCap::Butt`, `Round`, `Square`) and `Path::with_join` (`LineJoin::Miter`, `Round`, `Bevel`), read back with `Path::cap` and `Path::join`. They are properties of the path, so `Stroke`, which is still a width and a colour, and every place that builds one are untouched, and a path that sets neither is drawn as before (butt ends, mitred corners). The CPU, the GPU and the embedded renderer all draw them. `Path::dashed` keeps them on the dashes, and with a round or square cap a dash of no length is a dot, so `path.with_cap(LineCap::Round).dashed(&[0.0, 8.0], 0.0)` is a dotted line.
 - `Style::web()`: a style with the flex defaults of CSS, for someone who knows how those behave: `gap` 0 (the default is 12), `shrink` 1 (the default lets children overflow) and `align_items` stretch (the default keeps a child's own size across). Everything else is the default and is set with the usual methods. `Style::default()` is unchanged; changing its gap and shrink waits for 0.2.0.
 - `Ui::window_buttons_with` and `WindowButtons`: the caption buttons of a window the application draws the frame of, at a size of its own. They were fixed at the system's 46 by 30; `WindowButtons::new().width(52.0).height(Length::Percent(1.0))` makes each button as tall as the title bar, so the hover reaches its top and bottom. `ui.window_buttons` is what it was. The areas Windows is told about for its tooltips and snap layouts follow the buttons' bounds, so they grow with them; that part was not tried on Windows.
+- `Style::basis` (stylesheet `basis`) and `Style::flex(factor)` (stylesheet `flex: 1`): what `grow` and `shrink` start from, as `flex-basis` and the `flex` shorthand are in CSS. Without a basis, children with `grow` 1 share what is left after their own sizes and end up unequal; `flex(1.0)` is `grow` 1, `shrink` 1 and a basis of 0, so children share the whole space by their factors whatever is in them, which is what `flex: 1` does on the web. `Style::default()` has no basis (`Auto`) and lays out as before.
 
 ### Changed
 
@@ -59,9 +60,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - Choosing the radio button that is already chosen, by a click, Space or an assistive Activate, no longer sends its message. Nothing changes, and a web page's `change` event and a Qt `toggled` do not fire either. A handler that counted on being told again gets nothing; the chosen option is already in the state.
-
-### Fixed
-
 - An explicit pixel size is held to its own minimum and maximum before the layout engine sizes the parent from it. A container with no size of its own was as tall (or wide) as the size its child asked for, not the size the child ended up: a child with `height(100)` and `max_height(25)` was 25 tall inside a parent that was 100 tall. CSS gives 25 for both. Content with a maximum, such as a scroll panel, was not affected, and nothing changes for a size inside its limits. Found by the parity bench against Chromium.
 
 ### Fixed
