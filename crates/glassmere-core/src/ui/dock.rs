@@ -5,9 +5,14 @@ use crate::{
     DockArea, DockFloat, DockLayout, DockNode, DockTabs, DockTarget, DockWindowId, DockZone,
     Length, MenuItem, SplitOptions, Tab,
 };
+use alloc::borrow::ToOwned;
+use alloc::boxed::Box;
+use alloc::format;
+use alloc::rc::Rc;
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::cell::RefCell;
 use glassmere_scene::Color;
-use std::cell::RefCell;
-use std::rc::Rc;
 
 /// A panel the app can show in a dock. Layout ids without a declared panel are
 /// skipped, and declared panels missing from the layout stay hidden until
@@ -122,6 +127,9 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// floating groups. Tabs drag onto drop indicators, other tab strips or
     /// empty space (floating), and every group has a panel menu that offers
     /// the same moves from the keyboard. `content` declares one visible panel.
+    /// A panel whose tab is not selected is not declared, and keeps its
+    /// retained state, such as scroll offsets and editing history, until its
+    /// tab is selected again or the layout drops it.
     ///
     /// The view only reads the layout. A drag, tab pick, close, divider move
     /// or panel-menu pick sends `on(action)`; `update` gives the action to

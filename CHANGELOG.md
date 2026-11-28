@@ -33,6 +33,102 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `TextDocument::rope`. Use `TextDocument`'s own text methods.
 - `Harness::state_mut`. Use `Harness::app_mut`.
 
+## [0.1.8] - 2026-11-23
+
+### Added
+
+- Fields bound to the state. `app::bind` writes the value a widget reports into the state, and `app::change` is a message that changes the state and needs no name. Give the message one variant that holds an `app::Action` and a `From` for it; a field then needs no variant and no arm in `update` of its own. A bound field whose setter captures nothing allocates nothing when it is declared. See `examples/bindings.rs` and "Fields without messages" in [state](docs/state.md).
+- A selectable label selects the word under the pointer on a double click and its paragraph on a triple click, and Shift with Up or Down extends the selection by a line, keeping the column. Up and Down alone still scroll. The word or paragraph stays selected while the pointer is dragged, and the drag extends from it by character in either direction; a press with Shift always extends the selection, whatever its place in a quick row.
+- For contributors: benchmarks and a profiling runner in the new `glassmere-bench` crate (not published). `cargo bench -p glassmere-bench` times 24 headless scenarios and compares them against a saved baseline, and its `profile` binary writes a flamegraph, runs a fixed number of steps for a tool that counts instructions or allocations, and with `--fingerprint` hashes what every step left. See [measuring and profiling](docs/profiling.md).
+
+### Changed
+
+- On Linux and the BSDs `AppOptions::reduced_motion = false` now follows the system: animations are skipped when the `enable-animations` setting of GNOME, and of the desktops that follow it, is off, as they already are on Windows. To read it the host runs `gsettings get org.gnome.desktop.interface enable-animations` as a child process on a background thread, at startup and at most once a second when a window gains focus, and only where a session bus exists. It is not run when the option is already true. An application that must not start processes calls `follow_system_reduced_motion(false)` (in `glassmere-winit`, re-exported by `glassmere`), or the user sets `GLASSMERE_SYSTEM_MOTION=off` in the environment, and then the option alone decides, on every system. KDE Plasma's own animation setting and macOS are not read. Checked against the output of `gsettings`, not in a GNOME session.
+- Two presses on one spot of a selectable label within 400 ms and 4 px are a double click, as in a text area. A test with a fixed clock that presses the same spot twice now gets a word selected: call `Context::set_now` between the presses to keep two single clicks.
+- A stylesheet, and a file read through `Ui::watched_text`, `Ui::watched_bytes`, `LiveMarkup` or the designer, shows a change in about a tenth of a second; it could take half a second, and up to a second in a window that kept receiving events. The host looks at these files every 100 ms for two minutes after the window opens or one of them changes, and every 500 ms after that, so an idle window that follows a file wakes ten times a second during those two minutes. A changed file is read once it has been unchanged for 40 ms, so the first change after two quiet minutes takes up to 540 ms. Image files are still looked at every 500 ms, and a window that follows no file is not woken.
+- The CPU renderer keeps a photo it has filtered down for 120 frames after it was last drawn, up to 64 MiB of them; it dropped one after two frames. Hovering over a thumbnail or repainting a gallery no longer filters the photo again, and the renderer can hold up to 64 MiB more.
+- Children that leave a parent in the same frame are removed in the order they had among its children, so exit effects and damage rectangles come in the same order on every run. In 0.1.7 that order could differ between runs.
+- Frames cost less. Measured with the new benchmarks on a form of 1,200 widgets: a frame with no input takes half the time, declaring the form again unchanged 40% less, repainting or laying out every row 40 to 50% less, and scrolling a million-row table or a 100,000-node tree 20 to 30% less. Two further passes, counted in instructions on the same scenarios, took 91% off a frame in which the pointer moves to another widget and then 21 to 29% off declaring, repainting, laying out and scrolling the form. The CPU renderer repaints a damaged row in a quarter of the time and paints the whole form in under a third of the instructions. A frame that moves the pointer over the form makes about 20 allocations where it made about 1,600. A custom `TextMeasurer` is asked less often: once per width for a wrapped text within a layout pass. The CPU renderer can hold shaped text that has left the screen until its next whole frame, which it paints once the cache holds more than twice the blocks of the last whole frame plus 256, or more than 64 KiB of text beyond what that frame held.
+
+### Fixed
+
+- Typing in the code editor or a text area no longer reads the whole document on every keystroke to find its widest line. In a 40,000-line file a keystroke went from 8.5 ms to 37 µs.
+- A stylesheet or watched file is no longer read while it is being written. A save that truncates the file and then writes it, or removes it and creates it again, within 40 ms no longer empties the sheet, shows half of it or reports a missing file. A file that is empty or missing is read only 500 ms after the change was first seen, and only if it is still so, so a save that leaves it empty for a moment is not shown; a file still changing 500 ms after the change was first seen is read as it is.
+- A change to a stylesheet, watched file or image file that kept the modification time but changed the size is now seen, as when two writes land within one tick of the file system's clock.
+- With a screen reader running, a rich editor no longer works out what is read of every block on every accessibility update, only of the blocks that changed. In a document of 2,000 paragraphs an update went from about 11 ms to about 1 ms. The tree it publishes is the same, and still grows with the document.
+- A large photo drawn at under half its size is filtered faster, in both renderers, and the result is byte for byte the same. On one machine (four cores at 2.1 GHz) the CPU renderer first draws a 3 MP photo at 150 by 100 in 9 to 10 ms where it took 17 ms. The first draw of a very large photo is still one slow frame.
+- Painting a line of text at least as tall as the box it is in could panic, at positions where rounding left no room to place it, as in a dense grid cell or a tightly packed column. It no longer does, and the line is drawn from the top of the box.
+- A number input whose `min` is above its `max`, or whose bound is not a number, no longer panics; the lower bound wins, as it does with `NumberOptions::range`. Markup reached it with `number "Size" { min: 10; max: 5 }`, which is how a range stands halfway through typing it.
+
+## [0.1.7] - 2026-11-18
+
+### Added
+
+- Markup: a view can be written in a `.glass` file and read while the application runs, behind the `markup` feature (`glassmere::markup`, the new `glassmere-markup` crate). See [Markup and the designer](docs/markup.md) and `examples/markup.rs`.
+  - Elements for the layout containers and the basic controls, stylesheet properties and classes on any element, expressions over the application's `Values`, `if`, `for`, components with parameters, `on-*` events and two-way `bind`.
+  - `Markup::parse` for a view compiled into the binary, and `LiveMarkup` for one that follows its file on disk and keeps the last version that parsed.
+  - Errors carry the line, the column and what was expected.
+- `glassmere-designer`, a live preview and visual editor for markup files: an outline, picking an element in the preview, editing its text, class and properties, adding, moving and deleting elements, test data and an event log. Every change is written back to the file. `editors/vscode` adds syntax highlighting and a preview command to VS Code.
+- Embedded: `glassmere-core` and `glassmere-scene` build for `no_std` targets with `alloc` when their new default `std` feature is off, and the new `glassmere-embedded` crate renders to a plain pixel buffer. See [Embedded](docs/embedded.md).
+  - `EmbeddedRenderer` paints a scene into a `Framebuffer` of `Rgb565`, `Rgb888`, `Xrgb8888`, `Gray8` or `Mono` pixels: a whole frame, a band of one or only the damaged rectangles.
+  - Bitmap fonts built in (6x13 and 9x18, regular and bold, about 35 KiB), with a `TextMeasurer` that agrees with them.
+  - `EmbeddedUi` runs an `App` from a firmware loop: touch and key input in, the time from a hardware timer, damage out.
+  - `examples/embedded-firmware` is a firmware crate checked for `thumbv7em-none-eabihf`, and `examples/embedded.rs` shows it in a window. The `embedded` feature re-exports the crate as `glassmere::embedded`.
+- `Style::set_property` sets one property from its stylesheet name and value.
+- `Ui::context` reads the tree as the previous frame left it, for hit tests from a view.
+
+### Changed
+
+- `glassmere-core` and `glassmere-scene` have a `std` feature, on by default. A dependency on either with `default-features = false` now has to ask for `std` to keep threads, files, channels and the text editors. The `regex` feature of `glassmere-core` implies `std`.
+
+### Fixed
+
+- An event that reaches an event area over content that does not react to it is handled at once. Before, the area's message waited for the next unrelated event, such as the pointer leaving the window.
+- On Windows, the system's minimize, maximize and close buttons work in a window that does not draw its own. Before, their clicks were kept from Windows.
+- A maximized window with a drawn title bar reacts to the pointer in its top 8 pixels. Before, the resize edge covered them.
+- A line of text taller than the room its box leaves for it is no longer cut at the descenders, as in a grid cell.
+- Checkboxes and radio buttons draw their marks as shapes, so they no longer depend on the font having the glyphs.
+- A menu separator is a rule across the menu instead of a row of dashes.
+- The close button of a tab and the labels of the rich text toolbar are centred, the strip beside a grid's sideways scrollbar is filled, and the "Value" header of a property grid clears the divider.
+- A markup file may start with a byte order mark.
+
+## [0.1.6] - 2026-11-15
+
+### Added
+
+- Basic controls, each taking a spec with `new(label)` and `style(..)`, and shown in `examples/controls.rs`:
+  - `Ui::progress`, a bar for a value from 0 to 1, or an indeterminate one for `None`.
+  - `Ui::spinner`, a busy indicator.
+  - `Ui::switch`, an on and off toggle whose thumb eases with the style's transition.
+  - `Ui::collapsible`, a header that shows or hides the content under it. The application owns the open state.
+  - `Ui::link`, underlined text that sends a message.
+  - `Ui::range_slider`, a slider with two thumbs that cannot cross.
+  - `Label::selectable`, a label whose text can be selected and copied.
+- Stylesheet variables and nesting. `--name: value` declares a variable and `var(--name)` or `var(--name, fallback)` uses it. A class may contain `&:state` and `&.name` blocks. Both work in files and in `style_sheet!`.
+- Animated GIF, WebP and APNG play in image widgets. `Image::animated` builds one from `ImageFrame`s, and `Image::frames` and `Image::loops` read it back. A background image shows the first frame.
+- Rows of a list or tree can differ in height: `ListModel::row_heights` returns a `RowHeights`, and `TreeModel::set_row_height` sets one row of a tree. Scrolling, paging and the scrollbar follow the real heights.
+- Property grid:
+  - A grid with a `height` declares only the rows in view, however many properties there are. Its rows and group headers are then 44 px high.
+  - Several objects can be edited at once: `PropertyGrid::mixed` shows "Mixed" where they differ, and `#[derive(Properties)]` generates `properties_many`. A `flatten` group shows the first object's rows unless it is `#[property(flatten, many)]`, which needs `properties_many` on the nested type.
+  - A fieldless enum that derives `PropertyChoice` is edited as a drop-down of its variants.
+  - An `Option<T>` field is edited as `T` beside a box that sets or clears it, through `PropertyGrid::optional`.
+- `Ui::calendar`, a month grid, and `Ui::date_picker`, a field that opens one, both on `Date` with `min`, `max` and the first weekday. `Date::new` checks a date, `Date::weekday` returns the new `Weekday`. `today` marks a day with a dot and is where a calendar without a selection starts. Month and weekday names are catalog keys, with German and Czech in `glassmere-fluent`. See `examples/dates.rs`.
+- `Ui::command_menu` and `Ui::command_context_menu` show a `Menu` with separators and nested submenus, as a menu button and as a context menu. Their commands are sent the way `Ui::menu_bar` sends them.
+- `Ui::tooltip_with` takes a `Tooltip` with a placement (`TooltipPlacement`: auto, above, below, before or after), a delay and a style. A placed tooltip flips at the window edge, and before and after mirror in a right-to-left window.
+- `GridModel::footer` gives a data grid rows pinned under its body, for totals.
+
+### Changed
+
+- A tooltip also shows when its widget gets the focus from the keyboard, and hides on blur, on Escape or on a key that changes the value. A tooltip shown this way takes that Escape.
+- A tooltip shows sooner when the pointer moves to it right after another one was on show.
+- A submenu opens after the pointer has rested on its row for 200 ms, and stays open while the pointer crosses other rows on the way to it. A click, Enter and the arrow keys open it at once.
+
+### Fixed
+
+- A dock panel keeps its scroll position and undo history while another tab of its group is selected. Before, selecting another tab rebuilt the panel's content.
+- A press on empty space outside a context menu removes it at once. Before, it could stay painted until the next redraw.
+- A submenu that fits on neither side of its row in a narrow window stays inside the window and clear of the row that opened it, instead of covering its parent menu.
+
 ## [0.1.5] - 2026-11-14
 
 ### Changed

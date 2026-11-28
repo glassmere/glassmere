@@ -1,4 +1,10 @@
 use super::*;
+use alloc::borrow::ToOwned;
+use alloc::format;
+use alloc::string::String;
+use alloc::string::ToString;
+use alloc::vec;
+use alloc::vec::Vec;
 
 impl<'a, M: 'static> Ui<'a, M> {
     /// The application's menu: the menu bar on macOS and, on Windows, the
@@ -19,6 +25,13 @@ impl<'a, M: 'static> Ui<'a, M> {
     #[track_caller]
     pub fn window(&self) -> crate::WindowInfo {
         self.context.window_info()
+    }
+
+    /// The tree as the previous frame left it: bounds, hit testing and
+    /// snapshots of what was declared then. Nothing declared in this view is
+    /// in it yet.
+    pub fn context(&self) -> &crate::Context {
+        self.context
     }
 
     /// The window's logical size, which is what `Ui::resize_frame` places
@@ -50,7 +63,7 @@ impl<'a, M: 'static> Ui<'a, M> {
         }
         // A row, so that a title, a menu and the buttons sit side by side
         // the way a title bar's do.
-        let outer = std::mem::replace(&mut self.host.in_title_bar, true);
+        let outer = core::mem::replace(&mut self.host.in_title_bar, true);
         self.row(style, content);
         self.host.in_title_bar = outer;
         self.set_control(Control::TitleBar);
@@ -168,7 +181,9 @@ impl<'a, M: 'static> Ui<'a, M> {
     pub fn resize_frame(&mut self, thickness: f32) {
         let size = self.window_size();
         let side = thickness.max(1.0);
-        if size.width <= side * 2.0 || size.height <= side * 2.0 {
+        // A maximized window has no edge to pull, and its top row belongs to
+        // the title bar: the corner of the screen is the close button's.
+        if self.window().maximized || size.width <= side * 2.0 || size.height <= side * 2.0 {
             return;
         }
         // Out of flow and over the whole window, so that the grips sit on
@@ -325,14 +340,15 @@ impl<'a, M: 'static> Ui<'a, M> {
                 let crate::MenuEntry::Submenu { label, entries } = entry else {
                     continue;
                 };
-                if let Some(command) = ui.menu_tree(
+                let (_, command) = ui.menu_tree(
                     WidgetKey::named(format!("menu{index}")),
                     label.clone(),
                     entries,
                     heading.clone(),
                     crate::Length::Px(260.0),
-                ) {
-                    chosen = Some(command);
+                );
+                if command.is_some() {
+                    chosen = command;
                 }
             }
         });
@@ -342,27 +358,22 @@ impl<'a, M: 'static> Ui<'a, M> {
     }
 
     /// A menu button over `entries`, whose submenus open beside the menu
-    /// they are in. Returns the id of the command picked since the last
-    /// declaration.
+    /// they are in. Returns the button's response and the id of the command
+    /// picked since the last declaration.
     #[track_caller]
-    fn menu_tree(
+    pub(super) fn menu_tree(
         &mut self,
         key: WidgetKey,
         text: String,
         entries: &[crate::MenuEntry],
         style: Style,
         popup_width: crate::Length,
-    ) -> Option<String> {
-        let path = match self.take_update(&key, Kind::MenuButton) {
-            Some(ControlUpdate::Choice(index)) => vec![index],
-            Some(ControlUpdate::Path(path)) => path,
-            _ => Vec::new(),
-        };
-        let chosen = crate::platform::command_at(entries, &path).map(|command| command.id.clone());
+    ) -> (Response<'a>, Option<String>) {
+        let chosen = self.take_command(&key, Kind::MenuButton, entries);
         let items = crate::platform::level_items(entries);
         let owner = self.context.child(self.parent, &key, Kind::MenuButton);
         let children = self.menu_level(owner, entries, &items, popup_width);
-        self.push(Element {
+        let response = self.push(Element {
             text,
             style,
             enabled: self.enabled && items.iter().any(|item| item.enabled),
@@ -370,13 +381,30 @@ impl<'a, M: 'static> Ui<'a, M> {
             control: Control::Menu { items },
             ..Element::new(key, Kind::MenuButton)
         });
-        chosen
+        (response, chosen)
+    }
+
+    /// The id of the command picked from the menu declared under `key` since
+    /// the last declaration, when it can be chosen.
+    #[track_caller]
+    pub(super) fn take_command(
+        &mut self,
+        key: &WidgetKey,
+        kind: Kind,
+        entries: &[crate::MenuEntry],
+    ) -> Option<String> {
+        let path = match self.take_update(key, kind) {
+            Some(ControlUpdate::Choice(index)) => vec![index],
+            Some(ControlUpdate::Path(path)) => path,
+            _ => Vec::new(),
+        };
+        crate::platform::command_at(entries, &path).map(|command| command.id.clone())
     }
 
     /// The popup of one level of a menu while `owner` has it open, with the
     /// popups of the submenus open under it.
     #[track_caller]
-    fn menu_level(
+    pub(super) fn menu_level(
         &mut self,
         owner: Option<NodeId>,
         entries: &[crate::MenuEntry],

@@ -1,6 +1,10 @@
 use super::*;
 use crate::text_area::{AreaLine, Granularity, MarkKind, TextOp};
 use crate::{EditorCommand, Motion, TextEdit, TextMove};
+use alloc::string::String;
+use alloc::string::ToString;
+use alloc::vec;
+use alloc::vec::Vec;
 use glassmere_scene::{Affinity, FontFamily, TextGeometry, TextSpan};
 
 struct LineLayout {
@@ -45,6 +49,7 @@ pub(super) struct AreaState {
 
 /// What a declaration needs to know about the previous frame.
 #[derive(Clone, Copy)]
+#[cfg_attr(not(feature = "std"), allow(dead_code))]
 pub(crate) struct AreaView {
     pub scroll_y: f32,
     pub viewport: f32,
@@ -62,6 +67,7 @@ fn text_style(font_size: f32, base: Option<bool>) -> TextStyle {
 }
 
 impl Context {
+    #[cfg_attr(not(feature = "std"), allow(dead_code))]
     pub(crate) fn area_view(&self, id: NodeId) -> Option<AreaView> {
         let node = self.nodes.get(&id)?;
         Some(AreaView {
@@ -318,6 +324,9 @@ impl Context {
     pub(super) fn text_area_event(&mut self, event: &Event) -> Option<bool> {
         match event {
             Event::PointerDown | Event::PointerDownWithShift => {
+                if self.text_area_count == 0 {
+                    return None;
+                }
                 let point = self.pointer?;
                 let id = self.hit_test(point)?;
                 let node = self.nodes.get(&id)?;
@@ -371,6 +380,9 @@ impl Context {
                 Some(self.area_text(id, edit))
             }
             Event::Editor(EditorCommand::AddCursorAt(point)) => {
+                if self.text_area_count == 0 {
+                    return None;
+                }
                 let id = self.hit_test(*point)?;
                 if self.nodes.get(&id)?.kind != Kind::TextArea {
                     return None;
@@ -553,13 +565,8 @@ impl Context {
 
     /// Shapes the declared lines, sizes the gutter, keeps the primary caret in
     /// view horizontally and publishes the scroll range.
-    pub(super) fn prepare_text_areas(&mut self, measurer: &mut impl TextMeasurer) {
-        let ids: Vec<_> = self
-            .nodes
-            .iter()
-            .filter_map(|(id, node)| (node.kind == Kind::TextArea).then_some(*id))
-            .collect();
-        for id in ids {
+    pub(super) fn prepare_text_areas(&mut self, ids: &[NodeId], measurer: &mut impl TextMeasurer) {
+        for id in ids.iter().copied() {
             // Operations still queued have not reached the document.
             let queued = self.updates.contains_key(&id);
             let node = self.nodes.get_mut(&id).unwrap();
@@ -590,7 +597,7 @@ impl Context {
             } else {
                 0.0
             };
-            let mut old: Vec<Option<LineLayout>> = std::mem::take(&mut area.layouts)
+            let mut old: Vec<Option<LineLayout>> = core::mem::take(&mut area.layouts)
                 .into_iter()
                 .map(Some)
                 .collect();

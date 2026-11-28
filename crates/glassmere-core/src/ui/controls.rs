@@ -1,6 +1,18 @@
 use super::*;
-use crate::{Length, MenuItem, app::Handler, controls::slider_value, editor::single_line};
-use std::ops::RangeInclusive;
+use crate::{
+    Length, MenuItem,
+    app::Handler,
+    controls::slider_value,
+    editor::{single_line, single_line_owned},
+};
+use alloc::borrow::ToOwned;
+use alloc::boxed::Box;
+use alloc::format;
+use alloc::string::String;
+use alloc::string::ToString;
+use alloc::vec;
+use alloc::vec::Vec;
+use core::ops::RangeInclusive;
 
 /// What makes a text field a number or autocomplete field.
 #[derive(Default)]
@@ -49,11 +61,17 @@ impl<'a, M: 'static> Ui<'a, M> {
         control: Control,
     ) -> Response<'a> {
         self.push(Element {
+            handler: None,
+            seq: 0,
+            key,
+            kind,
             text,
             style,
             enabled: self.enabled,
+            children: Vec::new(),
+            custom: None,
+            tooltip: None,
             control,
-            ..Element::new(key, kind)
         })
     }
 
@@ -144,7 +162,7 @@ impl<'a, M: 'static> Ui<'a, M> {
                     ..Style::button()
                 },
                 enabled: ui.enabled,
-                tooltip: Some(name.clone()),
+                tooltip: Some(Box::new(crate::Tooltip::new(name.clone()))),
                 control: Control::Reveal { name, other },
                 ..Element::new(WidgetKey::named("$reveal"), Kind::Button)
             });
@@ -176,19 +194,25 @@ impl<'a, M: 'static> Ui<'a, M> {
     ) -> Response<'a> {
         style.wrap = glassmere_scene::TextWrap::None;
         self.push(Element {
+            handler: None,
+            seq: 0,
+            key,
+            kind: Kind::TextInput,
+            text: String::new(),
             style,
             enabled: self.enabled,
             children: extra.children,
+            custom: None,
+            tooltip: None,
             control: Control::TextInput {
                 label,
-                value: single_line(value),
+                value: single_line_owned(value),
                 placeholder: placeholder.into(),
                 number: extra.number,
                 suggestions: extra.suggestions,
                 draft: extra.draft,
                 password: extra.password,
             },
-            ..Element::new(key, Kind::TextInput)
         })
     }
 
@@ -221,9 +245,7 @@ impl<'a, M: 'static> Ui<'a, M> {
         self.control(
             key,
             Kind::Checkbox,
-            format!("{}  {shown}", if checked { "☑" } else { "☐" })
-                .trim_end()
-                .to_owned(),
+            shown.to_owned(),
             Style::button(),
             Control::Checkbox { label, checked },
         )
@@ -250,7 +272,7 @@ impl<'a, M: 'static> Ui<'a, M> {
         self.control(
             key,
             Kind::Radio,
-            format!("{}  {label}", if selected { "●" } else { "○" }),
+            label.clone(),
             Style::button(),
             Control::Radio { label, selected },
         )
@@ -291,6 +313,7 @@ impl<'a, M: 'static> Ui<'a, M> {
                 min,
                 max,
                 step,
+                span: None,
             },
         );
         self.set_handler(Handler::Map(Box::new(move |update| match update {
@@ -314,7 +337,7 @@ impl<'a, M: 'static> Ui<'a, M> {
         let combo = combo.into();
         let key = self.next_key();
         let selected = selected.min(items.len().saturating_sub(1));
-        let response = self.combo_shown(combo, key, selected, items);
+        let response = self.combo_shown(combo, key, selected, items, "—");
         self.set_handler(Handler::Map(Box::new(move |update| match update {
             ControlUpdate::Choice(index) => Some(on_choose(index)),
             _ => None,
@@ -329,6 +352,7 @@ impl<'a, M: 'static> Ui<'a, M> {
         key: WidgetKey,
         selected: usize,
         items: &[&str],
+        none: &str,
     ) -> Response<'a> {
         let style = combo.style.unwrap_or_else(Self::field_style);
         let entries = items
@@ -344,7 +368,7 @@ impl<'a, M: 'static> Ui<'a, M> {
             Length::Percent(1.0),
         );
         self.push(Element {
-            text: format!("{}  ▾", items.get(selected).copied().unwrap_or("—")),
+            text: format!("{}  ▾", items.get(selected).copied().unwrap_or(none)),
             style,
             enabled: self.enabled && !items.is_empty(),
             children,
@@ -377,6 +401,28 @@ impl<'a, M: 'static> Ui<'a, M> {
             ControlUpdate::Choice(index) => Some(on_pick(index)),
             _ => None,
         })));
+        response
+    }
+
+    /// A menu button whose popup is `menu`: its commands, separators and
+    /// submenus, which open beside the menu they are in to any depth. A
+    /// command shows its shortcut as a hint, and choosing one activates that
+    /// command, exactly as in [`Ui::menu_bar`]: through the command the view
+    /// declared, with [`Ui::command_button`]. A command that is disabled
+    /// cannot be chosen.
+    #[track_caller]
+    pub fn command_menu(&mut self, label: impl Into<String>, menu: &crate::Menu) -> Response<'a> {
+        let key = self.next_key();
+        let (response, chosen) = self.menu_tree(
+            key,
+            format!("{}  ▾", label.into()),
+            &menu.entries,
+            Self::menu_style(),
+            Length::Percent(1.0),
+        );
+        if let Some(id) = chosen {
+            self.host.commands.push(id);
+        }
         response
     }
 

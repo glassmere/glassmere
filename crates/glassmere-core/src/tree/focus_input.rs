@@ -1,4 +1,5 @@
 use super::*;
+use alloc::vec::Vec;
 
 impl Context {
     pub(super) fn within(&self, id: NodeId, ancestor: NodeId) -> bool {
@@ -10,6 +11,13 @@ impl Context {
             next = self.nodes.get(&current).and_then(|node| node.parent);
         }
         false
+    }
+
+    /// Whether `id` is in the tree, as opposed to removed or parked: dock
+    /// panel content whose tab is not selected keeps its nodes, which nothing
+    /// may focus, press or run a command of.
+    pub(super) fn attached(&self, id: NodeId) -> bool {
+        self.within(id, self.root)
     }
 
     /// Scope ancestors of `id`, innermost first.
@@ -83,7 +91,7 @@ impl Context {
                 let radios = || {
                     siblings
                         .iter()
-                        .filter(|id| self.nodes[id].kind == Kind::Radio && self.nodes[id].enabled)
+                        .filter(|id| self.nodes[*id].kind == Kind::Radio && self.nodes[*id].enabled)
                 };
                 return !radios().any(|id| {
                     matches!(
@@ -149,6 +157,7 @@ impl Context {
         }
         let previous = self.noted_focus;
         self.noted_focus = focused;
+        self.blur_tooltip();
         if let Some(old) = previous.filter(|old| Some(*old) != focused) {
             self.queue_blur(old);
         }

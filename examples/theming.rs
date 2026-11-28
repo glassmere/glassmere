@@ -47,6 +47,7 @@ impl App for Theming {
         let code = ui.class("code");
         let primary = ui.class("primary");
         let danger = ui.class("danger");
+        let large = ui.class("primary.large");
         let bold = Style {
             font_weight: Some(700),
             ..Style::default()
@@ -94,8 +95,9 @@ impl App for Theming {
             ui.label(Label::new(format!("Theming · {} theme", theme.name)).style(title));
             ui.label(
                 Label::new(format!(
-                    "Edit {} while this window is open: classes and tokens reload within half a \
-                     second. The theme follows the OS preference until a button below overrides it.",
+                    "Edit {} while this window is open: classes and tokens reload within about a \
+                     tenth of a second. The theme follows the OS preference until a button \
+                     below overrides it.",
                     self.stylesheet.display()
                 ))
                 .style(muted.clone()),
@@ -118,6 +120,11 @@ impl App for Theming {
                             .on_click(Msg::Delete),
                     );
                     ui.button(Button::new("Disabled primary").enabled(false).style(primary));
+                    ui.button(
+                        Button::new("Large (primary.large)")
+                            .style(large)
+                            .on_click(Msg::Save),
+                    );
                 });
                 ui.label(
                     Label::new(format!("Saved {} · deleted {}", self.saves, self.deleted))
@@ -136,7 +143,13 @@ impl App for Theming {
                     ui.label("Nested rows inherit too.");
                 });
             });
-            ui.row(Style::default().gap(16.0), |ui| {
+            // A panel around them, as ancestors clip: its padding is the room
+            // the shadow falls into.
+            let swatches = Style {
+                gap: 16.0,
+                ..panel.clone()
+            };
+            ui.row(swatches, |ui| {
                 // A ramp and a shadow, from the typed API.
                 let lifted = Style {
                     width: Length::Px(220.0),

@@ -1,10 +1,18 @@
 use super::*;
 use crate::{ImageOptions, Length};
+#[cfg(feature = "std")]
+use alloc::borrow::ToOwned;
 use glassmere_scene::Image;
 
 impl<'a, M: 'static> Ui<'a, M> {
     /// A decoded image. It takes its natural size unless the style gives one;
     /// `ImageOptions::fit` decides how it fills a box of another shape.
+    ///
+    /// An animated image (`Image::animated`) plays from the moment it is first
+    /// shown: the context wakes the host at each frame's deadline and repaints
+    /// the image's own bounds only. Off screen it does not run, and with
+    /// `Context::set_reduced_motion` it shows its first frame. A background
+    /// image shows the first frame.
     #[track_caller]
     pub fn image(&mut self, image: &Image, options: ImageOptions) {
         let key = self.next_key();
@@ -15,6 +23,7 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// changes on disk. Until it arrives, and when it cannot be decoded, a
     /// placeholder fills the box, so give the style a size to keep the layout
     /// from jumping. See `Context::image_error` for failures.
+    #[cfg(feature = "std")]
     #[track_caller]
     pub fn image_file(&mut self, path: impl AsRef<std::path::Path>, options: ImageOptions) {
         let key = self.next_key();
