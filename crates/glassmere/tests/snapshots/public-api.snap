@@ -364,6 +364,7 @@ glassmere-core   field PropertyGridOptions::style: Style
 glassmere-core   field PropertyGridState::collapsed: HashSet<String>
 glassmere-core   field PropertyGridState::filter: String
 glassmere-core   field PropertyGridState::name_share: f32
+glassmere-core   field ResolvedText::align: TextAlign
 glassmere-core   field ResolvedText::base_direction: Option<Direction>
 glassmere-core   field ResolvedText::direction: Direction
 glassmere-core   field ResolvedText::font_family: FontFamily
@@ -371,6 +372,8 @@ glassmere-core   field ResolvedText::font_size: f32
 glassmere-core   field ResolvedText::font_weight: u16
 glassmere-core   field ResolvedText::foreground: Color
 glassmere-core   field ResolvedText::italic: bool
+glassmere-core   field ResolvedText::letter_spacing: f32
+glassmere-core   field ResolvedText::line_height: f32
 glassmere-core   field RichEditorOptions::font_size: f32
 glassmere-core   field RichEditorOptions::label: String
 glassmere-core   field RichEditorOptions::read_only: bool
@@ -460,17 +463,15 @@ glassmere-core   field Style::gap: f32
 glassmere-core   field Style::gradient: Option<Box<Gradient>>
 glassmere-core   field Style::grow: f32
 glassmere-core   field Style::height: Length
+glassmere-core   field Style::hidden: bool
 glassmere-core   field Style::italic: Option<bool>
 glassmere-core   field Style::justify_content: Justify
 glassmere-core   field Style::justify_self: Option<Align>
 glassmere-core   field Style::layout_transition: Option<Transition>
-<<<<<<< HEAD
-=======
 glassmere-core   field Style::letter_spacing: Option<f32>
 glassmere-core   field Style::line_height: Option<f32>
 glassmere-core   field Style::margin: Edges
 glassmere-core   field Style::margin_auto: AutoEdges
->>>>>>> f919199 (Add margin and border to Style (#123))
 glassmere-core   field Style::max_height: Length
 glassmere-core   field Style::max_width: Length
 glassmere-core   field Style::min_height: Length
@@ -487,8 +488,12 @@ glassmere-core   field Style::rows: Vec<Track>
 glassmere-core   field Style::shadow: Option<Box<Shadow>>
 glassmere-core   field Style::shrink: f32
 glassmere-core   field Style::states: Option<Box<StateStyles>>
+glassmere-core   field Style::text_align: Option<TextAlign>
+glassmere-core   field Style::text_decoration: TextDecoration
+glassmere-core   field Style::text_overflow: TextOverflow
 glassmere-core   field Style::transform: Transform
 glassmere-core   field Style::transition: Option<Transition>
+glassmere-core   field Style::unclipped: bool
 glassmere-core   field Style::width: Length
 glassmere-core   field Style::wrap: TextWrap
 glassmere-core   field Style::wrap_items: bool
@@ -1117,17 +1122,12 @@ glassmere-core   fn Style::gap(mut self, value: f32) -> Self
 glassmere-core   fn Style::gradient(mut self, gradient: Gradient) -> Self
 glassmere-core   fn Style::grow(mut self, value: f32) -> Self
 glassmere-core   fn Style::height(mut self, value: Length) -> Self
-<<<<<<< HEAD
-=======
 glassmere-core   fn Style::hidden(mut self, value: bool) -> Self
 glassmere-core   fn Style::inset(&self) -> f32
->>>>>>> f919199 (Add margin and border to Style (#123))
 glassmere-core   fn Style::italic(mut self, value: bool) -> Self
 glassmere-core   fn Style::justify_content(mut self, value: Justify) -> Self
 glassmere-core   fn Style::justify_self(mut self, value: Align) -> Self
 glassmere-core   fn Style::layout_transition(mut self, value: Transition) -> Self
-<<<<<<< HEAD
-=======
 glassmere-core   fn Style::letter_spacing(mut self, value: f32) -> Self
 glassmere-core   fn Style::line_height(mut self, value: f32) -> Self
 glassmere-core   fn Style::margin(mut self, margin: f32) -> Self
@@ -1139,7 +1139,6 @@ glassmere-core   fn Style::margin_right_auto(mut self) -> Self
 glassmere-core   fn Style::margin_top_auto(mut self) -> Self
 glassmere-core   fn Style::margin_x_auto(mut self) -> Self
 glassmere-core   fn Style::margin_y_auto(mut self) -> Self
->>>>>>> f919199 (Add margin and border to Style (#123))
 glassmere-core   fn Style::max_height(mut self, value: Length) -> Self
 glassmere-core   fn Style::max_width(mut self, value: Length) -> Self
 glassmere-core   fn Style::min_height(mut self, value: Length) -> Self
@@ -1162,8 +1161,12 @@ glassmere-core   fn Style::rows(mut self, value: Vec<Track>) -> Self
 glassmere-core   fn Style::set_property(&mut self, name: &str, value: &str) -> Result<(), String>
 glassmere-core   fn Style::shadow(mut self, shadow: Shadow) -> Self
 glassmere-core   fn Style::shrink(mut self, value: f32) -> Self
+glassmere-core   fn Style::text_align(mut self, value: TextAlign) -> Self
+glassmere-core   fn Style::text_decoration(mut self, value: TextDecoration) -> Self
+glassmere-core   fn Style::text_overflow(mut self, value: TextOverflow) -> Self
 glassmere-core   fn Style::transform(mut self, value: Transform) -> Self
 glassmere-core   fn Style::transition(mut self, value: Transition) -> Self
+glassmere-core   fn Style::unclipped(mut self, value: bool) -> Self
 glassmere-core   fn Style::web() -> Self
 glassmere-core   fn Style::width(mut self, value: Length) -> Self
 glassmere-core   fn Style::wrap(mut self, value: TextWrap) -> Self
@@ -1694,6 +1697,9 @@ glassmere-core   variant SwipeDirection::Down
 glassmere-core   variant SwipeDirection::Left
 glassmere-core   variant SwipeDirection::Right
 glassmere-core   variant SwipeDirection::Up
+glassmere-core   variant TextDecoration::LineThrough
+glassmere-core   variant TextDecoration::None
+glassmere-core   variant TextDecoration::Underline
 glassmere-core   variant TextEdit::Backspace { word: bool }
 glassmere-core   variant TextEdit::CancelComposition
 glassmere-core   variant TextEdit::Commit(String)
@@ -1728,6 +1734,8 @@ glassmere-core   variant TextOp::Pointer { line: usize, byte: usize, select: boo
 glassmere-core   variant TextOp::Redo
 glassmere-core   variant TextOp::SelectAll
 glassmere-core   variant TextOp::Undo
+glassmere-core   variant TextOverflow::Clip
+glassmere-core   variant TextOverflow::Ellipsis
 glassmere-core   variant ToastKind::Error
 glassmere-core   variant ToastKind::Info
 glassmere-core   variant ToastKind::Success
@@ -1791,22 +1799,13 @@ glassmere-core enum Action #[derive(Clone, Debug)] #[non_exhaustive]
 glassmere-core enum Align #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)] #[non_exhaustive]
 glassmere-core enum AutoFlow #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)] #[non_exhaustive]
 glassmere-core enum Axis #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-<<<<<<< HEAD
 glassmere-core enum BlockKind #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)] #[non_exhaustive]
 glassmere-core enum CaretMovement #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)] #[non_exhaustive]
 glassmere-core enum CellEditor #[derive(Clone, Debug, PartialEq)] #[non_exhaustive]
 glassmere-core enum CellValue #[derive(Clone, Debug, PartialEq)] #[non_exhaustive]
+glassmere-core enum Cursor #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 glassmere-core enum DateStyle #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)] #[non_exhaustive]
 glassmere-core enum DiagnosticKind #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)] #[non_exhaustive]
-=======
-glassmere-core enum BlockKind #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-glassmere-core enum CaretMovement #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-glassmere-core enum CellEditor #[derive(Clone, Debug, PartialEq)]
-glassmere-core enum CellValue #[derive(Clone, Debug, PartialEq)]
-glassmere-core enum Cursor #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
-glassmere-core enum DateStyle #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-glassmere-core enum DiagnosticKind #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
->>>>>>> 3d67c1d (Keep layout containers out of the focus order, and the work stacked on it (#117))
 glassmere-core enum Direction #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 glassmere-core enum DockAction #[derive(Clone, Debug, PartialEq)] #[non_exhaustive]
 glassmere-core enum DockArea #[derive(Clone, Copy, Debug, Eq, PartialEq)] #[non_exhaustive]
@@ -1846,9 +1845,11 @@ glassmere-core enum ShortcutKey #[derive(Clone, Debug, Eq, Hash, PartialEq)] #[n
 glassmere-core enum SortDirection #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 glassmere-core enum StateKind #[derive(Clone, Copy, Debug, Eq, PartialEq)] #[non_exhaustive]
 glassmere-core enum SwipeDirection #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+glassmere-core enum TextDecoration #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 glassmere-core enum TextEdit #[derive(Clone, Debug)] #[non_exhaustive]
 glassmere-core enum TextMove #[derive(Clone, Copy, Debug, Eq, PartialEq)] #[non_exhaustive]
 glassmere-core enum TextOp #[derive(Clone, Debug, PartialEq)] #[non_exhaustive]
+glassmere-core enum TextOverflow #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 glassmere-core enum ToastKind #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)] #[non_exhaustive]
 glassmere-core enum TooltipPlacement #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 glassmere-core enum TouchPhase #[derive(Clone, Copy, Debug, Eq, PartialEq)] #[non_exhaustive]
@@ -2353,12 +2354,15 @@ glassmere-core use Tab = panes::Tab
 glassmere-core use TabStyle = ui::TabStyle
 glassmere-core use TaskSender = task::TaskSender #[cfg(feature = "std")]
 glassmere-core use Tasks = task::Tasks #[cfg(feature = "std")]
+glassmere-core use TextAlign = glassmere_scene::TextAlign
+glassmere-core use TextDecoration = style::TextDecoration
 glassmere-core use TextDocument = document::TextDocument #[cfg(feature = "std")]
 glassmere-core use TextEdit = editor::TextEdit
 glassmere-core use TextInput = ui::TextInput
 glassmere-core use TextMeasurer = glassmere_scene::TextMeasurer
 glassmere-core use TextMove = editor::TextMove
 glassmere-core use TextOp = text_area::TextOp
+glassmere-core use TextOverflow = style::TextOverflow
 glassmere-core use TextSelection = editor::TextSelection
 glassmere-core use TextSource = reactive::TextSource
 glassmere-core use TextSpan = glassmere_scene::TextSpan
@@ -2456,10 +2460,13 @@ glassmere-scene   field TextSpan::family: Option<FontFamily>
 glassmere-scene   field TextSpan::italic: Option<bool>
 glassmere-scene   field TextSpan::text: String
 glassmere-scene   field TextSpan::weight: Option<u16>
+glassmere-scene   field TextStyle::align: TextAlign
 glassmere-scene   field TextStyle::base: Option<bool>
 glassmere-scene   field TextStyle::family: FontFamily
 glassmere-scene   field TextStyle::font_size: f32
 glassmere-scene   field TextStyle::italic: bool
+glassmere-scene   field TextStyle::letter_spacing: f32
+glassmere-scene   field TextStyle::line_height: f32
 glassmere-scene   field TextStyle::rtl: bool
 glassmere-scene   field TextStyle::weight: u16
 glassmere-scene   field TextStyle::wrap: TextWrap
@@ -2558,6 +2565,10 @@ glassmere-scene   variant Segment::Cubic(Point, Point, Point)
 glassmere-scene   variant Segment::Line(Point)
 glassmere-scene   variant Segment::Move(Point)
 glassmere-scene   variant Segment::Quad(Point, Point)
+glassmere-scene   variant TextAlign::Center
+glassmere-scene   variant TextAlign::End
+glassmere-scene   variant TextAlign::Justify
+glassmere-scene   variant TextAlign::Start
 glassmere-scene   variant TextWrap::None
 glassmere-scene   variant TextWrap::Word
 glassmere-scene enum Affinity #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -2568,6 +2579,7 @@ glassmere-scene enum FontFamily #[derive(Clone, Debug, Default, Eq, Hash, Partia
 glassmere-scene enum Join #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)] #[non_exhaustive]
 glassmere-scene enum Primitive #[derive(Clone, Debug, PartialEq)] #[non_exhaustive]
 glassmere-scene enum Segment #[derive(Clone, Copy, Debug, PartialEq)] #[non_exhaustive]
+glassmere-scene enum TextAlign #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 glassmere-scene enum TextWrap #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)] #[non_exhaustive]
 glassmere-scene impl Default for Affine
 glassmere-scene impl Default for Fill
@@ -2618,6 +2630,7 @@ glassmere-scene use Path = path::Path
 glassmere-scene use Segment = path::Segment
 glassmere-scene use Stroke = path::Stroke
 glassmere-scene use SvgPathError = path::SvgPathError
+glassmere-scene use TextAlign = text::TextAlign
 glassmere-scene use TextCluster = text::TextCluster
 glassmere-scene use TextGeometry = text::TextGeometry
 glassmere-scene use TextLine = text::TextLine

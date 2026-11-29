@@ -220,7 +220,10 @@ fn a_square_border_is_four_bars_and_a_rounded_one_a_stroked_path() {
     let [Primitive::Path { stroke, fill, .. }] = round.as_slice() else {
         panic!("one stroked path");
     };
-    assert_eq!((stroke.as_ref().unwrap().width, fill.is_none()), (2.0, true));
+    assert_eq!(
+        (stroke.as_ref().unwrap().width, fill.is_none()),
+        (2.0, true)
+    );
 }
 
 #[test]
