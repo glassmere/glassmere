@@ -32,7 +32,7 @@ members = [
 [workspace.package]
 version = "0.1.9"
 edition = "2024"
-rust-version = "1.90"
+rust-version = "1.92"
 license = "Apache-2.0"
 readme = "README.md"
 repository = "https://github.com/glassmere/glassmere"
@@ -62,7 +62,7 @@ libm = "0.2"
 ropey = "1.6"
 serde = { version = "1.0.229", default-features = false, features = ["derive", "alloc"] }
 tracing = { version = "0.1.44", default-features = false }
-taffy = { version = "0.15", default-features = false, features = ["taffy_tree", "flexbox", "grid"] }
+taffy = { version = "0.16", default-features = false, features = ["taffy_tree", "flexbox", "grid"] }
 wgpu = "30"
 winit = "0.30.13"
 # The version glyphon uses, so that both share one font system type.
