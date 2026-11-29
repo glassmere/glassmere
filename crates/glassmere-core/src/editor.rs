@@ -108,6 +108,10 @@ pub(crate) struct Editor {
     geometry_key: Option<(String, TextStyle)>,
     /// The width the geometry wraps at, for text that wraps.
     geometry_limit: Option<f32>,
+    /// The declaration epoch at which `geometry_key`'s style was last known to
+    /// be the node's text style. The style changes only while a declaration
+    /// reconciles, so in the same epoch it need not be built or compared.
+    style_epoch: Option<u64>,
     /// The inputs of the last `prepare` that found the geometry current and
     /// moved nothing. The same inputs move nothing again. Whatever writes
     /// `geometry` outside `prepare` must clear it.
@@ -221,6 +225,7 @@ impl Editor {
             scroll_x: 0.0,
             geometry_key: None,
             geometry_limit: None,
+            style_epoch: None,
             settled: None,
             wrapped: false,
             affinity: Affinity::Downstream,
@@ -678,25 +683,63 @@ impl Editor {
         (self.geometry.size.width - width + 2.0).max(0.0)
     }
 
+    #[cfg(test)]
     pub fn prepare(
         &mut self,
         measurer: &mut impl TextMeasurer,
-        mut style: TextStyle,
+        style: TextStyle,
         width: f32,
         rtl: bool,
     ) -> bool {
-        let limit = if self.wrapped {
-            (style.wrap != TextWrap::None).then_some(width)
-        } else {
-            style.wrap = TextWrap::None;
-            None
+        self.prepare_in(measurer, || style, None, width, rtl)
+    }
+
+    /// [`prepare`](Self::prepare) for a caller that knows the style cannot
+    /// have changed since `epoch` last saw this editor: then `style` is not
+    /// called, unless the text has to be shaped again.
+    pub(crate) fn prepare_in(
+        &mut self,
+        measurer: &mut impl TextMeasurer,
+        style: impl FnOnce() -> TextStyle,
+        epoch: Option<u64>,
+        width: f32,
+        rtl: bool,
+    ) -> bool {
+        let mut style = Some(style);
+        let mut build = |wrapped: bool| {
+            let mut built = (style.take().expect("the style is built once"))();
+            if !wrapped {
+                built.wrap = TextWrap::None;
+            }
+            built
+        };
+        let current = epoch.is_some() && self.style_epoch == epoch;
+        let mut built = None;
+        let limit = match &self.geometry_key {
+            Some((_, key)) if current => {
+                if self.wrapped {
+                    (key.wrap != TextWrap::None).then_some(width)
+                } else {
+                    None
+                }
+            }
+            _ => {
+                let fresh = build(self.wrapped);
+                let limit = if self.wrapped {
+                    (fresh.wrap != TextWrap::None).then_some(width)
+                } else {
+                    None
+                };
+                built = Some(fresh);
+                limit
+            }
         };
         // Most frames find the text as it was shaped, so the comparison
         // must not cost an allocation: what is shown is built only when it
         // is not simply the text.
         let same = self.geometry_limit == limit
             && self.geometry_key.as_ref().is_some_and(|(text, known)| {
-                *known == style
+                built.as_ref().is_none_or(|style| known == style)
                     && if self.masked || self.composition.is_some() {
                         *text == self.shown()
                     } else {
@@ -704,7 +747,9 @@ impl Editor {
                     }
             });
         let changed = !same;
+        self.style_epoch = epoch;
         if changed {
+            let style = built.take().unwrap_or_else(|| build(self.wrapped));
             let key = (self.shown(), style);
             self.geometry = measurer.geometry(&key.0, &key.1, limit);
             self.geometry_key = Some(key);
@@ -1409,6 +1454,35 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Within one declaration the style is not built again; in the next one
+    /// a changed style is found and the text is shaped afresh.
+    #[test]
+    fn a_style_is_built_once_per_declaration() {
+        let built = core::cell::Cell::new(0);
+        let mut editor = Editor::new("hello");
+        let prepare = |editor: &mut Editor, epoch: u64, size: f32| {
+            editor.prepare_in(
+                &mut MonospaceMeasurer,
+                || {
+                    built.set(built.get() + 1);
+                    style(size)
+                },
+                Some(epoch),
+                200.0,
+                false,
+            )
+        };
+        assert!(prepare(&mut editor, 1, 12.0));
+        let width = editor.geometry.size.width;
+        assert!(!prepare(&mut editor, 1, 12.0));
+        assert!(!prepare(&mut editor, 1, 12.0));
+        assert_eq!(built.get(), 1);
+        assert!(!prepare(&mut editor, 2, 12.0));
+        assert_eq!(built.get(), 2);
+        assert!(prepare(&mut editor, 3, 16.0));
+        assert!(editor.geometry.size.width > width);
     }
 
     /// What `single_line` does, as a plain loop.
