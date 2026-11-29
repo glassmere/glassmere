@@ -19,7 +19,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use glassmere_scene::{
-    Color, Point, Primitive, Rect, Scene, Size, TextMeasurer, TextStyle, TextWrap,
+    Color, Point, Primitive, Rect, Scene, Size, TextAlign, TextMeasurer, TextStyle, TextWrap,
 };
 mod actions;
 mod animation_state;
@@ -28,11 +28,13 @@ mod calendar_input;
 mod collection_input;
 mod control_input;
 mod control_paint;
+mod cursor;
 pub mod diagnostics;
 mod dock_input;
 mod drag_input;
 mod edge_scroll;
 mod editor_text;
+mod ellipsis;
 mod events;
 mod focus_input;
 mod handlers;
@@ -77,6 +79,8 @@ struct Preparing {
     /// Rows whose hint is measured.
     hinted: Vec<NodeId>,
     editors: Vec<NodeId>,
+    /// Text leaves that end an overlong line with an ellipsis.
+    ellipsized: Vec<NodeId>,
     /// Whether the lists hold what a walk over the nodes finds: set once
     /// `prepare_controls` has stored them, dropped by every declaration. It
     /// holds because nodes are created, removed, and given a kind, style,
@@ -94,6 +98,7 @@ impl Preparing {
         self.labelled.clear();
         self.hinted.clear();
         self.editors.clear();
+        self.ellipsized.clear();
     }
 }
 
@@ -357,12 +362,13 @@ fn overwrite(slot: &mut Primitive, source: &Primitive) {
 /// Makes `into` a copy of `from`. The room `into` has is kept when `from` fits
 /// in it and it is not more than twice the length of `from` plus 32 bytes: one
 /// long text must not leave its room to every text that comes after it.
-fn refill(into: &mut String, from: &String) {
+fn refill(into: &mut String, from: &str) {
     let room = into.capacity();
     if room >= from.len() && room <= from.len().saturating_mul(2).saturating_add(32) {
-        into.clone_from(from);
+        into.clear();
+        into.push_str(from);
     } else {
-        *into = from.clone();
+        *into = from.to_owned();
     }
 }
 
@@ -407,6 +413,8 @@ struct Node {
     changed_frame: u64,
     painted_frame: u64,
     resolved: ResolvedText,
+    /// This node or an ancestor is `Style::hidden`; set by the bounds walk.
+    hidden: bool,
     scope: Option<Box<ScopeState>>,
     tooltip: Option<Box<crate::Tooltip>>,
     anim: Option<Box<animation_state::NodeAnim>>,
@@ -418,6 +426,8 @@ struct Node {
     label_width: f32,
     /// Width of a menu item's hint, which is written along the end edge.
     hint_width: f32,
+    /// What a line that does not fit shows, for `TextOverflow::Ellipsis`.
+    ellipsis: Option<Box<ellipsis::Ellipsis>>,
     /// Consecutive frames in which all of this node's new children replaced
     /// as many removed ones.
     churn: u8,
@@ -456,7 +466,7 @@ impl Node {
 
     /// The box inside the padding.
     fn content_box(&self) -> Rect {
-        let padding = self.style.padding.max(0.0);
+        let padding = self.style.inset();
         Rect {
             x: self.bounds.x + padding,
             y: self.bounds.y + padding,
@@ -477,8 +487,23 @@ impl Node {
         )
     }
 
+    /// Whether the node can hold focus: it is a widget a press lands on, its
+    /// style has not opted out, and a scroll container scrolls. A container
+    /// that only lays things out, or scrolls nothing, is not a place for
+    /// focus to be, or for the keyboard to land on.
     fn focusable(&self) -> bool {
+        self.focus_kind()
+            && self.style.focusable
+            && (self.kind != Kind::Scroll
+                || self.scroll.maximum > 0.0
+                || self.scroll.maximum_x > 0.0)
+    }
+
+    /// Whether the kind of widget is one that a press lands on and that can
+    /// hold focus, before its style or its scrolling is asked.
+    fn focus_kind(&self) -> bool {
         self.enabled
+            && !self.hidden
             && !matches!(
                 self.control,
                 Control::Stepper
@@ -529,6 +554,16 @@ impl Node {
                     .is_some_and(|widget| widget.semantics.focusable))
     }
 
+    /// Its box does not cut off what is inside it: `Style::unclipped` on a
+    /// kind that does not scroll or float.
+    fn unclipped(&self) -> bool {
+        self.style.unclipped
+            && !matches!(
+                self.kind,
+                Kind::Scroll | Kind::Collection | Kind::TabList | Kind::Popup | Kind::Popover
+            )
+    }
+
     /// Text that is selected and copied but never edited.
     fn read_only(&self) -> bool {
         matches!(self.control, Control::SelectableText)
@@ -537,24 +572,27 @@ impl Node {
     /// A tab strip's scroll button while no tabs are hidden on its side: it
     /// is laid out but neither drawn nor reachable, and not reported.
     fn parked(&self) -> bool {
-        matches!(self.control, Control::StripScroll { .. })
-            && (self.clip.width <= 0.0 || self.clip.height <= 0.0)
+        self.hidden
+            || matches!(self.control, Control::StripScroll { .. })
+                && (self.clip.width <= 0.0 || self.clip.height <= 0.0)
     }
 
     /// Whether a press can land on this node: anything focusable or
     /// activatable, the pointer-only column sizer, and the window frame a
     /// view draws for itself.
     fn takes_pointer(&self) -> bool {
-        self.focusable()
-            || self.activatable()
-            || (self.enabled
-                && matches!(
-                    self.control,
-                    Control::Sizer { .. }
-                        | Control::TitleBar
-                        | Control::ResizeGrip(_)
-                        | Control::GridScrollbar { .. }
-                ))
+        !self.hidden
+            && (self.style.blocks_pointer
+                || self.focus_kind()
+                || self.activatable()
+                || (self.enabled
+                    && matches!(
+                        self.control,
+                        Control::Sizer { .. }
+                            | Control::TitleBar
+                            | Control::ResizeGrip(_)
+                            | Control::GridScrollbar { .. }
+                    )))
     }
 
     fn activatable(&self) -> bool {
@@ -575,7 +613,7 @@ impl Node {
             ) || self
                 .custom
                 .as_ref()
-                .is_some_and(|widget| widget.semantics.role == Role::Button))
+                .is_some_and(|widget| widget.semantics.role.is_pressed()))
     }
 
     fn semantics(&self) -> Semantics {
@@ -715,6 +753,10 @@ impl Node {
             focusable: self.focusable(),
             value: None,
             numeric: None,
+            checked: None,
+            selected: None,
+            expanded: None,
+            switch: self.kind == Kind::Switch,
         }
     }
 }
@@ -746,6 +788,11 @@ pub struct Context {
     /// A node in a title bar that took focus from a press, which shows no
     /// focus ring: a desktop's title bar never does.
     quiet_focus: Option<NodeId>,
+    /// Whether the last input that could move focus was the keyboard, which
+    /// is what shows the focus ring on a widget that takes no typed text.
+    /// True before any input, so a window that opens with something focused
+    /// shows it.
+    keyboard_modality: bool,
     pointer: Option<Point>,
     clicks: HashSet<NodeId>,
     /// The clicks a pointer made, as opposed to keys or assistive
@@ -764,6 +811,12 @@ pub struct Context {
     spare_chunks: crate::collections::FastMap<NodeId, Rc<PaintChunk>>,
     stats: FrameStats,
     geometry_dirty: bool,
+    /// A node was hidden or shown by the last bounds walk, so what the user
+    /// was focused on or holding may no longer be there to be.
+    hidden_changed: bool,
+    /// Some node is `unclipped`, so a clip says nothing about what is under
+    /// it, as when there is a popup. Set by the bounds walk.
+    has_unclipped: bool,
     /// Whether the bounds walk is the plain one the tests compare it with.
     #[cfg(test)]
     reference_walk: bool,
@@ -774,6 +827,9 @@ pub struct Context {
     popover_count: usize,
     /// How many popups the tree holds.
     popup_count: usize,
+    /// How many nodes have a `z_index` other than 0. While there are none,
+    /// painting and hit testing go through the children as they are.
+    z_count: usize,
     /// How many text areas the tree holds.
     text_area_count: usize,
     /// How many rich editors the tree holds.
@@ -876,6 +932,9 @@ pub struct Context {
     painted_overlays: Vec<Rect>,
     redraw_requested: bool,
     caret_movement: crate::CaretMovement,
+    /// The pointer over a widget that takes a press, unless a style says
+    /// otherwise; a hand by default.
+    pressable_cursor: crate::Cursor,
     direction: crate::Direction,
     #[cfg(feature = "std")]
     watched: HashMap<std::path::PathBuf, Watched>,
@@ -1045,6 +1104,7 @@ impl Default for Context {
             rich_editor: None,
             label_width: 0.0,
             hint_width: 0.0,
+            ellipsis: None,
             churn: 0,
             layout_rect: Rect::default(),
             handler: None,
@@ -1057,6 +1117,7 @@ impl Default for Context {
             changed_frame: 0,
             painted_frame: 0,
             resolved: ResolvedText::from_theme(&theme),
+            hidden: false,
             scope: None,
             tooltip: None,
         };
@@ -1073,6 +1134,7 @@ impl Default for Context {
             taken_range: None,
             keyboard_pressed: None,
             quiet_focus: None,
+            keyboard_modality: true,
             pointer: None,
             clicks: HashSet::new(),
             pointer_clicks: HashSet::new(),
@@ -1082,11 +1144,14 @@ impl Default for Context {
             spare_chunks: Default::default(),
             stats: FrameStats::default(),
             geometry_dirty: false,
+            hidden_changed: false,
+            has_unclipped: false,
             #[cfg(test)]
             reference_walk: false,
             clips_valid: false,
             popover_count: 0,
             popup_count: 0,
+            z_count: 0,
             text_area_count: 0,
             rich_editor_count: 0,
             preparing: Preparing::default(),
@@ -1140,6 +1205,7 @@ impl Default for Context {
             painted_overlays: Vec::new(),
             redraw_requested: false,
             caret_movement: crate::CaretMovement::Visual,
+            pressable_cursor: crate::Cursor::Pointer,
             direction: crate::Direction::Ltr,
             #[cfg(feature = "std")]
             watched: HashMap::new(),
@@ -1243,6 +1309,20 @@ impl Context {
     /// order inside bidirectional text. Applies to every text editor.
     pub fn set_caret_movement(&mut self, movement: crate::CaretMovement) {
         self.caret_movement = movement;
+    }
+
+    /// The pointer shown over a widget that takes a press (a button, a
+    /// check box, a tab, a link) when no `Style::cursor` says otherwise: a
+    /// hand (`Cursor::Pointer`) by default. `Cursor::Default` is what a
+    /// browser shows over a button, for an application that wants the
+    /// web's behaviour everywhere without styling every node. Text fields keep
+    /// their I-beam and dividers their resize pointers.
+    pub fn set_pressable_cursor(&mut self, cursor: crate::Cursor) {
+        self.pressable_cursor = cursor;
+    }
+
+    pub fn pressable_cursor(&self) -> crate::Cursor {
+        self.pressable_cursor
     }
 
     pub fn caret_movement(&self) -> crate::CaretMovement {
@@ -2278,14 +2358,14 @@ mod tests {
         let mut into = String::with_capacity(64);
         into.push_str("old text");
         let (room, allocation) = (into.capacity(), into.as_ptr());
-        refill(&mut into, &"a text of some length".to_owned());
+        refill(&mut into, "a text of some length");
         assert_eq!(into, "a text of some length");
         assert_eq!((into.capacity(), into.as_ptr()), (room, allocation));
 
         // A long text left room for 4096 bytes and the next one needs 5.
         let mut into = String::with_capacity(4096);
         into.push_str(&"long ".repeat(500));
-        refill(&mut into, &"short".to_owned());
+        refill(&mut into, "short");
         assert_eq!(into, "short");
         assert!(
             into.capacity() <= 2 * 5 + 32,
@@ -2295,12 +2375,12 @@ mod tests {
 
         // Too little room for the text that comes.
         let mut into = String::from("ab");
-        refill(&mut into, &"a text that does not fit".to_owned());
+        refill(&mut into, "a text that does not fit");
         assert_eq!(into, "a text that does not fit");
 
         // Nothing to put, and nothing to put it in.
         let mut into = String::new();
-        refill(&mut into, &String::new());
+        refill(&mut into, "");
         assert_eq!(into, "");
     }
 

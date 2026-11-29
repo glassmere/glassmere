@@ -136,6 +136,10 @@ impl Context {
         drop(declare_span);
         self.stats.declare = declare_started.elapsed();
         self.layout_pass(size, measurer);
+        if core::mem::take(&mut self.hidden_changed) {
+            self.repair_interaction();
+            self.note_focus();
+        }
         self.prepare_controls(measurer);
         self.update_hover();
         self.stats.elements = self.declared.get();
@@ -815,6 +819,11 @@ impl Context {
         if node.enabled != element.enabled {
             self.pending |= Dirty::PAINT | Dirty::ACCESSIBILITY;
         }
+        // Whether it is hidden is worked out by the bounds walk.
+        if node.style.hidden != element.style.hidden {
+            self.geometry_dirty = true;
+            self.pending |= Dirty::PAINT | Dirty::ACCESSIBILITY;
+        }
         if matches!(element.control, Control::Tab { selected: true, .. })
             && !matches!(node.control, Control::Tab { selected: true, .. })
         {
@@ -832,6 +841,8 @@ impl Context {
         // the move would copy a whole widget or control to leave everything
         // as it was.
         node.text = core::mem::take(&mut element.text);
+        self.z_count -= usize::from(node.style.z_index != 0);
+        self.z_count += usize::from(element.style.z_index != 0);
         node.style = core::mem::take(&mut element.style);
         node.resolved = resolved;
         node.tooltip = element.tooltip.take();
@@ -923,6 +934,7 @@ impl Context {
             Control::SelectableText => Some(Box::new(Editor::block(&element.text))),
             _ => None,
         };
+        self.z_count += usize::from(element.style.z_index != 0);
         if element.kind == Kind::Popover {
             self.popover_count += 1;
         }
@@ -944,6 +956,7 @@ impl Context {
                 rich_editor: None,
                 label_width: 0.0,
                 hint_width: 0.0,
+                ellipsis: None,
                 churn: 0,
                 layout_rect: Rect::default(),
                 handler: None,
@@ -980,6 +993,7 @@ impl Context {
                 changed_frame: self.frame,
                 painted_frame: 0,
                 resolved,
+                hidden: false,
                 scope: matches!(
                     element.kind,
                     Kind::FocusScope | Kind::Dialog | Kind::Popover
@@ -1041,6 +1055,7 @@ impl Context {
         {
             self.taken_range = None;
         }
+        self.z_count -= usize::from(node.style.z_index != 0);
         if node.kind == Kind::Popover {
             self.popover_count -= 1;
         }
