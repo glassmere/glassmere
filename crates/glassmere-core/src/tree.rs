@@ -23,6 +23,7 @@ use glassmere_scene::{
 };
 mod actions;
 mod animation_state;
+mod bound;
 mod calendar_input;
 mod collection_input;
 mod control_input;
@@ -430,6 +431,20 @@ struct Node {
     /// an observed state declares again; in any other it only repaints.
     observed: core::cell::Cell<bool>,
     observing: core::cell::Cell<bool>,
+    /// The text this label follows, and the version of it last shown. Set
+    /// only by a declaration; `Context::refresh_bound` is what reads it.
+    bound: Option<Box<Bound>>,
+}
+
+/// An element declared with a text source: its sequence number, the source
+/// and the version of it the declared text was read at.
+type DeclaredBound = (u32, Rc<dyn crate::TextSource>, u64);
+
+/// A label's text source: shown again when its version moves, whether or
+/// not the view ran.
+struct Bound {
+    source: Rc<dyn crate::TextSource>,
+    seen: u64,
 }
 
 impl Node {
@@ -938,8 +953,28 @@ pub struct Context {
     queued: Vec<(NodeId, Queued)>,
     /// Elements whose hover or focus the view read before their node existed.
     observed_new: core::cell::RefCell<Vec<u32>>,
+    /// Elements declared with a text source this frame, with the version of
+    /// it they were declared at, in the order they were declared.
+    bound_new: core::cell::RefCell<Vec<DeclaredBound>>,
+    /// The nodes that follow a text source.
+    bound_nodes: Vec<NodeId>,
     /// Something the view reads may have changed since it last declared.
     view_stale: bool,
+    /// Input arrived that handlers answered in full. It declares the view
+    /// through the messages they send, and only when the application does
+    /// not say that the view reads nothing those change; see
+    /// `App::view_state`.
+    view_stale_handled: bool,
+    /// Whether the declaration running now read the offset of a scroll area,
+    /// as a grid that declares only the rows in view does, and whether the
+    /// last one did. A wheel step that moves a plain scroll area declares the
+    /// view again only in the second case: nothing else reads the offset.
+    reading_scroll: core::cell::Cell<bool>,
+    view_reads_scroll: bool,
+    /// What the wheel step in progress moved: a plain scroll area, whose
+    /// offset only the kernel uses, and anything else, which the view reads.
+    wheel_moved_plain: bool,
+    wheel_moved_other: bool,
     /// The dock being declared or reconciled, whose panels are found by id
     /// wherever they sit. A cell because `Ui` only holds a shared reference
     /// to the context.
@@ -1007,6 +1042,7 @@ impl Default for Context {
             handler: None,
             observed: core::cell::Cell::new(false),
             observing: core::cell::Cell::new(false),
+            bound: None,
             control: Control::None,
             editor: None,
             changed: Dirty::all(),
@@ -1147,7 +1183,14 @@ impl Default for Context {
             lost_selections: Default::default(),
             queued: Vec::new(),
             observed_new: core::cell::RefCell::new(Vec::new()),
+            bound_new: core::cell::RefCell::new(Vec::new()),
+            bound_nodes: Vec::new(),
             view_stale: true,
+            view_stale_handled: false,
+            reading_scroll: core::cell::Cell::new(false),
+            view_reads_scroll: false,
+            wheel_moved_plain: false,
+            wheel_moved_other: false,
             dock: core::cell::Cell::new(None),
             panels: HashMap::new(),
             calendar_views: HashMap::new(),
@@ -1314,6 +1357,12 @@ impl Context {
 
     pub fn direction(&self) -> crate::Direction {
         self.direction
+    }
+
+    /// The text the theme gives a view that sets nothing: what `Ui::text_style`
+    /// starts from.
+    pub(crate) fn base_text(&self) -> ResolvedText {
+        self.root_text()
     }
 
     fn root_text(&self) -> ResolvedText {
@@ -1679,10 +1728,21 @@ impl Context {
         }
     }
 
+    /// The view read the offset of a scroll area to decide what to declare.
+    pub(crate) fn note_scroll_read(&self) {
+        self.reading_scroll.set(true);
+    }
+
     /// The view read the hover or focus of an element whose node does not
     /// exist yet; it is observed from the moment it is created.
     pub(crate) fn observe_element(&self, seq: u32) {
         self.observed_new.borrow_mut().push(seq);
+    }
+
+    /// The element just declared follows `source`, which was at `version`
+    /// when its text was read.
+    pub(crate) fn bind_element(&self, seq: u32, source: Rc<dyn crate::TextSource>, version: u64) {
+        self.bound_new.borrow_mut().push((seq, source, version));
     }
 
     pub(crate) fn count_skipped(&self) {
@@ -2373,12 +2433,23 @@ mod tests {
         assert_eq!(root.count(), context.scene.primitives.len());
         counted(&root);
 
-        // A row draws a clip, its text and the pop, which is 3. The view draws
-        // its clip, the rows, the thumb of its scroll bar and the pop: 12. The
-        // root has a clip and a pop around the view: 14.
+        // A row draws a clip, its text and the pop, which is 3, and a row the
+        // view clips away draws nothing. The view draws its clip, the rows in
+        // it, the thumb of its scroll bar and the pop: 3 and 3 for each. The
+        // root has a clip and a pop around the view: 2 more. Rows are 33 px
+        // apart in a view of 30, so one of the three shows.
+        let visible = context
+            .nodes
+            .values()
+            .filter(|node| {
+                node.kind == Kind::Label && node.clip.width > 0.0 && node.clip.height > 0.0
+            })
+            .count();
+        assert_eq!(visible, 1);
         let report = context.memory();
         assert_eq!((report.nodes, report.cached_nodes), (5, 5));
-        assert_eq!(report.cached_primitives, 14 + 12 + 3 * 3);
+        let rows = 3 * visible;
+        assert_eq!(report.cached_primitives, (2 + 3 + rows) + (3 + rows) + rows);
         let mut flattened = 0;
         for node in context.nodes.values() {
             let mut flat = Vec::new();
