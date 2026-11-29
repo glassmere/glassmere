@@ -950,7 +950,7 @@ impl Context {
         self.nodes.insert(
             id,
             Node {
-                anim: animation_state::NodeAnim::entering(element.style.enter),
+                anim: animation_state::NodeAnim::entering(element.style.enter.as_deref().copied()),
                 area: None,
                 rich: None,
                 rich_editor: None,

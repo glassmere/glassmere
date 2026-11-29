@@ -169,8 +169,8 @@ impl Context {
                 layer: layer_for(target.opacity, target.transform.to_affine(bounds)),
             };
         }
-        let transition = node.style.transition;
-        let animation = node.style.animation.clone();
+        let transition = node.style.transition.as_deref().copied();
+        let animation = node.style.animation.as_deref().cloned();
         let layout_rect = node.layout_rect;
         let anim = node.anim.get_or_insert_with(Default::default);
         let mut running = false;
@@ -297,7 +297,7 @@ impl Context {
         }
         let now = self.now;
         let node = self.nodes.get_mut(&id).unwrap();
-        let Some(transition) = node.style.layout_transition else {
+        let Some(transition) = node.style.layout_transition.as_deref().copied() else {
             return;
         };
         let anim = node.anim.get_or_insert_with(Default::default);
@@ -328,7 +328,7 @@ impl Context {
         let Some(node) = self.nodes.get(&id) else {
             return;
         };
-        let Some(effect) = node.style.exit else {
+        let Some(effect) = node.style.exit.as_deref().copied() else {
             for child in node.children.clone() {
                 self.capture_ghosts(child);
             }
