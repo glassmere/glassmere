@@ -709,8 +709,8 @@ fn apply(style: &mut Style, key: &str, value: &str) -> Result<(), String> {
         }
         "opacity" => style.opacity = number(value)?,
         "translate" | "scale" | "rotate" => transform(&mut style.transform, key, value)?,
-        "transition" => style.transition = Some(transition(value)?),
-        "layout-transition" => style.layout_transition = Some(transition(value)?),
+        "transition" => style.transition = Some(Box::new(transition(value)?)),
+        "layout-transition" => style.layout_transition = Some(Box::new(transition(value)?)),
         "enter-opacity" | "enter-translate" | "enter-scale" | "enter-rotate"
         | "enter-transition" => {
             effect(&mut style.enter, &key[6..], value)?;
@@ -857,7 +857,7 @@ fn apply(style: &mut Style, key: &str, value: &str) -> Result<(), String> {
                     if let Some(old) = &style.background_image {
                         (image.fit, image.slice, image.tint) = (old.fit, old.slice, old.tint);
                     }
-                    Some(image)
+                    Some(Box::new(image))
                 }
             };
         }
@@ -1090,11 +1090,13 @@ fn transition(value: &str) -> Result<Transition, String> {
     Ok(result)
 }
 
-fn effect(target: &mut Option<Effect>, property: &str, value: &str) -> Result<(), String> {
-    let effect = target.get_or_insert(Effect {
-        opacity: 1.0,
-        transform: Transform::IDENTITY,
-        transition: Transition::new(150),
+fn effect(target: &mut Option<Box<Effect>>, property: &str, value: &str) -> Result<(), String> {
+    let effect = target.get_or_insert_with(|| {
+        Box::new(Effect {
+            opacity: 1.0,
+            transform: Transform::IDENTITY,
+            transition: Transition::new(150),
+        })
     });
     match property {
         "opacity" => effect.opacity = number(value)?,

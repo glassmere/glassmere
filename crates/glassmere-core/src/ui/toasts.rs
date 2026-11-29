@@ -60,9 +60,9 @@ impl<'a, M: 'static> Ui<'a, M> {
                     radius: 10.0,
                     align_items: Align::Center,
                     background: Some(theme.popup),
-                    enter: Some(Effect::slide(0.0, 16.0, 180)),
-                    exit: Some(Effect::fade(160)),
-                    layout_transition: Some(Transition::new(160)),
+                    enter: Some(Box::new(Effect::slide(0.0, 16.0, 180))),
+                    exit: Some(Box::new(Effect::fade(160))),
+                    layout_transition: Some(Box::new(Transition::new(160))),
                     ..Style::default()
                 };
                 ui.group(

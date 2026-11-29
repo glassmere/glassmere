@@ -685,10 +685,10 @@ fn an_exiting_node_repaints_its_ghost_and_not_the_window() {
                     ui.keyed("toast", |ui| {
                         ui.label(Label::new("Saved").style(Style {
                             background: Some(Color::rgb(40, 120, 60)),
-                            exit: Some(Effect {
+                            exit: Some(Box::new(Effect {
                                 transition: Transition::new(200).easing(Easing::Linear),
                                 ..Effect::slide(0.0, 12.0, 200)
-                            }),
+                            })),
                             ..Style::default()
                         }))
                     });

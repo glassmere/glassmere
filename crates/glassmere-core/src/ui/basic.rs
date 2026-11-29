@@ -78,7 +78,7 @@ impl<'a, M: 'static> Ui<'a, M> {
             style: Style {
                 wrap: TextWrap::None,
                 ..switch.style.unwrap_or(Style {
-                    transition: Some(Transition::new(120)),
+                    transition: Some(Box::new(Transition::new(120))),
                     ..Style::button()
                 })
             },

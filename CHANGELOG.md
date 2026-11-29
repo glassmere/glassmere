@@ -51,6 +51,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - The minimum supported Rust version is 1.92, up from 1.90, because muda 0.22, rfd 0.18 and tray-icon 0.27 need it. taffy is 0.16.
+- `Style::transition`, `layout_transition`, `enter`, `exit`, `animation` and `background_image` are `Option<Box<_>>`, as `gradient` and `shadow` are, so a node that sets none of them carries a pointer for each: `Style` is 552 bytes, down from 912 in 0.1.9 (776 in 0.1.8), and building, moving and comparing one for every node of a frame is faster. The setters (`Style::transition(..)` and the like) and the stylesheet are unchanged; code that assigns the fields wraps the value in `Box::new`.
 - `Stroke` is no longer `Copy`, because its dash pattern is a `Vec`. `Primitive::Path`'s `fill` is an `Option<Fill>`, which holds a brush and a fill rule; `Some(color.into())` gives a solid fill.
 - A gradient whose start and end are the same point paints its last stop on the GPU as well as on the CPU. The GPU used to paint the first stop.
 - wgpu 30. It is part of the public API through `AppOptions::gpu`, `CustomDraw` and the renderer, so an application that draws with wgpu itself needs wgpu 30 too.

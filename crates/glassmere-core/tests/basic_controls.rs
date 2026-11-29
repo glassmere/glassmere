@@ -545,7 +545,7 @@ fn a_switch_that_does_not_change_is_idle_whatever_its_transition() {
         ui.keyed("wifi", |ui| {
             ui.switch(
                 Switch::new("Wi-Fi").style(Style {
-                    transition: Some(Transition::new(400)),
+                    transition: Some(Box::new(Transition::new(400))),
                     ..Style::button()
                 }),
                 false,

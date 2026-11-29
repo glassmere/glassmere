@@ -367,7 +367,7 @@ pub struct Style {
     /// nodes have none.
     pub shadow: Option<Box<Shadow>>,
     /// Painted over `background` and under the content; see `BackgroundImage`.
-    pub background_image: Option<crate::BackgroundImage>,
+    pub background_image: Option<Box<crate::BackgroundImage>>,
     pub foreground: Option<Color>,
     pub font_size: Option<f32>,
     pub font_family: Option<FontFamily>,
@@ -414,15 +414,15 @@ pub struct Style {
     /// accessibility keep using the untransformed bounds.
     pub transform: Transform,
     /// Animates background, foreground, radius, opacity and transform changes.
-    pub transition: Option<Transition>,
+    pub transition: Option<Box<Transition>>,
     /// Animates the node from its previous position and size after layout moves it.
-    pub layout_transition: Option<Transition>,
+    pub layout_transition: Option<Box<Transition>>,
     /// Played from this look when the node first appears.
-    pub enter: Option<Effect>,
+    pub enter: Option<Box<Effect>>,
     /// Played toward this look after the node is removed; the fading image is
     /// not interactive.
-    pub exit: Option<Effect>,
-    pub animation: Option<Animation>,
+    pub exit: Option<Box<Effect>>,
+    pub animation: Option<Box<Animation>>,
     /// Takes the node out of flow and places its top-left corner at this
     /// offset from the parent's top-left corner.
     pub offset: Option<(f32, f32)>,
@@ -730,6 +730,12 @@ macro_rules! setter {
             self
         }
     };
+    ($name:ident, $field:ident, $type:ty, boxed) => {
+        pub fn $name(mut self, value: $type) -> Self {
+            self.$field = Some(Box::new(value));
+            self
+        }
+    };
 }
 
 /// A ramp of colours filling a node. `from` and `to` are in the node's own
@@ -882,7 +888,7 @@ impl Style {
         background_image,
         background_image,
         crate::BackgroundImage,
-        some
+        boxed
     );
     setter!(padding, padding, f32);
     setter!(padding_sides, padding_sides, Edges, some);
@@ -997,11 +1003,11 @@ impl Style {
     setter!(text_overflow, text_overflow, TextOverflow);
     setter!(opacity, opacity, f32);
     setter!(transform, transform, Transform);
-    setter!(transition, transition, Transition, some);
-    setter!(layout_transition, layout_transition, Transition, some);
-    setter!(enter, enter, Effect, some);
-    setter!(exit, exit, Effect, some);
-    setter!(animation, animation, Animation, some);
+    setter!(transition, transition, Transition, boxed);
+    setter!(layout_transition, layout_transition, Transition, boxed);
+    setter!(enter, enter, Effect, boxed);
+    setter!(exit, exit, Effect, boxed);
+    setter!(animation, animation, Animation, boxed);
     setter!(direction, direction, Direction, some);
     setter!(blocks_pointer, blocks_pointer, bool);
     /// See [`Style::offset_end`].

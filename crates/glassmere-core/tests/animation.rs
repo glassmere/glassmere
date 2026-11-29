@@ -417,21 +417,21 @@ fn stylesheets_declare_transitions_transforms_and_effects() {
     assert_eq!(style.transform.scale, (1.5, 2.0));
     assert_eq!(style.transform.rotate, 45.0);
     assert_eq!(
-        style.transition,
-        Some(Transition::new(150).easing(Easing::EaseInOut).delay(20))
+        style.transition.as_deref(),
+        Some(&Transition::new(150).easing(Easing::EaseInOut).delay(20))
     );
     assert_eq!(
-        style.layout_transition,
-        Some(Transition::new(200).easing(Easing::CubicBezier(0.2, 0.0, 0.0, 1.0)))
+        style.layout_transition.as_deref(),
+        Some(&Transition::new(200).easing(Easing::CubicBezier(0.2, 0.0, 0.0, 1.0)))
     );
-    let enter = style.enter.unwrap();
+    let enter = style.enter.as_deref().unwrap();
     assert_eq!(enter.opacity, 0.0);
     assert_eq!(enter.transform.translate, (0.0, 12.0));
     assert_eq!(
         enter.transition,
         Transition::new(120).easing(Easing::Linear)
     );
-    let exit = style.exit.unwrap();
+    let exit = style.exit.as_deref().unwrap();
     assert_eq!((exit.opacity, exit.transform.scale), (1.0, (0.8, 0.8)));
     let hover = style.states.as_ref().unwrap().hover;
     assert_eq!(hover.opacity, Some(0.5));
