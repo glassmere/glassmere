@@ -3,6 +3,9 @@
 use crate::{Color, GradientStop, Point, Rect};
 use alloc::vec::Vec;
 
+mod svg;
+pub use svg::SvgPathError;
+
 /// A shape of straight and curved segments, in the same logical coordinates
 /// as the rest of the scene. Each `move_to` starts a subpath; `close` joins a
 /// subpath back to where it started. A fill says by `FillRule` which points

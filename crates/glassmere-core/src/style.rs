@@ -531,6 +531,27 @@ impl Style {
         self
     }
 
+    /// A container that lays its children out as `display: flex` does in CSS,
+    /// for someone who knows how that behaves: no gap between children
+    /// (`gap` 0, where the default is 12), children that shrink when they do
+    /// not fit (`shrink` 1, where the default lets them overflow), and
+    /// children that stretch across the other axis (`align_items` stretch,
+    /// where the default keeps their own size). Everything else is the default,
+    /// and is set with the same methods:
+    /// `Style::web().width(Length::Px(200.0)).padding(8.0)`.
+    ///
+    /// The `shrink` is the container's own, as a child of a flex container
+    /// has `flex-shrink: 1` in CSS: give it to each child that should give way
+    /// (`child.shrink(1.0)`), or build the children from `Style::web()` too.
+    pub fn web() -> Self {
+        Self {
+            gap: 0.0,
+            shrink: 1.0,
+            align_items: Align::Stretch,
+            ..Self::default()
+        }
+    }
+
     /// Themed control surface with the default control padding and radius.
     pub fn button() -> Self {
         Self {
@@ -753,8 +774,8 @@ impl Style {
                 Flow::Row | Flow::Column => Display::Flex,
             },
             size: Size {
-                width: dimension(self.width),
-                height: dimension(self.height),
+                width: dimension(bounded(self.width, self.min_width, self.max_width)),
+                height: dimension(bounded(self.height, self.min_height, self.max_height)),
             },
             min_size: Size {
                 width: minimum(self.min_width),
@@ -825,6 +846,26 @@ impl Style {
             ..taffy::Style::default()
         }
     }
+}
+
+/// An explicit pixel size held to its own minimum and maximum, as CSS holds
+/// `width: 400px; max-width: 100px` to 100. The layout engine sizes a
+/// container from its children's sizes before it applies their limits, so
+/// a parent of such a child would otherwise be as large as the size that was
+/// asked for and not the size the child ends up. Anything that is not a pixel
+/// size against pixel limits is left to the engine.
+fn bounded(size: Length, min: Length, max: Length) -> Length {
+    let Length::Px(mut value) = size else {
+        return size;
+    };
+    if let Length::Px(max) = max {
+        value = value.min(max);
+    }
+    if let Length::Px(min) = min {
+        // A minimum above the maximum wins, as in CSS.
+        value = value.max(min);
+    }
+    Length::Px(value)
 }
 
 /// Concrete text properties after inheritance; what measurement and paint use.
