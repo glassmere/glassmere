@@ -233,12 +233,14 @@ mod enabled {
     /// would wake the loop and a chosen command would wait for unrelated
     /// input. Once a handler is set, muda's own channel stays empty.
     pub(crate) fn wake_on_menu_events(wake: crate::wakeup::WakeHandle) {
-        muda::MenuEvent::set_event_handler(Some(move |event: muda::MenuEvent| {
-            if let Ok(mut chosen) = CHOSEN.lock() {
-                chosen.push(event.id.0);
-            }
-            wake.request_redraw();
-        }));
+        muda::MenuEvent::set_event_handler(Some(std::sync::Arc::new(
+            move |event: muda::MenuEvent| {
+                if let Ok(mut chosen) = CHOSEN.lock() {
+                    chosen.push(event.id.0);
+                }
+                wake.request_redraw();
+            },
+        )));
     }
 
     /// Commands chosen in a platform menu since the last call.
