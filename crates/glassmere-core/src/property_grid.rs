@@ -1,5 +1,6 @@
 use crate::Style;
-use std::collections::HashSet;
+use crate::collections::HashSet;
+use alloc::string::String;
 
 /// What a property grid sends when the user does something to it. A value
 /// names its row by path, such as `Layout/Width`; the grid's own state (the
@@ -37,6 +38,26 @@ pub enum PropertyMsg {
         path: String,
         value: glassmere_scene::Color,
     },
+}
+
+/// A fieldless enum that a property grid edits as a drop-down of its
+/// variants. `#[derive(PropertyChoice)]` implements it, and
+/// `#[derive(Properties)]` edits a field of such a type through it.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` has no property editor",
+    label = "no editor for a field of this type",
+    note = "derive `PropertyChoice` for an enum, or mark the field `#[property(skip)]`, \
+            `#[property(readonly)]`, `#[property(flatten)]` or `#[property(with = function)]`"
+)]
+pub trait PropertyChoice: Sized {
+    /// What the drop-down lists, one name per variant in declaration order.
+    const NAMES: &'static [&'static str];
+
+    /// The position of this variant in `NAMES`.
+    fn index(&self) -> usize;
+
+    /// The variant at `index` in `NAMES`, and the last one past the end.
+    fn from_index(index: usize) -> Self;
 }
 
 /// What a property grid remembers between frames. The app owns it, so it can
@@ -88,7 +109,8 @@ pub struct PropertyGridOptions {
     pub label: String,
     /// Whether the filter box shows.
     pub filter: bool,
-    /// Rows scroll inside this height; `None` lets the grid grow.
+    /// Rows scroll inside this height, and only the ones in view are
+    /// declared; `None` lets the grid grow and declares every row.
     pub height: Option<f32>,
     /// Style of the whole grid; full width unless it says otherwise.
     pub style: Style,

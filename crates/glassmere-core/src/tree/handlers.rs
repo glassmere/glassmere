@@ -7,6 +7,9 @@ use crate::WindowId;
 use crate::app::Shared;
 use crate::app::{Handler, HandlerSlab, Requests};
 use crate::collection::CollectionInput;
+use alloc::boxed::Box;
+use alloc::string::String;
+use alloc::vec::Vec;
 
 impl Context {
     /// Input for `id` that no handler will answer waits for a declaration
@@ -93,7 +96,7 @@ impl Context {
 
     /// The slab of the `App` driving this context, taken out so that the
     /// nodes can be changed beside it. Put it back with `self.handlers`.
-    fn take_slab<M: 'static>(&mut self) -> Box<dyn std::any::Any> {
+    fn take_slab<M: 'static>(&mut self) -> Box<dyn core::any::Any> {
         let slab = self
             .handlers
             .take()
@@ -121,7 +124,7 @@ impl Context {
         }
         let mut boxed = self.take_slab::<M>();
         let slab = boxed.downcast_mut::<HandlerSlab<M>>().unwrap();
-        let mut queued = std::mem::take(&mut self.queued);
+        let mut queued = core::mem::take(&mut self.queued);
         for (id, kind) in queued.drain(..) {
             let Some(node) = self.nodes.get(&id) else {
                 continue;
@@ -158,26 +161,26 @@ impl Context {
                             .copied()
                     });
                     if let (true, Some(field)) = (enabled && self.clicks.contains(&id), field)
-                        && let Some(Handler::Number { on, options }) = self
+                        && let Some(Handler::Number { on, options, mixed }) = self
                             .nodes
                             .get(&field)
                             .and_then(|node| node.handler)
                             .and_then(|slot| slab.slots[slot as usize].as_ref())
                     {
-                        self.commit_number(field, *steps, on.as_ref(), options, out);
+                        self.commit_number(field, *steps, on.as_ref(), options, *mixed, out);
                     }
                 }
-                (Queued::Update, Handler::Number { on, options }) => {
+                (Queued::Update, Handler::Number { on, options, mixed }) => {
                     // Only steps commit; typed text waits for Enter or leaving.
                     if let Some(ControlUpdate::Number(steps)) = self.updates.remove(&id)
                         && enabled
                     {
-                        self.commit_number(id, steps, on.as_ref(), options, out);
+                        self.commit_number(id, steps, on.as_ref(), options, *mixed, out);
                     }
                 }
-                (Queued::Submit, Handler::Number { on, options }) => {
+                (Queued::Submit, Handler::Number { on, options, mixed }) => {
                     if enabled && self.submitted.contains(&id) {
-                        self.commit_number(id, 0.0, on.as_ref(), options, out);
+                        self.commit_number(id, 0.0, on.as_ref(), options, *mixed, out);
                     }
                 }
                 (
@@ -292,13 +295,15 @@ impl Context {
     /// its declared number when it has none. `on` of the result is sent when
     /// it differs from the declared number. Either way the field then shows
     /// the committed number and forgets the draft, so text that does not
-    /// parse reverts without a message.
+    /// parse reverts without a message. A `mixed` field has no declared
+    /// number to differ from: a parsed number or a step always sends.
     fn commit_number<M>(
         &mut self,
         id: NodeId,
         steps: f64,
         on: &dyn Fn(f64) -> M,
         options: &NumberOptions,
+        mixed: bool,
         out: &mut Vec<M>,
     ) {
         let Some(node) = self.nodes.get(&id).filter(|node| node.enabled) else {
@@ -319,17 +324,14 @@ impl Context {
             .as_ref()
             .map_or_else(String::new, |editor| editor.text.clone());
         let drafting = *draft || text != *value;
-        let base = if drafting {
-            options.parse_in(self, &text).unwrap_or(declared)
-        } else {
-            declared
-        };
+        let typed = drafting.then(|| options.parse_in(self, &text)).flatten();
+        let base = typed.unwrap_or(declared);
         let next = if steps != 0.0 {
             options.constrain(base + steps * options.step)
         } else {
             base
         };
-        if next != declared {
+        if next != declared || (mixed && (typed.is_some() || steps != 0.0)) {
             out.push(on(next));
         }
         let shown = options.format_in(self, next);
@@ -363,7 +365,7 @@ impl Context {
         view: impl FnOnce(&mut Ui<'_, M>),
     ) -> FrameStats {
         let mut boxed = self.take_slab::<M>();
-        let mut frame = std::mem::take(&mut boxed.downcast_mut::<HandlerSlab<M>>().unwrap().frame);
+        let mut frame = core::mem::take(&mut boxed.downcast_mut::<HandlerSlab<M>>().unwrap().frame);
         self.handlers = Some(boxed);
         self.declare(size, measurer, &mut frame, view);
         let mut boxed = self.take_slab::<M>();
@@ -432,6 +434,7 @@ impl Context {
         self.start_grid_timers();
         self.update_long_presses();
         self.update_track_hold();
+        self.update_menu_dwell();
     }
 
     /// Whether something the view reads changed since it last declared,
@@ -512,6 +515,7 @@ impl Context {
             self.paste_requested = true;
         }
         // One dialog at a time: the next waits for the answer to this one.
+        #[cfg(feature = "std")]
         if !requests.file_busy.contains(&window)
             && let Some(first) = requests
                 .files
@@ -546,6 +550,7 @@ impl Context {
         self.clip_in.take()
     }
 
+    #[cfg(feature = "std")]
     pub(crate) fn take_chosen_files(&mut self) -> Option<Vec<std::path::PathBuf>> {
         self.chosen_files.take()
     }
@@ -553,8 +558,10 @@ impl Context {
     /// Focuses the focusable widget declared with this key, wherever it is.
     pub(crate) fn focus_named(&mut self, key: &str) {
         let target = self.nodes.iter().find_map(|(id, node)| {
-            (matches!(&node.key, WidgetKey::Named(name) if name == key) && node.focusable())
-                .then_some(*id)
+            (matches!(&node.key, WidgetKey::Named(name) if name == key)
+                && node.focusable()
+                && self.attached(*id))
+            .then_some(*id)
         });
         if let Some(target) = target {
             self.focus_control(target);

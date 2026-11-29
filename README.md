@@ -75,7 +75,7 @@ Green is used and tested by hand, yellow builds and passes tests but has gaps or
 ## What is in it
 
 - **Layout:** flex and grid through Taffy, with tracks, explicit placement and spans, min/max, aspect ratio and full alignment. Right-to-left windows mirror layout and widgets.
-- **Controls:** buttons, checkboxes, radios, sliders, combo boxes, menus, password fields, number fields, autocomplete, tabs, split panes, tooltips, popovers, context menus, dialogs, toasts and a command palette.
+- **Controls:** buttons, checkboxes, radios, switches, collapsible sections, links, selectable text, sliders and range sliders, progress bars and spinners, combo boxes, a calendar and a date picker, menus, password fields, number fields, autocomplete, tabs, split panes, tooltips, popovers, context menus, dialogs, toasts and a command palette.
 - **Collections:** virtualized lists, trees and a data grid with sorting, filtering, frozen columns, a cell cursor and typed in-place editing. Also a property grid with `#[derive(Properties)]`.
 - **Text:** a single-line field, a virtualized code editor over a rope with syntect highlighting, find and replace, multiple cursors and diagnostics, and a WYSIWYG rich text editor that saves Markdown. BiDi caret movement and IME composition.
 - **Docking:** tab groups in a split tree, floating groups, detached OS windows and a layout the application owns and can save.
@@ -98,6 +98,7 @@ cargo run -p glassmere-examples --example platform --features platform
 | Example | Shows |
 | --- | --- |
 | `counter` | The smallest app. |
+| `bindings` | A form whose fields are bound to the state, with no message per field. |
 | `controls` | Text editing and the standard controls. |
 | `application` | 50,000-row list, tree and grid, commands, drag and drop, two windows. |
 | `workbench` | Scrolling, components, a custom control and updates from a worker thread. |
@@ -114,17 +115,26 @@ cargo run -p glassmere-examples --example platform --features platform
 | `images` | Image formats, fit modes, tinted icons, dragging a file out. |
 | `gestures` | Pan, pinch and rotate. |
 | `localization` | Fluent catalogs and switching language at run time. Add `-p glassmere-examples --features icu` for CLDR formatting. |
+| `dates` | A calendar and date pickers over a range of days, with the language and theme switched at run time. Add `-p glassmere-examples --features icu` for CLDR dates. |
 | `tasks` | Cancellable background jobs. |
 | `reactive` | The optional signal store. |
 | `titlebar` | A window that draws its own title bar. |
 | `windows` | Several windows sharing one app. |
 | `platform` | File dialogs, notifications, tray and menu. Needs the `platform` feature, as above. |
+| `embedded` | The firmware of [`examples/embedded-firmware`](examples/embedded-firmware) in a window, drawn by the embedded renderer. |
+| `markup` | A view written in [`examples/markup.glass`](examples/markup.glass), reloaded as the file changes. |
 | `dials` | [`examples/dial-widget`](examples/dial-widget): a custom widget crate built only on the public API. |
 
 To work on an app with hot restart:
 
 ```sh
 cargo run -p glassmere-dev -- -p glassmere-examples --example counter
+```
+
+To preview and edit a markup view:
+
+```sh
+cargo run -p glassmere-designer -- examples/markup.glass
 ```
 
 ## Guides
@@ -135,10 +145,13 @@ cargo run -p glassmere-dev -- -p glassmere-examples --example counter
 | [State](docs/state.md) | Where state lives, threads, docking layouts and the reactive store. |
 | [Widgets](docs/widgets.md) | The built-in controls and writing your own. |
 | [Styling](docs/styling.md) | Styles, themes, stylesheets, motion and direction. |
+| [Markup and the designer](docs/markup.md) | Views in `.glass` files, live reload and the visual editor. |
 | [Text](docs/text.md) | Fields, editors, IME, clipboard and localization. |
 | [Platform](docs/platform.md) | Windows, graphics backends, input, native services and the dev runner. |
 | [Accessibility](docs/accessibility.md) | What each node exposes and how to test it. |
 | [Performance](docs/performance.md) | What a frame costs and how to see it. |
+| [Measuring and profiling](docs/profiling.md) | Benchmarks, flamegraphs and where a frame's time goes. |
+| [Embedded](docs/embedded.md) | Running on a microcontroller: `no_std`, framebuffers, bitmap fonts. |
 | [Renderers](docs/renderers.md) | The scene contract and writing a renderer. |
 | [API stability](docs/api-stability.md) | What is public and how it changes. |
 | [Known limitations](docs/limitations.md) | What does not work yet. |
@@ -153,6 +166,7 @@ cargo run -p glassmere-dev -- -p glassmere-examples --example counter
 | `glassmere-text` | Font loading and shaping on cosmic-text, shared by both renderers. |
 | `glassmere-render-wgpu` | The GPU renderer. |
 | `glassmere-render-cpu` | A software renderer for headless use, screenshots and as a fallback. |
+| `glassmere-embedded` | A `no_std` renderer and app loop for microcontroller displays: plain framebuffers, bitmap fonts. |
 | `glassmere-winit` | Windows, input, AccessKit and presentation. |
 | `glassmere-win32` | Windows 11 snap layouts. The only crate with `unsafe`. |
 | `glassmere-image` | Image decoding and the background loader. |
@@ -162,6 +176,9 @@ cargo run -p glassmere-dev -- -p glassmere-examples --example counter
 | `glassmere-devtools` | The inspector. |
 | `glassmere-testing` | Headless test harness. |
 | `glassmere-dev` | The hot-restart runner. |
+| `glassmere-bench` | Benchmarks and the profiling runner. Not published. |
+| `glassmere-markup` | Views read from `.glass` markup files at run time. |
+| `glassmere-designer` | Live preview and visual editor for markup files. |
 
 ## Building
 

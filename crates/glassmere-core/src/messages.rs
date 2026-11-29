@@ -2,7 +2,11 @@
 //! (the `glassmere-fluent` crate provides one for Fluent catalogs); `Ui::tr`
 //! looks a key up in it, then in the framework's built-in English, and shows
 //! the key itself when neither has it.
-use std::fmt::Write as _;
+use alloc::borrow::ToOwned;
+use alloc::boxed::Box;
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::fmt::Write as _;
 
 /// A value substituted into a message.
 #[derive(Clone, Debug, PartialEq)]
@@ -82,6 +86,8 @@ pub const BUILTIN_MESSAGES: &[(&str, &str)] = &[
     ("glassmere-property-expand", "Expand { $name }"),
     ("glassmere-property-collapse", "Collapse { $name }"),
     ("glassmere-property-reset", "Reset { $name }"),
+    ("glassmere-property-mixed", "Mixed"),
+    ("glassmere-property-set", "Set { $name }"),
     ("glassmere-splitter", "Splitter"),
     ("glassmere-dock-floating", "Floating panel"),
     ("glassmere-dock-move", "Move floating panel"),
@@ -94,6 +100,37 @@ pub const BUILTIN_MESSAGES: &[(&str, &str)] = &[
     ("glassmere-maximize", "Maximize"),
     ("glassmere-restore", "Restore"),
     ("glassmere-close", "Close"),
+    ("glassmere-range-minimum", "{ $name } minimum"),
+    ("glassmere-range-maximum", "{ $name } maximum"),
+    ("glassmere-calendar-title", "{ $month } { $year }"),
+    ("glassmere-calendar-previous", "Previous month"),
+    ("glassmere-calendar-next", "Next month"),
+    ("glassmere-month-1", "January"),
+    ("glassmere-month-2", "February"),
+    ("glassmere-month-3", "March"),
+    ("glassmere-month-4", "April"),
+    ("glassmere-month-5", "May"),
+    ("glassmere-month-6", "June"),
+    ("glassmere-month-7", "July"),
+    ("glassmere-month-8", "August"),
+    ("glassmere-month-9", "September"),
+    ("glassmere-month-10", "October"),
+    ("glassmere-month-11", "November"),
+    ("glassmere-month-12", "December"),
+    ("glassmere-weekday-1", "Monday"),
+    ("glassmere-weekday-2", "Tuesday"),
+    ("glassmere-weekday-3", "Wednesday"),
+    ("glassmere-weekday-4", "Thursday"),
+    ("glassmere-weekday-5", "Friday"),
+    ("glassmere-weekday-6", "Saturday"),
+    ("glassmere-weekday-7", "Sunday"),
+    ("glassmere-weekday-short-1", "Mo"),
+    ("glassmere-weekday-short-2", "Tu"),
+    ("glassmere-weekday-short-3", "We"),
+    ("glassmere-weekday-short-4", "Th"),
+    ("glassmere-weekday-short-5", "Fr"),
+    ("glassmere-weekday-short-6", "Sa"),
+    ("glassmere-weekday-short-7", "Su"),
 ];
 
 /// Substitutes `{ $name }` placeholders, the subset of Fluent the built-in
@@ -130,10 +167,7 @@ impl crate::Context {
     /// changes while the app runs.
     pub fn set_messages(&mut self, messages: Option<Box<dyn Messages>>) {
         self.messages = messages;
-        self.missing_messages
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clear();
+        self.missing_messages.borrow_mut().clear();
         self.repaint_all();
     }
 
@@ -158,10 +192,7 @@ impl crate::Context {
         if let Some(pattern) = builtin(key) {
             return substitute(pattern, args);
         }
-        let mut missing = self
-            .missing_messages
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut missing = self.missing_messages.borrow_mut();
         // A linear scan of at most 256 keys; a set if apps miss more.
         if missing.len() < 256 && !missing.iter().any(|known| known == key) {
             missing.push(key.to_owned());
@@ -172,10 +203,7 @@ impl crate::Context {
     /// Keys that were asked for and had no text anywhere, in the order they
     /// were first missed, since the messages were last installed.
     pub fn missing_messages(&self) -> Vec<String> {
-        self.missing_messages
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone()
+        self.missing_messages.borrow().clone()
     }
 }
 

@@ -1,7 +1,11 @@
 //! Animation vocabulary: easing, transitions, visual transforms, enter/exit
 //! effects and keyframes. The retained engine lives in `tree::animation_state`.
+#[cfg(not(feature = "std"))]
+use crate::float::FloatExt as _;
+use alloc::vec;
+use alloc::vec::Vec;
+use core::time::Duration;
 use glassmere_scene::{Affine, Color, Point, Rect};
-use std::time::Duration;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
@@ -390,6 +394,8 @@ pub(crate) struct Shown {
     pub radius: f32,
     pub opacity: f32,
     pub transform: Transform,
+    /// How far a switch's thumb has travelled from its off position, 0 to 1.
+    pub knob: f32,
 }
 
 impl Shown {
@@ -408,6 +414,7 @@ impl Shown {
             radius: lerp(self.radius, to.radius, t),
             opacity: lerp(self.opacity, to.opacity, t),
             transform: self.transform.lerp(to.transform, t),
+            knob: lerp(self.knob, to.knob, t),
         }
     }
 }

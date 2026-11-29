@@ -614,6 +614,63 @@ fn many_scattered_and_overlapping_rectangles_still_repaint_what_they_name() {
     assert!(redrawn < u64::from(physical[0]) * u64::from(physical[1]) / 4);
 }
 
+/// Damage that cuts through square quads between pixels: the part of each
+/// that is painted again is covered as the whole quad was, so that it joins
+/// what was kept without a seam.
+#[test]
+fn damage_cutting_through_square_quads_between_pixels_leaves_no_seam() {
+    let quad = |x: f32, y: f32, width: f32, height: f32, color: Color| Primitive::Quad {
+        rect: Rect {
+            x,
+            y,
+            width,
+            height,
+        },
+        color,
+        radius: 0.0,
+    };
+    // Two quads with every edge between pixels, one of them translucent, and
+    // a small one over both, which is the one that changes.
+    let quads = |small: Color| Scene {
+        size: SIZE,
+        primitives: vec![
+            quad(8.25, 6.5, 40.5, 20.25, Color::rgb(200, 40, 0)),
+            quad(10.75, 9.3, 30.4, 30.6, Color(0, 60, 220, 128)),
+            quad(14.5, 12.25, 6.25, 3.5, small),
+        ],
+    };
+    let (before, after) = (
+        quads(Color(240, 240, 0, 128)),
+        quads(Color(0, 200, 120, 200)),
+    );
+    // Around the small quad, through the middle of the other two.
+    let damage = [Rect {
+        x: 13.5,
+        y: 11.25,
+        width: 9.0,
+        height: 5.5,
+    }];
+    for scale in [1.0, 1.5] {
+        let physical = [(SIZE.width * scale) as u32, (SIZE.height * scale) as u32];
+        let mut incremental = CpuRenderer::with_text_system(fonts());
+        incremental.render(physical, scale, &before, CLEAR);
+        let partial = incremental
+            .render_damaged(physical, scale, &after, CLEAR, &damage)
+            .to_vec();
+        let redrawn = incremental.stats().redrawn;
+        let full = CpuRenderer::with_text_system(fonts())
+            .render(physical, scale, &after, CLEAR)
+            .to_vec();
+        assert_frames_match(
+            &partial,
+            &full,
+            physical[0] as usize,
+            &format!("damage at scale {scale}"),
+        );
+        assert!(redrawn > 0 && redrawn < 400, "repainted {redrawn} pixels");
+    }
+}
+
 /// A node that leaves with an effect is repainted where its ghost is, frame
 /// by frame, and the window around it is kept.
 #[test]
@@ -665,4 +722,391 @@ fn an_exiting_node_repaints_its_ghost_and_not_the_window() {
         assert!(redrawn < area / 4, "{at} ms repainted {redrawn} of {area}");
     }
     assert!(!context.animating());
+}
+
+/// A progress bar of unknown length and a spinner move by themselves, and
+/// what they need from the window is their own boxes and nothing around them.
+#[test]
+fn busy_indicators_repaint_their_own_boxes_and_not_the_window() {
+    use glassmere_core::Progress;
+    use std::time::Duration;
+
+    let view = |ui: &mut Ui<'_>| {
+        ui.keyed("page", |ui| {
+            ui.column(Style::default().padding(8.0).gap(6.0), |ui| {
+                ui.keyed("title", |ui| ui.label("Progress"));
+                ui.keyed("bar", |ui| ui.progress(Progress::new("Sync"), None));
+                ui.keyed("spinner", |ui| ui.spinner("Loading"));
+                ui.keyed("rest", |ui| ui.label(Label::new("The rest of the page")));
+            })
+        });
+    };
+    let mut context = Context::new();
+    let mut incremental = CpuRenderer::with_text_system(fonts());
+    let mut whole = CpuRenderer::with_text_system(fonts());
+    let physical = [SIZE.width as u32, SIZE.height as u32];
+    let area = u64::from(physical[0]) * u64::from(physical[1]);
+    let mut frame = |context: &mut Context, at: u64| {
+        context.set_now(Duration::from_millis(at));
+        context.run(SIZE, &mut MonospaceMeasurer, view);
+        let damage: Vec<_> = context.damage_regions().to_vec();
+        let scene = context.scene();
+        let partial = incremental
+            .render_damaged(physical, 1.0, scene, CLEAR, &damage)
+            .to_vec();
+        let full = whole.render(physical, 1.0, scene, CLEAR).to_vec();
+        assert_frames_match(&partial, &full, physical[0] as usize, &format!("{at} ms"));
+        incremental.stats().redrawn
+    };
+    frame(&mut context, 0);
+    for at in (100..1500).step_by(100) {
+        let redrawn = frame(&mut context, at);
+        assert!(redrawn > 0, "{at} ms: the bar moved");
+        assert!(redrawn < area / 8, "{at} ms repainted {redrawn} of {area}");
+    }
+    assert!(context.animating());
+}
+
+/// A switch eases its thumb across for a moment after it is toggled; every
+/// frame of that is painted from damage as it is in full, and none of it
+/// repaints much of the window.
+#[test]
+fn a_switch_easing_repaints_its_own_box_and_not_the_window() {
+    use glassmere_core::Switch;
+    use std::time::Duration;
+
+    let view = |ui: &mut Ui<'_>, on: bool| {
+        ui.keyed("page", |ui| {
+            ui.column(Style::default().padding(8.0).gap(6.0), |ui| {
+                ui.keyed("title", |ui| ui.label("Switch"));
+                ui.keyed("wifi", |ui| ui.switch(Switch::new("Wi-Fi"), on, |_| ()));
+                ui.keyed("rest", |ui| ui.label(Label::new("The rest of the page")));
+            })
+        });
+    };
+    let mut context = Context::new();
+    let mut incremental = CpuRenderer::with_text_system(fonts());
+    let mut whole = CpuRenderer::with_text_system(fonts());
+    let physical = [SIZE.width as u32, SIZE.height as u32];
+    let area = u64::from(physical[0]) * u64::from(physical[1]);
+    let mut frame = |context: &mut Context, at: u64, on: bool| {
+        context.set_now(Duration::from_millis(at));
+        context.run(SIZE, &mut MonospaceMeasurer, |ui| view(ui, on));
+        let damage: Vec<_> = context.damage_regions().to_vec();
+        let scene = context.scene();
+        let partial = incremental
+            .render_damaged(physical, 1.0, scene, CLEAR, &damage)
+            .to_vec();
+        let full = whole.render(physical, 1.0, scene, CLEAR).to_vec();
+        assert_frames_match(&partial, &full, physical[0] as usize, &format!("{at} ms"));
+        incremental.stats().redrawn
+    };
+    frame(&mut context, 0, false);
+    // The frame that declares the new value, then each one until it settles.
+    let mut at = 1000;
+    let mut frames = 0;
+    loop {
+        let redrawn = frame(&mut context, at, true);
+        assert!(redrawn < area / 4, "{at} ms repainted {redrawn} of {area}");
+        frames += 1;
+        if !context.animating() {
+            break;
+        }
+        at += 20;
+        assert!(frames < 20, "the thumb never settled");
+    }
+    assert!(frames > 2, "the thumb moved over several frames");
+    // And back, which is the same in the other direction.
+    at += 500;
+    loop {
+        let redrawn = frame(&mut context, at, false);
+        assert!(redrawn < area / 4, "{at} ms repainted {redrawn} of {area}");
+        if !context.animating() {
+            break;
+        }
+        at += 20;
+    }
+}
+
+/// Dragging a thumb of a range slider moves it, the fill between the thumbs
+/// and its ring; every frame is painted from damage as it is in full, and
+/// none of it repaints much of the window.
+#[test]
+fn dragging_a_range_slider_thumb_repaints_the_slider_and_not_the_window() {
+    let view = |ui: &mut Ui<'_>, low: f64, high: f64| {
+        ui.keyed("page", |ui| {
+            ui.column(Style::default().padding(8.0).gap(6.0), |ui| {
+                ui.keyed("title", |ui| ui.label("Range"));
+                ui.keyed("price", |ui| {
+                    ui.range_slider("Price", low..=high, 0.0..=100.0, 10.0, |_| ())
+                });
+                ui.keyed("rest", |ui| ui.label(Label::new("The rest of the page")));
+            })
+        });
+    };
+    let mut context = Context::new();
+    let mut incremental = CpuRenderer::with_text_system(fonts());
+    let mut whole = CpuRenderer::with_text_system(fonts());
+    let physical = [SIZE.width as u32, SIZE.height as u32];
+    let area = u64::from(physical[0]) * u64::from(physical[1]);
+    let mut frame = |context: &mut Context, low: f64, high: f64| {
+        context.run(SIZE, &mut MonospaceMeasurer, |ui| view(ui, low, high));
+        let damage: Vec<_> = context.damage_regions().to_vec();
+        let scene = context.scene();
+        let partial = incremental
+            .render_damaged(physical, 1.0, scene, CLEAR, &damage)
+            .to_vec();
+        let full = whole.render(physical, 1.0, scene, CLEAR).to_vec();
+        assert_frames_match(&partial, &full, physical[0] as usize, "range slider");
+        incremental.stats().redrawn
+    };
+    let values = |context: &Context| {
+        let value = |name: &str| {
+            let id = context.find(&["page", "price", name]).unwrap();
+            context.node(id).unwrap().numeric.unwrap().value
+        };
+        (value("$minimum"), value("$maximum"))
+    };
+    let (mut low, mut high) = (20.0, 80.0);
+    frame(&mut context, low, high);
+    let bounds = context
+        .node(context.find(&["page", "price"]).unwrap())
+        .unwrap()
+        .bounds;
+    let at = |fraction: f32| Point {
+        x: bounds.x + 12.0 + (bounds.width - 24.0) * fraction,
+        y: bounds.y + bounds.height - 15.0,
+    };
+    context.event(Event::PointerMoved(at(0.2)));
+    context.event(Event::PointerDown);
+    for step in [0.3, 0.4, 0.55, 0.9] {
+        context.event(Event::PointerMoved(at(step)));
+        (low, high) = values(&context);
+        let redrawn = frame(&mut context, low, high);
+        assert!(redrawn < area / 4, "repainted {redrawn} of {area}");
+    }
+    context.event(Event::PointerUp);
+    assert_eq!((low, high), (80.0, 80.0), "stopped at the other thumb");
+    // The other thumb, and the ring that follows the keyboard.
+    context.event(Event::PointerMoved(at(0.8)));
+    context.event(Event::PointerDown);
+    context.event(Event::PointerMoved(at(0.4)));
+    (low, high) = values(&context);
+    frame(&mut context, low, high);
+    context.event(Event::PointerUp);
+    context.event(Event::KeyDown {
+        key: Key::Tab,
+        shift: false,
+        repeat: false,
+    });
+    context.event(Event::KeyUp(Key::Tab));
+    let redrawn = frame(&mut context, low, high);
+    assert!(redrawn < area / 4, "repainted {redrawn} of {area}");
+}
+
+/// Selecting text of a selectable label moves its highlight from frame to
+/// frame; every frame is painted from damage as it is in full, and none of
+/// it repaints much of the window.
+#[test]
+fn selecting_label_text_repaints_the_label_and_not_the_window() {
+    let view = |ui: &mut Ui<'_>| {
+        ui.keyed("page", |ui| {
+            ui.column(Style::default().padding(8.0).gap(6.0), |ui| {
+                ui.keyed("title", |ui| ui.label("Selectable"));
+                ui.keyed("note", |ui| {
+                    ui.label(Label::new("Order 4711 shipped on Monday").selectable())
+                });
+                ui.keyed("rest", |ui| ui.label(Label::new("The rest of the page")));
+            })
+        });
+    };
+    let mut context = Context::new();
+    let mut incremental = CpuRenderer::with_text_system(fonts());
+    let mut whole = CpuRenderer::with_text_system(fonts());
+    let physical = [SIZE.width as u32, SIZE.height as u32];
+    let area = u64::from(physical[0]) * u64::from(physical[1]);
+    let mut frame = |context: &mut Context| {
+        context.run(SIZE, &mut MonospaceMeasurer, view);
+        let damage: Vec<_> = context.damage_regions().to_vec();
+        let scene = context.scene();
+        let partial = incremental
+            .render_damaged(physical, 1.0, scene, CLEAR, &damage)
+            .to_vec();
+        let full = whole.render(physical, 1.0, scene, CLEAR).to_vec();
+        assert_frames_match(&partial, &full, physical[0] as usize, "selection");
+        incremental.stats().redrawn
+    };
+    frame(&mut context);
+    let bounds = context
+        .node(context.find(&["page", "note"]).unwrap())
+        .unwrap()
+        .bounds;
+    let at = |column: f32| Point {
+        x: bounds.x + column * 9.6 + 1.0,
+        y: bounds.y + bounds.height / 2.0,
+    };
+    context.event(Event::PointerMoved(at(0.0)));
+    context.event(Event::PointerDown);
+    for column in [2.0, 6.0, 11.0, 5.0] {
+        context.event(Event::PointerMoved(at(column)));
+        let redrawn = frame(&mut context);
+        assert!(redrawn < area / 4, "repainted {redrawn} of {area}");
+    }
+    context.event(Event::PointerUp);
+    // Tab moves on, and the selection it leaves is drawn dimmed.
+    context.event(Event::KeyDown {
+        key: Key::Tab,
+        shift: false,
+        repeat: false,
+    });
+    context.event(Event::KeyUp(Key::Tab));
+    let redrawn = frame(&mut context);
+    assert!(redrawn < area / 4, "repainted {redrawn} of {area}");
+}
+
+/// What a log view shows at `tick`: about `bytes` bytes of lines, the last of
+/// which no other tick has.
+fn log_tail(tick: usize, bytes: usize) -> String {
+    let mut text = String::new();
+    let mut line = tick;
+    while text.len() < bytes {
+        text.insert_str(
+            0,
+            &format!("[{line:06}] request served in {} ms\n", line % 97),
+        );
+        line = line.wrapping_sub(1);
+    }
+    text
+}
+
+const LOG_AREA: Rect = Rect {
+    x: 8.0,
+    y: 8.0,
+    width: 300.0,
+    height: 200.0,
+};
+
+fn log_scene(text: String) -> Scene {
+    Scene {
+        size: Size::new(320.0, 240.0),
+        primitives: vec![Primitive::Text {
+            rect: LOG_AREA,
+            text,
+            font_size: 11.0,
+            color: Color(20, 20, 20, 255),
+        }],
+    }
+}
+
+/// Paints `text` of each frame over the last one with the text's own
+/// rectangle as damage, as a whole frame beside it, and returns the most
+/// shaped blocks the renderer held and how many frames were painted whole
+/// after the first.
+fn paint_changing_text(texts: impl Iterator<Item = String>) -> (usize, usize) {
+    let physical = [320, 240];
+    let area = u64::from(physical[0]) * u64::from(physical[1]);
+    let mut incremental = CpuRenderer::with_text_system(fonts());
+    let mut whole = CpuRenderer::with_text_system(fonts());
+    let (mut most, mut whole_frames) = (0, 0);
+    for (frame, text) in texts.enumerate() {
+        let scene = log_scene(text);
+        let damage: &[Rect] = if frame == 0 { &[] } else { &[LOG_AREA] };
+        let partial = incremental
+            .render_damaged(physical, 1.0, &scene, CLEAR, damage)
+            .to_vec();
+        whole_frames += usize::from(frame > 0 && incremental.stats().redrawn == area);
+        let full = whole.render(physical, 1.0, &scene, CLEAR).to_vec();
+        assert_frames_match(
+            &partial,
+            &full,
+            physical[0] as usize,
+            &format!("frame {frame}"),
+        );
+        most = most.max(incremental.text_system().buffers.len());
+    }
+    (most, whole_frames)
+}
+
+/// Frames painted in part keep the text they shaped until a whole frame lets
+/// it go, so a big text that differs on every frame is held once per frame
+/// until the bytes of stale text pass the last whole frame's text plus 64 KiB:
+/// the one block of the scene, and at most one more per frame that fits in
+/// 64 KiB plus the frame that passes it.
+#[test]
+fn a_big_text_that_changes_every_frame_is_not_kept_shaped_forever() {
+    let bytes = 10_000;
+    let (most, whole_frames) = paint_changing_text((0..300).map(|frame| log_tail(frame, bytes)));
+    let bound = 2 + (64 * 1024usize).div_ceil(bytes);
+    assert!(
+        most <= bound,
+        "{most} shaped blocks held, at most {bound} wanted"
+    );
+    assert!(whole_frames > 0, "no whole frame cleaned the cache");
+}
+
+#[test]
+fn a_text_that_grows_by_a_line_each_frame_is_not_kept_shaped_forever() {
+    let mut text = log_tail(0, 8_000);
+    let grown = (0..200).map(|frame| {
+        text.push_str(&format!("[{:06}] streamed line\n", 1000 + frame));
+        text.clone()
+    });
+    let (most, _) = paint_changing_text(grown);
+    // The text is 8 KB at least; the last whole frame held up to 16 KB.
+    let bound = 2 + (64 * 1024usize + 16_000).div_ceil(8_000);
+    assert!(
+        most <= bound,
+        "{most} shaped blocks held, at most {bound} wanted"
+    );
+}
+
+#[test]
+fn a_label_that_changes_every_frame_is_not_kept_shaped_forever() {
+    let bytes = 10_000;
+    let mut renderer = CpuRenderer::with_text_system(fonts());
+    let mut whole = CpuRenderer::with_text_system(fonts());
+    let mut context = Context::new();
+    let physical = [320, 240];
+    let mut most = 0;
+    for frame in 0..300 {
+        let text = log_tail(frame, bytes);
+        context.run(Size::new(320.0, 240.0), renderer.text_system(), |ui| {
+            ui.label(text.as_str());
+        });
+        let damage: Vec<Rect> = if frame == 0 {
+            Vec::new()
+        } else {
+            context.damage_regions().to_vec()
+        };
+        let scene = context.scene();
+        let partial = renderer
+            .render_damaged(physical, 1.0, scene, CLEAR, &damage)
+            .to_vec();
+        let full = whole.render(physical, 1.0, scene, CLEAR).to_vec();
+        assert_frames_match(&partial, &full, 320, &format!("frame {frame}"));
+        most = most.max(renderer.text_system().buffers.len());
+    }
+    let bound = 2 + (64 * 1024usize).div_ceil(bytes);
+    assert!(
+        most <= bound,
+        "{most} shaped blocks held, at most {bound} wanted"
+    );
+}
+
+/// The saving of frames painted in part is kept for small texts: a clock
+/// holds a block of 40 bytes per frame, far from the budget.
+#[test]
+fn a_small_text_that_changes_every_frame_is_still_painted_in_part() {
+    let physical = [320, 240];
+    let area = u64::from(physical[0]) * u64::from(physical[1]);
+    let mut renderer = CpuRenderer::with_text_system(fonts());
+    for frame in 0..=200 {
+        let scene = log_scene(format!("{frame:>40}"));
+        let damage: &[Rect] = if frame == 0 { &[] } else { &[LOG_AREA] };
+        renderer.render_damaged(physical, 1.0, &scene, CLEAR, damage);
+        if frame > 0 {
+            let redrawn = renderer.stats().redrawn;
+            assert!(redrawn < area, "frame {frame} was painted whole");
+        }
+    }
 }

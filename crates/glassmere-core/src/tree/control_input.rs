@@ -1,5 +1,12 @@
+use super::control_paint::slider_track;
 use super::*;
+use crate::editor::{paragraph_around, word_around};
 use crate::{TextMove, controls::slider_value};
+use alloc::string::String;
+use alloc::string::ToString;
+use alloc::vec;
+use alloc::vec::Vec;
+use glassmere_scene::Affinity;
 
 /// What a text field holds between declarations.
 pub(crate) struct FieldState {
@@ -18,7 +25,7 @@ impl Context {
         for (id, node) in &mut self.nodes {
             if Some(*id) != keep
                 && let Some(editor) = &mut node.editor
-                && editor.apply(TextEdit::CancelComposition)
+                && editor.cancel_composition()
             {
                 changed.push(*id);
             }
@@ -32,6 +39,15 @@ impl Context {
         let Some(node) = self.nodes.get_mut(&id).filter(|node| node.enabled) else {
             return false;
         };
+        // Selected and copied, never edited.
+        if node.read_only()
+            && !matches!(
+                edit,
+                TextEdit::Move { .. } | TextEdit::Select { .. } | TextEdit::SelectAll
+            )
+        {
+            return false;
+        }
         let Some(editor) = &mut node.editor else {
             return false;
         };
@@ -98,9 +114,10 @@ impl Context {
 
     fn slider_pointer(&mut self, id: NodeId, position: Point) -> bool {
         let node = &self.nodes[&id];
-        let Control::Slider { min, max, .. } = node.control else {
+        let Control::Slider { min, max, span, .. } = node.control else {
             return false;
         };
+        let (low, high) = span.unwrap_or((min, max));
         let fraction = ((position.x - node.bounds.x - 12.0) / (node.bounds.width - 24.0).max(1.0))
             .clamp(0.0, 1.0);
         // A right-to-left slider has its minimum on the right.
@@ -109,7 +126,56 @@ impl Context {
         } else {
             fraction
         };
-        self.set_number(id, min + f64::from(fraction) * (max - min))
+        self.set_number(id, low + f64::from(fraction) * (high - low))
+    }
+
+    /// The thumb of a range slider that a press at `position` takes: the
+    /// nearer of its two, and of two on top of each other the one that can
+    /// move toward the press. Anything else is taken as it is.
+    fn range_thumb_at(&self, id: NodeId, position: Point) -> NodeId {
+        let Some(owner) = self.nodes[&id]
+            .parent
+            .filter(|parent| self.nodes[parent].kind == Kind::RangeSlider)
+        else {
+            return id;
+        };
+        let [low, high] = self.nodes[&owner].children[..] else {
+            return id;
+        };
+        let x = |thumb: NodeId| {
+            let node = &self.nodes[&thumb];
+            let Control::Slider {
+                value,
+                span: Some((from, to)),
+                ..
+            } = node.control
+            else {
+                return node.bounds.x;
+            };
+            let fraction = ((value - from) / (to - from)) as f32;
+            let track = slider_track(node.bounds);
+            track.x
+                + track.width
+                    * if node.resolved.rtl() {
+                        1.0 - fraction
+                    } else {
+                        fraction
+                    }
+        };
+        let (near, far) = (x(low) - position.x, x(high) - position.x);
+        match near.abs().total_cmp(&far.abs()) {
+            core::cmp::Ordering::Less => low,
+            core::cmp::Ordering::Greater => high,
+            // On the thumbs or midway between them: toward the greater value.
+            core::cmp::Ordering::Equal => {
+                let greater_is_right = !self.nodes[&low].resolved.rtl();
+                if (position.x > x(low)) == greater_is_right {
+                    high
+                } else {
+                    low
+                }
+            }
+        }
     }
 
     pub(super) fn editor_pointer(&mut self, id: NodeId, position: Point, extend: bool) -> bool {
@@ -117,16 +183,38 @@ impl Context {
         let Some(editor) = &node.editor else {
             return false;
         };
+        // A label's text is where it is drawn; a field's is its scrolled content box.
+        let origin = if node.read_only() {
+            let text = self.text_place(node).0;
+            Point {
+                x: text.x,
+                y: text.y,
+            }
+        } else {
+            Point {
+                x: node.bounds.x + node.style.padding - editor.scroll_x + editor.align_x,
+                y: node.bounds.y + node.style.padding,
+            }
+        };
         let local = Point {
-            x: position.x - node.bounds.x - node.style.padding + editor.scroll_x - editor.align_x,
-            y: position.y - node.bounds.y - node.style.padding,
+            x: position.x - origin.x,
+            y: position.y - origin.y,
         };
         let (cursor, affinity) = editor.geometry.hit_affinity(local);
         let cursor = editor.display_offset(cursor);
-        let anchor = if extend {
-            editor.selection.anchor
-        } else {
-            cursor
+        // A word or paragraph taken by a double or triple press stays selected
+        // while the pointer moves; the selection grows from it by character.
+        let taken = self
+            .taken_range
+            .as_ref()
+            .filter(|(taken, _)| extend && *taken == id)
+            .map(|(_, range)| range.clone());
+        let (anchor, cursor, affinity) = match taken {
+            Some(range) if cursor < range.start => (range.end, cursor, affinity),
+            Some(range) if cursor > range.end => (range.start, cursor, affinity),
+            Some(range) => (range.start, range.end, Affinity::Upstream),
+            None if extend => (editor.selection.anchor, cursor, affinity),
+            None => (cursor, cursor, affinity),
         };
         let changed = self.edit(id, TextEdit::Select { anchor, cursor });
         // The caret shows on the side of the character that was clicked.
@@ -141,6 +229,62 @@ impl Context {
             return true;
         }
         changed
+    }
+
+    /// A double click (a word) or a triple click (a paragraph) in a selectable
+    /// label.
+    fn select_around(&mut self, id: NodeId, position: Point, paragraph: bool) {
+        // The press places the caret where the pointer is, on the side of the
+        // character it hit.
+        self.editor_pointer(id, position, false);
+        let Some(editor) = self.nodes.get(&id).and_then(|node| node.editor.as_ref()) else {
+            return;
+        };
+        let (at, hit) = (editor.selection.cursor, editor.affinity);
+        let range = if paragraph {
+            paragraph_around(&editor.text, at)
+        } else {
+            word_around(&editor.text, at, hit == Affinity::Upstream)
+        };
+        self.edit(
+            id,
+            TextEdit::Select {
+                anchor: range.start,
+                cursor: range.end,
+            },
+        );
+        // Kept while the press is held, for the drag that may follow.
+        self.taken_range = Some((id, range));
+        // The end of a word that ends a wrapped line stays on that line, so
+        // Home, End and Shift + Up and Down start from where the word is. The
+        // range is empty only in text of nothing but line breaks, which has no
+        // character for the caret to be on a side of.
+        if let Some(editor) = self
+            .nodes
+            .get_mut(&id)
+            .and_then(|node| node.editor.as_mut())
+        {
+            editor.affinity = Affinity::Upstream;
+        }
+    }
+
+    /// Shift + Up or Down in a selectable label: the end of the selection one
+    /// line on. False when there is no line there, so that the key goes on to
+    /// scroll the view as before.
+    fn select_by_line(&mut self, id: NodeId, down: bool) -> bool {
+        let Some(editor) = self
+            .nodes
+            .get_mut(&id)
+            .and_then(|node| node.editor.as_mut())
+        else {
+            return false;
+        };
+        if !editor.move_vertically(down, true) {
+            return false;
+        }
+        self.pending |= Dirty::ACCESSIBILITY;
+        self.invalidate_paint(id);
+        true
     }
 
     pub(super) fn focus_control(&mut self, id: NodeId) {
@@ -207,7 +351,7 @@ impl Context {
         Some((panel.parent?, index))
     }
 
-    fn is_submenu(&self, id: NodeId) -> bool {
+    pub(super) fn is_submenu(&self, id: NodeId) -> bool {
         self.nodes
             .get(&id)
             .is_some_and(|node| matches!(node.control, Control::Submenu { .. }))
@@ -226,7 +370,7 @@ impl Context {
 
     /// Closes the submenus opened from `owner`'s menu, so that it is the
     /// innermost one. False when `owner` has no open menu.
-    fn close_levels_below(&mut self, owner: NodeId) -> bool {
+    pub(super) fn close_levels_below(&mut self, owner: NodeId) -> bool {
         if self.popup_of(owner).is_none() {
             return false;
         }
@@ -256,7 +400,8 @@ impl Context {
         true
     }
 
-    fn close_popup(&mut self) -> bool {
+    pub(super) fn close_popup(&mut self) -> bool {
+        self.menu_dwell = None;
         let innermost = self.popup.take();
         // Focus goes back to where the outermost menu took it from.
         let Some(popup) = self.popup_parents.drain(..).next().or(innermost) else {
@@ -273,27 +418,34 @@ impl Context {
         true
     }
 
-    fn open_popup(&mut self, owner: NodeId) -> bool {
+    pub(super) fn open_popup(&mut self, owner: NodeId) -> bool {
         self.open_popup_at(owner, None)
     }
 
     pub(super) fn open_popup_at(&mut self, owner: NodeId, anchor: Option<Point>) -> bool {
+        self.menu_dwell = None;
         let Some(node) = self.nodes.get(&owner).filter(|node| node.enabled) else {
             return false;
         };
+        // A calendar has no rows to highlight: its own cursor is the one.
+        let calendar = matches!(node.control, Control::DatePicker { .. });
         let selected = match &node.control {
             Control::Combo { selected, .. } => *selected,
             _ => 0,
         };
-        let Some(items) = self.popup_items(owner) else {
-            return false;
-        };
-        let highlighted = if items.get(selected).is_some_and(|item| item.enabled) {
-            selected
-        } else if let Some(index) = items.iter().position(|item| item.enabled) {
-            index
+        let highlighted = if calendar {
+            0
         } else {
-            return false;
+            let Some(items) = self.popup_items(owner) else {
+                return false;
+            };
+            if items.get(selected).is_some_and(|item| item.enabled) {
+                selected
+            } else if let Some(index) = items.iter().position(|item| item.enabled) {
+                index
+            } else {
+                return false;
+            }
         };
         // A row of an open menu opens its own beside it, and that menu stays.
         if let Some((parent, index)) = self
@@ -321,7 +473,7 @@ impl Context {
         self.popup = Some(PopupState {
             owner,
             highlighted,
-            reveal_highlight: true,
+            reveal_highlight: !calendar,
             anchor,
             return_focus,
         });
@@ -505,7 +657,7 @@ impl Context {
             return false;
         };
         match node.control {
-            Control::Combo { .. } | Control::Menu { .. } => {
+            Control::Combo { .. } | Control::Menu { .. } | Control::DatePicker { .. } => {
                 if self.popup_of(id).is_some() {
                     self.close_popup()
                 } else {
@@ -527,6 +679,12 @@ impl Context {
                 self.choose(owner, index)
             }
             Control::Tab { .. } => self.select_tab(id),
+            Control::CalendarDay { date, .. } => self
+                .calendar_grid_of(id)
+                .is_some_and(|grid| self.calendar_pick(grid, date)),
+            Control::CalendarStep { months } => self
+                .calendar_grid_of(id)
+                .is_some_and(|grid| self.calendar_step(grid, months)),
             Control::StripScroll { end } => {
                 let Some(strip) = node.parent else {
                     return false;
@@ -560,6 +718,14 @@ impl Context {
 
     fn popup_key(&mut self, key: Key) -> Option<bool> {
         let popup = self.popup?;
+        // The keyboard has the menu now, wherever the pointer rests.
+        self.menu_dwell = None;
+        if matches!(
+            self.nodes.get(&popup.owner).map(|owner| &owner.control),
+            Some(Control::DatePicker { .. })
+        ) {
+            return self.date_picker_key(popup.owner, key);
+        }
         // An autocomplete field keeps typing while its list is open: only the
         // arrows and Escape belong to the list, and Enter only with a highlight.
         if self
@@ -663,37 +829,36 @@ impl Context {
                         self.divider_pointer(id, *position);
                         return Some(true);
                     }
-                    if self.nodes[&id].kind == Kind::TextInput {
+                    if self.nodes[&id].editor.is_some() {
                         self.pointer = Some(*position);
                         return Some(self.editor_pointer(id, *position, true));
                     }
                 }
-                if let Some(id) = self.hit_test(*position)
-                    && let Some((owner, index)) = self.row_place(id)
-                    && self.popup_of(owner).is_some()
-                    // The row whose submenu is open keeps it; any other row
-                    // of that menu closes it and takes the highlight.
-                    && self.popup_of(id).is_none()
-                {
-                    let opens = self.is_submenu(id) && self.nodes[&id].enabled;
-                    let mut changed = self.close_levels_below(owner);
-                    if let Some(popup) = &mut self.popup {
-                        popup.highlighted = index;
-                        popup.reveal_highlight = false;
-                    }
-                    if opens {
-                        self.pointer = Some(*position);
-                        changed |= self.open_popup(id);
-                    }
-                    if changed {
-                        self.pointer = Some(*position);
-                        return Some(true);
+                // A row of an open menu waits for the pointer to rest on it
+                // before it opens a submenu or closes the one that is open.
+                // The row whose submenu is open keeps it, and a pointer off
+                // the rows waits for nothing.
+                if self.popup_levels().next().is_none() {
+                    // No menu is open, so the pointer is on no row of one.
+                    self.menu_dwell = None;
+                } else {
+                    match self
+                        .hit_test(*position)
+                        .and_then(|id| Some((id, self.row_place(id)?)))
+                        .filter(|(id, (owner, _))| {
+                            self.popup_of(*owner).is_some() && self.popup_of(*id).is_none()
+                        }) {
+                        Some((id, (owner, index))) => self.hover_menu_row(id, owner, index),
+                        None => self.menu_dwell = None,
                     }
                 }
             }
             Event::PointerDown | Event::PointerDownWithShift => {
+                self.taken_range = None;
                 let position = self.pointer?;
-                let target = self.hit_test(position);
+                let target = self
+                    .hit_test(position)
+                    .map(|id| self.range_thumb_at(id, position));
                 let outermost = self.popup_levels().next();
                 if let Some(popup) = outermost {
                     let inside = self
@@ -714,17 +879,26 @@ impl Context {
                         self.captured = Some(id);
                         return Some(true);
                     }
-                    if matches!(kind, Kind::TextInput | Kind::Slider) {
+                    if matches!(kind, Kind::TextInput | Kind::Slider) || self.nodes[&id].read_only()
+                    {
                         self.focus_control(id);
                         self.captured = Some(id);
-                        if kind == Kind::TextInput {
+                        if kind == Kind::Slider {
+                            self.slider_pointer(id, position);
+                        } else if self.nodes[&id].read_only()
+                            && self.press_count >= 2
+                            && matches!(event, Event::PointerDown)
+                        {
+                            // Two presses in a row take the word under the
+                            // pointer, three its paragraph. A press with
+                            // Shift extends the selection whatever its count.
+                            self.select_around(id, position, self.press_count >= 3);
+                        } else {
                             self.editor_pointer(
                                 id,
                                 position,
                                 matches!(event, Event::PointerDownWithShift),
                             );
-                        } else {
-                            self.slider_pointer(id, position);
                         }
                         return Some(true);
                     }
@@ -758,10 +932,21 @@ impl Context {
                             return Some(handled);
                         }
                     }
+                    Kind::Disclosure => {
+                        if let Some(handled) = self.disclosure_key(id, *key) {
+                            return Some(handled);
+                        }
+                    }
+                    Kind::Calendar => {
+                        if let Some(handled) = self.calendar_key(id, *key) {
+                            return Some(handled);
+                        }
+                    }
                     _ => {}
                 }
                 let node = &self.nodes[&id];
                 if node.editor.is_some() {
+                    let read_only = node.read_only();
                     let steps = match key {
                         Key::ArrowUp => 1.0,
                         Key::ArrowDown => -1.0,
@@ -775,6 +960,15 @@ impl Context {
                     // Down reopens the suggestions of an autocomplete field.
                     if *key == Key::ArrowDown && self.open_popup(id) {
                         return Some(true);
+                    }
+                    // A label draws no caret, so Up and Down alone have nothing
+                    // to move and keep scrolling. With Shift they extend the
+                    // selection by a line, and where they cannot (the first or
+                    // last line, a label of one line) they scroll as they did.
+                    if read_only && *shift && matches!(key, Key::ArrowUp | Key::ArrowDown) {
+                        return self
+                            .select_by_line(id, *key == Key::ArrowDown)
+                            .then_some(true);
                     }
                     let edit = match key {
                         Key::ArrowLeft => TextEdit::Move {
@@ -797,10 +991,10 @@ impl Context {
                             select: *shift,
                             word: false,
                         },
-                        Key::Backspace => TextEdit::Backspace { word: false },
-                        Key::Delete => TextEdit::Delete { word: false },
-                        Key::Escape => TextEdit::CancelComposition,
-                        Key::Enter => {
+                        Key::Backspace if !read_only => TextEdit::Backspace { word: false },
+                        Key::Delete if !read_only => TextEdit::Delete { word: false },
+                        Key::Escape if !read_only => TextEdit::CancelComposition,
+                        Key::Enter if !read_only => {
                             self.queue_submit(id);
                             return Some(true);
                         }
@@ -857,7 +1051,9 @@ impl Context {
                     self.activate(siblings[next]);
                     return Some(true);
                 }
+                // A date picker opens with Alt+Down, which is no key of its own.
                 if matches!(node.kind, Kind::ComboBox | Kind::MenuButton)
+                    && !matches!(node.control, Control::DatePicker { .. })
                     && matches!(key, Key::ArrowDown | Key::ArrowUp)
                 {
                     return Some(self.open_popup(id));
@@ -866,6 +1062,18 @@ impl Context {
             _ => {}
         }
         None
+    }
+
+    /// Right opens a section and Left closes it, whichever way the text
+    /// runs, as they do on a tree row.
+    fn disclosure_key(&mut self, id: NodeId, key: Key) -> Option<bool> {
+        let Control::Disclosure { open, .. } = self.nodes[&id].control else {
+            return None;
+        };
+        match (key, open) {
+            (Key::ArrowRight, false) | (Key::ArrowLeft, true) => Some(self.activate(id)),
+            _ => None,
+        }
     }
 
     pub(super) fn control_action(&mut self, target: NodeId, action: &Action) -> Option<bool> {
@@ -914,6 +1122,12 @@ impl Context {
             Action::SetSelection { anchor, focus } => {
                 Some(self.set_selection(target, *anchor, *focus))
             }
+            Action::Expand | Action::Collapse if node.kind == Kind::Disclosure => {
+                let opens = matches!(action, Action::Expand);
+                let changes =
+                    matches!(node.control, Control::Disclosure { open, .. } if open != opens);
+                Some(changes && self.activate(target))
+            }
             Action::Expand => Some(self.open_popup(target)),
             Action::Collapse => Some(self.popup_of(target).is_some() && self.close_popup()),
             Action::Focus => {
@@ -925,6 +1139,141 @@ impl Context {
                 }
             }
             _ => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::MonospaceMeasurer;
+    use glassmere_scene::{Affinity, Size};
+
+    fn declare(context: &mut Context) {
+        context.run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+            for key in ["a", "b", "c", "d"] {
+                ui.keyed(key, |ui| {
+                    ui.text_input("Name", "text", |_| ());
+                });
+            }
+        });
+    }
+
+    fn painted(context: &Context, id: NodeId) -> bool {
+        context.nodes[&id].paint_cache.is_some()
+    }
+
+    fn editor(context: &mut Context, id: NodeId) -> &mut Editor {
+        context.nodes.get_mut(&id).unwrap().editor.as_mut().unwrap()
+    }
+
+    fn preedit(editor: &mut Editor) {
+        editor.apply(TextEdit::Preedit {
+            text: "\u{306b}".into(),
+            selection: None,
+        });
+    }
+
+    #[test]
+    fn the_sweep_cancels_the_other_fields_and_repaints_those_that_changed() {
+        let mut context = Context::new();
+        declare(&mut context);
+        let [a, b, c, d] = ["a", "b", "c", "d"].map(|key| context.find(&[key]).unwrap());
+        context.focused = Some(b);
+        declare(&mut context);
+        for id in [a, b, c, d] {
+            assert!(painted(&context, id));
+        }
+
+        // A composes; B, the focused field, composes and sits at a boundary;
+        // C only sits at one; D has nothing to lose.
+        preedit(editor(&mut context, a));
+        preedit(editor(&mut context, b));
+        editor(&mut context, b).affinity = Affinity::Upstream;
+        editor(&mut context, c).affinity = Affinity::Upstream;
+        context.cancel_compositions_except(Some(b));
+
+        assert!(!editor(&mut context, a).composing());
+        assert_eq!(editor(&mut context, a).affinity, Affinity::Downstream);
+        assert_eq!(editor(&mut context, c).affinity, Affinity::Downstream);
+        assert!(!painted(&context, a) && !painted(&context, c));
+        assert!(editor(&mut context, b).composing());
+        assert_eq!(editor(&mut context, b).affinity, Affinity::Upstream);
+        assert!(painted(&context, b) && painted(&context, d));
+
+        // Nothing is left to cancel, so nothing is painted again.
+        declare(&mut context);
+        for id in [a, b, c, d] {
+            assert!(painted(&context, id));
+        }
+        context.cancel_compositions_except(Some(b));
+        for id in [a, b, c, d] {
+            assert!(painted(&context, id));
+        }
+        assert!(editor(&mut context, b).composing());
+
+        // With no field kept, the focused one goes too.
+        context.cancel_compositions_except(None);
+        assert!(!editor(&mut context, b).composing());
+        assert_eq!(editor(&mut context, b).affinity, Affinity::Downstream);
+        assert!(!painted(&context, b));
+        assert!(painted(&context, a) && painted(&context, c) && painted(&context, d));
+    }
+
+    #[test]
+    fn a_press_on_nothing_takes_the_focus_and_the_composition_with_it() {
+        let mut context = Context::new();
+        declare(&mut context);
+        let a = context.find(&["a"]).unwrap();
+        context.focus_control(a);
+        preedit(editor(&mut context, a));
+
+        assert!(context.event(Event::PointerDown));
+        assert_eq!(context.focused, None);
+        assert!(!editor(&mut context, a).composing());
+    }
+
+    #[test]
+    fn the_window_losing_the_focus_cancels_every_composition() {
+        let mut context = Context::new();
+        declare(&mut context);
+        let [a, b] = ["a", "b"].map(|key| context.find(&[key]).unwrap());
+        // No field has the focus, so nothing moves it away.
+        context.focused = None;
+        preedit(editor(&mut context, a));
+        preedit(editor(&mut context, b));
+
+        context.event(Event::FocusLost);
+        assert!(!editor(&mut context, a).composing());
+        assert!(!editor(&mut context, b).composing());
+    }
+
+    #[test]
+    fn a_field_holds_the_text_it_was_declared_with_less_its_control_characters() {
+        for (value, held) in [
+            ("", ""),
+            ("plain", "plain"),
+            ("a\tb\r\nc\u{7}d", "a b  cd"),
+            ("x\u{85}y\u{7f}", "xy"),
+            ("é£©¡ end", "é£©¡ end"),
+        ] {
+            let mut context = Context::new();
+            context.run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+                ui.keyed("field", |ui| {
+                    ui.text_input("Field", value, |_| ());
+                });
+            });
+            let id = context.find(&["field"]).unwrap();
+            let Control::TextInput {
+                value: declared, ..
+            } = &context.nodes[&id].control
+            else {
+                panic!("not a text field");
+            };
+            assert_eq!(declared, held);
+            let state = context.field_state(id).unwrap();
+            assert_eq!(state.text, held);
+            assert!(!state.draft, "{value:?} reads as typed");
         }
     }
 }

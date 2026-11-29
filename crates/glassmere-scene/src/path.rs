@@ -1,6 +1,7 @@
 //! Shapes of straight and curved segments.
 
 use crate::{Color, GradientStop, Point, Rect};
+use alloc::vec::Vec;
 
 /// A shape of straight and curved segments, in the same logical coordinates
 /// as the rest of the scene. Each `move_to` starts a subpath; `close` joins a
@@ -290,6 +291,7 @@ impl Path {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use alloc::vec;
 
     #[test]
     fn bounds_hold_the_control_points_too() {
