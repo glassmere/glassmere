@@ -40,12 +40,12 @@ arboard.workspace = true
 sys-locale.workspace = true
 # Characters and words of a text field's accessibility text run.
 unicode-segmentation.workspace = true
-rfd = { version = "0.17.2", optional = true }
+rfd = { version = "0.18.0", optional = true }
 notify-rust = { version = "4.18.2", optional = true }
 # muda's and tray-icon's default features (GTK 3, libxdo, libappindicator)
 # only apply to Linux, which uses KSNI instead: see below.
 muda = { version = "0.21", optional = true, default-features = false }
-tray-icon = { version = "0.26", optional = true, default-features = false }
+tray-icon = { version = "0.27", optional = true, default-features = false }
 
 # On Linux and the BSDs the tray is a StatusNotifierItem served over D-Bus
 # (KSNI), with its menu sent as a snapshot of the muda menu. That needs no GTK
