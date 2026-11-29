@@ -3,7 +3,7 @@
 [![CI](https://github.com/glassmere/glassmere/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/glassmere/glassmere/actions/workflows/ci.yml)
 [![crates.io](https://img.shields.io/crates/v/glassmere)](https://crates.io/crates/glassmere)
 [![docs.rs](https://img.shields.io/docsrs/glassmere)](https://docs.rs/glassmere)
-![MSRV](https://img.shields.io/badge/rust-1.90%2B-orange)
+![MSRV](https://img.shields.io/badge/rust-1.92%2B-orange)
 ![License](https://img.shields.io/badge/license-Apache--2.0-blue)
 ![Status](https://img.shields.io/badge/status-0.1%2C%20API%20may%20change-yellow)
 
@@ -183,7 +183,7 @@ cargo run -p glassmere-designer -- examples/markup.glass
 
 ## Building
 
-Rust 1.90 or newer. Linux needs the usual winit packages (X11 or Wayland and xkbcommon). The `platform` feature needs nothing more: file dialogs go through the XDG desktop portal, and notifications and the tray icon (a StatusNotifierItem) over D-Bus.
+Rust 1.92 or newer. Linux needs the usual winit packages (X11 or Wayland and xkbcommon). The `platform` feature needs nothing more: file dialogs go through the XDG desktop portal, and notifications and the tray icon (a StatusNotifierItem) over D-Bus.
 
 ```sh
 cargo fmt --all -- --check
