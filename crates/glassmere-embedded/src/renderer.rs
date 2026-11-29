@@ -581,7 +581,7 @@ impl<P: Pixel> Painter<'_, '_, P> {
     }
 
     /// A gradient fill is painted in the colour of its first stop, and a stroke
-    /// has the mitred corners and butt ends of the default one, whole.
+    /// has its caps and joins but is drawn whole: a dash is not applied.
     fn path(&mut self, path: &Path, fill: Option<&Fill>, stroke: Option<&Stroke>) {
         let offset = self.offset;
         if let Some(fill) = fill {
@@ -597,10 +597,9 @@ impl<P: Pixel> Painter<'_, '_, P> {
                 self.cover_path(color);
             }
         }
-        if let Some(Stroke { width, color, .. }) = stroke {
-            let (width, color) = (*width, *color);
-            self.r.path.stroke(path, offset, width);
-            self.cover_path(color);
+        if let Some(stroke) = stroke {
+            self.r.path.stroke(path, offset, stroke);
+            self.cover_path(stroke.color);
         }
     }
 
