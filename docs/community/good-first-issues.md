@@ -23,7 +23,6 @@ When a first pull request lands, thank them in the review thread, and ask what w
 | Task | Undocumented public items |
 | --- | --- |
 | Document `glassmere-render-cpu` | 6 |
-| Document `glassmere-testing`'s remaining surface, if any, and add a runnable example to `Harness`'s docs | 0 items, example missing |
 | Document `glassmere-markup` | 35 |
 | Document `glassmere-devtools` | 61 |
 | Document `glassmere-scene`, in slices: geometry (`Point`, `Size`, `Rect`, `Affine`), colour and brushes, paths, text types, `Primitive` | 161 |
