@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- [MIGRATION.md](MIGRATION.md): every breaking change from 0.1.9, in the order the compiler shows it, with the fix. Its code is compiled by the workspace.
 - `Ui::gpu_view` and `GpuView`: a rectangle the application fills with its own wgpu drawing. It lays out like any leaf, paints a `Primitive::Custom` over itself, and sends pointer, wheel and (with `keyboard(true)`) key events to `on_event` in its own coordinates, so a 3D viewport, a visualisation or a shader needs no widget of its own. `backdrop` and `underlay` paint under the hole, for the CPU renderer, which draws none. See "An application's own drawing" in [renderers](docs/renderers.md) and `examples/shader.rs`.
 - `CustomDraw::format`: the format of the target the callback draws into, which a pipeline has to match. `CustomDraw` is `#[non_exhaustive]`, so this adds a field without breaking a callback.
 - Examples: `ide` (a mini IDE with a file tree, dock tabs, highlighting, find and replace and diagnostics), `dashboard` (a 12,000-row data grid, a live event list and KPI tiles) and `shader` (a WGSL shader viewport).

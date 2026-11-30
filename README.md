@@ -187,6 +187,7 @@ cargo run -p glassmere-designer -- examples/markup.glass
 | Guide | |
 | --- | --- |
 | [The Glassmere Guide](book/src/introduction.md) | From an empty directory to a tested, themed app, one chapter at a time. |
+| [Migrating from 0.1](MIGRATION.md) | Every breaking change in 0.2, in the order the compiler shows it, with the fix. |
 | [Architecture](docs/architecture.md) | How a frame works and what invalidates what. |
 | [State](docs/state.md) | Where state lives, threads, docking layouts and the reactive store. |
 | [Widgets](docs/widgets.md) | The built-in controls and writing your own. |

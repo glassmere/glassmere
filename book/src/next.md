@@ -18,6 +18,7 @@ You have seen the whole loop: state, messages, `update`, `view`, effects, themes
 - [State](https://github.com/glassmere/glassmere/blob/main/docs/state.md): threads, docking layouts, the optional reactive store.
 - [Platform](https://github.com/glassmere/glassmere/blob/main/docs/platform.md): windows, graphics backends, input, native services.
 - [Performance](https://github.com/glassmere/glassmere/blob/main/docs/performance.md) and [profiling](https://github.com/glassmere/glassmere/blob/main/docs/profiling.md).
+- [Migrating from 0.1](https://github.com/glassmere/glassmere/blob/main/MIGRATION.md): every breaking change in 0.2, and the fix for each.
 - [Known limitations](https://github.com/glassmere/glassmere/blob/main/docs/limitations.md): what does not work yet. Read it before you commit to a platform.
 - API reference on [docs.rs](https://docs.rs/glassmere).
 
