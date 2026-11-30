@@ -96,3 +96,38 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y $LINUX_DEV_PACKAGES
       - run: cargo check --workspace --all-features --locked
+
+  # What crates.io shows: a README of its own, a usage snippet and the links
+  # for every crate that is published.
+  metadata:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - run: python3 scripts/check-crate-metadata.py
+
+  # `cargo generate` renders templates/app; this builds and tests the result.
+  template:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Linux packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y $LINUX_DEV_PACKAGES
+      - run: scripts/check-template.sh
+
+  # The guide's programs are built and tested with the workspace; this checks
+  # that the book itself builds, so that no include points at a missing file.
+  book:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: mdbook
+      - run: mdbook build book

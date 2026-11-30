@@ -1837,6 +1837,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "glassmere-book"
+version = "0.1.9"
+dependencies = [
+ "glassmere",
+ "glassmere-testing",
+]
+
+[[package]]
 name = "glassmere-core"
 version = "0.1.9"
 dependencies = [

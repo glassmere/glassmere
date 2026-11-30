@@ -1,0 +1,15 @@
+[book]
+title = "The Glassmere Guide"
+description = "From an empty directory to a tested, themed, multi-threaded desktop app."
+authors = ["The Glassmere contributors"]
+language = "en"
+src = "src"
+
+[build]
+build-dir = "../target/book"
+
+[output.html]
+git-repository-url = "https://github.com/glassmere/glassmere"
+edit-url-template = "https://github.com/glassmere/glassmere/edit/main/book/{path}"
+default-theme = "navy"
+preferred-dark-theme = "navy"

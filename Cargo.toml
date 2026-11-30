@@ -27,6 +27,8 @@ members = [
     "examples",
     # A widget built the way a third party would build one.
     "examples/dial-widget",
+    # The programs the guide in `book/` includes.
+    "book/snippets",
 ]
 
 [workspace.package]
@@ -36,9 +38,9 @@ rust-version = "1.92"
 license = "Apache-2.0"
 readme = "README.md"
 repository = "https://github.com/glassmere/glassmere"
+homepage = "https://github.com/glassmere/glassmere"
 
 [workspace.dependencies]
-homepage = "https://github.com/glassmere/glassmere"
 # `default-features = false` lets the two kernel crates build without `std`; each member asks for it.
 glassmere = { path = "crates/glassmere", version = "0.1.9", default-features = false }
 glassmere-core = { path = "crates/glassmere-core", version = "0.1.9", default-features = false }
