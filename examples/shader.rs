@@ -4,9 +4,9 @@
 //! The window is built from stock widgets: a switch plays and pauses the
 //! animation, sliders set the zoom, the warp and the hue that the shader
 //! reads from a uniform buffer, and Restart sets the clock back to zero. The
-//! rectangle is a custom widget whose scene holds a `Primitive::Custom`, a
-//! hole the GPU renderer fills by calling what `AppOptions::gpu` registered
-//! with `Renderer::set_custom_draw`. That callback gets the device, the
+//! rectangle is a `Ui::gpu_view`: a hole in the scene that the GPU renderer
+//! fills by calling what `AppOptions::gpu` registered with
+//! `Renderer::set_custom_draw`. That callback gets the device, the
 //! queue and the render pass of the window, so it draws with wgpu itself: it
 //! sets the viewport to the hole, writes the uniforms and draws a triangle
 //! with `shader.wgsl`.
@@ -17,19 +17,16 @@
 //! behind the hole, so the window still says what is missing. The side panel
 //! says which of the two is painting, by whether the callback has run.
 //!
-//! The renderer does not tell the callback the format of the surface it
-//! draws into, and a pipeline must match it. The example assumes
-//! `Bgra8UnormSrgb`, which the drivers of the desktop platforms list before
-//! `Rgba8UnormSrgb`; `GLASSMERE_SHADER_FORMAT=rgba` switches to the latter for
-//! a driver that lists it first.
+//! The callback is told the format of what it draws into (`CustomDraw::format`),
+//! which the pipeline's colour target has to match, so nothing here guesses it.
 //!
 //! Run it with `cargo run -p glassmere-examples --example shader`; add
 //! `--smoke` to draw three frames and exit.
 use glassmere::render::wgpu;
 use glassmere::render::{CustomDraw, Renderer};
 use glassmere::{
-    App, AppOptions, Button, Color, CustomWidget, Effects, GpuSetup, Label, Length, Primitive,
-    Rect, Role, Semantics, Size, Style, TextWrap, Ui, WidgetBuilder, WidgetInput, run,
+    App, AppOptions, Button, Color, Effects, GpuSetup, GpuView, Label, Length, Primitive, Rect,
+    Size, Style, TextWrap, Ui, run,
 };
 use std::cell::Cell;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -148,17 +145,8 @@ struct Drawing {
     bind_group: wgpu::BindGroup,
 }
 
-/// The format of the surface the pipeline draws into; see the top of the
-/// file.
-fn target_format() -> wgpu::TextureFormat {
-    match std::env::var("GLASSMERE_SHADER_FORMAT").as_deref() {
-        Ok("rgba") => wgpu::TextureFormat::Rgba8UnormSrgb,
-        _ => wgpu::TextureFormat::Bgra8UnormSrgb,
-    }
-}
-
 impl Drawing {
-    fn new(device: &wgpu::Device) -> Self {
+    fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("shader example"),
             source: wgpu::ShaderSource::Wgsl(SHADER.into()),
@@ -177,7 +165,7 @@ impl Drawing {
                 module: &module,
                 entry_point: Some("fs_main"),
                 compilation_options: Default::default(),
-                targets: &[Some(target_format().into())],
+                targets: &[Some(format.into())],
             }),
             primitive: wgpu::PrimitiveState::default(),
             depth_stencil: None,
@@ -245,7 +233,7 @@ fn gpu_setup(controls: Controls) -> GpuSetup {
             VIEWPORT,
             Some(Box::new(move |frame| {
                 drawing
-                    .get_or_insert_with(|| Drawing::new(frame.device))
+                    .get_or_insert_with(|| Drawing::new(frame.device, frame.format))
                     .draw(frame, &controls);
             })),
         );
@@ -261,7 +249,7 @@ fn gpu_setup(controls: Controls) -> GpuSetup {
 /// under the hole: its colour moves by a shade with each declaration (`tick`),
 /// which damages the whole viewport and so makes the renderer draw all of it
 /// again. On the CPU renderer that is a shade nobody can see.
-fn viewport(size: Size, time: f32, tick: u32) -> CustomWidget {
+fn placeholder(size: Size, time: f32, tick: u32) -> Vec<Primitive> {
     let whole = Rect {
         x: 0.0,
         y: 0.0,
@@ -274,7 +262,7 @@ fn viewport(size: Size, time: f32, tick: u32) -> CustomWidget {
         width: (size.width - 48.0).max(0.0),
         height,
     };
-    let mut primitives = vec![
+    vec![
         Primitive::Quad {
             rect: whole,
             color: Color::rgb(18, 24, 38 + (tick % 4) as u8),
@@ -304,24 +292,7 @@ fn viewport(size: Size, time: f32, tick: u32) -> CustomWidget {
             font_size: 14.0,
             color: Color::rgb(100, 116, 139),
         },
-    ];
-    // Nothing to draw into until the widget has been laid out.
-    if size.width > 0.0 && size.height > 0.0 {
-        primitives.push(Primitive::Custom {
-            rect: whole,
-            id: VIEWPORT,
-        });
-    }
-    CustomWidget {
-        size: Size::new(320.0, 240.0),
-        semantics: Semantics {
-            role: Role::Image,
-            label: "Animated shader viewport".into(),
-            ..Semantics::default()
-        },
-        primitives,
-        ..CustomWidget::default()
-    }
+    ]
 }
 
 #[derive(Clone, Debug)]
@@ -413,12 +384,14 @@ impl App for ShaderDemo {
                     ui.label(Label::new(status).style(muted.clone()));
                 },
             );
-            ui.widget(
+            ui.gpu_view(
                 Style::default()
                     .grow(1.0)
                     .shrink(1.0)
                     .height(Length::Percent(1.0)),
-                WidgetBuilder::new(move |input: &WidgetInput| viewport(input.size, time, tick)),
+                GpuView::new(VIEWPORT)
+                    .label("Animated shader viewport")
+                    .underlay(move |size| placeholder(size, time, tick)),
             );
         });
     }

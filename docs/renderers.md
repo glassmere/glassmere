@@ -53,7 +53,15 @@ Shaping belongs to `glassmere-text`, which both renderers share: a `TextSystem` 
 
 ## An application's own drawing
 
-`Primitive::Custom { rect, id }` is a hole. The wgpu renderer calls whatever `Renderer::set_custom_draw(id, ..)` registered, with the device, the queue, the render pass, the rectangle, the scale and the target size, and the scissor already set. The CPU renderer leaves it empty. This is how an application puts its own 3D or shader work inside a window; `AppOptions::gpu` is where it registers.
+`Primitive::Custom { rect, id }` is a hole. The wgpu renderer calls whatever `Renderer::set_custom_draw(id, ..)` registered, with the device, the queue, the render pass, the rectangle, the scale, the target size and the target's format, and the scissor already set. The CPU renderer leaves it empty. This is how an application puts its own 3D or shader work inside a window; `AppOptions::gpu` is where it registers.
+
+Declare the hole with `Ui::gpu_view(style, GpuView::new(id))`. It is a leaf that lays out like any other, so its style gives it a size or `flex(1.0)` lets it take the room that is left, and it paints a `Primitive::Custom` over all of itself, in its own coordinates, so `CustomDraw::rect` is where to set the viewport. The builder adds what an application usually wants beside the hole:
+
+- `label` names it for assistive technology.
+- `backdrop(color)` and `underlay(|size| primitives)` paint under the hole, which is all there is on the CPU renderer, and which is what to change to make the renderer draw a view again: a scene that did not change has no damage, so it does not call the callback.
+- `on_event(|event| ..)` sends what reaches the view (pointer, wheel and, with `keyboard(true)`, keys and text) with positions from the view's own top left corner. Without it the view hears nothing and lets the wheel scroll what it is in.
+
+A view is laid out before it has a size, so it asks the host for one more frame the first time it is declared, and has its hole from then on. `CustomDraw::format` is what the pipeline's colour target has to match; do not assume one. `examples/shader.rs` is a WGSL shader in a window beside ordinary controls.
 
 ## Plugging one in
 

@@ -1,0 +1,135 @@
+//! A view the application fills with its own GPU drawing: a hole in the
+//! scene where the layout put it, and the events that reach it in its own
+//! coordinates.
+use glassmere_core::{App, Effects, GpuView, Length, Style, Ui, UiEvent};
+use glassmere_scene::{Color, Point, Primitive, Size};
+use glassmere_testing::Harness;
+
+const VIEW: u64 = 42;
+
+#[derive(Clone, Debug, PartialEq)]
+enum Msg {
+    Heard(UiEvent),
+}
+
+#[derive(Default)]
+struct Page {
+    heard: Vec<UiEvent>,
+    listens: bool,
+    backdrop: bool,
+}
+
+impl App for Page {
+    type Message = Msg;
+
+    fn update(&mut self, message: Msg, _: &mut Effects<'_, Msg>) {
+        let Msg::Heard(event) = message;
+        self.heard.push(event);
+    }
+
+    fn view(&self, ui: &mut Ui<'_, Msg>) {
+        ui.column(Style::default().padding(10.0), |ui| {
+            ui.label("Above");
+            let mut view = GpuView::new(VIEW)
+                .label("Scene")
+                .size(Size::new(200.0, 100.0));
+            if self.backdrop {
+                view = view.backdrop(Color::rgb(1, 2, 3));
+            }
+            if self.listens {
+                view = view.on_event(|event| match event {
+                    UiEvent::PointerDown(_) | UiEvent::PointerUp(_) => Some(Msg::Heard(event)),
+                    _ => None,
+                });
+            }
+            ui.gpu_view(
+                Style::default()
+                    .width(Length::Px(200.0))
+                    .height(Length::Px(100.0)),
+                view,
+            );
+        });
+    }
+}
+
+fn holes(ui: &Harness<Page>) -> Vec<(u64, glassmere_scene::Rect)> {
+    ui.context()
+        .scene()
+        .primitives
+        .iter()
+        .filter_map(|primitive| match primitive {
+            Primitive::Custom { rect, id } => Some((*id, *rect)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_hole_covers_the_view_where_it_was_laid_out() {
+    let mut ui = Harness::app(Size::new(400.0, 300.0), Page::default());
+    // The first declaration has no size to draw into and asks for another.
+    assert!(holes(&ui).is_empty());
+    ui.run();
+    let node = ui.by_label("Scene");
+    let bounds = ui.context().node(node).unwrap().bounds;
+    assert_eq!((bounds.width, bounds.height), (200.0, 100.0));
+
+    let holes = holes(&ui);
+    assert_eq!(holes.len(), 1, "one hole for one view: {holes:?}");
+    let (id, rect) = holes[0];
+    assert_eq!(id, VIEW);
+    assert_eq!((rect.width, rect.height), (200.0, 100.0));
+}
+
+#[test]
+fn the_backdrop_is_painted_under_the_hole() {
+    let mut ui = Harness::app(
+        Size::new(400.0, 300.0),
+        Page {
+            backdrop: true,
+            ..Page::default()
+        },
+    );
+    ui.run();
+    let order: Vec<_> = ui
+        .context()
+        .scene()
+        .primitives
+        .iter()
+        .filter_map(|primitive| match primitive {
+            Primitive::Quad { color, .. } if *color == Color::rgb(1, 2, 3) => Some("backdrop"),
+            Primitive::Custom { .. } => Some("hole"),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(order, ["backdrop", "hole"]);
+}
+
+#[test]
+fn a_click_is_heard_in_the_views_own_coordinates() {
+    let mut ui = Harness::app(
+        Size::new(400.0, 300.0),
+        Page {
+            listens: true,
+            ..Page::default()
+        },
+    );
+    ui.run();
+    let node = ui.by_label("Scene");
+    ui.click(node);
+
+    // The harness clicks the middle of the node: 100 across, 50 down.
+    let at = Point { x: 100.0, y: 50.0 };
+    assert_eq!(
+        ui.state().heard,
+        [UiEvent::PointerDown(at), UiEvent::PointerUp(at)]
+    );
+}
+
+#[test]
+fn a_view_without_a_handler_hears_nothing() {
+    let mut ui = Harness::app(Size::new(400.0, 300.0), Page::default());
+    let node = ui.by_label("Scene");
+    ui.click(node);
+    assert!(ui.state().heard.is_empty());
+}

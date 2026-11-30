@@ -121,5 +121,5 @@ pub use ui::{
     GestureBuilder, Label, Link, Progress, PropertyGrid, Radio, RangeSlider, Response, Spinner,
     Switch, TabStyle, TextInput, Ui, WindowButtons, suggest,
 };
-pub use widget::{CustomWidget, WidgetBuilder, WidgetInput};
+pub use widget::{CustomWidget, GpuView, WidgetBuilder, WidgetInput};
 pub use window::{ResizeEdge, WindowCommand, WindowId, WindowInfo, WindowRequest};

@@ -132,6 +132,10 @@ pub struct CustomDraw<'a> {
     /// Physical pixels per logical one, and the size of what is drawn into.
     pub scale: f32,
     pub target_size: [u32; 2],
+    /// The format of what is drawn into, which a pipeline's colour target
+    /// has to match: the renderer's own, whether this is the window or a
+    /// layer that renders offscreen. Targets are sRGB.
+    pub format: wgpu::TextureFormat,
 }
 
 enum Draw {
@@ -1793,6 +1797,7 @@ impl Renderer {
                                     rect: *rect,
                                     scale: surface.scale,
                                     target_size: surface.size,
+                                    format: self.format,
                                 });
                                 // Pipeline, vertex buffer and scissor are set again
                                 // by every draw that follows, but nothing else is:

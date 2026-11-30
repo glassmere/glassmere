@@ -145,3 +145,155 @@ impl CustomWidget {
         Ok(())
     }
 }
+
+/// A rectangle of the window that the application fills with its own GPU
+/// drawing, declared with [`Ui::gpu_view`](crate::Ui::gpu_view).
+///
+/// The view is a leaf that lays out like any other (its `Style` gives it a
+/// size, or `flex(1.0)` lets it take the room that is left) and paints a
+/// [`Primitive::Custom`] over the whole of it, a hole that the GPU renderer
+/// fills by calling what was registered for `id` with
+/// `Renderer::set_custom_draw`; that callback is handed the device, the queue,
+/// the render pass already scissored to the view, the view's rectangle and
+/// the format of the target. The CPU renderer leaves the hole empty, so give
+/// the view a [`backdrop`](Self::backdrop) to say that something belongs
+/// there.
+///
+/// Pointer, wheel and (opt in) keyboard events that reach the view are
+/// handed to [`on_event`](Self::on_event) with positions in the view's own
+/// coordinates, from its top left corner, which is the space the callback's
+/// rectangle starts in too.
+pub struct GpuView<M = ()> {
+    pub(crate) id: u64,
+    pub(crate) label: String,
+    pub(crate) size: Size,
+    pub(crate) backdrop: Option<glassmere_scene::Color>,
+    pub(crate) underlay: Option<Box<dyn Fn(Size) -> Vec<Primitive>>>,
+    pub(crate) keyboard: bool,
+    pub(crate) on_event: Option<Box<dyn Fn(UiEvent) -> Option<M>>>,
+}
+
+impl<M> core::fmt::Debug for GpuView<M> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("GpuView")
+            .field("id", &self.id)
+            .field("label", &self.label)
+            .finish_non_exhaustive()
+    }
+}
+
+impl<M> GpuView<M> {
+    /// A view the GPU renderer draws by calling what was registered for
+    /// `id`. Ids are the application's to choose; each view in a window
+    /// wants its own, and the same id used twice draws the same callback
+    /// twice.
+    pub fn new(id: u64) -> Self {
+        Self {
+            id,
+            label: String::new(),
+            size: Size::new(320.0, 240.0),
+            backdrop: None,
+            underlay: None,
+            keyboard: false,
+            on_event: None,
+        }
+    }
+
+    /// What assistive technology calls the view. Without one it is read
+    /// as an unnamed image, which the diagnostics report.
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = label.into();
+        self
+    }
+
+    /// The size the view asks for when its style gives none: 320 by 240
+    /// unless set.
+    pub fn size(mut self, size: Size) -> Self {
+        self.size = size;
+        self
+    }
+
+    /// A colour painted under the hole. The GPU renderer paints over it, so
+    /// it shows only where the application's drawing leaves a pixel
+    /// untouched, and on the CPU renderer, which draws no hole, it is all
+    /// there is.
+    pub fn backdrop(mut self, color: glassmere_scene::Color) -> Self {
+        self.backdrop = Some(color);
+        self
+    }
+
+    /// Scene commands painted under the hole, in the view's own coordinates,
+    /// for the view's size: what shows where there is no GPU, such as a note
+    /// that says so, and what a frame may change to make the renderer draw
+    /// the whole view again, since a scene that did not change has no damage
+    /// and so no reason to call the application's drawing. It is called each
+    /// time the view is declared, once it has a size.
+    pub fn underlay(mut self, underlay: impl Fn(Size) -> Vec<Primitive> + 'static) -> Self {
+        self.underlay = Some(Box::new(underlay));
+        self
+    }
+
+    /// Whether the view takes keyboard focus and hears keys and typed text.
+    /// Off by default, because a view that only displays should not be a
+    /// stop in the tab order.
+    pub fn keyboard(mut self, keyboard: bool) -> Self {
+        self.keyboard = keyboard;
+        self
+    }
+
+    /// The message an event that reaches the view sends, or none for an
+    /// event it does not take. Pointer positions are in the view's own
+    /// coordinates. Without it the view hears nothing and does not stop the
+    /// wheel from scrolling what it is in.
+    pub fn on_event(mut self, on_event: impl Fn(UiEvent) -> Option<M> + 'static) -> Self {
+        self.on_event = Some(Box::new(on_event));
+        self
+    }
+}
+
+impl<M> GpuView<M> {
+    /// What the view paints at the size it was laid out at, which is zero
+    /// the frame it appears, and until then there is nothing to draw into.
+    pub(crate) fn paint(&self, laid_out: Size, listens: bool) -> CustomWidget {
+        let whole = Rect {
+            x: 0.0,
+            y: 0.0,
+            width: laid_out.width,
+            height: laid_out.height,
+        };
+        let mut primitives = Vec::new();
+        if laid_out.width > 0.0 && laid_out.height > 0.0 {
+            if let Some(color) = self.backdrop {
+                primitives.push(Primitive::Quad {
+                    rect: whole,
+                    color,
+                    radius: 0.0,
+                });
+            }
+            if let Some(underlay) = &self.underlay {
+                primitives.extend(underlay(laid_out));
+            }
+            primitives.push(Primitive::Custom {
+                rect: whole,
+                id: self.id,
+            });
+        }
+        CustomWidget {
+            size: self.size,
+            semantics: Semantics {
+                role: crate::Role::Image,
+                label: self.label.clone(),
+                focusable: self.keyboard,
+                ..Semantics::default()
+            },
+            primitives,
+            input: EventArea {
+                pointer: listens,
+                scroll: listens,
+                keyboard: listens && self.keyboard,
+                consume: listens,
+                ..EventArea::default()
+            },
+        }
+    }
+}

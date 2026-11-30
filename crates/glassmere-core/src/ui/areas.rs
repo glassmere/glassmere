@@ -84,6 +84,33 @@ impl<'a, M: 'static> Ui<'a, M> {
         response
     }
 
+    /// A rectangle the application fills with its own GPU drawing. See
+    /// [`GpuView`](crate::GpuView): `style` sizes it like any other leaf, and
+    /// what the GPU renderer draws into it is what was registered for the
+    /// view's id with `Renderer::set_custom_draw`.
+    #[track_caller]
+    pub fn gpu_view(&mut self, style: Style, view: crate::GpuView<M>) -> Response<'a> {
+        let mut view = view;
+        let on_event = view.on_event.take();
+        let listens = on_event.is_some();
+        // A view is laid out before it knows its size, so it has nothing to
+        // draw into the first time it is declared. Another frame, which the
+        // host is asked for below, declares it again at the size it got.
+        let unsized_yet = core::cell::Cell::new(false);
+        let widget = crate::WidgetBuilder::new(|input: &crate::WidgetInput| {
+            unsized_yet.set(input.size.width <= 0.0 || input.size.height <= 0.0);
+            view.paint(input.size, listens)
+        });
+        let response = match on_event {
+            Some(on_event) => self.widget(style, widget.on_event(on_event)),
+            None => self.widget(style, widget),
+        };
+        if unsized_yet.get() {
+            self.request_redraw();
+        }
+        response
+    }
+
     /// A leaf the application paints, which sends `on_click` when it is
     /// activated: a click, or Enter or Space on it, or an accessibility
     /// Activate. A leaf that only paints is a [`Ui::widget`].
