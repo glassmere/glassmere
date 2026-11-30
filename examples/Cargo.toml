@@ -74,6 +74,11 @@ name = "grid"
 path = "grid.rs"
 
 [[example]]
+name = "ide"
+path = "ide.rs"
+test = true
+
+[[example]]
 name = "images"
 path = "images.rs"
 
