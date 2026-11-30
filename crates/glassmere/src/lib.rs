@@ -1,4 +1,105 @@
-//! Immediate-style declarations over a retained, incremental UI kernel.
+//! A native GUI framework: the view is plain function calls every frame, and a
+//! retained tree underneath keeps what should survive them.
+//!
+//! You write an [`App`]: your own state, an `update` that changes it in
+//! answer to a message, and a `view` that declares what the window looks like
+//! now. The view reads `&self` and runs after each batch of input. The
+//! framework matches each declaration against a retained tree, so a widget
+//! declared again is the same widget: it keeps its focus, scroll offset,
+//! selection and animation, and only what changed is laid out, painted and
+//! sent to the GPU.
+//!
+//! ```no_run
+//! use glassmere::{run, App, AppOptions, Button, Effects, Label, Length, Style, Theme, Toast, Ui};
+//!
+//! #[derive(Clone)]
+//! enum Msg {
+//!     Increase,
+//!     Save,
+//!     Saved(u32),
+//!     Light,
+//! }
+//!
+//! struct Counter {
+//!     count: u32,
+//! }
+//!
+//! impl App for Counter {
+//!     type Message = Msg;
+//!
+//!     // The only place the state changes. Anything else the framework is
+//!     // asked for goes through `effects`: a job on another thread, a toast,
+//!     // the clipboard, another window, the theme.
+//!     fn update(&mut self, message: Msg, effects: &mut Effects<'_, Msg>) {
+//!         match message {
+//!             Msg::Increase => self.count += 1,
+//!             Msg::Save => {
+//!                 let count = self.count;
+//!                 // Runs on its own thread; what it sends comes back as a message.
+//!                 effects.spawn(
+//!                     "save",
+//!                     move |out| {
+//!                         // ... slow work ...
+//!                         let _ = out.send_blocking(count);
+//!                     },
+//!                     Msg::Saved,
+//!                 );
+//!             }
+//!             Msg::Saved(count) => effects.toast(Toast::success(format!("Saved {count}"))),
+//!             Msg::Light => effects.set_theme(Theme::light()),
+//!         }
+//!     }
+//!
+//!     // Plain calls, every time. Layout is flexbox through `Style`, and
+//!     // colours are theme tokens that follow a switch between themes.
+//!     fn view(&self, ui: &mut Ui<'_, Msg>) {
+//!         let card = Style::default()
+//!             .padding(16.0)
+//!             .gap(8.0)
+//!             .radius(8.0)
+//!             .background(ui.theme().surface);
+//!         ui.container(card, |ui| {
+//!             ui.label(Label::new(format!("Count: {}", self.count)));
+//!             ui.row(Style::default().gap(8.0), |ui| {
+//!                 ui.button(Button::new("Increase").on_click(Msg::Increase));
+//!                 ui.button(Button::new("Save").on_click(Msg::Save));
+//!                 ui.button(Button::new("Light theme").on_click(Msg::Light));
+//!             });
+//!         });
+//!     }
+//! }
+//!
+//! fn main() -> Result<(), Box<dyn std::error::Error>> {
+//!     run(AppOptions::default(), Counter { count: 0 })
+//! }
+//! ```
+//!
+//! Press F12 in the running window for the inspector.
+//!
+//! # Where things are
+//!
+//! | You want | Look at |
+//! | --- | --- |
+//! | To declare widgets | [`Ui`]: `label`, `button`, `text_input`, `checkbox`, `row`, `column`, `grid`, `scroll`, and the collections `virtual_list`, `tree_view` and `data_grid` |
+//! | To size, space and colour them | [`Style`], [`Length`], and [`Theme`] for the colour tokens |
+//! | To ask for something outside `update`'s own state | [`Effects`]: jobs, toasts, the clipboard, windows, the theme, localization |
+//! | To split a view up | a function; or a [`Component`] with its own state and messages |
+//! | To start the window | [`run`] and [`AppOptions`] |
+//! | To draw with wgpu yourself | [`Ui::gpu_view`] and [`GpuView`] |
+//! | To test without a window | the `glassmere-testing` crate's `Harness` |
+//! | To localize | the `fluent` module, and with the `icu` feature the `icu` one |
+//!
+//! # Features
+//!
+//! On by default: `desktop` (the winit host and the GPU renderer), `syntax`
+//! (highlighting for the code editor), `images`, `derive`, `fluent` and
+//! `regex`. Off by default: `icu` (CLDR numbers and dates, about a megabyte
+//! of data), `markup` (views read from `.glass` files), `platform` (native
+//! file dialogs, notifications, tray and menus), `embedded`, `serde` and
+//! `diagnostics`.
+//!
+//! The guide at <https://github.com/glassmere/glassmere/tree/main/book/src>
+//! builds an application a chapter at a time.
 pub use glassmere_core::*;
 /// Derives `Properties`: property grid rows from a struct's fields, and
 /// `PropertyChoice`: an enum as a choice among its variants. Also `tr!` and

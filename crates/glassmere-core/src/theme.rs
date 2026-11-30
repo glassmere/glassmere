@@ -6,18 +6,32 @@ use glassmere_scene::{Color, FontFamily};
 /// `Context::set_theme`; a switch invalidates paint, and layout only when fonts differ.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Theme {
+    /// The theme's name, such as `dark`.
     pub name: String,
+    /// The window's background, behind everything.
     pub window: Color,
+    /// Cards and panels that sit on the window.
     pub surface: Color,
+    /// Menus, drop-downs and other popups, above the surface.
     pub popup: Color,
+    /// A control at rest: buttons and fields.
     pub control: Color,
+    /// A control under the pointer.
     pub control_hover: Color,
+    /// A control while it is pressed.
     pub control_pressed: Color,
+    /// A control that cannot be used.
     pub control_disabled: Color,
+    /// Body text.
     pub text: Color,
+    /// Secondary text, such as captions and hints.
     pub text_muted: Color,
+    /// Text on something that cannot be used.
     pub text_disabled: Color,
+    /// The colour that marks what is on or chosen: a checked box, a filled
+    /// slider, a selected tab.
     pub accent: Color,
+    /// The focus ring.
     pub focus: Color,
     /// Selected rows and highlighted popup choices.
     pub selection: Color,
@@ -25,14 +39,22 @@ pub struct Theme {
     pub highlight: Color,
     /// Text selection in an unfocused editor.
     pub selection_inactive: Color,
+    /// The background of a row in a list, tree or grid.
     pub row: Color,
+    /// The background of every other row.
     pub row_alternate: Color,
+    /// The groove of a slider, a progress bar or a switch, and a border with no
+    /// colour of its own.
     pub track: Color,
+    /// What moves in a track: the knob of a slider or a switch.
     pub thumb: Color,
+    /// Scroll bar thumbs.
     pub scrollbar: Color,
     /// Translucent cover behind modal dialogs.
     pub scrim: Color,
+    /// The font text uses unless a style names another.
     pub font_family: FontFamily,
+    /// The size of text, in logical pixels, unless a style sets another.
     pub font_size: f32,
 }
 
@@ -62,6 +84,8 @@ pub const TOKENS: [&str; 21] = [
 ];
 
 impl Theme {
+    /// The dark theme, which `ThemeChoice::System` follows when the operating
+    /// system is dark.
     pub fn dark() -> Self {
         Self {
             name: "dark".into(),
@@ -91,6 +115,8 @@ impl Theme {
         }
     }
 
+    /// The light theme, which `ThemeChoice::System` follows when the operating
+    /// system is light.
     pub fn light() -> Self {
         Self {
             name: "light".into(),
@@ -147,6 +173,8 @@ impl Theme {
         })
     }
 
+    /// The colour of the token called `name` (one of [`TOKENS`]), or `None`
+    /// for a name that is not a token.
     pub fn token(&self, name: &str) -> Option<Color> {
         Some(match name {
             "window" => self.window,

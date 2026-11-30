@@ -11,9 +11,12 @@ use {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ToastKind {
+    /// Neutral news.
     #[default]
     Info,
+    /// Something worked.
     Success,
+    /// Something needs attention but did not fail.
     Warning,
     /// Announced assertively and shown longer.
     Error,
@@ -22,7 +25,9 @@ pub enum ToastKind {
 /// A short message in the corner of the window that leaves on its own.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Toast {
+    /// What the toast says.
     pub text: String,
+    /// Its [`ToastKind`], which picks its accent.
     pub kind: ToastKind,
     /// Label of one button, such as "Undo"; a click sends the message
     /// `Effects::toast_with` was given, once, and dismisses the toast.
@@ -35,6 +40,7 @@ pub struct Toast {
 }
 
 impl Toast {
+    /// An informational toast that stays for five seconds.
     pub fn new(text: impl Into<String>) -> Self {
         Self {
             text: text.into(),
@@ -45,14 +51,18 @@ impl Toast {
         }
     }
 
+    /// A [`ToastKind::Success`] toast.
     pub fn success(text: impl Into<String>) -> Self {
         Self::new(text).kind(ToastKind::Success)
     }
 
+    /// A [`ToastKind::Warning`] toast.
     pub fn warning(text: impl Into<String>) -> Self {
         Self::new(text).kind(ToastKind::Warning)
     }
 
+    /// A [`ToastKind::Error`] toast, announced assertively and shown for
+    /// eight seconds.
     pub fn error(text: impl Into<String>) -> Self {
         Self::new(text).kind(ToastKind::Error)
     }
@@ -73,16 +83,19 @@ impl Toast {
         self
     }
 
+    /// Sets [`Toast::tag`].
     pub fn tag(mut self, tag: impl Into<String>) -> Self {
         self.tag = tag.into();
         self
     }
 
+    /// How long the toast stays once it is visible.
     pub fn duration(mut self, duration: Duration) -> Self {
         self.duration = Some(duration);
         self
     }
 
+    /// Keeps the toast until the user dismisses it.
     pub fn sticky(mut self) -> Self {
         self.duration = None;
         self
@@ -90,12 +103,15 @@ impl Toast {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// Names one toast, for the application that raised it.
 pub struct ToastId(pub(crate) u64);
 
 /// A toast's action button was clicked.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ToastAction {
+    /// Which toast the button belonged to.
     pub id: ToastId,
+    /// The toast's [`Toast::tag`].
     pub tag: String,
 }
 
@@ -110,6 +126,7 @@ pub struct ToastSender {
 
 #[cfg(feature = "std")]
 impl ToastSender {
+    /// Raises `toast` in the window this sender was made for, from any thread.
     pub fn send(&self, toast: Toast) {
         // A worker that panicked while holding the lock must not silence the rest.
         self.inbox

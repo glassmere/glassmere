@@ -31,10 +31,20 @@ use std::path::PathBuf;
 /// An application: its state, how a message changes it, and what it looks
 /// like. `view` reads `&self` and declares; only `update` changes the state.
 pub trait App: 'static {
+    /// What the application's widgets send and its `update` receives: usually an
+    /// enum with a variant for each thing that can happen. It is `Clone` because a
+    /// widget is declared together with the message it sends, every frame.
     type Message: Clone + 'static;
     /// Once, before the first view: open channels, spawn startup work.
     fn init(&mut self, _effects: &mut Effects<'_, Self::Message>) {}
+    /// Changes the state in answer to one message, and asks the framework for
+    /// anything that is not a change to the state (a clipboard copy, a toast, a job
+    /// on another thread, another window) through `effects`. Runs once for each
+    /// message of a batch, before the view runs.
     fn update(&mut self, message: Self::Message, effects: &mut Effects<'_, Self::Message>);
+    /// Declares what the window looks like now, by calling `ui`. It reads `&self`,
+    /// so it cannot change the state, and it runs at most once for a batch of
+    /// input, after every `update` of it.
     fn view(&self, ui: &mut Ui<'_, Self::Message>);
     /// What `glassmere-dev` keeps across a rebuild.
     fn save_state(&self) -> Option<String> {
@@ -71,8 +81,13 @@ pub trait App: 'static {
 /// and forwards them back in its own `update`, giving it
 /// [`Effects::map`] for what it asks of the framework.
 pub trait Component {
+    /// What the component's widgets send, as for [`App::Message`].
     type Message: Clone + 'static;
+    /// Changes the component's own state. The parent calls it from its
+    /// `update` with the messages [`Ui::component`] wrapped, and with
+    /// [`Effects::map`] for `effects`.
     fn update(&mut self, message: Self::Message, effects: &mut Effects<'_, Self::Message>);
+    /// Declares the component, as [`App::view`] does a window.
     fn view(&self, ui: &mut Ui<'_, Self::Message>);
 }
 
