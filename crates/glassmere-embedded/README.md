@@ -1,5 +1,7 @@
 # glassmere-embedded
 
+[![crates.io](https://img.shields.io/crates/v/glassmere-embedded)](https://crates.io/crates/glassmere-embedded) [![docs.rs](https://img.shields.io/docsrs/glassmere-embedded)](https://docs.rs/glassmere-embedded) ![License](https://img.shields.io/badge/license-Apache--2.0-blue)
+
 A software renderer for microcontroller displays. It paints a
 [`glassmere_scene::Scene`](https://docs.rs/glassmere-scene) into a plain pixel
 buffer (a framebuffer, a band of one, or just the part that changed) and comes

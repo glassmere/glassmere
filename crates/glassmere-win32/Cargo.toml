@@ -8,7 +8,9 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-readme.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/glassmere-win32"
+readme = "README.md"
 
 [features]
 # A window's menu bar, which muda attaches with unsafe calls.

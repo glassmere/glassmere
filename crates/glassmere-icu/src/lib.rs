@@ -9,6 +9,8 @@
 //! CLDR data for every locale is compiled in. Only the number, date and time
 //! patterns used here are linked, which came to about one megabyte in the
 //! localization example; it is an opt-in feature all the same.
+#![warn(missing_docs)]
+
 use glassmere_core::{Date, DateStyle, LocaleFormat, Time};
 use icu::datetime::fieldsets::{T, YMD};
 use icu::datetime::input::{Date as IcuDate, Time as IcuTime};
@@ -17,6 +19,7 @@ use icu::decimal::DecimalFormatter;
 use icu::decimal::input::Decimal;
 use icu::locale::Locale;
 
+/// Number, date and time formatting for one locale, from CLDR data compiled in. Install it with `Effects::set_format`.
 pub struct IcuFormat {
     locale: String,
     decimal: DecimalFormatter,
@@ -72,6 +75,7 @@ impl IcuFormat {
         Ok(format)
     }
 
+    /// The locale tag this format was made for, as it was given to [`IcuFormat::new`].
     pub fn locale(&self) -> &str {
         &self.locale
     }

@@ -38,6 +38,7 @@ readme = "README.md"
 repository = "https://github.com/glassmere/glassmere"
 
 [workspace.dependencies]
+homepage = "https://github.com/glassmere/glassmere"
 # `default-features = false` lets the two kernel crates build without `std`; each member asks for it.
 glassmere = { path = "crates/glassmere", version = "0.1.9", default-features = false }
 glassmere-core = { path = "crates/glassmere-core", version = "0.1.9", default-features = false }

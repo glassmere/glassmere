@@ -1,4 +1,6 @@
 //! Headless harness, semantic finders and text snapshots for UI tests.
+#![warn(missing_docs)]
+
 use glassmere_core::{
     Action, App, AppDriver, Context, Event, FrameStats, Key, MonospaceMeasurer, NodeId,
     NodeSnapshot, TextEdit,
@@ -50,9 +52,11 @@ impl<S> Harness<S> {
         self.stats
     }
 
+    /// The application under test, for assertions on its plain fields.
     pub fn state(&self) -> &S {
         &self.state
     }
+    /// The framework context the app was declared into, for anything the finders do not cover.
     pub fn context(&self) -> &Context {
         &self.context
     }
@@ -61,6 +65,7 @@ impl<S> Harness<S> {
     pub fn set_now(&mut self, now: std::time::Duration) {
         self.context.set_now(now);
     }
+    /// Resizes the window the app is declared into, and runs one batch.
     pub fn resize(&mut self, size: Size) -> FrameStats {
         self.size = size;
         self.run()
@@ -113,6 +118,7 @@ impl<S> Harness<S> {
             }
         }
     }
+    /// The unique node whose semantic label is exactly `label`, or `None` when there is not exactly one. [`by_label`](Self::by_label) panics instead.
     pub fn query_label(&self, label: &str) -> Option<NodeId> {
         let matches = self.labelled(label);
         (matches.len() == 1).then(|| matches[0].0)
@@ -142,29 +148,36 @@ impl<S> Harness<S> {
         keys.join("/")
     }
 
+    /// Delivers one raw input event to the context. Nothing runs until the next batch, which any helper below, or [`run`](Self::run), starts.
     pub fn event(&mut self, event: Event) -> bool {
         self.context.event(event)
     }
+    /// Performs an accessibility action on a node, as assistive technology would. Like [`event`](Self::event), it does not run a batch.
     pub fn action(&mut self, id: NodeId, action: Action) -> bool {
         self.context.action(id, action)
     }
+    /// Moves keyboard focus to the node, and runs one batch.
     pub fn focus(&mut self, id: NodeId) -> FrameStats {
         self.context.action(id, Action::Focus);
         self.run()
     }
+    /// Moves the pointer to the centre of the node, and runs one batch.
     pub fn hover(&mut self, id: NodeId) -> FrameStats {
         self.context.event(Event::PointerMoved(self.center(id)));
         self.run()
     }
+    /// Moves the pointer to the centre of the node, presses and releases the primary button, and runs one batch.
     pub fn click(&mut self, id: NodeId) -> FrameStats {
         self.context.event(Event::PointerMoved(self.center(id)));
         self.context.event(Event::PointerDown);
         self.context.event(Event::PointerUp);
         self.run()
     }
+    /// Presses and releases `key` on the focused node, and runs one batch.
     pub fn press(&mut self, key: Key) -> FrameStats {
         self.press_with(key, false)
     }
+    /// [`press`](Self::press) with Shift held.
     pub fn press_shift(&mut self, key: Key) -> FrameStats {
         self.press_with(key, true)
     }
@@ -177,6 +190,7 @@ impl<S> Harness<S> {
         self.context.event(Event::KeyUp(key));
         self.run()
     }
+    /// Types `text` into the focused node as one insertion, and runs one batch.
     pub fn type_text(&mut self, text: &str) -> FrameStats {
         self.context
             .event(Event::Text(TextEdit::Insert(text.into())));

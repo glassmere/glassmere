@@ -1,5 +1,7 @@
 //! Fonts, shaping and measuring, shared by every renderer so that layout and
 //! pixels agree whichever one draws. Built on cosmic-text.
+#![warn(missing_docs)]
+
 pub use cosmic_text;
 use cosmic_text::{
     Attrs, Buffer, Family, FontSystem, LineEnding, LineIter, Metrics, Shaping, Wrap,
@@ -231,6 +233,7 @@ fn line_starts(text: &str) -> Vec<usize> {
 
 /// System fonts and shared shaping buffers for measurement, painting and editing.
 pub struct TextSystem {
+    /// The fonts available to shape with.
     pub fonts: FontSystem,
     /// Shaped blocks, kept between frames; see `ensure` and `retain`.
     pub buffers: HashMap<TextKey, Buffer>,
@@ -322,6 +325,7 @@ impl TextSystem {
         })
     }
 
+    /// Shapes `text` at `font_size` in the default style, unless a buffer for it is already kept, and returns its key.
     pub fn ensure(&mut self, text: &str, font_size: f32) -> TextKey {
         self.ensure_styled(
             text,
@@ -333,6 +337,7 @@ impl TextSystem {
         )
     }
 
+    /// [`ensure`](Self::ensure) with a style, wrapped at `width` when there is one.
     pub fn ensure_styled(&mut self, text: &str, style: &TextStyle, width: Option<f32>) -> TextKey {
         self.ensure_buffer(text, &[], style, width)
     }
@@ -606,6 +611,7 @@ impl TextSystem {
         key
     }
 
+    /// Drops every buffer whose key is not in `active`. A renderer calls it once a frame with the keys that frame's scene used.
     pub fn retain(&mut self, active: &HashSet<TextKey>) {
         self.buffers.retain(|key, _| active.contains(key));
     }

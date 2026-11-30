@@ -63,6 +63,8 @@
 //! `properties` is `properties_many` over one card.
 //!
 //! A struct with generics cannot derive it.
+#![warn(missing_docs)]
+
 use proc_macro::TokenStream;
 use proc_macro2::TokenStream as Tokens;
 use quote::{format_ident, quote};
@@ -110,6 +112,7 @@ pub fn tr(input: TokenStream) -> TokenStream {
         .into()
 }
 
+/// Derives property grid rows from a struct's fields: an editor by type, shaped by `#[property(..)]`. The attributes are listed in the crate's own documentation and in the widgets guide.
 #[proc_macro_derive(Properties, attributes(property))]
 pub fn properties(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);

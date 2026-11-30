@@ -1,6 +1,8 @@
 //! Decoding for `glassmere_scene::Image`: PNG, JPEG, WebP and GIF through the
 //! `image` crate, animated GIF, WebP and APNG as animated images, SVG through
 //! `resvg`, and a background loader so files never decode on the UI thread.
+#![warn(missing_docs)]
+
 use glassmere_scene::{Image, ImageFrame, Size, VectorImage};
 use image::{DynamicImage, ImageBuffer};
 use moxcms::{ColorProfile, DataColorSpace, Layout, TransformExecutor, TransformOptions};
@@ -306,6 +308,7 @@ pub struct Loader {
 }
 
 impl Loader {
+    /// Starts the worker thread. `done` is called from it each time an image has finished, so that the host can wake its loop and call [`finished`](Self::finished).
     pub fn new(done: impl Fn() + Send + 'static) -> Self {
         let (requests, inbox) = channel::<PathBuf>();
         let (outbox, results) = channel();
@@ -325,6 +328,7 @@ impl Loader {
         Self { requests, results }
     }
 
+    /// Queues a file to be decoded off the calling thread.
     pub fn request(&self, path: PathBuf) {
         // The worker only stops with the loader, so this cannot fail.
         let _ = self.requests.send(path);

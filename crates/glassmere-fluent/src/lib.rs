@@ -6,6 +6,8 @@
 //! context.set_messages(Some(Box::new(messages)));
 //! ui.label(ui.tr_args("files-deleted", &[("count", 3.into())]));
 //! ```
+#![warn(missing_docs)]
+
 use fluent_bundle::concurrent::FluentBundle;
 use fluent_bundle::{FluentArgs, FluentResource, FluentValue};
 use glassmere_core::{MessageArg, Messages};
@@ -16,10 +18,13 @@ use unic_langid::LanguageIdentifier;
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct FluentError {
+    /// The locale the catalog was for.
     pub locale: String,
+    /// The file it was read from, when it came from one.
     pub file: Option<PathBuf>,
     /// Line of the first problem, from one; zero when it is not about a line.
     pub line: usize,
+    /// What was wrong with it.
     pub message: String,
 }
 

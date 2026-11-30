@@ -1,5 +1,7 @@
 //! Syntax highlighting for `Ui::code_editor` through syntect's bundled
 //! Sublime Text grammars and themes.
+#![warn(missing_docs)]
+
 use glassmere_core::{HighlightSpan, Highlighter, TextDocument};
 use glassmere_scene::Color;
 use std::collections::HashMap;
@@ -80,6 +82,7 @@ impl SyntectHighlighter {
         Some(highlighter)
     }
 
+    /// Switches to a language, named by its file extension (`rs`) or its name (`Rust`). An unknown language is plain text. Highlighting restarts from the first line.
     pub fn set_language(&mut self, language: &str) {
         let set = syntaxes();
         let syntax = set
@@ -94,10 +97,12 @@ impl SyntectHighlighter {
         self.reset(0);
     }
 
+    /// The name of the language in use, such as `Rust`.
     pub fn language(&self) -> &'static str {
         &syntaxes().syntaxes()[self.syntax].name
     }
 
+    /// The names of every bundled language.
     pub fn languages() -> Vec<&'static str> {
         syntaxes()
             .syntaxes()
@@ -106,6 +111,7 @@ impl SyntectHighlighter {
             .collect()
     }
 
+    /// The names of every bundled colour theme, for [`with_theme`](Self::with_theme).
     pub fn themes() -> Vec<&'static str> {
         themes().themes.keys().map(String::as_str).collect()
     }
