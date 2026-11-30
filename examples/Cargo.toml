@@ -50,6 +50,11 @@ name = "counter"
 path = "counter.rs"
 
 [[example]]
+name = "dashboard"
+path = "dashboard.rs"
+test = true
+
+[[example]]
 name = "dates"
 path = "dates.rs"
 
