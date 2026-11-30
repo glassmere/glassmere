@@ -18,56 +18,90 @@ pub enum CaretMovement {
     Logical,
 }
 
+/// Where a caret goes in a text field, for [`TextEdit::Move`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum TextMove {
+    /// One grapheme cluster to the left. Whether that follows the screen or the reading order in bidirectional text is [`CaretMovement`].
     Left,
+    /// One grapheme cluster to the right, with the same rule as `Left`.
     Right,
     /// Line start and end.
     Start,
+    /// The end of the line the caret is on, which in a single-line input is the end of the text.
     End,
     /// Same as `Start` and `End` in single-line inputs.
     DocumentStart,
+    /// The end of the text.
     DocumentEnd,
 }
 
+/// One edit of a text field, as a host sends it to the field that has the keyboard
+/// focus. Offsets in it are byte offsets into the field's text. A single-line
+/// field turns line breaks and tabs in inserted text into spaces and drops other
+/// control characters.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub enum TextEdit {
+    /// Type this text, replacing the selection. Ends any composition.
     Insert(String),
+    /// Delete the selection, or else the grapheme before the caret.
     Backspace {
+        /// Delete back to the start of the word instead of one grapheme.
         word: bool,
     },
+    /// Delete the selection, or else the grapheme after the caret.
     Delete {
+        /// Delete forward to the end of the word instead of one grapheme.
         word: bool,
     },
+    /// Move the caret.
     Move {
+        /// Where to move.
         direction: TextMove,
+        /// Keep the anchor and extend the selection to the new caret place, instead of collapsing the selection there.
         select: bool,
+        /// Move by a word instead of a grapheme. Only `Left` and `Right` take it.
         word: bool,
     },
+    /// Select the whole text.
     SelectAll,
+    /// Select from `anchor` to `cursor`, byte offsets that are moved back to a grapheme boundary when they are not on one.
     Select {
+        /// The end of the selection that stays put.
         anchor: usize,
+        /// The end of the selection that holds the caret.
         cursor: usize,
     },
+    /// Undo the latest change of the text.
     Undo,
+    /// Redo the change that was last undone.
     Redo,
+    /// The text an input method is composing. It is shown in place of the selection but is not part of the text until [`Commit`](Self::Commit). Empty `text` ends the composition.
     Preedit {
+        /// The composition so far.
         text: String,
+        /// The input method's selection inside `text`, as byte offsets into it, or `None`. The caret is drawn at the second offset.
         selection: Option<(usize, usize)>,
     },
+    /// Finish a composition with this text, which replaces the selection and becomes part of the text.
     Commit(String),
+    /// Drop the composition without inserting anything.
     CancelComposition,
 }
 
+/// A selection in a text field: a caret when `anchor` and `cursor` are equal,
+/// otherwise the text between them. Both are byte offsets into the field's text.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TextSelection {
+    /// The end of the selection that stays put when it is extended.
     pub anchor: usize,
+    /// The end of the selection that moves, where the caret is.
     pub cursor: usize,
 }
 
 impl TextSelection {
+    /// The selected bytes as a range, whichever end is the anchor.
     pub fn range(self) -> Range<usize> {
         self.anchor.min(self.cursor)..self.anchor.max(self.cursor)
     }

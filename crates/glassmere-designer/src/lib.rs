@@ -89,27 +89,60 @@ const PROPERTIES: [&str; 40] = [
     "selectable",
 ];
 
+/// A message of the designer's window.
+///
+/// The edit messages (`Text`, `Class`, `Property`, `RemoveProperty`,
+/// `AddProperty`, `Delete`, `Move` and `Add`) change the selected element and
+/// are ignored when nothing is selected or the file does not parse. A change
+/// after which the file would not parse is not written.
 #[derive(Clone, Debug)]
 pub enum Msg {
     /// From a widget of the previewed view.
     View(MarkupEvent),
+    /// Pick mode is turned on or off. While it is on, the next press in the
+    /// preview selects the element under the pointer.
     TogglePick,
+    /// A press at this point of the preview, which selects the element under it.
+    /// Ignored unless pick mode is on.
     PickAt(Point),
+    /// Select the element with this [`Element::id`].
     Select(usize),
+    /// The selected element's text, which is written to the file.
     Text(String),
+    /// The selected element's class, which is written to the file. Empty removes
+    /// it.
     Class(String),
+    /// Set the property of the selected element with this name to this value,
+    /// which is written to the file. The element gets the property if it has none.
     Property(String, String),
+    /// Remove the property with this name from the selected element.
     RemoveProperty(String),
+    /// The text of the name field for a new property.
     NewName(String),
+    /// The text of the value field for a new property.
     NewValue(String),
+    /// Add the property from the name and value fields to the selected element.
+    /// Both must be filled in.
     AddProperty,
+    /// Delete the selected element from the file.
     Delete,
+    /// Swap the selected element with the element written before it (`true`) or
+    /// after it (`false`) in the same list. Nothing happens at either end, or when
+    /// the neighbour is a condition or a loop.
     Move(bool),
+    /// Choose the entry of the palette of new elements, by index.
     Palette(usize),
+    /// Add the chosen palette element inside the selected element as its last
+    /// child (`true`), or after it as its next sibling (`false`).
     Add(bool),
+    /// Choose the size of the preview, by index. Zero fills the window.
     Size(usize),
+    /// Set the preview's values back to those of the file's `data` block.
     ResetData,
+    /// Set the preview value at this path (see [`Values::set`]), as when a field
+    /// of the data panel is edited.
     Data(String, Value),
+    /// Clear the log of events the previewed view has sent.
     ClearLog,
 }
 
@@ -138,6 +171,9 @@ impl Document {
     }
 }
 
+/// The designer, an [`App`] that previews one markup file and edits it.
+/// [`Designer::open`] makes it; every accepted change is written to the file
+/// at once, and a change made to the file elsewhere is read again.
 pub struct Designer {
     path: PathBuf,
     document: RefCell<Document>,
@@ -183,6 +219,7 @@ impl Designer {
         })
     }
 
+    /// The file being edited.
     pub fn path(&self) -> &Path {
         &self.path
     }
@@ -192,6 +229,7 @@ impl Designer {
         self.document.borrow().source.clone()
     }
 
+    /// The [`Element::id`] of the selected element, if any.
     pub fn selected(&self) -> Option<usize> {
         self.selected.get()
     }

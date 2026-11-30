@@ -11,6 +11,8 @@ pub struct GlyphRange {
 }
 
 impl GlyphRange {
+    /// The code points `first..=last`, whose glyphs are numbers `index`,
+    /// `index + 1` and on in the font's data, in code point order.
     pub const fn new(first: u32, last: u32, index: u32) -> Self {
         Self { first, last, index }
     }
@@ -145,14 +147,17 @@ impl FontFace {
         Self { regular, bold }
     }
 
+    /// Cell width of the face, which is every glyph's advance.
     pub const fn width(&self) -> u32 {
         self.regular.width()
     }
 
+    /// Cell height of the face, which is the line height.
     pub const fn height(&self) -> u32 {
         self.regular.height()
     }
 
+    /// Rows from the top of the cell to the baseline.
     pub const fn ascent(&self) -> u32 {
         self.regular.ascent()
     }
@@ -199,6 +204,7 @@ impl FontSet {
         Self { faces }
     }
 
+    /// The faces of the set, in order of growing cell height.
     pub const fn faces(&self) -> &'static [FontFace] {
         self.faces
     }

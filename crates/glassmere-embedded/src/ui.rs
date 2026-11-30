@@ -75,6 +75,7 @@ impl<A: App> EmbeddedUi<A> {
         }
     }
 
+    /// The app, to read its state.
     pub fn app(&self) -> &A {
         &self.app
     }

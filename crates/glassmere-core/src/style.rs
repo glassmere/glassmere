@@ -8,11 +8,16 @@ use alloc::vec;
 use alloc::vec::Vec;
 use glassmere_scene::{Color, FontFamily, TextAlign, TextStyle, TextWrap};
 
+/// A size along one axis, as `width`, `min_width`, `max_width` and `basis` take
+/// it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 #[non_exhaustive]
 pub enum Length {
+    /// Left to the layout: the size of the content, or what flex or grid layout
+    /// gives the node. As a minimum or maximum it sets no limit.
     #[default]
     Auto,
+    /// A fixed size in logical pixels.
     Px(f32),
     /// A fraction of the parent's size, e.g. 1.0 for 100%.
     Percent(f32),
@@ -22,10 +27,16 @@ pub enum Length {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Align {
+    /// At the start of the cross axis. Children keep their own size across it.
+    /// The default.
     #[default]
     Start,
+    /// Centred on the cross axis.
     Center,
+    /// At the end of the cross axis.
     End,
+    /// Stretched across the cross axis, for children that have no size of their
+    /// own along it.
     Stretch,
     /// Lines up the text baselines of the children.
     Baseline,
@@ -35,13 +46,26 @@ pub enum Align {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Justify {
+    /// Packed at the start of the main axis. The default. In a reversed row or
+    /// column (`Style::reverse`) the start of the main axis is its end.
     #[default]
     Start,
+    /// Packed in the middle of the main axis.
     Center,
+    /// Packed at the end of the main axis.
     End,
+    /// Lets what can stretch fill the container: the auto-sized tracks of a
+    /// grid, or the lines of a wrapping row or column (`align_content`). As
+    /// `justify_content` on a row or column it leaves the children at the
+    /// start, as CSS does.
     Stretch,
+    /// The first child at the start and the last at the end, with equal room
+    /// between neighbours.
     SpaceBetween,
+    /// Equal room around every child, so the room at either end is half of that
+    /// between neighbours.
     SpaceAround,
+    /// Equal room between neighbours and at both ends.
     SpaceEvenly,
 }
 
@@ -49,10 +73,13 @@ pub enum Justify {
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum TrackSize {
+    /// A fixed size in logical pixels.
     Px(f32),
+    /// A fraction of the grid container's size, 1.0 being all of it.
     Percent(f32),
     /// Fraction of the free space; only meaningful as a maximum.
     Fr(f32),
+    /// Sized by the items in the track.
     Auto,
 }
 
@@ -60,11 +87,23 @@ pub enum TrackSize {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum Track {
+    /// A track of a fixed size in logical pixels.
     Px(f32),
+    /// A track that is a fraction of the grid container's size, 1.0 being all
+    /// of it.
     Percent(f32),
+    /// A share of the free space, in proportion to the other `Fr` tracks:
+    /// `Fr(2.0)` takes twice what `Fr(1.0)` does.
     Fr(f32),
+    /// A track sized by the items in it.
     Auto,
+    /// A track at least as large as the first size and at most as large as the
+    /// second. `MinMax(TrackSize::Px(120.0), TrackSize::Fr(1.0))` is at least
+    /// 120 logical pixels and takes a share of the free space. An `Fr` as the
+    /// first size is treated as `Auto`.
     MinMax(TrackSize, TrackSize),
+    /// The tracks repeated a fixed number of times; a count of 0 is taken as 1.
+    /// The tracks may be `MinMax`, and repeats do not nest.
     Repeat(u16, Vec<Track>),
     /// As many repetitions as fit the container, empty ones included. The
     /// tracks need a definite size: `Px`, `Percent`, or a `MinMax` with one.
@@ -74,12 +113,15 @@ pub enum Track {
 }
 
 impl Track {
+    /// A [`Track::Repeat`] of `tracks`, `count` times.
     pub fn repeat(count: u16, tracks: Vec<Track>) -> Self {
         Self::Repeat(count, tracks)
     }
+    /// A [`Track::AutoFill`] of `tracks`.
     pub fn auto_fill(tracks: Vec<Track>) -> Self {
         Self::AutoFill(tracks)
     }
+    /// A [`Track::AutoFit`] of `tracks`.
     pub fn auto_fit(tracks: Vec<Track>) -> Self {
         Self::AutoFit(tracks)
     }
@@ -169,13 +211,20 @@ pub(crate) fn template_areas(
 /// or `row_span` tracks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GridArea {
+    /// The line the item starts at on the column axis, counting from 1. 0
+    /// leaves the column to auto-flow.
     pub column: u16,
+    /// The line the item starts at on the row axis, counting from 1. 0 leaves
+    /// the row to auto-flow.
     pub row: u16,
+    /// How many columns the item covers; 1 for a single cell.
     pub column_span: u16,
+    /// How many rows the item covers; 1 for a single cell.
     pub row_span: u16,
 }
 
 impl GridArea {
+    /// The single cell at `column` and `row`, both counting from 1.
     pub fn cell(column: u16, row: u16) -> Self {
         Self {
             column,
@@ -188,6 +237,8 @@ impl GridArea {
     pub fn auto_span(column_span: u16, row_span: u16) -> Self {
         Self::span(0, 0, column_span, row_span)
     }
+    /// An item starting at line `column` and `row` (1-based; 0 leaves that axis
+    /// to auto-flow) and covering `column_span` columns and `row_span` rows.
     pub fn span(column: u16, row: u16, column_span: u16, row_span: u16) -> Self {
         Self {
             column,
@@ -210,8 +261,12 @@ pub(crate) enum Flow {
 /// Pixel values (`offset`, transforms, dock sides) stay physical.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Direction {
+    /// Left to right: rows and grids run from the left, text blocks align left.
+    /// The default.
     #[default]
     Ltr,
+    /// Right to left: rows and grids run from the right, text blocks align
+    /// right.
     Rtl,
 }
 
@@ -219,32 +274,46 @@ pub enum Direction {
 /// so state transitions stay repaint-only.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Paint {
+    /// Replaces the background colour while the state is active; `None` keeps
+    /// it.
     pub background: Option<Color>,
+    /// Replaces the foreground (text) colour while the state is active; `None`
+    /// keeps it.
     pub foreground: Option<Color>,
+    /// Replaces the corner radius, in logical pixels, while the state is
+    /// active; `None` keeps it.
     pub radius: Option<f32>,
+    /// Replaces the group opacity, 0..=1, while the state is active; `None`
+    /// keeps it. It replaces the node's opacity and is not multiplied with it.
     pub opacity: Option<f32>,
+    /// Replaces the visual transform while the state is active; `None` keeps
+    /// it.
     pub transform: Option<Transform>,
 }
 
 impl Paint {
+    /// A `Paint` that overrides only the opacity, 0..=1.
     pub fn opacity(opacity: f32) -> Self {
         Self {
             opacity: Some(opacity),
             ..Self::default()
         }
     }
+    /// A `Paint` that overrides only the transform.
     pub fn transform(transform: Transform) -> Self {
         Self {
             transform: Some(transform),
             ..Self::default()
         }
     }
+    /// A `Paint` that overrides only the background colour.
     pub fn background(color: Color) -> Self {
         Self {
             background: Some(color),
             ..Self::default()
         }
     }
+    /// A `Paint` that overrides only the foreground colour.
     pub fn foreground(color: Color) -> Self {
         Self {
             foreground: Some(color),
@@ -257,9 +326,13 @@ impl Paint {
 /// Precedence when several apply: disabled, then pressed, hover, focused.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct StateStyles {
+    /// Applied while the pointer is over the node and the node is enabled.
     pub hover: Paint,
+    /// Applied while the node is held down by the pointer and is enabled.
     pub pressed: Paint,
+    /// Applied while the node has keyboard focus.
     pub focused: Paint,
+    /// Applied while the node is disabled.
     pub disabled: Paint,
 }
 
@@ -268,15 +341,25 @@ pub struct StateStyles {
 /// `None` paints the widget kind's theme default.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Style {
+    /// The node's width: logical pixels, a fraction of the parent's width, or
+    /// `Auto` for the size of its content or what the layout gives it.
     pub width: Length,
+    /// The node's height: logical pixels, a fraction of the parent's height, or
+    /// `Auto` for the size of its content or what the layout gives it.
     pub height: Length,
     /// `Auto` means unconstrained.
     pub min_width: Length,
+    /// The largest width the node may take. `Auto` sets no limit.
     pub max_width: Length,
+    /// The smallest height the node may take. `Auto` means unconstrained.
     pub min_height: Length,
+    /// The largest height the node may take. `Auto` sets no limit.
     pub max_height: Length,
     /// width / height; the unspecified dimension follows the other.
     pub aspect_ratio: Option<f32>,
+    /// Room kept between the box's edge and its content, on all four sides, in
+    /// logical pixels. It is not inherited. The border adds to it; see
+    /// `padding_sides` for a different amount per side.
     pub padding: f32,
     /// Padding per side, for a node that holds other nodes: `row`, `column`,
     /// `grid`, `container` and the like. When set it replaces `padding` there
@@ -303,11 +386,17 @@ pub struct Style {
     /// width is 0 draws nothing, so one edge can carry a rule. The sides are
     /// drawn straight, so `radius` rounds the fill but not these.
     pub border_sides: Option<Edges>,
+    /// Room between children, in logical pixels, in a row, column or grid. 12
+    /// by default (`Style::web` makes it 0). Not inherited. `row_gap` and
+    /// `column_gap` override it on one axis.
     pub gap: f32,
     /// Overrides `gap` between rows when set.
     pub row_gap: Option<f32>,
     /// Overrides `gap` between columns when set.
     pub column_gap: Option<f32>,
+    /// Flex grow factor: the share of the room left along the main axis that
+    /// this child takes, relative to its siblings' `grow`. 0, the default,
+    /// takes none.
     pub grow: f32,
     /// Children that do not fit along the main axis go on to a new line,
     /// as `flex-wrap: wrap` does, instead of overflowing or shrinking. `gap`
@@ -329,22 +418,34 @@ pub struct Style {
     pub basis: Length,
     /// Flex shrink factor; children do not shrink unless this is set.
     pub shrink: f32,
+    /// Corner radius of the background, border and focus ring, in logical
+    /// pixels.
     pub radius: f32,
+    /// How children are placed across the container's cross axis (the axis a
+    /// row or column does not run along). Overridden for one child by its
+    /// `align_self`. `Start` by default.
     pub align_items: Align,
+    /// How children are distributed along the main axis (horizontal in a row,
+    /// vertical in a column); in a grid, how the tracks are placed in the
+    /// container. `Start` by default.
     pub justify_content: Justify,
     /// How the lines of a wrapping container (`wrap_items`) share the room
     /// left across it, as `align-content` does; `None` leaves them as the
     /// layout engine does. It has an effect only when the container is taller
     /// (or wider, in a column) than its lines.
     pub align_content: Option<Justify>,
+    /// Overrides the parent's `align_items` for this node; `None` follows the
+    /// parent.
     pub align_self: Option<Align>,
     /// Grid items only: inline-axis alignment inside the cell.
     pub justify_self: Option<Align>,
     /// Grid containers: explicit column and row templates.
     pub columns: Vec<Track>,
+    /// Grid containers: explicit row templates, the counterpart of `columns`.
     pub rows: Vec<Track>,
     /// Sizes for implicitly created tracks; `Auto` when empty.
     pub auto_columns: Vec<Track>,
+    /// Sizes for implicitly created rows, the counterpart of `auto_columns`.
     pub auto_rows: Vec<Track>,
     /// Grid containers: how children without an `area` are placed.
     pub auto_flow: AutoFlow,
@@ -359,6 +460,8 @@ pub struct Style {
     /// Grid items only: placement in the named area of the parent's `areas`.
     /// Wins over `area`.
     pub area_name: Option<String>,
+    /// The fill colour of the box; `None` paints the widget kind's theme
+    /// default.
     pub background: Option<Color>,
     /// A ramp of colours instead of a flat `background`, painted under
     /// `background_image`.
@@ -368,10 +471,21 @@ pub struct Style {
     pub shadow: Option<Box<Shadow>>,
     /// Painted over `background` and under the content; see `BackgroundImage`.
     pub background_image: Option<Box<crate::BackgroundImage>>,
+    /// The text colour, inherited by what is inside; `None` takes the parent's,
+    /// and at the top the theme's `text` colour.
     pub foreground: Option<Color>,
+    /// The text size in logical pixels, inherited by what is inside; `None`
+    /// takes the parent's, and at the top the theme's font size.
     pub font_size: Option<f32>,
+    /// The font family, inherited by what is inside; `None` takes the parent's,
+    /// and at the top the theme's.
     pub font_family: Option<FontFamily>,
+    /// The font weight on the usual 100 to 900 scale (400 regular, 700 bold),
+    /// inherited by what is inside; `None` takes the parent's, and at the top
+    /// 400.
     pub font_weight: Option<u16>,
+    /// Whether the text is italic, inherited by what is inside; `None` takes
+    /// the parent's, and at the top `false`.
     pub italic: Option<bool>,
     /// Where the lines of wrapped text sit between the edges of the box, and
     /// where a single line sits in a box wider than it: `Start`, `Center`,
@@ -394,6 +508,9 @@ pub struct Style {
     /// `overflow: visible`. It still lies under the clip of the nearest
     /// ancestor that clips, and a scroll view, a list or a popup always clips.
     pub unclipped: bool,
+    /// Whether text wraps at the width of its box (`Word`) or stays on one line
+    /// (`None`, the default). Unlike the text properties above it is not
+    /// inherited.
     pub wrap: TextWrap,
     /// A rule drawn through a single line of text, in its colour:
     /// `Underline` under it, `LineThrough` through the middle, as
@@ -407,6 +524,9 @@ pub struct Style {
     /// (`wrap` is `None`), and the text the screen reader and a selection see is
     /// still the whole of it.
     pub text_overflow: TextOverflow,
+    /// Overrides applied on top of the base look while the pointer, press,
+    /// focus or disabled state is active; see [`StateStyles`]. Boxed because
+    /// most nodes have none.
     pub states: Option<Box<StateStyles>>,
     /// Group opacity of the node and its subtree, 0..=1.
     pub opacity: f32,
@@ -422,6 +542,8 @@ pub struct Style {
     /// Played toward this look after the node is removed; the fading image is
     /// not interactive.
     pub exit: Option<Box<Effect>>,
+    /// A keyframe animation that starts when the node appears; see
+    /// [`Animation`]. Boxed because most nodes have none.
     pub animation: Option<Box<Animation>>,
     /// Takes the node out of flow and places its top-left corner at this
     /// offset from the parent's top-left corner.
@@ -551,18 +673,26 @@ impl Default for Style {
 /// `Context::cursor` reports it for a host to show.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Cursor {
+    /// The arrow.
     #[default]
     Default,
     /// The hand over something that can be pressed.
     Pointer,
     /// The I-beam over text.
     Text,
+    /// A crosshair.
     Crosshair,
+    /// Four arrows: something that can be moved.
     Move,
+    /// An open hand: something that can be grabbed and dragged.
     Grab,
+    /// A closed hand: something being dragged.
     Grabbing,
+    /// A pointer that says the action is not available here.
     NotAllowed,
+    /// A pointer with a question mark: help is available.
     Help,
+    /// A pointer that says the program is busy.
     Wait,
     /// Left and right edges, as over a column divider.
     ColResize,
@@ -573,13 +703,18 @@ pub enum Cursor {
 /// Which sides of a box have an automatic margin.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct AutoEdges {
+    /// Whether the top margin is automatic.
     pub top: bool,
+    /// Whether the right margin is automatic.
     pub right: bool,
+    /// Whether the bottom margin is automatic.
     pub bottom: bool,
+    /// Whether the left margin is automatic.
     pub left: bool,
 }
 
 impl AutoEdges {
+    /// No side is automatic.
     pub const NONE: Self = Self {
         top: false,
         right: false,
@@ -600,6 +735,7 @@ impl AutoEdges {
         bottom: true,
         left: false,
     };
+    /// Every side is automatic.
     pub const ALL: Self = Self {
         top: true,
         right: true,
@@ -611,13 +747,18 @@ impl AutoEdges {
 /// A length for each side of a box, as a margin takes.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Edges {
+    /// The length on the top side, in logical pixels.
     pub top: f32,
+    /// The length on the right side, in logical pixels.
     pub right: f32,
+    /// The length on the bottom side, in logical pixels.
     pub bottom: f32,
+    /// The length on the left side, in logical pixels.
     pub left: f32,
 }
 
 impl Edges {
+    /// Zero on every side.
     pub const ZERO: Self = Self::all(0.0);
 
     /// The same on every side.
@@ -654,6 +795,7 @@ impl Edges {
 /// A rule drawn on a line of text.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum TextDecoration {
+    /// No rule. The default.
     #[default]
     None,
     /// Under the text.
@@ -706,11 +848,13 @@ impl FocusRing {
         }
     }
 
+    /// Sets the ring's colour instead of the theme's `focus` colour.
     pub const fn color(mut self, color: Color) -> Self {
         self.color = Some(color);
         self
     }
 
+    /// Sets how far the ring sits inside the node's edge, in logical pixels.
     pub const fn inset(mut self, inset: f32) -> Self {
         self.inset = inset;
         self
@@ -718,19 +862,22 @@ impl FocusRing {
 }
 
 macro_rules! setter {
-    ($name:ident, $field:ident, $type:ty) => {
+    ($name:ident, $field:ident, $type:ty, $doc:literal $(,)?) => {
+        #[doc = $doc]
         pub fn $name(mut self, value: $type) -> Self {
             self.$field = value;
             self
         }
     };
-    ($name:ident, $field:ident, $type:ty, some) => {
+    ($name:ident, $field:ident, $type:ty, some, $doc:literal $(,)?) => {
+        #[doc = $doc]
         pub fn $name(mut self, value: $type) -> Self {
             self.$field = Some(value);
             self
         }
     };
-    ($name:ident, $field:ident, $type:ty, boxed) => {
+    ($name:ident, $field:ident, $type:ty, boxed, $doc:literal $(,)?) => {
+        #[doc = $doc]
         pub fn $name(mut self, value: $type) -> Self {
             self.$field = Some(Box::new(value));
             self
@@ -742,7 +889,11 @@ macro_rules! setter {
 /// units, where (0, 0) is its top left corner and (1, 1) its bottom right.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Gradient {
+    /// Where the ramp starts, in the node's own units: (0, 0) is its top left
+    /// corner and (1, 1) its bottom right. For a radial gradient, the centre.
     pub from: (f32, f32),
+    /// Where the ramp ends, in the node's own units. For a radial gradient, a
+    /// point on the outer edge of the ramp.
     pub to: (f32, f32),
     /// At least two; fewer draws nothing.
     pub stops: Vec<glassmere_scene::GradientStop>,
@@ -756,6 +907,8 @@ impl Gradient {
         Self::linear((0.0, 0.0), (0.0, 1.0), from, to)
     }
 
+    /// A linear ramp from `start` at the point `from` to `end` at the point
+    /// `to`, both in the node's own units (0 to 1 across the box).
     pub fn linear(from: (f32, f32), to: (f32, f32), start: Color, end: Color) -> Self {
         Self {
             from,
@@ -782,6 +935,8 @@ impl Gradient {
         }
     }
 
+    /// Replaces the colour stops, each with a position from 0 (the start of the
+    /// ramp) to 1 (its end).
     pub fn stops(mut self, stops: Vec<glassmere_scene::GradientStop>) -> Self {
         self.stops = stops;
         self
@@ -791,16 +946,22 @@ impl Gradient {
 /// A blurred rounded rectangle behind a node, or inside its edges.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shadow {
+    /// The colour of the shadow, with its own alpha.
     pub color: Color,
     /// Standard deviation of the blur, in logical pixels.
     pub blur: f32,
     /// Grows the rectangle before blurring it.
     pub spread: f32,
+    /// How far the shadow is moved from the node, `(x, y)` in logical pixels.
+    /// Positive `y` is down.
     pub offset: (f32, f32),
+    /// Draws the shadow inside the node's edges instead of behind it.
     pub inset: bool,
 }
 
 impl Shadow {
+    /// A shadow of `color` blurred by `blur`, directly behind the node: no
+    /// offset, no spread.
     pub fn new(color: Color, blur: f32) -> Self {
         Self {
             color,
@@ -819,11 +980,14 @@ impl Shadow {
         }
     }
 
+    /// Sets how much the rectangle grows (negative: shrinks) before it is
+    /// blurred, in logical pixels.
     pub fn spread(mut self, spread: f32) -> Self {
         self.spread = spread;
         self
     }
 
+    /// Draws the shadow inside the node's edges instead of behind it.
     pub fn inset(mut self) -> Self {
         self.inset = true;
         self
@@ -837,11 +1001,14 @@ impl Style {
         self
     }
 
+    /// Sets a ramp of colours painted instead of a flat `background`.
     pub fn gradient(mut self, gradient: Gradient) -> Self {
         self.gradient = Some(Box::new(gradient));
         self
     }
 
+    /// Sets a shadow behind the node, or inside its edges for an inset one; see
+    /// [`Shadow`].
     pub fn shadow(mut self, shadow: Shadow) -> Self {
         self.shadow = Some(Box::new(shadow));
         self
@@ -877,21 +1044,69 @@ impl Style {
         }
     }
 
-    setter!(width, width, Length);
-    setter!(height, height, Length);
-    setter!(min_width, min_width, Length);
-    setter!(max_width, max_width, Length);
-    setter!(min_height, min_height, Length);
-    setter!(max_height, max_height, Length);
-    setter!(aspect_ratio, aspect_ratio, f32, some);
+    setter!(
+        width,
+        width,
+        Length,
+        "Sets the width: logical pixels, a fraction of the parent's width (1.0 is all of it), or `Auto`.",
+    );
+    setter!(
+        height,
+        height,
+        Length,
+        "Sets the height: logical pixels, a fraction of the parent's height (1.0 is all of it), or `Auto`.",
+    );
+    setter!(
+        min_width,
+        min_width,
+        Length,
+        "Sets the smallest width the node may take. `Auto` sets no minimum.",
+    );
+    setter!(
+        max_width,
+        max_width,
+        Length,
+        "Sets the largest width the node may take. `Auto` sets no limit.",
+    );
+    setter!(
+        min_height,
+        min_height,
+        Length,
+        "Sets the smallest height the node may take. `Auto` sets no minimum.",
+    );
+    setter!(
+        max_height,
+        max_height,
+        Length,
+        "Sets the largest height the node may take. `Auto` sets no limit.",
+    );
+    setter!(
+        aspect_ratio,
+        aspect_ratio,
+        f32,
+        some,
+        "Sets the ratio of width to height. With only one of the two sizes set, the other follows from it. A value that is not finite and positive is ignored.",
+    );
     setter!(
         background_image,
         background_image,
         crate::BackgroundImage,
-        boxed
+        boxed,
+        "Sets an image painted over the background colour and under the content; see [`BackgroundImage`](crate::BackgroundImage)."
     );
-    setter!(padding, padding, f32);
-    setter!(padding_sides, padding_sides, Edges, some);
+    setter!(
+        padding,
+        padding,
+        f32,
+        "Sets the padding on all four sides, in logical pixels."
+    );
+    setter!(
+        padding_sides,
+        padding_sides,
+        Edges,
+        some,
+        "Sets the padding per side, in logical pixels, for a node that holds other nodes; a label, button, field, scroll view or list ignores it and keeps `padding`.",
+    );
     /// The same margin on every side.
     pub fn margin(mut self, margin: f32) -> Self {
         self.margin = Edges::all(margin);
@@ -945,8 +1160,20 @@ impl Style {
         self.border = width;
         self
     }
-    setter!(border_color, border_color, Color, some);
-    setter!(border_sides, border_sides, Edges, some);
+    setter!(
+        border_color,
+        border_color,
+        Color,
+        some,
+        "Sets the border's colour. Without one the border is drawn in the theme's `track` colour.",
+    );
+    setter!(
+        border_sides,
+        border_sides,
+        Edges,
+        some,
+        "Sets the border's width per side, in logical pixels, for a node that holds other nodes; a side of 0 draws nothing.",
+    );
 
     /// How far the content starts inside the box: the padding and the
     /// border, which both take room.
@@ -960,12 +1187,44 @@ impl Style {
         self.column_gap = None;
         self
     }
-    setter!(row_gap, row_gap, f32, some);
-    setter!(column_gap, column_gap, f32, some);
-    setter!(grow, grow, f32);
-    setter!(wrap_items, wrap_items, bool);
-    setter!(reverse, reverse, bool);
-    setter!(basis, basis, Length);
+    setter!(
+        row_gap,
+        row_gap,
+        f32,
+        some,
+        "Sets the room between rows, in logical pixels, in place of `gap`.",
+    );
+    setter!(
+        column_gap,
+        column_gap,
+        f32,
+        some,
+        "Sets the room between columns, in logical pixels, in place of `gap`.",
+    );
+    setter!(
+        grow,
+        grow,
+        f32,
+        "Sets the flex grow factor: the share of the room left along the main axis that the node takes, relative to its siblings' factors. 0 takes none.",
+    );
+    setter!(
+        wrap_items,
+        wrap_items,
+        bool,
+        "Starts a new line when the next child does not fit along the main axis, as `flex-wrap: wrap` does.",
+    );
+    setter!(
+        reverse,
+        reverse,
+        bool,
+        "Lays the children out from the end of the main axis, as `row-reverse` and `column-reverse` do. The focus order is unchanged.",
+    );
+    setter!(
+        basis,
+        basis,
+        Length,
+        "Sets the size along the main axis that `grow` and `shrink` start from; it wins over `width` (`height` in a column).",
+    );
     /// `flex: factor` as CSS has it: grows by `factor`, shrinks, and starts
     /// from a basis of 0, so that children sharing a row each take a share of
     /// the whole space by their factor, whatever is in them.
@@ -975,18 +1234,81 @@ impl Style {
         self.basis = Length::Px(0.0);
         self
     }
-    setter!(shrink, shrink, f32);
-    setter!(radius, radius, f32);
-    setter!(align_items, align_items, Align);
-    setter!(justify_content, justify_content, Justify);
-    setter!(align_content, align_content, Justify, some);
-    setter!(align_self, align_self, Align, some);
-    setter!(justify_self, justify_self, Align, some);
-    setter!(columns, columns, Vec<Track>);
-    setter!(rows, rows, Vec<Track>);
-    setter!(auto_columns, auto_columns, Vec<Track>);
-    setter!(auto_rows, auto_rows, Vec<Track>);
-    setter!(auto_flow, auto_flow, AutoFlow);
+    setter!(
+        shrink,
+        shrink,
+        f32,
+        "Sets the flex shrink factor: how much the node gives way when children do not fit along the main axis, relative to its siblings' factors. 0, the default, never shrinks.",
+    );
+    setter!(
+        radius,
+        radius,
+        f32,
+        "Sets the corner radius, in logical pixels."
+    );
+    setter!(
+        align_items,
+        align_items,
+        Align,
+        "Sets how children are placed across the cross axis."
+    );
+    setter!(
+        justify_content,
+        justify_content,
+        Justify,
+        "Sets how children are distributed along the main axis.",
+    );
+    setter!(
+        align_content,
+        align_content,
+        Justify,
+        some,
+        "Sets how the lines of a wrapping container share the room left across it.",
+    );
+    setter!(
+        align_self,
+        align_self,
+        Align,
+        some,
+        "Sets this node's own cross-axis placement, overriding the parent's `align_items`.",
+    );
+    setter!(
+        justify_self,
+        justify_self,
+        Align,
+        some,
+        "Sets this node's alignment along the inline (horizontal) axis inside its grid cell. Grid items only.",
+    );
+    setter!(
+        columns,
+        columns,
+        Vec<Track>,
+        "Sets the explicit column tracks of a grid."
+    );
+    setter!(
+        rows,
+        rows,
+        Vec<Track>,
+        "Sets the explicit row tracks of a grid."
+    );
+    setter!(
+        auto_columns,
+        auto_columns,
+        Vec<Track>,
+        "Sets the sizes of columns the grid creates for items beyond its explicit ones.",
+    );
+    setter!(
+        auto_rows,
+        auto_rows,
+        Vec<Track>,
+        "Sets the sizes of rows the grid creates for items beyond its explicit ones.",
+    );
+    setter!(
+        auto_flow,
+        auto_flow,
+        AutoFlow,
+        "Sets how a grid places children that have no `area`."
+    );
     /// Declares the named areas of a grid, one string per row.
     pub fn areas<I>(mut self, rows: I) -> Self
     where
@@ -996,27 +1318,112 @@ impl Style {
         self.areas = rows.into_iter().map(Into::into).collect();
         self
     }
-    setter!(area, area, GridArea, some);
-    setter!(area_name, area_name, String, some);
-    setter!(wrap, wrap, TextWrap);
-    setter!(text_decoration, text_decoration, TextDecoration);
-    setter!(text_overflow, text_overflow, TextOverflow);
-    setter!(opacity, opacity, f32);
-    setter!(transform, transform, Transform);
-    setter!(transition, transition, Transition, boxed);
-    setter!(layout_transition, layout_transition, Transition, boxed);
-    setter!(enter, enter, Effect, boxed);
-    setter!(exit, exit, Effect, boxed);
-    setter!(animation, animation, Animation, boxed);
-    setter!(direction, direction, Direction, some);
-    setter!(blocks_pointer, blocks_pointer, bool);
+    setter!(
+        area,
+        area,
+        GridArea,
+        some,
+        "Places a grid item explicitly, by lines and spans, instead of by auto-flow.",
+    );
+    setter!(
+        area_name,
+        area_name,
+        String,
+        some,
+        "Places a grid item in the named area of its parent's `areas`, which wins over `area`.",
+    );
+    setter!(
+        wrap,
+        wrap,
+        TextWrap,
+        "Sets whether text wraps at the width of its box."
+    );
+    setter!(
+        text_decoration,
+        text_decoration,
+        TextDecoration,
+        "Sets an underline or strikethrough for a single line of text.",
+    );
+    setter!(
+        text_overflow,
+        text_overflow,
+        TextOverflow,
+        "Sets what a single line of text wider than its box shows of the rest: it is cut, or ended with an ellipsis.",
+    );
+    setter!(
+        opacity,
+        opacity,
+        f32,
+        "Sets the opacity of the node and everything in it, from 0.0 (invisible) to 1.0.",
+    );
+    setter!(
+        transform,
+        transform,
+        Transform,
+        "Sets a visual-only transform about the node's centre; layout and hit testing do not change.",
+    );
+    setter!(
+        transition,
+        transition,
+        Transition,
+        boxed,
+        "Sets the transition that eases changes of the node's background, foreground, radius, opacity and transform.",
+    );
+    setter!(
+        layout_transition,
+        layout_transition,
+        Transition,
+        boxed,
+        "Sets the transition that eases the node from its previous position and size when layout moves or resizes it.",
+    );
+    setter!(
+        enter,
+        enter,
+        Effect,
+        boxed,
+        "Sets the effect played when the node first appears."
+    );
+    setter!(
+        exit,
+        exit,
+        Effect,
+        boxed,
+        "Sets the effect played after the node is removed."
+    );
+    setter!(
+        animation,
+        animation,
+        Animation,
+        boxed,
+        "Sets a keyframe animation that starts when the node appears.",
+    );
+    setter!(
+        direction,
+        direction,
+        Direction,
+        some,
+        "Sets the reading direction of the node and what is inside it.",
+    );
+    setter!(
+        blocks_pointer,
+        blocks_pointer,
+        bool,
+        "Sets whether the node takes the pointer wherever it is, so that clicks and hovers do not reach what lies under it.",
+    );
     /// See [`Style::offset_end`].
     pub fn offset_end(mut self, right: f32, bottom: f32) -> Self {
         self.offset_end = Some((right, bottom));
         self
     }
-    setter!(z_index, z_index, i32);
+    setter!(
+        z_index,
+        z_index,
+        i32,
+        "Sets where the node stands among overlapping siblings: higher values are painted later and hit first. 0 by default.",
+    );
 
+    /// Takes the node out of flow and places its top-left corner `x` and `y`
+    /// logical pixels from the parent's top-left corner.
     pub fn offset(mut self, x: f32, y: f32) -> Self {
         self.offset = Some((x, y));
         self
@@ -1044,31 +1451,103 @@ impl Style {
         self.cursor = Some(cursor);
         self
     }
-    setter!(background, background, Color, some);
-    setter!(foreground, foreground, Color, some);
-    setter!(font_size, font_size, f32, some);
-    setter!(font_family, font_family, FontFamily, some);
-    setter!(font_weight, font_weight, u16, some);
-    setter!(italic, italic, bool, some);
-    setter!(text_align, text_align, TextAlign, some);
-    setter!(hidden, hidden, bool);
-    setter!(unclipped, unclipped, bool);
-    setter!(line_height, line_height, f32, some);
-    setter!(letter_spacing, letter_spacing, f32, some);
+    setter!(
+        background,
+        background,
+        Color,
+        some,
+        "Sets the background colour."
+    );
+    setter!(
+        foreground,
+        foreground,
+        Color,
+        some,
+        "Sets the text colour, inherited by what is inside.",
+    );
+    setter!(
+        font_size,
+        font_size,
+        f32,
+        some,
+        "Sets the text size in logical pixels, inherited by what is inside.",
+    );
+    setter!(
+        font_family,
+        font_family,
+        FontFamily,
+        some,
+        "Sets the font family, inherited by what is inside.",
+    );
+    setter!(
+        font_weight,
+        font_weight,
+        u16,
+        some,
+        "Sets the font weight on the usual 100 to 900 scale (400 regular, 700 bold), inherited by what is inside.",
+    );
+    setter!(
+        italic,
+        italic,
+        bool,
+        some,
+        "Sets whether text is italic, inherited by what is inside.",
+    );
+    setter!(
+        text_align,
+        text_align,
+        TextAlign,
+        some,
+        "Sets where lines of text sit between the edges of the box, inherited by what is inside.",
+    );
+    setter!(
+        hidden,
+        hidden,
+        bool,
+        "Hides the node and its subtree without changing the layout: nothing is drawn, hit or focused.",
+    );
+    setter!(
+        unclipped,
+        unclipped,
+        bool,
+        "Lets what is inside be drawn and hit past the edge of the box.",
+    );
+    setter!(
+        line_height,
+        line_height,
+        f32,
+        some,
+        "Sets the height of a line of text as a multiple of the font size, inherited by what is inside.",
+    );
+    setter!(
+        letter_spacing,
+        letter_spacing,
+        f32,
+        some,
+        "Sets extra advance after every character in logical pixels, inherited by what is inside; negative tightens.",
+    );
 
     fn state(mut self, apply: impl FnOnce(&mut StateStyles)) -> Self {
         apply(self.states.get_or_insert_with(Default::default));
         self
     }
+    /// Sets what changes while the pointer is over the node, if it is enabled.
+    /// It repaints and does not lay out again.
     pub fn on_hover(self, paint: Paint) -> Self {
         self.state(|states| states.hover = paint)
     }
+    /// Sets what changes while the node is held down by the pointer, if it is
+    /// enabled. It repaints and does not lay out again.
     pub fn on_pressed(self, paint: Paint) -> Self {
         self.state(|states| states.pressed = paint)
     }
+    /// Sets what changes while the node has keyboard focus. It repaints and
+    /// does not lay out again.
     pub fn on_focused(self, paint: Paint) -> Self {
         self.state(|states| states.focused = paint)
     }
+    /// Sets what changes while the node is disabled. It repaints and does not
+    /// lay out again.
     pub fn on_disabled(self, paint: Paint) -> Self {
         self.state(|states| states.disabled = paint)
     }
@@ -1358,20 +1837,35 @@ fn bounded(size: Length, min: Length, max: Length) -> Length {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ResolvedText {
+    /// The text colour.
     pub foreground: Color,
+    /// The text size in logical pixels.
     pub font_size: f32,
+    /// The font family.
     pub font_family: FontFamily,
+    /// The font weight on the usual 100 to 900 scale; 400 is regular, 700 bold.
     pub font_weight: u16,
+    /// Whether the text is italic.
     pub italic: bool,
+    /// Where lines of text sit between the edges of their box; see
+    /// `Style::text_align`.
     pub align: TextAlign,
+    /// The height of a line as a multiple of the font size.
     pub line_height: f32,
+    /// Extra advance after every character in logical pixels; negative
+    /// tightens.
     pub letter_spacing: f32,
+    /// The reading direction, left to right or right to left.
     pub direction: Direction,
     /// A paragraph direction the application forced.
     pub base_direction: Option<Direction>,
 }
 
 impl ResolvedText {
+    /// The text properties at the top of the tree: the theme's text colour,
+    /// font size and family, regular weight, no italic, aligned to the start, a
+    /// line height of 1.4, no letter spacing, left to right and no forced
+    /// paragraph direction.
     pub fn from_theme(theme: &Theme) -> Self {
         Self {
             foreground: theme.text,
@@ -1387,10 +1881,13 @@ impl ResolvedText {
         }
     }
 
+    /// Whether the reading direction is right to left.
     pub fn rtl(&self) -> bool {
         self.direction == Direction::Rtl
     }
 
+    /// The text style for shaping a run with these properties, wrapped as
+    /// `wrap` says.
     pub fn text_style(&self, wrap: TextWrap) -> TextStyle {
         TextStyle {
             font_size: self.font_size,

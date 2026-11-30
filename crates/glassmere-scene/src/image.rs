@@ -37,6 +37,7 @@ enum Source {
 pub struct ImageFrame {
     /// A raster image that is not itself animated.
     pub image: Image,
+    /// How long the frame shows before the next one.
     pub delay: Duration,
 }
 
@@ -103,6 +104,8 @@ impl Image {
         Self::from_premultiplied(width, height, rgba)
     }
 
+    /// From premultiplied RGBA8, as renderers take it. `None` when the buffer
+    /// does not hold `width * height` pixels or a side is zero.
     pub fn from_premultiplied(width: u32, height: u32, rgba: Vec<u8>) -> Option<Self> {
         let expected = (width as usize)
             .checked_mul(height as usize)?
@@ -119,6 +122,8 @@ impl Image {
         })
     }
 
+    /// An image drawn from a vector source, which a renderer rasterizes at the
+    /// size it is drawn.
     pub fn from_vector(vector: impl VectorImage + 'static) -> Self {
         Self(Arc::new(Inner {
             id: next_id(),
@@ -181,6 +186,8 @@ impl Image {
         }
     }
 
+    /// Whether the image is drawn from a vector source, rather than from pixels
+    /// or frames.
     pub fn is_vector(&self) -> bool {
         matches!(self.0.source, Source::Vector(_))
     }
@@ -199,6 +206,7 @@ impl Image {
         }
     }
 
+    /// The vector source, or `None` for a raster or animated image.
     pub fn vector(&self) -> Option<&dyn VectorImage> {
         match &self.0.source {
             Source::Vector(vector) => Some(vector.as_ref()),

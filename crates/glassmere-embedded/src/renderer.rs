@@ -31,6 +31,7 @@ pub struct RenderOptions {
     /// Draw shadows. They are the costliest primitive per pixel, so a target
     /// short of time turns them off.
     pub shadows: bool,
+    /// How images drawn at another size than their own are sampled.
     pub image_filter: ImageFilter,
 }
 
@@ -65,6 +66,7 @@ struct Layer {
 #[derive(Default)]
 pub struct EmbeddedRenderer {
     fonts: FontSet,
+    /// What the renderer may spend time on; change it between frames.
     pub options: RenderOptions,
     coverage: Vec<u8>,
     lines: Vec<LineSpan>,

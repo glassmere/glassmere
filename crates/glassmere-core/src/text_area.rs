@@ -17,9 +17,13 @@ use glassmere_scene::{Color, Point, TextSpan};
 /// Colour and font changes for a byte range of one line.
 #[derive(Clone, Debug, PartialEq)]
 pub struct HighlightSpan {
+    /// The bytes of the line to colour, as a range into `TextDocument::line(line)`.
     pub range: Range<usize>,
+    /// The text colour of the range.
     pub color: Color,
+    /// The font weight of the range, on the scale of `TextStyle::weight` (400 is regular), or `None` to keep the editor's.
     pub weight: Option<u16>,
+    /// Whether the range is drawn italic.
     pub italic: bool,
 }
 
@@ -53,12 +57,17 @@ pub trait Highlighter {
     }
 }
 
+/// How serious a [`Diagnostic`] is. It picks the colour of the underline and the gutter mark; the colours are fixed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 #[non_exhaustive]
 pub enum Severity {
+    /// A suggestion, drawn in grey.
     Hint,
+    /// A note, drawn in blue.
     Info,
+    /// A likely problem, drawn in yellow.
     Warning,
+    /// A definite problem, drawn in red.
     Error,
 }
 
@@ -77,8 +86,11 @@ impl Severity {
 /// in the gutter, and its message shown when the pointer rests on it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Diagnostic {
+    /// The chars the problem covers, as offsets into the document.
     pub range: Range<usize>,
+    /// How serious it is.
     pub severity: Severity,
+    /// What is shown when the pointer rests on the range.
     pub message: String,
 }
 
@@ -88,22 +100,33 @@ pub struct Diagnostic {
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum EditorCommand {
+    /// Open the find bar, searching for the selected text when it is on one line.
     Find,
+    /// Open the find bar with its replace row, searching for the selected text when it is on one line.
     Replace,
+    /// Select the next match after the primary selection, wrapping at the end.
     FindNext,
+    /// Select the match before the primary selection, wrapping at the start.
     FindPrevious,
+    /// Close the find bar.
     CloseFind,
     /// A caret selects its word; a selection adds its next occurrence.
     SelectNextOccurrence,
+    /// Add a caret one line above the topmost selection, in the same display column.
     AddCursorAbove,
+    /// Add a caret one line below the last selection, in the same display column.
     AddCursorBelow,
     /// Adds a caret under this window point.
     AddCursorAt(Point),
     /// Rich text editors: toggle a mark on the selection or for typing.
     ToggleBold,
+    /// Make the selection italic, or typing from the caret italic, or turn that off again.
     ToggleItalic,
+    /// Underline the selection, or typing from the caret, or turn that off again.
     ToggleUnderline,
+    /// Strike through the selection, or typing from the caret, or turn that off again.
     ToggleStrikethrough,
+    /// Set the selection as inline code, or typing from the caret, or turn that off again.
     ToggleCode,
 }
 
@@ -112,12 +135,17 @@ pub enum EditorCommand {
 #[cfg(feature = "std")]
 #[derive(Clone, Debug, Default)]
 pub struct FindState {
+    /// Whether the find bar is showing. `EditorCommand::Find` and `Replace` set it and `CloseFind` clears it.
     pub open: bool,
     /// Also show the replace row.
     pub replace: bool,
+    /// What to search for: plain text, or a pattern when `regex` is set. Opening the bar fills it with the selected text when that is on one line.
     pub query: String,
+    /// The text that replaces a match. It is inserted as written, also when `regex` is set.
     pub replacement: String,
+    /// Whether upper and lower case must agree. Off by default.
     pub case_sensitive: bool,
+    /// Match only where the query is a whole word, not part of a longer one. Ignored when `regex` is set.
     pub whole_word: bool,
     /// Read the query as a regular expression. `whole_word` is ignored then;
     /// write the boundaries into the pattern.
@@ -291,12 +319,23 @@ impl FindState {
     }
 }
 
+/// How a code editor or text area looks and behaves. The default is an editable
+/// editor named "Editor" with line numbers, 14 px text, bracket matching and
+/// auto-close, and without highlighting, find bar or diagnostics.
 #[cfg(feature = "std")]
 pub struct CodeEditorOptions<'a> {
     /// Accessible name.
     pub label: String,
+    /// The editor's style. Its padding, corner radius, background and base
+    /// direction reach the text area; a code editor's frame takes the rest (width,
+    /// height, margins). `height` is also what the view assumes before the first
+    /// layout. The default is full width, 320 logical pixels high, padding 8 and
+    /// radius 8.
     pub style: Style,
+    /// The text size in logical pixels, 14 by default. It is limited to 6 through
+    /// 96, and a value that is not finite counts as 14.
     pub font_size: f32,
+    /// Whether a gutter shows the line numbers.
     pub line_numbers: bool,
     /// Selection, copy, search and navigation still work.
     pub read_only: bool,
@@ -306,6 +345,9 @@ pub struct CodeEditorOptions<'a> {
     /// Enables the find bar and match highlighting. The application applies
     /// the bar's messages with `FindState::apply`.
     pub find: Option<&'a FindState>,
+    /// The problems to mark, which the application computed: each is underlined in
+    /// the text, marked in the gutter, and its message shown when the pointer rests
+    /// on it.
     pub diagnostics: &'a [Diagnostic],
     /// Typing an opening bracket or quote inserts its partner.
     pub auto_close: bool,
@@ -347,39 +389,62 @@ pub enum Granularity {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum TextOp {
+    /// Replace every selection with this text. A caret just gets the text inserted.
     Insert(String),
     /// Typing an opening bracket or quote, with its partner (auto-close).
     InsertPaired(String),
+    /// Delete backward: the selection, or the grapheme before each caret.
     Backspace {
+        /// Delete the word before each caret instead.
         word: bool,
     },
     /// Backspace that also removes an empty pair (auto-close).
     BackspacePaired,
+    /// Delete forward: the selection, or the grapheme after each caret.
     Delete {
+        /// Delete the word after each caret instead.
         word: bool,
     },
+    /// Break the line, keeping its indentation.
     Newline,
+    /// Tab: indent the selected lines, or insert one indentation unit at each caret.
     Indent,
+    /// Shift+Tab: remove up to one indentation unit from the selected lines.
     Outdent,
+    /// Move every cursor.
     Move {
+        /// Where to move to.
         motion: Motion,
+        /// Extend the selections to the new place instead of collapsing them there.
         select: bool,
     },
+    /// A press or drag of the pointer in the text.
     Pointer {
+        /// The line under the pointer, counted from zero.
         line: usize,
+        /// The byte column in that line; it is moved onto a char boundary and into the line if it is not on one.
         byte: usize,
+        /// With `Granularity::Char`, extend the primary selection from its anchor to the pointer, as a drag or Shift+click does. Word and line selections ignore it.
         select: bool,
+        /// What the press selects: a caret, a word or a line.
         granularity: Granularity,
         /// Alt+click: keep the other selections.
         add: bool,
     },
+    /// Select the whole text.
     SelectAll,
+    /// Keep only the primary selection.
     CollapseSelections,
+    /// Undo the latest edit step.
     Undo,
+    /// Redo the edit step last undone.
     Redo,
+    /// Copy or cut the selected text; `TextDocument::apply_with` puts it on the clipboard.
     Clipboard {
+        /// Remove the selection after copying it.
         cut: bool,
     },
+    /// An editor command, such as a find step or adding a cursor.
     Command(EditorCommand),
     /// An edit of the find bar; `FindState::apply` handles it.
     Find(FindEdit),
@@ -390,12 +455,19 @@ pub enum TextOp {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum FindEdit {
+    /// The query text of the find bar changed.
     Query(String),
+    /// The replacement text changed.
     Replacement(String),
+    /// The case-sensitive toggle changed to this value.
     CaseSensitive(bool),
+    /// The whole-word toggle changed to this value.
     WholeWord(bool),
+    /// The regular-expression toggle changed to this value.
     Regex(bool),
+    /// Replace the selected match and move on to the next.
     ReplaceOne,
+    /// Replace every match.
     ReplaceAll,
 }
 

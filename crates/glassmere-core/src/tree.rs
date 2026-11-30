@@ -773,8 +773,7 @@ struct Watched {
 /// hover and pointer capture, queued input, the scene last painted and the
 /// framework diagnostics. `Context::run` declares a view into it, `event` and
 /// `action` feed it input, and `scene` hands what to draw to a renderer.
-/// Hosts keep one `Context` per window; applications reach it through
-/// `App` rather than directly.
+/// A host keeps one `Context` per window.
 pub struct Context {
     nodes: crate::collections::FastMap<NodeId, Node>,
     layout: taffy::TaffyTree<Measurement>,

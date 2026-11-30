@@ -9,7 +9,9 @@ use core::fmt;
 /// byte offset into the string, and what it is.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SvgPathError {
+    /// Where the trouble starts, as a byte offset into the path data.
     pub offset: usize,
+    /// What is wrong, in words.
     pub message: String,
 }
 

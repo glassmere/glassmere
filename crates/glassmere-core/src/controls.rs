@@ -4,12 +4,15 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-/// One row of a popup menu, `Ui::menu` list or native menu: a label, whether it can be chosen, and an optional shortcut hint.
+/// One row of a popup menu such as the one `Ui::menu` opens: a label, whether
+/// it can be chosen, and a shortcut hint.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MenuItem {
-    /// The text of the item. An empty label on a disabled item is a separator.
+    /// The text of the item. A disabled item with an empty label and no hint is
+    /// a separator.
     pub label: String,
-    /// Whether the item can be chosen. A disabled item is shown dimmed and skipped by the keyboard.
+    /// Whether the item can be chosen. A disabled item is shown dimmed and
+    /// skipped by the keyboard.
     pub enabled: bool,
     /// Written along the end edge of the item, such as `Ctrl+S`.
     pub hint: String,
@@ -101,25 +104,29 @@ impl Default for NumberOptions {
 }
 
 impl NumberOptions {
-    /// Sets the smallest and largest value. A `max` below `min` is raised to `min`.
+    /// Sets the smallest and largest value. A `max` below `min` is raised to
+    /// `min`.
     pub fn range(mut self, min: f64, max: f64) -> Self {
         (self.min, self.max) = (min, max.max(min));
         self
     }
 
-    /// Sets the step: what one arrow key, wheel notch or button press adds, and the grid that committed values snap to. Zero or less turns snapping off.
+    /// Sets the step: what one arrow key, wheel notch or button press adds, and
+    /// the grid that committed values snap to. Zero or less turns snapping off.
     pub fn step(mut self, step: f64) -> Self {
         self.step = step;
         self
     }
 
-    /// Sets the number of digits shown after the decimal point, instead of as many as the step has.
+    /// Sets the number of digits shown after the decimal point, instead of as
+    /// many as the step has.
     pub fn decimals(mut self, decimals: usize) -> Self {
         self.decimals = Some(decimals);
         self
     }
 
-    /// Sets the text shown after the number, such as `" px"`. Typing it is optional.
+    /// Sets the text shown after the number, such as `" px"`. Typing it is
+    /// optional.
     pub fn suffix(mut self, suffix: impl Into<String>) -> Self {
         self.suffix = suffix.into();
         self
@@ -580,14 +587,16 @@ pub(crate) enum ControlUpdate {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum DockAction {
-    /// Move a panel to a new place. Sent when a tab is dropped, or when an entry of the panel menu such as "Dock left" or "Float" is chosen.
+    /// Move a panel to a new place. Sent when a tab is dropped, or when an
+    /// entry of the panel menu such as "Dock left" or "Float" is chosen.
     Move {
         /// Id of the panel being moved.
         panel: String,
         /// Where it goes.
         target: crate::DockTarget,
     },
-    /// A floating group was moved or resized by its grip. It also becomes the frontmost float.
+    /// A floating group was moved or resized by its grip. It also becomes the
+    /// frontmost float.
     FloatRect {
         /// Id of the group's first panel, which identifies the floating group.
         float: String,
@@ -600,7 +609,8 @@ pub enum DockAction {
         /// New height in logical pixels.
         height: f32,
     },
-    /// A floating group was pressed and should be drawn in front of the others. The string is the id of the group's first panel.
+    /// A floating group was pressed and should be drawn in front of the others.
+    /// The string is the id of the group's first panel.
     Raise(String),
     /// A tab was selected in its group.
     Select(String),
@@ -611,7 +621,8 @@ pub enum DockAction {
     Ratio {
         /// The dock surface that holds the split.
         area: crate::DockArea,
-        /// The steps from the area's root to the split: 0 for the first side, 1 for the second. Empty means the root itself.
+        /// The steps from the area's root to the split: 0 for the first side, 1
+        /// for the second. Empty means the root itself.
         path: Vec<usize>,
         /// The new share of the first side, between 0 and 1.
         fraction: f32,

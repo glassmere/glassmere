@@ -34,7 +34,8 @@ pub enum FileKind {
 #[cfg(feature = "std")]
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FileRequest {
-    /// Which dialog to show: open one file, open several, save, or pick a directory.
+    /// Which dialog to show: open one file, open several, save, or pick a
+    /// directory.
     pub kind: FileKind,
     /// The dialog's window title.
     pub title: String,
@@ -85,7 +86,9 @@ impl FileRequest {
         }
     }
 
-    /// Adds a file filter named `name` (such as `"Images"`) that covers `extensions`, written without dots. Call it again for each additional filter.
+    /// Adds a file filter named `name` (such as `"Images"`) that covers
+    /// `extensions`, written without dots. Call it again for each additional
+    /// filter.
     pub fn with_filter(
         mut self,
         name: impl Into<String>,
@@ -133,7 +136,9 @@ impl Notification {
         }
     }
 
-    /// Marks the notification as urgent. The host asks for critical urgency where the platform has one; macOS notifications have no urgency, so it makes no difference there.
+    /// Marks the notification as urgent. The host asks for critical urgency
+    /// where the platform has one; macOS notifications have no urgency, so it
+    /// makes no difference there.
     pub fn urgent(mut self) -> Self {
         self.urgent = true;
         self
@@ -146,7 +151,8 @@ impl Notification {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum MenuEntry {
-    /// A command that can be chosen. Choosing it sends `Event::Command` with the command's id; the item is disabled when the command is.
+    /// A command that can be chosen. Choosing it sends `Event::Command` with
+    /// the command's id; the item is disabled when the command is.
     Command(Command),
     /// A rule between groups of items; it cannot be chosen.
     Separator,
@@ -239,7 +245,8 @@ impl Menu {
 /// An icon in the desktop's notification area, with the menu it opens.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Tray {
-    /// Text shown when the pointer rests on the icon, where the platform has tooltips.
+    /// Text shown when the pointer rests on the icon, where the platform has
+    /// tooltips.
     pub tooltip: String,
     /// Shown at whatever size the platform asks for; small and square is the
     /// only thing that works everywhere.

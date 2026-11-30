@@ -67,6 +67,9 @@ pub fn set_property(source: &str, element: &Element, name: &str, value: &str) ->
     }
 }
 
+/// Removes the property called `name` from the element, with its line when
+/// nothing else is on it. The text is returned unchanged if the element has no
+/// such property.
 pub fn remove_property(source: &str, element: &Element, name: &str) -> String {
     match element
         .properties
@@ -115,6 +118,7 @@ pub fn set_class(source: &str, element: &Element, class: &str) -> String {
     replace(source, start..header_end(element), &with)
 }
 
+/// Removes the element, with its whole line when nothing else is on it.
 pub fn remove_element(source: &str, element: &Element) -> String {
     remove(source, element.span.clone())
 }

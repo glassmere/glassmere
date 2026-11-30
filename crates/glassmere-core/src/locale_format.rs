@@ -7,7 +7,10 @@ use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
 
-/// A date: year, month and day in the proleptic Gregorian calendar. [`Date::new`] checks that the date exists; a value built by struct literal is not checked, and code that reads one treats an impossible month or day as the nearest one that exists.
+/// A date: year, month and day in the proleptic Gregorian calendar.
+/// [`Date::new`] checks that the date exists; a value built by struct literal
+/// is not checked, and code that reads one treats an impossible month or day as
+/// the nearest one that exists.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Date {
     /// The calendar year. There is a year 0, and years before it are negative.
@@ -179,7 +182,8 @@ pub struct Time {
     pub second: u8,
 }
 
-/// How much of a date [`LocaleFormat::date`] writes out. The default is `Medium`.
+/// How much of a date [`LocaleFormat::date`] writes out. The default is
+/// `Medium`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum DateStyle {
@@ -197,11 +201,14 @@ pub trait LocaleFormat {
     /// The number with exactly `decimals` digits after the decimal separator,
     /// grouped and written the way the locale does.
     fn number(&self, value: f64, decimals: usize) -> String;
-    /// The number in text a user of this locale typed; `None` when it is not one.
+    /// The number in text a user of this locale typed; `None` when it is not
+    /// one.
     fn parse_number(&self, text: &str) -> Option<f64>;
-    /// The date written in the given style, in the locale's order and with its month names.
+    /// The date written in the given style, in the locale's order and with its
+    /// month names.
     fn date(&self, date: Date, style: DateStyle) -> String;
-    /// The time of day in the locale's convention (for example 12 or 24 hours), with the seconds when `seconds` is true.
+    /// The time of day in the locale's convention (for example 12 or 24 hours),
+    /// with the seconds when `seconds` is true.
     fn time(&self, time: Time, seconds: bool) -> String;
 }
 
@@ -229,7 +236,10 @@ impl crate::Context {
         self.repaint_all();
     }
 
-    /// The number with exactly `decimals` digits after the decimal separator. With a format installed it is grouped and written the way that locale does; without one it has no grouping and a decimal point, such as `1234.50`.
+    /// The number with exactly `decimals` digits after the decimal separator.
+    /// With a format installed it is grouped and written the way that locale
+    /// does; without one it has no grouping and a decimal point, such as
+    /// `1234.50`.
     pub fn format_number(&self, value: f64, decimals: usize) -> String {
         match &self.format {
             Some(format) => format.number(value, decimals),
@@ -266,17 +276,19 @@ impl crate::Context {
 }
 
 impl<'a, M: 'static> crate::Ui<'a, M> {
-    /// The number with exactly `decimals` digits, formatted as [`Context::format_number`] does.
+    /// The number with exactly `decimals` digits, formatted as
+    /// [`crate::Context::format_number`] does.
     pub fn format_number(&self, value: f64, decimals: usize) -> String {
         self.context.format_number(value, decimals)
     }
 
-    /// The date in the given style, as [`Context::format_date`] writes it.
+    /// The date in the given style, as [`crate::Context::format_date`] writes it.
     pub fn format_date(&self, date: Date, style: DateStyle) -> String {
         self.context.format_date(date, style)
     }
 
-    /// The time of day, with seconds when `seconds` is true, as [`Context::format_time`] writes it.
+    /// The time of day, with seconds when `seconds` is true, as
+    /// [`crate::Context::format_time`] writes it.
     pub fn format_time(&self, time: Time, seconds: bool) -> String {
         self.context.format_time(time, seconds)
     }

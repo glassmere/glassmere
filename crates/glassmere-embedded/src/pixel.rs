@@ -6,7 +6,9 @@
 /// To draw to a display with another layout, such as RGB565 with the bytes
 /// swapped for a SPI panel, implement this for a type of your own.
 pub trait Pixel: Copy {
+    /// The pixel nearest to the colour `rgb`, red first, each `0..=255`.
     fn from_rgb(rgb: [u8; 3]) -> Self;
+    /// The colour of the pixel as `[red, green, blue]`, each `0..=255`.
     fn to_rgb(self) -> [u8; 3];
 }
 

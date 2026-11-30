@@ -469,8 +469,8 @@ pub struct AppOptions {
     /// The system's title bar and border. Without them the window has no way
     /// to be moved or resized but the one the application draws.
     pub decorations: bool,
-    /// Whether the user can drag the window to another size. The application
-    /// can still choose `size`, `min_size` and `max_size`.
+    /// Whether the user can resize the window. `size` is what it opens at
+    /// either way.
     pub resizable: bool,
     /// The smallest the window can be dragged to, in logical pixels, for a
     /// layout that does not fit in less. `None` leaves it to the system. Windows
