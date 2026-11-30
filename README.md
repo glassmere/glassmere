@@ -5,7 +5,7 @@
 [![docs.rs](https://img.shields.io/docsrs/glassmere)](https://docs.rs/glassmere)
 ![MSRV](https://img.shields.io/badge/rust-1.92%2B-orange)
 ![License](https://img.shields.io/badge/license-Apache--2.0-blue)
-![Status](https://img.shields.io/badge/status-0.1%2C%20API%20may%20change-yellow)
+![Status](https://img.shields.io/badge/status-0.2%2C%20pre--1.0-yellow)
 
 **Write the view like immediate mode. Get a retained widget tree without asking for one.**
 

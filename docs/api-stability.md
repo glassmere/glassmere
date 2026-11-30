@@ -24,7 +24,7 @@ The diff is then part of the change, to be read and explained. Anything that app
 
 What a release broke, and the edit that fixes each, is in [MIGRATION.md](../MIGRATION.md), which a minor release extends or replaces.
 
-The workspace is at `0.1`. Before `1.0` a breaking change raises the minor version, which is what Cargo treats as incompatible for a `0.x` crate, so `glassmere = "0.1"` will not pick one up. After `1.0` the usual semantic versioning applies.
+The workspace is at `0.2`. Before `1.0` a breaking change raises the minor version, which is what Cargo treats as incompatible for a `0.x` crate, so `glassmere = "0.2"` will not pick one up. 0.2 is the release that made the surface ready to stay: its breaking changes (non-exhaustive enums and structs, boxed `Style` fields, the new stroke API) are what let 0.2.x add things without breaking you. After `1.0` the usual semantic versioning applies.
 
 Features are additive: turning one on adds items and never changes what the others do. The default set can gain a feature in a minor release; taking one out of the defaults is a breaking change.
 
