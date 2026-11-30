@@ -341,10 +341,22 @@ impl<'a, Msg: 'static> Ui<'a, Msg> {
         self.group(
             key,
             Kind::Column,
-            Style {
-                width: options.style.width,
-                gap: 0.0,
-                ..Style::default()
+            {
+                let mut wrapper = Style {
+                    width: options.style.width,
+                    gap: 0.0,
+                    ..Style::default()
+                };
+                if options.fill {
+                    // The header and the footer take what they need and the
+                    // rows, which also grow, share the rest: the wrapper
+                    // has to be what the parent leaves, or they have none.
+                    wrapper.height = Length::Px(0.0);
+                    wrapper.min_height = Length::Px(0.0);
+                    wrapper.grow = 1.0;
+                    wrapper.shrink = 1.0;
+                }
+                wrapper
             },
             |ui| {
                 spread(
