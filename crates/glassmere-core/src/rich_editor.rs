@@ -40,16 +40,12 @@ impl Default for RichEditorOptions {
     }
 }
 
-/// What `Ui::rich_editor` reports back from a declaration.
+/// What `Ui::rich_editor` reports back from a declaration. The application
+/// owns the document, so it knows what changed: it is the one applying each
+/// [`RichOp`] in `update`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct RichEditorResponse {
-    /// The document's content changed during this declaration.
-    pub changed: bool,
-    /// Meant to report that the selection moved during this declaration.
-    /// `Ui::rich_editor` does not set it: it is always false. Read the
-    /// document's selection after applying each [`RichOp`] instead.
-    pub selection_changed: bool,
     /// Target of the link at the cursor, for an "open link" affordance.
     pub link_at_cursor: Option<String>,
 }
@@ -123,7 +119,8 @@ pub enum RichOp {
     /// Switches a mark on or off for the selection, or for the text typed next
     /// when nothing is selected.
     Toggle(Mark),
-    /// The block kind of the paragraph at the cursor, from the toolbar.
+    /// Sets the block kind of every selected block, from the toolbar. If they
+    /// all have that kind already, they become paragraphs again.
     SetBlock(BlockKind),
 }
 

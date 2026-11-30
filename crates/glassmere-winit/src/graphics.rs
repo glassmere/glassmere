@@ -1,6 +1,9 @@
 use std::fmt;
 
-/// Automatic selection probes one platform-compatible backend at a time.
+/// Automatic selection probes one platform-compatible backend at a time. An
+/// explicit backend is the only one tried and overrides `WGPU_BACKEND`; if it
+/// cannot start, the window prints what failed and falls back to the CPU
+/// renderer, as it does when automatic selection finds none.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum GraphicsBackend {

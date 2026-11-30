@@ -101,7 +101,7 @@ pub enum Brush {
         /// Where the ramp ends, in the path's own units.
         to: Point,
         /// Sorted by position, which runs from 0 to 1. Fewer than two stops
-        /// draws nothing.
+        /// draws nothing, and a renderer keeps the first eight.
         stops: Vec<GradientStop>,
     },
     /// A ramp running outward from `from` to the distance of `to`, in the
@@ -113,7 +113,7 @@ pub enum Brush {
         /// the distance of `to` from `from`.
         to: Point,
         /// Sorted by position, which runs from 0 to 1. Fewer than two stops
-        /// draws nothing.
+        /// draws nothing, and a renderer keeps the first eight.
         stops: Vec<GradientStop>,
     },
 }

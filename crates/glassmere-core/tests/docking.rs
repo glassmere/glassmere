@@ -268,7 +268,15 @@ fn the_text_format_round_trips_tolerates_damage_and_reports_lines() {
         DockLayout::default()
     );
 
+    // `//` comments run to the end of the line, anywhere on it.
+    assert_eq!(
+        DockLayout::parse("dock v1 // header\n// alone\nmain { } // trailing\n").unwrap(),
+        DockLayout::default()
+    );
+
     for (text, line) in [
+        // A single `/` is not a comment, and is reported rather than skipped.
+        ("dock v1\nmain { } / oops", 2),
         ("dock v2", 1),
         ("dock v1\nmain {\n  split sideways 0.5 { }\n}", 3),
         (

@@ -95,8 +95,10 @@ impl DiagnosticState {
 impl Context {
     /// Framework warnings collected so far: unstable ids, needless relayout,
     /// excessive repainting, controls without an accessible name, oversized
-    /// layers and huge unvirtualized containers. Collected in debug builds by
-    /// default; see `set_diagnostics`.
+    /// layers, huge unvirtualized containers, files that could not be read,
+    /// fonts that are not installed, and API misuse (see [`DiagnosticKind`]).
+    /// Collected in debug builds by default, apart from misuse, which is
+    /// always reported; see `set_diagnostics`.
     pub fn diagnostics(&self) -> &[FrameDiagnostic] {
         &self.diagnostic.entries
     }

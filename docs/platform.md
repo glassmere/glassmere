@@ -24,7 +24,7 @@ On Windows 11 the `glassmere-win32` crate answers the system's hit test for the 
 
 ## Graphics
 
-The wgpu renderer tries one compiled backend at a time (Metal, Direct3D 12, Vulkan, OpenGL, filtered by platform), restricted by `WGPU_BACKEND` if set. `GraphicsOptions { backend, max_resource_bindings, maximum_frame_latency, memory_policy }` defaults to `GraphicsBackend::Auto`, 4,096 bindings, a latency of one frame and `GpuMemoryPolicy::Compact`. An explicit backend overrides `WGPU_BACKEND` and disables fallback to other APIs. `AppOptions::gpu` registers the application's own drawing for `Primitive::Custom` rectangles; see [renderers](renderers.md).
+The wgpu renderer tries one compiled backend at a time (Metal, Direct3D 12, Vulkan, OpenGL, filtered by platform), restricted by `WGPU_BACKEND` if set. `GraphicsOptions { backend, max_resource_bindings, maximum_frame_latency, memory_policy }` defaults to `GraphicsBackend::Auto`, 4,096 bindings, a latency of one frame and `GpuMemoryPolicy::Compact`. An explicit backend overrides `WGPU_BACKEND` and is the only graphics API tried. If no backend can start, whether it was chosen or not, the window prints what failed and falls back to the CPU renderer. `AppOptions::gpu` registers the application's own drawing for `Primitive::Custom` rectangles; see [renderers](renderers.md).
 
 `GraphicsBackend::Cpu` or `GLASSMERE_RENDERER=cpu` paints with `CpuRenderer` through softbuffer. The host falls back to it on its own, after printing what failed, when no graphics backend can be started. `GraphicsOptions` other than the backend mean nothing to the CPU path, and a custom GPU draw leaves its rectangle empty.
 

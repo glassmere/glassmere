@@ -72,12 +72,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Removed
 
+- `RichEditorResponse::changed` and `RichEditorResponse::selection_changed`. `Ui::rich_editor` never set them, so they were always false. The application applies each `RichOp` itself in `update`, so it already knows what changed; `link_at_cursor` stays.
 - `TextDocument::rope`. Use `TextDocument`'s own text methods.
 - `Harness::state_mut`. Use `Harness::app_mut`.
 - `Path::dashed`, `Path::with_cap`, `Path::with_join`, `Path::cap`, `Path::join`, `LineCap` and `LineJoin`, added in 0.1.9. A stroke says how it ends, turns and dashes: `Stroke::cap`, `Stroke::join` and `Stroke::dash`, drawn the same way by every renderer.
 
 ### Fixed
 
+- A lone `/` in the text form of a dock layout is reported as an error naming its line. `DockLayout::parse` used to take it as a comment and drop the rest of the line without a word, although only `//` starts one.
+- The inspector's GPU memory list counts the damage canvas, so its total no longer sits below its own peak. The glyph atlas is still not counted, because glyphon does not report its size.
+- `docs/platform.md`, `docs/architecture.md` and `docs/styling.md` now say what the code does: an explicit graphics backend that cannot start falls back to the CPU renderer, a list is updated from `GridMsg` by the application (only a grid has `GridState::apply`), and `wrap` does not inherit.
 - `VirtualListOptions::fill` now works for `Ui::data_grid`. The grid's own column took only its width from the options, so a filling grid was as tall as its header and the rows had no room. It is now as tall as the room its parent leaves, with the header and footer inside it, as a list or tree is.
 - The focus ring of a node with rounded corners and no opaque background was four square bars. It is now a stroked rounded outline for every node with a radius, drawn inside its box over its fill. A node with a gradient or a translucent background no longer loses it while focused: the old ring replaced the fill of an opaque node with the focus colour and drew the background back inside it, and skipped the gradient.
 

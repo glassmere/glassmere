@@ -23,7 +23,7 @@ Then `cargo check` and work through the table. Most of the errors you meet are o
 | `cannot create non-exhaustive struct using struct expression` | [3](#3-structs-the-framework-fills-in-cannot-be-built) |
 | `expected Option<Box<...>>, found Option<...>` on a `Style` field | [4](#4-style-keeps-its-rare-fields-in-a-box) |
 | `no variant ... LineCap` / `no method named dashed`, `with_cap` | [5](#5-strokes-say-how-they-are-drawn) |
-| `no method named rope` / `state_mut` | [6](#6-removed) |
+| `no method named rope` / `state_mut`, or `no field changed` on `RichEditorResponse` | [6](#6-removed) |
 | Nothing: a test or a screenshot differs | [7](#7-behaviour-that-changed-without-an-error) |
 
 ## 1. `match` on an enum needs a `_` arm
@@ -161,9 +161,13 @@ let length: usize = document.len_chars();
 let app = harness.app_mut();
 ```
 
+`RichEditorResponse::changed` and `selection_changed` are gone too. `Ui::rich_editor` never set them, so they were always false. You apply each `RichOp` in `update`, so read the document there. `link_at_cursor` is unchanged.
+
 ## 7. Behaviour that changed without an error
 
 These compile unchanged. Look at them when a test, a snapshot or a screenshot differs.
+
+- **A lone `/` in a dock layout's text is an error.** `DockLayout::parse` used to treat it as a comment and drop the rest of the line. Only `//` starts a comment, and a stray `/` now fails with the line it is on.
 
 - **The focus ring follows how focus was given.** A widget that takes no typed text shows its ring after the keyboard (Tab, the arrow keys) and not after a click or a touch, as in a browser. A text field always shows it, and so does a window before the first press. A test that looks for a ring in the scene after `click` sees none: focus the widget with Tab, or with `Action::Focus`, first.
 - **A scroll container takes focus only while it scrolls.** One that fits its content, such as a pane that is only there for layout, no longer takes focus from a click on it, or on empty space inside it, and Tab no longer stops there. Code that focused such a view with `Action::Focus` now finds the action refused. One that overflows still takes focus, so that the arrow keys and Page Up and Page Down scroll the one you clicked.

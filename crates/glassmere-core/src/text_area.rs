@@ -505,8 +505,11 @@ impl TextDocument {
         self.apply(op);
     }
 
-    /// Applies one operation the way a code editor does, without auto-close
-    /// and without a find bar, which need state of the editor. A cut removes
+    /// Applies one operation the way a code editor does. Whether a typed
+    /// bracket or quote closes itself is decided by the widget, which sends
+    /// [`TextOp::InsertPaired`] or [`TextOp::BackspacePaired`] when it
+    /// should, and the find bar is [`FindState`]'s: a [`TextOp::Find`]
+    /// changes nothing here. A cut removes
     /// the selection; the text a copy or cut puts on the clipboard is
     /// `copy_text()`, read before applying, which `apply_with` does.
     pub fn apply(&mut self, op: TextOp) {

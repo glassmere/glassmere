@@ -1007,7 +1007,16 @@ fn tokenize(text: &str) -> Result<Vec<(usize, Token)>, DockLayoutError> {
                 _ if next.is_whitespace() => {
                     chars.next();
                 }
-                '/' => break, // comment to the end of the line
+                '/' => {
+                    // `//` starts a comment that runs to the end of the line.
+                    // A lone `/` is a mistake, not a comment: say so, rather
+                    // than dropping the rest of the line without a word.
+                    chars.next();
+                    if chars.peek() == Some(&'/') {
+                        break;
+                    }
+                    return fail(number, "a comment starts with `//`");
+                }
                 '{' | '}' => {
                     chars.next();
                     tokens.push((

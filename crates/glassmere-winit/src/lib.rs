@@ -1844,6 +1844,7 @@ impl Application {
                                 ("Image atlas".into(), memory.image_atlas),
                                 ("Image textures".into(), memory.image_textures),
                                 ("Offscreen layers".into(), memory.layers),
+                                ("Damage canvas".into(), memory.canvas),
                                 ("Profiling".into(), memory.profiling),
                             ],
                             memory_peak: memory.peak,

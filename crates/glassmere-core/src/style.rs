@@ -895,7 +895,7 @@ pub struct Gradient {
     /// Where the ramp ends, in the node's own units. For a radial gradient, a
     /// point on the outer edge of the ramp.
     pub to: (f32, f32),
-    /// At least two; fewer draws nothing.
+    /// At least two; fewer draws nothing. A renderer keeps the first eight.
     pub stops: Vec<glassmere_scene::GradientStop>,
     /// A ramp outward from `from` rather than along the line to `to`.
     pub radial: bool,
@@ -1180,7 +1180,10 @@ impl Style {
     pub fn inset(&self) -> f32 {
         self.padding.max(0.0) + self.border.max(0.0)
     }
-    /// Sets the gap between rows and between columns.
+    /// Sets the gap between rows and between columns. It replaces any
+    /// [`row_gap`](Self::row_gap) or [`column_gap`](Self::column_gap) set
+    /// before it, so set it first and override one axis after:
+    /// `.gap(8.0).row_gap(4.0)`.
     pub fn gap(mut self, value: f32) -> Self {
         self.gap = value;
         self.row_gap = None;

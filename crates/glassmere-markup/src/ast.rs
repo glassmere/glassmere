@@ -18,8 +18,10 @@ pub enum Node {
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct Element {
-    /// Its number in the file, in the order elements are written. A change
-    /// to the file renumbers them.
+    /// Its number in the file, in the order the parser meets `if` and `for`
+    /// blocks and elements. They share one counter, so the ids of elements
+    /// are not consecutive where there is a block between them. A change to
+    /// the file renumbers them.
     pub id: usize,
     /// `button`, `column`, or the name of a component.
     pub kind: String,

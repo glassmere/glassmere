@@ -379,9 +379,7 @@ glassmere-core   field RichEditorOptions::label: String
 glassmere-core   field RichEditorOptions::read_only: bool
 glassmere-core   field RichEditorOptions::style: Style
 glassmere-core   field RichEditorOptions::toolbar: bool
-glassmere-core   field RichEditorResponse::changed: bool
 glassmere-core   field RichEditorResponse::link_at_cursor: Option<String>
-glassmere-core   field RichEditorResponse::selection_changed: bool
 glassmere-core   field RichPosition::block: usize
 glassmere-core   field RichPosition::offset: usize
 glassmere-core   field RichRun::background: Option<Color>

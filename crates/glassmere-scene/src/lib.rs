@@ -363,7 +363,7 @@ pub enum Primitive {
         /// Where the ramp ends, in the same units as `from`.
         to: Point,
         /// Sorted by position, which runs from 0 to 1. Fewer than two stops
-        /// draws nothing.
+        /// draws nothing, and a renderer keeps the first eight.
         stops: Vec<GradientStop>,
         /// Whether the ramp is radial, centred on `from`, rather than linear.
         radial: bool,
