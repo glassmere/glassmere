@@ -132,6 +132,20 @@ fn the_diagnostics_tab_lists_entries_and_selecting_one_shows_its_node_in_the_tre
         shown.host.inspector.selected(),
         context.find(&["page", "nameless"])
     );
+    // The node is outlined in the inspected window, where the problem is.
+    let nameless = context.find(&["page", "nameless"]).unwrap();
+    let bounds = shown.host.model.node(nameless).unwrap().snapshot.bounds;
+    let overlay = shown.host.inspector.overlay(&shown.host.model);
+    assert!(
+        overlay.iter().any(|primitive| matches!(
+            primitive,
+            glassmere_scene::Primitive::Quad { rect, .. }
+                if rect.x >= bounds.x - 2.0 && rect.y >= bounds.y - 2.0
+                    && rect.x + rect.width <= bounds.x + bounds.width + 2.0
+                    && rect.y + rect.height <= bounds.y + bounds.height + 2.0
+        )),
+        "no outline of {bounds:?} in {overlay:?}"
+    );
     // The inspector's own UI raises no diagnostics.
     assert!(
         shown.context.diagnostics().is_empty(),

@@ -57,6 +57,16 @@ jobs:
           cargo check -p glassmere-embedded --lib --target thumbv7em-none-eabihf --locked
           cargo check --manifest-path examples/embedded-firmware/Cargo.toml --target thumbv7em-none-eabihf --locked
 
+      # Nothing runs on the web yet (there is no browser host), but the kernel,
+      # the shaping, both renderers and the test harness compile for it, and
+      # this keeps them from picking up something that does not.
+      - name: Kernel and renderers for WebAssembly
+        if: runner.os == 'Linux'
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo check -p glassmere-scene -p glassmere-core -p glassmere-text -p glassmere-render-cpu -p glassmere-render-wgpu -p glassmere-testing --target wasm32-unknown-unknown --locked
+          cargo check -p glassmere --no-default-features --target wasm32-unknown-unknown --locked
+
       # A real window on every platform, not only a build of one. Linux has
       # no display in CI, so Xvfb provides one and the CPU renderer paints
       # into it; the point is that the whole host path runs.

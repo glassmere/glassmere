@@ -10,6 +10,7 @@ What does not work, is partial, or has not been tried. Grouped by area.
 - On Linux the clipboard has been tried by hand on KDE Plasma, in a pure Wayland session (`ext-data-control`) and on X11, for text only. Compositors without a data-control protocol, such as GNOME's Mutter, have not been tried.
 - The `platform` feature (file dialogs, notifications, tray, menus) has not been exercised on macOS. On Linux it has been tried on KDE Plasma (Wayland and X11) only.
 - Windows 10 lacks the snap layout flyout on the maximize button; only Windows 11 has it. There is no equivalent for other platforms.
+- There is no browser host. The kernel, text shaping, both renderers, the test harness and the facade without its default features compile for `wasm32-unknown-unknown`, and CI checks that, but nothing has been run there. The desktop host does not compile for it yet: the clipboard (`arboard`) has no web backend, `std::time::Instant` has to become `web_time::Instant` as winit's web build expects, a job started with `Effects::spawn` is an OS thread, fonts come from the system, and the window and surface are opened asynchronously on the web.
 - Fonts come from the system. The check for a missing family knows whether it is installed, not whether it has the glyphs a text needs.
 
 ## Accessibility
