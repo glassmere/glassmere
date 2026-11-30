@@ -2,7 +2,6 @@
 //! that apps install (the `glassmere-icu` crate provides one backed by CLDR);
 //! without one, numbers are plain and dates are ISO-like.
 
-/// A calendar date in the proleptic Gregorian calendar.
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;

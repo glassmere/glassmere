@@ -74,6 +74,7 @@
 //! [`FontSet::BUILTIN`] has 6x13 and 9x18 faces, regular and bold, about 35 KiB
 //! in all. `examples/bdf_convert.rs` makes more from BDF files; see the README.
 #![no_std]
+#![warn(missing_docs)]
 
 extern crate alloc;
 

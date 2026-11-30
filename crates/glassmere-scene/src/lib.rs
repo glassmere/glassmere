@@ -1,5 +1,6 @@
 //! Renderer-independent geometry, text measurement, and ordered paint commands.
 #![no_std]
+#![warn(missing_docs)]
 extern crate alloc;
 #[cfg(feature = "std")]
 extern crate std;

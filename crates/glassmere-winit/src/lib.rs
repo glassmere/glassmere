@@ -1,4 +1,5 @@
 //! Event-driven desktop host with logical coordinates and a wgpu surface.
+#![warn(missing_docs)]
 mod accessibility;
 mod desktop;
 mod diagnostics;

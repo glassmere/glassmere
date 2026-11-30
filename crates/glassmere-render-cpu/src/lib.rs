@@ -20,6 +20,7 @@
 //! its exact area here and feathered by the shader there, and what is resampled
 //! is filtered on sRGB-encoded values here and in linear light there. Both show
 //! at edges, never across a flat area.
+#![warn(missing_docs)]
 mod photo;
 mod text_memo;
 

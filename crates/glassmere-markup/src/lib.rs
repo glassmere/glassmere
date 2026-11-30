@@ -70,6 +70,7 @@
 //! [`LiveMarkup`] does the same from a file it reads again whenever the file
 //! changes, and `glassmere-designer` previews and edits one without an
 //! application around it.
+#![warn(missing_docs)]
 mod ast;
 mod eval;
 mod live;

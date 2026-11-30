@@ -104,7 +104,7 @@ pub enum Role {
     /// A text field for a number, which `Action::Increment` and
     /// `Action::Decrement` step.
     SpinButton,
-    /// A toast; `Alert` for errors.
+    /// A toast, a progress bar or a spinner; error toasts are `Alert`.
     Status,
     /// A toast that is announced at once, which is how an error toast is
     /// reported.

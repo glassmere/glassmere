@@ -100,6 +100,7 @@
 //!
 //! The guide at <https://github.com/glassmere/glassmere/tree/main/book/src>
 //! builds an application a chapter at a time.
+#![warn(missing_docs)]
 pub use glassmere_core::*;
 /// Derives `Properties`: property grid rows from a struct's fields, and
 /// `PropertyChoice`: an enum as a choice among its variants. Also `tr!` and

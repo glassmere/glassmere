@@ -6,7 +6,6 @@
 //! on a press the platform takes the pointer over for as long as the drag
 //! lasts.
 
-/// Which edge or corner a resize pulls.
 use alloc::string::String;
 
 /// Which edge or corner of the window a resize pulls.

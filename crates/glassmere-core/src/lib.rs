@@ -1,6 +1,7 @@
 //! Stable identity, reconciliation, layout, input, and semantic metadata.
 #![no_std]
 #![forbid(unsafe_code)]
+#![warn(missing_docs)]
 extern crate alloc;
 #[cfg(feature = "std")]
 extern crate std;

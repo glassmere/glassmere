@@ -4,6 +4,7 @@
 //! [`InspectorModel`] from the inspected window's context before declaring the
 //! inspector, then applies the [`InspectorResponse`] and [`Inspector::overlay`]
 //! back to the inspected window.
+#![warn(missing_docs)]
 use glassmere_core::{Button, Label};
 use glassmere_core::{
     Context, FontFamily, FrameStats, GraphNode, GridMsg, ItemId, Length, ListModel, ListState,
@@ -694,7 +695,7 @@ impl Inspector {
                     });
                 }
                 self.tab_strip(ui, model);
-                // Their own row: with seven tabs there is no width left for
+                // Their own row: with eight tabs there is no width left for
                 // them beside the strip.
                 ui.keyed("overlays", |ui| {
                     ui.row(Style::default().gap(12.0), |ui| {

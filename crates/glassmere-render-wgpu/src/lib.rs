@@ -1,4 +1,5 @@
 //! GPU scene backend. This crate knows paint primitives, never widgets.
+#![warn(missing_docs)]
 mod image;
 mod path;
 mod profile;

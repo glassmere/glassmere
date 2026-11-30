@@ -5,6 +5,7 @@
 //! window, an element is selected in the outline or by picking it in the
 //! preview; its text, class and properties are edited on the right, and
 //! every change is written back to the file.
+#![warn(missing_docs)]
 pub mod edit;
 
 use glassmere::markup::{
