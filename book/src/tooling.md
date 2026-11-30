@@ -11,7 +11,7 @@ Press <kbd>F12</kbd> in any Glassmere window. A second window opens, itself writ
 - **GPU.** The adapter, per-pass GPU time where the adapter supports timestamps, draw calls and GPU memory.
 - **Scene.** The paint commands of the last frame, and the offscreen layers they made.
 - **State.** If you use the optional signal `Store`, what each derived value read and which one moved last.
-- **Diagnostics.** The framework warns about the mistakes that cost the most: keys that change every frame (`UnstableIds`), layout that moves nothing for thirty frames in a row, a tree that repaints most of itself frame after frame, a container with hundreds of direct children. Each says which node, and how often.
+- **Diagnostics.** In debug builds the framework warns about the mistakes that cost the most (`Context::set_diagnostics` turns the checks on in a release build): keys that change every frame (`UnstableIds`), layout that moves nothing for thirty frames in a row, a tree that repaints most of itself frame after frame, a container with hundreds of direct children. Each says which node, and how often.
 
 Setting `GLASSMERE_INSPECT=1` opens it at start, and `AppOptions { devtools: false, .. }` turns it off for a release build. The model and views live in `glassmere-devtools`, which has no platform dependencies, so a host that is not winit can show the same inspector.
 

@@ -1,5 +1,12 @@
 # Contributing
 
+## Where to start
+
+- Pick something from the `good first issue` board. Each one names the files to look at and says when it is done. [docs/community/good-first-issues.md](docs/community/good-first-issues.md) explains how the board is kept, and lists the first batch.
+- Read [the guide](book/src/introduction.md) and build the task list in it. Anything that confused you is a documentation bug, and a pull request that fixes it is a good first contribution.
+- Built something? Add it to the [showcase](SHOWCASE.md).
+- Ask questions in GitHub Discussions before opening an issue if you are not sure it is a bug.
+
 ## Branching model
 
 Glassmere uses a release-based flow. There is no `develop` branch: `main` is the single source of truth and holds released code only.

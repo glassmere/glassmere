@@ -1,0 +1,52 @@
+name: Showcase
+description: Tell us about something you built with Glassmere
+title: "Showcase: "
+labels: ["showcase"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. It does not need to be finished or large. A maintainer will add it to [SHOWCASE.md](https://github.com/glassmere/glassmere/blob/main/SHOWCASE.md), or you can open a pull request yourself.
+  - type: input
+    id: name
+    attributes:
+      label: Name
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What is it?
+      options:
+        - An application
+        - A widget or extension crate
+        - An experiment or demo
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What does it do?
+      description: One or two sentences.
+    validations:
+      required: true
+  - type: input
+    id: link
+    attributes:
+      label: Link
+      description: Repository, crates.io page or site.
+  - type: input
+    id: screenshot
+    attributes:
+      label: Screenshot or recording
+      description: A link or an image dropped into a comment below.
+  - type: input
+    id: version
+    attributes:
+      label: Glassmere version
+      placeholder: "0.2"
+  - type: textarea
+    id: friction
+    attributes:
+      label: Anything that was harder than it should have been?
+      description: The sharp edges you hit are the most useful thing you can tell us.

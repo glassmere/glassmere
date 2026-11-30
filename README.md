@@ -7,7 +7,9 @@
 ![License](https://img.shields.io/badge/license-Apache--2.0-blue)
 ![Status](https://img.shields.io/badge/status-0.1%2C%20API%20may%20change-yellow)
 
-A native GUI framework for Rust. You write the view as plain function calls every frame; underneath, a retained tree keeps widget identity, layout and paint between frames and only redoes the parts that changed.
+**Write the view like immediate mode. Get a retained widget tree without asking for one.**
+
+Glassmere is a native GUI framework for Rust. State is plain Rust and changes in `update`, Elm style. The view is a function that calls `ui.label(..)` and `ui.button(..)` again every frame. Underneath, a retained tree matches each declaration to the last one, so widgets keep their identity, and layout, paint and the GPU upload are redone only for what changed.
 
 ```sh
 cargo add glassmere
@@ -46,6 +48,45 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ```
 
 Widgets send messages, `update` changes the state, and `view` only reads it. Input is collected into a batch, the batch goes through `update`, and the view runs once afterwards, so it always declares the new state. For small programs, `run_with` takes a closure per change instead of a message enum.
+
+## Why this shape
+
+| You write | Glassmere keeps |
+| --- | --- |
+| A `view` that is a plain function of your state, run again after every batch | Widget identity: focus, scroll offset, selection, undo history and running animations survive every frame |
+| State in your own structs and enums | Layout, paint and text-shaping caches: a declaration that did not change skips layout and paint |
+| Messages and one `update` function | Damage rectangles: a changed label repaints that label, not the window |
+| `ui.keyed(id, ..)` where a list can reorder | An accessibility tree (AccessKit), hit testing and focus order, from the same nodes |
+
+Identity comes from where a widget is declared, so a widget behind an `if` does not steal the state of the one after it. [Architecture](docs/architecture.md) explains how declarations are reconciled and what each kind of change invalidates.
+
+## Batteries included
+
+Nothing here is a separate project to find and glue on.
+
+| You want | It is | Try |
+| --- | --- | --- |
+| To see what the framework is doing | An inspector window: node tree, styles, accessibility, events, frame and GPU timings, diagnostics for mistakes such as unstable keys. [`glassmere-devtools`](crates/glassmere-devtools) | Press **F12** in any example |
+| To edit and see | A runner that rebuilds on change and restarts the app **with its state**. Stylesheets and `.glass` markup reload without a rebuild. [`glassmere-dev`](crates/glassmere-dev) | `cargo run -p glassmere-dev -- -p glassmere-examples --example counter` |
+| Tests with no window | A headless harness with finders by accessible label, real input paths and text snapshots of the tree, layout, accessibility and scene. [`glassmere-testing`](crates/glassmere-testing) | [Testing chapter](book/src/testing.md) |
+| Other languages | Fluent catalogs with compile-checked keys, right-to-left mirroring, and CLDR numbers and dates through ICU4X. [`glassmere-fluent`](crates/glassmere-fluent), [`glassmere-icu`](crates/glassmere-icu) | `cargo run -p glassmere-examples --example localization` |
+| Your own GPU drawing | A rectangle of the window handed to your wgpu code, with the scissor set. [`glassmere-render-wgpu`](crates/glassmere-render-wgpu) | `cargo run -p glassmere-examples --example shader` |
+| A code editor | A virtualized editor over a rope with syntect highlighting, find and replace, multiple cursors and diagnostics. [`glassmere-syntax`](crates/glassmere-syntax) | `cargo run -p glassmere-examples --example ide` |
+| Big data | Virtualized lists, trees and a data grid: a few dozen nodes however many rows. | `cargo run -p glassmere-examples --example dashboard` |
+| Screenshots in CI | A CPU renderer held to the GPU's output by a comparison test. [`glassmere-render-cpu`](crates/glassmere-render-cpu) | [Renderers](docs/renderers.md) |
+| A small footprint | A `no_std` kernel and a framebuffer renderer for microcontroller displays. [`glassmere-embedded`](crates/glassmere-embedded) | [Embedded](docs/embedded.md) |
+
+`unsafe` is forbidden in every crate of the workspace except [`glassmere-win32`](crates/glassmere-win32), which holds one window procedure and a menu bar, and is empty off Windows.
+
+## Get started
+
+| | |
+| --- | --- |
+| **Read** | [The Glassmere Guide](book/src/introduction.md): a linear tutorial that builds a task list through state, layout, components, background work, themes and tests. Every program in it is compiled and tested with the workspace. |
+| **Scaffold** | `cargo generate --git https://github.com/glassmere/glassmere templates/app`: a two-window app with a theme switch, a live stylesheet, state-keeping hot restart, the inspector and a headless test, [documented here](templates/app/README.md). |
+| **Browse** | The [examples](#examples), starting with the three flagships: a mini IDE, a data dashboard and a shader viewport. |
+| **Look up** | [docs.rs/glassmere](https://docs.rs/glassmere) for the API, and the [guides](#guides) for how the parts fit. |
+| **Ask** | GitHub Discussions, and the [showcase](SHOWCASE.md) to see what others have built. |
 
 ## Support
 
@@ -92,11 +133,15 @@ Each file in [`examples/`](examples) is one runnable app:
 
 ```sh
 cargo run --example counter
+cargo run -p glassmere-examples --example ide
 cargo run -p glassmere-examples --example platform --features platform
 ```
 
 | Example | Shows |
 | --- | --- |
+| `ide` | **Flagship.** A mini IDE: file explorer tree, dock tabs of open files, syntax highlighting, find and replace, lint diagnostics with problems and outline panels, and a status bar. Press F12 for the inspector. |
+| `dashboard` | **Flagship.** A data dashboard: a 12,000-row sortable, filterable data grid, a live event list fed by a worker thread, KPI tiles, progress bars and a theme switch. |
+| `shader` | **Flagship.** A custom wgpu shader viewport drawn with WGSL through `AppOptions::gpu` and `Primitive::Custom`, beside ordinary sliders and a play/pause switch. |
 | `counter` | The smallest app. |
 | `bindings` | A form whose fields are bound to the state, with no message per field. |
 | `controls` | Text editing and the standard controls. |
@@ -141,6 +186,7 @@ cargo run -p glassmere-designer -- examples/markup.glass
 
 | Guide | |
 | --- | --- |
+| [The Glassmere Guide](book/src/introduction.md) | From an empty directory to a tested, themed app, one chapter at a time. |
 | [Architecture](docs/architecture.md) | How a frame works and what invalidates what. |
 | [State](docs/state.md) | Where state lives, threads, docking layouts and the reactive store. |
 | [Widgets](docs/widgets.md) | The built-in controls and writing your own. |

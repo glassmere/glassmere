@@ -1,0 +1,51 @@
+name: Starter task (maintainers)
+description: A small, self-contained task for a first-time contributor
+title: ""
+labels: ["good first issue"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For maintainers curating the `good first issue` board. A good starter task can be finished in an evening by someone who has not read the rest of the code, and says exactly where to start. See [docs/community/good-first-issues.md](https://github.com/glassmere/glassmere/blob/main/docs/community/good-first-issues.md).
+  - type: textarea
+    id: what
+    attributes:
+      label: What
+      description: The change, in a few sentences, and why it is worth making.
+    validations:
+      required: true
+  - type: textarea
+    id: where
+    attributes:
+      label: Where to look
+      description: Files and line numbers, and an existing example of the same thing done well.
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when
+      description: A checklist a reviewer can tick, including the command that must pass.
+      placeholder: |
+        - [ ] ...
+        - [ ] `cargo test -p <crate>` passes
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Documentation
+        - Styling tokens
+        - Example
+        - Test
+        - Platform edge case
+        - Tooling
+    validations:
+      required: true
+  - type: input
+    id: mentor
+    attributes:
+      label: Who answers questions on this?
+      description: A GitHub handle. Say so in the issue; do not leave the contributor guessing.
