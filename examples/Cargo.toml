@@ -129,6 +129,11 @@ name = "richtext"
 path = "richtext.rs"
 
 [[example]]
+name = "shader"
+path = "shader.rs"
+test = true
+
+[[example]]
 name = "tasks"
 path = "tasks.rs"
 
