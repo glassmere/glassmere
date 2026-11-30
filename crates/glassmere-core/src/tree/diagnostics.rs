@@ -36,11 +36,18 @@ pub enum DiagnosticKind {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct FrameDiagnostic {
+    /// What the warning is about.
     pub kind: DiagnosticKind,
+    /// The node the warning is about. `None` for a warning that belongs to no one
+    /// node, such as a missing font or a file that could not be read.
     pub node: Option<NodeId>,
     /// Keys from the root, such as `page/list/main.rs:42:9#3`.
     pub path: String,
+    /// A sentence describing the problem and what to do about it. Repeats keep
+    /// the text of the latest one.
     pub message: String,
+    /// How many times this kind of warning was reported for this node, counting
+    /// the first.
     pub count: u32,
     /// The last frame that reported it.
     pub frame: u64,
@@ -53,6 +60,7 @@ pub const RELAYOUT_FRAMES: u32 = 30;
 /// Consecutive frames that repainted more than half of a tree of at least
 /// `REPAINT_MIN_NODES` nodes.
 pub const REPAINT_FRAMES: u32 = 60;
+/// The smallest tree, in nodes, for which [`REPAINT_FRAMES`] is checked.
 pub const REPAINT_MIN_NODES: usize = 20;
 /// Layer area in logical pixels, about a 2560 by 1600 surface.
 pub const LAYER_AREA: f32 = 4_096_000.0;
@@ -99,6 +107,7 @@ impl Context {
         self.diagnostic.enabled = enabled;
     }
 
+    /// Whether the checks are on; see [`Context::set_diagnostics`].
     pub fn diagnostics_enabled(&self) -> bool {
         self.diagnostic.enabled
     }
@@ -134,6 +143,8 @@ impl Context {
         self.record(DiagnosticKind::Misuse, node, message);
     }
 
+    /// Forgets every warning collected so far. A problem that persists is
+    /// reported again, as a new entry with a count of one.
     pub fn clear_diagnostics(&mut self) {
         self.diagnostic.entries.clear();
     }

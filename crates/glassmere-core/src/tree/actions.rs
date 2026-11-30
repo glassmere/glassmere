@@ -3,6 +3,12 @@
 use super::*;
 
 impl Context {
+    /// Asks `target` to do `action`, the way assistive technology or a test
+    /// would. Returns whether the node took it: `false` for a node that is
+    /// gone or not attached to the tree, a disabled one, or an action the node
+    /// has no meaning for. A handled action other than `Focus` is queued like
+    /// the pointer or keyboard input that would do the same, so it sends the
+    /// widget's message in the next batch.
     pub fn action(&mut self, target: NodeId, action: Action) -> bool {
         // Parked content is not there to act on, whatever the host was told.
         if !self.attached(target) {

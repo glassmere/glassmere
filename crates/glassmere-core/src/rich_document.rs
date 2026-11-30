@@ -8,27 +8,45 @@ use alloc::vec::Vec;
 use core::ops::Range;
 use unicode_segmentation::UnicodeSegmentation;
 
+/// The inline formatting of a stretch of text: which styles are on, and
+/// where it links to. The default is plain text.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Marks {
+    /// Bold weight.
     pub bold: bool,
+    /// Italic style.
     pub italic: bool,
+    /// Underlined.
     pub underline: bool,
+    /// Struck through.
     pub strikethrough: bool,
+    /// Inline code: monospace on a subtle background.
     pub code: bool,
+    /// Target of the link the text belongs to, such as a URL; `None` when it
+    /// is not a link.
     pub link: Option<String>,
 }
 
+/// An inline style that can be switched on or off, for the selection or at
+/// the caret, with [`RichDocument::toggle_mark`]. A link is not a mark: set
+/// it with [`RichDocument::set_link`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Mark {
+    /// Bold weight.
     Bold,
+    /// Italic style.
     Italic,
+    /// Underlined.
     Underline,
+    /// Struck through.
     Strikethrough,
+    /// Inline code: monospace on a subtle background.
     Code,
 }
 
 impl Marks {
+    /// Whether `mark` is on.
     pub fn has(&self, mark: Mark) -> bool {
         match mark {
             Mark::Bold => self.bold,
@@ -49,53 +67,90 @@ impl Marks {
     }
 }
 
+/// A stretch of text in a block that has the same [`Marks`] throughout. The
+/// document keeps neighbouring runs with equal marks merged and drops
+/// empty ones.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct InlineRun {
+    /// The text of the run.
     pub text: String,
+    /// The formatting of the whole run.
     pub marks: Marks,
 }
 
+/// What a [`Block`] is, which decides how it is laid out and how it is
+/// written as Markdown.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum BlockKind {
+    /// Body text. The default.
     #[default]
     Paragraph,
     /// Levels 1 to 3.
     Heading(u8),
+    /// An item of a bulleted list. Consecutive bullet blocks form one list.
     Bullet,
+    /// An item of a numbered list, counted from one across consecutive
+    /// numbered blocks.
     Numbered,
+    /// A block quote.
     Quote,
     /// Monospace; keeps line breaks inside the block.
     Code,
 }
 
+/// One block of a document: a paragraph, heading, list item, quote or code
+/// block, with its text as a list of runs.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Block {
+    /// What kind of block this is.
     pub kind: BlockKind,
+    /// The text of the block, in order. The runs' text joined is the block's
+    /// plain text, and the offsets of a [`RichPosition`] count bytes in it.
     pub runs: Vec<InlineRun>,
 }
 
 /// A place in the document: a block and a byte offset into its plain text.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct RichPosition {
+    /// Index of the block in [`RichDocument::blocks`], counted from zero.
     pub block: usize,
+    /// Byte offset into the block's plain text, counted from zero. It should
+    /// fall on a character boundary; the document moves one that does not
+    /// back to the previous boundary.
     pub offset: usize,
 }
 
+/// How the cursor moves, for [`RichDocument::move_cursor`] and
+/// `RichOp::Move`. Moves that run off the edge of a block continue into the
+/// neighbouring one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum RichMotion {
+    /// One grapheme cluster back in the text. At the start of a block it goes to
+    /// the end of the previous one.
     Left,
+    /// One grapheme cluster forward in the text. At the end of a block it goes to
+    /// the start of the next one.
     Right,
+    /// To the start of the word before the cursor, skipping whitespace. At the
+    /// start of a block it moves like [`RichMotion::Left`].
     WordLeft,
+    /// Past the end of the word at the cursor and the whitespace after it. At
+    /// the end of a block it moves like [`RichMotion::Right`].
     WordRight,
+    /// To the start of the current block.
     BlockStart,
+    /// To the end of the current block.
     BlockEnd,
+    /// To the start of the first block.
     DocumentStart,
+    /// To the end of the last block.
     DocumentEnd,
 }
 
 impl Block {
+    /// A block of `kind` holding `text` as one run with no marks.
     pub fn new(kind: BlockKind, text: &str) -> Self {
         Self {
             kind,
@@ -106,14 +161,17 @@ impl Block {
         }
     }
 
+    /// The block's plain text: its runs joined, without formatting.
     pub fn text(&self) -> String {
         self.runs.iter().map(|run| run.text.as_str()).collect()
     }
 
+    /// Length of the block's plain text in bytes.
     pub fn len(&self) -> usize {
         self.runs.iter().map(|run| run.text.len()).sum()
     }
 
+    /// Whether the block has no text.
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
@@ -245,6 +303,15 @@ fn block_range(
     from..to
 }
 
+/// A rich text document the application owns: blocks of formatted runs,
+/// one selection (an anchor and a cursor), a snapshot undo history and
+/// Markdown loading and saving. It always has at least one block.
+///
+/// `Ui::rich_editor` only reads it. Each edit arrives as a `RichOp`, which
+/// `update` applies with [`RichDocument::apply`], or `apply_with` to also
+/// put a copy or cut on the clipboard. The methods here are what those
+/// operations call, for editing from code too. Positions are byte offsets
+/// into a block's plain text.
 #[derive(Clone, Debug)]
 pub struct RichDocument {
     blocks: Vec<Block>,
@@ -277,10 +344,14 @@ fn word_class(ch: char) -> u8 {
 }
 
 impl RichDocument {
+    /// An empty document: one empty paragraph, with the cursor in it.
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// A document of `blocks`, with the cursor at the start and no undo
+    /// history. An empty list becomes one empty paragraph. Empty runs are
+    /// dropped and neighbouring runs with equal marks merged.
     pub fn from_blocks(mut blocks: Vec<Block>) -> Self {
         if blocks.is_empty() {
             blocks.push(Block::default());
@@ -300,21 +371,32 @@ impl RichDocument {
         }
     }
 
+    /// The blocks in order. There is always at least one.
     pub fn blocks(&self) -> &[Block] {
         &self.blocks
     }
+    /// A counter that grows with every change to the blocks, undo and redo
+    /// included. Moving the cursor does not change it. It starts at zero.
     pub fn revision(&self) -> u64 {
         self.revision
     }
+    /// The end of the selection that stays put while it is extended. It is the
+    /// same as [`RichDocument::cursor`] when nothing is selected.
     pub fn anchor(&self) -> RichPosition {
         self.anchor
     }
+    /// The end of the selection that moves, where typing goes. It may come
+    /// before the anchor.
     pub fn cursor(&self) -> RichPosition {
         self.cursor
     }
+    /// The selection as `(start, end)` in document order, whichever of the
+    /// anchor and the cursor comes first. Both are equal when nothing is
+    /// selected.
     pub fn selection(&self) -> (RichPosition, RichPosition) {
         (self.anchor.min(self.cursor), self.anchor.max(self.cursor))
     }
+    /// Whether any text is selected.
     pub fn has_selection(&self) -> bool {
         self.anchor != self.cursor
     }
@@ -329,6 +411,10 @@ impl RichDocument {
         RichPosition { block, offset }
     }
 
+    /// Moves the cursor to `position`, brought back inside the document and to
+    /// a character boundary. With `select` the anchor stays and the selection
+    /// extends; otherwise it collapses to the cursor. Marks toggled at a caret
+    /// but not typed yet are forgotten, and the next typing is a new undo step.
     pub fn set_cursor(&mut self, position: RichPosition, select: bool) {
         self.cursor = self.clamp(position);
         if !select {
@@ -338,6 +424,7 @@ impl RichDocument {
         self.coalesce = false;
     }
 
+    /// Selects the whole document.
     pub fn select_all(&mut self) {
         self.anchor = RichPosition::default();
         self.cursor = self.end();
@@ -352,6 +439,8 @@ impl RichDocument {
         }
     }
 
+    /// Selects the word at `position`, by Unicode word boundaries. Where there
+    /// is none the cursor is just placed there.
     pub fn select_word(&mut self, position: RichPosition) {
         let position = self.clamp(position);
         let text = self.blocks[position.block].text();
@@ -370,6 +459,8 @@ impl RichDocument {
         };
     }
 
+    /// Selects all the text of block `block`; an index past the end means the
+    /// last block.
     pub fn select_block(&mut self, block: usize) {
         let block = block.min(self.blocks.len() - 1);
         self.anchor = RichPosition { block, offset: 0 };
@@ -465,6 +556,9 @@ impl RichDocument {
         }
     }
 
+    /// Moves the cursor by `motion`. With `select` the selection extends;
+    /// otherwise it collapses, and with a selection already there Left and
+    /// Right only collapse it to its start or its end.
     pub fn move_cursor(&mut self, motion: RichMotion, select: bool) {
         let target = if !select && self.has_selection() {
             // A selection collapses to its edge in the direction of travel.
@@ -500,13 +594,18 @@ impl RichDocument {
         self.revision += 1;
     }
 
+    /// Whether [`RichDocument::undo`] has a change to revert.
     pub fn can_undo(&self) -> bool {
         !self.undo.is_empty()
     }
+    /// Whether [`RichDocument::redo`] has a change to reapply.
     pub fn can_redo(&self) -> bool {
         !self.redo.is_empty()
     }
 
+    /// Reverts the last change, restoring the selection it had, and returns
+    /// true; returns false when there is nothing to revert. Consecutive typed
+    /// characters are one step, and the history keeps the last 300 steps.
     pub fn undo(&mut self) -> bool {
         let Some(snapshot) = self.undo.pop() else {
             return false;
@@ -516,6 +615,9 @@ impl RichDocument {
         true
     }
 
+    /// Reapplies the change [`RichDocument::undo`] reverted, and returns true;
+    /// returns false when there is none. Any new change discards what could
+    /// have been redone.
     pub fn redo(&mut self) -> bool {
         let Some(snapshot) = self.redo.pop() else {
             return false;
@@ -674,6 +776,9 @@ impl RichDocument {
         });
     }
 
+    /// Forward delete: removes the selection, or else the character after the
+    /// cursor, or the word after it when `word` is set. At the end of a block
+    /// it joins the next block.
     pub fn delete(&mut self, word: bool) {
         self.delete_towards(if word {
             RichMotion::WordRight
@@ -733,6 +838,7 @@ impl RichDocument {
         self.each_selected(|block, range| block.each(range, |marks| marks.link = target.clone()));
     }
 
+    /// The kind of the block the cursor is in.
     pub fn block_kind(&self) -> BlockKind {
         self.blocks[self.cursor.block].kind
     }
@@ -763,6 +869,9 @@ impl RichDocument {
             .join("\n")
     }
 
+    /// Removes the selection and returns its text, as
+    /// [`RichDocument::selected_text`] gives it. With nothing selected it
+    /// changes nothing and returns an empty string.
     pub fn cut(&mut self) -> String {
         let text = self.selected_text();
         if self.has_selection() {
@@ -772,6 +881,7 @@ impl RichDocument {
         text
     }
 
+    /// The whole text without formatting, blocks separated by a line break.
     pub fn plain_text(&self) -> String {
         self.blocks
             .iter()

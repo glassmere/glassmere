@@ -19,12 +19,16 @@ use glassmere_scene::Color;
 /// `DockLayout::show`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DockPanel {
+    /// The id that layouts refer to the panel by, and that `Ui::dock` passes back to the content callback.
     pub id: String,
+    /// The text on the panel's tab.
     pub title: String,
+    /// Whether the tab has a close button and the group's panel menu can "Close" it. Closing sends a close action; the panel is only removed when the application applies it to its layout.
     pub closable: bool,
 }
 
 impl DockPanel {
+    /// A panel with a close button, identified by `id` and labelled `title` on its tab.
     pub fn new(id: impl Into<String>, title: impl Into<String>) -> Self {
         Self {
             id: id.into(),
@@ -42,8 +46,10 @@ impl DockPanel {
     }
 }
 
+/// How a dock looks and behaves, as given to `Ui::dock`.
 #[derive(Clone, Debug)]
 pub struct DockOptions {
+    /// Style of the dock's outer container. The default fills its parent in both directions.
     pub style: Style,
     /// Offer "Move to new window" and detach panels dropped outside the
     /// window. The app opens an OS window per `DockLayout::windows` entry.

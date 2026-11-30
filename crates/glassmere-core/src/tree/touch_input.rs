@@ -29,11 +29,15 @@ const DOUBLE_TAP_NEAR: f32 = 24.0;
 /// Pixels a second a flick must reach to be a swipe rather than a pan.
 const SWIPE_SPEED: f32 = 350.0;
 
+/// Where a contact is in its life, as reported by the host in `Event::Touch`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum TouchPhase {
+    /// The contact has just touched down.
     Started,
+    /// The contact moved while still down.
     Moved,
+    /// The contact lifted normally.
     Ended,
     /// The system took the contact away, such as for a gesture of its own.
     Cancelled,
@@ -43,16 +47,24 @@ pub enum TouchPhase {
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Swipe {
+    /// The way the finger was moving just before it lifted: the dominant axis
+    /// of the recent movement.
     pub direction: SwipeDirection,
     /// Logical pixels a second.
     pub speed: f32,
 }
 
+/// The direction of a [`Swipe`], as the finger travelled in window
+/// coordinates.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SwipeDirection {
+    /// The finger travelled toward the left edge.
     Left,
+    /// The finger travelled toward the right edge.
     Right,
+    /// The finger travelled toward the top edge.
     Up,
+    /// The finger travelled toward the bottom edge.
     Down,
 }
 
@@ -63,6 +75,7 @@ pub enum SwipeDirection {
 pub struct Pen {
     /// Away from straight up, in degrees, along each axis.
     pub tilt_x: f32,
+    /// Tilt along the vertical axis, with the same meaning and unit as `tilt_x`.
     pub tilt_y: f32,
     /// The button on the barrel is held.
     pub barrel: bool,
@@ -91,7 +104,11 @@ enum Mode {
 pub struct GestureResponse {
     /// Fingers are down in the area.
     pub active: bool,
+    /// Horizontal movement since the last declaration, in logical pixels.
+    /// Positive is to the right.
     pub pan_x: f32,
+    /// Vertical movement since the last declaration, in logical pixels.
+    /// Positive is downward.
     pub pan_y: f32,
     /// A factor: 1 is no change, 2 is twice as large.
     pub scale: f32,
@@ -128,6 +145,9 @@ impl Default for GestureResponse {
 }
 
 impl GestureResponse {
+    /// Whether anything moved, scaled or turned: a pan other than zero, a
+    /// `scale` other than 1 or a `rotation` other than zero. Taps, swipes and
+    /// `pressure` are not counted.
     pub fn changed(&self) -> bool {
         self.pan_x != 0.0 || self.pan_y != 0.0 || self.scale != 1.0 || self.rotation != 0.0
     }

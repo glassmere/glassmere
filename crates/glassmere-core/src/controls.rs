@@ -4,15 +4,19 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
+/// One row of a popup menu, `Ui::menu` list or native menu: a label, whether it can be chosen, and an optional shortcut hint.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MenuItem {
+    /// The text of the item. An empty label on a disabled item is a separator.
     pub label: String,
+    /// Whether the item can be chosen. A disabled item is shown dimmed and skipped by the keyboard.
     pub enabled: bool,
     /// Written along the end edge of the item, such as `Ctrl+S`.
     pub hint: String,
 }
 
 impl MenuItem {
+    /// An enabled item with the given label and no hint.
     pub fn new(label: impl Into<String>) -> Self {
         Self {
             label: label.into(),
@@ -20,6 +24,7 @@ impl MenuItem {
             hint: String::new(),
         }
     }
+    /// A disabled item with the given label and no hint.
     pub fn disabled(label: impl Into<String>) -> Self {
         Self {
             enabled: false,
@@ -56,6 +61,7 @@ impl MenuItem {
 pub struct NumberOptions {
     /// Unbounded by default.
     pub min: f64,
+    /// Largest value allowed. Unbounded by default.
     pub max: f64,
     /// What one arrow key, wheel notch or button press adds, and the grid
     /// committed values snap to (counted from `min`, or from zero without
@@ -95,26 +101,31 @@ impl Default for NumberOptions {
 }
 
 impl NumberOptions {
+    /// Sets the smallest and largest value. A `max` below `min` is raised to `min`.
     pub fn range(mut self, min: f64, max: f64) -> Self {
         (self.min, self.max) = (min, max.max(min));
         self
     }
 
+    /// Sets the step: what one arrow key, wheel notch or button press adds, and the grid that committed values snap to. Zero or less turns snapping off.
     pub fn step(mut self, step: f64) -> Self {
         self.step = step;
         self
     }
 
+    /// Sets the number of digits shown after the decimal point, instead of as many as the step has.
     pub fn decimals(mut self, decimals: usize) -> Self {
         self.decimals = Some(decimals);
         self
     }
 
+    /// Sets the text shown after the number, such as `" px"`. Typing it is optional.
     pub fn suffix(mut self, suffix: impl Into<String>) -> Self {
         self.suffix = suffix.into();
         self
     }
 
+    /// Sets the style of the whole field.
     pub fn style(mut self, style: crate::Style) -> Self {
         self.style = style;
         self
@@ -569,17 +580,27 @@ pub(crate) enum ControlUpdate {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum DockAction {
+    /// Move a panel to a new place. Sent when a tab is dropped, or when an entry of the panel menu such as "Dock left" or "Float" is chosen.
     Move {
+        /// Id of the panel being moved.
         panel: String,
+        /// Where it goes.
         target: crate::DockTarget,
     },
+    /// A floating group was moved or resized by its grip. It also becomes the frontmost float.
     FloatRect {
+        /// Id of the group's first panel, which identifies the floating group.
         float: String,
+        /// New left edge, in logical pixels from the dock's top-left corner.
         x: f32,
+        /// New top edge, in logical pixels from the dock's top-left corner.
         y: f32,
+        /// New width in logical pixels.
         width: f32,
+        /// New height in logical pixels.
         height: f32,
     },
+    /// A floating group was pressed and should be drawn in front of the others. The string is the id of the group's first panel.
     Raise(String),
     /// A tab was selected in its group.
     Select(String),
@@ -588,8 +609,11 @@ pub enum DockAction {
     /// A divider moved. `path` leads from the area's root to the split (0 is
     /// its first side, 1 its second); `fraction` is the first side's share.
     Ratio {
+        /// The dock surface that holds the split.
         area: crate::DockArea,
+        /// The steps from the area's root to the split: 0 for the first side, 1 for the second. Empty means the root itself.
         path: Vec<usize>,
+        /// The new share of the first side, between 0 and 1.
         fraction: f32,
     },
 }

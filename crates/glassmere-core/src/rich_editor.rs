@@ -5,10 +5,16 @@ use alloc::vec::Vec;
 use core::ops::Range;
 use glassmere_scene::{Color, FontFamily, TextSpan};
 
+/// Options of `Ui::rich_editor`: its accessible name, style, text size, and
+/// whether it is read only and shows a toolbar.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RichEditorOptions {
     /// Accessible name.
     pub label: String,
+    /// Style of the editor. Its padding, radius and background go to the text
+    /// area; the rest applies to the box around the toolbar and the text. By
+    /// default the editor is full width and 320 logical pixels high, with
+    /// padding 12 and radius 8.
     pub style: Style,
     /// Body text size; headings scale from it.
     pub font_size: f32,
@@ -34,11 +40,15 @@ impl Default for RichEditorOptions {
     }
 }
 
+/// What `Ui::rich_editor` reports back from a declaration.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct RichEditorResponse {
     /// The document's content changed during this declaration.
     pub changed: bool,
+    /// Meant to report that the selection moved during this declaration.
+    /// `Ui::rich_editor` does not set it: it is always false. Read the
+    /// document's selection after applying each [`RichOp`] instead.
     pub selection_changed: bool,
     /// Target of the link at the cursor, for an "open link" affordance.
     pub link_at_cursor: Option<String>,
@@ -47,8 +57,11 @@ pub struct RichEditorResponse {
 /// How far a click in a rich editor selects.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RichGranularity {
+    /// A click places the cursor.
     Char,
+    /// A double click selects the word under the pointer.
     Word,
+    /// A triple click selects the whole block under the pointer.
     Block,
 }
 
@@ -56,30 +69,59 @@ pub enum RichGranularity {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum RichOp {
+    /// Replaces the selection with the text. A line break starts a new block,
+    /// unless the cursor is in a code block, which keeps line breaks inside
+    /// it.
     Insert(String),
+    /// Deletes the selection, or else the character before the cursor, or
+    /// the word before it when `word` is set. At the start of a block, see
+    /// `RichDocument::backspace`.
     Backspace {
+        /// Delete a word rather than a character.
         word: bool,
     },
+    /// Deletes the selection, or else the character after the cursor, or the
+    /// word after it when `word` is set. At the end of a block it joins the
+    /// next block.
     Delete {
+        /// Delete a word rather than a character.
         word: bool,
     },
+    /// Enter: splits the block at the cursor; see `RichDocument::newline` for
+    /// lists, quotes and code blocks.
     Newline,
+    /// Moves the cursor.
     Move {
+        /// Where the cursor goes.
         motion: RichMotion,
+        /// Extend the selection to the new position instead of collapsing it.
         select: bool,
     },
     /// A position resolved from the shaped text: clicks and visual-line moves.
     SetCursor {
+        /// Where the cursor goes.
         position: RichPosition,
+        /// Extend the selection to `position` instead of collapsing it there.
         select: bool,
+        /// How much the click selects around `position`; for a word or a block
+        /// `select` is not used.
         granularity: RichGranularity,
     },
+    /// Selects the whole document.
     SelectAll,
+    /// Reverts the last change.
     Undo,
+    /// Reapplies the change that was last undone.
     Redo,
+    /// A copy or cut of the selection. Applying it removes the selection when
+    /// it is a cut and does nothing for a copy; the text for the clipboard
+    /// comes from `RichDocument::apply_with`.
     Clipboard {
+        /// True for a cut, false for a copy.
         cut: bool,
     },
+    /// Switches a mark on or off for the selection, or for the text typed next
+    /// when nothing is selected.
     Toggle(Mark),
     /// The block kind of the paragraph at the cursor, from the toolbar.
     SetBlock(BlockKind),

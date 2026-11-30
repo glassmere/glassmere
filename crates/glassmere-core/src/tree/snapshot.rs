@@ -17,6 +17,9 @@ impl Context {
             .collect()
     }
 
+    /// The snapshot of one node, or `None` if `id` is not in the tree. Its
+    /// children leave out content that is parked, as [`Context::snapshots`]
+    /// does.
     pub fn node(&self, id: NodeId) -> Option<NodeSnapshot> {
         self.nodes.get(&id).map(|node| NodeSnapshot {
             id,

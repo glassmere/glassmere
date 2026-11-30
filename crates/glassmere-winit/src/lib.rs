@@ -66,6 +66,8 @@ pub struct GpuSetup(SharedSetup);
 type SharedSetup = std::sync::Arc<std::sync::Mutex<dyn FnMut(&mut Renderer) + Send>>;
 
 impl GpuSetup {
+    /// Wraps `setup`, which is called with each window's GPU renderer once it
+    /// has been created, to register custom draw callbacks on it.
     pub fn new(setup: impl FnMut(&mut Renderer) + Send + 'static) -> Self {
         Self(std::sync::Arc::new(std::sync::Mutex::new(setup)))
     }
@@ -103,6 +105,7 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 pub enum ThemeChoice {
     /// The OS light/dark preference, re-applied when the OS switches.
     System,
+    /// Always this theme, whatever the OS prefers.
     Fixed(Theme),
 }
 
@@ -113,11 +116,16 @@ pub enum DirectionChoice {
     /// Right-to-left when the OS locale's language is written that way.
     #[default]
     Auto,
+    /// Always left-to-right.
     Ltr,
+    /// Always right-to-left.
     Rtl,
 }
 
 impl DirectionChoice {
+    /// The direction to lay out with: the one chosen, or for `Auto` the one
+    /// the OS locale's language is written in, left-to-right when the locale
+    /// cannot be read.
     pub fn resolve(self) -> glassmere_core::Direction {
         match self {
             Self::Ltr => glassmere_core::Direction::Ltr,
@@ -413,14 +421,22 @@ mod reduced_motion_tests {
     }
 }
 
+/// How an application's windows are created and what they follow. Every field
+/// has a default (see `Default`), so an application names only the ones it
+/// changes. Windows the application opens later inherit these options.
 #[derive(Clone, Debug)]
 pub struct AppOptions {
+    /// The window's title when it opens, shown by the system in the title bar
+    /// and taskbar and used as the window's name for accessibility.
     pub title: String,
+    /// The inner size the window opens at, in logical pixels.
     pub size: Size,
     /// Clear color; `None` uses the active theme's window token.
     pub background: Option<Color>,
     /// Useful for unattended native-window smoke checks; None runs until closed.
     pub frame_limit: Option<u64>,
+    /// Which graphics backend renders the window and how it allocates GPU
+    /// memory. Windows share one graphics policy.
     pub graphics: GraphicsOptions,
     /// Registers the application's own GPU drawing when the window opens.
     pub gpu: Option<GpuSetup>,
@@ -429,6 +445,8 @@ pub struct AppOptions {
     pub placement: Placement,
     /// F12 opens an inspector window for this window; `GLASSMERE_INSPECT` opens it at start.
     pub devtools: bool,
+    /// Whether the window follows the OS light or dark preference or keeps a
+    /// fixed theme.
     pub theme: ThemeChoice,
     /// A stylesheet file installed at start and reloaded when it changes on disk.
     pub stylesheet: Option<PathBuf>,
@@ -451,6 +469,8 @@ pub struct AppOptions {
     /// The system's title bar and border. Without them the window has no way
     /// to be moved or resized but the one the application draws.
     pub decorations: bool,
+    /// Whether the user can drag the window to another size. The application
+    /// can still choose `size`, `min_size` and `max_size`.
     pub resizable: bool,
     /// The smallest the window can be dragged to, in logical pixels, for a
     /// layout that does not fit in less. `None` leaves it to the system. Windows

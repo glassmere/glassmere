@@ -12,30 +12,50 @@ pub enum PropertyMsg {
     Filter(String),
     /// A group was opened or collapsed.
     Group {
+        /// Path of the group: the names of the enclosing groups and of the group
+        /// itself, joined with `/`, such as `Layout/Margins`.
         path: String,
+        /// Whether the group is now collapsed: true when it was collapsed, false
+        /// when it was opened.
         collapsed: bool,
     },
     /// The divider between the name and value columns moved: the name
     /// column's new share of the width, between 0.0 and 1.0.
     NameShare(f32),
+    /// A number row was edited.
     Number {
+        /// Path of the row, such as `Layout/Width`.
         path: String,
+        /// The new value.
         value: f64,
     },
+    /// A checkbox row was toggled.
     Bool {
+        /// Path of the row.
         path: String,
+        /// The new value.
         value: bool,
     },
+    /// A text row was edited.
     Text {
+        /// Path of the row.
         path: String,
+        /// The new text.
         value: String,
     },
+    /// A drop-down row had an entry chosen.
     Choice {
+        /// Path of the row.
         path: String,
+        /// Index of the chosen entry in the row's list of choices, counted from
+        /// zero.
         value: usize,
     },
+    /// A colour row was edited.
     Color {
+        /// Path of the row.
         path: String,
+        /// The new colour.
         value: glassmere_scene::Color,
     },
 }
@@ -103,6 +123,8 @@ impl PropertyGridState {
     }
 }
 
+/// Options of `Ui::property_grid`: its accessible name, whether it has a
+/// filter box, whether its rows scroll, and its style.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PropertyGridOptions {
     /// Accessible name of the filter box and the grid.
@@ -128,6 +150,8 @@ impl Default for PropertyGridOptions {
 }
 
 impl PropertyGridOptions {
+    /// Options with `label` as the accessible name and the defaults otherwise:
+    /// the filter box shows and the grid grows to hold every row.
     pub fn new(label: impl Into<String>) -> Self {
         Self {
             label: label.into(),
@@ -135,16 +159,21 @@ impl PropertyGridOptions {
         }
     }
 
+    /// Sets whether the filter box shows.
     pub fn filter(mut self, filter: bool) -> Self {
         self.filter = filter;
         self
     }
 
+    /// Makes the rows scroll inside `height`, and declares only the rows in
+    /// view. Without it the grid grows and declares every row.
     pub fn height(mut self, height: f32) -> Self {
         self.height = Some(height);
         self
     }
 
+    /// Sets the style of the whole grid; it is full width unless it says
+    /// otherwise.
     pub fn style(mut self, style: Style) -> Self {
         self.style = style;
         self

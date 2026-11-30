@@ -9,15 +9,24 @@
 /// Which edge or corner a resize pulls.
 use alloc::string::String;
 
+/// Which edge or corner of the window a resize pulls.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ResizeEdge {
+    /// The top edge.
     North,
+    /// The bottom edge.
     South,
+    /// The right edge.
     East,
+    /// The left edge.
     West,
+    /// The top right corner.
     NorthEast,
+    /// The top left corner.
     NorthWest,
+    /// The bottom right corner.
     SouthEast,
+    /// The bottom left corner.
     SouthWest,
 }
 
@@ -59,9 +68,11 @@ pub enum WindowCommand {
     Drag,
     /// The same, pulling an edge or a corner.
     Resize(ResizeEdge),
+    /// Minimizes the window.
     Minimize,
     /// Maximizes it, or restores it when it already is.
     ToggleMaximize,
+    /// Closes the window.
     Close,
 }
 
@@ -78,8 +89,13 @@ impl WindowId {
 /// over, if it is.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct WindowRequest {
+    /// The title the window opens with.
     pub title: String,
+    /// The size of the window, in logical pixels. `None` opens it at the
+    /// default window size.
     pub size: Option<glassmere_scene::Size>,
+    /// The window this one is modal over: while it is open the owner does not
+    /// take input. Only Windows gives it true owned-window behaviour.
     pub modal_owner: Option<WindowId>,
 }
 
@@ -87,7 +103,9 @@ pub struct WindowRequest {
 /// Everything here is of the last frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct WindowInfo {
+    /// Whether the window is maximized.
     pub maximized: bool,
+    /// Whether the window has the keyboard focus.
     pub focused: bool,
 }
 

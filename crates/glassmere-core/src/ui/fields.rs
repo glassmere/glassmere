@@ -33,6 +33,9 @@ impl<M> Default for Autocomplete<M> {
 }
 
 impl<M> Autocomplete<M> {
+    /// An autocomplete with no messages: nothing is sent for a pick or for
+    /// Enter until [`Autocomplete::on_pick`] or [`Autocomplete::on_submit`]
+    /// says so.
     pub fn new() -> Self {
         Self::default()
     }

@@ -51,9 +51,11 @@ const STALE_TEXT_BYTES: usize = 64 * 1024;
 /// holds a fixed number of them.
 pub const MAX_GRADIENT_STOPS: usize = 8;
 
+/// Counters from the CPU renderer, for an inspector or a test.
 #[derive(Clone, Copy, Debug, Default)]
 #[non_exhaustive]
 pub struct CpuStats {
+    /// Frames painted so far; a call with an unusable target does not count.
     pub frames: u64,
     /// Pixels of the target the last frame painted: all of them, or the
     /// damaged part when the caller gave one.
@@ -62,9 +64,14 @@ pub struct CpuStats {
     pub render: Duration,
     /// Offscreen layers of the last frame.
     pub layers: usize,
+    /// Glyph images composited into the last frame.
     pub glyphs: usize,
 }
 
+/// Paints a `Scene` into an RGBA8 buffer on the CPU, with no GPU or window.
+/// It keeps the last frame so that a frame of the same size allocates nothing
+/// and a damaged frame repaints only the damage, and it caches shaped text and
+/// resampled images between frames.
 pub struct CpuRenderer {
     text: TextSystem,
     swash: SwashCache,
@@ -485,6 +492,7 @@ fn coalesce(damage: &[Rect]) -> Vec<Rect> {
 }
 
 impl CpuRenderer {
+    /// A renderer with a default `TextSystem`.
     pub fn new() -> Self {
         Self::with_text_system(TextSystem::default())
     }
@@ -515,6 +523,7 @@ impl CpuRenderer {
         &mut self.text
     }
 
+    /// A copy of the counters as of the last frame; see `CpuStats`.
     pub fn stats(&self) -> CpuStats {
         self.stats
     }

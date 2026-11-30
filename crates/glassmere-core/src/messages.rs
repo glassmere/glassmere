@@ -11,6 +11,7 @@ use core::fmt::Write as _;
 /// A value substituted into a message.
 #[derive(Clone, Debug, PartialEq)]
 pub enum MessageArg {
+    /// Text, inserted as it is.
     Text(String),
     /// Numbers select plural forms and are formatted for the locale.
     Number(f64),

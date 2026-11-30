@@ -98,19 +98,26 @@ impl From<Cow<'_, str>> for Tooltip {
     }
 }
 
+/// One entry of a tab strip, as taken by `Ui::tabs` and its variants.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Tab {
+    /// Text shown on the tab.
     pub label: String,
+    /// Whether the tab has a close button ("×") beside it. Pressing it, or Delete on
+    /// the focused tab, is reported to the handler given to `Ui::tabs_close`;
+    /// the tab is not removed by the framework.
     pub closable: bool,
 }
 
 impl Tab {
+    /// A tab with `label` and no close button.
     pub fn new(label: impl Into<String>) -> Self {
         Self {
             label: label.into(),
             closable: false,
         }
     }
+    /// A tab with `label` and a close button.
     pub fn closable(label: impl Into<String>) -> Self {
         Self {
             label: label.into(),
@@ -129,6 +136,8 @@ pub enum Axis {
     Vertical,
 }
 
+/// Sizes and style of a `Ui::split`. [`Default`] gives 80 px minimum panes, a
+/// 6 px divider and a container that fills its parent.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SplitOptions {
     /// Minimum pixel size of the first pane.
@@ -154,8 +163,11 @@ impl Default for SplitOptions {
     }
 }
 
+/// Presentation of a `Ui::popover`. [`Default`] gives a 280 px wide panel with
+/// the default panel style.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PopoverOptions {
+    /// Width of the panel. The default is 280 logical pixels.
     pub width: Length,
     /// Panel style; unset background, radius and padding take popover defaults.
     pub style: Style,

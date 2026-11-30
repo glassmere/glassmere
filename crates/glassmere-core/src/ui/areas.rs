@@ -147,6 +147,9 @@ impl<M> core::fmt::Debug for DragSourceBuilder<M> {
 }
 
 impl<M> DragSourceBuilder<M> {
+    /// A drag source that carries `payload`. The label is its accessible name.
+    /// It sends nothing until [`DragSourceBuilder::on_drag_end`] gives it a
+    /// message.
     pub fn new(label: impl Into<String>, payload: crate::DragPayload) -> Self {
         Self {
             label: label.into(),
@@ -177,6 +180,9 @@ impl<M> core::fmt::Debug for DropTargetBuilder<M> {
 }
 
 impl<M> DropTargetBuilder<M> {
+    /// A drop target that takes payloads of the `accepts` kind. The label is
+    /// its accessible name. It sends nothing until
+    /// [`DropTargetBuilder::on_drop`] gives it a message.
     pub fn new(label: impl Into<String>, accepts: crate::DropKind) -> Self {
         Self {
             label: label.into(),
@@ -211,6 +217,8 @@ impl<M> Default for GestureBuilder<M> {
 }
 
 impl<M> GestureBuilder<M> {
+    /// A gesture area with no message: it sends nothing until
+    /// [`GestureBuilder::on_gesture`] gives it one.
     pub fn new() -> Self {
         Self::default()
     }
@@ -237,6 +245,8 @@ impl<M> core::fmt::Debug for AreaBuilder<M> {
 }
 
 impl<M> AreaBuilder<M> {
+    /// An event area that watches what `area` says it does. It sends nothing
+    /// until [`AreaBuilder::on_event`] gives it a message.
     pub fn new(area: crate::EventArea) -> Self {
         Self {
             area,

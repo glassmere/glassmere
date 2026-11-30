@@ -40,9 +40,15 @@ fn may_stop(state: Option<PathBuf>, stop: Option<PathBuf>) -> bool {
 /// pixels and inner size in logical pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SavedWindow {
+    /// Horizontal position of the window's outer top-left corner, in physical
+    /// pixels.
     pub x: i32,
+    /// Vertical position of the window's outer top-left corner, in physical
+    /// pixels.
     pub y: i32,
+    /// Inner width, in logical pixels.
     pub width: f32,
+    /// Inner height, in logical pixels.
     pub height: f32,
 }
 

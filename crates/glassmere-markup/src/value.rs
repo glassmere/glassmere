@@ -4,12 +4,19 @@ use std::fmt;
 /// What a name in a markup file stands for.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Value {
+    /// Nothing: a name that is not set, or a field that is missing. It is false,
+    /// and reads as empty text.
     #[default]
     None,
+    /// `true` or `false`.
     Bool(bool),
+    /// A number. Every number is an `f64`; whole ones read without a fraction.
     Number(f64),
+    /// Text.
     Text(String),
+    /// A list of values.
     List(Vec<Value>),
+    /// A record: values by name, in order of name.
     Record(BTreeMap<String, Value>),
 }
 
@@ -36,6 +43,7 @@ impl Value {
         }
     }
 
+    /// The items of a list. Any other value has none.
     pub fn list(&self) -> &[Value] {
         match self {
             Self::List(items) => items,
@@ -158,6 +166,7 @@ pub struct Values {
 }
 
 impl Values {
+    /// No values.
     pub fn new() -> Self {
         Self::default()
     }
@@ -175,6 +184,9 @@ impl Values {
         self
     }
 
+    /// The value at `path`, written as in [`Values::set`]: `a.b` is the field `b`
+    /// of `a`, `a.0` the first item of the list `a`. `None` when any part of the
+    /// path is missing.
     pub fn get(&self, path: &str) -> Option<&Value> {
         path.split('.')
             .try_fold(&self.root, |value, name| value.field(name))

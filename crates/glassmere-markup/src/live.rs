@@ -25,6 +25,8 @@ struct State {
 }
 
 impl LiveMarkup {
+    /// A markup file at `path`. Nothing is read until the view is first shown or
+    /// [`LiveMarkup::refresh`] is called.
     pub fn new(path: impl Into<PathBuf>) -> Self {
         Self {
             path: path.into(),
@@ -32,6 +34,7 @@ impl LiveMarkup {
         }
     }
 
+    /// The file this reads.
     pub fn path(&self) -> &Path {
         &self.path
     }
@@ -86,6 +89,9 @@ impl LiveMarkup {
         self.show_with(ui, values, &options, on);
     }
 
+    /// Declares the view as [`Markup::show_with`] does, with `options` used as
+    /// given: unlike [`LiveMarkup::show`], it does not make `base_dir` the file's
+    /// folder. If the file does not parse, a line saying what is wrong comes first.
     #[track_caller]
     pub fn show_with<M: 'static>(
         &self,

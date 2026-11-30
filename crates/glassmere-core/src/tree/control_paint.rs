@@ -749,6 +749,10 @@ impl Context {
         )
     }
 
+    /// Whether the focused widget takes typed text: an editable field, text
+    /// area or rich editor. A read-only one does not. Hosts use
+    /// it to turn the input method on and to decide whether a key press is
+    /// text or a shortcut.
     pub fn accepts_text(&self) -> bool {
         self.area_accepts_text()
             || self.rich_accepts_text()
@@ -758,6 +762,9 @@ impl Context {
                 .is_some_and(|node| node.enabled && node.editor.is_some() && !node.read_only())
     }
 
+    /// Whether the focused editor has input-method composition in progress.
+    /// A key press then belongs to the input method rather than to the
+    /// widget.
     pub fn composing_text(&self) -> bool {
         self.area_composing()
             || self.rich_composing()
@@ -768,6 +775,10 @@ impl Context {
                 .is_some_and(|editor| editor.composing())
     }
 
+    /// The text selected in the focused single-line field, for a copy. `None`
+    /// when nothing editable of that kind has focus, and for a password field.
+    /// Text areas and rich editors keep their text in the application's own
+    /// document and are not read here.
     pub fn selected_text(&self) -> Option<&str> {
         self.nodes
             .get(&self.focused?)?

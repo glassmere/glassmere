@@ -20,10 +20,16 @@ pub struct FocusScope {
 /// float over content without blocking it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DialogOptions {
+    /// Heading shown at the top of the panel, in bold 20 px text. An empty
+    /// title shows no heading.
     pub title: String,
+    /// Whether the dialog is modal: it paints a scrim, shields the content
+    /// behind it from the pointer and wheel, and traps Tab. `false` floats it
+    /// over the content without blocking it.
     pub modal: bool,
     /// Escape and, for modal dialogs, a click on the scrim close the dialog.
     pub dismissible: bool,
+    /// Width of the panel. [`DialogOptions::new`] sets 420 logical pixels.
     pub width: Length,
     /// Panel style; unset background, radius and padding take dialog defaults.
     pub style: Style,
@@ -37,6 +43,8 @@ impl Default for DialogOptions {
 }
 
 impl DialogOptions {
+    /// A modal, dismissible dialog titled `title`, 420 logical pixels wide,
+    /// with the default panel style.
     pub fn new(title: impl Into<String>) -> Self {
         Self {
             title: title.into(),
@@ -46,18 +54,22 @@ impl DialogOptions {
             style: Style::default(),
         }
     }
+    /// Sets [`modal`](Self::modal).
     pub fn modal(mut self, modal: bool) -> Self {
         self.modal = modal;
         self
     }
+    /// Sets [`dismissible`](Self::dismissible).
     pub fn dismissible(mut self, dismissible: bool) -> Self {
         self.dismissible = dismissible;
         self
     }
+    /// Sets the panel [`width`](Self::width).
     pub fn width(mut self, width: Length) -> Self {
         self.width = width;
         self
     }
+    /// Sets the panel [`style`](Self::style).
     pub fn style(mut self, style: Style) -> Self {
         self.style = style;
         self

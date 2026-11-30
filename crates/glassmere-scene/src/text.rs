@@ -7,21 +7,33 @@ use alloc::vec::Vec;
 use core::ops::Range;
 use unicode_segmentation::UnicodeSegmentation;
 
+/// A font family to shape text with. The generic families are resolved by
+/// the renderer's font system, so the face they give depends on the platform.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum FontFamily {
+    /// The system's default sans-serif face.
     #[default]
     SansSerif,
+    /// The system's default serif face.
     Serif,
+    /// The system's default monospace face.
     Monospace,
+    /// A family looked up by name. What is drawn when no such font is installed is
+    /// up to the shaper.
     Named(String),
 }
 
+/// Whether a block of text is broken into lines to fit a width.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum TextWrap {
+    /// Lines break only at line breaks in the text; the block is as wide as its
+    /// longest line.
     #[default]
     None,
+    /// Lines also break to fit the width given to the shaper, which for painted
+    /// text is the width of the rectangle.
     Word,
 }
 
@@ -33,6 +45,7 @@ pub enum TextAlign {
     /// right-to-left. What a block is without an opinion.
     #[default]
     Start,
+    /// The middle of the block.
     Center,
     /// The edge the text ends at.
     End,
@@ -40,12 +53,20 @@ pub enum TextAlign {
     Justify,
 }
 
+/// How a block of text looks and is laid out. The `Default` is 16 pixel
+/// sans-serif at weight 400, upright, not wrapped, with a line height of 1.4.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextStyle {
+    /// Font size in logical pixels.
     pub font_size: f32,
+    /// The font family.
     pub family: FontFamily,
+    /// Weight on the usual 100 to 900 scale, where 400 is regular and 700 bold.
+    /// The shaper clamps it to that range.
     pub weight: u16,
+    /// Whether to use an italic face.
     pub italic: bool,
+    /// Whether and how lines break to fit a width.
     pub wrap: TextWrap,
     /// The block belongs to right-to-left UI: wrapped lines align to the right
     /// edge whatever their content. Left-to-right UI keeps each line on the
@@ -106,14 +127,22 @@ impl Default for TextStyle {
 /// A grapheme boundary in UTF-8 bytes and its shaped logical caret geometry.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CaretStop {
+    /// Offset in bytes into the text, always on a grapheme boundary.
     pub byte: usize,
+    /// The caret's box in logical pixels, relative to the top left corner of the
+    /// text block. It is as tall as the line and about a pixel wide.
     pub rect: Rect,
 }
 
+/// One shaped grapheme and the box it takes up.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextCluster {
+    /// The bytes of the text that the grapheme covers.
     pub bytes: Range<usize>,
+    /// The box the grapheme occupies, in logical pixels, relative to the top left
+    /// corner of the text block.
     pub rect: Rect,
+    /// Whether the grapheme is laid out right to left.
     pub rtl: bool,
 }
 
@@ -121,9 +150,13 @@ pub struct TextCluster {
 /// a trailing line break. A wrapped line ends where the next one starts.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextLine {
+    /// Top of the line in logical pixels, relative to the top of the text block.
     pub y: f32,
+    /// Height of the line in logical pixels.
     pub height: f32,
+    /// Whether the line's base direction is right to left.
     pub rtl: bool,
+    /// The bytes of the text on this line, not including a line break.
     pub bytes: Range<usize>,
 }
 
@@ -138,15 +171,27 @@ pub enum Affinity {
     Upstream,
 }
 
+/// The shaped layout of a block of text: its size and where its characters are.
+/// Positions are in logical pixels relative to the block's top left corner, and
+/// offsets are UTF-8 byte offsets into the text. A measurer's `geometry` makes
+/// one, and the methods answer the questions a text field asks of it: where the
+/// caret goes, what a click hit, which way an arrow key moves.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TextGeometry {
+    /// The extent of the block in logical pixels.
     pub size: Size,
+    /// The places a caret can be, one for each grapheme boundary, sorted by byte
+    /// offset.
     pub carets: Vec<CaretStop>,
+    /// Every grapheme with its box, sorted by where it starts in the text.
     pub clusters: Vec<TextCluster>,
+    /// The visual lines, from top to bottom.
     pub lines: Vec<TextLine>,
 }
 
 impl TextGeometry {
+    /// The caret rectangle at a byte offset. An offset that is not a caret stop
+    /// gives the last stop, and a block without any gives an empty rectangle.
     pub fn caret(&self, byte: usize) -> Rect {
         self.carets
             .iter()
@@ -155,6 +200,9 @@ impl TextGeometry {
             .map_or(Rect::default(), |stop| stop.rect)
     }
 
+    /// The byte offset of the caret stop nearest to `point`, which is relative to
+    /// the block's top left corner. The line is chosen first, then the position
+    /// within it; a point past the end of a line is placed at its end.
     pub fn hit(&self, point: Point) -> usize {
         if let Some(cluster) = self.clusters.iter().min_by(|a, b| {
             let distance = |cluster: &TextCluster| {
@@ -335,32 +383,43 @@ impl TextGeometry {
 /// `TextStyle` and colour. Font size and wrapping are per block.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TextSpan {
+    /// The text of the run.
     pub text: String,
+    /// The colour of the run, or `None` for the block's colour.
     pub color: Option<crate::Color>,
+    /// The weight of the run, or `None` for the block's weight.
     pub weight: Option<u16>,
+    /// Whether the run is italic, or `None` for the block's setting.
     pub italic: Option<bool>,
+    /// The family of the run, or `None` for the block's family.
     pub family: Option<FontFamily>,
 }
 
 impl TextSpan {
+    /// A run of `text` that sets nothing else and so takes everything from the
+    /// block.
     pub fn new(text: impl Into<String>) -> Self {
         Self {
             text: text.into(),
             ..Self::default()
         }
     }
+    /// Sets the colour of the run.
     pub fn color(mut self, color: crate::Color) -> Self {
         self.color = Some(color);
         self
     }
+    /// Sets the weight of the run, on the same scale as `TextStyle::weight`.
     pub fn weight(mut self, weight: u16) -> Self {
         self.weight = Some(weight);
         self
     }
+    /// Sets whether the run is italic.
     pub fn italic(mut self, italic: bool) -> Self {
         self.italic = Some(italic);
         self
     }
+    /// Sets the font family of the run.
     pub fn family(mut self, family: FontFamily) -> Self {
         self.family = Some(family);
         self
@@ -375,7 +434,12 @@ impl TextSpan {
 /// `measure_styled` and `geometry_rich` must be the same for the same
 /// arguments, and how often they are called is not specified.
 pub trait TextMeasurer {
+    /// The size of `text` in `style`. With `width` and a wrapping style, lines break
+    /// to fit that width; `None` leaves the width unconstrained. The size must agree
+    /// with `geometry(..).size` for the same arguments.
     fn measure_styled(&mut self, text: &str, style: &TextStyle, width: Option<f32>) -> Size;
+    /// The shaped layout of `text` in `style`, for placing carets and hit testing.
+    /// `width` is the width to wrap at, as for `measure_styled`.
     fn geometry(&mut self, text: &str, style: &TextStyle, width: Option<f32>) -> TextGeometry;
 
     /// Geometry of a rich block; byte offsets index the concatenated span
@@ -399,6 +463,8 @@ pub trait TextMeasurer {
         style.font_size * 0.8
     }
 
+    /// The size of `text` on unwrapped lines in the default style at `font_size`
+    /// logical pixels.
     fn measure(&mut self, text: &str, font_size: f32) -> Size {
         self.measure_styled(
             text,
@@ -411,6 +477,13 @@ pub trait TextMeasurer {
     }
 }
 
+/// A measurer that needs no fonts, for headless tests and for layouts that must
+/// be the same everywhere. Every grapheme is one cell wide: `0.6` times the font
+/// size plus the letter spacing, and at least 0.1 pixels. A line is `line_height`
+/// times the font size tall, and font sizes under 1 pixel count as 1. Wrapped
+/// text breaks after a fixed number of graphemes, not at word boundaries.
+/// Hebrew and Arabic characters are right to left and letters and digits left to
+/// right, which is enough to exercise bidirectional editing.
 #[derive(Default)]
 pub struct MonospaceMeasurer;
 

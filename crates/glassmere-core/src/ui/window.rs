@@ -15,6 +15,7 @@ pub struct WindowButtons {
 }
 
 impl WindowButtons {
+    /// Caption buttons at the system's size.
     pub fn new() -> Self {
         Self {
             width: caption::WIDTH,

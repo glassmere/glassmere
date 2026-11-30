@@ -16,12 +16,14 @@ const PENDING: u8 = 1;
 const READY: u8 = 2;
 const FAILED: u8 = 3;
 
+/// GPU time of one render pass of a profiled frame.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct GpuPassTime {
     /// `main` for the target, `layer WIDTHxHEIGHT` for an offscreen layer.
     /// Layer composites are draws inside their parent's pass, not passes.
     pub label: String,
+    /// From the pass beginning to it ending on the GPU.
     pub duration: Duration,
 }
 
@@ -90,6 +92,7 @@ pub struct DriverMemory {
     pub allocated: u64,
     /// Bytes reserved in memory blocks, unused regions included.
     pub reserved: u64,
+    /// Number of live allocations.
     pub allocations: usize,
 }
 

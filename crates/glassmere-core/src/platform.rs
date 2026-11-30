@@ -17,11 +17,14 @@ use std::path::PathBuf;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum FileKind {
+    /// Pick one existing file. This is the default.
     #[default]
     Open,
     /// Several at once.
     OpenMany,
+    /// Choose where to save a file; the file need not exist yet.
     Save,
+    /// Pick a folder rather than a file.
     Directory,
 }
 
@@ -31,7 +34,9 @@ pub enum FileKind {
 #[cfg(feature = "std")]
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FileRequest {
+    /// Which dialog to show: open one file, open several, save, or pick a directory.
     pub kind: FileKind,
+    /// The dialog's window title.
     pub title: String,
     /// A name and the extensions it covers, without dots, such as
     /// `("Images", ["png", "jpg"])`.
@@ -44,6 +49,7 @@ pub struct FileRequest {
 
 #[cfg(feature = "std")]
 impl FileRequest {
+    /// A request to open one file, with the given dialog title.
     pub fn open(title: impl Into<String>) -> Self {
         Self {
             kind: FileKind::Open,
@@ -52,6 +58,7 @@ impl FileRequest {
         }
     }
 
+    /// A request to open one or more files, with the given dialog title.
     pub fn open_many(title: impl Into<String>) -> Self {
         Self {
             kind: FileKind::OpenMany,
@@ -60,6 +67,7 @@ impl FileRequest {
         }
     }
 
+    /// A request for a save dialog with the given title.
     pub fn save(title: impl Into<String>) -> Self {
         Self {
             kind: FileKind::Save,
@@ -68,6 +76,7 @@ impl FileRequest {
         }
     }
 
+    /// A request to pick a folder, with the given dialog title.
     pub fn directory(title: impl Into<String>) -> Self {
         Self {
             kind: FileKind::Directory,
@@ -76,6 +85,7 @@ impl FileRequest {
         }
     }
 
+    /// Adds a file filter named `name` (such as `"Images"`) that covers `extensions`, written without dots. Call it again for each additional filter.
     pub fn with_filter(
         mut self,
         name: impl Into<String>,
@@ -88,11 +98,13 @@ impl FileRequest {
         self
     }
 
+    /// Sets the folder the dialog opens in, instead of the platform's choice.
     pub fn in_directory(mut self, directory: impl Into<PathBuf>) -> Self {
         self.directory = Some(directory.into());
         self
     }
 
+    /// Sets the file name a save dialog starts with.
     pub fn named(mut self, file_name: impl Into<String>) -> Self {
         self.file_name = Some(file_name.into());
         self
@@ -103,13 +115,16 @@ impl FileRequest {
 /// platform's business; nothing comes back.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Notification {
+    /// The headline of the notification.
     pub title: String,
+    /// The text below the headline.
     pub body: String,
     /// Asks the platform to show it more insistently, where it can.
     pub urgent: bool,
 }
 
 impl Notification {
+    /// A notification with the given `title` and `body` that is not urgent.
     pub fn new(title: impl Into<String>, body: impl Into<String>) -> Self {
         Self {
             title: title.into(),
@@ -118,6 +133,7 @@ impl Notification {
         }
     }
 
+    /// Marks the notification as urgent. The host asks for critical urgency where the platform has one; macOS notifications have no urgency, so it makes no difference there.
     pub fn urgent(mut self) -> Self {
         self.urgent = true;
         self
@@ -130,15 +146,21 @@ impl Notification {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum MenuEntry {
+    /// A command that can be chosen. Choosing it sends `Event::Command` with the command's id; the item is disabled when the command is.
     Command(Command),
+    /// A rule between groups of items; it cannot be chosen.
     Separator,
+    /// A nested menu opened from an item with the given label.
     Submenu {
+        /// The text of the item that opens the submenu.
         label: String,
+        /// The items inside the submenu, in order.
         entries: Vec<MenuEntry>,
     },
 }
 
 impl MenuEntry {
+    /// A submenu entry labelled `label` that holds `entries`.
     pub fn submenu(label: impl Into<String>, entries: impl IntoIterator<Item = MenuEntry>) -> Self {
         Self::Submenu {
             label: label.into(),
@@ -196,16 +218,19 @@ pub(crate) fn command_at<'a>(mut entries: &'a [MenuEntry], path: &[usize]) -> Op
 /// icon opens.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Menu {
+    /// The top-level entries, in order. In a menu bar these are the headings.
     pub entries: Vec<MenuEntry>,
 }
 
 impl Menu {
+    /// A menu holding `entries`, in order.
     pub fn new(entries: impl IntoIterator<Item = MenuEntry>) -> Self {
         Self {
             entries: entries.into_iter().collect(),
         }
     }
 
+    /// Whether the menu has no entries.
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
@@ -214,14 +239,17 @@ impl Menu {
 /// An icon in the desktop's notification area, with the menu it opens.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Tray {
+    /// Text shown when the pointer rests on the icon, where the platform has tooltips.
     pub tooltip: String,
     /// Shown at whatever size the platform asks for; small and square is the
     /// only thing that works everywhere.
     pub icon: Option<Image>,
+    /// The menu the icon opens. It is empty by default.
     pub menu: Menu,
 }
 
 impl Tray {
+    /// A tray icon with the given tooltip, no icon image and an empty menu.
     pub fn new(tooltip: impl Into<String>) -> Self {
         Self {
             tooltip: tooltip.into(),
@@ -229,11 +257,13 @@ impl Tray {
         }
     }
 
+    /// Sets the image shown in the notification area.
     pub fn with_icon(mut self, icon: Image) -> Self {
         self.icon = Some(icon);
         self
     }
 
+    /// Sets the menu the icon opens.
     pub fn with_menu(mut self, menu: Menu) -> Self {
         self.menu = menu;
         self

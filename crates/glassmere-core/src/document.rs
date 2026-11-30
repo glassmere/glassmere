@@ -34,6 +34,14 @@ struct Transaction {
 const HISTORY: usize = 1000;
 const CHANGE_LOG: usize = 64;
 
+/// Plain text for the code editors and text areas, owned by the application: a
+/// rope with one or more selections and an undo history of up to 1000 steps.
+/// The view only reads it, and each edit the user makes arrives as a [`TextOp`](crate::TextOp)
+/// for [`apply`](Self::apply) or [`apply_with`](Self::apply_with).
+///
+/// Offsets into the text are counted in chars. A position is a line and a byte
+/// column within it, as [`position`](Self::position) and
+/// [`offset`](Self::offset) convert them.
 #[derive(Clone, Debug)]
 pub struct TextDocument {
     rope: Rope,
@@ -51,6 +59,9 @@ pub struct TextDocument {
     /// The line with the most display columns, found by a pass over the text
     /// on first use and kept up to date by each edit after that.
     widest: OnceLock<Widest>,
+    /// What one level of indentation is and how wide a tab character counts, for
+    /// Tab, Shift+Tab, the indentation a new line gets and the display columns
+    /// vertical moves keep. It survives [`set_text`](Self::set_text).
     pub indentation: Indentation,
 }
 
@@ -80,6 +91,7 @@ fn word_class(ch: char) -> u8 {
 }
 
 impl TextDocument {
+    /// An empty document with a caret at its start.
     pub fn new() -> Self {
         Self::default()
     }
@@ -114,6 +126,8 @@ impl TextDocument {
         self.changes.push_back((revision, 0));
     }
 
+    /// The whole text. Line breaks are `\r\n` when the text the document was made
+    /// from or last set to had any, and `\n` otherwise.
     pub fn text(&self) -> String {
         let text = String::from(&self.rope);
         if self.crlf {
@@ -123,9 +137,12 @@ impl TextDocument {
         }
     }
 
+    /// The length of the text in chars, a line break counting as one.
     pub fn len_chars(&self) -> usize {
         self.rope.len_chars()
     }
+    /// The number of lines, at least one: an empty document has one empty line, and
+    /// a line break at the very end starts another.
     pub fn len_lines(&self) -> usize {
         self.rope.len_lines()
     }
@@ -276,9 +293,14 @@ impl TextDocument {
     pub fn revision(&self) -> u64 {
         self.revision
     }
+    /// Whether the content has changed since [`mark_saved`](Self::mark_saved), or
+    /// since the document was made if it was never called. Undoing back to the
+    /// saved text still counts as a change, and so does [`set_text`](Self::set_text).
     pub fn is_modified(&self) -> bool {
         self.revision != self.saved
     }
+    /// Records the current content as the saved one, so that
+    /// [`is_modified`](Self::is_modified) is false until the next change.
     pub fn mark_saved(&mut self) {
         self.saved = self.revision;
     }
@@ -323,13 +345,19 @@ impl TextDocument {
         start + text[..byte].chars().count()
     }
 
+    /// Every selection, in ascending order and never overlapping. There is always
+    /// at least one.
     pub fn selections(&self) -> &[Selection] {
         &self.selections
     }
+    /// The primary selection: the one that scrolling follows, and the one most
+    /// recently added with [`add_selection`](Self::add_selection).
     pub fn primary(&self) -> Selection {
         self.selections[self.primary]
     }
 
+    /// Replaces all selections with one from `anchor` to `cursor`, in char offsets
+    /// clamped to the end of the text.
     pub fn set_selection(&mut self, anchor: usize, cursor: usize) {
         let len = self.len_chars();
         self.selections = vec![Selection {
@@ -359,6 +387,7 @@ impl TextDocument {
         self.goals = vec![None];
     }
 
+    /// Replaces all selections with one over the whole text.
     pub fn select_all(&mut self) {
         self.set_selection(0, self.len_chars());
     }
@@ -640,11 +669,15 @@ impl TextDocument {
         self.edit(edits, false)
     }
 
+    /// Deletes the selection of each cursor, or, for a caret, the grapheme before it,
+    /// or the word before it when `word` is true. Returns whether the text changed.
     pub fn backspace(&mut self, word: bool) -> bool {
         let edits = self.deletions(if word { Motion::WordLeft } else { Motion::Left });
         self.edit(edits, false)
     }
 
+    /// Deletes the selection of each cursor, or, for a caret, the grapheme after it,
+    /// or the word after it when `word` is true. Returns whether the text changed.
     pub fn delete(&mut self, word: bool) -> bool {
         let edits = self.deletions(if word {
             Motion::WordRight
@@ -1270,13 +1303,18 @@ impl TextDocument {
         }
     }
 
+    /// Whether there is an edit to undo.
     pub fn can_undo(&self) -> bool {
         !self.undo.is_empty()
     }
+    /// Whether there is an undone edit to redo.
     pub fn can_redo(&self) -> bool {
         !self.redo.is_empty()
     }
 
+    /// Reverts the latest edit step and restores the selections from before it.
+    /// Runs of plain typing are one step. Returns false when there was nothing to
+    /// undo.
     pub fn undo(&mut self) -> bool {
         let Some(transaction) = self.undo.pop_back() else {
             return false;
@@ -1295,6 +1333,8 @@ impl TextDocument {
         true
     }
 
+    /// Applies the edit step that was last undone again. Returns false when there
+    /// was nothing to redo.
     pub fn redo(&mut self) -> bool {
         let Some(mut transaction) = self.redo.pop() else {
             return false;

@@ -20,12 +20,17 @@ use std::{
 #[derive(Clone, Copy, Debug)]
 #[non_exhaustive]
 pub struct FrameRecord {
+    /// Core phase timings and counters for the declaration this frame presented.
     pub stats: FrameStats,
+    /// Time the host spent rendering the frame, after the core's layout and paint.
     pub render: Duration,
+    /// Time the host spent on the whole frame, core phases and rendering included.
     pub total: Duration,
     /// Time the GPU spent on this frame. It arrives a few frames late, and
     /// never on adapters without timestamp queries.
     pub gpu: Option<Duration>,
+    /// Draw calls the renderer issued for this frame. Zero until the renderer's
+    /// report for the frame reaches [`Recorder::gpu`].
     pub draw_calls: u32,
     /// Bytes the renderer had allocated on the GPU after this frame.
     pub gpu_memory: u64,
@@ -45,12 +50,19 @@ pub struct GpuSnapshot {
     pub timestamps: bool,
     /// The most recent frame whose GPU times have arrived, by pass.
     pub passes: Vec<(String, Duration)>,
+    /// Draw calls the renderer issued in the latest frame. A text batch counts as
+    /// one.
     pub draw_calls: u32,
+    /// How many of the draw calls draw quads.
     pub quads: u32,
+    /// Text batches drawn in the latest frame.
     pub text_batches: u32,
+    /// Render passes in the latest frame: the target plus one per offscreen layer.
     pub render_passes: u32,
     /// Bytes by category, as the renderer accounts for its own allocations.
     pub memory: Vec<(String, u64)>,
+    /// The highest total of renderer-allocated bytes seen so far, as the renderer
+    /// reports it.
     pub memory_peak: u64,
     /// The driver's allocator, for the whole device: allocated and reserved
     /// bytes. Only some backends report it.
@@ -58,14 +70,21 @@ pub struct GpuSnapshot {
 }
 
 impl GpuSnapshot {
+    /// Total bytes across the categories in [`GpuSnapshot::memory`].
     pub fn memory_total(&self) -> u64 {
         self.memory.iter().map(|(_, bytes)| bytes).sum()
     }
 }
 
 impl FrameRecord {
+    /// The first line of [`Recorder::csv`]: the column names of
+    /// [`FrameRecord::csv_row`], comma-separated and in the same order. Columns
+    /// ending in `_us` are microseconds.
     pub const CSV_HEADER: &'static str = "frame,declare_us,layout_us,paint_us,shaping_us,render_us,total_us,created,reused,removed,elements,element_bytes,text_measures,layout_passes,paint_nodes,paint_cache_hits,scene_rebuilt,dirty,gpu_us,draw_calls,gpu_memory_bytes";
 
+    /// This frame as one CSV line matching [`FrameRecord::CSV_HEADER`]. Times are
+    /// in microseconds, `gpu_us` is empty when the GPU time is not known, and
+    /// `dirty` is the `Debug` form of the dirty flags.
     pub fn csv_row(&self) -> String {
         let s = &self.stats;
         format!(
@@ -138,12 +157,21 @@ fn millis(duration: Duration) -> f64 {
     duration.as_secs_f64() * 1000.0
 }
 
+/// One input event delivered to the inspected window.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct EventRecord {
+    /// Position of the event in everything the recorder has been given, counting
+    /// from zero. It is never reused, so it still identifies the row after older
+    /// events have been dropped.
     pub sequence: u64,
+    /// Number of the core's most recent declaration (`FrameStats::frame`) when the
+    /// event was recorded.
     pub frame: u64,
+    /// Text the host gave for the event. `glassmere-winit` uses the event's
+    /// `Debug` form.
     pub description: String,
+    /// Whether the inspected window took the event.
     pub handled: bool,
 }
 
@@ -157,6 +185,9 @@ pub struct Recorder {
 }
 
 impl Recorder {
+    /// A recorder that keeps at most `capacity` frames and `capacity` events,
+    /// dropping the oldest first. `capacity` must be positive; zero is treated as
+    /// one, and panics in debug builds.
     pub fn new(capacity: usize) -> Self {
         debug_assert!(capacity > 0, "recorder capacity must be positive");
         let capacity = capacity.max(1);
@@ -169,6 +200,8 @@ impl Recorder {
         }
     }
 
+    /// Records a presented frame, with the host's `render` time and `total` time
+    /// for it. The GPU fields start empty; [`Recorder::gpu`] fills them in.
     pub fn frame(&mut self, stats: FrameStats, render: Duration, total: Duration) {
         if self.frames.len() == self.capacity {
             self.frames.pop_front();
@@ -202,10 +235,14 @@ impl Recorder {
         self.gpu = Some(snapshot);
     }
 
+    /// The report most recently passed to [`Recorder::gpu`], or `None` before the
+    /// first.
     pub fn gpu_snapshot(&self) -> Option<&GpuSnapshot> {
         self.gpu.as_ref()
     }
 
+    /// Records an input event that reached the inspected window while `frame` was
+    /// the core's latest declaration, and whether the window `handled` it.
     pub fn event(&mut self, frame: u64, description: String, handled: bool) {
         if self.events.len() == self.capacity {
             self.events.pop_front();
@@ -219,14 +256,18 @@ impl Recorder {
         self.next_event += 1;
     }
 
+    /// The recorded frames, oldest first.
     pub fn frames(&self) -> &VecDeque<FrameRecord> {
         &self.frames
     }
 
+    /// The recorded events, oldest first.
     pub fn events(&self) -> &VecDeque<EventRecord> {
         &self.events
     }
 
+    /// The recorded frames as CSV: [`FrameRecord::CSV_HEADER`], then one
+    /// [`FrameRecord::csv_row`] per frame, each line ending in a newline.
     pub fn csv(&self) -> String {
         let mut out = String::from(FrameRecord::CSV_HEADER);
         out.push('\n');
@@ -238,11 +279,16 @@ impl Recorder {
     }
 }
 
+/// One node of the inspected window's tree, as captured.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct InspectedNode {
+    /// The node's bounds, semantics and state.
     pub snapshot: NodeSnapshot,
+    /// What the inspector shows about the node beyond its semantics: key, kind,
+    /// style and what the last declaration changed.
     pub details: NodeDetails,
+    /// How many ancestors the node has; the root is 0.
     pub depth: usize,
 }
 
@@ -250,19 +296,26 @@ pub struct InspectedNode {
 /// inspector declares. Capturing is linear in the node count.
 #[derive(Clone, Debug)]
 pub struct InspectorModel {
+    /// Title of the inspected window, shown in the inspector's header.
     pub title: String,
     /// Logical size of the inspected window.
     pub size: Size,
     /// Logical size of the inspector's own window, for list heights.
     pub viewport: Size,
+    /// The root of the inspected tree. It is left out of [`InspectorModel::path`].
     pub root: NodeId,
     /// Parent-first order, matching `Context::snapshots`.
     pub nodes: Vec<InspectedNode>,
     index: HashMap<NodeId, usize>,
+    /// The node with keyboard focus, if any.
     pub focused: Option<NodeId>,
+    /// The node under the pointer, if any.
     pub hovered: Option<NodeId>,
+    /// The damage rectangles of the last declaration, in logical pixels.
     pub damage: Vec<Rect>,
+    /// The recorder's frames, oldest first.
     pub frames: Vec<FrameRecord>,
+    /// The recorder's events, oldest first.
     pub events: Vec<EventRecord>,
     /// Where the last CSV export was written, if any.
     pub export_path: Option<String>,
@@ -306,6 +359,10 @@ impl Default for InspectorModel {
 }
 
 impl InspectorModel {
+    /// Copies the state of `context` into a model: its nodes, focus, damage,
+    /// diagnostics, reactive state, memory and scene layers, plus the frames,
+    /// events and GPU report held by `recorder`. `title` and `size` describe the
+    /// window. The other fields are left at their defaults.
     pub fn capture(context: &Context, title: &str, size: Size, recorder: &Recorder) -> Self {
         let snapshots = context.snapshots();
         let mut nodes: Vec<InspectedNode> = Vec::with_capacity(snapshots.len());
@@ -346,6 +403,7 @@ impl InspectorModel {
         }
     }
 
+    /// The captured node with this id, or `None` if it was not captured.
     pub fn node(&self, id: NodeId) -> Option<&InspectedNode> {
         self.index.get(&id).map(|position| &self.nodes[*position])
     }
@@ -366,16 +424,27 @@ impl InspectorModel {
     }
 }
 
+/// A page of the inspector.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Tab {
+    /// Every node with its key, kind and style, and the details of the selected
+    /// one.
     Tree,
+    /// The same node list as [`Tab::Tree`], showing each node's role, label and
+    /// state as assistive technology sees them.
     Accessibility,
+    /// The input events recorded for the window.
     Events,
+    /// Per-frame timings, with CSV export.
     Frames,
+    /// The adapter, GPU time per pass, draw call counters and GPU memory.
     Gpu,
+    /// What the window holds on the CPU, and the layers of its last scene.
     Scene,
+    /// The reactive store the window observed, if it observed one.
     State,
+    /// Framework diagnostics of the inspected window.
     Diagnostics,
 }
 
@@ -387,8 +456,11 @@ pub enum Tab {
 pub struct LayerRow {
     /// How many layers it sits inside.
     pub depth: usize,
+    /// How many layers this one sits inside; zero for an outermost layer.
     pub bounds: Rect,
+    /// Opacity of the layer as a whole: `0.0` is invisible, `1.0` opaque.
     pub opacity: f32,
+    /// Transform applied to the layer's pixels, in absolute logical coordinates.
     pub transform: Affine,
     /// Primitives inside it, including those of the layers inside it.
     pub primitives: usize,
@@ -431,7 +503,10 @@ fn layers(primitives: &[Primitive]) -> Vec<LayerRow> {
 #[derive(Clone, Debug, Default)]
 #[non_exhaustive]
 pub struct InspectorResponse {
+    /// Write [`Recorder::csv`] to a file and report where in
+    /// [`InspectorModel::export_path`].
     pub export_csv: bool,
+    /// A node of the inspected window to give keyboard focus.
     pub focus: Option<NodeId>,
 }
 
@@ -442,13 +517,20 @@ pub struct InspectorResponse {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum InspectorMsg {
+    /// Show another tab.
     Tab(Tab),
+    /// Turn on or off the overlay that outlines the damage of the last declaration.
     Damage(bool),
+    /// Turn on or off the overlay that outlines nodes repainted by the last
+    /// declaration.
     Repaints(bool),
     /// The node list of the Tree and Accessibility tabs.
     Tree(GridMsg),
+    /// A message from the Events list: a row was selected or deselected.
     Events(GridMsg),
+    /// A message from the Frames list: a row was selected or deselected.
     Frames(GridMsg),
+    /// The Export CSV button was pressed; see [`InspectorResponse::export_csv`].
     ExportCsv,
     /// Focus a node in the inspected window.
     Focus(NodeId),
@@ -459,8 +541,12 @@ pub enum InspectorMsg {
 /// Retained inspector UI state: what the inspector's view shows, changed only
 /// by [`Inspector::update`] and [`Inspector::sync`].
 pub struct Inspector {
+    /// The tab being shown.
     pub tab: Tab,
+    /// Whether [`Inspector::overlay`] outlines the damage of the last declaration.
     pub show_damage: bool,
+    /// Whether [`Inspector::overlay`] outlines nodes repainted by the last
+    /// declaration.
     pub show_repaints: bool,
     collapsed: HashSet<NodeId>,
     tree: ListState,
@@ -498,6 +584,7 @@ impl Inspector {
         }
     }
 
+    /// The node selected in the Tree and Accessibility tabs, if any.
     pub fn selected(&self) -> Option<NodeId> {
         self.tree.selected().map(|id| NodeId(id.0))
     }

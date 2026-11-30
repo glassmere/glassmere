@@ -94,6 +94,7 @@ pub struct MarkupError {
     pub line: usize,
     /// From 1, in characters.
     pub column: usize,
+    /// What is wrong, in a sentence. It names what was expected where it can.
     pub message: String,
 }
 
@@ -119,11 +120,15 @@ pub struct ShowOptions {
 }
 
 impl ShowOptions {
+    /// A copy with `selected` set: the element to draw a ring around, by
+    /// [`Element::id`], or `None` for no ring.
     pub fn selected(mut self, element: Option<usize>) -> Self {
         self.selected = element;
         self
     }
 
+    /// A copy with `base_dir` set: the folder that the `src` of an `image` is
+    /// relative to.
     pub fn base_dir(mut self, directory: impl Into<PathBuf>) -> Self {
         self.base_dir = Some(directory.into());
         self
@@ -140,6 +145,8 @@ pub struct Markup {
 }
 
 impl Markup {
+    /// Reads a markup file from its text. The first mistake is returned, with its
+    /// line and column.
     pub fn parse(source: &str) -> Result<Self, MarkupError> {
         let parsed = parse::parse(source)?;
         Ok(Self {
@@ -161,6 +168,8 @@ impl Markup {
         self.show_with(ui, values, &ShowOptions::default(), on);
     }
 
+    /// Declares the view as [`Markup::show`] does, with `options` to say which
+    /// element to ring and where images are found.
     #[track_caller]
     pub fn show_with<M: 'static>(
         &self,

@@ -155,7 +155,9 @@ pub enum StateKind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct GraphNode {
+    /// The name the value was created with, which the inspector shows.
     pub name: String,
+    /// Whether the value is a signal or a memo.
     pub kind: StateKind,
     /// Bumps whenever the value changes, which for a memo means whenever it
     /// recomputes.
@@ -324,6 +326,7 @@ impl core::fmt::Debug for Store {
 }
 
 impl Store {
+    /// An empty store.
     pub fn new() -> Self {
         Self::default()
     }
@@ -413,6 +416,7 @@ impl<T> Signal<T> {
         read(&self.value.borrow())
     }
 
+    /// A clone of the value, recording the read.
     pub fn get(&self) -> T
     where
         T: Clone,
@@ -494,6 +498,7 @@ impl<T> Memo<T> {
         )
     }
 
+    /// A clone of the value, computing it first if what it read has changed.
     pub fn get(&self) -> T
     where
         T: Clone,

@@ -6,8 +6,11 @@ use std::ops::Range;
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub enum Node {
+    /// A widget, or the use of a component.
     Element(Element),
+    /// An `if` with its `else` branch.
     If(If),
+    /// A `for` loop.
     For(For),
 }
 
@@ -22,8 +25,12 @@ pub struct Element {
     pub kind: String,
     /// The stylesheet class after the dot in `label.title`.
     pub class: Option<String>,
+    /// The text written after the element's name, as in `button "Save"`.
     pub text: Option<Text>,
+    /// The `name: value` lines inside its braces, in the order written. Event
+    /// handlers, `bind` and style properties are all here.
     pub properties: Vec<Property>,
+    /// The elements, conditions and loops inside its braces, in the order written.
     pub children: Vec<Node>,
     /// The whole element in the source, in bytes.
     pub span: Range<usize>,
@@ -51,12 +58,15 @@ pub struct Text {
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct Property {
+    /// The name before the colon, such as `bind`, `on-click` or `padding`.
     pub name: String,
     /// The value as written.
     pub value: String,
     /// Name and value in the source.
     pub span: Range<usize>,
+    /// The value alone, in bytes of the source.
     pub value_span: Range<usize>,
+    /// The line the property is on, from 1.
     pub line: usize,
     pub(crate) kind: PropertyKind,
 }
@@ -81,9 +91,14 @@ pub(crate) enum PropertyKind {
 pub struct If {
     /// The condition as written.
     pub condition: String,
+    /// What is shown when the condition is true.
     pub then: Vec<Node>,
+    /// What is shown when it is false: the `else` branch, which is a single
+    /// [`If`] for `else if`. Empty when there is no `else`.
     pub otherwise: Vec<Node>,
+    /// The whole `if`, with its `else` branches, in bytes of the source.
     pub span: Range<usize>,
+    /// The line the `if` starts on, from 1.
     pub line: usize,
     pub(crate) id: usize,
     pub(crate) test: Expr,
@@ -93,12 +108,18 @@ pub struct If {
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct For {
+    /// The name the current item goes by inside the loop.
     pub item: String,
+    /// The name the item's position in the list goes by, when written. It counts
+    /// from zero.
     pub index: Option<String>,
     /// The list as written.
     pub list: String,
+    /// What is shown for each item of the list.
     pub body: Vec<Node>,
+    /// The whole `for` loop, in bytes of the source.
     pub span: Range<usize>,
+    /// The line the loop starts on, from 1.
     pub line: usize,
     pub(crate) id: usize,
     pub(crate) items: Expr,

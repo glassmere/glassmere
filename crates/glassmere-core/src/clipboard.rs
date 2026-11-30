@@ -25,6 +25,7 @@ pub struct Clip {
 }
 
 impl Clip {
+    /// A clip that carries only text.
     pub fn text(text: impl Into<String>) -> Self {
         Self {
             text: text.into(),
@@ -32,6 +33,9 @@ impl Clip {
         }
     }
 
+    /// A clip that carries only an image. Add a text form with
+    /// [`Clip::with_text`] when other applications should see something besides
+    /// the pixels.
     pub fn image(image: Image) -> Self {
         Self {
             image: Some(image),
@@ -48,11 +52,13 @@ impl Clip {
         }
     }
 
+    /// Sets the text form, replacing any text the clip already has.
     pub fn with_text(mut self, text: impl Into<String>) -> Self {
         self.text = text.into();
         self
     }
 
+    /// Sets the image, replacing any image the clip already has.
     pub fn with_image(mut self, image: Image) -> Self {
         self.image = Some(image);
         self
@@ -66,6 +72,7 @@ impl Clip {
             .map(|(_, bytes)| bytes.as_slice())
     }
 
+    /// Whether the clip has no text, no image and no custom bytes.
     pub fn is_empty(&self) -> bool {
         self.text.is_empty() && self.image.is_none() && self.custom.is_none()
     }

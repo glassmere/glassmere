@@ -7,12 +7,19 @@ use alloc::vec::Vec;
 use core::time::Duration;
 use glassmere_scene::{Affine, Color, Point, Rect};
 
+/// A timing curve that turns linear progress through a duration into eased progress.
+///
+/// The named curves are the CSS keywords of the same names; [`Easing::apply`] evaluates any of them.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum Easing {
+    /// Constant speed: eased progress equals linear progress.
     Linear,
+    /// Starts slowly and speeds up (CSS `ease-in`, `cubic-bezier(0.42, 0, 1, 1)`).
     EaseIn,
+    /// Starts quickly and slows down towards the end (CSS `ease-out`, `cubic-bezier(0, 0, 0.58, 1)`). This is the default of [`Transition::new`].
     EaseOut,
+    /// Slow at both ends, fast in the middle (CSS `ease-in-out`, `cubic-bezier(0.42, 0, 0.58, 1)`).
     EaseInOut,
     /// CSS `cubic-bezier(x1, y1, x2, y2)`; x values are clamped to 0..=1.
     CubicBezier(f32, f32, f32, f32),
@@ -50,8 +57,11 @@ impl Easing {
 /// How a property change is animated.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Transition {
+    /// How long the change takes once it starts, not counting `delay`. A zero duration makes the change immediate once any delay has passed.
     pub duration: Duration,
+    /// The timing curve applied to the progress through `duration`.
     pub easing: Easing,
+    /// How long to wait after the change before the animation starts. The old value is shown until then.
     pub delay: Duration,
 }
 
@@ -64,10 +74,12 @@ impl Transition {
             delay: Duration::ZERO,
         }
     }
+    /// Replaces the timing curve (the default from [`Transition::new`] is [`Easing::EaseOut`]).
     pub fn easing(mut self, easing: Easing) -> Self {
         self.easing = easing;
         self
     }
+    /// Sets the delay before the transition starts, in milliseconds.
     pub fn delay(mut self, milliseconds: u64) -> Self {
         self.delay = Duration::from_millis(milliseconds);
         self
@@ -88,7 +100,9 @@ impl Transition {
 /// accessibility keep using layout bounds.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Transform {
+    /// Offset `(x, y)` added to the node's painted position, in the same units as layout (logical pixels). Positive `x` moves right and positive `y` moves down.
     pub translate: (f32, f32),
+    /// Scale factors `(x, y)` about the node's center. `(1.0, 1.0)` leaves the size unchanged.
     pub scale: (f32, f32),
     /// Clockwise degrees.
     pub rotate: f32,
@@ -101,24 +115,28 @@ impl Default for Transform {
 }
 
 impl Transform {
+    /// No translation, a scale of 1 and no rotation. This is the [`Default`] value.
     pub const IDENTITY: Self = Self {
         translate: (0.0, 0.0),
         scale: (1.0, 1.0),
         rotate: 0.0,
     };
 
+    /// A transform that only moves the node by `x` and `y` logical pixels.
     pub fn translate(x: f32, y: f32) -> Self {
         Self {
             translate: (x, y),
             ..Self::IDENTITY
         }
     }
+    /// A transform that scales the node by `factor` on both axes about its center.
     pub fn scale(factor: f32) -> Self {
         Self {
             scale: (factor, factor),
             ..Self::IDENTITY
         }
     }
+    /// A transform that rotates the node by `degrees` clockwise about its center.
     pub fn rotate(degrees: f32) -> Self {
         Self {
             rotate: degrees,
@@ -126,6 +144,7 @@ impl Transform {
         }
     }
 
+    /// Whether this is exactly [`Transform::IDENTITY`], so painting can skip the transform.
     pub fn is_identity(&self) -> bool {
         *self == Self::IDENTITY
     }
@@ -173,12 +192,16 @@ impl Transform {
 /// it disappears (`Style::exit`), relative to its resting look.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Effect {
+    /// Opacity factor the node has at the start of an enter effect or at the end of an exit effect. It multiplies the node's resting opacity, so `0.0` is fully transparent.
     pub opacity: f32,
+    /// Transform the node has at the start of an enter effect or at the end of an exit effect, applied on top of its resting transform.
     pub transform: Transform,
+    /// Duration, easing and delay of the move between this state and the resting look.
     pub transition: Transition,
 }
 
 impl Effect {
+    /// Fades from or to fully transparent over `milliseconds`, with no movement.
     pub fn fade(milliseconds: u64) -> Self {
         Self {
             opacity: 0.0,
@@ -207,42 +230,55 @@ impl Effect {
 pub struct Keyframe {
     /// Position in 0..=1.
     pub at: f32,
+    /// Opacity to reach at this stop. `None` leaves opacity as the node's style gives it.
     pub opacity: Option<f32>,
+    /// Transform to reach at this stop. `None` leaves the transform as the node's style gives it.
     pub transform: Option<Transform>,
+    /// Background color to reach at this stop. `None` leaves the background as the node's style gives it.
     pub background: Option<Color>,
+    /// Foreground (text and icon) color to reach at this stop. `None` leaves the foreground as the node's style gives it.
     pub foreground: Option<Color>,
 }
 
 impl Keyframe {
+    /// A stop at position `at` (0 is the start of an iteration, 1 the end) that overrides nothing yet; add overrides with the other builder methods.
     pub fn at(at: f32) -> Self {
         Self {
             at,
             ..Self::default()
         }
     }
+    /// Sets the opacity at this stop.
     pub fn opacity(mut self, opacity: f32) -> Self {
         self.opacity = Some(opacity);
         self
     }
+    /// Sets the transform at this stop.
     pub fn transform(mut self, transform: Transform) -> Self {
         self.transform = Some(transform);
         self
     }
+    /// Sets the background color at this stop.
     pub fn background(mut self, color: Color) -> Self {
         self.background = Some(color);
         self
     }
+    /// Sets the foreground color at this stop.
     pub fn foreground(mut self, color: Color) -> Self {
         self.foreground = Some(color);
         self
     }
 }
 
+/// How many times a keyframe [`Animation`] plays.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Repeat {
+    /// Plays one iteration, then holds the last keyframe.
     Once,
+    /// Plays the given number of iterations, then holds the last keyframe. A count of zero plays once.
     Count(u32),
+    /// Plays until the node goes away, which keeps the window redrawing.
     Forever,
 }
 
@@ -251,15 +287,20 @@ pub enum Repeat {
 /// `Repeat::Forever` keeps the window redrawing while the node is painted.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Animation {
+    /// The stops of the animation, sorted by position. [`Animation::new`] sorts them; a value built by hand must be sorted too.
     pub keyframes: Vec<Keyframe>,
+    /// Length of one iteration.
     pub duration: Duration,
+    /// Timing curve applied to the progress within each iteration, before the keyframes are looked up. [`Animation::new`] starts with [`Easing::Linear`].
     pub easing: Easing,
+    /// How many iterations to play. [`Animation::new`] starts with [`Repeat::Once`].
     pub repeat: Repeat,
     /// Play every second iteration backwards.
     pub alternate: bool,
 }
 
 impl Animation {
+    /// An animation through `keyframes` whose iteration lasts `milliseconds`. The keyframes are sorted by position; the easing is linear and it plays once, without alternating.
     pub fn new(keyframes: Vec<Keyframe>, milliseconds: u64) -> Self {
         let mut keyframes = keyframes;
         keyframes.sort_by(|a, b| a.at.total_cmp(&b.at));
@@ -271,14 +312,17 @@ impl Animation {
             alternate: false,
         }
     }
+    /// Sets the timing curve applied within each iteration.
     pub fn easing(mut self, easing: Easing) -> Self {
         self.easing = easing;
         self
     }
+    /// Sets how many iterations are played.
     pub fn repeat(mut self, repeat: Repeat) -> Self {
         self.repeat = repeat;
         self
     }
+    /// Sets whether every second iteration plays backwards.
     pub fn alternate(mut self, alternate: bool) -> Self {
         self.alternate = alternate;
         self

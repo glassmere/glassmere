@@ -17,9 +17,16 @@ use glassmere_scene::{Point, Primitive, Rect, Size};
 /// Commands are clipped to the leaf; nested clip commands must be balanced.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CustomWidget {
+    /// The widget's intrinsic size, in logical pixels. Both sides must be
+    /// finite and not negative.
     pub size: Size,
+    /// What the widget is to assistive technology and the keyboard: its role,
+    /// name and whether it can take the focus.
     pub semantics: Semantics,
+    /// What the widget paints, in its own coordinates and clipped to its
+    /// bounds. Every `PushClip` needs a matching `PopClip`.
     pub primitives: Vec<Primitive>,
+    /// Which events that reach the widget it hears. By default none.
     pub input: EventArea,
 }
 
@@ -32,8 +39,11 @@ pub struct CustomWidget {
 pub struct WidgetInput {
     /// What the node was laid out at, and zero on the frame it appears.
     pub size: Size,
+    /// Whether the pointer is over the widget.
     pub hovered: bool,
+    /// Whether the widget is being pressed.
     pub pressed: bool,
+    /// Whether the widget has the keyboard focus.
     pub focused: bool,
     /// False inside a disabled scope, so the widget can paint itself so.
     pub enabled: bool,

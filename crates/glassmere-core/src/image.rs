@@ -25,19 +25,25 @@ pub enum ImageFit {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ImageTint {
+    /// No recolouring: the image keeps its own colours.
     #[default]
     None,
     /// The inherited text colour, so an icon follows themes and states.
     Foreground,
+    /// A fixed colour.
     Color(Color),
 }
 
+/// How `Ui::image` and `Ui::image_file` show an image: its accessible name,
+/// how it fits its box, its tint and its style.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ImageOptions {
     /// Accessible name. Empty marks the image as decorative: assistive
     /// technology skips it.
     pub alt: String,
+    /// How the image fills a box of another shape; [`ImageFit::Contain`] unless set.
     pub fit: ImageFit,
+    /// Recolouring of the image; [`ImageTint::None`] unless set.
     pub tint: ImageTint,
     /// Without a size the image takes its natural size; with only a width or
     /// only a height the other side follows the aspect ratio. `radius` rounds
@@ -46,6 +52,8 @@ pub struct ImageOptions {
 }
 
 impl ImageOptions {
+    /// Options with `alt` as the accessible name and the defaults otherwise.
+    /// Pass an empty string for a decorative image.
     pub fn new(alt: impl Into<String>) -> Self {
         Self {
             alt: alt.into(),
@@ -53,16 +61,20 @@ impl ImageOptions {
         }
     }
 
+    /// Sets how the image fills a box of another shape.
     pub fn fit(mut self, fit: ImageFit) -> Self {
         self.fit = fit;
         self
     }
 
+    /// Sets the recolouring of the image.
     pub fn tint(mut self, tint: ImageTint) -> Self {
         self.tint = tint;
         self
     }
 
+    /// Sets the style: its size, `radius` and `opacity`, as the `style` field
+    /// explains.
     pub fn style(mut self, style: Style) -> Self {
         self.style = style;
         self
@@ -73,6 +85,7 @@ impl ImageOptions {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum ImageSource {
+    /// An image that is already decoded and held in memory.
     Image(Image),
     /// Loaded by the host like `Ui::image_file`; nothing is painted until it
     /// arrives.
@@ -84,6 +97,7 @@ pub enum ImageSource {
 /// across the node's whole bounds.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BackgroundImage {
+    /// Where the image comes from.
     pub source: ImageSource,
     /// `Cover` unless set. Ignored with `slice`.
     pub fit: ImageFit,
@@ -92,14 +106,20 @@ pub struct BackgroundImage {
     /// along one axis and the centre along both, so a small frame image fits
     /// a box of any size. The node's `radius` does not apply.
     pub slice: Option<[f32; 4]>,
+    /// Recolouring of the image; [`ImageTint::None`] unless set.
     pub tint: ImageTint,
 }
 
 impl BackgroundImage {
+    /// A background of `image`, fitted with [`ImageFit::Cover`], not sliced and
+    /// not tinted until set otherwise.
     pub fn new(image: &Image) -> Self {
         Self::from_source(ImageSource::Image(image.clone()))
     }
 
+    /// A background loaded from the image file at `path` by the host, as
+    /// `Ui::image_file` does; nothing is painted until it arrives. It is fitted
+    /// with [`ImageFit::Cover`], not sliced and not tinted until set otherwise.
     #[cfg(feature = "std")]
     pub fn file(path: impl Into<PathBuf>) -> Self {
         Self::from_source(ImageSource::File(path.into()))
@@ -114,16 +134,21 @@ impl BackgroundImage {
         }
     }
 
+    /// Sets how the image fills the node's bounds. Ignored once the image is
+    /// sliced.
     pub fn fit(mut self, fit: ImageFit) -> Self {
         self.fit = fit;
         self
     }
 
+    /// Draws the image as a nine-slice. The insets are measured from the image's
+    /// top, right, bottom and left edges, in image units; see the `slice` field.
     pub fn slice(mut self, top: f32, right: f32, bottom: f32, left: f32) -> Self {
         self.slice = Some([top, right, bottom, left]);
         self
     }
 
+    /// Sets the recolouring of the image.
     pub fn tint(mut self, tint: ImageTint) -> Self {
         self.tint = tint;
         self

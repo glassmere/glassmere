@@ -74,6 +74,10 @@ use alloc::vec::Vec;
 use core::time::Duration;
 use glassmere_scene::{Color, FontFamily, TextAlign, TextWrap};
 
+/// A parsed stylesheet: named style classes, an optional base theme and
+/// theme token overrides. [`StyleSheet::parse`] reads the text format
+/// described in the module documentation, and `StyleSheet::default()` is an
+/// empty sheet.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct StyleSheet {
     /// Base theme declared by the sheet, applied when the sheet is installed.
@@ -83,10 +87,15 @@ pub struct StyleSheet {
     classes: HashMap<String, Style>,
 }
 
+/// Why [`StyleSheet::parse`] rejected a sheet: the first problem found, with
+/// the line it is on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct StyleSheetError {
+    /// Line of the sheet the problem is on, counting from 1.
     pub line: usize,
+    /// What is wrong, in a sentence; [`Display`](core::fmt::Display) puts the
+    /// line in front of it.
     pub message: String,
 }
 
@@ -98,10 +107,14 @@ impl core::fmt::Display for StyleSheetError {
 impl core::error::Error for StyleSheetError {}
 
 impl StyleSheet {
+    /// The style of the class called `name`, or `None` when the sheet has no
+    /// such class. A nested block `&.selected` in `card` is the class
+    /// `card.selected`.
     pub fn class(&self, name: &str) -> Option<&Style> {
         self.classes.get(name)
     }
 
+    /// Adds `style` as the class `name`, replacing a class of that name.
     pub fn insert(&mut self, name: impl Into<String>, style: Style) {
         self.classes.insert(name.into(), style);
     }
@@ -120,6 +133,7 @@ impl StyleSheet {
         }
     }
 
+    /// Every class in the sheet with its name, in no particular order.
     pub fn classes(&self) -> impl Iterator<Item = (&str, &Style)> {
         self.classes
             .iter()
@@ -135,6 +149,8 @@ impl StyleSheet {
         theme
     }
 
+    /// Parses a sheet from its text. Returns the first error, with its line,
+    /// and no partial sheet.
     pub fn parse(text: &str) -> Result<Self, StyleSheetError> {
         let mut sheet = Self::default();
         let mut current: Option<Open> = None;

@@ -769,6 +769,12 @@ struct Watched {
     error: Option<String>,
 }
 
+/// The retained state of one window: the node tree and its layout, focus,
+/// hover and pointer capture, queued input, the scene last painted and the
+/// framework diagnostics. `Context::run` declares a view into it, `event` and
+/// `action` feed it input, and `scene` hands what to draw to a renderer.
+/// Hosts keep one `Context` per window; applications reach it through
+/// `App` rather than directly.
 pub struct Context {
     nodes: crate::collections::FastMap<NodeId, Node>,
     layout: taffy::TaffyTree<Measurement>,
@@ -1276,9 +1282,12 @@ impl Default for Context {
 }
 
 impl Context {
+    /// An empty context with the dark theme and one root node.
     pub fn new() -> Self {
         Self::default()
     }
+    /// The design tokens in use, after any installed style sheet has been
+    /// applied to them. See [`Context::set_theme`].
     pub fn theme(&self) -> &Theme {
         &self.theme
     }
@@ -1302,6 +1311,8 @@ impl Context {
         self.pending |= Dirty::STYLE | Dirty::PAINT | Dirty::ACCESSIBILITY;
         self.view_stale = true;
     }
+    /// The style sheet installed with [`Context::set_stylesheet`]: the named
+    /// classes that `Style` can refer to, and any theme tokens it declares.
     pub fn stylesheet(&self) -> &StyleSheet {
         &self.stylesheet
     }
@@ -1321,10 +1332,14 @@ impl Context {
         self.pressable_cursor = cursor;
     }
 
+    /// The pointer shown over widgets that take a press; see
+    /// [`Context::set_pressable_cursor`].
     pub fn pressable_cursor(&self) -> crate::Cursor {
         self.pressable_cursor
     }
 
+    /// Whether Left and Right move on screen or in reading order inside
+    /// bidirectional text; see [`Context::set_caret_movement`].
     pub fn caret_movement(&self) -> crate::CaretMovement {
         self.caret_movement
     }
@@ -1446,6 +1461,8 @@ impl Context {
         self.view_stale = true;
     }
 
+    /// The base text direction of the whole tree; see
+    /// [`Context::set_direction`].
     pub fn direction(&self) -> crate::Direction {
         self.direction
     }
@@ -1673,6 +1690,7 @@ impl Context {
     pub fn state_graph(&self) -> &[crate::GraphNode] {
         &self.state_graph
     }
+    /// The node that has keyboard focus, if any.
     pub fn focused(&self) -> Option<NodeId> {
         self.focused
     }
@@ -1722,22 +1740,32 @@ impl Context {
                 .is_some_and(|(pressed, _)| pressed == id)
     }
 
+    /// The node under the pointer as of the last pointer event, if any. Cleared
+    /// when the pointer leaves the window.
     pub fn hovered(&self) -> Option<NodeId> {
         self.hovered
     }
+    /// The node that took the pointer press that is still held, if any. It
+    /// keeps receiving the pointer until release or cancellation, even outside
+    /// its bounds.
     pub fn captured(&self) -> Option<NodeId> {
         self.captured
     }
+    /// The ordered primitives of the last painted frame, in painter order, for a
+    /// renderer to draw.
     pub fn scene(&self) -> &Scene {
         &self.scene
     }
+    /// What the latest declaration did and how long its phases took.
     pub fn stats(&self) -> FrameStats {
         self.stats
     }
+    /// How many nodes the tree holds, the root included.
     pub fn node_count(&self) -> usize {
         self.nodes.len()
     }
 
+    /// The root node, which fills the window and is never removed.
     pub fn root(&self) -> NodeId {
         self.root
     }
@@ -1767,6 +1795,8 @@ impl Context {
         self.view_stale = true;
     }
 
+    /// Forgets every binding set with [`Context::set_binding`], so each command
+    /// uses the shortcut it was declared with again.
     pub fn clear_bindings(&mut self) {
         self.bindings.clear();
         self.view_stale = true;

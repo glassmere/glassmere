@@ -4,17 +4,27 @@ use std::fmt;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum GraphicsBackend {
+    /// Try each backend compiled in for this platform, Metal, Direct3D 12,
+    /// Vulkan, then OpenGL, and use the first that starts. `WGPU_BACKEND`, if
+    /// set, narrows the ones tried. Falls back to the CPU renderer when none
+    /// works.
     #[default]
     Auto,
+    /// Direct3D 12 only (Windows).
     Direct3D12,
+    /// Vulkan only.
     Vulkan,
+    /// Metal only (macOS and iOS).
     Metal,
+    /// OpenGL only.
     OpenGl,
     /// No graphics adapter: windows are painted by the CPU renderer. Slower,
     /// and how an application runs at all where no driver works.
     Cpu,
 }
 
+/// How wgpu is hinted to allocate device memory. A hint: what it changes
+/// depends on the backend and driver.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum GpuMemoryPolicy {
@@ -37,6 +47,8 @@ impl GpuMemoryPolicy {
     }
 }
 
+/// Which graphics backend the desktop host renders with and how it sets up the
+/// device, part of `AppOptions`. The defaults suit a small event-driven UI.
 #[derive(Clone, Debug)]
 pub struct GraphicsOptions {
     /// Explicit choices override WGPU_BACKEND and do not fall back to another API.
@@ -46,6 +58,7 @@ pub struct GraphicsOptions {
     pub max_resource_bindings: u32,
     /// One refresh favors low-latency, event-driven UI over frame throughput.
     pub maximum_frame_latency: u32,
+    /// How the device allocates memory; see `GpuMemoryPolicy`.
     pub memory_policy: GpuMemoryPolicy,
 }
 
