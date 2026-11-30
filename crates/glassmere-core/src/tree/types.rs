@@ -78,7 +78,7 @@ pub enum Role {
     Tree,
     /// A row of a tree collection.
     TreeItem,
-    /// A table: a grid with a header row, or the days of a calendar.
+    /// A table of rows and columns: a grid widget, or the month of a calendar.
     Grid,
     /// A row of a grid, or a week of a calendar.
     Row,
@@ -139,8 +139,7 @@ pub struct Semantics {
     pub role: Role,
     /// The accessible name: what assistive technology calls the node.
     pub label: String,
-    /// Whether the node ignores input. Assistive technology reports it as
-    /// unavailable.
+    /// Whether the node ignores input.
     pub disabled: bool,
     /// Joins the tab order and can be given the keyboard, whatever the role.
     pub focusable: bool,
@@ -171,7 +170,8 @@ pub struct NodeSnapshot {
     pub id: NodeId,
     /// The node's parent; `None` for the root.
     pub parent: Option<NodeId>,
-    /// The node's children in order. Children that are hidden are left out.
+    /// The node's children in order. Children that are not reported, such as
+    /// hidden ones, are left out.
     pub children: Vec<NodeId>,
     /// The node's box in logical pixels, in window coordinates, with the
     /// offsets of its scrolled ancestors already applied. It can reach outside
@@ -243,8 +243,7 @@ pub struct NodeSnapshot {
 pub struct EditorPoint {
     /// The paragraph, counting from zero.
     pub paragraph: usize,
-    /// The offset in bytes from the start of the paragraph's text, on a
-    /// character boundary.
+    /// The offset in bytes from the start of the paragraph's text.
     pub byte: usize,
 }
 
@@ -378,8 +377,8 @@ pub struct ScrollState {
 pub enum Action {
     /// Gives the node keyboard focus, if it can take it.
     Focus,
-    /// Does what a click on the node does: presses a button, toggles a
-    /// check box, opens a menu item.
+    /// Does what a click on the node does, such as pressing a button or
+    /// toggling a check box.
     Activate,
     /// Scrolls vertically by a number of logical pixels. Positive moves toward
     /// the end of the content.
@@ -394,9 +393,8 @@ pub enum Action {
     ScrollIntoView,
     /// Replaces the text of a text field.
     SetText(String),
-    /// Sets the value of a slider, number field, splitter or progress-like
-    /// widget. A splitter divider takes a percentage from 0 to 100, a sizer a
-    /// size in logical pixels.
+    /// Sets the value of a slider, a number field or a splitter. A splitter
+    /// divider takes a percentage from 0 to 100; a sizer takes a size.
     SetNumber(f64),
     /// Raises a slider or number field by one step.
     Increment,
@@ -427,7 +425,7 @@ pub enum Action {
 pub enum Key {
     /// Moves focus to the next widget, or to the previous one with `shift`.
     Tab,
-    /// Activates the focused widget, on release, and commits a text field.
+    /// Activates the focused widget, on release.
     Enter,
     /// Activates the focused widget, on release.
     Space,
@@ -447,9 +445,11 @@ pub enum Key {
     Home,
     /// Goes to the end: of a line, a list or a scroll range.
     End,
-    /// Moves left: a caret, a slider, or into a submenu parent.
+    /// Moves left: the caret in a text field, or a slider. In an open menu it
+    /// leaves a submenu (or enters one, in a right-to-left window).
     ArrowLeft,
-    /// Moves right: a caret, a slider, or into a submenu.
+    /// Moves right: the caret in a text field, or a slider. In an open menu it
+    /// opens the highlighted submenu (or leaves one, in a right-to-left window).
     ArrowRight,
     /// Deletes before the caret in a text field.
     Backspace,
@@ -490,7 +490,7 @@ pub enum Event {
     },
     /// A key was released. Enter and Space activate on this event.
     KeyUp(Key),
-    /// The window lost focus. Presses, drags and compositions end.
+    /// The window lost focus. Presses and drags end.
     FocusLost,
     /// Logical pixels. Positive `delta_y` moves toward the end of content;
     /// positive `delta_x` moves the view to the right.
@@ -503,7 +503,8 @@ pub enum Event {
     /// An edit for the focused text field: typed text, a deletion, a caret
     /// move or input method composition.
     Text(TextEdit),
-    /// A key combination that a command may be bound to.
+    /// A shortcut the user pressed. It activates the enabled command bound to
+    /// it.
     Shortcut(crate::Shortcut),
     /// A command chosen somewhere outside the window: a native menu, a tray
     /// icon, or an application's own path to it. Activates the command
@@ -557,7 +558,7 @@ pub struct FrameStats {
     pub removed: usize,
     /// Subtrees `Ui::memo` kept without declaring them again.
     pub skipped: usize,
-    /// How many texts were measured, because their text or font changed.
+    /// How many text measurements the declaration made.
     pub text_measures: usize,
     /// Number of root layout requests (Taffy caches unchanged subtrees internally).
     pub layout_passes: usize,
