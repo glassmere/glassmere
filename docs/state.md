@@ -107,6 +107,30 @@ fn update(&mut self, message: Msg, effects: &mut Effects<'_, Msg>) {
 
 A job can be cancelled, a newer job supersedes the one before it under the same key, and a superseded job's results are dropped before `update` sees them, which is what makes search-as-you-type correct. No executor is started: a job is a thread, or a future on whatever runtime the application already has. `Effects::channel` is the plainer version when messages from elsewhere are all that is needed; it is typically opened in `App::init`.
 
+### Futures
+
+A job is a closure on a thread, and a future runs inside one. That needs nothing from the framework, and works with whatever runtime the application already has:
+
+```rust
+// A future on a tokio runtime the application owns (kept in the app, and cloned as a handle).
+Msg::Fetch => {
+    let handle = self.runtime.handle().clone();
+    effects.spawn("fetch", move |out| {
+        let answer = handle.block_on(async { fetch().await });
+        let _ = out.send_blocking(answer);
+    }, Msg::Fetched);
+}
+
+// A future that needs no runtime of its own: run it to the end on the job's thread.
+Msg::Wait => {
+    effects.spawn("wait", |out| {
+        let _ = out.send_blocking(pollster::block_on(async { compute().await }));
+    }, Msg::Waited);
+}
+```
+
+Both forms were compiled against this release. Cancelling and superseding behave as for any job, with one caveat: the framework stops delivering what a cancelled job sends, but it cannot stop a future that is already awaiting, so a job that should end early looks at `out.cancelled()` between awaits or races the future against it. Why there is no `spawn_future`, and what one would cost, is in [the design note](design/async-effects.md).
+
 ## When ordinary state is not enough
 
 `Store` is optional and small: signals hold values, memos derive them and record what they read, a change marks what depends on it, and a memo recomputes when it is next read.
