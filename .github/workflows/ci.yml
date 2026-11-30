@@ -76,6 +76,19 @@ jobs:
         env:
           GLASSMERE_RENDERER: cpu
 
+      # The flagship examples open their windows, present three frames and
+      # print a marker only after the loop has ended cleanly, so a window
+      # that never opened cannot pass.
+      - name: Windowed smoke run of the flagship examples
+        if: runner.os == 'Linux'
+        run: |
+          for example in ide dashboard shader; do
+            marker="$(echo "$example" | tr a-z A-Z)_SMOKE_OK"
+            xvfb-run -a cargo run -p glassmere-examples --example "$example" --locked -- --smoke | tee /dev/stderr | grep "$marker" > /dev/null
+          done
+        env:
+          GLASSMERE_RENDERER: cpu
+
       - name: Windowed smoke run
         if: runner.os != 'Linux'
         run: cargo run --example counter --locked -- --smoke

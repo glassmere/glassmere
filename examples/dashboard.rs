@@ -24,10 +24,6 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 
 const ORDERS: u64 = 12_000;
-/// What the page spends on everything but the grid's body: the heading and
-/// the tiles above it, the status buttons, and the grid's own header, filter
-/// row, totals row and scroll bar.
-const CHROME: f32 = 312.0;
 /// The newest events kept; the oldest fall off the far end of the list.
 const KEPT: usize = 5_000;
 
@@ -920,19 +916,16 @@ impl App for Dashboard {
                                         }
                                     },
                                 );
-                                // A grid is as tall as it is told, not as the room
-                                // is, so its body takes what the window leaves once the
-                                // rest of the page is counted.
-                                let body = (ui.window_size().height - CHROME).max(240.0);
+                                // The grid takes the room the page leaves.
                                 ui.data_grid(
                                     &self.orders,
                                     &self.grid,
                                     VirtualListOptions {
                                         label: "Orders".into(),
                                         row_height: 30.0,
-                                        height: body,
                                         ..VirtualListOptions::default()
-                                    },
+                                    }
+                                    .filling(),
                                     Msg::Grid,
                                 );
                             },
@@ -1032,6 +1025,21 @@ mod tests {
             );
             if descending { a >= b } else { a <= b }
         })
+    }
+
+    #[test]
+    fn the_grid_body_takes_the_room_the_window_leaves() {
+        let harness = dashboard(false);
+        let tallest = harness
+            .context()
+            .snapshots()
+            .into_iter()
+            .filter(|node| node.semantics.label == "Orders")
+            .map(|node| node.bounds.height)
+            .fold(0.0_f32, f32::max);
+        // A window 860 tall, less the heading, tiles, buttons and the grid's
+        // own header and totals, still leaves most of it to the rows.
+        assert!(tallest > 400.0, "the rows are {tallest} tall");
     }
 
     #[test]
