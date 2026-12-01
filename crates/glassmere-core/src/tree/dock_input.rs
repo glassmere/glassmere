@@ -451,9 +451,14 @@ impl Context {
             .into_iter()
             .find(|(_, rect)| rect.contains(point))
         {
+            let zone_on_screen = zone;
+            let zone = zone.for_layout(node.resolved.rtl());
             return (
                 group,
-                Some((DockTarget::Edge { area, zone }, side(bounds, zone, 0.25))),
+                Some((
+                    DockTarget::Edge { area, zone },
+                    side(bounds, zone_on_screen, 0.25),
+                )),
             );
         }
         let Some(group) = group else {
@@ -464,7 +469,12 @@ impl Context {
             return (None, Some((inside, bounds)));
         };
         let node = &self.nodes[&group];
-        let Control::DockGroup { panels, float } = &node.control else {
+        let Control::DockGroup {
+            panels,
+            slots,
+            float,
+        } = &node.control
+        else {
             return (None, None);
         };
         let Some(anchor) = panels.first().cloned() else {
@@ -480,19 +490,46 @@ impl Context {
             })
             .map(|strip| &self.nodes[strip]);
         if let Some(strip) = strip.filter(|strip| strip.bounds.contains(point)) {
+            let rtl = strip.resolved.rtl();
             let tabs: Vec<Rect> = strip
                 .children
                 .iter()
                 .filter(|id| self.nodes[*id].kind == Kind::Tab)
                 .map(|id| self.nodes[id].bounds)
                 .collect();
-            let index = tabs
+            // The tabs whose middle the pointer has passed, in reading order.
+            let passed = tabs
                 .iter()
-                .filter(|tab| tab.x + tab.width / 2.0 < point.x)
+                .filter(|tab| {
+                    let middle = tab.x + tab.width / 2.0;
+                    if rtl {
+                        middle > point.x
+                    } else {
+                        middle < point.x
+                    }
+                })
                 .count();
-            let x = tabs.get(index).map_or_else(
-                || tabs.last().map_or(strip.bounds.x, |tab| tab.x + tab.width),
-                |tab| tab.x,
+            // The strip shows the tabs of declared panels; the layout's list
+            // also holds the others. The drop goes right after the tab it
+            // follows, or first when it follows none.
+            let index = match passed {
+                0 => 0,
+                passed => slots.get(passed - 1).map_or(panels.len(), |slot| slot + 1),
+            };
+            let start = |tab: &Rect| if rtl { tab.x + tab.width } else { tab.x };
+            let end = |tab: &Rect| if rtl { tab.x } else { tab.x + tab.width };
+            let x = tabs.get(passed).map_or_else(
+                || {
+                    tabs.last().map_or(
+                        if rtl {
+                            strip.bounds.x + strip.bounds.width
+                        } else {
+                            strip.bounds.x
+                        },
+                        end,
+                    )
+                },
+                start,
             );
             let bar = Rect {
                 x: x - 2.0,
@@ -505,10 +542,11 @@ impl Context {
         let target = compass(node.bounds, *float)
             .into_iter()
             .find(|(_, rect)| rect.contains(point))
-            .map(|(zone, _)| {
+            .map(|(zone_on_screen, _)| {
+                let zone = zone_on_screen.for_layout(node.resolved.rtl());
                 (
                     DockTarget::Group { anchor, zone },
-                    side(node.bounds, zone, 0.5),
+                    side(node.bounds, zone_on_screen, 0.5),
                 )
             })
             .or_else(loose);

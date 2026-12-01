@@ -62,13 +62,23 @@ fn run(event_loop: EventLoop<UserEvent>, mut desktop: Desktop) -> Result<()> {
     }
 }
 
+/// Where a window `update` opened goes: centred on its owner's screen when
+/// the request names an owner, and wherever the system puts it otherwise.
+fn requested_placement(request: &glassmere_core::WindowRequest) -> Placement {
+    if request.modal_owner.is_some() {
+        Placement::WithOwner
+    } else {
+        Placement::System
+    }
+}
+
 /// The options of a window `update` opened: the main window's, with the
-/// title and size it asked for and the system's placement.
+/// title and size it asked for and the placement `requested_placement` gives.
 fn window_options(main: &AppOptions, request: glassmere_core::WindowRequest) -> AppOptions {
     AppOptions {
-        title: request.title,
+        title: request.title.clone(),
         size: request.size.unwrap_or(AppOptions::default().size),
-        placement: Placement::System,
+        placement: requested_placement(&request),
         ..main.clone()
     }
 }
@@ -511,35 +521,79 @@ impl Desktop {
     }
 
     /// The screen a window should open on, or `None` to leave it to the
-    /// system. A named screen that is not there falls back to the primary
-    /// one, so unplugging a monitor does not hide a window.
+    /// system; `placement::choose_screen` says which sources each placement
+    /// asks. A named screen that is not there falls back to the primary one,
+    /// so unplugging a monitor does not hide a window.
     fn screen_for(
         &self,
         event_loop: &ActiveEventLoop,
         owner: Option<WindowKey>,
         placement: &Placement,
     ) -> Option<winit::monitor::MonitorHandle> {
-        let primary = || {
-            event_loop
-                .primary_monitor()
-                .or_else(|| event_loop.available_monitors().next())
-        };
-        match placement {
-            Placement::System => None,
-            Placement::Centered => primary(),
-            Placement::WithOwner => owner
-                .and_then(|key| self.windows.get(&key)?.state.as_ref())
-                .and_then(|state| state.window.current_monitor())
-                .or_else(primary),
-            Placement::Named(name) => event_loop
-                .available_monitors()
-                .find(|screen| {
-                    screen
-                        .name()
-                        .is_some_and(|screen| screen.to_lowercase().contains(&name.to_lowercase()))
-                })
-                .or_else(primary),
-        }
+        placement::choose_screen(
+            placement,
+            || {
+                owner
+                    .and_then(|key| self.windows.get(&key)?.state.as_ref())
+                    .and_then(|state| state.window.current_monitor())
+            },
+            || self.pointer_screen(event_loop),
+            |name| {
+                placement::screen_named(
+                    event_loop
+                        .available_monitors()
+                        .map(|screen| (screen.clone(), screen.name())),
+                    name,
+                )
+            },
+            || {
+                event_loop
+                    .primary_monitor()
+                    .or_else(|| event_loop.available_monitors().next())
+            },
+        )
+    }
+
+    /// The screen the pointer is on, as far as the host can tell. winit 0.30
+    /// has no query for the pointer's position or for the screen at a point,
+    /// so this uses the last position winit reported to a window of this
+    /// application whose pointer has not left it (`Application::pointer_inside`).
+    /// That position, taken to desktop pixels with the window's inner position,
+    /// is looked up among the screens; where the window cannot report its
+    /// position (`Window::inner_position` fails), the screen the window is on
+    /// stands in. `None` when no window has the pointer.
+    fn pointer_screen(
+        &self,
+        event_loop: &ActiveEventLoop,
+    ) -> Option<winit::monitor::MonitorHandle> {
+        let key = self
+            .focused
+            .filter(|key| self.windows.get(key).is_some_and(|app| app.pointer_inside))
+            .or_else(|| {
+                self.windows
+                    .iter()
+                    .filter(|(_, app)| app.pointer_inside)
+                    .map(|(key, _)| *key)
+                    .min_by_key(|key| key.0)
+            })?;
+        let app = self.windows.get(&key)?;
+        app.screen_pointer()
+            .and_then(|at| {
+                placement::screen_at(
+                    event_loop.available_monitors().map(|screen| {
+                        let (position, size) = (screen.position(), screen.size());
+                        let rect = placement::ScreenRect {
+                            x: position.x,
+                            y: position.y,
+                            width: size.width,
+                            height: size.height,
+                        };
+                        (screen, rect)
+                    }),
+                    at,
+                )
+            })
+            .or_else(|| app.state.as_ref()?.window.current_monitor())
     }
 
     fn new(
@@ -647,12 +701,18 @@ impl Desktop {
         // Centred by the frame the user sees, which is only known once the
         // window exists, and in the screen's own pixels.
         if let Some(screen) = screen {
-            let (size, screen_size) = (window.outer_size(), screen.size());
-            let corner = screen.position();
-            window.set_outer_position(winit::dpi::PhysicalPosition::new(
-                corner.x + (screen_size.width as i32 - size.width as i32) / 2,
-                corner.y + (screen_size.height as i32 - size.height as i32) / 2,
-            ));
+            let (size, screen_size, corner) =
+                (window.outer_size(), screen.size(), screen.position());
+            let (x, y) = placement::centered_corner(
+                placement::ScreenRect {
+                    x: corner.x,
+                    y: corner.y,
+                    width: screen_size.width,
+                    height: screen_size.height,
+                },
+                (size.width, size.height),
+            );
+            window.set_outer_position(winit::dpi::PhysicalPosition::new(x, y));
         }
         diagnostics::checkpoint("native_window", None);
         let mut state =
@@ -798,6 +858,7 @@ impl Desktop {
             let options = match main {
                 Some(main) => window_options(main, request),
                 None => AppOptions {
+                    placement: requested_placement(&request),
                     title: request.title,
                     size: request.size.unwrap_or(AppOptions::default().size),
                     ..AppOptions::default()
@@ -1290,6 +1351,14 @@ mod tests {
         assert_eq!(options.title, "Second");
         assert_eq!(options.size, AppOptions::default().size);
         assert_eq!(options.placement, Placement::System);
+        let owned = window_options(
+            &main,
+            glassmere_core::WindowRequest {
+                modal_owner: Some(MAIN),
+                ..glassmere_core::WindowRequest::default()
+            },
+        );
+        assert_eq!(owned.placement, Placement::WithOwner);
         assert_eq!(options.theme, main.theme);
         assert_eq!(options.stylesheet, main.stylesheet);
         assert!(!options.decorations && !options.devtools && options.reduced_motion);

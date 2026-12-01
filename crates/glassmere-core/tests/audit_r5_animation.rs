@@ -122,7 +122,7 @@ fn the_named_curves_are_the_listed_bezier_curves_and_bend_as_described() {
 }
 
 #[test]
-fn a_delay_holds_the_old_value_unless_the_duration_is_zero() {
+fn a_delay_holds_the_old_value_for_any_duration() {
     let view = |color: Color, transition: Transition| {
         boxed(Style::default().background(color).transition(transition))
     };
@@ -140,16 +140,17 @@ fn a_delay_holds_the_old_value_unless_the_duration_is_zero() {
     frame_at(&mut context, 1151, view(BLUE, slow));
     assert!(!context.animating());
 
-    // A zero duration shows the new value at once, delay or not, and the node
-    // is redrawn until the delay has passed.
+    // A zero duration holds the old value for the delay too, then switches.
     let instant = Transition::new(0).delay(50);
     let mut context = Context::new();
     frame_at(&mut context, 0, view(RED, instant));
     frame_at(&mut context, 1000, view(BLUE, instant));
-    assert_eq!(quad_color(&context), Some(BLUE));
+    assert_eq!(quad_color(&context), Some(RED));
     assert!(context.animating());
+    frame_at(&mut context, 1049, view(BLUE, instant));
+    assert_eq!(quad_color(&context), Some(RED));
     frame_at(&mut context, 1050, view(BLUE, instant));
-    frame_at(&mut context, 1051, view(BLUE, instant));
+    assert_eq!(quad_color(&context), Some(BLUE));
     assert!(!context.animating());
 }
 

@@ -36,6 +36,12 @@ pub struct DockWindowId(pub u64);
 /// Which part of a target group, or which edge of a dock area, a panel is
 /// dropped on. A floating group is never split: dropping on any zone of one
 /// adds the panel to its tabs.
+///
+/// A zone is a side of the layout, not of the screen: `Left` and `Top` are the
+/// first side of a split and `Right` and `Bottom` the second, as
+/// [`DockLayout::move_panel`] uses them. A drag onto a drop indicator does the
+/// mapping: the indicator and preview on the left of the screen make a `Right`
+/// move in a right-to-left layout, so the panel lands where they showed it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum DockZone {
@@ -56,6 +62,19 @@ pub enum DockZone {
     /// The panel joins the group's tabs, as the last tab, instead of splitting
     /// it.
     Center,
+}
+
+impl DockZone {
+    /// The zone that puts a panel on the side of the screen this one names, in
+    /// a window that reads right to left when `rtl`: `Left` and `Right` trade
+    /// places there, the other zones stay.
+    pub(crate) fn for_layout(self, rtl: bool) -> Self {
+        match self {
+            Self::Left if rtl => Self::Right,
+            Self::Right if rtl => Self::Left,
+            other => other,
+        }
+    }
 }
 
 /// One dock surface: the main window's dock or a detached window's.
@@ -103,10 +122,11 @@ pub enum DockTarget {
         /// Position in the group's list of panels ([`DockTabs::panels`]),
         /// counted from zero; a value past the end appends. When the panel is
         /// already in the group, the position is counted in the list as it is
-        /// before the move, with the panel still in it. A drag counts only the
-        /// tabs that are shown, so for a group that holds panels the app does
-        /// not declare, the position it reports can fall before the intended
-        /// place.
+        /// before the move, with the panel still in it. A drag onto a tab strip
+        /// reports the position right after the panel whose tab it was
+        /// dropped after (0 when dropped before the first tab), so panels the
+        /// app does not declare, which have no tab, do not change where the
+        /// panel lands among the others.
         index: usize,
     },
     /// Along a whole edge of an area; `Center` joins its first group.
@@ -418,11 +438,18 @@ impl DockLayout {
 
     /// Does what a dock change asks of the layout: the change a message from
     /// `Ui::dock` carries. The view only declares; `update` calls this.
-    /// Returns false when the action names a panel, float or split the layout
-    /// does not have, or changes nothing. [`DockAction::FloatRect`] and
-    /// [`DockAction::Raise`] are the exception: they return true for any float
-    /// the layout has, even when it already has that place and is in front.
+    /// Returns whether the layout changed, so an application can save it only
+    /// then. It is false when the action names a panel, float or split the
+    /// layout does not have, and when the action leaves the layout as it was:
+    /// [`DockAction::Raise`] of the frontmost float, and
+    /// [`DockAction::FloatRect`] of the frontmost float with the rectangle it
+    /// already has once [`DockLayout::normalize`] has repaired the numbers
+    /// given (a width under 160 becomes 160, a height under 100 becomes 100),
+    /// are no change.
     pub fn apply(&mut self, action: DockAction) -> bool {
+        // The two float actions are told apart by what they leave behind.
+        let floats = matches!(action, DockAction::Raise(_) | DockAction::FloatRect { .. })
+            .then(|| self.floating.clone());
         let changed = match action {
             DockAction::Move { panel, target } => self.move_panel(&panel, target),
             DockAction::FloatRect {
@@ -478,7 +505,7 @@ impl DockLayout {
             },
         };
         self.normalize();
-        changed
+        floats.map_or(changed, |floats| floats != self.floating)
     }
 
     fn floating_index(&self, float: &str) -> Option<usize> {
@@ -680,7 +707,8 @@ impl DockLayout {
 
     /// Moves a panel. False (and no change) when the panel is not in the
     /// layout, the target names an anchor panel or a detached window the layout
-    /// does not have, or the move would change nothing.
+    /// does not have, or the move would change nothing. The zones of the
+    /// target are sides of the layout, not of the screen: see [`DockZone`].
     pub fn move_panel(&mut self, panel: &str, target: DockTarget) -> bool {
         if !self.contains(panel) {
             return false;

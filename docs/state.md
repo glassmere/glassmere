@@ -180,7 +180,9 @@ A label is bound by key like any widget: keep its place in the view stable. A la
 
 ## Docking layouts
 
-`DockLayout` is the layout of a docked workspace: a tree of splits and tab groups, floating groups and detached windows. It is plain data the application owns. `Ui::dock(&layout, &panels, options, Msg::Dock, |ui, id| ..)` draws it and sends a `DockAction` for every move, resize, selection, close and raise; `update` applies it with `layout.apply(action)`, which returns whether the layout changed. `Ui::dock_window` draws one detached window from `view_window`. A panel is a `DockPanel::new(id, title)`, or `pinned` when it cannot be closed. `DockLayout::show`, `move_panel(id, DockTarget)`, `redock` and `remove_window` change it from code.
+`DockLayout` is the layout of a docked workspace: a tree of splits and tab groups, floating groups and detached windows. It is plain data the application owns. `Ui::dock(&layout, &panels, options, Msg::Dock, |ui, id| ..)` draws it and sends a `DockAction` for every move, resize, selection, close and raise; `update` applies it with `layout.apply(action)`, which returns whether the layout changed (a raise of the frontmost float, or a float rectangle it already has, changes nothing). `Ui::dock_window` draws one detached window from `view_window`. A panel is a `DockPanel::new(id, title)`, or `pinned` when it cannot be closed. `DockLayout::show`, `move_panel(id, DockTarget)`, `redock` and `remove_window` change it from code.
+
+A tab dragged onto a drop indicator docks on the side of the screen the indicator and its preview are on, in left-to-right and right-to-left windows alike; the `DockZone` that the action carries is a side of the layout (`Left` is the first side of a split, which is on the right in a right-to-left window), and `move_panel` takes it the same way. A tab dropped on a tab strip sends a `DockTarget::Tab` whose `index` counts the group's full list of panels, so panels the application does not declare do not shift it.
 
 ```rust
 let layout = DockLayout::new(DockNode::row(

@@ -12,6 +12,7 @@
 //! framework to deal with in its usual way. With the `menu` feature it also
 //! puts a menu in a window's menu bar, which takes a raw window handle.
 #![cfg(windows)]
+#![warn(missing_docs)]
 
 #[cfg(feature = "menu")]
 mod menu;
@@ -39,6 +40,9 @@ use windows_sys::Win32::{
 pub enum CaptionEvent {
     /// The pointer is over a button, at this point in client pixels.
     Hover(i32, i32),
+    /// Windows sent `WM_NCMOUSELEAVE` to the window: the pointer left the
+    /// non-client area it was tracking. Every such message is reported,
+    /// whether or not the pointer had been over a button.
     Left,
 }
 
@@ -53,9 +57,16 @@ pub enum CaptionEvent {
 pub enum CaptionInput {
     /// The pointer is over a button, at this point in client pixels.
     Hover(i32, i32),
+    /// Windows sent `WM_NCMOUSELEAVE` to the window: the pointer left the
+    /// non-client area it was tracking. Every such message is reported,
+    /// whether or not the pointer had been over a button.
     Left,
-    /// A button was pressed or released, at this point in client pixels.
+    /// The left mouse button went down over a button the application placed
+    /// (a double click sends one more of these), at this point in client
+    /// pixels. Windows does not see the press.
     Down(i32, i32),
+    /// The left mouse button came up over a button the application placed, at
+    /// this point in client pixels. Windows does not see it.
     Up(i32, i32),
 }
 

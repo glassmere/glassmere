@@ -71,7 +71,8 @@ pub struct NumberOptions {
     /// one). Zero or less disables snapping.
     pub step: f64,
     /// Digits after the decimal point. `None` shows the fewest that write
-    /// `step` exactly, at most nine (a step below 1e-9 gets none).
+    /// `step` exactly, at most nine: a step that needs more, or is below 1e-9,
+    /// gets nine, and a step of zero gets none.
     pub decimals: Option<usize>,
     /// Shown after the number, such as `" px"`; typing it is optional.
     pub suffix: String,
@@ -160,17 +161,23 @@ impl NumberOptions {
 
     fn places(&self) -> usize {
         self.decimals.unwrap_or_else(|| {
-            // The fewest digits that write the step exactly, up to nine.
+            // The fewest digits that write the step exactly, up to nine. A
+            // step that rounds to nothing at some count of digits is not
+            // written by it: only a step of zero gets none.
+            if self.step == 0.0 {
+                return 0;
+            }
             (0..9)
                 .find(|places| {
                     let scaled = self.step.abs() * 10f64.powi(*places);
-                    (scaled - scaled.round()).abs() < 1e-9
+                    scaled.round() >= 1.0 && (scaled - scaled.round()).abs() < 1e-9
                 })
                 .unwrap_or(9) as usize
         })
     }
 
-    /// Clamps to the range, snaps to the step and drops floating-point dust.
+    /// Clamps to the range, snaps to the step and drops floating-point dust:
+    /// the result is rounded to nine decimal places before it is clamped.
     pub fn constrain(&self, value: f64) -> f64 {
         let origin = if self.min.is_finite() { self.min } else { 0.0 };
         if !value.is_finite() {
@@ -436,6 +443,10 @@ pub(crate) enum Control {
     DockGroup {
         /// Visible panel ids in tab order.
         panels: Vec<String>,
+        /// For each visible panel, its position in the group's full list of
+        /// panels ([`DockTabs::panels`](crate::DockTabs::panels)), which also
+        /// holds the ids the app does not declare.
+        slots: Vec<usize>,
         float: bool,
     },
     DockFloat,

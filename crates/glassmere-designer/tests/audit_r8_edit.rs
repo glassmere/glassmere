@@ -50,14 +50,18 @@ fn audit_r8_remove_element_takes_its_line_when_alone() {
     assert_eq!(text, "column {\n    label \"b\"\n}\n");
 }
 
-/// The text is taken literally: a quote, a backslash or a newline in it is
-/// escaped, and a `{name}` is left alone.
+/// The text is written between the quotes as it is given, escapes and `{x}` included, so the
+/// text of an element as the file has it (`Text::raw`) leaves the file as it was.
 #[test]
-fn audit_r8_set_text_escapes_what_it_is_given() {
+fn audit_r8_set_text_writes_what_it_is_given() {
     let source = "label \"a\"\n";
     let element = first(source);
     assert_eq!(
-        edit::set_text(source, &element, "q\" b\\ n\n {x}"),
+        edit::set_text(source, &element, "q\\\" b\\\\ n\\n {x}"),
         "label \"q\\\" b\\\\ n\\n {x}\"\n"
     );
+    let source = "label \"q\\\" b\\\\ n\\n {x}\" { gap: 1 }\n";
+    let element = first(source);
+    let raw = element.text.as_ref().unwrap().raw.clone();
+    assert_eq!(edit::set_text(source, &element, &raw), source);
 }

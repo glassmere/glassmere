@@ -45,7 +45,7 @@ fn without_decimals_the_digits_follow_the_step_up_to_nine() {
     assert_eq!(shown(0.001), "1.000");
     assert_eq!(shown(2.5), "1.0");
     assert_eq!(shown(1.0 / 3.0), "1.000000000");
-    assert_eq!(shown(1e-12), "1");
+    assert_eq!(shown(1e-12), "1.000000000");
     assert_eq!(shown(0.0), "1");
     let fixed = NumberOptions::default().step(0.25).decimals(4);
     assert_eq!(fixed.format(1.0), "1.0000");

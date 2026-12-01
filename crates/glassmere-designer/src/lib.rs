@@ -110,10 +110,11 @@ pub enum Msg {
     PickAt(Point),
     /// Select the element with this [`Element::id`].
     Select(usize),
-    /// The selected element's text, written to the file with `"`, `\` and
-    /// newlines in it escaped. The window's text field shows the text as it is
-    /// written in the file, escapes included, so a text that has escapes in it is
-    /// escaped again by the next change.
+    /// The selected element's text, written to the file between quotes exactly
+    /// as it is given. It is the text as it stands in the file, which is what
+    /// the window's text field shows and sends: a quote in it is written `\"`, a
+    /// backslash `\\` and a newline `\n`, and `{name}` is a value. A quote with no
+    /// backslash before it is not written: the field keeps the text and says so.
     Text(String),
     /// The selected element's class, which is written to the file. Empty removes
     /// it.
@@ -348,9 +349,30 @@ impl App for Designer {
                 self.problem = None;
             }
             Msg::Text(text) => {
+                let mut altered = false;
                 self.edit("text", text.clone(), |source, _, element| {
-                    Some(edit::set_text(source, element, &text))
+                    let changed = edit::set_text(source, element, &text);
+                    // A quote with no backslash ends the text there, and the
+                    // rest is read as what follows it in the file: the file
+                    // would parse, and not hold what was typed. A file that
+                    // does not parse is refused with its error below.
+                    let Ok(markup) = Markup::parse(&changed) else {
+                        return Some(changed);
+                    };
+                    let kept = markup
+                        .element(element.id)
+                        .and_then(|element| element.text.as_ref())
+                        .is_some_and(|written| written.raw == text);
+                    altered = !kept;
+                    kept.then_some(changed)
                 });
+                if altered {
+                    self.drafts.insert("text".to_owned(), text);
+                    self.problem = Some(
+                        "the text would not be read back as it is: write a quote as \\\""
+                            .to_owned(),
+                    );
+                }
             }
             Msg::Class(class) => {
                 self.edit("class", class.clone(), |source, _, element| {

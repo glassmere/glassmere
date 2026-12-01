@@ -3,8 +3,8 @@ use crate::ast::{Component, Element, Node, PropertyKind};
 use crate::eval::Scope;
 use crate::{Markup, MarkupEvent, ShowOptions, Value};
 use glassmere_core::{
-    Button, Collapsible, ComboBox, ImageFit, ImageOptions, Label, Link, NumberOptions, Progress,
-    Shadow, Spinner, Style, Switch, Tab, TextInput, Ui,
+    Button, Checkbox, Collapsible, ComboBox, ImageFit, ImageOptions, Label, Length, Link,
+    NumberOptions, Progress, Radio, Shadow, Spinner, Style, Switch, Tab, TextInput, Ui,
 };
 use std::rc::Rc;
 
@@ -19,24 +19,74 @@ pub(crate) struct Shower<'m, M> {
     pub depth: usize,
 }
 
-/// The key of the node an element becomes. [`Markup::pick`] reads the
-/// element's number back out of it.
-fn key(prefix: &str, id: usize) -> String {
-    format!("{prefix}gm{id}")
+/// Where in its parent's children the elements being shown sit.
+///
+/// A loop adds the position of the item to `full`, so that an element without
+/// `key` is told apart by it. `stable` leaves the position out, and is what an
+/// element with `key` is scoped by: the name of the key says which item it is.
+pub(crate) struct Path {
+    full: String,
+    stable: String,
+}
+
+impl Path {
+    /// The top level of one `show`: `scope` is the place that called it.
+    pub fn top(scope: String) -> Self {
+        Self {
+            stable: scope.clone(),
+            full: scope,
+        }
+    }
+
+    fn within(&self, full: String, stable: String) -> Self {
+        Self {
+            full: format!("{}{full}", self.full),
+            stable: format!("{}{stable}", self.stable),
+        }
+    }
+
+    /// The same part of the key for both: a condition's branch, or a component.
+    fn both(&self, piece: &str) -> Self {
+        self.within(piece.to_owned(), piece.to_owned())
+    }
+}
+
+/// The key of the node an element becomes: the path, the element's `key` if
+/// it has one, and the element's number, which comes last so that
+/// [`Markup::pick`] can read it back out of the end of the key.
+fn key(prefix: &str, id: usize, name: Option<&str>) -> String {
+    match name {
+        Some(name) => format!("{prefix}{name}~gm{id}"),
+        None => format!("{prefix}gm{id}"),
+    }
+}
+
+/// Declares `content` as the widget itself when the element has no style,
+/// and otherwise inside a container that carries the style, for the widgets
+/// whose own API takes none. The container takes the key the widget would have.
+fn boxed<M: 'static>(
+    ui: &mut Ui<'_, M>,
+    style: Option<Style>,
+    content: impl FnOnce(&mut Ui<'_, M>),
+) {
+    match style {
+        None => content(ui),
+        Some(style) => ui.container(style, |ui| ui.keyed("widget", content)),
+    }
 }
 
 impl<M: 'static> Shower<'_, M> {
-    /// `prefix` keeps the keys of siblings apart where a loop, a condition or
+    /// `path` keeps the keys of siblings apart where a loop, a condition or
     /// a component puts the same elements into one parent more than once.
-    pub fn nodes(&mut self, ui: &mut Ui<'_, M>, nodes: &[Node], prefix: &str) {
+    pub fn nodes(&mut self, ui: &mut Ui<'_, M>, nodes: &[Node], path: &Path) {
         for node in nodes {
             match node {
-                Node::Element(element) => self.element(ui, element, prefix),
+                Node::Element(element) => self.element(ui, element, path),
                 Node::If(node) => {
                     if self.scope.eval(&node.test).truthy() {
-                        self.nodes(ui, &node.then, &format!("{prefix}{}t/", node.id));
+                        self.nodes(ui, &node.then, &path.both(&format!("{}t/", node.id)));
                     } else {
-                        self.nodes(ui, &node.otherwise, &format!("{prefix}{}e/", node.id));
+                        self.nodes(ui, &node.otherwise, &path.both(&format!("{}e/", node.id)));
                     }
                 }
                 Node::For(node) => {
@@ -47,7 +97,9 @@ impl<M: 'static> Shower<'_, M> {
                         if let Some(name) = &node.index {
                             self.scope.locals.push((name.clone(), index.into()));
                         }
-                        self.nodes(ui, &node.body, &format!("{prefix}{}[{index}]/", node.id));
+                        let inner =
+                            path.within(format!("{}[{index}]/", node.id), format!("{}/", node.id));
+                        self.nodes(ui, &node.body, &inner);
                         self.scope.locals.truncate(locals);
                     }
                 }
@@ -152,10 +204,12 @@ impl<M: 'static> Shower<'_, M> {
         Some(style)
     }
 
-    fn element(&mut self, ui: &mut Ui<'_, M>, element: &Element, prefix: &str) {
+    fn element(&mut self, ui: &mut Ui<'_, M>, element: &Element, path: &Path) {
+        // With `key`, the name says which item this is, so the position of
+        // the item among those of its loop is left out.
         let key = match self.value(element, "key") {
-            Some(name) => format!("{}:{name}", key(prefix, element.id)),
-            None => key(prefix, element.id),
+            Some(name) => key(&path.stable, element.id, Some(&name.to_string())),
+            None => key(&path.full, element.id, None),
         };
         if let Some(component) = self.markup.components.get(&element.kind) {
             self.component(ui, element, component, &key);
@@ -200,7 +254,7 @@ impl<M: 'static> Shower<'_, M> {
             .collect();
         let outer = std::mem::replace(&mut self.scope.locals, locals);
         self.depth += 1;
-        self.nodes(ui, &component.body, &format!("{key}/"));
+        self.nodes(ui, &component.body, &Path::top(format!("{key}/")));
         self.depth -= 1;
         self.scope.locals = outer;
     }
@@ -210,19 +264,19 @@ impl<M: 'static> Shower<'_, M> {
         let text = self.text(element);
         match element.kind.as_str() {
             "column" => ui.column(style.unwrap_or_default(), |ui| {
-                self.nodes(ui, &element.children, "");
+                self.nodes(ui, &element.children, &Path::top(String::new()));
             }),
             "row" => ui.row(style.unwrap_or_default(), |ui| {
-                self.nodes(ui, &element.children, "");
+                self.nodes(ui, &element.children, &Path::top(String::new()));
             }),
             "box" => ui.container(style.unwrap_or_default(), |ui| {
-                self.nodes(ui, &element.children, "");
+                self.nodes(ui, &element.children, &Path::top(String::new()));
             }),
             "grid" => ui.grid(style.unwrap_or_default(), |ui| {
-                self.nodes(ui, &element.children, "");
+                self.nodes(ui, &element.children, &Path::top(String::new()));
             }),
             "scroll" => ui.scroll(style.unwrap_or_default(), |ui| {
-                self.nodes(ui, &element.children, "");
+                self.nodes(ui, &element.children, &Path::top(String::new()));
             }),
             "spacer" => {
                 let mut style = style.unwrap_or_default();
@@ -263,7 +317,11 @@ impl<M: 'static> Shower<'_, M> {
             "checkbox" => {
                 let send = self.handler(element, "on-toggle", true);
                 let checked = self.current(element, "checked").truthy();
-                ui.checkbox(text, checked, move |checked| send(checked.into()));
+                let mut checkbox = Checkbox::new(text);
+                if let Some(style) = style {
+                    checkbox = checkbox.style(style);
+                }
+                ui.checkbox_with(checkbox, checked, move |checked| send(checked.into()));
             }
             "switch" => {
                 let send = self.handler(element, "on-toggle", true);
@@ -281,7 +339,11 @@ impl<M: 'static> Shower<'_, M> {
                     .current(element, "selected")
                     .number()
                     .map_or(usize::MAX, |selected| selected as usize);
-                ui.radio(text, selected, option, move |option| send(option.into()));
+                let mut radio = Radio::new(text);
+                if let Some(style) = style {
+                    radio = radio.style(style);
+                }
+                ui.radio_with(radio, selected, option, move |option| send(option.into()));
             }
             "slider" => {
                 let send = self.handler(element, "on-change", true);
@@ -289,13 +351,15 @@ impl<M: 'static> Shower<'_, M> {
                 let maximum = self.number(element, "max").unwrap_or(100.0).max(minimum);
                 let step = self.number(element, "step").unwrap_or(1.0);
                 let value = self.current(element, "value").number().unwrap_or(minimum);
-                ui.slider(
-                    text,
-                    value.clamp(minimum, maximum),
-                    minimum..=maximum,
-                    step,
-                    move |value| send(value.into()),
-                );
+                boxed(ui, style, |ui| {
+                    ui.slider(
+                        text,
+                        value.clamp(minimum, maximum),
+                        minimum..=maximum,
+                        step,
+                        move |value| send(value.into()),
+                    );
+                });
             }
             "input" => {
                 let send = self.handler(element, "on-change", true);
@@ -355,7 +419,20 @@ impl<M: 'static> Shower<'_, M> {
                 }
                 ui.progress(progress, self.number(element, "value"));
             }
-            "spinner" => ui.spinner(Spinner::new(text)),
+            "spinner" => {
+                let mut spinner = Spinner::new(text);
+                if let Some(mut style) = style {
+                    // The spinner's own style is 24 square, and a size left
+                    // to the layout would be none.
+                    for side in [&mut style.width, &mut style.height] {
+                        if matches!(side, Length::Auto) {
+                            *side = Length::Px(24.0);
+                        }
+                    }
+                    spinner = spinner.style(style);
+                }
+                ui.spinner(spinner);
+            }
             "combo" => {
                 let send = self.handler(element, "on-choose", true);
                 let items: Vec<String> = self
@@ -407,16 +484,32 @@ impl<M: 'static> Shower<'_, M> {
                     .collect();
                 let tabs: Vec<Tab> = pages.iter().map(|page| Tab::new(self.text(page))).collect();
                 let selected = self.current(element, "selected").number().unwrap_or(0.0) as usize;
-                ui.tabs(
-                    selected.min(tabs.len().saturating_sub(1)),
-                    &tabs,
-                    move |index| send(index.into()),
-                    |ui, index| {
-                        if let Some(page) = pages.get(index) {
-                            self.nodes(ui, &page.children, "");
-                        }
-                    },
-                );
+                boxed(ui, style, |ui| {
+                    ui.tabs(
+                        selected.min(tabs.len().saturating_sub(1)),
+                        &tabs,
+                        move |index| send(index.into()),
+                        |ui, index| {
+                            let Some(page) = pages.get(index) else {
+                                return;
+                            };
+                            let children = Path::top(String::new());
+                            match self.style(ui, page) {
+                                None => self.nodes(ui, &page.children, &children),
+                                // The page is declared in a container that
+                                // carries the tab's style, and is the element
+                                // that a click leads back to.
+                                Some(style) => {
+                                    ui.keyed(key("", page.id, None), |ui| {
+                                        ui.container(style, |ui| {
+                                            self.nodes(ui, &page.children, &children);
+                                        });
+                                    });
+                                }
+                            }
+                        },
+                    );
+                });
             }
             "collapsible" => {
                 let send = self.handler(element, "on-toggle", true);
@@ -430,7 +523,7 @@ impl<M: 'static> Shower<'_, M> {
                     open,
                     move |open| send(open.into()),
                     |ui| {
-                        self.nodes(ui, &element.children, "");
+                        self.nodes(ui, &element.children, &Path::top(String::new()));
                     },
                 );
             }

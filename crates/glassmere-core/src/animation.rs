@@ -65,13 +65,14 @@ impl Easing {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Transition {
     /// How long the change takes once it starts, not counting `delay`. With a
-    /// zero duration the new value is shown at once, whatever the delay.
+    /// zero duration the new value appears all at once, when the delay has
+    /// passed.
     pub duration: Duration,
     /// The timing curve applied to the progress through `duration`.
     pub easing: Easing,
     /// How long to wait after the change before the animation starts, showing
-    /// the old value meanwhile. With a zero `duration` the delay does not hold
-    /// the new value back; the node is only redrawn until it has passed.
+    /// the old value meanwhile; this holds for a zero `duration` too, which
+    /// then switches to the new value when the delay has passed.
     pub delay: Duration,
 }
 
@@ -98,9 +99,12 @@ impl Transition {
 
     /// Eased progress at `elapsed` since the start, and whether it finished.
     pub(crate) fn progress(&self, elapsed: Duration) -> (f32, bool) {
-        let active = elapsed.saturating_sub(self.delay);
-        if self.duration.is_zero() || active >= self.duration {
-            return (1.0, elapsed >= self.delay);
+        if elapsed < self.delay {
+            return (0.0, false);
+        }
+        let active = elapsed - self.delay;
+        if active >= self.duration {
+            return (1.0, true);
         }
         let linear = active.as_secs_f32() / self.duration.as_secs_f32();
         (self.easing.apply(linear), false)

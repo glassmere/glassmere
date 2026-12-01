@@ -164,16 +164,24 @@ fn a_result_arrives_in_the_next_batch_beside_the_input_waiting_for_it() {
     assert_eq!(ui.state().views.get(), before + 1);
 }
 
-/// The key is shared by jobs of one result type only: a job whose result is of
-/// another type, under the same key, does not supersede the first.
+/// A newer job under a key supersedes the older one whatever type of value
+/// each sends: the first job here would answer after 100 ms with a number, and
+/// the second, under the same key, answers at once with text. Only the text
+/// arrives.
 #[test]
-fn the_same_key_supersedes_only_within_one_result_type() {
+fn a_newer_job_under_the_same_key_supersedes_the_older_whatever_it_sends() {
     let mut ui = Harness::app(Size::new(300.0, 200.0), Counter::default());
     ui.send(Msg::Same);
-    until(&mut ui, |app| !app.got.is_empty() && !app.names.is_empty());
+    until(&mut ui, |app| !app.names.is_empty());
+    // Well past the time the first job would have answered.
+    let start = std::time::Instant::now();
+    while start.elapsed() < Duration::from_millis(400) {
+        ui.run();
+        std::thread::sleep(Duration::from_millis(10));
+    }
     assert_eq!(
         (ui.state().got.clone(), ui.state().names.clone()),
-        (vec![1], vec!["text".to_owned()])
+        (Vec::<u32>::new(), vec!["text".to_owned()])
     );
 }
 

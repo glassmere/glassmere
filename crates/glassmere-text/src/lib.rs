@@ -769,7 +769,14 @@ impl TextSystem {
         }
         result.clusters.sort_by_key(|cluster| cluster.bytes.start);
         result.carets.sort_by_key(|caret| caret.byte);
-        if let Some(last) = result.clusters.last() {
+        // A text that ends in a line break ends on an empty line, which has a
+        // stop at the end offset already.
+        if let Some(last) = result.clusters.last()
+            && result
+                .carets
+                .last()
+                .is_none_or(|stop| stop.byte != text.len())
+        {
             result.carets.push(CaretStop {
                 byte: text.len(),
                 rect: Rect {

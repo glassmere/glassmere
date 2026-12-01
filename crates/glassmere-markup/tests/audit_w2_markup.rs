@@ -125,7 +125,10 @@ fn a_reloaded_view_keeps_how_far_a_scroll_view_is_scrolled() {
             values: Values::new(),
         },
     );
-    let scroll = harness.find(&["gm0", "gm2"]);
+    // The column is the view's first element, and the scroll view its second child.
+    let context = harness.context();
+    let column = context.node(context.root()).unwrap().children[0];
+    let scroll = context.node(column).unwrap().children[1];
     let center = harness.context().node(scroll).unwrap().bounds;
     harness.event(glassmere_core::Event::PointerMoved(
         glassmere_scene::Point {
@@ -167,48 +170,49 @@ impl App for Two {
         self.values.apply(&event);
     }
     fn view(&self, ui: &mut Ui<'_, MarkupEvent>) {
-        let show = |ui: &mut Ui<'_, MarkupEvent>, markup: &Markup| {
-            markup.show(ui, &self.values, |event| event)
-        };
         if self.boxed {
-            ui.column(Style::default(), |ui| show(ui, &self.first));
+            ui.column(Style::default(), |ui| {
+                self.first.show(ui, &self.values, |event| event);
+            });
         } else {
-            show(ui, &self.first);
+            self.first.show(ui, &self.values, |event| event);
         }
         ui.label("A widget declared in Rust");
         if self.boxed {
-            ui.column(Style::default(), |ui| show(ui, &self.second));
+            ui.column(Style::default(), |ui| {
+                self.second.show(ui, &self.values, |event| event);
+            });
         } else {
-            show(ui, &self.second);
+            self.second.show(ui, &self.values, |event| event);
         }
     }
 }
 
-/// Two files directly under one parent share the keys `gm0`, ...; each in a container of its own
-/// they show beside a widget declared in Rust.
+/// Two files show beside a widget declared in Rust, each in a container of its own or both
+/// directly under one parent: the keys of a view begin with the place that declared it.
 #[test]
-fn two_files_and_a_rust_widget_share_a_window_when_each_file_has_a_container() {
-    let beside = |boxed: bool| {
-        std::panic::catch_unwind(move || {
-            let harness = Harness::app(
-                Size::new(400.0, 300.0),
-                Two {
-                    first: Markup::parse("label \"from the first file\"").unwrap(),
-                    second: Markup::parse("label \"from the second file\"").unwrap(),
-                    values: Values::new(),
-                    boxed,
-                },
+fn two_files_and_a_rust_widget_share_a_window() {
+    for boxed in [true, false] {
+        let harness = Harness::app(
+            Size::new(400.0, 300.0),
+            Two {
+                first: Markup::parse("label \"from the first file\"").unwrap(),
+                second: Markup::parse("label \"from the second file\"").unwrap(),
+                values: Values::new(),
+                boxed,
+            },
+        );
+        for label in [
+            "from the first file",
+            "A widget declared in Rust",
+            "from the second file",
+        ] {
+            assert!(
+                harness.query_label(label).is_some(),
+                "{label}, boxed: {boxed}"
             );
-            [
-                "from the first file",
-                "A widget declared in Rust",
-                "from the second file",
-            ]
-            .map(|label| harness.query_label(label).is_some())
-        })
-    };
-    assert_eq!(beside(true).unwrap(), [true, true, true]);
-    assert!(beside(false).is_err(), "duplicate widget key `gm0`");
+        }
+    }
 }
 
 /// The outline lists `Markup::nodes`, which leaves out the bodies of components; a click in

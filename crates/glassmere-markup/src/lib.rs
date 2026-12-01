@@ -23,9 +23,16 @@
 //! comment, or at the `}` that closes its element's braces; an open bracket
 //! or brace carries it over lines. A property the element does not know is a
 //! style property, in the stylesheet's own syntax (`padding: 12`,
-//! `hover.background: #22b0a0`). A class or style property on a `checkbox`,
-//! `radio`, `slider`, `spinner`, `tabs` or `tab` is accepted and has no
-//! effect.
+//! `hover.background: #22b0a0`). A `checkbox` and a `radio` take the style in
+//! place of their default one, a button's, and style properties written on
+//! the element are laid over a button's style, so `background` alone keeps its
+//! padding; a `spinner` takes it in place of 24 by 24, and a width or height
+//! the style leaves out stays 24. A `slider`, `tabs` and `tab`
+//! have no style of their own: when the element has a class, a style property
+//! or the ring of [`ShowOptions::selected`], it is declared inside a box that
+//! carries the style, around the slider, around the tab strip and page of
+//! `tabs`, and around the content of a `tab`, which is declared only while
+//! that tab is shown. Without any of them no box is added.
 //!
 //! | Element | Text | Properties | Events |
 //! |---|---|---|---|
@@ -48,9 +55,17 @@
 //! Every element except a `tab` also takes `enabled`, `tooltip` and `key`. A
 //! `tab` shows only its text and what is inside it. A use of a component
 //! takes `key` and the parameters of its component; `enabled` and `tooltip`
-//! have no meaning of their own there. `key` adds a name to the element's
-//! identity. Inside a loop the identity also includes the item's position,
-//! so `key` does not keep an element's state with an item that moves.
+//! have no meaning of their own there.
+//!
+//! `key: value` names the element by the value, scoped to the parent it is
+//! declared in. Without `key`, an element in a loop is named by its position
+//! in the loop, so when the loop reorders, focus, scroll position and a
+//! field's caret stay with the position; with `key: item.id` they stay with
+//! the item. Two elements in one parent may not have the same key, in a loop
+//! or not: a debug build panics with `duplicate widget key`. In nested loops
+//! the key has to differ between all the items of the inner loop over all the
+//! items of the outer one, such as `key: "{a.id}-{b.id}"`. Two loops in one
+//! parent do not share keys.
 //!
 //! Values are expressions over the application's [`Values`]: names and
 //! `a.b` paths, numbers, `"text with {names}"`, `true`, `false`, `none`,
@@ -131,8 +146,9 @@ pub struct ShowOptions {
 impl ShowOptions {
     /// A copy with `selected` set: the element to draw a ring around, by
     /// [`Element::id`], or `None` for no ring. The ring is part of the
-    /// element's style, so none is drawn around a `checkbox`, `radio`,
-    /// `slider`, `spinner`, `tabs` or `tab`, or around the use of a component.
+    /// element's style, so none is drawn around the use of a component. Around
+    /// a `slider`, `tabs` or `tab` it is drawn on the box that carries their
+    /// style, and a `tab` has one only while it is the tab shown.
     pub fn selected(mut self, element: Option<usize>) -> Self {
         self.selected = element;
         self
@@ -169,6 +185,13 @@ impl Markup {
     }
 
     /// Declares the view. Every widget's message is `on` of what it sent.
+    ///
+    /// The keys of the view's top-level elements begin with the file, line and
+    /// column of this call, so views declared by calls at different places do
+    /// not share keys under one parent. Views declared by one call, such as in
+    /// a loop or in a helper that is called twice under the same parent, do:
+    /// a debug build panics with `duplicate widget key`. Each in a container of
+    /// its own (`ui.column(..)`) they do not.
     #[track_caller]
     pub fn show<M: 'static>(
         &self,
@@ -189,6 +212,10 @@ impl Markup {
         options: &ShowOptions,
         on: impl Fn(MarkupEvent) -> M + 'static,
     ) {
+        // Where the view is declared names the keys of its top level, so that
+        // views declared one after another in one parent do not share keys.
+        let site = std::panic::Location::caller();
+        let scope = format!("{}:{}:{}/", site.file(), site.line(), site.column());
         show::Shower {
             markup: self,
             scope: eval::Scope::new(values),
@@ -196,7 +223,7 @@ impl Markup {
             options,
             depth: 0,
         }
-        .nodes(ui, &self.nodes, "");
+        .nodes(ui, &self.nodes, &show::Path::top(scope));
     }
 
     /// The values of the file's `data` block: what it is previewed with, and

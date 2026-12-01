@@ -43,7 +43,8 @@ const CHANGE_LOG: usize = 64;
 ///
 /// Offsets into the text are counted in chars. A position is a line and a byte
 /// column within it, as [`position`](Self::position) and
-/// [`offset`](Self::offset) convert them.
+/// [`offset`](Self::offset) convert them. Lines end at `\n` only (see
+/// [`len_lines`](Self::len_lines)).
 #[derive(Clone, Debug)]
 pub struct TextDocument {
     rope: Rope,
@@ -146,15 +147,14 @@ impl TextDocument {
     }
     /// The number of lines, at least one: an empty document has one empty line, and
     /// a line break at the very end starts another. A line break is `\n`, which is
-    /// what `\r\n` and `\r` become when text is loaded or inserted, or one of U+000B, U+000C,
-    /// U+0085, U+2028 and U+2029, which [`line`](Self::line) keeps at the end of its
-    /// line.
+    /// what `\r\n` and `\r` become when text is loaded or inserted, and nothing
+    /// else: U+000B, U+000C, U+0085, U+2028 and U+2029 are ordinary characters
+    /// inside a line, here and in every other method of the document.
     pub fn len_lines(&self) -> usize {
         self.rope.len_lines()
     }
 
-    /// Line content without its `\n`. The other line breaks listed at
-    /// [`len_lines`](Self::len_lines) stay at the end of the line.
+    /// Line content without its `\n`; an empty string past the last line.
     pub fn line(&self, line: usize) -> String {
         if line >= self.len_lines() {
             return String::new();

@@ -79,7 +79,7 @@ pub struct TextStyle {
     /// The block belongs to right-to-left UI: with `align` at `Start`, wrapped
     /// lines sit at the right edge whatever their content, and `End` puts them
     /// at the left edge. Left-to-right UI keeps each line on the side its own
-    /// content asks for.
+    /// content asks for. A block that is not wrapped is not affected.
     pub rtl: bool,
     /// The direction the paragraph starts in, whatever its first strong
     /// character is: `Some(true)` for right to left, `Some(false)` for left to
@@ -194,7 +194,9 @@ pub struct TextGeometry {
     pub size: Size,
     /// The places a caret can be, sorted by byte offset: at the start of every
     /// grapheme that is laid out, at the start of every empty line, and at the
-    /// end of the text. The offset just before a line break has none.
+    /// end of the text. The offset just before a line break has none, and no
+    /// offset has two: the end of a text that ends in a line break is the start
+    /// of its last, empty line.
     pub carets: Vec<CaretStop>,
     /// The graphemes that are laid out on a line, each with its box, sorted by
     /// where it starts in the text. A line break is not one.
@@ -204,15 +206,25 @@ pub struct TextGeometry {
 }
 
 impl TextGeometry {
-    /// The caret rectangle at a byte offset. An offset that is not a caret stop,
-    /// such as the one just before a line break, gives the last stop in `carets`,
-    /// and a block without any gives an empty rectangle.
+    /// The caret rectangle at a byte offset: that of its stop in `carets`. An
+    /// offset without a stop that a grapheme ends at, such as the one just
+    /// before a line break, gives the trailing edge of that grapheme, which is
+    /// the end of its line. Any other offset, such as one inside a grapheme,
+    /// gives the last stop in `carets`, and a block without any gives an empty
+    /// rectangle.
     pub fn caret(&self, byte: usize) -> Rect {
         self.carets
             .iter()
             .find(|stop| stop.byte == byte)
-            .or(self.carets.last())
-            .map_or(Rect::default(), |stop| stop.rect)
+            .map(|stop| stop.rect)
+            .or_else(|| {
+                self.clusters
+                    .iter()
+                    .find(|cluster| cluster.bytes.end == byte)
+                    .map(|cluster| Self::edge(cluster, false))
+            })
+            .or(self.carets.last().map(|stop| stop.rect))
+            .unwrap_or_default()
     }
 
     /// The byte offset at an edge of the grapheme nearest to `point`, which is
@@ -221,18 +233,35 @@ impl TextGeometry {
     /// grapheme within it; the offset is the start of that grapheme, or its end
     /// when `point` is past its middle (the other way round in a right-to-left
     /// grapheme). A point past the end of a line is placed at its end. An empty
-    /// line holds no grapheme, so a point on one gives an offset on a
-    /// neighbouring line. A block without graphemes gives the nearest caret stop.
+    /// line holds no grapheme: a point inside it, or nearer to it than to any
+    /// grapheme, gives the start of that line. A block without graphemes gives
+    /// the nearest caret stop.
     pub fn hit(&self, point: Point) -> usize {
-        if let Some(cluster) = self.clusters.iter().min_by(|a, b| {
+        let vertical =
+            |y: f32, height: f32| (y - point.y).max(0.0) + (point.y - y - height).max(0.0);
+        let nearest = self.clusters.iter().min_by(|a, b| {
             let distance = |cluster: &TextCluster| {
                 let rect = cluster.rect;
-                let dy = (rect.y - point.y).max(0.0) + (point.y - rect.y - rect.height).max(0.0);
                 let dx = (rect.x - point.x).max(0.0) + (point.x - rect.x - rect.width).max(0.0);
-                dy * 10000.0 + dx
+                vertical(rect.y, rect.height) * 10000.0 + dx
             };
             distance(a).total_cmp(&distance(b))
-        }) {
+        });
+        let blank = self
+            .lines
+            .iter()
+            .filter(|line| line.bytes.is_empty())
+            .min_by(|a, b| vertical(a.y, a.height).total_cmp(&vertical(b.y, b.height)));
+        if let Some(line) = blank {
+            let inside = point.y >= line.y && point.y < line.y + line.height;
+            let closer = nearest.is_none_or(|cluster| {
+                vertical(line.y, line.height) < vertical(cluster.rect.y, cluster.rect.height)
+            });
+            if inside || closer {
+                return line.bytes.start;
+            }
+        }
+        if let Some(cluster) = nearest {
             return if (point.x < cluster.rect.x + cluster.rect.width / 2.0) != cluster.rtl {
                 cluster.bytes.start
             } else {
@@ -243,14 +272,8 @@ impl TextGeometry {
             .iter()
             .min_by(|a, b| {
                 let distance = |stop: &CaretStop| {
-                    let vertical = if point.y < stop.rect.y {
-                        stop.rect.y - point.y
-                    } else if point.y > stop.rect.y + stop.rect.height {
-                        point.y - stop.rect.y - stop.rect.height
-                    } else {
-                        0.0
-                    };
-                    vertical * 10000.0 + (point.x - stop.rect.x).abs()
+                    vertical(stop.rect.y, stop.rect.height) * 10000.0
+                        + (point.x - stop.rect.x).abs()
                 };
                 distance(a).total_cmp(&distance(b))
             })
@@ -520,8 +543,9 @@ pub trait TextMeasurer {
 /// under 1 pixel count as 1. With `TextWrap::Word` and a finite width, a line
 /// holds as many cells as fit in the width, at least one, and breaks after
 /// that many graphemes, not at word boundaries; otherwise only line breaks
-/// end lines. With `rtl` set and a finite width, every line is shifted to the
-/// right edge of that width, wrapped or not. `align`, `weight`, `italic` and
+/// end lines. With `TextWrap::Word`, `rtl` set and a finite width, every line
+/// is shifted to the right edge of that width; without wrapping `rtl` moves
+/// nothing, as in `TextSystem` in `glassmere-text`. `align`, `weight`, `italic` and
 /// `family` have no effect. Characters in U+0590 to U+08FF, U+FB1D to U+FDFF and
 /// U+FE70 to U+FEFF, which include Hebrew and Arabic, are right to left and
 /// other letters and digits are left to right; any other character takes the
@@ -548,7 +572,7 @@ impl TextMeasurer for MonospaceMeasurer {
         };
         let extent = |count: usize| {
             let shift = match width {
-                Some(width) if style.rtl && width.is_finite() => {
+                Some(width) if style.rtl && style.wrap == TextWrap::Word && width.is_finite() => {
                     (width - count as f32 * advance).max(0.0)
                 }
                 _ => 0.0,
@@ -639,7 +663,7 @@ impl TextMeasurer for MonospaceMeasurer {
                 order.reverse();
             }
             let shift = match width {
-                Some(width) if style.rtl && width.is_finite() => {
+                Some(width) if style.rtl && style.wrap == TextWrap::Word && width.is_finite() => {
                     (width - items.len() as f32 * advance).max(0.0)
                 }
                 _ => 0.0,
@@ -819,12 +843,12 @@ mod tests {
 
     #[test]
     fn empty_lines_of_right_to_left_text_take_the_whole_width() {
-        let rtl = style(10.0, TextWrap::None, true, None);
+        let rtl = style(10.0, TextWrap::Word, true, None);
         assert_eq!(measured("", &rtl, Some(100.0)).width, 100.0);
         assert_eq!(measured("a\n", &rtl, Some(100.0)).width, 100.0);
         // At this size the five items lose a little in rounding, so only an
         // empty line reaches the width exactly.
-        let rtl = style(26.45, TextWrap::None, true, None);
+        let rtl = style(26.45, TextWrap::Word, true, None);
         for text in ["\nxxxxx", "xxxxx\n\nxxxxx"] {
             let size = measured(text, &rtl, Some(759.09));
             assert_eq!(size.width, 759.09, "{text:?}");

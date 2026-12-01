@@ -17,10 +17,10 @@ fn carets(document: &TextDocument) -> Vec<(usize, usize)> {
         .collect()
 }
 
-/// A line break is `\n` or one of the other breaks the rope counts; `line`
-/// strips only `\n`, so the others stay at the end of their line.
+/// A line break is `\n`, which is what `\r\n` and `\r` become; the other
+/// Unicode line breaks are ordinary characters inside a line.
 #[test]
-fn lines_break_where_the_rope_breaks() {
+fn lines_break_at_line_feeds() {
     for text in ["", "a", "a\n", "a\r\nb", "a\rb"] {
         let document = TextDocument::from_text(text);
         let breaks =
@@ -30,8 +30,8 @@ fn lines_break_where_the_rope_breaks() {
     assert_eq!(TextDocument::from_text("a\r\nb").len_chars(), 3);
     for other in ['\u{b}', '\u{c}', '\u{85}', '\u{2028}', '\u{2029}'] {
         let document = TextDocument::from_text(&format!("a{other}b"));
-        assert_eq!(document.len_lines(), 2, "{other:?}");
-        assert_eq!(document.line(0), format!("a{other}"));
+        assert_eq!(document.len_lines(), 1, "{other:?}");
+        assert_eq!(document.line(0), format!("a{other}b"));
         assert_eq!(document.len_chars(), 3);
     }
 }
@@ -393,8 +393,9 @@ fn column_widths_are_limited() {
     );
 }
 
+/// `select` and `reveal` do not change `scroll_offset`; only `scroll_to` does.
 #[test]
-fn a_list_state_has_no_scroll_offset_of_its_own() {
+fn selecting_and_revealing_leave_the_scroll_offset_alone() {
     let mut state = ListState::default();
     state.select(Some(ItemId(3)));
     state.reveal(ItemId(4));
@@ -456,9 +457,8 @@ fn is_misuse(height: f32, row_height: f32, overscan: usize, grid: bool) -> bool 
     .is_err()
 }
 
-/// A list rejects a `height` that is not finite and positive, a `row_height`
-/// under 1 and an `overscan` over 128; a grid rejects the last two, and of the
-/// heights only an infinite one, because its body is at least 1 high.
+/// A list, a tree and a grid reject a `height` that is not finite and
+/// positive, a `row_height` under 1 and an `overscan` over 128.
 #[cfg(debug_assertions)]
 #[test]
 fn the_options_limits_of_the_docs() {
@@ -472,6 +472,6 @@ fn the_options_limits_of_the_docs() {
     }
     for height in [0.0, -5.0, f32::NAN] {
         assert!(is_misuse(height, 32.0, 2, false));
-        assert!(!is_misuse(height, 32.0, 2, true));
+        assert!(is_misuse(height, 32.0, 2, true));
     }
 }

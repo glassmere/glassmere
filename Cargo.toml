@@ -62,7 +62,9 @@ glassmere-markup = { path = "crates/glassmere-markup", version = "0.2.0" }
 bitflags = "2.13"
 hashbrown = { version = "0.17", default-features = false, features = ["default-hasher"] }
 libm = "0.2"
-ropey = "1.6"
+# Without `unicode_lines` (and `cr_lines`) the rope counts only `\n` as a line break,
+# which is the one `TextDocument` defines; `simd` is kept for speed.
+ropey = { version = "1.6", default-features = false, features = ["simd"] }
 serde = { version = "1.0.229", default-features = false, features = ["derive", "alloc"] }
 tracing = { version = "0.1.44", default-features = false }
 taffy = { version = "0.16", default-features = false, features = ["taffy_tree", "flexbox", "grid"] }

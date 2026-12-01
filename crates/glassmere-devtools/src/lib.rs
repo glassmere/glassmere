@@ -585,7 +585,8 @@ pub struct Inspector {
     tree: ListState,
     events: ListState,
     frames: ListState,
-    seen_events: usize,
+    /// The sequence number of the newest event at the last `sync`.
+    seen_events: Option<u64>,
     seen_frames: u64,
 }
 
@@ -599,7 +600,7 @@ impl Default for Inspector {
             tree: ListState::default(),
             events: ListState::default(),
             frames: ListState::default(),
-            seen_events: 0,
+            seen_events: None,
             seen_frames: 0,
         }
     }
@@ -662,15 +663,16 @@ impl Inspector {
     }
 
     /// Notes that the host has replaced the model. The Events list scrolls to the
-    /// newest event when the number of events in the model differs from the last
-    /// call, so not while a full recorder keeps it at its capacity; the Frames
-    /// list scrolls to the newest frame when that frame's number differs from the
-    /// last call's.
+    /// newest event when that event's [`EventRecord::sequence`] differs from the
+    /// last call's, which it does with every event the recorder is given, a full
+    /// recorder included; the Frames list scrolls to the newest frame when that
+    /// frame's number differs from the last call's.
     pub fn sync(&mut self, model: &InspectorModel) {
-        if model.events.len() != self.seen_events {
-            self.seen_events = model.events.len();
-            if let Some(last) = model.events.last() {
-                self.events.reveal(ItemId(last.sequence));
+        let newest = model.events.last().map(|event| event.sequence);
+        if newest != self.seen_events {
+            self.seen_events = newest;
+            if let Some(sequence) = newest {
+                self.events.reveal(ItemId(sequence));
             }
         }
         if let Some(last) = model.frames.last()

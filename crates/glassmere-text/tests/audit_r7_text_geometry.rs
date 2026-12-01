@@ -44,8 +44,10 @@ fn a_line_break_has_no_cluster_and_the_offset_before_it_no_caret_stop() {
     // One pixel wide and as tall as the line.
     assert!(geometry.carets.iter().all(|c| c.rect.width == 1.0));
     assert!(geometry.carets.iter().all(|c| c.rect.height == 28.0));
-    // The offset before the break is not a stop, so `caret` gives the last one.
-    assert_eq!(geometry.caret(1), geometry.caret(3));
+    // The offset before the break is not a stop, so `caret` gives the end of
+    // the line that the grapheme before it is on.
+    assert_eq!(geometry.caret(1), geometry.caret_at(1, Affinity::Upstream));
+    assert_eq!(geometry.caret(1).y, 0.0);
     assert_eq!(geometry.lines[0].bytes, 0..1);
     assert_eq!(geometry.lines[1].bytes, 2..3);
     // `Upstream` finds it from the grapheme before.

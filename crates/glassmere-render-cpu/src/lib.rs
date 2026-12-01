@@ -881,23 +881,28 @@ impl CpuRenderer {
                     offset,
                     inset,
                 } => {
-                    let cast = Rect {
-                        x: rect.x + offset.x,
-                        y: rect.y + offset.y,
-                        ..*rect
-                    };
-                    // A blur reaches about three standard deviations out.
-                    let reach = if *inset { 0.0 } else { spread + 3.0 * blur };
-                    let touched = Rect {
-                        x: cast.x - reach,
-                        y: cast.y - reach,
-                        width: cast.width + 2.0 * reach,
-                        height: cast.height + 2.0 * reach,
+                    // A blur reaches about three standard deviations out; an
+                    // inset shadow never leaves the rectangle it darkens.
+                    let touched = if *inset {
+                        *rect
+                    } else {
+                        let reach = 3.0 * blur.max(0.0);
+                        let half = [
+                            (rect.width / 2.0 + spread).max(0.0),
+                            (rect.height / 2.0 + spread).max(0.0),
+                        ];
+                        Rect {
+                            x: rect.x + rect.width / 2.0 + offset.x - half[0] - reach,
+                            y: rect.y + rect.height / 2.0 + offset.y - half[1] - reach,
+                            width: (half[0] + reach) * 2.0,
+                            height: (half[1] + reach) * 2.0,
+                        }
                     };
                     let visible = surface.pixels(clip.intersect(touched));
                     if visible[2] > 0 && visible[3] > 0 && color.3 > 0 {
                         self.shadow(
-                            surface, visible, cast, *radius, *color, *blur, *spread, *inset,
+                            surface, visible, *rect, *radius, *color, *blur, *spread, *offset,
+                            *inset,
                         );
                     }
                 }
@@ -1224,6 +1229,9 @@ impl CpuRenderer {
 
     /// A blurred rounded rectangle, by the same approximation the GPU uses:
     /// four Gaussian-weighted samples of an erf-integrated rounded profile.
+    /// The blurred shape is `rect` grown by `spread` on every side and moved by
+    /// `offset`. An outer shadow is that shape; an inset one is what the shape
+    /// does not cover, inside the unmoved `rect`.
     #[allow(clippy::too_many_arguments)]
     fn shadow(
         &self,
@@ -1234,17 +1242,24 @@ impl CpuRenderer {
         color: Color,
         blur: f32,
         spread: f32,
+        offset: Point,
         inset: bool,
     ) {
+        // A spread that eats the rectangle leaves nothing to blur: an outer
+        // shadow is not drawn, and an inset one darkens all of `rect`.
         let half = [
-            rect.width / 2.0 + if inset { 0.0 } else { spread },
-            rect.height / 2.0 + if inset { 0.0 } else { spread },
+            (rect.width / 2.0 + spread).max(0.0),
+            (rect.height / 2.0 + spread).max(0.0),
         ];
-        if half[0] <= 0.0 || half[1] <= 0.0 {
+        let empty = half[0] <= 0.0 || half[1] <= 0.0;
+        if empty && !inset {
             return;
         }
-        let centre = [rect.x + rect.width / 2.0, rect.y + rect.height / 2.0];
-        let corner = (radius + if inset { 0.0 } else { spread }).clamp(0.0, half[0].min(half[1]));
+        let centre = [
+            rect.x + rect.width / 2.0 + offset.x,
+            rect.y + rect.height / 2.0 + offset.y,
+        ];
+        let corner = (radius + spread).clamp(0.0, half[0].min(half[1]));
         let sigma = blur.max(0.0);
         let rgb = [color.0, color.1, color.2];
         let stride = surface.pixmap.width() as usize * 4;
@@ -1272,7 +1287,9 @@ impl CpuRenderer {
             let start = (visible[1] + row) as usize * stride + visible[0] as usize * 4;
             for column in 0..visible[2] {
                 let x = origin[0] + ((visible[0] + column) as f32 + 0.5) / scale - centre[0];
-                let mut coverage = if sigma <= 0.0 {
+                let mut coverage = if empty {
+                    0.0
+                } else if sigma <= 0.0 {
                     rounded_coverage([x, y], half, corner)
                 } else {
                     rounded_box_shadow(half, [x, y], sigma, corner)

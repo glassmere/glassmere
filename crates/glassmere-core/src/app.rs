@@ -719,9 +719,15 @@ impl<M: 'static> Effects<'_, M> {
     }
 
     /// Runs `job` on a thread of its own. What it sends arrives as
-    /// `message(value)`, in batches of its own; a newer job under the same
-    /// key supersedes this one, and nothing a superseded or cancelled job
-    /// sends arrives.
+    /// `message(value)` in the next batch after it was sent, beside whatever
+    /// else is waiting for that batch; a batch takes at most 256 values per
+    /// result type, and the rest wait for the next one.
+    ///
+    /// Starting a job cancels the job that ran under the same `key`, whatever
+    /// type that one sends: its [`Cancel`] is set, so `cancelled()` is true
+    /// for it, and nothing it sends arrives, including what it had already
+    /// sent. The same holds after [`Effects::cancel`]. The returned
+    /// [`Cancel`] stops this job alone.
     #[cfg(feature = "std")]
     pub fn spawn<T: Send + 'static>(
         &mut self,
@@ -732,6 +738,14 @@ impl<M: 'static> Effects<'_, M> {
         let key = key.into();
         let kind = TypeId::of::<T>();
         let requests = self.requests();
+        // Jobs live in one table per result type, and a table only supersedes
+        // within itself, so the older job under this key in any other table
+        // is stopped here.
+        for (other, tasks) in requests.tasks.iter_mut() {
+            if *other != kind {
+                tasks.cancel(&key);
+            }
+        }
         let wake = requests.wake.clone();
         let tasks = requests
             .tasks
@@ -749,7 +763,9 @@ impl<M: 'static> Effects<'_, M> {
         cancel
     }
 
-    /// Stops the job under this key, whatever it sends.
+    /// Stops the job under this key, whatever type it sends: its [`Cancel`]
+    /// is set, and nothing it sends arrives, including what it had sent
+    /// before. [`Effects::running`] is false for the key from then on.
     #[cfg(feature = "std")]
     pub fn cancel(&mut self, key: &str) {
         for tasks in self.requests().tasks.values_mut() {
@@ -757,7 +773,9 @@ impl<M: 'static> Effects<'_, M> {
         }
     }
 
-    /// Whether a job under this key is still running.
+    /// Whether a job under this key is still running: it was started with
+    /// [`Effects::spawn`], has not been cancelled or superseded, and has not
+    /// yet dropped its [`TaskSender`], whatever type it sends.
     #[cfg(feature = "std")]
     pub fn running(&self, key: &str) -> bool {
         self.sink_ref()
@@ -767,8 +785,11 @@ impl<M: 'static> Effects<'_, M> {
             .any(|tasks| tasks.running(key))
     }
 
-    /// A channel for values from anywhere: each arrives as `message(value)`,
-    /// in a batch of its own. Typically opened in `init`.
+    /// A channel for values from anywhere: each arrives as `message(value)`
+    /// in the next batch after it was sent, beside whatever else is waiting
+    /// for that batch; a batch takes at most 256 values from one channel, and
+    /// the rest wait for the next one. A channel has no key: nothing
+    /// supersedes or cancels it. Typically opened in `init`.
     #[cfg(feature = "std")]
     pub fn channel<T: Send + 'static>(
         &mut self,

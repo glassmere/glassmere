@@ -378,13 +378,17 @@ pub enum Primitive {
         /// Whether the ramp is radial, centred on `from`, rather than linear.
         radial: bool,
     },
-    /// A blurred rounded rectangle, drawn at its place in the list. An outer
-    /// shadow also covers the area under `rect` itself; an `inset` one instead
-    /// darkens the inside of `rect` from its edges. `blur` is the standard
-    /// deviation of a Gaussian in logical pixels, and `spread` grows the
-    /// rectangle on every side before blurring it. For an inset shadow the
-    /// CPU renderer leaves `spread` out, and moves the area it darkens with
-    /// `offset`, where the wgpu and embedded renderers darken `rect` itself.
+    /// A blurred rounded rectangle, drawn at its place in the list. `blur` is
+    /// the standard deviation of a Gaussian in logical pixels. The shape that
+    /// is blurred is `rect` grown by `spread` on every side and moved by
+    /// `offset`. An outer shadow is that shape, so it also covers the area
+    /// under `rect` itself. An `inset` shadow is what that shape does not
+    /// cover, kept inside the unmoved `rect`: a negative `spread` leaves a wider
+    /// frame of shadow, a positive one a narrower frame or none, and `offset`
+    /// moves the shape under `rect`, not `rect`. A spread that shrinks the shape
+    /// away leaves nothing to blur: an outer shadow draws nothing and an inset
+    /// one darkens all of `rect`. The CPU, wgpu and embedded renderers draw it
+    /// so.
     Shadow {
         /// The rectangle the shadow is cast from, in logical pixels, before `spread`
         /// and `offset` are applied.

@@ -266,14 +266,15 @@ impl core::error::Error for ModelError {}
 /// How a list, tree or grid is named and sized. `height` must be finite and
 /// positive, `row_height` finite and at least 1, and `overscan` at most 128;
 /// otherwise the collection reports a misuse instead of declaring rows. So does
-/// content more than a billion logical pixels taller than `height`. A grid checks
-/// `height` only for being finite, because its body is at least 1 high however
-/// small `height` is.
+/// content more than a billion logical pixels taller than `height`. A grid
+/// applies the same limits, before it declares anything. A grid whose `height`
+/// is smaller than its header, filter and footer rows is not a misuse: its
+/// body is then 1 logical pixel high.
 #[derive(Clone, Debug)]
 pub struct VirtualListOptions {
     /// The accessible name of the collection, as an assistive technology announces it.
     pub label: String,
-    /// The height of the collection in logical pixels. With `fill` set, it is only the height assumed until the collection has been laid out.
+    /// The height of the collection in logical pixels. With `fill` set, it is only the height assumed until the collection has been laid out, and it is checked all the same.
     pub height: f32,
     /// The height of a row in logical pixels, for every row the model does not give another height. A grid uses it for its header, filter, body and footer rows.
     pub row_height: f32,
@@ -308,16 +309,21 @@ impl Default for VirtualListOptions {
 }
 
 /// What a list or tree keeps between frames: the selected row, a pending
-/// request to scroll a row into view, and a scroll offset. A grid keeps one as
+/// request to scroll a row into view or to a scroll offset, and the scroll
+/// offset the application last asked for. A grid keeps one as
 /// [`GridState::rows`].
 #[derive(Clone, Debug, Default)]
 pub struct ListState {
     selected: Option<ItemId>,
     reveal: Option<ItemId>,
-    /// Counts every `select` and `reveal`, so a message-form list scrolls to
-    /// a row each time it is asked to, not only when the row changes.
+    /// Counts every `select`, `reveal` and `scroll_to`, so a message-form
+    /// list scrolls each time it is asked to, not only when the row or the
+    /// offset changes.
     reveals: u32,
+    /// The offset of the latest `scroll_to`, or `0.0`.
     pub(crate) offset: f32,
+    /// Whether the latest request is a `scroll_to` rather than a row to reveal.
+    scrolling: bool,
 }
 impl ListState {
     /// The identity of the selected row, or `None`.
@@ -328,18 +334,38 @@ impl ListState {
     pub fn select(&mut self, id: Option<ItemId>) {
         self.selected = id;
         self.reveal = id;
+        self.scrolling = false;
         self.reveals = self.reveals.wrapping_add(1);
     }
     /// Scrolls the row `id` into view without selecting it.
     pub fn reveal(&mut self, id: ItemId) {
         self.reveal = Some(id);
+        self.scrolling = false;
+        self.reveals = self.reveals.wrapping_add(1);
+    }
+    /// Scrolls the collection to `offset` pixels from its top, limited to what
+    /// its rows allow. The collection shows this offset when it is first
+    /// declared, and again on the declaration after each call. A later call
+    /// to [`select`](Self::select) or [`reveal`](Self::reveal) before the
+    /// next declaration replaces this request, and the other way round. A
+    /// NaN is taken as `0.0`; a negative offset shows the top.
+    pub fn scroll_to(&mut self, offset: f32) {
+        self.offset = if offset.is_nan() { 0.0 } else { offset };
+        self.scrolling = true;
         self.reveals = self.reveals.wrapping_add(1);
     }
     /// What a message-form list scrolls into view, and which request it is.
     pub(crate) fn reveal_target(&self) -> (Option<ItemId>, u32) {
         (self.reveal, self.reveals)
     }
-    /// The scroll offset the state holds, which a collection starts from when it has no scroll position of its own yet. Nothing sets it, so it is always `0.0`, and it does not follow scrolling by the user.
+    /// The offset to scroll to when the latest request is a `scroll_to`.
+    pub(crate) fn scroll_target(&self) -> Option<f32> {
+        self.scrolling.then_some(self.offset)
+    }
+    /// The offset given to the latest [`scroll_to`](Self::scroll_to), or `0.0`
+    /// when there has been none. It is what a collection starts from when it is
+    /// first declared. It does not follow scrolling by the user or the
+    /// scrolling that [`select`](Self::select) and [`reveal`](Self::reveal) cause.
     pub fn scroll_offset(&self) -> f32 {
         self.offset
     }
@@ -800,7 +826,7 @@ pub(crate) struct FilterTimer {
     pub filters: Filters,
     pub fired: bool,
 }
-/// What a grid keeps between frames, which the application holds and changes with [`GridState::apply`]: the row selection, the sort, the column layout and the filter texts. The grid keeps the current cell and the sideways scroll itself, so `cursor` and `scroll_x` are not read.
+/// What a grid keeps between frames, which the application holds and changes with [`GridState::apply`]: the row selection, the sort, the column layout and the filter texts. The grid keeps the current cell and the sideways scroll itself, in its node.
 #[derive(Clone, Debug, Default)]
 pub struct GridState {
     /// The selection of the rows and their scroll offset; see [`ListState`].
@@ -809,12 +835,6 @@ pub struct GridState {
     pub sort: Option<(usize, SortDirection)>,
     /// What the user did to the columns.
     pub columns: GridColumns,
-    /// Not read by the grid, which keeps its current cell (a model column, in the
-    /// selected row) in its own node.
-    pub cursor: usize,
-    /// Not read by the grid, which keeps the sideways scroll of the unfrozen
-    /// columns in its own node.
-    pub scroll_x: f32,
     /// Text of the filter fields by model column. Changing it from code
     /// filters at the next declaration, without the typing delay.
     pub filters: alloc::collections::BTreeMap<usize, String>,

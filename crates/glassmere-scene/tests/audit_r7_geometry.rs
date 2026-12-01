@@ -191,7 +191,10 @@ fn a_caret_has_no_stop_before_a_line_break_and_an_empty_line_has_one() {
     let ranges: Vec<_> = geometry.clusters.iter().map(|c| c.bytes.clone()).collect();
     assert_eq!(ranges, [0..1, 2..3]);
     // The offset before the break is found from the grapheme before it.
-    assert_eq!(geometry.caret(1), geometry.carets[2].rect);
+    assert_eq!(
+        geometry.caret(1),
+        geometry.carets[0].rect.translated(at(6.0, 0.0))
+    );
     assert_eq!(
         geometry.caret_at(1, Affinity::Upstream),
         geometry
@@ -228,10 +231,21 @@ fn directions_come_from_the_blocks_and_neighbours_and_rtl_moves_lines_to_the_rig
     };
     let latin = measurer.geometry("ab", &forced, None);
     assert!(latin.lines[0].rtl && latin.clusters.iter().all(|c| !c.rtl));
-    // `rtl` shifts the lines to the right edge of a finite width, wrapped or not.
+    // `rtl` shifts the lines of a wrapped block to the right edge of a finite
+    // width, and does not move a block that is not wrapped.
     let right = TextStyle {
         rtl: true,
         ..text.clone()
+    };
+    assert_eq!(
+        measurer.geometry("ab", &right, Some(100.0)).clusters[0]
+            .rect
+            .x,
+        0.0
+    );
+    let right = TextStyle {
+        wrap: TextWrap::Word,
+        ..right
     };
     let shifted = measurer.geometry("ab", &right, Some(100.0));
     assert_eq!(shifted.clusters[0].rect.x, 88.0);

@@ -20,7 +20,7 @@ Text shaping happens inside declare, layout and paint rather than beside them, a
 
 ## What a frame costs
 
-From `cargo run -p glassmere-core --example bench --release`, which runs a table, a tree, a text file and an animation headlessly, without a GPU or a font stack, and prints a CSV row for each phase of them:
+From `cargo run -p glassmere-core --example bench --release`, which runs a table, a tree, a text file, an animation and an `App`'s idle, hover and click batches headlessly, without a GPU or a font stack, and prints a CSV row for each phase of them (the rows below are its `table,scrolling`, `table,far`, `tree,scrolling`, `tree,collapse`, `text,typing` and `animation,transitions` phases):
 
 | Case | Frame | Declared |
 | --- | --- | --- |
@@ -31,7 +31,7 @@ From `cargo run -p glassmere-core --example bench --release`, which runs a table
 | A 3.2 MB text file, typing in it | 40 µs | 2 elements |
 | 400 elements, all animating | 0.9 ms | 401 elements, 3.1 kB |
 
-A frame with no input declares nothing: the example's phases without input (`still`, `expanded`, `open`) report 0 elements. The same benchmark on one other machine (four cores at 2.1 GHz, with other builds running beside it), as the mean frame over three runs of each version:
+A frame with no input declares nothing: the example's `still` phases (table, tree and text) and its `app,idle` and `app,hover` phases report 0 elements, and the example stops if one of those frames declares. The `open` phases (table, tree and text) are the opposite: the first frame of the scenario, timed alone as a single sample, so its mean and p95 are the same number; it declares everything for the first time (353 elements for the table, 131 for the tree and 2 for the text file in a run here) and the example stops if it declares nothing. Every other phase times 30 frames (120 for the animation) after one that is thrown away. The same benchmark on one other machine (four cores at 2.1 GHz, with other builds running beside it), as the mean frame over three runs of each version:
 
 | Case | 0.1.7 | 0.1.8 |
 | --- | --- | --- |

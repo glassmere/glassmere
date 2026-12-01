@@ -342,12 +342,12 @@ fn normalize_repairs_what_the_docs_say() {
 }
 
 #[test]
-fn apply_reports_a_change_even_when_a_float_was_already_in_front() {
+fn apply_reports_no_change_for_a_float_that_was_already_in_front_with_that_rectangle() {
     let mut layout = DockLayout::parse(EXAMPLE).unwrap();
     let before = layout.clone();
-    assert!(layout.apply(DockAction::Raise("inspector".into())));
+    assert!(!layout.apply(DockAction::Raise("inspector".into())));
     assert_eq!(layout, before);
-    assert!(layout.apply(DockAction::FloatRect {
+    assert!(!layout.apply(DockAction::FloatRect {
         float: "inspector".into(),
         x: 120.0,
         y: 80.0,
@@ -355,6 +355,13 @@ fn apply_reports_a_change_even_when_a_float_was_already_in_front() {
         height: 240.0,
     }));
     assert_eq!(layout, before);
+    assert!(layout.apply(DockAction::FloatRect {
+        float: "inspector".into(),
+        x: 121.0,
+        y: 80.0,
+        width: 320.0,
+        height: 240.0,
+    }));
     // An unknown float, or a select of what is selected, is no change.
     assert!(!layout.apply(DockAction::Raise("ghost".into())));
     assert!(!layout.apply(DockAction::Select("files".into())));

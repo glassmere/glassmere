@@ -138,7 +138,13 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// The main dock: the layout's split tree with tab groups, plus its
     /// floating groups. Tabs drag onto drop indicators, other tab strips or
     /// empty space (floating), and every group has a panel menu that offers
-    /// the same moves from the keyboard. `content` declares one visible panel.
+    /// the same moves from the keyboard. The drop indicators and their previews
+    /// are on the sides of the screen they show, and the menu's "Dock left" and
+    /// "Dock right" dock on the sides they name, in either direction of
+    /// writing; the actions they send carry [`DockZone`]s, which are sides of
+    /// the layout. A drag follows the direction of the dock (`Style::direction`
+    /// included), the menu the direction of the window. `content` declares one
+    /// visible panel.
     /// A panel whose tab is not selected is not declared, and keeps its
     /// retained state, such as scroll offsets and editing history, until its
     /// tab is selected again or the layout drops it.
@@ -385,8 +391,8 @@ fn group<M: 'static>(
     pass: &RefCell<Pass<'_, M>>,
     float: bool,
 ) {
-    // Ids the app does not declare are skipped, so tab indexes reported by
-    // drags are positions among the visible tabs.
+    // Ids the app does not declare are skipped; `slots` keeps where each shown
+    // panel sits in the full list, which the positions a drag reports count.
     let visible: Vec<(usize, Tab, String)> = {
         let pass = pass.borrow();
         tabs.panels
@@ -409,6 +415,7 @@ fn group<M: 'static>(
     }
     let labels: Vec<Tab> = visible.iter().map(|(_, tab, _)| tab.clone()).collect();
     let ids: Vec<String> = visible.iter().map(|(_, _, id)| id.clone()).collect();
+    let slots: Vec<usize> = visible.iter().map(|(index, ..)| *index).collect();
     let closable: Vec<bool> = labels.iter().map(|tab| tab.closable).collect();
     let selected = visible
         .iter()
@@ -443,7 +450,11 @@ fn group<M: 'static>(
         );
         route_tabs(strip, &ids, &closable, &sink);
     });
-    ui.set_control(Control::DockGroup { panels: ids, float });
+    ui.set_control(Control::DockGroup {
+        panels: ids,
+        slots,
+        float,
+    });
 }
 
 /// Sends a tab strip's selection and its close buttons as messages. Delete on
@@ -541,6 +552,7 @@ fn menu<M: 'static>(
         )
     };
     let detached = matches!(area, DockArea::Window(_));
+    let rtl = ui.context.direction() == crate::Direction::Rtl;
     // The only panel of an area has nowhere to go inside it.
     let alone = !float && tree_groups == 1 && count == 1;
     let item = |label: &str, enabled: bool| {
@@ -581,6 +593,7 @@ fn menu<M: 'static>(
                 area: DockArea::Main,
                 zone: DockZone::Center,
             },
+            // "Dock left" and "Dock right" name the sides on screen.
             3..=6 => DockTarget::Edge {
                 area,
                 zone: [
@@ -588,7 +601,8 @@ fn menu<M: 'static>(
                     DockZone::Right,
                     DockZone::Top,
                     DockZone::Bottom,
-                ][choice - 3],
+                ][choice - 3]
+                    .for_layout(rtl),
             },
             7 => {
                 let areas = layout.groups_in(area);

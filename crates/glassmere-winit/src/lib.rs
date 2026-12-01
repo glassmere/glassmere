@@ -8,6 +8,7 @@ pub mod hot;
 mod images;
 mod input;
 mod os_drag;
+mod placement;
 mod platform;
 mod system_motion;
 mod wakeup;
@@ -89,11 +90,23 @@ pub enum Placement {
     /// Wherever the system puts it, which is usually sensible.
     #[default]
     System,
-    /// In the middle of the screen the pointer is on, or of the primary one.
+    /// In the middle of the screen the pointer is on, or of the primary one
+    /// when the host cannot tell where the pointer is. winit 0.30 has no
+    /// query for the pointer, so the host knows it only as the last position
+    /// winit reported inside one of the application's windows, and only while
+    /// that window has not reported the pointer leaving; it is placed on the
+    /// screen that holds that point, or, where the window cannot report its
+    /// own position, on the screen the window is on. With no window under the
+    /// pointer, which is always so for the first window, it is the primary
+    /// screen, or the first one when the system names no primary. The window
+    /// is then moved with `Window::set_outer_position`, which winit's
+    /// documentation lists as unsupported on Wayland.
     Centered,
-    /// In the middle of the screen its owner is on. A window without an owner
-    /// is centred on the pointer's screen instead, so a dialog stays with the
-    /// window it belongs to.
+    /// In the middle of the screen its owner is on. A window the application
+    /// opens with a `modal_owner` has this placement, whatever the main
+    /// window's. The owner's screen is the one winit's `Window::current_monitor`
+    /// names for it; a window without an owner, such as the first one, or
+    /// whose owner's screen it cannot name, is placed as `Centered` is.
     WithOwner,
     /// In the middle of the screen whose name contains this text, ignoring
     /// case, or of the primary one when nothing matches. The names are the
@@ -430,8 +443,9 @@ mod reduced_motion_tests {
 /// How an application's windows are created and what they follow. Every field
 /// has a default (see `Default`), so an application names only the ones it
 /// changes. A window the application opens later takes the main window's
-/// options, except that it has its own `title` and `size` and its `placement`
-/// is `Placement::System`.
+/// options, except that it has its own `title` and `size` and its `placement`:
+/// `Placement::WithOwner` when its `WindowRequest` has a `modal_owner`, and
+/// `Placement::System` otherwise.
 #[derive(Clone, Debug)]
 pub struct AppOptions {
     /// The window's title: given to the system when the window opens, the
@@ -1119,6 +1133,10 @@ struct Application {
     restore_focus: Option<glassmere_core::NodeId>,
     close_requested: bool,
     pointer: Point,
+    /// Whether the pointer is in this window: set when winit reports a
+    /// position inside it, cleared when winit says the pointer left. The
+    /// desktop reads it to say which screen the pointer is on.
+    pub(crate) pointer_inside: bool,
     logical_size: Size,
     recorder: Recorder,
     inspector_requested: bool,
@@ -1200,6 +1218,7 @@ impl Application {
             restore_focus: None,
             close_requested: false,
             pointer: Point::default(),
+            pointer_inside: false,
             logical_size: Size::default(),
             recorder: Recorder::new(256),
             inspector_requested: false,
@@ -2075,6 +2094,7 @@ impl Application {
                     || position.y < 0.0
                     || position.x >= size.width
                     || position.y >= size.height;
+                self.pointer_inside = !outside;
                 self.input(Event::PointerMoved(self.pointer));
                 // A drag that leaves the window becomes the system's, if the
                 // platform can carry its payload; otherwise it stays ours and
@@ -2102,7 +2122,10 @@ impl Application {
                 position: self.pointer,
                 payload: DragPayload::Files(vec![path]),
             }),
-            WindowEvent::CursorLeft { .. } => self.input(Event::PointerLeft),
+            WindowEvent::CursorLeft { .. } => {
+                self.pointer_inside = false;
+                self.input(Event::PointerLeft);
+            }
             // Trackpad gestures, which winit reports on macOS only.
             WindowEvent::PinchGesture { delta, .. } => {
                 self.input(Event::Zoom(1.0 + delta as f32));

@@ -14,7 +14,7 @@ The request goes through `Effects`, the second argument of `update`:
 
 `effects.spawn(key, job, message)` runs `job` on a thread. What the job sends with `out.send_blocking(value)` arrives later as `message(value)`: `update` runs on it in the next batch, along with whatever else is waiting, and the view runs after that batch's updates. Three properties make this safe to build on:
 
-- **A newer job under the same key supersedes the older one** (when both send the same type of value), and nothing the old one sends is delivered. Search-as-you-type is correct by construction: the answer to a stale query can never overtake the current one.
+- **A newer job under the same key supersedes the older one**, whatever type of value each sends, and nothing the old one sends is delivered. Search-as-you-type is correct by construction: the answer to a stale query can never overtake the current one.
 - **A job can be cancelled** (`effects.cancel("save")`), and it can look: `out.cancelled()` tells a long-running loop to stop at its next check.
 - **No executor is started.** `effects.spawn` runs the job on a thread of its own. `Effects::channel` is the plainer form when messages arriving from anywhere are all you need: it hands you a sender to use from a runtime or a library that has threads of its own.
 
