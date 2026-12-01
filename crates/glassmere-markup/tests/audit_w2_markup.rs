@@ -1,6 +1,6 @@
 //! Pins what docs/markup.md says: its example parses, errors read as quoted, and the
 //! language features the page lists behave as described.
-use glassmere_core::{App, Effects, Ui};
+use glassmere_core::{App, Effects, Style, Ui};
 use glassmere_markup::{Markup, MarkupEvent, Values};
 use glassmere_scene::Size;
 use glassmere_testing::Harness;
@@ -24,16 +24,24 @@ column { padding: 24; gap: 12
 #[test]
 fn the_example_of_the_page_parses_and_its_data_block_is_the_defaults() {
     let markup = Markup::parse(COUNTER).unwrap();
-    assert_eq!(markup.defaults().get("count").and_then(|v| v.number()), Some(3.0));
-    assert_eq!(markup.defaults().get("name").map(|v| v.to_string()), Some("Ada".into()));
+    assert_eq!(
+        markup.defaults().get("count").and_then(|v| v.number()),
+        Some(3.0)
+    );
+    assert_eq!(
+        markup.defaults().get("name").map(|v| v.to_string()),
+        Some("Ada".into())
+    );
 }
 
 #[test]
 fn the_error_of_the_page_is_what_the_parser_says() {
     let error = Markup::parse("column {\n    buton \"x\"\n}").unwrap_err();
-    assert!(
-        error.to_string().starts_with("line 2, column 5: unknown element `buton`; there are column, row, box,"),
-        "{error}"
+    assert_eq!(
+        error.to_string(),
+        "line 2, column 5: unknown element `buton`; there are column, row, box, grid, scroll, \
+         spacer, label, button, link, checkbox, switch, radio, slider, input, number, progress, \
+         spinner, combo, image, tabs, tab, collapsible"
     );
 }
 
@@ -85,8 +93,158 @@ fn a_reloaded_view_keeps_the_focus_and_the_caret_of_a_field() {
     harness.press(glassmere_core::Key::ArrowLeft);
     harness.app_mut().markup = Markup::parse(&source("Another heading")).unwrap();
     harness.send(MarkupEvent::default());
-    assert!(harness.query_label("Another heading").is_some(), "the new file is shown");
-    assert_eq!(harness.context().focused(), Some(harness.by_label("Name")), "same widget, still focused");
+    assert!(
+        harness.query_label("Another heading").is_some(),
+        "the new file is shown"
+    );
+    assert_eq!(
+        harness.context().focused(),
+        Some(harness.by_label("Name")),
+        "same widget, still focused"
+    );
     harness.type_text("X");
-    assert_eq!(harness.app_mut().values.get("name").map(|v| v.to_string()), Some("aXb".into()));
+    assert_eq!(
+        harness.app_mut().values.get("name").map(|v| v.to_string()),
+        Some("aXb".into())
+    );
+}
+
+/// The same holds for how far a scroll view is scrolled.
+#[test]
+fn a_reloaded_view_keeps_how_far_a_scroll_view_is_scrolled() {
+    let source = |heading: &str| {
+        let rows: String = (0..30)
+            .map(|n| format!("        label \"row {n}\"\n"))
+            .collect();
+        format!("column {{\n    label \"{heading}\"\n    scroll {{ height: 100\n{rows}    }}\n}}")
+    };
+    let mut harness = Harness::app(
+        Size::new(400.0, 300.0),
+        View {
+            markup: Markup::parse(&source("One")).unwrap(),
+            values: Values::new(),
+        },
+    );
+    let scroll = harness.find(&["gm0", "gm2"]);
+    let center = harness.context().node(scroll).unwrap().bounds;
+    harness.event(glassmere_core::Event::PointerMoved(
+        glassmere_scene::Point {
+            x: center.x + 20.0,
+            y: center.y + 20.0,
+        },
+    ));
+    harness.event(glassmere_core::Event::Scroll {
+        delta_x: 0.0,
+        delta_y: 120.0,
+    });
+    harness.run();
+    let offset = |harness: &Harness<View>| {
+        harness
+            .context()
+            .snapshots()
+            .into_iter()
+            .find_map(|node| node.scroll.map(|scroll| scroll.offset))
+            .unwrap()
+    };
+    let before = offset(&harness);
+    assert!(before > 0.0, "{before}");
+    harness.app_mut().markup = Markup::parse(&source("Another heading")).unwrap();
+    harness.send(MarkupEvent::default());
+    assert!(harness.query_label("Another heading").is_some());
+    assert_eq!(offset(&harness), before);
+}
+
+struct Two {
+    first: Markup,
+    second: Markup,
+    values: Values,
+    boxed: bool,
+}
+
+impl App for Two {
+    type Message = MarkupEvent;
+    fn update(&mut self, event: MarkupEvent, _: &mut Effects<'_, MarkupEvent>) {
+        self.values.apply(&event);
+    }
+    fn view(&self, ui: &mut Ui<'_, MarkupEvent>) {
+        let show = |ui: &mut Ui<'_, MarkupEvent>, markup: &Markup| {
+            markup.show(ui, &self.values, |event| event)
+        };
+        if self.boxed {
+            ui.column(Style::default(), |ui| show(ui, &self.first));
+        } else {
+            show(ui, &self.first);
+        }
+        ui.label("A widget declared in Rust");
+        if self.boxed {
+            ui.column(Style::default(), |ui| show(ui, &self.second));
+        } else {
+            show(ui, &self.second);
+        }
+    }
+}
+
+/// Two files directly under one parent share the keys `gm0`, ...; each in a container of its own
+/// they show beside a widget declared in Rust.
+#[test]
+fn two_files_and_a_rust_widget_share_a_window_when_each_file_has_a_container() {
+    let beside = |boxed: bool| {
+        std::panic::catch_unwind(move || {
+            let harness = Harness::app(
+                Size::new(400.0, 300.0),
+                Two {
+                    first: Markup::parse("label \"from the first file\"").unwrap(),
+                    second: Markup::parse("label \"from the second file\"").unwrap(),
+                    values: Values::new(),
+                    boxed,
+                },
+            );
+            [
+                "from the first file",
+                "A widget declared in Rust",
+                "from the second file",
+            ]
+            .map(|label| harness.query_label(label).is_some())
+        })
+    };
+    assert_eq!(beside(true).unwrap(), [true, true, true]);
+    assert!(beside(false).is_err(), "duplicate widget key `gm0`");
+}
+
+/// The outline lists `Markup::nodes`, which leaves out the bodies of components; a click in
+/// the preview still reaches an element of a component body.
+#[test]
+fn an_element_in_a_component_is_reached_by_picking_and_not_listed_among_the_nodes() {
+    let markup = Markup::parse(
+        "component Note(text) {\n    label \"{text}\"\n}\ncolumn {\n    Note \"inside\"\n}",
+    )
+    .unwrap();
+    let listed: Vec<String> = markup
+        .nodes()
+        .iter()
+        .filter_map(|node| match node {
+            glassmere_markup::Node::Element(element) => Some(element.kind.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(listed, ["column"], "only the top level");
+    let harness = Harness::app(
+        Size::new(400.0, 300.0),
+        View {
+            markup,
+            values: Values::new(),
+        },
+    );
+    let label = harness.by_label("inside");
+    let at = harness.context().node(label).unwrap().bounds;
+    let picked = Markup::pick(
+        harness.context(),
+        glassmere_scene::Point {
+            x: at.x + 2.0,
+            y: at.y + 2.0,
+        },
+    )
+    .expect("an element is under the point");
+    let markup = &harness.state().markup;
+    assert_eq!(markup.element(picked).unwrap().kind, "label");
 }

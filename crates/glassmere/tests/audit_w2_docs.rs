@@ -1,6 +1,18 @@
-#![cfg(all(feature = "markup", feature = "fluent", feature = "syntax", feature = "derive"))]
-//! Scratch: the Rust snippets of docs/styling.md, docs/text.md and docs/markup.md compile.
-#![allow(dead_code, unused_variables, unused_mut)]
+#![cfg(all(
+    feature = "markup",
+    feature = "fluent",
+    feature = "syntax",
+    feature = "derive"
+))]
+//! The Rust snippets and the API names of docs/styling.md, docs/text.md and docs/markup.md
+//! compile against the crate. Nothing runs: the functions only have to type-check.
+#![allow(
+    dead_code,
+    unused_variables,
+    unused_mut,
+    clippy::redundant_closure,
+    clippy::single_match
+)]
 use glassmere::fluent::FluentMessages;
 use glassmere::markup::{LiveMarkup, Markup, MarkupEvent, Value, Values};
 use glassmere::*;
@@ -13,7 +25,10 @@ fn styling(ui: &mut Ui<'_, ()>) {
         .radius(8.0)
         .background(ui.theme().surface)
         .shadow(Shadow::lift(Color(0, 0, 0, 80), 12.0, 4.0));
-    let fill = Track::auto_fill(vec![Track::MinMax(TrackSize::Px(120.0), TrackSize::Fr(1.0))]);
+    let fill = Track::auto_fill(vec![Track::MinMax(
+        TrackSize::Px(120.0),
+        TrackSize::Fr(1.0),
+    )]);
     let repeat = Track::repeat(3, vec![Track::Fr(1.0)]);
     let areas = Style::default().areas(["head head", "side body", "foot ."]);
     let named = Style::default().area_name("body".to_owned());
@@ -24,7 +39,9 @@ fn styling(ui: &mut Ui<'_, ()>) {
         .margin_edges(Edges::new(1.0, 2.0, 3.0, 4.0));
     let xy = Edges::xy(1.0, 2.0);
     let all = Edges::all(1.0);
-    let border = Style::default().border(2.0).border_color(Color::rgb(1, 2, 3));
+    let border = Style::default()
+        .border(2.0)
+        .border_color(Color::rgb(1, 2, 3));
     let inset = Style::default().inset();
     let wrap = Style::default()
         .wrap_items(true)
@@ -155,17 +172,22 @@ impl App for Doc {
         ui.autocomplete("Name", "a", &found, Msg::Name);
         ui.combo_box("Theme", 0, &["a"], |_| Msg::Name(String::new()));
         ui.menu("Menu", &[MenuItem::new("x")], |_| Msg::Name(String::new()));
-        ui.rich_editor(
-            &self.rich,
-            RichEditorOptions::default(),
-            |op: RichOp| Msg::Name(String::new()),
-        );
+        ui.rich_editor(&self.rich, RichEditorOptions::default(), |op: RichOp| {
+            Msg::Name(String::new())
+        });
         let text = ui.tr("key");
         let text = ui.tr_args("key", &[("count", 3.into())]);
         let text = tr!(ui, "files", count = 3);
         let n = ui.format_number(1.0, 2);
         let d = ui.format_date(Date::new(2026, 9, 21).unwrap(), DateStyle::Long);
-        let t = ui.format_time(Time { hour: 14, minute: 5, second: 0 }, false);
+        let t = ui.format_time(
+            Time {
+                hour: 14,
+                minute: 5,
+                second: 0,
+            },
+            false,
+        );
         let _ = ui.watched_text("x");
         let highlighter = glassmere::syntax::SyntectHighlighter::new("rs", true);
         let m = self.document.matching_bracket_in(0, &mut |_| Vec::new());
@@ -195,7 +217,11 @@ impl App for Counter {
         if self.values.apply(&event) {
             return;
         }
-        let count = self.values.get("count").and_then(Value::number).unwrap_or(0.0);
+        let count = self
+            .values
+            .get("count")
+            .and_then(Value::number)
+            .unwrap_or(0.0);
         match event.name.as_str() {
             "increase" => {
                 self.values.set("count", count + 1.0);

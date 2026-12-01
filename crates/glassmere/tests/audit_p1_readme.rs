@@ -3,7 +3,7 @@
 //! unchanged declaration skips layout and paint, a changed label damages only
 //! itself, and focus, undo history and a scroll offset survive a redeclaration.
 
-use glassmere::{App, AppOptions, Button, Effects, Style, Ui, run};
+use glassmere::{App, AppOptions, Button, Effects, Primitive, Style, Ui, run};
 use glassmere_scene::Size;
 use glassmere_testing::Harness;
 
@@ -124,7 +124,10 @@ fn notes() -> Harness<Notes> {
 fn a_changed_label_damages_that_label_and_not_the_window() {
     let mut harness = notes();
     harness.send(Note::Count);
-    let label = harness.context().node(harness.by_label("Clicked 1")).unwrap();
+    let label = harness
+        .context()
+        .node(harness.by_label("Clicked 1"))
+        .unwrap();
     let damage = harness.context().damage_regions().to_vec();
     assert_eq!(damage.len(), 1, "{damage:?}");
     let area = damage[0].width * damage[0].height;
@@ -179,18 +182,223 @@ fn focus_undo_history_and_scroll_offset_survive_redeclaration() {
     assert!(harness.query_label("Banner").is_none());
     assert_eq!(harness.context().focused(), Some(harness.by_label("Name")));
     assert_eq!(scroll_of(&harness), offset);
-    harness.focus(harness.by_label("Name"));
-    harness.context_event_undo();
+
+    // The selection survives too: select all, redeclare, type over it.
+    harness.event(glassmere::Event::Text(glassmere::TextEdit::SelectAll));
+    harness.send(Note::Count);
+    harness.type_text("z");
+    assert_eq!(harness.state().text, "z");
+
+    // And so does the undo history, through all of that.
+    harness.event(glassmere::Event::Text(glassmere::TextEdit::Undo));
+    harness.run();
+    assert_eq!(harness.state().text, "ab");
 }
 
-trait UndoExt {
-    fn context_event_undo(&mut self);
+use glassmere::{
+    Action, Cursor, CustomWidget, DockLayout, EventArea, Key, Role, Semantics, UiEvent,
+    WidgetBuilder,
+};
+
+#[test]
+fn a_lone_slash_in_a_dock_layout_is_an_error_naming_its_line() {
+    assert!(DockLayout::parse("dock v1 // header\nmain { } // trailing\n").is_ok());
+    let error = DockLayout::parse("dock v1\nmain { } / not a comment\n").unwrap_err();
+    assert_eq!(error.line, 2);
+    assert_eq!(error.message, "a comment starts with `//`");
 }
 
-impl UndoExt for Harness<Notes> {
-    fn context_event_undo(&mut self) {
-        self.event(glassmere::Event::Text(glassmere::TextEdit::Undo));
-        self.run();
-        assert!(self.state().text.len() < 2, "{:?}", self.state().text);
+#[derive(Clone, Debug, PartialEq)]
+enum Heard {
+    Event(UiEvent),
+    Clicked,
+}
+
+struct Pressed {
+    log: Vec<Heard>,
+    clicks: bool,
+}
+
+impl App for Pressed {
+    type Message = Heard;
+
+    fn update(&mut self, message: Heard, _: &mut Effects<'_, Heard>) {
+        self.log.push(message);
     }
+
+    fn view(&self, ui: &mut Ui<'_, Heard>) {
+        let widget = WidgetBuilder::new(|_: &glassmere::WidgetInput| CustomWidget {
+            size: glassmere_scene::Size::new(40.0, 20.0),
+            semantics: Semantics {
+                role: Role::Checkbox,
+                label: "Notify me".into(),
+                focusable: true,
+                ..Semantics::default()
+            },
+            input: EventArea {
+                pointer: true,
+                keyboard: true,
+                ..EventArea::default()
+            },
+            ..CustomWidget::default()
+        });
+        if self.clicks {
+            ui.widget(Style::default(), widget.on_click(Heard::Clicked));
+        } else {
+            ui.widget(
+                Style::default(),
+                widget.on_event(|event| Some(Heard::Event(event))),
+            );
+        }
+    }
+}
+
+/// A widget with the role of a checkbox is pressed like a button: Enter
+/// and Space activate it, and a widget that listens hears the key and then
+/// `Activate`; with `on_click` it is told once.
+#[test]
+fn a_widget_with_a_pressed_role_is_activated_by_enter_and_space() {
+    let mut harness = Harness::app(
+        Size::new(200.0, 100.0),
+        Pressed {
+            log: Vec::new(),
+            clicks: false,
+        },
+    );
+    let widget = harness.by_label("Notify me");
+    harness.focus(widget);
+    harness.press(Key::Enter);
+    harness.press(Key::Space);
+    let heard = &harness.state().log;
+    let activations = heard
+        .iter()
+        .filter(|heard| **heard == Heard::Event(UiEvent::Activate))
+        .count();
+    assert_eq!(activations, 2, "{heard:?}");
+    for pair in [Key::Enter, Key::Space] {
+        let key = heard
+            .iter()
+            .position(
+                |heard| matches!(heard, Heard::Event(UiEvent::Key { key, .. }) if *key == pair),
+            )
+            .unwrap();
+        assert_eq!(heard[key + 1], Heard::Event(UiEvent::Activate), "{heard:?}");
+    }
+
+    let mut harness = Harness::app(
+        Size::new(200.0, 100.0),
+        Pressed {
+            log: Vec::new(),
+            clicks: true,
+        },
+    );
+    let widget = harness.by_label("Notify me");
+    harness.click(widget);
+    harness.press(Key::Enter);
+    harness.press(Key::Space);
+    assert_eq!(harness.state().log, vec![Heard::Clicked; 3]);
+}
+
+#[derive(Clone)]
+struct Nothing;
+
+struct Views {
+    tall: bool,
+}
+
+impl App for Views {
+    type Message = Nothing;
+
+    fn update(&mut self, _: Nothing, _: &mut Effects<'_, Nothing>) {}
+
+    fn view(&self, ui: &mut Ui<'_, Nothing>) {
+        let height = if self.tall { 400.0 } else { 20.0 };
+        ui.keyed("page", |ui| {
+            ui.column(Style::default(), |ui| {
+                ui.keyed("area", |ui| {
+                    ui.scroll(
+                        Style {
+                            height: glassmere::Length::Px(100.0),
+                            ..Style::default()
+                        },
+                        |ui| {
+                            ui.container(
+                                Style {
+                                    height: glassmere::Length::Px(height),
+                                    ..Style::default()
+                                },
+                                |ui| ui.label("Inside"),
+                            );
+                        },
+                    );
+                });
+                ui.keyed("plain", |ui| {
+                    ui.button(Button::new("Plain").style(Style::button().focusable(false)));
+                });
+                ui.keyed("tab", |ui| ui.button("Tab stop"));
+            });
+        });
+    }
+}
+
+/// A scroll container takes focus only while it scrolls, shows the arrow
+/// where a button shows a hand, and a button that opts out of the focus order
+/// keeps its hand.
+#[test]
+fn a_scroll_container_takes_focus_only_while_it_scrolls_and_shows_the_arrow() {
+    let mut harness = Harness::app(Size::new(300.0, 300.0), Views { tall: false });
+    let area = harness.find(&["page", "area"]);
+    assert!(!harness.action(area, Action::Focus));
+    harness.press(Key::Tab);
+    assert_ne!(harness.context().focused(), Some(area));
+    assert_eq!(harness.context().cursor(area), Cursor::Default);
+    assert_eq!(
+        harness.context().cursor(harness.by_label("Plain")),
+        Cursor::Pointer
+    );
+
+    harness.app_mut().tall = true;
+    harness.run();
+    let area = harness.find(&["page", "area"]);
+    assert!(harness.action(area, Action::Focus));
+    assert_eq!(harness.context().focused(), Some(area));
+    assert_eq!(harness.context().cursor(area), Cursor::Default);
+}
+
+fn rings(harness: &Harness<Views>) -> usize {
+    let focus = harness.context().theme().focus;
+    harness
+        .context()
+        .scene()
+        .primitives
+        .iter()
+        .filter(|primitive| match primitive {
+            Primitive::Quad { color, .. } => *color == focus,
+            Primitive::Path {
+                stroke: Some(stroke),
+                ..
+            } => stroke.color == focus,
+            _ => false,
+        })
+        .count()
+}
+
+/// The ring of a widget that takes no typed text follows how focus was
+/// given: a window shows it before the first press, a click hides it and
+/// `Action::Focus` does not bring it back, a key that does something does.
+#[test]
+fn the_focus_ring_follows_how_focus_was_given() {
+    let mut harness = Harness::app(Size::new(300.0, 300.0), Views { tall: false });
+    let tab = harness.by_label("Tab stop");
+    harness.focus(tab);
+    assert!(rings(&harness) > 0, "before the first press");
+    harness.click(tab);
+    assert_eq!(harness.context().focused(), Some(tab));
+    assert_eq!(rings(&harness), 0, "after a click");
+    harness.focus(tab);
+    assert_eq!(rings(&harness), 0, "Action::Focus does not bring it back");
+    harness.press(Key::Tab);
+    harness.press_shift(Key::Tab);
+    assert_eq!(harness.context().focused(), Some(tab));
+    assert!(rings(&harness) > 0, "after a key that did something");
 }

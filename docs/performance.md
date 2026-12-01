@@ -26,9 +26,9 @@ From `cargo run -p glassmere-core --example bench --release`, which runs a table
 | --- | --- | --- |
 | A table of 1,000,000 rows, revealing the row ten further on each frame | 1.15 ms | 373 elements, 2.5 kB |
 | The same table, jumping to a random row each frame | 1.40 ms | 373 elements, 2.6 kB |
-| The same tree, scrolled | 0.36 ms | 139 elements, 1.3 kB |
+| A tree of 100,000 nodes, all expanded, revealing the row ten further on each frame | 0.36 ms | 139 elements, 1.3 kB |
 | The same tree, collapsing and expanding a branch | 6.0 ms | 131 elements, 1.1 kB |
-| The same file, typing in it | 40 µs | 2 elements |
+| A 3.2 MB text file, typing in it | 40 µs | 2 elements |
 | 400 elements, all animating | 0.9 ms | 401 elements, 3.1 kB |
 
 A frame with no input declares nothing: the example's phases without input (`still`, `expanded`, `open`) report 0 elements. The same benchmark on one other machine (four cores at 2.1 GHz, with other builds running beside it), as the mean frame over three runs of each version:
@@ -70,7 +70,7 @@ Release builds of the counter example, which is a whole application:
 | Default features: desktop, syntax, images, derive, fluent, regex | 15.8 MB |
 | `--no-default-features --features desktop` | 12.3 MB |
 
-The 3.5 MB difference is what the `syntax`, `images`, `derive`, `fluent` and `regex` features add, and an application turns off the ones it does not use.
+The 3.5 MB difference is what the `syntax`, `images`, `derive`, `fluent` and `regex` features add, and an application turns off the ones it does not use. The `examples` crate of this workspace also enables the `embedded` and `markup` features of `glassmere`, so building its counter example there does not give these sizes.
 
 ## Memory
 
@@ -90,6 +90,7 @@ F12 opens the inspector (`AppOptions::devtools`, on by default). It has the tabs
 - **Scene** is what the window holds: nodes, text, scene primitives, paint caches and decoded images, and the layers of the last frame with their opacities and whether they are transformed. Layers cost a texture and a pass each.
 - **GPU** is the renderer: pass times from the GPU's own clock where the adapter has timestamp queries, draw calls, and memory by category beside the driver's own report.
 - **State** is the reactive graph, when the window observes a store: what each derived value read and which one moved last.
+
 The **Damage** and **Repaints** checkboxes under the tabs draw the changed regions and outline the repainted nodes over the window itself.
 
 `tracing` spans at trace level cover the same phases for an application that already collects them: `glassmere.declare`, `glassmere.layout` and `glassmere.paint` in the kernel, and, in the desktop host, `glassmere.frame` around a redraw and `glassmere.render` around the GPU renderer's draw.

@@ -1,6 +1,6 @@
 # Writing a renderer
 
-A renderer takes a `Scene` and produces pixels. Everything above it is done: layout, text shaping, hit testing and paint all happen before the scene exists, and the scene is a flat display list.
+A renderer takes a `Scene` and produces pixels. Everything above it is done: layout (which measures text), hit testing and paint order all happen before the scene exists, and the scene is a flat display list. The text in it is still to be shaped for drawing; see Text below.
 
 ## The contract
 

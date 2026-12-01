@@ -49,7 +49,7 @@ Values are expressions over the application's `Values`: names and `a.b` paths, n
 - `component Card(title, body) { ... }` at the top level defines an element, used as `Card { title: "Hello"; body: text }` or, for the first parameter, `Card "Hello"`.
 - `data { ... }` holds the values the designer previews with. `Markup::defaults` returns them, so an application can start from the same ones.
 
-A mistake is reported with its line and column, and names what was expected: ``line 2, column 5: unknown element `buton` ``.
+A mistake is reported with its line and column, and names what was expected: ``line 2, column 5: unknown element `buton`; there are column, row, box, grid, scroll, spacer, label, button, link, checkbox, switch, radio, slider, input, number, progress, spinner, combo, image, tabs, tab, collapsible``.
 
 ## In an application
 
@@ -82,7 +82,7 @@ impl App for Counter {
 
 `on-click: name` sends a `MarkupEvent` called `name`, and `on-click: remove(item.id)` one with an argument. `bind: path` shows the value at `path` and sends an event that `Values::apply` stores back there.
 
-`LiveMarkup::new(path)` reads the file again whenever it changes and keeps showing the last version that parsed, with the error above it. `Markup::parse(include_str!("counter.glass"))` is the same view compiled into the binary, for a release. A markup view is one part of `App::view` like any other: it can sit beside widgets declared in Rust, and several files can be shown in one window.
+`LiveMarkup::new(path)` reads the file again whenever it changes (the host looks at it as it does at a stylesheet, see [styling](styling.md#stylesheets)) and keeps showing the last version that parsed, with the error above it. `Markup::parse(include_str!("counter.glass"))` is the same view with the file's text built into the binary, for a release. A markup view is one part of `App::view` like any other: it can sit beside widgets declared in Rust, and several files can be shown in one window, each declared in a container of its own (`ui.column(..)`): the top-level elements of two files directly under one parent have the same keys (`gm0`, ...) and are reported as duplicate widget keys.
 
 Widgets keep their identity across edits of the file as long as the elements before them stay; state such as focus, scroll position and a field's caret survives a reload.
 
@@ -95,7 +95,7 @@ glassmere-designer view.glass [--style sheet.style]
 
 The window shows the view with the values of its `data` block, and follows every change saved to the file from any editor. Without `--style`, a stylesheet with the file's name beside it (`view.style`) is used, and it reloads as well.
 
-- **Outline** on the left lists the elements. Selecting one there, or with **Pick element** and a click in the preview, outlines it in the preview.
+- **Outline** on the left lists the top-level elements, with their conditions and loops; the elements inside a component's body are not in it, and are selected with **Pick element**. Selecting one there, or with **Pick element** and a click in the preview, outlines it in the preview.
 - **Element** on the right edits the selected element's text, class and properties, adds and removes properties, moves the element among its siblings, deletes it, and adds a new element inside or after it. Every change is written to the file at once; one that would not parse stays in its field with the error under it and the file is left alone.
 - **Data** edits the values the view reads, to try it in other states, and **Events** lists what its widgets send.
 - **Preview size** shows the view at a fixed size, such as a small display's.
