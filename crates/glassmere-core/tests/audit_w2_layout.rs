@@ -432,3 +432,42 @@ fn bad_areas_in_debug_mode() {
         .unwrap_or_default();
     println!("debug build panics with: {message}");
 }
+
+#[test]
+fn click_on_unfocusable_keeps_focus() {
+    let mut context = Context::new();
+    let view = |ui: &mut Ui<'_>| {
+        ui.keyed("before", |ui| ui.button("Before"));
+        ui.keyed("quiet", |ui| {
+            ui.button(Button::new("Quiet").style(Style::button().focusable(false)))
+        });
+    };
+    context.run(WINDOW, &mut MonospaceMeasurer, view);
+    let before = context.find(&["before"]).unwrap();
+    context.action(before, Action::Focus);
+    context.run(WINDOW, &mut MonospaceMeasurer, view);
+    println!("focused before click: {:?}", context.focused() == Some(before));
+    let quiet = bounds(&context, &["quiet"]);
+    context.event(Event::PointerMoved(glassmere_scene::Point {
+        x: quiet.x + quiet.width / 2.0,
+        y: quiet.y + quiet.height / 2.0,
+    }));
+    context.event(Event::PointerDown);
+    context.event(Event::PointerUp);
+    context.run(WINDOW, &mut MonospaceMeasurer, view);
+    println!(
+        "after click on the quiet button: focused = {:?}, still before = {}",
+        context.focused(),
+        context.focused() == Some(before)
+    );
+    // a click on a plain container
+    let before_bounds = bounds(&context, &["before"]);
+    context.action(before, Action::Focus);
+    context.run(WINDOW, &mut MonospaceMeasurer, view);
+    context.event(Event::PointerMoved(glassmere_scene::Point { x: 500.0, y: 500.0 }));
+    context.event(Event::PointerDown);
+    context.event(Event::PointerUp);
+    context.run(WINDOW, &mut MonospaceMeasurer, view);
+    println!("after click on empty space: focused = {:?}", context.focused());
+    let _ = before_bounds;
+}

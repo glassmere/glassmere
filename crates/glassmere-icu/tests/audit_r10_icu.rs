@@ -60,7 +60,7 @@ impl glassmere_core::App for Shop {
 
 #[test]
 fn the_crate_example_installs_the_format_and_formats_through_the_ui() {
-    let mut harness = glassmere_testing_free::run(Shop {
+    let mut harness = driven::run(Shop {
         shown: Default::default(),
     });
     let shown = harness.shown.get_mut().clone();
@@ -70,7 +70,7 @@ fn the_crate_example_installs_the_format_and_formats_through_the_ui() {
 
 /// A frame of an app, without the testing crate (which this crate does not
 /// depend on).
-mod glassmere_testing_free {
+mod driven {
     use glassmere_core::{App, AppDriver, Context, MonospaceMeasurer};
     use glassmere_scene::Size;
 
