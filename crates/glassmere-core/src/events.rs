@@ -12,15 +12,19 @@ use glassmere_scene::Point;
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum UiEvent {
-    /// A pointer press, at the position it happened, in the coordinates of the
-    /// area (or widget) that receives it.
+    /// A pointer press, at its position measured from the top left corner of
+    /// the area (or widget) that receives it.
     PointerDown(Point),
-    /// A pointer release, at its position in the receiver's coordinates. A
-    /// press holds the pointer, so a release reaches the area the press began
-    /// in wherever the pointer has gone.
+    /// A pointer release, at its position measured from the receiver's top
+    /// left corner, which can be outside it. A press on a control that takes
+    /// the pointer, such as a button, holds the pointer, so the release
+    /// reaches an area around that control wherever the pointer has gone. A
+    /// press on content that takes no pointer holds nothing: its release goes
+    /// to whatever is then under the pointer.
     PointerUp(Point),
-    /// The pointer moved to this position, in the receiver's coordinates. While
-    /// a press is held it keeps reaching the area the press began in.
+    /// The pointer moved to this position, measured from the receiver's top
+    /// left corner. While a press that landed on a control is held, moves
+    /// keep reaching an area around that control.
     PointerMoved(Point),
     /// A wheel or trackpad scroll over the area, in logical pixels. Positive
     /// `delta_y` moves toward the end of the content and positive `delta_x`
@@ -40,8 +44,9 @@ pub enum UiEvent {
         /// Whether Shift was held.
         shift: bool,
     },
-    /// Text typed or inserted into the focused widget, such as a typed
-    /// character or a composed string from an input method.
+    /// Text inserted at the focus, as typing or pasting does. Other edits of
+    /// the text (a deletion, a caret move) and the composition and commit of an
+    /// input method are not reported.
     Text(String),
     /// The widget was activated by Enter or Space on it, or by the Activate
     /// that assistive technology sends. A pointer click is not repeated as
@@ -67,14 +72,17 @@ impl UiEvent {
 pub struct EventArea {
     /// Whether the area watches pointer presses, releases and moves.
     pub pointer: bool,
-    /// Whether the area watches key presses and typed text from the widget that
-    /// has the focus inside it.
+    /// Whether the area watches key presses and inserted text while the focus
+    /// is inside it.
     pub keyboard: bool,
     /// Whether the area watches scrolling over it.
     pub scroll: bool,
     /// See the event before the widgets inside rather than after them.
     pub capture: bool,
-    /// Nothing else sees the event: no widget, and no area further along.
+    /// Keeps the event from what has not seen it yet. A capturing area that
+    /// consumes keeps it from the areas and widgets inside it and from the
+    /// areas that do not capture; one that does not capture keeps it only from
+    /// the areas further out. See [`EventArea::consuming`].
     pub consume: bool,
 }
 
@@ -119,11 +127,12 @@ impl EventArea {
         self
     }
 
-    /// Keeps an event it watches from everything else. A non-capturing area
-    /// keeps it from the areas further out; a capturing one also keeps it from
-    /// the widgets inside, except `Tab` and `Escape`, and except pointer events
-    /// for a widget of the application's own, which cannot keep them from what
-    /// is under it.
+    /// Keeps an event it watches from what has not seen it yet. A
+    /// non-capturing area keeps it from the areas further out, and the widgets
+    /// still act on it. A capturing one keeps it from the capturing areas and
+    /// the widgets inside it and from every area that does not capture, except
+    /// `Tab` and `Escape`; and a capturing area that is itself a widget of the
+    /// application's own (`Ui::widget`) keeps no pointer event from anything.
     pub fn consuming(mut self) -> Self {
         self.consume = true;
         self

@@ -90,16 +90,17 @@ impl WindowId {
 pub struct WindowRequest {
     /// The title the window opens with.
     pub title: String,
-    /// The size of the window, in logical pixels. `None` opens it at the
-    /// default window size.
+    /// The size of the window, in logical pixels. With `None` the winit host
+    /// opens it at 900 by 650, the size `AppOptions::default()` has.
     pub size: Option<glassmere_scene::Size>,
-    /// The window this one is modal over: while it is open the owner does not
-    /// take input. Only Windows gives it true owned-window behaviour.
+    /// The window this one is modal over: while it is open, the winit host
+    /// keeps input from the owner. Only on Windows is the new window also an
+    /// owned window of it.
     pub modal_owner: Option<WindowId>,
 }
 
 /// What the host says about the window, for a view that draws its own frame.
-/// Everything here is of the last frame.
+/// The winit host sets it before each declaration.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct WindowInfo {
     /// Whether the window is maximized.

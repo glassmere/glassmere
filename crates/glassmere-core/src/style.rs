@@ -19,7 +19,10 @@ pub enum Length {
     Auto,
     /// A fixed size in logical pixels.
     Px(f32),
-    /// A fraction of the parent's size, e.g. 1.0 for 100%.
+    /// A fraction of the parent's size along the same axis, e.g. 1.0 for all of
+    /// it, counting only the room inside the parent's padding and border. For
+    /// a grid item the fraction is of its grid area, the cell or cells it
+    /// covers.
     Percent(f32),
 }
 
@@ -38,7 +41,7 @@ pub enum Align {
     /// Stretched across the cross axis, for children that have no size of their
     /// own along it.
     Stretch,
-    /// Lines up the text baselines of the children.
+    /// Lines up the text baselines of the children of a row.
     Baseline,
 }
 
@@ -47,7 +50,9 @@ pub enum Align {
 #[non_exhaustive]
 pub enum Justify {
     /// Packed at the start of the main axis. The default. In a reversed row or
-    /// column (`Style::reverse`) the start of the main axis is its end.
+    /// column (`Style::reverse`) the start of the main axis is its end. In a
+    /// grid the auto-sized tracks still grow to fill the container, as they do
+    /// with `Stretch`.
     #[default]
     Start,
     /// Packed in the middle of the main axis.
@@ -75,9 +80,11 @@ pub enum Justify {
 pub enum TrackSize {
     /// A fixed size in logical pixels.
     Px(f32),
-    /// A fraction of the grid container's size, 1.0 being all of it.
+    /// A fraction of the grid container's size, 1.0 being all of it, counting
+    /// only the room inside the container's padding and border.
     Percent(f32),
-    /// Fraction of the free space; only meaningful as a maximum.
+    /// A share of the free space, in proportion to the other `Fr` tracks. As a
+    /// minimum it is taken as `Auto`, so it is only meaningful as a maximum.
     Fr(f32),
     /// Sized by the items in the track.
     Auto,
@@ -90,10 +97,12 @@ pub enum Track {
     /// A track of a fixed size in logical pixels.
     Px(f32),
     /// A track that is a fraction of the grid container's size, 1.0 being all
-    /// of it.
+    /// of it, counting only the room inside the container's padding and
+    /// border.
     Percent(f32),
     /// A share of the free space, in proportion to the other `Fr` tracks:
-    /// `Fr(2.0)` takes twice what `Fr(1.0)` does.
+    /// `Fr(2.0)` takes twice what `Fr(1.0)` does, unless the items in a track
+    /// need more room than its share.
     Fr(f32),
     /// A track sized by the items in it.
     Auto,
@@ -103,10 +112,12 @@ pub enum Track {
     /// first size is treated as `Auto`.
     MinMax(TrackSize, TrackSize),
     /// The tracks repeated a fixed number of times; a count of 0 is taken as 1.
-    /// The tracks may be `MinMax`, and repeats do not nest.
+    /// The tracks may be `MinMax`. A `Repeat`, `AutoFill` or `AutoFit` among
+    /// them is taken as one `Auto` track.
     Repeat(u16, Vec<Track>),
     /// As many repetitions as fit the container, empty ones included. The
     /// tracks need a definite size: `Px`, `Percent`, or a `MinMax` with one.
+    /// Tracks that are `Auto` or `Fr` are repeated once.
     AutoFill(Vec<Track>),
     /// Like `AutoFill`, but repetitions no item landed in collapse to nothing.
     AutoFit(Vec<Track>),
@@ -206,9 +217,9 @@ pub(crate) fn template_areas(
     })
 }
 
-/// Explicit grid placement in 1-based lines; spans default to one cell. A line
-/// of 0 leaves that axis to auto-flow, so the child still takes `column_span`
-/// or `row_span` tracks.
+/// Explicit grid placement in 1-based lines. [`GridArea::cell`] covers one
+/// cell, and a span of 0 is taken as 1. A line of 0 leaves that axis to
+/// auto-flow, so the child still takes `column_span` or `row_span` tracks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GridArea {
     /// The line the item starts at on the column axis, counting from 1. 0
@@ -217,9 +228,11 @@ pub struct GridArea {
     /// The line the item starts at on the row axis, counting from 1. 0 leaves
     /// the row to auto-flow.
     pub row: u16,
-    /// How many columns the item covers; 1 for a single cell.
+    /// How many columns the item covers; 1 for a single cell, and 0 is taken
+    /// as 1.
     pub column_span: u16,
-    /// How many rows the item covers; 1 for a single cell.
+    /// How many rows the item covers; 1 for a single cell, and 0 is taken as
+    /// 1.
     pub row_span: u16,
 }
 
@@ -258,7 +271,7 @@ pub(crate) enum Flow {
 
 /// Reading and layout direction. Rows, grids, tab strips and split panes run
 /// from the start side, which is the right in `Rtl`; text blocks align there.
-/// Pixel values (`offset`, transforms, dock sides) stay physical.
+/// Pixel values (`offset`, `offset_end` and transforms) stay physical.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Direction {
     /// Left to right: rows and grids run from the left, text blocks align left.
@@ -323,29 +336,38 @@ impl Paint {
 }
 
 /// Overrides applied on top of the theme defaults while a state is active.
-/// Precedence when several apply: disabled, then pressed, hover, focused.
+/// When several apply, a property that more than one sets takes the value from
+/// the last of focused, hover, pressed and disabled.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct StateStyles {
-    /// Applied while the pointer is over the node and the node is enabled.
+    /// Applied while the pointer is over the node and the node is enabled. The
+    /// pointer is over the node it reaches: a widget that takes a press, a key
+    /// or a drag, or a node with `blocks_pointer`. A plain container
+    /// is never hovered.
     pub hover: Paint,
-    /// Applied while the node is held down by the pointer and is enabled.
+    /// Applied while the node is held down by the pointer, a touch or the
+    /// keyboard and is enabled. A menu button counts as held down while its
+    /// menu is open. As for `hover`, a plain container is never held down.
     pub pressed: Paint,
-    /// Applied while the node has keyboard focus.
+    /// Applied while the node has focus, however it got it.
     pub focused: Paint,
     /// Applied while the node is disabled.
     pub disabled: Paint,
 }
 
-/// Layout and paint properties of one widget. Text properties are `None` by
-/// default and inherit from the nearest ancestor, then the theme; `background`
-/// `None` paints the widget kind's theme default.
+/// Layout and paint properties of one widget. The text properties that are
+/// `Option`s are `None` by default and take the value of the nearest ancestor
+/// that sets one, and at the top the one [`ResolvedText::from_theme`] gives;
+/// `background` `None` paints the widget kind's theme default.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Style {
-    /// The node's width: logical pixels, a fraction of the parent's width, or
-    /// `Auto` for the size of its content or what the layout gives it.
+    /// The node's width: logical pixels, a fraction of the parent's width (see
+    /// [`Length::Percent`]), or `Auto` for the size of its content or what the
+    /// layout gives it.
     pub width: Length,
-    /// The node's height: logical pixels, a fraction of the parent's height, or
-    /// `Auto` for the size of its content or what the layout gives it.
+    /// The node's height: logical pixels, a fraction of the parent's height
+    /// (see [`Length::Percent`]), or `Auto` for the size of its content or what
+    /// the layout gives it.
     pub height: Length,
     /// `Auto` means unconstrained.
     pub min_width: Length,
@@ -416,7 +438,9 @@ pub struct Style {
     /// whatever is in them. Wins over `width` (`height` in a column) for the
     /// size it starts from.
     pub basis: Length,
-    /// Flex shrink factor; children do not shrink unless this is set.
+    /// Flex shrink factor: how much the node gives way, in proportion to this
+    /// factor and its size, when its siblings do not fit along the main axis.
+    /// 0, the default, never shrinks.
     pub shrink: f32,
     /// Corner radius of the background, border and focus ring, in logical
     /// pixels.
@@ -427,17 +451,20 @@ pub struct Style {
     pub align_items: Align,
     /// How children are distributed along the main axis (horizontal in a row,
     /// vertical in a column); in a grid, how the tracks are placed in the
-    /// container. `Start` by default.
+    /// container, where `Start` still lets auto-sized tracks fill it. `Start`
+    /// by default.
     pub justify_content: Justify,
     /// How the lines of a wrapping container (`wrap_items`) share the room
-    /// left across it, as `align-content` does; `None` leaves them as the
-    /// layout engine does. It has an effect only when the container is taller
-    /// (or wider, in a column) than its lines.
+    /// left across it, as `align-content` does; `None` stretches them to fill
+    /// it, as `Stretch` does. It has an effect only when the container is
+    /// taller (or wider, in a column) than its lines.
     pub align_content: Option<Justify>,
     /// Overrides the parent's `align_items` for this node; `None` follows the
     /// parent.
     pub align_self: Option<Align>,
-    /// Grid items only: inline-axis alignment inside the cell.
+    /// Grid items only: alignment along the inline axis inside the cell, where
+    /// `Start` is the side the reading direction starts from. Outside a grid it
+    /// does nothing.
     pub justify_self: Option<Align>,
     /// Grid containers: explicit column and row templates.
     pub columns: Vec<Track>,
@@ -463,7 +490,7 @@ pub struct Style {
     /// The fill colour of the box; `None` paints the widget kind's theme
     /// default.
     pub background: Option<Color>,
-    /// A ramp of colours instead of a flat `background`, painted under
+    /// A ramp of colours painted over `background` and under
     /// `background_image`.
     pub gradient: Option<Box<Gradient>>,
     /// Painted behind the node, or inside its edges. Boxed because most
@@ -496,8 +523,8 @@ pub struct Style {
     /// The height of a line of text as a multiple of the font size, `1.4`
     /// unless set. Inherited by what is inside, like the font.
     pub line_height: Option<f32>,
-    /// Extra advance after every character in pixels, `0` unless set; negative
-    /// tightens. Inherited by what is inside, like the font.
+    /// Extra advance after every character in logical pixels, `0` unless set;
+    /// negative tightens. Inherited by what is inside, like the font.
     pub letter_spacing: Option<f32>,
     /// The node and everything inside it keeps its place in the layout but is
     /// not drawn, hit, focused or reported to accessibility, like CSS
@@ -506,13 +533,14 @@ pub struct Style {
     /// What is inside is not cut off at the edge of this box: a badge or a
     /// shadow-like decoration can hang over the corner, as with CSS
     /// `overflow: visible`. It still lies under the clip of the nearest
-    /// ancestor that clips, and a scroll view, a list or a popup always clips.
+    /// ancestor that clips, and a scroll view, a list, a tab strip, a popup and
+    /// a popover always clip.
     pub unclipped: bool,
-    /// Whether text wraps at the width of its box (`Word`) or stays on one line
-    /// (`None`, the default). Unlike the text properties above it is not
-    /// inherited.
+    /// Whether text wraps at the width of its box (`Word`) or breaks only at
+    /// line breaks in the text (`None`, the default). Unlike the text
+    /// properties above it is not inherited.
     pub wrap: TextWrap,
-    /// A rule drawn through a single line of text, in its colour:
+    /// A rule drawn along a single line of text, in its colour:
     /// `Underline` under it, `LineThrough` through the middle, as
     /// `text-decoration` does. A link is underlined whatever this says. It
     /// applies to text that does not wrap (`wrap` is `None`).
@@ -521,8 +549,8 @@ pub struct Style {
     /// rest: `Clip` cuts it at the edge, `Ellipsis` ends it with `…` where the
     /// next character would not fit, as `text-overflow: ellipsis` does. It
     /// applies to a label, a button and the like that do not wrap
-    /// (`wrap` is `None`), and the text the screen reader and a selection see is
-    /// still the whole of it.
+    /// (`wrap` is `None`), and the name a screen reader gets is still the whole
+    /// text.
     pub text_overflow: TextOverflow,
     /// Overrides applied on top of the base look while the pointer, press,
     /// focus or disabled state is active; see [`StateStyles`]. Boxed because
@@ -569,9 +597,12 @@ pub struct Style {
     /// It still reacts to the pointer. A container that scrolls nothing is
     /// not focusable whatever this says.
     pub focusable: bool,
-    /// The pointer over the node and, when a descendant sets none, over it.
-    /// `None` takes the parent's, and at the top what the widget is: a hand
-    /// over one that takes a press, an I-beam over text.
+    /// The pointer shown over the node and over every descendant that sets none
+    /// of its own, the nearest node up the tree that sets one winning. When
+    /// none does, it is what the widget is: a hand over one that takes a press
+    /// (unless `Context::set_pressable_cursor` says otherwise), an I-beam over
+    /// text, the resize pointer over a divider and the arrow over everything
+    /// else.
     pub cursor: Option<Cursor>,
     /// Where the node stands among its siblings when they overlap, as
     /// `z-index` does on a flex item: a higher value is painted later, so over
@@ -582,7 +613,8 @@ pub struct Style {
     /// something above the whole window. Layout and the focus order still
     /// follow the declaration order.
     pub z_index: i32,
-    /// How the node shows keyboard focus; `None` takes the theme's ring.
+    /// How the node shows keyboard focus; `None` draws a ring 2 logical pixels
+    /// wide in the theme's `focus` colour.
     pub focus_ring: Option<FocusRing>,
     /// Inherited like text properties; `None` takes the parent's direction.
     pub direction: Option<Direction>,
@@ -744,7 +776,8 @@ impl AutoEdges {
     };
 }
 
-/// A length for each side of a box, as a margin takes.
+/// A length in logical pixels for each side of a box, as `margin`,
+/// `padding_sides` and `border_sides` take.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Edges {
     /// The length on the top side, in logical pixels.
@@ -827,7 +860,9 @@ pub struct FocusRing {
     pub width: f32,
     /// The ring's colour; `None` takes the theme's `focus` colour.
     pub color: Option<Color>,
-    /// The gap between the node's edge and the ring, inside the node.
+    /// How far the ring sits in from the inside of the node's border, or from
+    /// the node's edge when it has none, in logical pixels. A negative inset is
+    /// taken as 0.
     pub inset: f32,
 }
 
@@ -839,7 +874,7 @@ impl FocusRing {
         inset: 0.0,
     };
 
-    /// The theme's colour, flush with the node's edge, `width` thick.
+    /// The theme's colour, `width` thick, with no inset.
     pub const fn new(width: f32) -> Self {
         Self {
             width,
@@ -854,7 +889,8 @@ impl FocusRing {
         self
     }
 
-    /// Sets how far the ring sits inside the node's edge, in logical pixels.
+    /// Sets how far the ring sits in from the inside of the node's border, in
+    /// logical pixels; see [`FocusRing::inset`](field@FocusRing::inset).
     pub const fn inset(mut self, inset: f32) -> Self {
         self.inset = inset;
         self
@@ -955,7 +991,9 @@ pub struct Shadow {
     /// How far the shadow is moved from the node, `(x, y)` in logical pixels.
     /// Positive `y` is down.
     pub offset: (f32, f32),
-    /// Draws the shadow inside the node's edges instead of behind it.
+    /// Draws the shadow inside the node's edges instead of behind it. `spread`
+    /// and `offset` are meant for a shadow behind the node: the CPU and GPU
+    /// renderers do not treat them alike on an inset one.
     pub inset: bool,
 }
 
@@ -1001,7 +1039,8 @@ impl Style {
         self
     }
 
-    /// Sets a ramp of colours painted instead of a flat `background`.
+    /// Sets a ramp of colours painted over the `background` and under the
+    /// background image.
     pub fn gradient(mut self, gradient: Gradient) -> Self {
         self.gradient = Some(Box::new(gradient));
         self
@@ -1035,7 +1074,8 @@ impl Style {
         }
     }
 
-    /// Themed control surface with the default control padding and radius.
+    /// Padding 12 and radius 8, in logical pixels: the style `Ui::button` gives
+    /// a button by default. Its colours come from the theme.
     pub fn button() -> Self {
         Self {
             padding: 12.0,
@@ -1048,13 +1088,13 @@ impl Style {
         width,
         width,
         Length,
-        "Sets the width: logical pixels, a fraction of the parent's width (1.0 is all of it), or `Auto`.",
+        "Sets the width: logical pixels, a fraction of the parent's width (see `Length::Percent`), or `Auto`.",
     );
     setter!(
         height,
         height,
         Length,
-        "Sets the height: logical pixels, a fraction of the parent's height (1.0 is all of it), or `Auto`.",
+        "Sets the height: logical pixels, a fraction of the parent's height (see `Length::Percent`), or `Auto`.",
     );
     setter!(
         min_width,
@@ -1175,8 +1215,9 @@ impl Style {
         "Sets the border's width per side, in logical pixels, for a node that holds other nodes; a side of 0 draws nothing.",
     );
 
-    /// How far the content starts inside the box: the padding and the
-    /// border, which both take room.
+    /// How far the content starts inside the box: `padding` and `border`,
+    /// which both take room. A negative `padding` or `border` counts as 0. It
+    /// does not see `padding_sides` or `border_sides`.
     pub fn inset(&self) -> f32 {
         self.padding.max(0.0) + self.border.max(0.0)
     }
@@ -1241,7 +1282,7 @@ impl Style {
         shrink,
         shrink,
         f32,
-        "Sets the flex shrink factor: how much the node gives way when children do not fit along the main axis, relative to its siblings' factors. 0, the default, never shrinks.",
+        "Sets the flex shrink factor: how much the node gives way when children do not fit along the main axis, in proportion to its factor and its size, as in CSS. 0, the default, never shrinks.",
     );
     setter!(
         radius,
@@ -1280,7 +1321,7 @@ impl Style {
         justify_self,
         Align,
         some,
-        "Sets this node's alignment along the inline (horizontal) axis inside its grid cell. Grid items only.",
+        "Sets this node's alignment along the inline (horizontal) axis inside its grid cell, where `Start` is the side the reading direction starts from. Grid items only.",
     );
     setter!(
         columns,
@@ -1339,13 +1380,13 @@ impl Style {
         wrap,
         wrap,
         TextWrap,
-        "Sets whether text wraps at the width of its box."
+        "Sets whether text wraps at the width of its box (`Word`) or breaks only at line breaks in the text (`None`)."
     );
     setter!(
         text_decoration,
         text_decoration,
         TextDecoration,
-        "Sets an underline or strikethrough for a single line of text.",
+        "Sets an underline or a line through the middle for a single line of text that does not wrap.",
     );
     setter!(
         text_overflow,
@@ -1436,8 +1477,8 @@ impl Style {
         self.focus_ring = Some(ring);
         self
     }
-    /// Draws no focus ring on this node. Whatever the node does when it has
-    /// focus, such as a text caret or a highlighted row, is still drawn.
+    /// Draws no focus ring on this node: it sets `focus_ring` to
+    /// [`FocusRing::NONE`].
     pub fn no_focus_ring(mut self) -> Self {
         self.focus_ring = Some(FocusRing::NONE);
         self
@@ -1535,17 +1576,18 @@ impl Style {
         self
     }
     /// Sets what changes while the pointer is over the node, if it is enabled.
-    /// It repaints and does not lay out again.
+    /// It repaints and does not lay out again. A plain container is never
+    /// hovered; see [`StateStyles::hover`].
     pub fn on_hover(self, paint: Paint) -> Self {
         self.state(|states| states.hover = paint)
     }
-    /// Sets what changes while the node is held down by the pointer, if it is
-    /// enabled. It repaints and does not lay out again.
+    /// Sets what changes while the node is held down by the pointer, a touch or
+    /// the keyboard, if it is enabled. It repaints and does not lay out again.
     pub fn on_pressed(self, paint: Paint) -> Self {
         self.state(|states| states.pressed = paint)
     }
-    /// Sets what changes while the node has keyboard focus. It repaints and
-    /// does not lay out again.
+    /// Sets what changes while the node has focus. It repaints and does not
+    /// lay out again.
     pub fn on_focused(self, paint: Paint) -> Self {
         self.state(|states| states.focused = paint)
     }

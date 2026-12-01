@@ -19,14 +19,14 @@ What the inspector shows:
 
 | Tab | |
 | --- | --- |
-| Tree | Every node with its key, kind, style and the dirty flags the last declaration set; picking one outlines it in the target window |
+| Tree | Every node; the selected one shows its key path, kind, bounds, state, style and what the last declaration changed, and is outlined in the target window |
 | Accessibility | The tree assistive technology sees |
-| Events | The input that reached the window, and what it became |
-| Frames | Declare, layout, paint and render time per frame |
+| Events | The input events that reached the window, and whether the window took each one |
+| Frames | Declare, layout, paint, shaping, render and total time per frame, with CSV export |
 | GPU | Adapter, per-pass GPU time, draw calls and memory |
-| Scene | The last frame's paint commands and offscreen layers |
-| State | What each derived value in the optional signal store read |
-| Diagnostics | Unstable widget keys, layout that moves nothing, near-total repaints, huge containers |
+| Scene | What the window holds on the CPU (nodes, scene primitives, paint caches, images) and the offscreen layers of its last scene |
+| State | The reactive store the window passed to `Ui::observe`: its values, what each derived value read, and which moved last |
+| Diagnostics | The framework's diagnostics: unstable widget keys, layout that moves nothing, heavy repainting, controls without an accessible name, oversized layers, containers with very many children, files that could not be read, missing fonts, and misuse of the API |
 
 A host records frames in a `Recorder`, captures an `InspectorModel` from the inspected window's context before declaring the inspector, and applies the `InspectorResponse` back; `glassmere-winit` is the reference.
 

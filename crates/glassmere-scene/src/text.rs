@@ -7,8 +7,9 @@ use alloc::vec::Vec;
 use core::ops::Range;
 use unicode_segmentation::UnicodeSegmentation;
 
-/// A font family to shape text with. The generic families are resolved by
-/// the renderer's font system, so the face they give depends on the platform.
+/// A font family to shape text with. The generic families are resolved by the
+/// shaper's font database, so the face they give depends on the fonts it has
+/// loaded: the system's, or only those it was given.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum FontFamily {
@@ -33,23 +34,30 @@ pub enum TextWrap {
     #[default]
     None,
     /// Lines also break to fit the width given to the shaper, which for painted
-    /// text is the width of the rectangle.
+    /// text is the width of the rectangle. `TextSystem` in `glassmere-text`
+    /// breaks at word boundaries and inside a word that does not fit on a line
+    /// by itself.
     Word,
 }
 
 /// Where the lines of a wrapped block sit between its edges. It needs a width
 /// to align within, so a block that is not wrapped is not affected.
+/// `MonospaceMeasurer` and the `glassmere-embedded` measurer do not align.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum TextAlign {
-    /// The edge the text starts at: left for left-to-right text, right for
-    /// right-to-left. What a block is without an opinion.
+    /// The edge a line starts at: the left for a line of left-to-right text and
+    /// the right for a line of right-to-left text, or the right for every line
+    /// when `TextStyle::rtl` is set. What a block is without an opinion.
     #[default]
     Start,
     /// The middle of the block.
     Center,
-    /// The edge the text ends at.
+    /// The edge a line ends at: the right for a line of left-to-right text and
+    /// the left for a line of right-to-left text, or the left for every line
+    /// when `TextStyle::rtl` is set.
     End,
-    /// Both edges, by stretching the spaces of every line but the last.
+    /// Both edges, by stretching the spaces of every wrapped line but the last
+    /// one of each paragraph, which is the text between two line breaks.
     Justify,
 }
 
@@ -62,15 +70,16 @@ pub struct TextStyle {
     /// The font family.
     pub family: FontFamily,
     /// Weight on the usual 100 to 900 scale, where 400 is regular and 700 bold.
-    /// The shaper clamps it to that range.
+    /// `TextSystem` in `glassmere-text` clamps it to that range.
     pub weight: u16,
     /// Whether to use an italic face.
     pub italic: bool,
     /// Whether and how lines break to fit a width.
     pub wrap: TextWrap,
-    /// The block belongs to right-to-left UI: wrapped lines align to the right
-    /// edge whatever their content. Left-to-right UI keeps each line on the
-    /// side its own content asks for.
+    /// The block belongs to right-to-left UI: with `align` at `Start`, wrapped
+    /// lines sit at the right edge whatever their content, and `End` puts them
+    /// at the left edge. Left-to-right UI keeps each line on the side its own
+    /// content asks for.
     pub rtl: bool,
     /// The direction the paragraph starts in, whatever its first strong
     /// character is: `Some(true)` for right to left, `Some(false)` for left to
@@ -79,18 +88,17 @@ pub struct TextStyle {
     pub base: Option<bool>,
     /// Where wrapped lines sit between the edges of the block.
     pub align: TextAlign,
-    /// The height of a line as a multiple of the font size; `1.4` is what the
-    /// shaper has always used. Values that are not finite and positive fall
-    /// back to it.
+    /// The height of a line as a multiple of the font size; `1.4` is the
+    /// default. Values that are not finite and positive fall back to it.
     pub line_height: f32,
-    /// Extra advance after every character, in pixels; negative values
+    /// Extra advance after every glyph, in logical pixels; negative values
     /// tighten the text.
     pub letter_spacing: f32,
 }
 
 impl TextStyle {
-    /// The advance of a glyph and the height of a line of the fixed-size
-    /// font that `MonospaceMeasurer` and the embedded renderer lay out.
+    /// The advance of one grapheme and the height of a line in the layout that
+    /// `MonospaceMeasurer` makes.
     fn monospace_cell(&self) -> (f32, f32) {
         let size = self.font_size.max(1.0);
         let spacing = if self.letter_spacing.is_finite() {
@@ -130,7 +138,8 @@ pub struct CaretStop {
     /// Offset in bytes into the text, always on a grapheme boundary.
     pub byte: usize,
     /// The caret's box in logical pixels, relative to the top left corner of the
-    /// text block. It is as tall as the line and about a pixel wide.
+    /// text block. In the geometry that `MonospaceMeasurer`, `glassmere-text` and
+    /// `glassmere-embedded` make, it is as tall as the line and one pixel wide.
     pub rect: Rect,
 }
 
@@ -146,8 +155,8 @@ pub struct TextCluster {
     pub rtl: bool,
 }
 
-/// One visual line: its box, base direction and the bytes it shows, without
-/// a trailing line break. A wrapped line ends where the next one starts.
+/// One visual line: its top and height, base direction and the bytes it shows,
+/// without a trailing line break.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextLine {
     /// Top of the line in logical pixels, relative to the top of the text block.
@@ -157,6 +166,9 @@ pub struct TextLine {
     /// Whether the line's base direction is right to left.
     pub rtl: bool,
     /// The bytes of the text on this line, not including a line break.
+    /// `MonospaceMeasurer` wraps between graphemes, so a wrapped line ends where
+    /// the next one starts. When `TextSystem` in `glassmere-text` wraps a line
+    /// at a space, that space is in the bytes of neither line.
     pub bytes: Range<usize>,
 }
 
@@ -180,18 +192,21 @@ pub enum Affinity {
 pub struct TextGeometry {
     /// The extent of the block in logical pixels.
     pub size: Size,
-    /// The places a caret can be, one for each grapheme boundary, sorted by byte
-    /// offset.
+    /// The places a caret can be, sorted by byte offset: at the start of every
+    /// grapheme that is laid out, at the start of every empty line, and at the
+    /// end of the text. The offset just before a line break has none.
     pub carets: Vec<CaretStop>,
-    /// Every grapheme with its box, sorted by where it starts in the text.
+    /// The graphemes that are laid out on a line, each with its box, sorted by
+    /// where it starts in the text. A line break is not one.
     pub clusters: Vec<TextCluster>,
     /// The visual lines, from top to bottom.
     pub lines: Vec<TextLine>,
 }
 
 impl TextGeometry {
-    /// The caret rectangle at a byte offset. An offset that is not a caret stop
-    /// gives the last stop, and a block without any gives an empty rectangle.
+    /// The caret rectangle at a byte offset. An offset that is not a caret stop,
+    /// such as the one just before a line break, gives the last stop in `carets`,
+    /// and a block without any gives an empty rectangle.
     pub fn caret(&self, byte: usize) -> Rect {
         self.carets
             .iter()
@@ -200,9 +215,14 @@ impl TextGeometry {
             .map_or(Rect::default(), |stop| stop.rect)
     }
 
-    /// The byte offset of the caret stop nearest to `point`, which is relative to
-    /// the block's top left corner. The line is chosen first, then the position
-    /// within it; a point past the end of a line is placed at its end.
+    /// The byte offset at an edge of the grapheme nearest to `point`, which is
+    /// relative to the block's top left corner. Vertical distance counts for far
+    /// more than horizontal, so the nearest line is chosen first, then the
+    /// grapheme within it; the offset is the start of that grapheme, or its end
+    /// when `point` is past its middle (the other way round in a right-to-left
+    /// grapheme). A point past the end of a line is placed at its end. An empty
+    /// line holds no grapheme, so a point on one gives an offset on a
+    /// neighbouring line. A block without graphemes gives the nearest caret stop.
     pub fn hit(&self, point: Point) -> usize {
         if let Some(cluster) = self.clusters.iter().min_by(|a, b| {
             let distance = |cluster: &TextCluster| {
@@ -251,8 +271,11 @@ impl TextGeometry {
         }
     }
 
-    /// The caret rectangle of an offset with an affinity. Without a neighbour
-    /// on the preferred side, the other side is used.
+    /// The caret rectangle of an offset with an affinity, one pixel wide: the
+    /// leading edge of the grapheme that starts at `byte` for `Downstream`, or
+    /// the trailing edge of the one that ends there for `Upstream`. Without a
+    /// neighbour on the preferred side, the other side is used, and without
+    /// either it is [`caret`](Self::caret).
     pub fn caret_at(&self, byte: usize, affinity: Affinity) -> Rect {
         let after = self
             .clusters
@@ -272,7 +295,9 @@ impl TextGeometry {
     }
 
     /// `hit` plus the side of the character that was hit, so the caret shows
-    /// where the pointer went even at a direction boundary or a wrapped end.
+    /// where the pointer went even at a direction boundary or a wrapped end:
+    /// `Upstream` when the grapheme nearest to `point` among those that start or
+    /// end at the returned offset ends there, `Downstream` otherwise.
     pub fn hit_affinity(&self, point: Point) -> (usize, Affinity) {
         let byte = self.hit(point);
         let cluster = self
@@ -301,8 +326,11 @@ impl TextGeometry {
             .filter(move |cluster| (cluster.rect.y - y).abs() < 0.5)
     }
 
-    /// One step left or right on screen, across direction boundaries. `None`
-    /// at the visual end of the line, where the caller leaves the line.
+    /// One step left or right on screen from the caret at `byte` with `affinity`,
+    /// across direction boundaries: to the far edge of the nearest grapheme on
+    /// the caret's line whose middle lies that way, with the affinity that
+    /// keeps the caret drawn on that edge. `None` when no grapheme on the line
+    /// lies that way.
     pub fn visual_step(
         &self,
         byte: usize,
@@ -327,7 +355,8 @@ impl TextGeometry {
         })
     }
 
-    /// The visual line a caret is drawn on.
+    /// The visual line a caret is drawn on: the one whose top is within half a
+    /// pixel of the caret's, or `None` when there is none.
     pub fn line_at(&self, byte: usize, affinity: Affinity) -> Option<&TextLine> {
         let caret = self.caret_at(byte, affinity);
         self.lines
@@ -335,8 +364,10 @@ impl TextGeometry {
             .find(|line| (line.y - caret.y).abs() < 0.5)
     }
 
-    /// Logical start or end of the caret's visual line. The end of a wrapped
-    /// line keeps an upstream affinity so it is drawn on that line.
+    /// Logical start (`end` false) or end (`end` true) of the caret's visual
+    /// line. The start comes with `Downstream` and the end with `Upstream`, so
+    /// that the end of a wrapped line is drawn on that line. Without such a
+    /// line, `byte` and `affinity` come back unchanged.
     pub fn line_edge(&self, byte: usize, affinity: Affinity, end: bool) -> (usize, Affinity) {
         match self.line_at(byte, affinity) {
             Some(line) if end => (line.bytes.end, Affinity::Upstream),
@@ -345,8 +376,9 @@ impl TextGeometry {
         }
     }
 
-    /// Direction of the character a caret belongs to, when its line mixes
-    /// directions and the caret is therefore worth flagging.
+    /// Direction of the grapheme a caret belongs to (`Some(true)` for right to
+    /// left), when its line mixes directions and the caret is therefore worth
+    /// flagging. `None` when the line is all one direction.
     pub fn mixed_direction(&self, byte: usize, affinity: Affinity) -> Option<bool> {
         let caret = self.caret_at(byte, affinity);
         let mut line = self.clusters_on(caret.y);
@@ -369,7 +401,8 @@ impl TextGeometry {
             .map(|cluster| cluster.rtl)
     }
 
-    /// Selection rectangles for each intersecting shaped grapheme.
+    /// One rectangle for each grapheme that overlaps `range`, in the order of
+    /// `clusters` and not merged.
     pub fn selection(&self, range: Range<usize>) -> Vec<Rect> {
         self.clusters
             .iter()
@@ -426,8 +459,10 @@ impl TextSpan {
     }
 }
 
-/// Shared shaping contract. Desktop implementations use the renderer's fonts;
-/// the synthetic implementation below is for deterministic headless tests.
+/// Shared shaping contract. `TextSystem` in `glassmere-text` shapes with real
+/// fonts and `EmbeddedMeasurer` in `glassmere-embedded` measures its bitmap
+/// fonts; the synthetic `MonospaceMeasurer` below is for deterministic
+/// headless tests.
 ///
 /// Within one layout pass the framework may answer a repeated request for the
 /// same text, style and width from an earlier answer, so the sizes from
@@ -456,9 +491,9 @@ pub trait TextMeasurer {
     }
 
     /// How far the first line's baseline sits below the top of the block.
-    /// The default is a typical Latin ascent; a measurer with real font
-    /// metrics answers with them, and that is what baseline alignment lines
-    /// text of different sizes up by.
+    /// The default is `0.8` times the font size, a typical Latin ascent; a
+    /// measurer with real font metrics answers with them, and that is what
+    /// lines text of different sizes up in a row with baseline alignment.
     fn ascent(&mut self, style: &TextStyle) -> f32 {
         style.font_size * 0.8
     }
@@ -478,12 +513,22 @@ pub trait TextMeasurer {
 }
 
 /// A measurer that needs no fonts, for headless tests and for layouts that must
-/// be the same everywhere. Every grapheme is one cell wide: `0.6` times the font
-/// size plus the letter spacing, and at least 0.1 pixels. A line is `line_height`
-/// times the font size tall, and font sizes under 1 pixel count as 1. Wrapped
-/// text breaks after a fixed number of graphemes, not at word boundaries.
-/// Hebrew and Arabic characters are right to left and letters and digits left to
-/// right, which is enough to exercise bidirectional editing.
+/// be the same everywhere. Every grapheme except a line break (`\n` or `\r\n`)
+/// is one cell wide: `0.6` times the font size plus the letter spacing, and at
+/// least 0.1 pixels. A line is `line_height` times the font size tall (`1.4`
+/// where the style's line height is not finite and positive), and font sizes
+/// under 1 pixel count as 1. With `TextWrap::Word` and a finite width, a line
+/// holds as many cells as fit in the width, at least one, and breaks after
+/// that many graphemes, not at word boundaries; otherwise only line breaks
+/// end lines. With `rtl` set and a finite width, every line is shifted to the
+/// right edge of that width, wrapped or not. `align`, `weight`, `italic` and
+/// `family` have no effect. Characters in U+0590 to U+08FF, U+FB1D to U+FDFF and
+/// U+FE70 to U+FEFF, which include Hebrew and Arabic, are right to left and
+/// other letters and digits are left to right; any other character takes the
+/// direction of the one before it, or the line's own at its start. A line's
+/// direction is `base`, or when that is unset the direction of its first
+/// character that has one (left to right if none does), which is enough to
+/// exercise bidirectional editing.
 #[derive(Default)]
 pub struct MonospaceMeasurer;
 

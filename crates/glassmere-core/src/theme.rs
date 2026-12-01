@@ -6,30 +6,38 @@ use glassmere_scene::{Color, FontFamily};
 /// `Context::set_theme`; a switch invalidates paint, and layout only when fonts differ.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Theme {
-    /// The theme's name, such as `dark`.
+    /// The theme's name: `dark` and `light` for the built-in ones.
     pub name: String,
-    /// The window's background, behind everything.
+    /// The window's background: the winit host clears the window to it unless
+    /// `AppOptions::background` is set.
     pub window: Color,
-    /// Cards and panels that sit on the window.
+    /// A background above the window's: the app bar, the strip of a
+    /// `Ui::menu_bar` in the body, a data grid's horizontal scroll bar row and
+    /// the selected tab of the default tab style.
     pub surface: Color,
-    /// Menus, drop-downs and other popups, above the surface.
+    /// The background of popups and popovers (menus and drop-downs), dialogs
+    /// and toasts.
     pub popup: Color,
-    /// A control at rest: buttons and fields.
+    /// A button, text field, text area, rich editor, combo box or menu button
+    /// at rest.
     pub control: Color,
-    /// A control under the pointer.
+    /// A button or disclosure under the pointer, and an unselected tab under
+    /// it in the default tab style.
     pub control_hover: Color,
-    /// A control while it is pressed.
+    /// A button or disclosure while it is pressed.
     pub control_pressed: Color,
-    /// A control that cannot be used.
+    /// The background of a button that cannot be used.
     pub control_disabled: Color,
-    /// Body text.
+    /// Text, unless a style gives another colour.
     pub text: Color,
-    /// Secondary text, such as captions and hints.
+    /// Secondary text, such as the shortcut hint of a menu item and the weekday
+    /// names of a calendar.
     pub text_muted: Color,
     /// Text on something that cannot be used.
     pub text_disabled: Color,
-    /// The colour that marks what is on or chosen: a checked box, a filled
-    /// slider, a selected tab.
+    /// The colour of what is on or filled: the filled part of a slider, a
+    /// switch that is on, a checked box or radio button, the dots of a
+    /// spinner, and the text of a link.
     pub accent: Color,
     /// The focus ring.
     pub focus: Color,
@@ -39,9 +47,10 @@ pub struct Theme {
     pub highlight: Color,
     /// Text selection in an unfocused editor.
     pub selection_inactive: Color,
-    /// The background of a row in a list, tree or grid.
+    /// The background of the even rows of a list, tree or grid, counting the
+    /// first as zero; a selected row has `selection` instead.
     pub row: Color,
-    /// The background of every other row.
+    /// The background of the odd rows.
     pub row_alternate: Color,
     /// The groove of a slider, a progress bar or a switch, and a border with no
     /// colour of its own.
@@ -52,7 +61,7 @@ pub struct Theme {
     pub scrollbar: Color,
     /// Translucent cover behind modal dialogs.
     pub scrim: Color,
-    /// The font text uses unless a style names another.
+    /// The font family of text, unless a style names another.
     pub font_family: FontFamily,
     /// The size of text, in logical pixels, unless a style sets another.
     pub font_size: f32,

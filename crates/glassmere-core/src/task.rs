@@ -31,7 +31,8 @@ impl Cancel {
         Self::default()
     }
 
-    /// Asks the job to stop. It stops when it next looks.
+    /// Sets the flag. Nothing stops the job by force: it has to look at the
+    /// flag, with [`Cancel::cancelled`], and return of its own accord.
     pub fn cancel(&self) {
         self.0.store(true, Ordering::Release);
     }
@@ -256,7 +257,9 @@ impl<K: Clone + Eq + Hash, T> Tasks<K, T> {
         self.live.contains_key(key)
     }
 
-    /// The keys of the jobs that were started and have not ended.
+    /// The keys of the jobs that have not ended. Cancelling a job, or starting
+    /// another under its key, takes it out of this list at once, whether or
+    /// not its thread has stopped.
     pub fn running_keys(&self) -> impl Iterator<Item = &K> {
         self.live
             .iter()

@@ -30,19 +30,20 @@ impl Selection {
     }
 }
 
-/// Where a cursor goes, for the arrow, Home, End and Ctrl+arrow keys. Whether
-/// the move extends the selection or collapses it is chosen where the motion
-/// is applied. Across a run of vertical moves the cursor keeps the display
-/// column it started from.
+/// Where a cursor goes. A text area asks for these from the arrow keys, Home,
+/// End, Page Up and Page Down, and for a word at a time from Ctrl+Left and
+/// Ctrl+Right (Alt on macOS). Whether the move extends the selection or
+/// collapses it is chosen where the motion is applied. Across a run of
+/// vertical moves the cursor keeps the display column it started from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Motion {
     /// One grapheme cluster back, across a line break onto the end of the line before.
     Left,
     /// One grapheme cluster forward, across a line break onto the start of the next line.
     Right,
-    /// To the start of the word, or run of punctuation, before the cursor, skipping spaces first.
+    /// To the start of the word, or run of punctuation, before the cursor, skipping whitespace (line breaks included) first.
     WordLeft,
-    /// Past the word, or run of punctuation, at the cursor and the spaces after it.
+    /// Past the word, or run of punctuation, at the cursor, then past the whitespace (line breaks included) after it.
     WordRight,
     /// First non-blank character, or column zero when already there.
     LineStart,
@@ -52,7 +53,8 @@ pub enum Motion {
     Up,
     /// One line down. From the last line it goes to the end of the document.
     Down,
-    /// Up or down by this many lines, keeping the column.
+    /// Up or down by this many lines (up when negative), keeping the column. Past
+    /// the first or last line it goes to the start or the end of the document.
     Lines(isize),
     /// The start of the document.
     DocumentStart,
@@ -60,15 +62,21 @@ pub enum Motion {
     DocumentEnd,
 }
 
-/// What Tab inserts and how wide a tab character counts.
+/// What one level of indentation is, and where the tab stops are.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Indentation {
-    /// The text one level of indentation is made of: what Tab inserts, what a new
-    /// line adds after an opening bracket, and what Shift+Tab removes at most one
-    /// of from a line. A single tab character (`"\t"`) indents with tabs.
+    /// The text one level of indentation is made of. If a selection spans lines,
+    /// Tab puts it at the start of each non-empty line the selections cover.
+    /// Otherwise Tab replaces each selection with spaces up to the next multiple
+    /// of as many columns as `unit` has chars, or with a tab character when
+    /// `unit` is exactly `"\t"`. A new line after an opening bracket gets one more
+    /// of it. Shift+Tab removes a leading tab character, or else up to as many
+    /// leading spaces as `unit` has chars.
     pub unit: String,
-    /// How many display columns a tab character counts as when columns are
-    /// measured, as vertical moves do to keep their column. A value of 0 counts as 1.
+    /// The distance between tab stops in display columns: a tab character moves to
+    /// the next multiple of it. Display columns are measured this way where
+    /// vertical moves keep their column and where Tab pads with spaces. A value of
+    /// 0 counts as 1.
     pub tab_width: usize,
 }
 

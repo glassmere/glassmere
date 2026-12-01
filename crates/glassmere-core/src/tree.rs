@@ -1311,7 +1311,8 @@ impl Context {
         self.view_stale = true;
     }
     /// The style sheet installed with [`Context::set_stylesheet`]: the named
-    /// classes that `Style` can refer to, and any theme tokens it declares.
+    /// classes that `Style` can refer to, and the base theme and theme tokens
+    /// it declares.
     pub fn stylesheet(&self) -> &StyleSheet {
         &self.stylesheet
     }
@@ -1460,8 +1461,7 @@ impl Context {
         self.view_stale = true;
     }
 
-    /// The base text direction of the whole tree; see
-    /// [`Context::set_direction`].
+    /// The direction of the whole window; see [`Context::set_direction`].
     pub fn direction(&self) -> crate::Direction {
         self.direction
     }
@@ -1739,14 +1739,16 @@ impl Context {
                 .is_some_and(|(pressed, _)| pressed == id)
     }
 
-    /// The node under the pointer as of the last pointer event, if any. Cleared
-    /// when the pointer leaves the window.
+    /// The node the pointer is over, as [`Context::hit_test`] finds it, if any.
+    /// It follows pointer events, and is worked out again after a frame's layout
+    /// and after scrolling. Cleared when the pointer leaves the window.
     pub fn hovered(&self) -> Option<NodeId> {
         self.hovered
     }
-    /// The node that took the pointer press that is still held, if any. It
-    /// keeps receiving the pointer until release or cancellation, even outside
-    /// its bounds.
+    /// The node that took the pointer press that is still held, if any. A
+    /// slider, a divider or a text selection goes on following the pointer
+    /// outside the node's bounds; a button is activated only if the release is
+    /// over it. Cleared by the release and by the window losing focus.
     pub fn captured(&self) -> Option<NodeId> {
         self.captured
     }
@@ -1755,7 +1757,8 @@ impl Context {
     pub fn scene(&self) -> &Scene {
         &self.scene
     }
-    /// What the latest declaration did and how long its phases took.
+    /// What the latest frame did and how long its phases took; see
+    /// [`FrameStats`].
     pub fn stats(&self) -> FrameStats {
         self.stats
     }

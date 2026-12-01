@@ -103,9 +103,9 @@ impl From<Cow<'_, str>> for Tooltip {
 pub struct Tab {
     /// Text shown on the tab.
     pub label: String,
-    /// Whether the tab has a close button ("×") beside it. Pressing it, or Delete on
-    /// the focused tab, is reported to the handler given to `Ui::tabs_close`;
-    /// the tab is not removed by the framework.
+    /// Whether the tab has a close button ("×") beside it. Pressing it, or
+    /// Delete on the focused tab, is reported to the handler given to
+    /// `Ui::tabs_close`; the tab is not removed by the framework.
     pub closable: bool,
 }
 
@@ -140,9 +140,9 @@ pub enum Axis {
 /// 6 px divider and a container that fills its parent.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SplitOptions {
-    /// Minimum pixel size of the first pane.
+    /// Minimum size of the first pane along the split, in logical pixels.
     pub min_first: f32,
-    /// Minimum pixel size of the second pane.
+    /// Minimum size of the second pane along the split, in logical pixels.
     pub min_second: f32,
     /// Divider thickness in logical pixels.
     pub divider: f32,
@@ -167,9 +167,11 @@ impl Default for SplitOptions {
 /// the default panel style.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PopoverOptions {
-    /// Width of the panel. The default is 280 logical pixels.
+    /// Width of the panel, which replaces the `width` of [`style`](Self::style).
+    /// The default is 280 logical pixels.
     pub width: Length,
-    /// Panel style; unset background, radius and padding take popover defaults.
+    /// Panel style. A background left `None` takes the theme's `popup` colour,
+    /// and a radius or padding left at 0 takes 8 or 12 logical pixels.
     pub style: Style,
 }
 

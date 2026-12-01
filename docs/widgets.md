@@ -4,7 +4,7 @@ There are three ways to add something to the framework, and the first one that f
 
 ## The built-in controls
 
-All of them are methods of `Ui`, take a value and a message constructor, and are listed with their signatures in the API snapshot.
+All of them are methods of `Ui`, listed with their signatures in the API snapshot. The ones that send something take the message, or a function that builds it, beside the value they show.
 
 | Kind | Methods |
 | --- | --- |
@@ -19,15 +19,15 @@ All of them are methods of `Ui`, take a value and a message constructor, and are
 | Input | `drag_source`, `drop_target`, `gesture_area`, `event_area` |
 | Your own | `component`, `widget`, `custom`, `gpu_view`, `map`, `keyed`, `memo` |
 
-`calendar` is a month of days to pick one from, and `date_picker` is a field that shows a date and opens the same calendar in a popup. Both take an `Option<Date>` and send the day picked, and their builders (`Calendar`, `DatePicker`) carry a `min` and a `max`, which disable the days outside them, the `first_weekday`, and `today`; `DatePicker` also has a `date_style` for the field and a `placeholder`. The framework has no clock, so the application tells the control what today is with `today(date)`: that day gets a dot in the accent colour, which stays on a selected day, a dimmed one and one that cannot be picked, and a control without `today` marks nothing. The month on show is the control's own: it starts at the selection, or at `today` when there is none, or else at `min`, and the buttons beside its name and the keys move it. The arrows move by day and week (Left and Right follow the reading direction), Page Up and Page Down by month, Home and End to the ends of the week, and Enter or Space picks. A date picker opens on a click, Enter, Space or Alt+Down, keeps the keyboard itself and forwards the keys to its popup, and Escape closes the popup without a pick. Month and weekday names are built-in messages (`glassmere-month-1` to `glassmere-month-12`, `glassmere-weekday-1` to `glassmere-weekday-7`, `glassmere-weekday-short-1` to `glassmere-weekday-short-7`, `glassmere-calendar-title` and the two month buttons' names), so a catalog translates them like the rest, and a day is named for assistive technology with `Ui::format_date`.
+`calendar` is a month of days to pick one from, and `date_picker` is a field that shows a date and opens the same calendar in a popup. Both take an `Option<Date>` and send the day picked, and their builders (`Calendar`, `DatePicker`) carry a `min` and a `max`, which disable the days outside them, the `first_weekday`, and `today`; `DatePicker` also has a `date_style` for the field and a `placeholder`. The framework has no clock, so the application tells the control what today is with `today(date)`: that day gets a dot in the accent colour, which stays on a selected day, a dimmed one and one that cannot be picked, and a control without `today` marks nothing. The month on show is the control's own: it starts at the selection, or at `today` when there is none, or else at `min`, or else in January 2000, and the buttons beside its name and the keys move it. The arrows move by day and week (Left and Right follow the reading direction), Page Up and Page Down by month, Home and End to the ends of the week, and Enter or Space picks. A date picker opens on a click, Enter, Space or Alt+Down, keeps the keyboard itself and forwards the keys to its popup, and Escape closes the popup without a pick. Month and weekday names are built-in messages (`glassmere-month-1` to `glassmere-month-12`, `glassmere-weekday-1` to `glassmere-weekday-7`, `glassmere-weekday-short-1` to `glassmere-weekday-short-7`, `glassmere-calendar-title` and the two month buttons' names), so a catalog translates them like the rest, and a day is named for assistive technology as `Ui::format_date` writes it in the `DateStyle::Long` style.
 
-`Ui::tooltip(text)` gives the widget declared just before it a tooltip; `Ui::tooltip_with(Tooltip::new(text).placement(..).delay(..).style(..))` sets how it behaves. `TooltipPlacement` is `Auto` (below the widget, or above it with no room), `Above`, `Below`, or `Before` and `After`, the start and end sides, which mirror in a right-to-left window. A placed tooltip flips to the opposite side when it would leave the window and is always kept inside it. `delay` replaces `TOOLTIP_DELAY` for the widget, and `style` sets the bubble's `background`, `foreground`, `padding`, `radius`, `max_width` and font. A tooltip shows after the delay when the pointer rests on the widget, or when focus arrives by keyboard and stays; it hides on leaving, blurring, Escape, or a key that changes the widget's value, and only one is shown at a time. Moving to a neighbouring tooltip soon after one has shown skips most of the wait. The text is also the control's accessible description.
+`Ui::tooltip(text)` gives the widget declared just before it a tooltip; `Ui::tooltip_with(Tooltip::new(text).placement(..).delay(..).style(..))` sets how it behaves. `TooltipPlacement` is `Auto` (below the widget, or above it with no room), `Above`, `Below`, or `Before` and `After`, the start and end sides, which mirror in a right-to-left window. A placed tooltip flips to the opposite side when it would leave the window and is always kept inside it. `delay` replaces `TOOLTIP_DELAY` for the widget, and `style` sets the bubble's `background`, `foreground`, `padding`, `radius`, `max_width` and font. A tooltip shows after the delay when the pointer rests on the widget, or when focus arrives by keyboard and stays; one the pointer brought up hides when the pointer leaves the widget and on any key; one the keyboard brought up hides when focus moves away, on Escape and on a key that changes the widget's value; either hides on a press, a scroll or the window losing focus, and only one is shown at a time. Moving to a neighbouring tooltip soon after one has shown skips most of the wait. The text is also the control's accessible description.
 
 Collections take a model rather than data: `ListModel` answers by index and by `ItemId`, only the visible range is declared, and `ListState` and `GridState` hold selection and scroll. Rows of a list or tree are `VirtualListOptions::row_height` high unless the model returns a `RowHeights` from `ListModel::row_heights`, which gives some rows another height (`TreeModel::set_row_height` does it for a tree); scrolling, revealing, paging and the scrollbar then follow the real heights. A list is `VirtualListOptions::height` tall unless it is told to fill: `VirtualListOptions::filling()` makes it as tall as the room its parent leaves (put it in a column with a height of its own, the window-filling one for a whole page), so the bars around it need no pixel heights. It declares rows for the whole window, so resizing never leaves a gap, and scrolls to a row by the height it was laid out at. A grid's columns can be resized, reordered, hidden and frozen through `GridColumns`, filtered per column, pinned under the body with total rows from `GridModel::footer`, and edited in place through typed cell editors whose values the model may refuse with a message.
 
 A property grid with a `height` declares only the rows in view, however many properties the view names; groups, the filter and Tab to the next editor work over all of them.
 
-`#[derive(Properties)]` turns a struct into property grid rows. Fields get an editor by type, and `#[property(..)]` sets `group`, `name`, `min`, `max`, `step`, `suffix`, `default`, `choices(..)`, `readonly`, `flatten` (`flatten, many` when the nested type has `properties_many`, so that its rows show where several objects differ), `with` and `skip`. A fieldless enum that derives `PropertyChoice` is edited as a drop-down of its variants (named from the variant, or `#[property(name = "..")]`), and `choices(..)` over a `usize` still works. An `Option<T>` field is edited as `T` beside a box that sets or clears it, through `PropertyGrid::optional`: setting gives the value `default` names, or a neutral one.
+`#[derive(Properties)]` turns a struct into property grid rows. Fields get an editor by type, and `#[property(..)]` sets `group`, `name`, `min`, `max`, `step`, `suffix`, `default`, `choices(..)`, `decimals`, `readonly`, `flatten` (`flatten, many` when the nested type has `properties_many`, so that its rows show where several objects differ), `with` and `skip`. A fieldless enum that derives `PropertyChoice` is edited as a drop-down of its variants (named from the variant, or `#[property(name = "..")]`), and `choices(..)` over a `usize` still works. An `Option<T>` field is edited as `T` beside a box that sets or clears it, through `PropertyGrid::optional`: setting gives the value `default` names, or a neutral one.
 
 A grid can edit several objects at once: the view shows the first one's values and marks the rows where they differ with `PropertyGrid::mixed`, which shows "Mixed" instead of a value, and the application stores each message in every object. `Card::properties_many(&[&a, &b], grid, on)` does it for a derived struct.
 
@@ -50,7 +50,7 @@ fn labelled_slider<M: 'static>(
 }
 ```
 
-The row scopes everything inside it, so the same function used twice in the same place keeps two separate identities: the two rows are in different positions. Called in a loop over data that reorders, wrap the call in `ui.keyed(item.id, |ui| ..)` so each row keeps its own.
+The function is `#[track_caller]`, so its row is identified by the line that calls it, and everything inside the row is scoped by it: the same function called from two lines keeps two separate identities, and called twice from one line, as in a loop body, the calls are told apart by order. Called in a loop over data that reorders, wrap the call in `ui.keyed(item.id.to_string(), |ui| ..)` so each row keeps its own.
 
 ## A component
 
@@ -101,9 +101,9 @@ pub fn view<M: Clone + 'static>(
     let (face, ring) = (ui.theme().control, ui.theme().accent);
     let widget = WidgetBuilder::new(|input: &WidgetInput| CustomWidget {
         size: Size::new(size, size),
-        semantics: Semantics { role: Role::Slider, label: label.into(), focusable: true, .. },
+        semantics: Semantics { role: Role::Slider, label: label.into(), focusable: true, ..Semantics::default() },
         primitives: self.paint(input, face, ring),
-        input: EventArea { pointer: true, keyboard: true, capture: true, consume: true, .. },
+        input: EventArea { pointer: true, keyboard: true, capture: true, consume: true, ..EventArea::default() },
     })
     // Pointer positions in the event are the widget's own.
     .on_event(move |event| Some(wrap(DialMsg::Heard(event))));
@@ -116,20 +116,20 @@ pub fn update(&mut self, message: DialMsg) {
 }
 ```
 
-What `WidgetInput` carries is of the last frame, because that is what there is to know while this one is being declared: the room it was given, and whether it is hovered, pressed, focused and enabled. The events that reach the widget go to `on_event` when the batch is resolved, with pointer positions relative to its own top left corner, and what it returns goes to `update`. `UiEvent::Activate` comes only from the keyboard and assistive technology; a pointer click arrives as `PointerDown` and `PointerUp`. For a widget that is pressed, ask for a click instead of tracking hover yourself: `WidgetBuilder::on_click(message)` sends it for a press that began on the widget and is released on it, and for Enter, Space and an assistive Activate. Drag off and let go and nothing is sent, as with a web page's `click`. `on_event` still hears the pointer events, and does not hear the click again as `Activate`. `Ui::custom` is the same for a widget that needs no events of its own.
+`WidgetInput` is read while the widget is being declared, so its `size` is what the last layout gave the node (zero on the frame it appears), `hovered`, `pressed` and `focused` are the node's state as it stands when the view runs, and `enabled` is false inside a disabled scope. The events that reach the widget go to `on_event` when the batch is resolved, with pointer positions relative to its own top left corner, and what it returns goes to `update`. `UiEvent::Activate` comes only from the keyboard and assistive technology; a pointer click arrives as `PointerDown` and `PointerUp`. For a widget whose role is pressed, ask for a click instead of tracking hover yourself: `WidgetBuilder::on_click(message)` sends it for a press that began on the widget and is released on it, and for Enter, Space and an assistive Activate. Drag off and let go and nothing is sent, as with a web page's `click`. `on_event` still hears the pointer events that `input` asks for, and does not hear the click again as `Activate`. `Ui::custom` takes a ready `CustomWidget` and the one message it sends when it is activated.
 
-A widget draws shapes with `Primitive::Path { path, fill, stroke }`. `fill` is a `Fill`: a `Brush` (a `Color`, or a linear or radial ramp whose ends are in units of the path's bounds, as in `Primitive::Gradient`) and a `FillRule`, `NonZero` or `EvenOdd`. `Color` converts into one, so `Fill::from(color)` is a solid fill by the non-zero rule. `stroke` is a `Stroke`: a width and a colour, a `Join` (`Miter` up to `miter_limit` widths, `Round` or `Bevel`), a `Cap` (`Butt`, `Round` or `Square`) and an optional `Dash` of alternating drawn and skipped lengths with an offset. Build both with `..Default::default()`. `examples/paths` shows each.
+A widget draws shapes with `Primitive::Path { path, fill, stroke }`. `fill` is a `Fill`: a `Brush` (a `Color`, or a linear or radial ramp whose ends are in units of the path's bounds, as in `Primitive::Gradient`) and a `FillRule`, `NonZero` or `EvenOdd`. `Color` converts into one, so `Fill::from(color)` is a solid fill by the non-zero rule. `stroke` is a `Stroke`: a width and a colour, a `Join` (`Miter` up to `miter_limit` widths, `Round` or `Bevel`), a `Cap` (`Butt`, `Round` or `Square`) and an optional `Dash` of alternating drawn and skipped lengths with an offset. Build both with `..Default::default()`. `examples/paths` shows the fill rules, the brushes, the joins, the caps and the dashes.
 
-- **Input** is what `CustomWidget::input` asks for. Nothing is delivered until it does. A widget that uses the arrow keys should capture and consume the keyboard, or the page it sits on will scroll as well. Pointer events are heard but never kept: focus, hover and press are the framework's services to the widget.
+- **Input** is what `CustomWidget::input` asks for: pointer, keyboard and scroll events reach `on_event` only when it does. The exception is `UiEvent::Activate`, which a widget whose role is one of the pressed ones hears whatever `input` says, when it has no `on_click`. A widget that uses the arrow keys should capture and consume the keyboard, or the page it sits on will scroll as well. Pointer events are heard but never kept: focus, hover and press are the framework's services to the widget.
 - **Focus** is `Semantics::focusable`, for any role. A focusable widget joins the tab order and receives keys.
 - **Semantics** is how it is announced. A widget that holds a value sets `value` and `numeric`; without them it says nothing to a screen reader. A widget with a state sets `checked` (a checkbox or a switch), `selected` (a radio button, a tab, an option) or `expanded` (a disclosure, a menu button), and a screen reader reads it out. The roles that are pressed, `Button`, `Checkbox`, `Radio`, `Tab`, `MenuButton`, `MenuItem` and `Option`, also opt into the activation path, so a click, Enter and Space work and `on_click` is sent; a slider or a dial is moved, not pressed, and takes `on_event`. Give a painted checkbox `Role::Checkbox` and not `Role::Button`, so that it is announced as one.
-- **Cursor** is `Style::cursor`, on the widget or on a container around it: `Cursor::Pointer` for a hand, and `Grab`, `Crosshair`, `NotAllowed` and the rest. Without one, a widget that is pressed shows the hand and text shows the I-beam.
+- **Cursor** is `Style::cursor`, on the widget or on a container around it: `Cursor::Pointer` for a hand, and `Grab`, `Crosshair`, `NotAllowed` and the rest. Without one, a widget that can take focus or be pressed shows the hand (`Context::set_pressable_cursor` changes it), a text field the I-beam, and anything else the arrow.
 - **Style** is `ui.theme()` for the tokens, `ui.class(..)` for a stylesheet class, and the `style` argument for the node itself, which lays out like any container.
 - **Paint** is a list of primitives in the widget's own coordinates: rounded rectangles, gradients, shadows, text, images, clips and layers. Clips and layers must balance.
 
 ### Smaller check boxes, radio buttons and tabs
 
-The defaults are roomy: a check box or a radio button has a button's padding, 12 px on every side, so one with a short label is 46 px tall. `ui.checkbox_with(Checkbox::new("Notify").style(Style::default().padding(2.0)), on, msg)` and `ui.radio_with(Radio::new("Quiet").style(..), selected, 0, msg)` take a style of your own, `ui.tabs_styled(selected, &tabs, &TabStyle::new(tab, active), on_select, content)` styles a strip (the selected tab takes `active`, so an underline or a fill is yours to give it, and `tab` can carry a hover state), and `Switch`, `Collapsible`, `Link` and `Button` take one through their builders. The short forms are unchanged.
+The defaults are roomy: a check box or a radio button has a button's padding, 12 px on every side, so one with a short label is 46.4 px tall (the theme's 16 px text at a line height of 1.4, and 12 px above and below). `ui.checkbox_with(Checkbox::new("Notify").style(Style::default().padding(2.0)), on, msg)` and `ui.radio_with(Radio::new("Quiet").style(..), selected, 0, msg)` take a style of your own, `ui.tabs_styled(selected, &tabs, &TabStyle::new(tab, active), on_select, content)` styles a strip (the selected tab takes `active`, so an underline or a fill is yours to give it, and `tab` can carry a hover state), and `Switch`, `Collapsible`, `Link` and `Button` take one through their builders. The short forms are unchanged.
 
 ### Icons from path data
 
@@ -144,7 +144,7 @@ dot.move_to(Point { x: 0.0, y: 5.0 })
     .close();
 ```
 
-A mistake in the data is an `SvgPathError` with the byte it starts at, so parse an icon once, when the application starts, and not each frame.
+A mistake in the data is an `SvgPathError`, which implements `std::error::Error`, with the byte offset it starts at, so parse an icon once, when the application starts, and not each frame.
 
 ### Sizing it to text
 
@@ -188,7 +188,7 @@ fn icon_button(ui: &mut Ui<'_, Msg>, key: &str, text: &str, message: Msg) {
 }
 ```
 
-`crates/glassmere-core/tests/icon_button.rs` is the whole thing, with tests that its width is its label's plus the room around it, that Enter and Space click it, and that a click reaches only it. Its size is known when it is declared, which is what `measure_text` is for: a widget has no way to ask the layout for its size afterwards.
+`crates/glassmere-core/tests/icon_button.rs` is the whole thing, with tests that its width is its label's plus the room around it, that Enter and Space click it, and that a click reaches only it. Its size is known when it is declared, which is what `measure_text` is for: while it is being declared a widget can only read the size the last layout gave it (`WidgetInput::size`).
 
 ### Testing it
 
@@ -209,7 +209,7 @@ assert!(harness.snapshot_accessibility().contains("value=\"55%\""));
 
 - Contain other widgets. A leaf is a leaf; something that holds children is a component that declares them.
 - Measure itself against the room it is given, except by reading last frame's `WidgetInput::size`.
-- Hear drag-and-drop, IME or touch directly. Those reach a widget through the built-in controls that own them.
+- Hear a drag and drop, an IME composition or a touch gesture: `UiEvent` has no variant for them. A drop is delivered to a `drop_target`, and a gesture to a `gesture_area`.
 
 ## Compact fields
 

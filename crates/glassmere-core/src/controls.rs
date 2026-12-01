@@ -70,7 +70,8 @@ pub struct NumberOptions {
     /// committed values snap to (counted from `min`, or from zero without
     /// one). Zero or less disables snapping.
     pub step: f64,
-    /// Digits after the decimal point; `None` shows as many as `step` has.
+    /// Digits after the decimal point. `None` shows the fewest that write
+    /// `step` exactly, at most nine (a step below 1e-9 gets none).
     pub decimals: Option<usize>,
     /// Shown after the number, such as `" px"`; typing it is optional.
     pub suffix: String,
@@ -118,8 +119,8 @@ impl NumberOptions {
         self
     }
 
-    /// Sets the number of digits shown after the decimal point, instead of as
-    /// many as the step has.
+    /// Sets the number of digits shown after the decimal separator, instead of
+    /// the fewest that write the step exactly (at most nine).
     pub fn decimals(mut self, decimals: usize) -> Self {
         self.decimals = Some(decimals);
         self
@@ -595,8 +596,9 @@ pub enum DockAction {
         /// Where it goes.
         target: crate::DockTarget,
     },
-    /// A floating group was moved or resized by its grip. It also becomes the
-    /// frontmost float.
+    /// A floating group was moved by its grip or resized by its corner handle,
+    /// with the pointer or with the arrow keys on a focused handle. It also
+    /// becomes the frontmost float.
     FloatRect {
         /// Id of the group's first panel, which identifies the floating group.
         float: String,

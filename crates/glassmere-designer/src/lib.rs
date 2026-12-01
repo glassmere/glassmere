@@ -93,22 +93,27 @@ const PROPERTIES: [&str; 40] = [
 /// A message of the designer's window.
 ///
 /// The edit messages (`Text`, `Class`, `Property`, `RemoveProperty`,
-/// `AddProperty`, `Delete`, `Move` and `Add`) change the selected element and
-/// are ignored when nothing is selected or the file does not parse. A change
-/// after which the file would not parse is not written.
+/// `AddProperty`, `Delete`, `Move` and `Add`) change the selected element. Each
+/// leaves the file as it is when nothing is selected, when the file does not
+/// parse, or when the change would leave a file that does not parse.
 #[derive(Clone, Debug)]
 pub enum Msg {
-    /// From a widget of the previewed view.
+    /// From a widget of the previewed view. A `bind` is stored in the preview's
+    /// values; any other event that has a name is added to the log.
     View(MarkupEvent),
     /// Pick mode is turned on or off. While it is on, the next press in the
     /// preview selects the element under the pointer.
     TogglePick,
-    /// A press at this point of the preview, which selects the element under it.
-    /// Ignored unless pick mode is on.
+    /// A press at this point of the preview, which selects the element under it,
+    /// or clears the selection when none is, and ends pick mode. Ignored unless
+    /// pick mode is on.
     PickAt(Point),
     /// Select the element with this [`Element::id`].
     Select(usize),
-    /// The selected element's text, which is written to the file.
+    /// The selected element's text, written to the file with `"`, `\` and
+    /// newlines in it escaped. The window's text field shows the text as it is
+    /// written in the file, escapes included, so a text that has escapes in it is
+    /// escaped again by the next change.
     Text(String),
     /// The selected element's class, which is written to the file. Empty removes
     /// it.
@@ -122,28 +127,33 @@ pub enum Msg {
     NewName(String),
     /// The text of the value field for a new property.
     NewValue(String),
-    /// Add the property from the name and value fields to the selected element.
-    /// Both must be filled in.
+    /// Add the property from the name and value fields, trimmed, to the selected
+    /// element; if it has a property of that name already, that one gets the
+    /// value. If either field is empty nothing is added and the window says so.
     AddProperty,
     /// Delete the selected element from the file.
     Delete,
     /// Swap the selected element with the element written before it (`true`) or
     /// after it (`false`) in the same list. Nothing happens at either end, or when
-    /// the neighbour is a condition or a loop.
+    /// the neighbour is a condition or a loop, or the element is inside a
+    /// component. The selection stays on the element.
     Move(bool),
-    /// Choose the entry of the palette of new elements, by index.
+    /// Choose the entry of the palette of new elements, by index, from 0 to 11.
     Palette(usize),
     /// Add the chosen palette element inside the selected element as its last
     /// child (`true`), or after it as its next sibling (`false`).
     Add(bool),
-    /// Choose the size of the preview, by index. Zero fills the window.
+    /// Choose the size of the preview, by index, from 0 to 4. Zero fills the
+    /// window.
     Size(usize),
-    /// Set the preview's values back to those of the file's `data` block.
+    /// Set the preview's values back to those of the `data` block of the last
+    /// version of the file that parsed.
     ResetData,
     /// Set the preview value at this path (see [`Values::set`]), as when a field
     /// of the data panel is edited.
     Data(String, Value),
-    /// Clear the log of events the previewed view has sent.
+    /// Clear the log of the events that the previewed view has sent and no `bind`
+    /// stored.
     ClearLog,
 }
 

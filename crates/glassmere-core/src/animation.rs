@@ -8,31 +8,32 @@ use core::time::Duration;
 use glassmere_scene::{Affine, Color, Point, Rect};
 
 /// A timing curve that turns linear progress through a duration into eased
-/// progress.
-///
-/// The named curves are the CSS keywords of the same names; [`Easing::apply`]
-/// evaluates any of them.
+/// progress. [`Easing::apply`] evaluates it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum Easing {
     /// Constant speed: eased progress equals linear progress.
     Linear,
-    /// Starts slowly and speeds up (CSS `ease-in`, `cubic-bezier(0.42, 0, 1,
-    /// 1)`).
+    /// Starts slowly and speeds up. The same curve as
+    /// `CubicBezier(0.42, 0.0, 1.0, 1.0)`.
     EaseIn,
-    /// Starts quickly and slows down towards the end (CSS `ease-out`,
-    /// `cubic-bezier(0, 0, 0.58, 1)`). This is the default of
+    /// Starts quickly and slows down towards the end. The same curve as
+    /// `CubicBezier(0.0, 0.0, 0.58, 1.0)`. This is the default of
     /// [`Transition::new`].
     EaseOut,
-    /// Slow at both ends, fast in the middle (CSS `ease-in-out`,
-    /// `cubic-bezier(0.42, 0, 0.58, 1)`).
+    /// Slow at both ends, fast in the middle. The same curve as
+    /// `CubicBezier(0.42, 0.0, 0.58, 1.0)`.
     EaseInOut,
-    /// CSS `cubic-bezier(x1, y1, x2, y2)`; x values are clamped to 0..=1.
+    /// A cubic Bezier curve from (0, 0) to (1, 1) with the control points
+    /// `(x1, y1)` and `(x2, y2)`, given in the order `x1, y1, x2, y2`. The x
+    /// values are clamped to 0..=1; the y values are not, so a curve can go
+    /// outside 0..=1.
     CubicBezier(f32, f32, f32, f32),
 }
 
 impl Easing {
-    /// Maps linear progress in 0..=1 to eased progress.
+    /// Maps linear progress in 0..=1 to eased progress. A `t` outside 0..=1 is
+    /// clamped to it first.
     pub fn apply(self, t: f32) -> f32 {
         let t = t.clamp(0.0, 1.0);
         let (x1, y1, x2, y2) = match self {
@@ -63,13 +64,14 @@ impl Easing {
 /// How a property change is animated.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Transition {
-    /// How long the change takes once it starts, not counting `delay`. A zero
-    /// duration makes the change immediate once any delay has passed.
+    /// How long the change takes once it starts, not counting `delay`. With a
+    /// zero duration the new value is shown at once, whatever the delay.
     pub duration: Duration,
     /// The timing curve applied to the progress through `duration`.
     pub easing: Easing,
-    /// How long to wait after the change before the animation starts. The old
-    /// value is shown until then.
+    /// How long to wait after the change before the animation starts, showing
+    /// the old value meanwhile. With a zero `duration` the delay does not hold
+    /// the new value back; the node is only redrawn until it has passed.
     pub delay: Duration,
 }
 
@@ -109,9 +111,8 @@ impl Transition {
 /// accessibility keep using layout bounds.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Transform {
-    /// Offset `(x, y)` added to the node's painted position, in the same units
-    /// as layout (logical pixels). Positive `x` moves right and positive `y`
-    /// moves down.
+    /// Offset `(x, y)` added to the node's painted position, in logical pixels.
+    /// Positive `x` moves right and positive `y` moves down.
     pub translate: (f32, f32),
     /// Scale factors `(x, y)` about the node's center. `(1.0, 1.0)` leaves the
     /// size unchanged.
@@ -159,8 +160,7 @@ impl Transform {
         }
     }
 
-    /// Whether this is exactly [`Transform::IDENTITY`], so painting can skip
-    /// the transform.
+    /// Whether this equals [`Transform::IDENTITY`].
     pub fn is_identity(&self) -> bool {
         *self == Self::IDENTITY
     }
@@ -213,7 +213,9 @@ pub struct Effect {
     /// `0.0` is fully transparent.
     pub opacity: f32,
     /// Transform the node has at the start of an enter effect or at the end of
-    /// an exit effect, applied on top of its resting transform.
+    /// an exit effect, applied on top of its resting transform. For an enter
+    /// effect the two combine field by field: offsets and rotations add,
+    /// scales multiply.
     pub transform: Transform,
     /// Duration, easing and delay of the move between this state and the
     /// resting look.
@@ -246,28 +248,31 @@ impl Effect {
     }
 }
 
-/// One stop of a keyframe animation. Unset properties are not overridden.
+/// One stop of a keyframe animation. A property that no stop sets is not
+/// overridden. A stop that leaves a property `None` does not pull it back to
+/// the node's own value: between that stop and a neighbouring stop that sets it,
+/// the neighbour's value is held.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Keyframe {
-    /// Position in 0..=1.
+    /// Position in 0..=1 within an iteration, after the animation's easing.
     pub at: f32,
-    /// Opacity to reach at this stop. `None` leaves opacity as the node's style
-    /// gives it.
+    /// Opacity factor at this stop; it multiplies the node's own opacity.
     pub opacity: Option<f32>,
-    /// Transform to reach at this stop. `None` leaves the transform as the
-    /// node's style gives it.
+    /// Transform at this stop, combined with the node's own transform: offsets
+    /// and rotations add, scales multiply.
     pub transform: Option<Transform>,
-    /// Background color to reach at this stop. `None` leaves the background as
-    /// the node's style gives it.
+    /// Background color at this stop. It replaces the node's own background,
+    /// and is blended channel by channel with the colors of the neighbouring
+    /// stops.
     pub background: Option<Color>,
-    /// Foreground (text and icon) color to reach at this stop. `None` leaves
-    /// the foreground as the node's style gives it.
+    /// Foreground (text and icon) color at this stop. It replaces the node's
+    /// own foreground, and is blended like the background.
     pub foreground: Option<Color>,
 }
 
 impl Keyframe {
-    /// A stop at position `at` (0 is the start of an iteration, 1 the end) that
-    /// overrides nothing yet; add overrides with the other builder methods.
+    /// A stop at position `at` (the `at` field) that sets nothing yet; set
+    /// properties with the other builder methods.
     pub fn at(at: f32) -> Self {
         Self {
             at,
@@ -302,22 +307,27 @@ impl Keyframe {
 pub enum Repeat {
     /// Plays one iteration, then holds the last keyframe.
     Once,
-    /// Plays the given number of iterations, then holds the last keyframe. A
-    /// count of zero plays once.
+    /// Plays the given number of iterations, then holds where the last one
+    /// ended: the last keyframe, or the first one when
+    /// [`Animation::alternate`] is set and the count is even. A count of zero
+    /// plays once.
     Count(u32),
-    /// Plays until the node goes away, which keeps the window redrawing.
+    /// Plays without end. While the node is painted the window keeps
+    /// redrawing, unless reduced motion is set.
     Forever,
 }
 
 /// A keyframe animation that starts when the node appears (or when the
-/// animation value changes) and holds its last keyframe when it ends.
-/// `Repeat::Forever` keeps the window redrawing while the node is painted.
+/// animation value changes) and, when it ends, holds where its last iteration
+/// ended (see [`Repeat`]). `Repeat::Forever` keeps the window redrawing while
+/// the node is painted, unless reduced motion is set.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Animation {
     /// The stops of the animation, sorted by position. [`Animation::new`] sorts
     /// them; a value built by hand must be sorted too.
     pub keyframes: Vec<Keyframe>,
-    /// Length of one iteration.
+    /// Length of one iteration. A zero duration shows the last keyframe at
+    /// once.
     pub duration: Duration,
     /// Timing curve applied to the progress within each iteration, before the
     /// keyframes are looked up. [`Animation::new`] starts with

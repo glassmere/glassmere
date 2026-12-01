@@ -1,41 +1,45 @@
 use std::fmt;
 
 /// Automatic selection probes one platform-compatible backend at a time. An
-/// explicit backend is the only one tried and overrides `WGPU_BACKEND`; if it
-/// cannot start, the window prints what failed and falls back to the CPU
-/// renderer, as it does when automatic selection finds none.
+/// explicit backend is the only one tried and overrides `WGPU_BACKEND`. When
+/// every backend tried fails to start, or there is none to try (the one asked
+/// for is not compiled in), the window prints what failed and falls back to
+/// the CPU renderer. `GLASSMERE_RENDERER=cpu` in the environment chooses the CPU
+/// renderer whatever the backend, upper or lower case.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum GraphicsBackend {
-    /// Try each backend compiled in for this platform, Metal, Direct3D 12,
-    /// Vulkan, then OpenGL, and use the first that starts. `WGPU_BACKEND`, if
-    /// set, narrows the ones tried. Falls back to the CPU renderer when none
-    /// works.
+    /// Try each backend compiled in for this platform, in the order Metal,
+    /// Direct3D 12, Vulkan, OpenGL, and use the first that starts.
+    /// `WGPU_BACKEND`, a comma-separated list of backends, if set, narrows the
+    /// ones tried. Falls back to the CPU renderer when none works.
     #[default]
     Auto,
-    /// Direct3D 12 only (Windows).
+    /// Direct3D 12 only. Compiled in on Windows.
     Direct3D12,
     /// Vulkan only.
     Vulkan,
-    /// Metal only (macOS and iOS).
+    /// Metal only. Compiled in on Apple platforms.
     Metal,
     /// OpenGL only.
     OpenGl,
-    /// No graphics adapter: windows are painted by the CPU renderer. Slower,
-    /// and how an application runs at all where no driver works.
+    /// No graphics adapter: windows are painted by `CpuRenderer` and handed
+    /// to the window system through softbuffer. This is also where the other
+    /// variants end up when they find no backend that starts.
     Cpu,
 }
 
-/// How wgpu is hinted to allocate device memory. A hint: what it changes
-/// depends on the backend and driver.
+/// How wgpu is hinted to allocate device memory. Each variant is a wgpu
+/// `MemoryHints` value, which a backend may ignore.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum GpuMemoryPolicy {
-    /// Small allocation blocks for UI workloads; larger resources still get
-    /// dedicated allocations. Backend/driver support for this hint varies.
+    /// `MemoryHints::Manual`, with memory blocks of 4 to 16 MiB for
+    /// sub-allocated resources.
     #[default]
     Compact,
-    /// wgpu's general-purpose memory-saving preset.
+    /// `MemoryHints::MemoryUsage`, which favours memory usage over
+    /// performance.
     Balanced,
 }
 
@@ -51,15 +55,18 @@ impl GpuMemoryPolicy {
 }
 
 /// Which graphics backend the desktop host renders with and how it sets up the
-/// device, part of `AppOptions`. The defaults suit a small event-driven UI.
+/// device and the surface, part of `AppOptions`. The defaults are in the `Default`
+/// impl.
 #[derive(Clone, Debug)]
 pub struct GraphicsOptions {
-    /// Explicit choices override WGPU_BACKEND and do not fall back to another API.
+    /// Explicit choices override `WGPU_BACKEND` and do not try another graphics
+    /// API; see `GraphicsBackend` for what happens when it cannot start.
     pub backend: GraphicsBackend,
     /// Live non-sampler bindings, not widget count. This controls an up-front
     /// descriptor heap on Direct3D 12. Raise it for applications with many images.
     pub max_resource_bindings: u32,
-    /// One refresh favors low-latency, event-driven UI over frame throughput.
+    /// The surface's `desired_maximum_frame_latency`: 1 by default, and a 0 is
+    /// raised to 1.
     pub maximum_frame_latency: u32,
     /// How the device allocates memory; see `GpuMemoryPolicy`.
     pub memory_policy: GpuMemoryPolicy,
@@ -97,8 +104,10 @@ impl GraphicsOptions {
             .collect()
     }
 
-    /// Whether windows should be painted without a graphics adapter. The
-    /// environment variable is there to try the fallback on a working machine.
+    /// Whether windows should be painted without a graphics adapter: the CPU
+    /// backend was chosen, or `environment`, the value of `GLASSMERE_RENDERER`,
+    /// is `cpu` in any case. The variable is there to try the fallback on a
+    /// working machine.
     pub(crate) fn wants_cpu(&self, environment: Option<&str>) -> bool {
         self.backend == GraphicsBackend::Cpu
             || environment.is_some_and(|value| value.eq_ignore_ascii_case("cpu"))

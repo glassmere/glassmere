@@ -763,8 +763,8 @@ impl Context {
     }
 
     /// Whether the focused editor has input-method composition in progress.
-    /// A key press then belongs to the input method rather than to the
-    /// widget.
+    /// A host leaves most key presses to the input method then; the winit
+    /// host still passes on Escape and Tab.
     pub fn composing_text(&self) -> bool {
         self.area_composing()
             || self.rich_composing()
@@ -775,10 +775,10 @@ impl Context {
                 .is_some_and(|editor| editor.composing())
     }
 
-    /// The text selected in the focused single-line field, for a copy. `None`
-    /// when nothing editable of that kind has focus, and for a password field.
-    /// Text areas and rich editors keep their text in the application's own
-    /// document and are not read here.
+    /// The text selected in the focused single-line field or selectable text,
+    /// for a copy: empty when nothing is selected. `None` when the focus is on
+    /// no such node, and for a password field. Text areas and rich editors keep
+    /// their text in the application's own document and are not read here.
     pub fn selected_text(&self) -> Option<&str> {
         self.nodes
             .get(&self.focused?)?

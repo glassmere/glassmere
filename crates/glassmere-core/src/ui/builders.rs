@@ -23,7 +23,7 @@ pub struct Label {
 }
 
 impl Label {
-    /// A label showing `text`, in the default text style.
+    /// A label showing `text` in `Style::default()`, not selectable.
     pub fn new(text: impl Into<String>) -> Self {
         Self {
             text: text.into(),

@@ -1,4 +1,4 @@
-//! Chapter 7: theme tokens, a stylesheet and a style that follows both.
+//! Chapter 6: theme tokens, a stylesheet and a style that follows both.
 use glassmere::{App, AppOptions, Button, Effects, Label, Length, Size, Style, Theme, Ui, run};
 use std::path::PathBuf;
 

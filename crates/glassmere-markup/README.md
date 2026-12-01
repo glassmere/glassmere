@@ -29,7 +29,8 @@ column { padding: 24; gap: 12
 ```rust,ignore
 use glassmere::markup::{LiveMarkup, MarkupEvent, Values};
 
-// `view` reloads whenever the file changes on disk.
+// `self.view` is `LiveMarkup::new("counter.glass")`, and `self.values` the values the file reads;
+// the view reloads whenever the file changes on disk.
 fn view(&self, ui: &mut Ui<'_, MarkupEvent>) {
     self.view.show(ui, &self.values, |event| event);
 }

@@ -7,7 +7,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 /// The size of the caption buttons [`Ui::window_buttons_with`] draws. The
-/// default is the system's: 46 wide and 30 tall.
+/// default is 46 logical pixels wide and 30 tall.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WindowButtons {
     pub(crate) width: f32,
@@ -15,7 +15,7 @@ pub struct WindowButtons {
 }
 
 impl WindowButtons {
-    /// Caption buttons at the system's size.
+    /// Caption buttons 46 logical pixels wide and 30 tall.
     pub fn new() -> Self {
         Self {
             width: caption::WIDTH,
@@ -57,8 +57,8 @@ impl<'a, M: 'static> Ui<'a, M> {
     }
 
     /// What the host says about the window: whether it is maximized and
-    /// whether it has the keyboard. Of the last frame, like everything a
-    /// declaration is given.
+    /// whether it has the keyboard focus, as it set them before this
+    /// declaration.
     #[track_caller]
     pub fn window(&self) -> crate::WindowInfo {
         self.context.window_info()
@@ -82,7 +82,7 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// bar turned off, which placing one does for a window that has it.
     /// Pressing it starts a move; pressing it twice maximizes or restores.
     /// A [`Ui::menu_bar`] in it is drawn flat, as part of the bar. Unless
-    /// the style gives a height, it is as tall as the system's caption.
+    /// the style gives a height, it is 30 logical pixels tall.
     /// Whatever is declared inside it keeps working, because a press that
     /// lands on a control there is that control's.
     ///
@@ -117,7 +117,7 @@ impl<'a, M: 'static> Ui<'a, M> {
     }
 
     /// [`window_buttons`](Self::window_buttons) with a size of its own, for a
-    /// title bar taller or wider than the system's 46 by 30: the buttons are
+    /// title bar taller or wider than the default 46 by 30: the buttons are
     /// `WindowButtons::width` wide and as tall as `WindowButtons::height`, so
     /// `.height(Length::Percent(1.0))` makes each fill the title bar and its
     /// hover reaches the top and the bottom.

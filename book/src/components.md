@@ -10,19 +10,19 @@ Most reuse is a function that declares built-in widgets. It has no trait, no reg
 {{#include ../snippets/examples/tasks_component.rs:parent}}
 ```
 
-`task_row` is the whole story. Because it is declared inside `ui.keyed(..)`, each row has an identity of its own, and `#[track_caller]` lets each *call site* of the function have one too.
+`task_row` is the whole story. Because its row is declared inside `ui.keyed(..)`, each row has an identity of its own, named after the task. (`#[track_caller]` tells apart the widgets that a function declares directly, outside any closure, by where the function is called; here the row is named, so this function does not depend on it.)
 
 ## A component
 
-When the piece has **state and messages of its own**, make it a struct. `Component` has the same two methods as `App`:
+When the piece has **state and messages of its own**, make it a struct. `Component` has the same two required methods as `App`, `update` and `view`:
 
 ```rust,ignore
 {{#include ../snippets/examples/tasks_component.rs:component}}
 ```
 
-The component owns its draft, so typing never appears in the application's messages. The parent places it with `ui.component(style, &self.composer, Msg::Composer)`, which gives it a stable scope and wraps its messages into the parent's. In `update`, the parent forwards the ones it does not care about with `self.composer.update(message, &mut effects.map(Msg::Composer))`, and reacts to the ones it does: only the application knows what a task is, so it takes the draft when the component says `Submit`.
+The component owns its draft, so the application never handles typing itself: it only forwards the component's messages. The parent places it with `ui.component(style, &self.composer, Msg::Composer)`, which gives it a stable scope and wraps its messages into the parent's. In `update`, the parent forwards the ones it does not care about with `self.composer.update(message, &mut effects.map(Msg::Composer))`, and reacts to the ones it does: only the application knows what a task is, so it takes the draft when the component says `Submit`.
 
-The framework keeps nothing for the component. It is your struct, in your struct. That is deliberate: state that you own is state you can save, test and print.
+The framework keeps no state for the component itself. It is your struct, in your struct. That is deliberate: state that you own is state you can save, test and print.
 
 ## A widget of your own
 

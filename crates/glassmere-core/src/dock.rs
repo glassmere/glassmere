@@ -25,30 +25,35 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt::Write as _;
 
-/// Identifies a detached window within a [`DockLayout`]. Ids are chosen by the
-/// layout (one more than the largest in use when a panel is moved to a new
-/// window) and are written as the number after `window` in the text form.
+/// Identifies a detached window within a [`DockLayout`]. When a panel is moved
+/// to a new window ([`DockTarget::Window`]) the layout gives the window an id
+/// one more than the largest id among its windows, or 1 when it has none. The
+/// id is the number after `window` in the text form.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct DockWindowId(pub u64);
 
-/// Which part of a target group a panel is dropped on.
+/// Which part of a target group, or which edge of a dock area, a panel is
+/// dropped on. A floating group is never split: dropping on any zone of one
+/// adds the panel to its tabs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum DockZone {
-    /// The left side of the group; the dropped panel gets the new left pane of
-    /// a split.
+    /// The panel becomes the first side of a new horizontal split with the
+    /// group. The first side is on the left in a left-to-right layout and on
+    /// the right in a right-to-left one.
     Left,
-    /// The right side of the group; the dropped panel gets the new right pane
-    /// of a split.
+    /// The panel becomes the second side of a new horizontal split with the
+    /// group: on the right in a left-to-right layout, on the left in a
+    /// right-to-left one.
     Right,
-    /// The top of the group; the dropped panel gets the new upper pane of a
-    /// split.
+    /// The panel becomes the first side of a new vertical split with the group,
+    /// above it.
     Top,
-    /// The bottom of the group; the dropped panel gets the new lower pane of a
-    /// split.
+    /// The panel becomes the second side of a new vertical split with the
+    /// group, below it.
     Bottom,
-    /// The middle of the group: the panel joins its tabs instead of splitting
+    /// The panel joins the group's tabs, as the last tab, instead of splitting
     /// it.
     Center,
 }
@@ -83,7 +88,8 @@ pub enum DockPlace {
 pub enum DockTarget {
     /// Beside (or, for `Center`, into) the group that contains `anchor`.
     Group {
-        /// Id of a panel in the target group.
+        /// Id of a panel in the target group. When it is the moved panel
+        /// itself, another panel of its group stands in for it.
         anchor: String,
         /// Which side of that group the panel goes on, or `Center` to join its
         /// tabs.
@@ -91,11 +97,16 @@ pub enum DockTarget {
     },
     /// Into the group that contains `anchor`, at tab position `index`.
     Tab {
-        /// Id of a panel in the target group.
+        /// Id of a panel in the target group. When it is the moved panel
+        /// itself, another panel of its group stands in for it.
         anchor: String,
-        /// Position in the group's tab strip, counted from zero; a value past
-        /// the end appends. The strip is counted as the user sees it, so for a
-        /// reorder within one group it still includes the dragged tab.
+        /// Position in the group's list of panels ([`DockTabs::panels`]),
+        /// counted from zero; a value past the end appends. When the panel is
+        /// already in the group, the position is counted in the list as it is
+        /// before the move, with the panel still in it. A drag counts only the
+        /// tabs that are shown, so for a group that holds panels the app does
+        /// not declare, the position it reports can fall before the intended
+        /// place.
         index: usize,
     },
     /// Along a whole edge of an area; `Center` joins its first group.
@@ -103,8 +114,9 @@ pub enum DockTarget {
         /// The dock surface whose edge is used.
         area: DockArea,
         /// The edge to dock along. The new panel takes a quarter of the area on
-        /// that side; `Center` instead adds it as the last tab of the area's
-        /// first group.
+        /// that side; `Center` instead adds it as the last tab of the first
+        /// group of the area's tree. When the main area has no tree, the panel
+        /// becomes its only group, whatever the zone.
         zone: DockZone,
     },
     /// A floating group inside the main window, relative to the dock.
@@ -120,11 +132,11 @@ pub enum DockTarget {
         /// Height of the group in logical pixels.
         height: f32,
     },
-    /// A new detached window of this logical size.
+    /// A new detached window of this size.
     Window {
-        /// Width of the new window, in logical pixels.
+        /// Width of the new window, stored as [`DockWindow::width`].
         width: f32,
-        /// Height of the new window, in logical pixels.
+        /// Height of the new window, stored as [`DockWindow::height`].
         height: f32,
     },
 }
@@ -133,7 +145,8 @@ pub enum DockTarget {
 #[derive(Clone, Debug, Default, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct DockTabs {
-    /// Panel ids in tab order, left to right.
+    /// Panel ids in tab order. The first tab is at the start side of the strip:
+    /// the left in a left-to-right layout.
     pub panels: Vec<String>,
     /// Index into `panels` of the selected tab. [`DockLayout::normalize`]
     /// clamps it to the last tab.
@@ -147,18 +160,24 @@ pub struct DockTabs {
 pub enum DockNode {
     /// A leaf: one group of tabbed panels.
     Tabs(DockTabs),
-    /// `Axis::Horizontal` places `first` left of `second`; `fraction` is the
-    /// first side's share.
+    /// `Axis::Horizontal` places `first` before `second` side by side (`first`
+    /// is on the left in a left-to-right layout); `fraction` is the first
+    /// side's share.
     Split {
         /// Whether the two sides sit side by side ([`Axis::Horizontal`]) or one
         /// above the other.
         axis: Axis,
-        /// The first side's share of the split, between 0 and 1.
-        /// [`DockLayout::normalize`] keeps it between 0.05 and 0.95.
+        /// The first side's share of the split's length.
+        /// [`DockLayout::normalize`] keeps it between 0.05 and 0.95, and makes
+        /// it 0.5 when it is not finite.
         fraction: f32,
-        /// The left (or upper) side.
+        /// The first side: the upper one of a vertical split, and the left one
+        /// of a horizontal split in a left-to-right layout (the right one in a
+        /// right-to-left layout).
         first: Box<DockNode>,
-        /// The right (or lower) side.
+        /// The second side: the lower one of a vertical split, and the right
+        /// one of a horizontal split in a left-to-right layout (the left one in
+        /// a right-to-left layout).
         second: Box<DockNode>,
     },
 }
@@ -182,18 +201,23 @@ pub struct DockFloat {
     pub tabs: DockTabs,
 }
 
-/// A detached window's part of the layout. The application opens an
-/// operating-system window for each one.
+/// A detached window's part of the layout. The layout only describes it: the
+/// application opens an operating-system window for each one (see
+/// [`Effects::open_window`](crate::Effects::open_window)) and declares its dock
+/// with `Ui::dock_window`.
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct DockWindow {
     /// The id the layout and [`DockArea::Window`] refer to the window by.
     pub id: DockWindowId,
-    /// Window width in logical pixels. [`DockLayout::normalize`] makes it at
-    /// least 200.
+    /// Width of the window. The layout only stores it; an app passes it on as
+    /// the size of the window it opens ([`WindowRequest::size`] is in logical
+    /// pixels). [`DockLayout::normalize`] makes it at least 200.
+    ///
+    /// [`WindowRequest::size`]: crate::WindowRequest::size
     pub width: f32,
-    /// Window height in logical pixels. [`DockLayout::normalize`] makes it at
-    /// least 150.
+    /// Height of the window, used like `width`. [`DockLayout::normalize`] makes
+    /// it at least 150.
     pub height: f32,
     /// The window's tree of splits and tab groups.
     pub root: DockNode,
@@ -216,8 +240,10 @@ pub struct DockLayout {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct DockLayoutError {
-    /// The line of the text the problem is on, counted from 1. For input that
-    /// ends too early it is the last line.
+    /// The line the error is reported on, counted from 1: the line of the
+    /// offending token; the line of the `split` or `float` word for an error
+    /// about that whole block; or the last line of the text when it ends too
+    /// early.
     pub line: usize,
     /// What is wrong, in plain words.
     pub message: String,
@@ -247,7 +273,8 @@ impl DockNode {
             active: 0,
         })
     }
-    /// `first` left of `second`.
+    /// A horizontal split: `first` before `second`, which is `first` left of
+    /// `second` in a left-to-right layout.
     pub fn row(fraction: f32, first: Self, second: Self) -> Self {
         Self::Split {
             axis: Axis::Horizontal,
@@ -256,7 +283,7 @@ impl DockNode {
             second: Box::new(second),
         }
     }
-    /// `first` above `second`.
+    /// A vertical split: `first` above `second`.
     pub fn column(fraction: f32, first: Self, second: Self) -> Self {
         Self::Split {
             axis: Axis::Vertical,
@@ -391,7 +418,10 @@ impl DockLayout {
 
     /// Does what a dock change asks of the layout: the change a message from
     /// `Ui::dock` carries. The view only declares; `update` calls this.
-    /// Returns whether the layout changed.
+    /// Returns false when the action names a panel, float or split the layout
+    /// does not have, or changes nothing. [`DockAction::FloatRect`] and
+    /// [`DockAction::Raise`] are the exception: they return true for any float
+    /// the layout has, even when it already has that place and is in front.
     pub fn apply(&mut self, action: DockAction) -> bool {
         let changed = match action {
             DockAction::Move { panel, target } => self.move_panel(&panel, target),
@@ -601,8 +631,8 @@ impl DockLayout {
     }
 
     /// Removes the panel from the layout, wherever it is, and drops any group
-    /// or window left empty. Returns whether the panel was there. It can be
-    /// brought back with [`DockLayout::show`].
+    /// or window left empty. Returns whether the panel was there.
+    /// [`DockLayout::show`] adds it again, to the main tree's first group.
     pub fn close(&mut self, panel: &str) -> bool {
         let removed = self.take(panel);
         self.normalize();
@@ -618,8 +648,9 @@ impl DockLayout {
         self.normalize();
     }
 
-    /// Moves a detached window's panels into the main area and forgets the
-    /// window.
+    /// Moves a detached window's panels into the main area, as tabs of its
+    /// first group (see [`DockLayout::show`]), and forgets the window. False
+    /// when there is no such window.
     pub fn redock(&mut self, id: DockWindowId) -> bool {
         let Some(index) = self.windows.iter().position(|window| window.id == id) else {
             return false;
@@ -647,8 +678,9 @@ impl DockLayout {
             .collect()
     }
 
-    /// Moves a panel. False (and no change) when the panel or the target's
-    /// anchor is unknown, or the move would change nothing.
+    /// Moves a panel. False (and no change) when the panel is not in the
+    /// layout, the target names an anchor panel or a detached window the layout
+    /// does not have, or the move would change nothing.
     pub fn move_panel(&mut self, panel: &str, target: DockTarget) -> bool {
         if !self.contains(panel) {
             return false;
@@ -832,8 +864,12 @@ impl DockLayout {
     }
 
     /// Drops empty groups, floats and windows, collapses one-sided splits,
-    /// removes duplicate ids and repairs out-of-range numbers. `Ui::dock`
-    /// calls this, so hand-edited or deserialized layouts are safe to use.
+    /// removes duplicate panel ids (the first one in [`DockLayout::panels`]
+    /// order stays) and windows with an id already used, and repairs
+    /// out-of-range numbers. [`DockLayout::apply`], [`DockLayout::close`],
+    /// [`DockLayout::retain_panels`], [`DockLayout::move_panel`] and
+    /// [`DockLayout::parse`] call it. `Ui::dock` only reads the layout, so call
+    /// this on a layout that was built by hand or deserialized.
     pub fn normalize(&mut self) {
         let mut seen = crate::collections::HashSet::new();
         for tabs in self.all_groups_mut() {
@@ -870,7 +906,8 @@ impl DockLayout {
     }
 
     /// Writes the layout in the text form that [`DockLayout::parse`] reads.
-    /// Parsing the result gives back an equal layout.
+    /// For a normalized layout whose panel ids contain no line break, parsing
+    /// the result gives back an equal layout.
     pub fn to_text(&self) -> String {
         let mut out = String::from("dock v1\n");
         out.push_str("main {\n");
@@ -899,11 +936,15 @@ impl DockLayout {
         out
     }
 
-    /// Reads a layout from the text form: a `dock v1` header, then a `main { ..
-    /// }` block and any number of `float` and `window` blocks. See the module
-    /// documentation for an example. The result is normalized, so duplicate
-    /// panel ids and out-of-range numbers are repaired. Returns a
-    /// [`DockLayoutError`] naming the line of the first problem.
+    /// Reads a layout from the text form: a `dock v1` header, then, in any
+    /// order, at most one `main { .. }` block and any number of `float` and
+    /// `window` blocks. Without a `main` block the layout has no tree. A `//`
+    /// starts a comment that runs to the end of the line; a lone `/` is an
+    /// error. See the module documentation for an example. The result is
+    /// normalized, so duplicate panel ids and out-of-range numbers are
+    /// repaired. Returns a [`DockLayoutError`] naming the line of the problem;
+    /// a problem in the characters (an unclosed string, a bad escape, a lone
+    /// `/`) is reported before any problem in the structure, wherever each is.
     pub fn parse(text: &str) -> Result<Self, DockLayoutError> {
         let mut parser = Parser {
             tokens: tokenize(text)?,

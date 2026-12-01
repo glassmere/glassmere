@@ -2,7 +2,7 @@
 
 [![crates.io](https://img.shields.io/crates/v/glassmere-text)](https://crates.io/crates/glassmere-text) [![docs.rs](https://img.shields.io/docsrs/glassmere-text)](https://docs.rs/glassmere-text) ![License](https://img.shields.io/badge/license-Apache--2.0-blue)
 
-Font loading, shaping and measuring on cosmic-text, shared by both Glassmere renderers so that layout and pixels agree whichever one draws. Shaped buffers are kept between frames.
+Font loading, shaping and measuring on cosmic-text, shared by the GPU and CPU renderers so that layout and pixels agree whichever one draws. Shaped buffers are kept between frames.
 
 A renderer of your own should shape with the same `TextSystem` the framework measured with; otherwise text will not match its layout.
 
@@ -20,7 +20,7 @@ use glassmere_text::TextSystem;
 
 // One text system per renderer; it implements the measuring trait the
 // kernel lays text out with.
-let mut text = TextSystem::default(); // or TextSystem::with_fonts([bytes, ..]) to bring your own
+let mut text = TextSystem::default(); // or TextSystem::with_fonts([bytes, ..]): exactly these fonts, no system fonts
 ```
 
 ## More

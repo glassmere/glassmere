@@ -1,4 +1,4 @@
-//! Chapter 3: a task list. State, messages and widget identity.
+//! Chapter 2: a task list. State, messages and widget identity.
 use glassmere::{App, AppOptions, Button, Effects, TextInput, Ui, run};
 
 // ANCHOR: model
@@ -67,8 +67,8 @@ impl App for Tasks {
 
         for task in &self.tasks {
             let id = task.id;
-            // The key ties this row's focus, hover and scroll state to the
-            // task, not to its position in the list.
+            // The key names the next widget declared inside, here the
+            // checkbox, after the task and not after its place in the list.
             ui.keyed(id.to_string(), |ui| {
                 ui.checkbox(task.title.clone(), task.done, move |done| {
                     Msg::Toggle(id, done)

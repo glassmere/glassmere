@@ -12,15 +12,20 @@ pub struct RichEditorOptions {
     /// Accessible name.
     pub label: String,
     /// Style of the editor. Its padding, radius and background go to the text
-    /// area; the rest applies to the box around the toolbar and the text. By
-    /// default the editor is full width and 320 logical pixels high, with
-    /// padding 12 and radius 8.
+    /// area; the rest applies to the box around the toolbar and the text,
+    /// whose `gap` is replaced by 6. By default the editor is full width and
+    /// 320 logical pixels high, with padding 12 and radius 8.
     pub style: Style,
-    /// Body text size; headings scale from it.
+    /// Body text size in logical pixels, clamped to 8 to 72; a value that is
+    /// not finite becomes 16. Headings scale from it: level 1 by 1.8, level 2
+    /// by 1.45 and any other level by 1.2.
     pub font_size: f32,
-    /// Selection, copy and navigation still work.
+    /// Selection, copy and navigation still work. The editor drops the edits
+    /// it would send, a cut acts as a copy, and the toolbar is not shown
+    /// whatever `toolbar` says.
     pub read_only: bool,
-    /// Show the formatting toolbar above the text.
+    /// Show the formatting toolbar above the text. It is not shown while
+    /// `read_only` is set.
     pub toolbar: bool,
 }
 
@@ -46,16 +51,21 @@ impl Default for RichEditorOptions {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct RichEditorResponse {
-    /// Target of the link at the cursor, for an "open link" affordance.
+    /// Target of the link in [`RichDocument::marks`]: the link of the text
+    /// before the cursor, or of the first selected character, or of a mark set
+    /// for the next typing; `None` when that is not a link. For an "open
+    /// link" affordance.
     pub link_at_cursor: Option<String>,
 }
 
 /// How far a click in a rich editor selects.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RichGranularity {
-    /// A click places the cursor.
+    /// A click places the cursor, or with `select` extends the selection to
+    /// it. Cursor keys that move by visual line use this too.
     Char,
-    /// A double click selects the word under the pointer.
+    /// A double click selects the word under the pointer, as
+    /// [`RichDocument::select_word`] does.
     Word,
     /// A triple click selects the whole block under the pointer.
     Block,
@@ -69,15 +79,15 @@ pub enum RichOp {
     /// unless the cursor is in a code block, which keeps line breaks inside
     /// it.
     Insert(String),
-    /// Deletes the selection, or else the character before the cursor, or
-    /// the word before it when `word` is set. At the start of a block, see
+    /// Deletes the selection, or else the grapheme cluster before the cursor,
+    /// or the word before it when `word` is set. At the start of a block, see
     /// `RichDocument::backspace`.
     Backspace {
         /// Delete a word rather than a character.
         word: bool,
     },
-    /// Deletes the selection, or else the character after the cursor, or the
-    /// word after it when `word` is set. At the end of a block it joins the
+    /// Deletes the selection, or else the grapheme cluster after the cursor,
+    /// or the word after it when `word` is set. At the end of a block it joins the
     /// next block.
     Delete {
         /// Delete a word rather than a character.
@@ -125,7 +135,8 @@ pub enum RichOp {
 }
 
 impl RichOp {
-    /// Whether the op changes the document. A read-only editor drops these.
+    /// Whether the op changes the document. A read-only editor drops these; it
+    /// turns a cut into a copy instead.
     pub(crate) fn is_edit(&self) -> bool {
         matches!(
             self,

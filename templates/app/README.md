@@ -27,7 +27,7 @@ glassmere-dev
 cargo test
 ```
 
-`tests/ui.rs` runs the app headlessly. Add `assert_snapshot` calls over `ui.snapshot_tree()` to catch layout and accessibility regressions in review.
+`tests/ui.rs` runs the app headlessly. Add `assert_snapshot` calls over `ui.snapshot_tree()` to see changes to the tree in review; `ui.snapshot_layout()` adds the bounds and `ui.snapshot_accessibility()` shows what assistive technology sees.
 
 ## Next
 

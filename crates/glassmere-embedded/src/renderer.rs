@@ -17,8 +17,8 @@ use glassmere_scene::{
 /// own.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ImageFilter {
-    /// The nearest texel: cheapest, and exact for an image drawn at its own
-    /// size, but blocky when scaled.
+    /// The texel the pixel's centre falls in, so an enlarged image shows as
+    /// blocks.
     Nearest,
     /// A mix of the four nearest texels.
     #[default]
@@ -28,8 +28,7 @@ pub enum ImageFilter {
 /// What the renderer may spend time on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RenderOptions {
-    /// Draw shadows. They are the costliest primitive per pixel, so a target
-    /// short of time turns them off.
+    /// Draw shadows. When `false`, `Primitive::Shadow` draws nothing.
     pub shadows: bool,
     /// How images drawn at another size than their own are sampled.
     pub image_filter: ImageFilter,

@@ -1,6 +1,6 @@
 //! Decoding for `glassmere_scene::Image`: PNG, JPEG, WebP and GIF through the
 //! `image` crate, animated GIF, WebP and APNG as animated images, SVG through
-//! `resvg`, and a background loader so files never decode on the UI thread.
+//! `resvg`, and a [`Loader`] that decodes files on a background thread.
 #![warn(missing_docs)]
 
 use glassmere_scene::{Image, ImageFrame, Size, VectorImage};
@@ -13,8 +13,8 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 /// An animation keeps every frame decoded, premultiplied, so it is kept only
-/// while the frames add up to this many bytes (a 480 by 270 GIF keeps about
-/// 60 of them). A longer one shows its first frame, as a still image.
+/// while the frames add up to this many bytes (a 480 by 270 GIF keeps up to
+/// 64 of them). A longer one shows its first frame, as a still image.
 const MAX_ANIMATION_BYTES: usize = 32 << 20;
 
 /// Decodes an image file's bytes. The format is detected from the content;
@@ -22,7 +22,7 @@ const MAX_ANIMATION_BYTES: usize = 32 << 20;
 ///
 /// An animated GIF, WebP or APNG becomes an animated image (`Image::animated`)
 /// with every frame composited to the full picture, its delays and its loop
-/// count. A frame that asks for 10 ms or less lasts 100 ms, as in browsers. An
+/// count. A frame that asks for 10 ms or less lasts 100 ms. An
 /// animation that does not fit in 32 MiB of decoded frames, or fails to decode
 /// whole, is the still image of its first frame.
 pub fn decode(bytes: &[u8]) -> Result<Image, String> {
@@ -308,7 +308,9 @@ pub struct Loader {
 }
 
 impl Loader {
-    /// Starts the worker thread. `done` is called from it each time an image has finished, so that the host can wake its loop and call [`finished`](Self::finished).
+    /// Starts the worker thread. `done` is called from it after each file,
+    /// whether it decoded or failed, so that the host can wake its loop and
+    /// call [`finished`](Self::finished).
     pub fn new(done: impl Fn() + Send + 'static) -> Self {
         let (requests, inbox) = channel::<PathBuf>();
         let (outbox, results) = channel();
@@ -334,7 +336,8 @@ impl Loader {
         let _ = self.requests.send(path);
     }
 
-    /// Files loaded since the last call, in request order.
+    /// The files the worker has finished since the last call, in request
+    /// order, each with its path and the decoded image or the error.
     pub fn finished(&self) -> impl Iterator<Item = (PathBuf, Result<Image, String>)> + '_ {
         self.results.try_iter()
     }

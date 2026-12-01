@@ -1,13 +1,17 @@
-//! A native GUI framework: the view is plain function calls every frame, and a
-//! retained tree underneath keeps what should survive them.
+//! A native GUI framework: the view is plain function calls, made again when
+//! something it reads may have changed, and a retained tree underneath keeps
+//! what should survive them.
 //!
 //! You write an [`App`]: your own state, an `update` that changes it in
 //! answer to a message, and a `view` that declares what the window looks like
-//! now. The view reads `&self` and runs after each batch of input. The
-//! framework matches each declaration against a retained tree, so a widget
-//! declared again is the same widget: it keeps its focus, scroll offset,
-//! selection and animation, and only what changed is laid out, painted and
-//! sent to the GPU.
+//! now. The view reads `&self`. It runs at most once for a batch of input,
+//! after the `update` of each of the batch's messages, and only when
+//! something it reads may have changed. The framework matches each
+//! declaration against a retained tree, so a widget declared again is the
+//! same widget: it keeps its focus, scroll offset, selection and animation.
+//! The tree records what each declaration changed, so a node that did not
+//! change reuses what it painted before, and the renderers are given the
+//! regions of the window that changed.
 //!
 //! ```no_run
 //! use glassmere::{run, App, AppOptions, Button, Effects, Label, Length, Style, Theme, Toast, Ui};
@@ -74,7 +78,8 @@
 //! }
 //! ```
 //!
-//! Press F12 in the running window for the inspector.
+//! Press F12 in the running window for the inspector; `AppOptions::devtools`,
+//! which is on by default, turns that off.
 //!
 //! # Where things are
 //!
@@ -82,9 +87,9 @@
 //! | --- | --- |
 //! | To declare widgets | [`Ui`]: `label`, `button`, `text_input`, `checkbox`, `row`, `column`, `grid`, `scroll`, and the collections `virtual_list`, `tree_view` and `data_grid` |
 //! | To size, space and colour them | [`Style`], [`Length`], and [`Theme`] for the colour tokens |
-//! | To ask for something outside `update`'s own state | [`Effects`]: jobs, toasts, the clipboard, windows, the theme, localization |
+//! | To ask the framework for something that is not a change to your state | [`Effects`]: jobs, toasts, the clipboard, windows, the theme, localization |
 //! | To split a view up | a function; or a [`Component`] with its own state and messages |
-//! | To start the window | [`run`] and [`AppOptions`] |
+//! | To start the window | `run` and `AppOptions`, with the `desktop` feature |
 //! | To draw with wgpu yourself | [`Ui::gpu_view`] and [`GpuView`] |
 //! | To test without a window | the `glassmere-testing` crate's `Harness` |
 //! | To localize | the `fluent` module, and with the `icu` feature the `icu` one |
@@ -93,13 +98,13 @@
 //!
 //! On by default: `desktop` (the winit host and the GPU renderer), `syntax`
 //! (highlighting for the code editor), `images`, `derive`, `fluent` and
-//! `regex`. Off by default: `icu` (CLDR numbers and dates, about a megabyte
-//! of data), `markup` (views read from `.glass` files), `platform` (native
-//! file dialogs, notifications, tray and menus), `embedded`, `serde` and
-//! `diagnostics`.
+//! `regex`. Off by default: `icu` (CLDR numbers, dates and times, about a
+//! megabyte of data), `markup` (views read from markup files), `platform`
+//! (native file dialogs, notifications, tray and menus), `embedded`, `serde`
+//! and `diagnostics`.
 //!
-//! The guide at <https://github.com/glassmere/glassmere/tree/main/book/src>
-//! builds an application a chapter at a time.
+//! The guide in the repository's `book/src` directory builds an application a
+//! chapter at a time.
 #![warn(missing_docs)]
 pub use glassmere_core::*;
 /// Derives `Properties`: property grid rows from a struct's fields, and

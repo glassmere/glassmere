@@ -17,9 +17,11 @@ impl Context {
             .collect()
     }
 
-    /// The snapshot of one node, or `None` if `id` is not in the tree. Its
-    /// children leave out the ones that are not reported, as
-    /// [`Context::snapshots`] does.
+    /// The snapshot of one node, or `None` if no node has that id, as for a
+    /// removed one. Its children leave out the ones that are not reported, as
+    /// [`Context::snapshots`] does. Dock panel content that is parked, because
+    /// its tab is not the selected one, is found here with no parent, though
+    /// `snapshots` leaves it out.
     pub fn node(&self, id: NodeId) -> Option<NodeSnapshot> {
         self.nodes.get(&id).map(|node| NodeSnapshot {
             id,

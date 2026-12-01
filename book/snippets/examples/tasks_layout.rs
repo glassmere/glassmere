@@ -1,4 +1,4 @@
-//! Chapter 4: the task list, laid out. Rows, columns, growth and scrolling.
+//! Chapter 3: the task list, laid out. Rows, columns, growth and scrolling.
 use glassmere::{App, AppOptions, Button, Effects, Label, Length, Size, Style, TextInput, Ui, run};
 
 struct Task {

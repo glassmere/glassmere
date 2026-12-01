@@ -88,7 +88,7 @@ impl Context {
     }
 
     /// Removes a toast from the queue, shown or waiting, as if it had timed
-    /// out or been closed. Does nothing for an id that is already gone.
+    /// out or been closed. An id that is already gone removes nothing.
     pub fn dismiss_toast(&mut self, id: ToastId) {
         self.toast.queue.retain(|queued| queued.id != id);
         self.pending |= Dirty::PAINT;

@@ -1,6 +1,6 @@
 # Testing without a window
 
-`glassmere-testing` runs your `App` on a real framework context, with synthetic text metrics, and no window, GPU or font files. Input goes through the same paths as on a desktop: a click is a pointer press and release against the node under it, a key goes to the focused widget. Each helper is one batch, so `update` runs on its messages and the view runs at most once.
+`glassmere-testing` runs your `App` on a real framework context, with synthetic text metrics, and no window, GPU or font files. Input goes through the same paths as on a desktop: a click moves the pointer to the centre of the node and presses and releases the primary button, and a key goes to the focused widget. Each helper is one batch, so `update` runs on its messages and the view runs at most once.
 
 Add it as a dev-dependency:
 
@@ -21,19 +21,19 @@ Here is the app under test, a stripped-down task list:
 {{#include ../snippets/tests/tasks.rs:behaviour}}
 ```
 
-Finders go by **accessible label**: `by_label("New task")` finds what a screen reader would announce with that name. That keeps tests honest about accessibility (a widget nobody can name is a widget a test can't find), and it keeps them independent of the layout. `find(&["page", "list", "row"])` addresses by explicit key path when you need that, and the failure message lists the keys that *were* there.
+Finders go by **accessible label**: `by_label("New task")` finds the one node whose label is exactly that, which is what a screen reader would announce, and panics if there is none or more than one. That keeps tests honest about accessibility (a widget nobody can name is a widget a test can't find), and it keeps them independent of the layout. `find(&["page", "list", "row"])` addresses by explicit key path when you need that, and the failure message lists the keys that *were* there.
 
-`harness.state()` is your `App`, so assertions read plain fields.
+`ui.state()` borrows your `App`, so assertions read plain fields.
 
 ## Snapshots
 
-Four views of the tree are available as text: `snapshot_tree` (kinds, roles, labels), `snapshot_layout` (plus bounds), `snapshot_accessibility` (what assistive technology sees) and `snapshot_scene` (the paint commands).
+Four views of the window are available as text: `snapshot_tree` (kinds, roles, labels), `snapshot_layout` (plus bounds), `snapshot_accessibility` (what assistive technology sees) and `snapshot_scene` (the paint commands).
 
 ```rust,ignore
 {{#include ../snippets/tests/tasks.rs:snapshot}}
 ```
 
-The text is deterministic, so a diff in review shows exactly what moved. The tree for the empty list above is:
+The text comes from synthetic text metrics, and it names a node you did not key by its place among its siblings instead of by its source line, so a diff in review shows what changed and not that a line moved. The tree for the empty list above is:
 
 ```text
 {{#include ../snippets/tests/snapshots/tasks-tree.snap}}

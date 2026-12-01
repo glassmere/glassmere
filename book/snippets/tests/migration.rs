@@ -30,8 +30,8 @@ fn boxed_style_fields() -> Style {
 fn describe(role: Role) -> &'static str {
     match role {
         Role::Button => "a button",
-        // New variants arrive in minor releases, so a match on a
-        // `#[non_exhaustive]` enum needs an arm for the rest.
+        // A match on a `#[non_exhaustive]` enum needs an arm for the
+        // rest, because the enum can gain variants.
         _ => "something else",
     }
 }
@@ -107,8 +107,9 @@ fn painted_checkbox<M: Clone + 'static>(
 ) -> WidgetBuilder<impl FnOnce(&glassmere::WidgetInput) -> CustomWidget, M> {
     // A widget with the role of a checkbox is pressed like a button: a click,
     // Enter and Space activate it, once. Ask for that with `on_click`
-    // instead of handling Enter and Space in `on_event`, which now hears a
-    // key and then an `Activate` for each press.
+    // instead of handling Enter and Space in `on_event`: a widget that
+    // listens to the keyboard now hears a key and then an `Activate` for
+    // each press.
     WidgetBuilder::new(|input: &glassmere::WidgetInput| CustomWidget {
         size: Size::new(24.0, 24.0),
         semantics: Semantics {

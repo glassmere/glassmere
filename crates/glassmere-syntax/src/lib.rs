@@ -32,9 +32,12 @@ fn themes() -> &'static ThemeSet {
 type State = (ParseState, HighlightState);
 
 /// Incremental highlighter. Parsing a line needs the state left by all lines
-/// before it, so state checkpoints are kept and only lines after an edit are
-/// parsed again. Jumping far ahead in a large file catches up over several
-/// frames (`pending` is true meanwhile) instead of stalling one.
+/// before it, so the state at the start of every 32nd line is kept. After an
+/// edit, what was kept for its line and the lines after it is dropped, and
+/// parsing goes on from the last parsed line or a kept state before the line
+/// asked for. Jumping far ahead in a large file catches up over several
+/// declarations instead of stalling one: the lines it has not reached are
+/// returned plain, and [`Highlighter::pending`] is true until they are.
 pub struct SyntectHighlighter {
     syntax: usize,
     theme: ThemeHighlighter<'static>,
@@ -52,9 +55,10 @@ pub struct SyntectHighlighter {
 }
 
 impl SyntectHighlighter {
-    /// `language` is a file extension, a token or a syntax name such as `rs`,
-    /// `json` or `Rust`; unknown languages highlight as plain text. Uses
-    /// `base16-ocean.dark` or `InspiredGitHub`.
+    /// `language` is a file extension or a syntax name such as `rs`, `json`
+    /// or `Rust`, matched without regard to case; an unknown language
+    /// highlights as plain text. The theme is `base16-ocean.dark` when `dark`
+    /// is true and `InspiredGitHub` when it is false.
     pub fn new(language: &str, dark: bool) -> Self {
         let theme = if dark {
             "base16-ocean.dark"
@@ -82,7 +86,10 @@ impl SyntectHighlighter {
         Some(highlighter)
     }
 
-    /// Switches to a language, named by its file extension (`rs`) or its name (`Rust`). An unknown language is plain text. Highlighting restarts from the first line.
+    /// Switches to a language, named as in [`new`](Self::new): by a file
+    /// extension (`rs`) or a name (`Rust`). An unknown language is plain text.
+    /// Everything kept from before is dropped, so highlighting starts again
+    /// from the first line.
     pub fn set_language(&mut self, language: &str) {
         let set = syntaxes();
         let syntax = set
@@ -102,7 +109,7 @@ impl SyntectHighlighter {
         &syntaxes().syntaxes()[self.syntax].name
     }
 
-    /// The names of every bundled language.
+    /// The names of every bundled language, `Plain Text` included.
     pub fn languages() -> Vec<&'static str> {
         syntaxes()
             .syntaxes()

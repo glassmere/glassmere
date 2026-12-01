@@ -23,16 +23,16 @@ pub struct HighlightSpan {
     pub color: Color,
     /// The font weight of the range, on the scale of `TextStyle::weight` (400 is regular), or `None` to keep the editor's.
     pub weight: Option<u16>,
-    /// Whether the range is drawn italic.
+    /// Whether the range is drawn italic. The editor's own text is not italic.
     pub italic: bool,
 }
 
-/// Syntax colouring, asked line by line for the visible lines in ascending
-/// order. Implementations keep their own per-line state and use
+/// Syntax colouring, asked line by line, in ascending order, for the lines the
+/// editor declares: the visible ones and some more above and below them. Implementations keep their own per-line state and use
 /// `TextDocument::revision` and `changed_since` to reuse it across frames.
 #[cfg(feature = "std")]
 pub trait Highlighter {
-    /// Called once per declaration before the visible lines are asked for.
+    /// Called once per declaration before the lines are asked for.
     fn begin(&mut self, _document: &TextDocument) {}
 
     /// Ascending, non-overlapping spans over `document.line(line)`.
@@ -57,17 +57,17 @@ pub trait Highlighter {
     }
 }
 
-/// How serious a [`Diagnostic`] is. It picks the colour of the underline and the gutter mark; the colours are fixed.
+/// How serious a [`Diagnostic`] is. It picks the colour of the underline and the gutter mark; the colours are fixed. A line that several diagnostics start on gets the gutter mark of the highest severity among them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 #[non_exhaustive]
 pub enum Severity {
-    /// A suggestion, drawn in grey.
+    /// The lowest severity, drawn in grey.
     Hint,
-    /// A note, drawn in blue.
+    /// Drawn in blue.
     Info,
-    /// A likely problem, drawn in yellow.
+    /// Drawn in yellow.
     Warning,
-    /// A definite problem, drawn in red.
+    /// The highest severity, drawn in red.
     Error,
 }
 
@@ -86,7 +86,8 @@ impl Severity {
 /// in the gutter, and its message shown when the pointer rests on it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Diagnostic {
-    /// The chars the problem covers, as offsets into the document.
+    /// The chars the problem covers, as char offsets into the document; the text is
+    /// underlined over them, and the gutter mark is on the line they start on.
     pub range: Range<usize>,
     /// How serious it is.
     pub severity: Severity,
@@ -96,7 +97,9 @@ pub struct Diagnostic {
 
 /// Editor commands beyond text editing. Hosts send them as `Event::Editor`
 /// (the desktop host maps Ctrl+F, Ctrl+H, F3, Shift+F3, Ctrl+D,
-/// Ctrl+Alt+Up/Down and Alt+click); apps may send them from menus.
+/// Ctrl+Alt+Up/Down, Alt+click, and for rich text Ctrl+B, Ctrl+I, Ctrl+U,
+/// Ctrl+E and Ctrl+Shift+X, with Cmd in place of Ctrl on macOS); apps may send
+/// them from menus.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum EditorCommand {
@@ -112,9 +115,9 @@ pub enum EditorCommand {
     CloseFind,
     /// A caret selects its word; a selection adds its next occurrence.
     SelectNextOccurrence,
-    /// Add a caret one line above the topmost selection, in the same display column.
+    /// Add a caret one line above the cursor of the first selection, in the same display column, or at the end of that line if it is shorter.
     AddCursorAbove,
-    /// Add a caret one line below the last selection, in the same display column.
+    /// Add a caret one line below the cursor of the last selection, in the same display column, or at the end of that line if it is shorter.
     AddCursorBelow,
     /// Adds a caret under this window point.
     AddCursorAt(Point),
@@ -139,13 +142,13 @@ pub struct FindState {
     pub open: bool,
     /// Also show the replace row.
     pub replace: bool,
-    /// What to search for: plain text, or a pattern when `regex` is set. Opening the bar fills it with the selected text when that is on one line.
+    /// What to search for: plain text, or a pattern when `regex` is set. `EditorCommand::Find` and `Replace` fill it with the selected text when that is not empty and has no line break.
     pub query: String,
-    /// The text that replaces a match. It is inserted as written, also when `regex` is set.
+    /// The text that replaces a match. It is inserted literally, also when `regex` is set, so `$1` and the like are not expanded. Its line breaks become `\n`.
     pub replacement: String,
     /// Whether upper and lower case must agree. Off by default.
     pub case_sensitive: bool,
-    /// Match only where the query is a whole word, not part of a longer one. Ignored when `regex` is set.
+    /// Match only where the chars just before and just after the match are not alphanumeric or `_`. Ignored when `regex` is set.
     pub whole_word: bool,
     /// Read the query as a regular expression. `whole_word` is ignored then;
     /// write the boundaries into the pattern.
@@ -157,7 +160,9 @@ pub struct FindState {
 
 #[cfg(feature = "std")]
 impl FindState {
-    /// Matches of the last declaration, ascending.
+    /// The matches found by the last search, as char ranges, ascending. Searching
+    /// happens in [`refresh`](Self::refresh), which [`apply`](Self::apply) calls
+    /// while the find bar is open.
     pub fn matches(&self) -> &[Range<usize>] {
         &self.matches
     }
@@ -225,8 +230,8 @@ impl FindState {
     /// editor commands that open, close and step through the search, the bar's
     /// own edits (`TextOp::Find`), and everything else through
     /// [`TextDocument::apply_with`]. Call it from `update` instead of
-    /// `TextDocument::apply`; the matches are searched again here, so the view
-    /// reads them without writing.
+    /// `TextDocument::apply`. While the bar is open the matches are searched
+    /// again here, so the view reads them without writing.
     pub fn apply<M: 'static>(
         &mut self,
         document: &mut TextDocument,
@@ -326,11 +331,15 @@ impl FindState {
 pub struct CodeEditorOptions<'a> {
     /// Accessible name.
     pub label: String,
-    /// The editor's style. Its padding, corner radius, background and base
-    /// direction reach the text area; a code editor's frame takes the rest (width,
-    /// height, margins). `height` is also what the view assumes before the first
-    /// layout. The default is full width, 320 logical pixels high, padding 8 and
-    /// radius 8.
+    /// The editor's style. The text area takes its padding, corner radius,
+    /// background and base direction. A code editor puts the rest of it (width,
+    /// height, margins and so on, with no padding, radius or background and a gap
+    /// of 6) on the frame around the text area and the find bar; a text area
+    /// declared with [`Ui::text_area`](crate::Ui::text_area) has no frame, so it
+    /// ignores the rest: it is full width and has a flex grow and shrink of 1. A `height` in pixels is also
+    /// the viewport height the view assumes until the editor has been laid out,
+    /// and 800 logical pixels are assumed for any other `height`. The default is
+    /// full width, 320 logical pixels high, padding 8 and radius 8.
     pub style: Style,
     /// The text size in logical pixels, 14 by default. It is limited to 6 through
     /// 96, and a value that is not finite counts as 14.
@@ -389,46 +398,46 @@ pub enum Granularity {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum TextOp {
-    /// Replace every selection with this text. A caret just gets the text inserted.
+    /// Replace every selection with this text. A caret just gets the text inserted. Line breaks in it become `\n`.
     Insert(String),
-    /// Typing an opening bracket or quote, with its partner (auto-close).
+    /// Typing with auto-close: an opening bracket or quote also inserts its partner (or wraps the selection), and typing a closer that is already there steps over it. Other text is inserted as `Insert` does.
     InsertPaired(String),
     /// Delete backward: the selection, or the grapheme before each caret.
     Backspace {
-        /// Delete the word before each caret instead.
+        /// Delete back to where `Motion::WordLeft` stops instead of one grapheme.
         word: bool,
     },
     /// Backspace that also removes an empty pair (auto-close).
     BackspacePaired,
     /// Delete forward: the selection, or the grapheme after each caret.
     Delete {
-        /// Delete the word after each caret instead.
+        /// Delete forward to where `Motion::WordRight` stops instead of one grapheme.
         word: bool,
     },
-    /// Break the line, keeping its indentation.
+    /// Break the line, keeping its indentation and adding one indentation unit after an opening bracket.
     Newline,
-    /// Tab: indent the selected lines, or insert one indentation unit at each caret.
+    /// Tab: indent the lines of a selection that spans lines, or else replace each selection with spaces up to the next multiple of the indentation unit's width (a tab for a unit of `"\t"`).
     Indent,
-    /// Shift+Tab: remove up to one indentation unit from the selected lines.
+    /// Shift+Tab: remove a leading tab, or up to one indentation unit's width of leading spaces, from the lines the selections cover.
     Outdent,
     /// Move every cursor.
     Move {
         /// Where to move to.
         motion: Motion,
-        /// Extend the selections to the new place instead of collapsing them there.
+        /// Keep each selection's anchor in place, so that the selection grows or shrinks, instead of collapsing it to a caret.
         select: bool,
     },
     /// A press or drag of the pointer in the text.
     Pointer {
-        /// The line under the pointer, counted from zero.
+        /// The line under the pointer, counted from zero. A line past the last counts as the last.
         line: usize,
-        /// The byte column in that line; it is moved onto a char boundary and into the line if it is not on one.
+        /// The byte column in that line. A column past the end of the line counts as the end of it, and one inside a char as the start of that char.
         byte: usize,
-        /// With `Granularity::Char`, extend the primary selection from its anchor to the pointer, as a drag or Shift+click does. Word and line selections ignore it.
+        /// With `Granularity::Char`, select from the primary selection's anchor to the pointer, as a drag or Shift+click does. Word and line selections ignore it.
         select: bool,
-        /// What the press selects: a caret, a word or a line.
+        /// What the press selects: a caret, a word, or a whole line with its line ending.
         granularity: Granularity,
-        /// Alt+click: keep the other selections.
+        /// Alt+click: keep the other selections and add this one as the primary selection, merging any that overlap. Without it, the selection replaces them all.
         add: bool,
     },
     /// Select the whole text.
@@ -439,9 +448,9 @@ pub enum TextOp {
     Undo,
     /// Redo the edit step last undone.
     Redo,
-    /// Copy or cut the selected text; `TextDocument::apply_with` puts it on the clipboard.
+    /// Copy or cut the selected text, or the primary caret's whole line when nothing is selected; `TextDocument::apply_with` puts it on the clipboard.
     Clipboard {
-        /// Remove the selection after copying it.
+        /// Remove the selection after copying it, or the line of each caret when nothing is selected.
         cut: bool,
     },
     /// An editor command, such as a find step or adding a cursor.
@@ -465,15 +474,16 @@ pub enum FindEdit {
     WholeWord(bool),
     /// The regular-expression toggle changed to this value.
     Regex(bool),
-    /// Replace the selected match and move on to the next.
+    /// Replace the selected match and move on to the next. When the selection is not a match, it only selects the next one.
     ReplaceOne,
     /// Replace every match.
     ReplaceAll,
 }
 
 impl TextOp {
-    /// Whether the op changes the text. A read-only editor drops these and
-    /// keeps the ones that move, select, copy or search.
+    /// Whether the op can change the text, a cut aside. A read-only editor drops
+    /// these, turns a cut into a copy, and keeps the ones that move, select, copy
+    /// or search.
     #[cfg_attr(not(feature = "std"), allow(dead_code))]
     pub(crate) fn is_edit(&self) -> bool {
         matches!(
@@ -505,13 +515,14 @@ impl TextDocument {
         self.apply(op);
     }
 
-    /// Applies one operation the way a code editor does. Whether a typed
-    /// bracket or quote closes itself is decided by the widget, which sends
-    /// [`TextOp::InsertPaired`] or [`TextOp::BackspacePaired`] when it
-    /// should, and the find bar is [`FindState`]'s: a [`TextOp::Find`]
-    /// changes nothing here. A cut removes
-    /// the selection; the text a copy or cut puts on the clipboard is
-    /// `copy_text()`, read before applying, which `apply_with` does.
+    /// Applies one operation the way a code editor does. A [`TextOp::Insert`]
+    /// only inserts: the editor sends [`TextOp::InsertPaired`] and
+    /// [`TextOp::BackspacePaired`] in place of an insert and of a backspace by
+    /// one grapheme when its `auto_close` option is set, and the find bar is
+    /// [`FindState`]'s, so a [`TextOp::Find`] changes nothing here. A cut
+    /// removes what [`cut`](Self::cut) does; the text a copy or cut puts on the
+    /// clipboard is `copy_text()`, read before applying, which `apply_with`
+    /// does.
     pub fn apply(&mut self, op: TextOp) {
         match op {
             TextOp::Move { motion, select } => self.move_cursors(motion, select),

@@ -6,9 +6,9 @@
 //! ui.label(ui.format_date(Date { year: 2026, month: 9, day: 21 }, DateStyle::Long));
 //! ```
 //!
-//! CLDR data for every locale is compiled in. Only the number, date and time
-//! patterns used here are linked, which came to about one megabyte in the
-//! localization example; it is an opt-in feature all the same.
+//! The CLDR data is compiled in, through the `icu` crate's `compiled_data`
+//! feature, so no data file is read at run time. It came to about one megabyte
+//! in the localization example; `glassmere`'s `icu` feature is off by default.
 #![warn(missing_docs)]
 
 use glassmere_core::{Date, DateStyle, LocaleFormat, Time};
@@ -33,7 +33,9 @@ pub struct IcuFormat {
 
 impl IcuFormat {
     /// `locale` is a BCP 47 tag such as `cs-CZ`, also with extensions such as
-    /// `th-u-nu-thai`. A language without data falls back as CLDR says.
+    /// `th-u-nu-thai`; `_` is accepted for `-`. Text that is not a locale tag
+    /// is an error. A language the data does not have is not: its formats are
+    /// those of the root locale.
     pub fn new(locale: &str) -> Result<Self, String> {
         let tag = locale.replace('_', "-");
         let parsed: Locale = tag
@@ -75,7 +77,8 @@ impl IcuFormat {
         Ok(format)
     }
 
-    /// The locale tag this format was made for, as it was given to [`IcuFormat::new`].
+    /// The locale tag this format was made for: the text given to
+    /// [`IcuFormat::new`] with each `_` replaced by `-`.
     pub fn locale(&self) -> &str {
         &self.locale
     }

@@ -67,9 +67,9 @@ pub fn set_property(source: &str, element: &Element, name: &str, value: &str) ->
     }
 }
 
-/// Removes the property called `name` from the element, with its line when
-/// nothing else is on it. The text is returned unchanged if the element has no
-/// such property.
+/// Removes the property called `name` from the element, with a `;` after it and
+/// with its line when nothing else is on it. The text is returned unchanged if
+/// the element has no such property.
 pub fn remove_property(source: &str, element: &Element, name: &str) -> String {
     match element
         .properties
@@ -81,8 +81,9 @@ pub fn remove_property(source: &str, element: &Element, name: &str) -> String {
     }
 }
 
-/// Sets the text after the element's name, as the user sees it: quotes and
-/// backslashes are escaped, `{name}` stays a value.
+/// Sets the text after the element's name to `text`, taken literally: a quote, a
+/// backslash and a newline in it are written escaped, and a `{name}` stays a
+/// value.
 pub fn set_text(source: &str, element: &Element, text: &str) -> String {
     let quoted = format!(
         "\"{}\"",
@@ -118,7 +119,8 @@ pub fn set_class(source: &str, element: &Element, class: &str) -> String {
     replace(source, start..header_end(element), &with)
 }
 
-/// Removes the element, with its whole line when nothing else is on it.
+/// Removes the element, with a `;` after it and with its whole line when
+/// nothing else is on it.
 pub fn remove_element(source: &str, element: &Element) -> String {
     remove(source, element.span.clone())
 }

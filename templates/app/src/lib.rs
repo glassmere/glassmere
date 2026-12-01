@@ -1,7 +1,7 @@
 //! {{description}}
 //!
 //! The app is a library so that `tests/ui.rs` can drive it without a window;
-//! `main.rs` only opens one.
+//! `main.rs` restores the saved state and opens the window.
 use glassmere::{
     App, Button, Effects, Label, Length, Size, Style, TextInput, Theme, Ui, WindowId,
     WindowRequest,
@@ -107,8 +107,9 @@ impl App for Notes {
             });
             ui.scroll(Style::default().flex(1.0).gap(4.0), |ui| {
                 for (index, note) in self.notes.iter().enumerate() {
-                    // Key rows by what they are, so that removing one does
-                    // not move the focus and hover state of the rest.
+                    // Key rows by their text, so that removing one does not
+                    // move the focus and hover state of the rest. Two equal
+                    // notes would share a key, which panics in a debug build.
                     ui.keyed(note.clone(), |ui| {
                         ui.row(Style::default().gap(8.0), |ui| {
                             ui.label(note.clone());

@@ -13,7 +13,8 @@ pub enum DropKind {
     Text,
     /// An application item, carried as [`DragPayload::Item`].
     Item,
-    /// Files from outside the application, carried as [`DragPayload::Files`].
+    /// Files from another application, carried as `DragPayload::Files`, which
+    /// exists with the `std` feature.
     Files,
 }
 
@@ -26,15 +27,17 @@ pub enum DragPayload {
     Text(String),
     /// An item of the application's own, such as a row of a collection.
     Item {
-        /// A name the application chooses for what sort of item this is, so a
-        /// drop target can tell its own items from another list's. The
-        /// framework does not interpret it.
+        /// A name for what sort of item this is, so a drop target can tell its
+        /// own items from another list's. The application chooses it; the
+        /// framework compares it only for the column headers of
+        /// `Ui::data_grid`, which use a name of their own beginning
+        /// `grid-column:`.
         domain: String,
         /// Which item is being dragged.
         id: ItemId,
     },
-    /// The paths of files dragged in from, or out to, another application.
-    /// Present with the `std` feature.
+    /// The paths of files dragged in from another application, or, on Windows
+    /// and macOS, out to one. Present with the `std` feature.
     #[cfg(feature = "std")]
     Files(Vec<std::path::PathBuf>),
 }

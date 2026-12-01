@@ -26,7 +26,8 @@ impl std::error::Error for SvgPathError {}
 
 impl Path {
     /// The point the next segment starts from: where the last one ended, or
-    /// the start of the subpath after a `close`. `None` for an empty path.
+    /// the start of the subpath after a `close`. `None` while the path has no
+    /// point, such as an empty one.
     pub fn current_point(&self) -> Option<Point> {
         let mut start = None;
         let mut current = None;
@@ -50,8 +51,9 @@ impl Path {
     /// many degrees, `large` picks the longer of the two arcs that fit, and
     /// `sweep` the one that runs clockwise on screen (y down). Radii too small
     /// to reach `to` are scaled up until they do, and a zero radius is a
-    /// straight line. The arc is stored as cubic curves, at most a quarter
-    /// turn each. On a path with no current point it starts one at `to`.
+    /// straight line. An arc to the current point adds nothing. The arc is
+    /// stored as cubic curves, at most a quarter turn each. On a path with no
+    /// current point it starts one at `to`.
     pub fn arc_to(
         &mut self,
         radii: (f32, f32),
@@ -143,9 +145,10 @@ impl Path {
     /// A path from SVG path data, the string of an icon's `d` attribute:
     /// `M`, `L`, `H`, `V`, `C`, `S`, `Q`, `T`, `A` and `Z`, each in capitals
     /// for absolute and in lower case for relative coordinates, with
-    /// repeated coordinates read as repeated commands and the arc flags
-    /// allowed to touch the numbers after them (`a1 1 0 011 1`). Nothing is
-    /// drawn or fetched, and no dependency is needed.
+    /// repeated coordinates read as repeated commands (after `M` and `m`, as
+    /// lines) and the arc flags allowed to touch the numbers after them
+    /// (`a1 1 0 011 1`). Data that is not path data gives an [`SvgPathError`]
+    /// that says where.
     ///
     /// ```
     /// use glassmere_scene::Path;

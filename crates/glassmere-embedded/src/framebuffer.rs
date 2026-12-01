@@ -82,7 +82,8 @@ impl<'a, P: Pixel> Framebuffer<'a, P> {
     }
 
     /// Pixels from the start of one row to the start of the next; at least
-    /// `width`, and more for a buffer that is a window into a larger one.
+    /// `width`; a buffer that is a window into a wider one has a stride past
+    /// its width.
     pub fn stride(&self) -> u32 {
         self.stride
     }

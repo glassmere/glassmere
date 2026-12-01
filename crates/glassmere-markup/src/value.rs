@@ -33,7 +33,9 @@ impl Value {
         }
     }
 
-    /// The number this is, or the one its text spells.
+    /// The number this is. A boolean is 1 or 0, and text is read as Rust reads an
+    /// `f64` after trimming white space. Anything else, and text that is not a
+    /// number, has none.
     pub fn number(&self) -> Option<f64> {
         match self {
             Self::Number(value) => Some(*value),

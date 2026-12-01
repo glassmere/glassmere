@@ -2,11 +2,10 @@
 
 [![crates.io](https://img.shields.io/crates/v/glassmere-win32)](https://crates.io/crates/glassmere-win32) [![docs.rs](https://img.shields.io/docsrs/glassmere-win32)](https://docs.rs/glassmere-win32) ![License](https://img.shields.io/badge/license-Apache--2.0-blue)
 
-What Windows will only tell a window procedure. A window that draws its own title bar must answer `WM_NCHITTEST` with `HTMAXBUTTON` over its maximize button, or Windows 11 will not offer the snap layouts flyout. That message is sent, not posted, so only a subclassed window procedure can answer it. With the `menu` feature it also attaches a native menu bar.
+What Windows will only tell a window procedure. A window that draws its own title bar must answer `WM_NCHITTEST` with `HTMINBUTTON`, `HTMAXBUTTON` or `HTCLOSE` over its own caption buttons, or Windows 11 will not offer the snap layouts flyout over the maximize button. That message is sent, not posted, so only a subclassed window procedure can answer it. The crate also gives a frameless window the system's shadow, reads whether the user turned animations off, and, with the `menu` feature, attaches a native menu bar.
 
-**This is the one crate in the Glassmere workspace that contains `unsafe` code**, and it is all of it: one window procedure, a shared rectangle it reads, and (with `menu`) the calls that take a raw window handle. Every other crate forbids `unsafe`. Elsewhere than Windows this crate is empty.
+**This is the one crate in the Glassmere workspace whose library code uses `unsafe`.** It is confined to the window procedure and the state it shares, the Win32 calls around it (subclassing and unsubclassing the window, extending the frame by a pixel for the shadow, reading the animation setting, converting a screen point to client pixels) and, with `menu`, attaching the menu bar to a raw window handle and loading the two `uxtheme` functions that make its dropdowns dark. Every other library crate forbids `unsafe`. Elsewhere than Windows this crate is empty.
 
-Part of [Glassmere](https://github.com/glassmere/glassmere), a native GUI framework for Rust. You write the view as plain function calls every frame, Elm-style (`update` and `view`); underneath, a retained tree keeps widget identity, layout and paint between frames and only redoes what changed.
 
 ## Use it
 
@@ -15,7 +14,7 @@ Part of [Glassmere](https://github.com/glassmere/glassmere), a native GUI framew
 glassmere-win32 = "0.2"
 ```
 
-You rarely depend on it by hand: `glassmere-winit` enables it on Windows when a window draws its own title bar.
+You rarely depend on it by hand: `glassmere-winit` depends on it on Windows, and its `platform` feature turns on `menu`.
 
 ## More
 

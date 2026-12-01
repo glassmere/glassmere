@@ -53,7 +53,7 @@ pub enum GridMsg {
     Expand {
         /// The tree row.
         row: ItemId,
-        /// Whether the row is now open (`true`) or closed.
+        /// `true` if the user opened the row, `false` if the user closed it.
         open: bool,
     },
     /// A column was hidden from the header menu.
@@ -147,7 +147,7 @@ impl RowHeights {
         Self { rows, spans }
     }
 
-    /// The number of rows this index covers. It must equal the model's `len`.
+    /// The number of rows this index covers. For a list or tree it must equal the model's `len`, or the collection reports a misuse.
     pub fn len(&self) -> usize {
         self.rows.len()
     }
@@ -265,14 +265,17 @@ impl core::error::Error for ModelError {}
 
 /// How a list, tree or grid is named and sized. `height` must be finite and
 /// positive, `row_height` finite and at least 1, and `overscan` at most 128;
-/// otherwise the collection reports a misuse instead of declaring rows.
+/// otherwise the collection reports a misuse instead of declaring rows. So does
+/// content more than a billion logical pixels taller than `height`. A grid checks
+/// `height` only for being finite, because its body is at least 1 high however
+/// small `height` is.
 #[derive(Clone, Debug)]
 pub struct VirtualListOptions {
     /// The accessible name of the collection, as an assistive technology announces it.
     pub label: String,
     /// The height of the collection in logical pixels. With `fill` set, it is only the height assumed until the collection has been laid out.
     pub height: f32,
-    /// The height of a row in logical pixels, for every row the model does not give another height. A grid uses it for its header, body and footer rows.
+    /// The height of a row in logical pixels, for every row the model does not give another height. A grid uses it for its header, filter, body and footer rows.
     pub row_height: f32,
     /// How many rows are declared beyond each edge of the visible range, so that scrolling a little does not reveal rows that are not there yet.
     pub overscan: usize,
@@ -336,7 +339,7 @@ impl ListState {
     pub(crate) fn reveal_target(&self) -> (Option<ItemId>, u32) {
         (self.reveal, self.reveals)
     }
-    /// The vertical scroll offset the state holds, in logical pixels from the top. The collection starts from it when it has no scroll position of its own yet; nothing here follows later scrolling by the user.
+    /// The scroll offset the state holds, which a collection starts from when it has no scroll position of its own yet. Nothing sets it, so it is always `0.0`, and it does not follow scrolling by the user.
     pub fn scroll_offset(&self) -> f32 {
         self.offset
     }
@@ -635,9 +638,9 @@ impl ListModel for TreeModel {
 /// The order a column is sorted in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SortDirection {
-    /// Smallest first.
+    /// The header shows an up arrow for it, and sends it for a click on a column that is not sorted ascending. What order it means for the rows is up to the model's `sort`.
     Ascending,
-    /// Largest first.
+    /// The header shows a down arrow for it, and sends it for a click on a column sorted ascending. What order it means for the rows is up to the model's `sort`.
     Descending,
 }
 /// What a cell holds, as its editor sees it.
@@ -681,7 +684,7 @@ impl CellEditor {
 pub struct GridColumn {
     /// The text of the column's header.
     pub label: String,
-    /// The default width of the column, in logical pixels. A width the user chose, kept in [`GridColumns`], takes its place, and either is limited to [`GridColumns::MIN_WIDTH`] through [`GridColumns::MAX_WIDTH`].
+    /// The default width of the column, in logical pixels. A grid reports a misuse for a width that is not finite and positive. A width the user chose, kept in [`GridColumns`], takes its place, and either is limited to [`GridColumns::MIN_WIDTH`] through [`GridColumns::MAX_WIDTH`].
     pub width: f32,
     /// Whether the header offers sorting by this column, which sends [`GridMsg::Sort`].
     pub sortable: bool,
@@ -703,7 +706,7 @@ impl GridColumn {
         }
     }
 
-    /// Sets whether the column shows a filter field; see [`GridColumn::filterable`](Self::filterable) and [`GridModel::filter`].
+    /// Sets whether the column shows a filter field under the header. What the field filters is up to [`GridModel::filter`].
     pub fn filterable(mut self, filterable: bool) -> Self {
         self.filterable = filterable;
         self
@@ -797,19 +800,20 @@ pub(crate) struct FilterTimer {
     pub filters: Filters,
     pub fired: bool,
 }
-/// What a grid keeps between frames, which the application holds and changes with [`GridState::apply`]: the row selection and scroll, the sort, the column layout, the current cell, the sideways scroll and the filter texts.
+/// What a grid keeps between frames, which the application holds and changes with [`GridState::apply`]: the row selection, the sort, the column layout and the filter texts. The grid keeps the current cell and the sideways scroll itself, so `cursor` and `scroll_x` are not read.
 #[derive(Clone, Debug, Default)]
 pub struct GridState {
-    /// The selection and scroll offset of the rows.
+    /// The selection of the rows and their scroll offset; see [`ListState`].
     pub rows: ListState,
     /// The column and direction last applied from [`GridMsg::Sort`], which the header shows as the sort indicator. It does not sort anything by itself; the model's `sort` does.
     pub sort: Option<(usize, SortDirection)>,
     /// What the user did to the columns.
     pub columns: GridColumns,
-    /// Model column of the current cell; its row is the selected row.
+    /// Not read by the grid, which keeps its current cell (a model column, in the
+    /// selected row) in its own node.
     pub cursor: usize,
-    /// How far the unfrozen columns are scrolled, from the start side. The
-    /// grid clamps it and moves it to keep the current cell in view.
+    /// Not read by the grid, which keeps the sideways scroll of the unfrozen
+    /// columns in its own node.
     pub scroll_x: f32,
     /// Text of the filter fields by model column. Changing it from code
     /// filters at the next declaration, without the typing delay.

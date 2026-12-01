@@ -12,7 +12,7 @@ _None listed yet. Yours could be the first._
 
 ## Widget and extension crates
 
-Publish yours to crates.io with the keyword `glassmere` and a name that starts `glassmere-`, so that it is found by search. [`examples/dial-widget`](examples/dial-widget) is a complete custom widget built the way a third party would build one: only the public API, no access to the kernel's internals, with its own tests. Start from it.
+Publish yours to crates.io with the keyword `glassmere` and a name that starts `glassmere-`. [`examples/dial-widget`](examples/dial-widget) is a complete custom widget built the way a third party would build one: only the public API, no access to the kernel's internals, with its own tests. Start from it.
 
 | Crate | What it adds | Source |
 | --- | --- | --- |

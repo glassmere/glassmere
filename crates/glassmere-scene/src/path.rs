@@ -49,8 +49,9 @@ pub enum Segment {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Join {
-    /// The outer edges run on to meet in a point, unless that point is more
-    /// than `Stroke::miter_limit` widths from the corner: then it is bevelled.
+    /// The outer edges run on to meet in a point, unless the corner is longer
+    /// than `Stroke::miter_limit` allows, measured as described there: then it
+    /// is bevelled.
     #[default]
     Miter,
     /// A circular arc around the corner.
@@ -85,7 +86,10 @@ pub enum FillRule {
     EvenOdd,
 }
 
-/// What a fill is painted with.
+/// What a fill is painted with. A ramp needs at least two stops, and a
+/// renderer keeps the first eight: with fewer than two the CPU and wgpu
+/// renderers draw nothing, and the embedded renderer paints a ramp as one
+/// colour, that of its first stop.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum Brush {
@@ -100,8 +104,7 @@ pub enum Brush {
         from: Point,
         /// Where the ramp ends, in the path's own units.
         to: Point,
-        /// Sorted by position, which runs from 0 to 1. Fewer than two stops
-        /// draws nothing, and a renderer keeps the first eight.
+        /// Sorted by position, which runs from 0 to 1.
         stops: Vec<GradientStop>,
     },
     /// A ramp running outward from `from` to the distance of `to`, in the
@@ -112,8 +115,7 @@ pub enum Brush {
         /// A point at the radius of the ramp: the ramp reaches its last stop at
         /// the distance of `to` from `from`.
         to: Point,
-        /// Sorted by position, which runs from 0 to 1. Fewer than two stops
-        /// draws nothing, and a renderer keeps the first eight.
+        /// Sorted by position, which runs from 0 to 1.
         stops: Vec<GradientStop>,
     },
 }
@@ -143,16 +145,17 @@ impl From<Color> for Fill {
     }
 }
 
-/// A pattern of dashes along a stroke.
+/// A pattern of dashes along a stroke. The embedded renderer does not dash.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Dash {
     /// Lengths in logical pixels, alternately drawn and skipped, starting
     /// with a drawn one. An odd count is repeated, so `[3.0]` is three on and
     /// three off. A pattern that is empty, has a negative or non-finite
-    /// length, or sums to nothing draws the stroke solid.
+    /// length, or sums to nothing draws the stroke solid, and so does a
+    /// non-finite `offset`.
     pub lengths: Vec<f32>,
-    /// How far into the pattern the stroke starts. It restarts at every
-    /// subpath.
+    /// How far into the pattern the stroke starts, in logical pixels. It
+    /// restarts at every subpath.
     pub offset: f32,
 }
 
@@ -325,7 +328,9 @@ impl Path {
         &self.segments
     }
 
-    /// A rectangle holding every point and control point, so the whole shape.
+    /// The smallest rectangle holding every point and control point, so the
+    /// whole shape, not counting the width of a stroke. A path with no points
+    /// gives `Rect::default()`.
     pub fn bounds(&self) -> Rect {
         let mut points = self.segments.iter().flat_map(|segment| match *segment {
             Segment::Move(a) | Segment::Line(a) => [Some(a), None, None],

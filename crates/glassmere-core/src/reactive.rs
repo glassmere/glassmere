@@ -416,7 +416,8 @@ impl<T> Signal<T> {
         read(&self.value.borrow())
     }
 
-    /// A clone of the value, recording the read.
+    /// A clone of the value, recording the read for the memo that is
+    /// computing, if one is.
     pub fn get(&self) -> T
     where
         T: Clone,
@@ -498,7 +499,8 @@ impl<T> Memo<T> {
         )
     }
 
-    /// A clone of the value, computing it first if what it read has changed.
+    /// A clone of the value, computing it first if it has not been computed or
+    /// what it read has changed.
     pub fn get(&self) -> T
     where
         T: Clone,

@@ -25,14 +25,25 @@
 //! ```
 //!
 //! Field types decide the editor: `bool`, `String`, `Color`, the number types
-//! (integers step by one and keep their type's range), `usize` with
-//! `choices(...)`, and an enum that derives [`PropertyChoice`] (a drop-down of
-//! its variants). `Option<T>` of any of these is edited as `T` beside a
-//! checkbox that sets or clears it: setting gives the value `default` names,
-//! or else `false`, an empty text, white, the first variant, or zero within
-//! the range. `group` stays in force for the fields that follow until
-//! another one is given; `group = ""` returns to the top level. Names default
-//! to the field name with spaces and a capital.
+//! (a number steps by 1 unless `step` says otherwise; an integer keeps its
+//! type's range unless `min` and `max` narrow it, and shows no decimals
+//! unless `decimals` gives some), `usize` with `choices(...)`, and an enum
+//! that derives [`PropertyChoice`] (a drop-down of its variants). `default`
+//! gives the row a reset button that sends that value, enabled while the
+//! field differs from it; a `readonly` or `with` field ignores it.
+//! `Option<T>` of any of these is edited as `T` beside
+//! a checkbox that sets or clears it: setting gives the value `default`
+//! names, or else `false`, an empty text, white, the first choice or variant,
+//! or zero within the range. `group` stays in force for the fields that
+//! follow until another one is given; `group = ""` returns to the top level.
+//! Names default to the field name with spaces and a capital.
+//!
+//! The attributes of a field are `name`, `group`, `default`, `min`, `max`,
+//! `step`, `decimals`, `suffix`, `choices(..)`, `readonly`, `flatten`, `many`,
+//! `with` and `skip`; `min`, `max`, `step`, `decimals` and `suffix` are for
+//! number fields only, and `choices(..)` for a `usize`. The message the
+//! struct generates derives `Clone`, `Debug` and `PartialEq`, so the type of
+//! each field other than a `readonly`, `skip` or `flatten` one needs them too.
 //!
 //! It generates `CardMsg`, with a variant per editable field, `Card::apply`,
 //! which stores one, and `Card::properties`, which declares the rows. A
@@ -79,8 +90,9 @@ mod tr;
 /// The path is relative to the crate's manifest. An unknown property, a
 /// value the parser cannot read, an undeclared variable and an unclosed or
 /// unsupported nested rule are compile errors that name the line, and editing
-/// the file rebuilds the crate. It expands to a `StyleSheet`, already parsed,
-/// that cannot fail at start.
+/// the file rebuilds the crate. It expands to `StyleSheet::parse` over the
+/// text of the file, which was already parsed once while compiling, so it
+/// cannot fail at start.
 #[proc_macro]
 pub fn style_sheet(input: TokenStream) -> TokenStream {
     let path = parse_macro_input!(input as LitStr);
@@ -112,7 +124,11 @@ pub fn tr(input: TokenStream) -> TokenStream {
         .into()
 }
 
-/// Derives property grid rows from a struct's fields: an editor by type, shaped by `#[property(..)]`. The attributes are listed in the crate's own documentation and in the widgets guide.
+/// Derives property grid rows from a struct's fields: an editor by type,
+/// shaped by `#[property(..)]`, which takes `name`, `group`, `default`, `min`,
+/// `max`, `step`, `decimals`, `suffix`, `choices(..)`, `readonly`, `flatten`,
+/// `many`, `with` and `skip`. The crate's own documentation says what each
+/// does.
 #[proc_macro_derive(Properties, attributes(property))]
 pub fn properties(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
@@ -273,7 +289,7 @@ fn expand(input: &DeriveInput) -> syn::Result<Tokens> {
         "What the property grid of `{name}` sends: one variant per editable property, with its new value."
     );
     let declares = format!(
-        "Declares the rows of `{name}` in `Ui::property_grid`'s grid: each edit sends the `{message}` of its property through `on`, which `apply` stores."
+        "Declares the rows of `{name}` in `Ui::property_grid`'s grid: each edit sends the `{message}` of its property, as the message `on` makes of it, and `apply` stores it."
     );
     let declares_many = format!(
         "Declares the rows of several `{name}` at once: a row shows the first one's value, or \"Mixed\" where they differ, and each edit sends the `{message}` that the application applies to all of them. Nothing is declared for no objects."

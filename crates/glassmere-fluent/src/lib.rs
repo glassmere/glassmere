@@ -14,17 +14,19 @@ use glassmere_core::{MessageArg, Messages};
 use std::path::{Path, PathBuf};
 use unic_langid::LanguageIdentifier;
 
-/// A catalog that could not be read or parsed.
+/// A language tag or a catalog that did not parse.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct FluentError {
-    /// The locale the catalog was for.
+    /// The locale tag at fault: the tag that is not a language tag, or the one
+    /// whose catalog did not parse.
     pub locale: String,
-    /// The file it was read from, when it came from one.
+    /// The file the catalog was read from by `load_dir`; `None` for a catalog
+    /// given to `add` or a language tag.
     pub file: Option<PathBuf>,
     /// Line of the first problem, from one; zero when it is not about a line.
     pub line: usize,
-    /// What was wrong with it.
+    /// What was wrong.
     pub message: String,
 }
 
@@ -54,7 +56,10 @@ pub struct FluentMessages {
 }
 
 impl FluentMessages {
-    /// `locale` and `fallback` are BCP 47 tags such as `cs-CZ` and `en`.
+    /// `locale` and `fallback` are BCP 47 tags such as `cs-CZ` and `en`, with
+    /// `_` accepted for `-`; a tag that is not a language tag is an error.
+    /// The texts in [`FRAMEWORK_CATALOGS`] for the languages of the chain are
+    /// added first.
     pub fn new(locale: &str, fallback: &str) -> Result<Self, FluentError> {
         let mut tags: Vec<String> = Vec::new();
         for tag in [
@@ -96,8 +101,8 @@ impl FluentMessages {
         Ok(messages)
     }
 
-    /// Wraps substituted arguments in Unicode directional isolates, which
-    /// keeps a left-to-right name intact inside right-to-left text.
+    /// Whether substituted arguments are wrapped in Unicode directional
+    /// isolates (U+2068 before, U+2069 after). Off in a new `FluentMessages`.
     pub fn isolating(mut self, isolating: bool) -> Self {
         for (_, bundle) in &mut self.chain {
             bundle.set_use_isolating(isolating);
@@ -112,7 +117,8 @@ impl FluentMessages {
 
     /// Adds a catalog for one locale of the chain; later catalogs override
     /// earlier ones key by key. Returns false, and adds nothing, for a locale
-    /// that is not in the chain, so a loader can offer every file it has.
+    /// that is not in the chain, so a loader can offer every file it has. A
+    /// catalog that does not parse is an error and adds nothing.
     pub fn add(&mut self, locale: &str, source: &str) -> Result<bool, FluentError> {
         self.add_from(locale, source, None)
     }
@@ -152,8 +158,10 @@ impl FluentMessages {
     }
 
     /// Loads, for every locale of the chain, `<dir>/<locale>.ftl` and every
-    /// `.ftl` file in `<dir>/<locale>/`, in name order. Missing files and
-    /// folders are fine; returns how many files were loaded.
+    /// `.ftl` file in `<dir>/<locale>/`, in name order. A file or folder that
+    /// is missing or cannot be read is skipped; a file that does not parse is
+    /// an error, and the files before it stay loaded. Returns how many files
+    /// were loaded.
     pub fn load_dir(&mut self, dir: impl AsRef<Path>) -> Result<usize, FluentError> {
         let dir = dir.as_ref();
         let mut loaded = 0;

@@ -35,7 +35,7 @@ let card = Style::default()
 
 ## Why it is cheap
 
-Changing a colour or a hover state repaints a chunk of the scene. Changing a width or a gap asks for layout. Changing neither asks for neither, and the framework knows which because it compared your declaration with the last one. [The architecture page](https://github.com/glassmere/glassmere/blob/main/docs/architecture.md#invalidation) has the full table of what a change costs.
+Changing a colour or a hover state asks for a repaint. Changing a width or a gap asks for layout. Changing neither asks for neither, and the framework knows which because it compares your declaration with the last one. [The architecture page](https://github.com/glassmere/glassmere/blob/main/docs/architecture.md#invalidation) has the full table of what a change costs.
 
 You can watch this happen: open the inspector with <kbd>F12</kbd> and look at the Frames tab while you click a checkbox. The declare, layout and paint phases are timed separately.
 

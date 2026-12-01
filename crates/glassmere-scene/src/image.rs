@@ -8,8 +8,9 @@ use core::num::NonZeroU32;
 use core::sync::atomic::Ordering;
 use core::time::Duration;
 
-/// A resolution-independent image. Renderers call `rasterize` for the pixel
-/// size they need and cache the result per image and size.
+/// A resolution-independent image. The CPU and wgpu renderers call `rasterize`
+/// for the pixel size they need and cache the result per image and size; the
+/// embedded renderer skips vector images.
 pub trait VectorImage: Send + Sync {
     /// Natural size in logical pixels.
     fn size(&self) -> Size;
@@ -172,12 +173,14 @@ impl Image {
         }
     }
 
-    /// Unique per image, stable across clones; renderers key their caches on it.
+    /// Taken from a counter when the image is made, so it differs from image to
+    /// image and is shared by the clones of one; renderers key their caches on it.
     pub fn id(&self) -> u64 {
         self.0.id
     }
 
-    /// Natural size: one logical pixel per image pixel, or the vector's size.
+    /// Natural size: one logical pixel per image pixel, or the vector's size, or
+    /// the size of the first frame of an animated image.
     pub fn size(&self) -> Size {
         match &self.0.source {
             Source::Pixels { width, height, .. } => Size::new(*width as f32, *height as f32),

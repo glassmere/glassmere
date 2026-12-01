@@ -56,8 +56,9 @@ pub struct DockOptions {
     /// Style of the dock's outer container. The default fills its parent in
     /// both directions.
     pub style: Style,
-    /// Offer "Move to new window" and detach panels dropped outside the
-    /// window. The app opens an OS window per `DockLayout::windows` entry.
+    /// Enables "Move to new window" in the panel menu and detaches panels
+    /// dropped outside the window. The layout only records the new window: the
+    /// app opens an OS window for each `DockLayout::windows` entry.
     pub native_windows: bool,
     /// Smallest pane extent in logical pixels when dragging dividers.
     pub min_pane: f32,

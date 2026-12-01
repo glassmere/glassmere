@@ -38,16 +38,17 @@ pub enum ImageTint {
 /// how it fits its box, its tint and its style.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ImageOptions {
-    /// Accessible name. Empty marks the image as decorative: assistive
-    /// technology skips it.
+    /// Accessible name. Empty marks the image as decorative: it reports as
+    /// `Role::Group` instead of `Role::Image`.
     pub alt: String,
     /// How the image fills a box of another shape; [`ImageFit::Contain`] unless set.
     pub fit: ImageFit,
     /// Recolouring of the image; [`ImageTint::None`] unless set.
     pub tint: ImageTint,
-    /// Without a size the image takes its natural size; with only a width or
-    /// only a height the other side follows the aspect ratio. `radius` rounds
-    /// the image, `opacity` fades it.
+    /// Without a size the image takes its natural size, which is nothing until
+    /// an image file has loaded; with only a width or only a height the other
+    /// side follows the image's aspect ratio, or the style's `aspect_ratio`
+    /// when it sets one. `radius` rounds the image, `opacity` fades it.
     pub style: Style,
 }
 
@@ -85,7 +86,7 @@ impl ImageOptions {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum ImageSource {
-    /// An image that is already decoded and held in memory.
+    /// An image the application already holds.
     Image(Image),
     /// Loaded by the host like `Ui::image_file`; nothing is painted until it
     /// arrives.
@@ -102,9 +103,10 @@ pub struct BackgroundImage {
     /// `Cover` unless set. Ignored with `slice`.
     pub fit: ImageFit,
     /// Nine-slice insets from the image's top, right, bottom and left edges,
-    /// in image units. The four corners keep their size, the edges stretch
-    /// along one axis and the centre along both, so a small frame image fits
-    /// a box of any size. The node's `radius` does not apply.
+    /// in image units. The four corners keep their size, shrinking only in a
+    /// box too small for them, the edges stretch along one axis and the centre
+    /// along both, so a small frame image fits a box of any size. The node's
+    /// `radius` does not apply.
     pub slice: Option<[f32; 4]>,
     /// Recolouring of the image; [`ImageTint::None`] unless set.
     pub tint: ImageTint,

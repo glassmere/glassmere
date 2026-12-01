@@ -18,11 +18,14 @@ pub enum ToastKind {
     Success,
     /// Something needs attention but did not fail.
     Warning,
-    /// Announced assertively and shown longer.
+    /// Announced assertively. `Toast::kind` and `Toast::error` give it eight
+    /// seconds in place of the default five.
     Error,
 }
 
-/// A short message in the corner of the window that leaves on its own.
+/// A short message in the bottom corner of the window at the end of the
+/// reading direction. It leaves when its `duration` is up, or stays until it is
+/// dismissed when that is `None`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Toast {
     /// What the toast says.
@@ -67,7 +70,8 @@ impl Toast {
         Self::new(text).kind(ToastKind::Error)
     }
 
-    /// Errors get eight seconds unless a duration was chosen.
+    /// Sets the kind. An error whose duration is the default five seconds gets
+    /// eight.
     pub fn kind(mut self, kind: ToastKind) -> Self {
         self.kind = kind;
         if kind == ToastKind::Error && self.duration == Some(Duration::from_secs(5)) {
@@ -103,7 +107,8 @@ impl Toast {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-/// Names one toast, for the application that raised it.
+/// Names one toast of a window: `Context::push_toast` returns it,
+/// `Context::dismiss_toast` takes it, and [`ToastAction::id`] carries it.
 pub struct ToastId(pub(crate) u64);
 
 /// A toast's action button was clicked.

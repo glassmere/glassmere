@@ -189,8 +189,7 @@ pub struct FontSet {
 impl FontSet {
     /// The faces shipped with this crate: 6x13 and 9x18, each with a bold
     /// version, covering Latin-1, Latin Extended-A and common punctuation and
-    /// symbols. About 35 KiB of flash; a set that names only some of them
-    /// leaves the others out of the binary.
+    /// symbols. About 35 KiB of glyph data.
     pub const BUILTIN: Self = Self::new(BUILTIN_FACES);
 
     /// `faces` must not be empty and must grow in cell height.

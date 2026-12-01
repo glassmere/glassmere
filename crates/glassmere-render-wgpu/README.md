@@ -12,14 +12,15 @@ Part of [Glassmere](https://github.com/glassmere/glassmere), a native GUI framew
 
 ```toml
 [dependencies]
-glassmere-render-wgpu = "0.2"
+glassmere = "0.2"   # the renderer is re-exported as `glassmere::render`
 ```
 
 ```rust,ignore
 use glassmere::{AppOptions, GpuSetup};
 
-// Registered when the window opens; called for every Custom rectangle with
-// id 7, with the scissor already set.
+// `GpuSetup` runs for each window's renderer once it has been created; the
+// callback is called for every Custom rectangle with id 7, with the scissor
+// already set.
 let options = AppOptions {
     gpu: Some(GpuSetup::new(|renderer| {
         renderer.set_custom_draw(7, Some(Box::new(|draw| {

@@ -1,4 +1,4 @@
-//! Chapter 6: work on another thread, answered with a message.
+//! Chapter 5: work on another thread, answered with a message.
 use glassmere::{App, AppOptions, Button, Effects, Length, Size, Style, TextInput, Toast, Ui, run};
 use std::{path::PathBuf, time::Duration};
 
@@ -69,8 +69,8 @@ impl App for Tasks {
                         let result = std::fs::write(&path, lines.join("\n"))
                             .map(|()| lines.len())
                             .map_err(|error| error.to_string());
-                        // Whatever the job sends arrives as `Msg::Saved(..)`,
-                        // in a batch of its own.
+                        // Whatever the job sends arrives as `Msg::Saved(..)`
+                        // in a later batch.
                         let _ = out.send_blocking(result);
                     },
                     Msg::Saved,

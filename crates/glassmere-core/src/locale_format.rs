@@ -8,8 +8,9 @@ use alloc::string::String;
 
 /// A date: year, month and day in the proleptic Gregorian calendar.
 /// [`Date::new`] checks that the date exists; a value built by struct literal
-/// is not checked, and code that reads one treats an impossible month or day as
-/// the nearest one that exists.
+/// is not checked. [`Date::weekday`] reads an impossible month or day as the
+/// nearest one that exists, while [`Context::format_date`](crate::Context::format_date)
+/// without an installed format writes the fields as they are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Date {
     /// The calendar year. There is a year 0, and years before it are negative.
@@ -170,7 +171,9 @@ pub(crate) fn days_in_month(year: i32, month: u8) -> u8 {
     }
 }
 
-/// A time of day.
+/// A time of day. The fields are not checked: without an installed format
+/// [`Context::format_time`](crate::Context::format_time) writes them as they
+/// are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Time {
     /// Hour of the day on a 24-hour clock, 0 to 23.
@@ -182,16 +185,20 @@ pub struct Time {
 }
 
 /// How much of a date [`LocaleFormat::date`] writes out. The default is
-/// `Medium`.
+/// `Medium`. What each style looks like is up to the installed format and the
+/// locale: with `glassmere-icu`, 21 September 2026 is `9/21/26`,
+/// `Sep 21, 2026` and `September 21, 2026` in en-US, and `21. 09. 26`,
+/// `21. 9. 2026` and `21. září 2026` in cs-CZ. Without an installed format
+/// every style gives `2026-09-21`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum DateStyle {
-    /// All numbers, such as 21. 9. 2026 or 9/21/26.
+    /// Such as `9/21/26` in en-US.
     Short,
-    /// An abbreviated month, such as Sep 21, 2026.
+    /// Such as `Sep 21, 2026` in en-US.
     #[default]
     Medium,
-    /// A full month name, such as 21. září 2026.
+    /// Such as `September 21, 2026` in en-US.
     Long,
 }
 
@@ -203,8 +210,7 @@ pub trait LocaleFormat {
     /// The number in text a user of this locale typed; `None` when it is not
     /// one.
     fn parse_number(&self, text: &str) -> Option<f64>;
-    /// The date written in the given style, in the locale's order and with its
-    /// month names.
+    /// The date written in the given style, the way the locale writes it.
     fn date(&self, date: Date, style: DateStyle) -> String;
     /// The time of day in the locale's convention (for example 12 or 24 hours),
     /// with the seconds when `seconds` is true.
@@ -246,7 +252,10 @@ impl crate::Context {
         }
     }
 
-    /// The number a user typed, in the installed locale's notation.
+    /// The number a user typed, in the installed locale's notation. Without an
+    /// installed format it is plain notation: a decimal point or a decimal
+    /// comma, a minus sign or U+2212, and no grouping. `None` when the text is
+    /// not a number.
     pub fn parse_number(&self, text: &str) -> Option<f64> {
         match &self.format {
             Some(format) => format.parse_number(text),

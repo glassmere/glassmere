@@ -19,9 +19,13 @@
 //!
 //! An element is its kind, an optional `.class` from the stylesheet, optional
 //! text, and optional braces holding `name: value` properties and child
-//! elements. Properties end at the end of the line or at `;`. A property the
-//! element does not know is a style property, in the stylesheet's own
-//! syntax (`padding: 12`, `hover.background: #22b0a0`).
+//! elements. A property ends at the end of its line, at `;`, at a `//`
+//! comment, or at the `}` that closes its element's braces; an open bracket
+//! or brace carries it over lines. A property the element does not know is a
+//! style property, in the stylesheet's own syntax (`padding: 12`,
+//! `hover.background: #22b0a0`). A class or style property on a `checkbox`,
+//! `radio`, `slider`, `spinner`, `tabs` or `tab` is accepted and has no
+//! effect.
 //!
 //! | Element | Text | Properties | Events |
 //! |---|---|---|---|
@@ -41,8 +45,12 @@
 //! | `tabs` holding `tab "Title" { }` | | `selected`, `bind` | `on-select` |
 //! | `collapsible` | heading | `open`, `bind` | `on-toggle` |
 //!
-//! Every element also takes `enabled`, `tooltip` and `key` (a name that
-//! follows the element when a loop reorders its items).
+//! Every element except a `tab` also takes `enabled`, `tooltip` and `key`. A
+//! `tab` shows only its text and what is inside it. A use of a component
+//! takes `key` and the parameters of its component; `enabled` and `tooltip`
+//! have no meaning of their own there. `key` adds a name to the element's
+//! identity. Inside a loop the identity also includes the item's position,
+//! so `key` does not keep an element's state with an item that moves.
 //!
 //! Values are expressions over the application's [`Values`]: names and
 //! `a.b` paths, numbers, `"text with {names}"`, `true`, `false`, `none`,
@@ -95,7 +103,7 @@ pub struct MarkupError {
     pub line: usize,
     /// From 1, in characters.
     pub column: usize,
-    /// What is wrong, in a sentence. It names what was expected where it can.
+    /// What is wrong.
     pub message: String,
 }
 
@@ -122,7 +130,9 @@ pub struct ShowOptions {
 
 impl ShowOptions {
     /// A copy with `selected` set: the element to draw a ring around, by
-    /// [`Element::id`], or `None` for no ring.
+    /// [`Element::id`], or `None` for no ring. The ring is part of the
+    /// element's style, so none is drawn around a `checkbox`, `radio`,
+    /// `slider`, `spinner`, `tabs` or `tab`, or around the use of a component.
     pub fn selected(mut self, element: Option<usize>) -> Self {
         self.selected = element;
         self

@@ -1,4 +1,4 @@
-//! Chapter 8: testing without a window.
+//! Chapter 7: testing without a window.
 // ANCHOR: app
 use glassmere::{App, Button, Effects, Key, Size, TextInput, Ui};
 use glassmere_testing::{Harness, assert_snapshot};

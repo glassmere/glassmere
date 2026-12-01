@@ -9,11 +9,6 @@ Part of [Glassmere](https://github.com/glassmere/glassmere), a native GUI framew
 ## Use it
 
 ```toml
-[dependencies]
-glassmere-testing = "0.2"
-```
-
-```toml
 [dev-dependencies]
 glassmere-testing = "0.2"
 ```

@@ -125,9 +125,10 @@ pub type CustomDrawFn = Box<dyn FnMut(CustomDraw<'_>)>;
 /// frame that redraws damage calls it once for each damaged region it meets.
 #[non_exhaustive]
 pub struct CustomDraw<'a> {
-    /// The device the renderer was created with.
+    /// The device passed to `render` or `render_cached`.
     pub device: &'a wgpu::Device,
-    /// The queue the frame is submitted to.
+    /// The queue passed to `render` or `render_cached`, which the frame is
+    /// submitted to.
     pub queue: &'a wgpu::Queue,
     /// The render pass being recorded. Set the pipeline, bind groups and draw
     /// into it; the renderer sets its own state again for what follows.
@@ -136,14 +137,20 @@ pub struct CustomDraw<'a> {
     /// drawn: the scene's own coordinates, unless this is inside a layer that
     /// renders offscreen.
     pub rect: Rect,
-    /// Physical pixels per logical one.
+    /// Physical pixels per logical one of the surface being drawn. Inside an
+    /// offscreen layer it is the layer's own, which is lower than the
+    /// window's when the layer is too large for a texture and renders at
+    /// reduced resolution.
     pub scale: f32,
     /// Size in physical pixels of what is drawn into: the window target, or
     /// the offscreen layer when this is inside one.
     pub target_size: [u32; 2],
-    /// The format of what is drawn into, which a pipeline's colour target
-    /// has to match: the renderer's own, whether this is the window or a
-    /// layer that renders offscreen. Targets are sRGB.
+    /// The colour format of the pass, which the colour target of a pipeline
+    /// used in it has to match. It is the format the renderer was created with
+    /// (`Renderer::new`) in the window pass and in an offscreen layer's pass
+    /// alike: layer textures and the damage canvas are created with it, and
+    /// the host's target view has to have it because the renderer's own
+    /// pipelines target it.
     pub format: wgpu::TextureFormat,
 }
 
@@ -517,24 +524,27 @@ impl Recording {
 }
 
 /// Counters from the renderer, for an inspector or a test. Those that count
-/// events run from the renderer's creation; those that describe the prepared
-/// frame are replaced each time a scene is prepared again.
+/// events (`preparations`, the `*_allocations`, `layer_passes`, `image_uploads`
+/// and `frames`) run from the renderer's creation. The others describe the
+/// prepared frame, the last frame drawn or what the renderer holds now, and
+/// are replaced as those change.
 #[derive(Clone, Copy, Debug, Default)]
 #[non_exhaustive]
 pub struct RenderStats {
     /// Scenes prepared so far: walked and uploaded, as opposed to a frame
     /// that was drawn again from what was already prepared.
     pub preparations: u64,
-    /// Times the quad vertex buffer was created again because the scene no
-    /// longer fit in it.
+    /// Times the quad vertex buffer was created, the first time included,
+    /// because the scene did not fit in the one held.
     pub quad_buffer_allocations: u64,
     /// Capacity in bytes of the quad vertex buffer.
     pub quad_buffer_bytes: u64,
     /// Text batches in the prepared frame; each is drawn by its own glyphon
     /// text renderer.
     pub text_batches: usize,
-    /// Glyphon text renderers created so far. One is made when a frame needs
-    /// more batches than any frame before it.
+    /// Glyphon text renderers created so far: one for each batch of a frame
+    /// that has no renderer held to draw it. After each preparation the
+    /// renderers held are cut to the larger of that frame's batches and 16.
     pub text_renderer_allocations: u64,
     /// Offscreen layer passes executed so far, replays included.
     pub layer_passes: u64,
@@ -545,23 +555,25 @@ pub struct RenderStats {
     pub layer_texture_bytes: u64,
     /// Batched image draw calls in the prepared frame.
     pub image_draws: usize,
-    /// Gradient and shadow draw calls in the prepared frame, one each.
+    /// Gradient draw calls in the prepared frame: one for each gradient
+    /// primitive and each path filled with a gradient that is drawn.
     pub gradients: usize,
-    /// Shadow draw calls in the prepared frame; see `gradients`.
+    /// Shadow draw calls in the prepared frame, one for each shadow drawn.
     pub shadows: usize,
     /// Path draw calls in the prepared frame: one for a fill, one for a stroke.
     /// A fill with a gradient counts as a gradient.
     pub paths: usize,
     /// Image uploads so far; a cached image does not upload again.
     pub image_uploads: u64,
-    /// Shared atlas pages, standalone textures for large images, and the size
-    /// of both.
+    /// Shared image atlas pages alive.
     pub atlas_pages: usize,
-    /// Standalone image textures; see `atlas_pages`.
+    /// Standalone image textures alive: an upload whose longer side is over
+    /// 512 pixels gets one of its own instead of a place on an atlas page.
     pub image_textures: usize,
     /// Bytes held by the atlas pages and standalone image textures.
     pub image_bytes: u64,
-    /// Frames submitted so far, cached replays included.
+    /// Frames drawn so far, cached replays included; counted when drawing
+    /// begins.
     pub frames: u64,
     /// In the prepared frame: render passes (the target plus one per offscreen
     /// layer), draw calls the renderer issues, and how many of those are quads.
@@ -641,8 +653,9 @@ pub struct Renderer {
 }
 
 impl Renderer {
-    /// A renderer for targets of `format`, with a default `TextSystem`. Targets
-    /// are sRGB, so `format` should be an sRGB one.
+    /// A renderer for targets of `format`, with a default `TextSystem`. Colours
+    /// are drawn in linear light, which an sRGB `format` encodes; the desktop
+    /// host picks the first sRGB surface format.
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
         Self::with_text_system(device, queue, format, TextSystem::default())
     }
@@ -884,7 +897,9 @@ impl Renderer {
     }
 
     /// Paint in display-list order. `physical_size` and `scale` describe the target;
-    /// scene geometry remains in logical pixels. Targets must be nonzero and sRGB.
+    /// scene geometry remains in logical pixels. A zero side in `physical_size`,
+    /// or a `scale` that is not positive and finite, draws nothing and returns
+    /// `Ok(())`. `target` has to have the format given to `new`.
     #[allow(clippy::too_many_arguments)]
     pub fn render(
         &mut self,

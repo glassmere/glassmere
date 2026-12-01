@@ -87,7 +87,9 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// A rectangle the application fills with its own GPU drawing. See
     /// [`GpuView`](crate::GpuView): `style` sizes it like any other leaf, and
     /// what the GPU renderer draws into it is what was registered for the
-    /// view's id with `Renderer::set_custom_draw`.
+    /// view's id with `Renderer::set_custom_draw`. The first declaration of a
+    /// view paints nothing, because the view has no size yet, and asks the
+    /// host for another frame with [`Ui::request_redraw`].
     #[track_caller]
     pub fn gpu_view(&mut self, style: Style, view: crate::GpuView<M>) -> Response<'a> {
         let mut view = view;

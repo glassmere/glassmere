@@ -1,4 +1,4 @@
-//! Chapter 2: the smallest app.
+//! Chapter 1: the smallest app.
 // ANCHOR: all
 use glassmere::{App, AppOptions, Button, Effects, Ui, run};
 

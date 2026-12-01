@@ -17,21 +17,26 @@ pub struct FocusScope {
 
 /// Presentation of a `Ui::dialog`. Modal dialogs paint a scrim, block pointer
 /// and wheel input to content behind them and trap Tab; non-modal dialogs
-/// float over content without blocking it.
+/// float over content, and only their panel takes the pointer.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DialogOptions {
-    /// Heading shown at the top of the panel, in bold 20 px text. An empty
-    /// title shows no heading.
+    /// Heading shown at the top of the panel, in bold text with a font size of
+    /// 20 logical pixels. An empty title shows no heading.
     pub title: String,
     /// Whether the dialog is modal: it paints a scrim, shields the content
-    /// behind it from the pointer and wheel, and traps Tab. `false` floats it
-    /// over the content without blocking it.
+    /// behind it from the pointer and wheel, and traps Tab. `false` paints no
+    /// scrim and leaves the content outside the panel to the pointer, the
+    /// wheel and Tab; the panel still takes the pointer over what it covers.
     pub modal: bool,
-    /// Escape and, for modal dialogs, a click on the scrim close the dialog.
+    /// Whether Escape and, for a modal dialog, a click on the scrim ask for the
+    /// dialog to be closed: `Ui::dialog` sends `on_open(false)`. Escape reaches
+    /// a dialog that is not modal only while focus is inside it.
     pub dismissible: bool,
-    /// Width of the panel. [`DialogOptions::new`] sets 420 logical pixels.
+    /// Width of the panel, which replaces the `width` of [`style`](Self::style).
+    /// [`DialogOptions::new`] sets 420 logical pixels.
     pub width: Length,
-    /// Panel style; unset background, radius and padding take dialog defaults.
+    /// Panel style. A background left `None` takes the theme's `popup` colour,
+    /// and a radius or padding left at 0 takes 12 or 20 logical pixels.
     pub style: Style,
 }
 

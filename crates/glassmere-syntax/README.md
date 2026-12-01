@@ -2,7 +2,7 @@
 
 [![crates.io](https://img.shields.io/crates/v/glassmere-syntax)](https://crates.io/crates/glassmere-syntax) [![docs.rs](https://img.shields.io/docsrs/glassmere-syntax)](https://docs.rs/glassmere-syntax) ![License](https://img.shields.io/badge/license-Apache--2.0-blue)
 
-Syntax highlighting for Glassmere's code editor, through syntect's bundled Sublime Text grammars and themes. A highlighter keeps per-line state, so editing a line re-highlights only what it has to.
+Syntax highlighting for Glassmere's code editor, through syntect's bundled Sublime Text grammars and themes. A highlighter keeps parser state at checkpoints every 32 lines, so after an edit it parses again from the nearest checkpoint before the edit, and only as far as the lines being drawn.
 
 Part of [Glassmere](https://github.com/glassmere/glassmere), a native GUI framework for Rust. You write the view as plain function calls every frame, Elm-style (`update` and `view`); underneath, a retained tree keeps widget identity, layout and paint between frames and only redoes what changed.
 

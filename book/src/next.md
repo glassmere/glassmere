@@ -7,9 +7,9 @@ You have seen the whole loop: state, messages, `update`, `view`, effects, themes
 | Run | To see |
 | --- | --- |
 | `cargo run -p glassmere-examples --example ide` | A mini IDE: file tree, tabs, a highlighted code editor with find and diagnostics. Press F12 for the inspector. |
-| `cargo run -p glassmere-examples --example dashboard` | A 10,000-row data grid, a live event list fed by a worker thread, KPI tiles. |
+| `cargo run -p glassmere-examples --example dashboard` | A 12,000-row data grid, a live event list fed by a worker thread, tiles that follow the grid and the stream. |
 | `cargo run -p glassmere-examples --example shader` | A WGSL shader drawn inside a window beside ordinary controls. |
-| `cargo run -p glassmere-examples --example application` | A 50,000-row list, tree and grid, commands, drag and drop, two windows. |
+| `cargo run -p glassmere-examples --example application` | A 50,000-row list and grid, a tree, commands, drag and drop, two windows. |
 
 ## Reference
 

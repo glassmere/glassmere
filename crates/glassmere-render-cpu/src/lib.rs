@@ -65,19 +65,21 @@ pub struct CpuStats {
     pub render: Duration,
     /// Offscreen layers of the last frame.
     pub layers: usize,
-    /// Glyph images composited into the last frame.
+    /// Glyph images looked up to lay text over the last frame. A block of text
+    /// is counted again for each damaged region it reaches. A glyph with no
+    /// image is not counted; one whose pixels fall outside the clip is.
     pub glyphs: usize,
 }
 
 /// Paints a `Scene` into an RGBA8 buffer on the CPU, with no GPU or window.
-/// It keeps the last frame so that a frame of the same size allocates nothing
-/// and a damaged frame repaints only the damage, and it caches shaped text and
-/// resampled images between frames.
+/// It keeps the last frame, so that a frame of the same size is painted into
+/// the same buffer and a damaged frame repaints only the damage, and it caches
+/// shaped text and resampled images between frames.
 pub struct CpuRenderer {
     text: TextSystem,
     swash: SwashCache,
-    /// The finished frame, kept so that a frame of the same size allocates
-    /// nothing and so that a damaged frame has something to paint over.
+    /// The finished frame, kept so that a frame of the same size reuses its
+    /// buffer and so that a damaged frame has something to paint over.
     target: Option<Pixmap>,
     /// The size and scale the kept frame was painted at. Anything else, and
     /// what is in the target is not the previous picture.

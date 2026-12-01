@@ -31,9 +31,9 @@ use std::path::PathBuf;
 /// An application: its state, how a message changes it, and what it looks
 /// like. `view` reads `&self` and declares; only `update` changes the state.
 pub trait App: 'static {
-    /// What the application's widgets send and its `update` receives: usually an
-    /// enum with a variant for each thing that can happen. It is `Clone` because a
-    /// widget is declared together with the message it sends, every frame.
+    /// What the application's widgets send and its `update` receives. It is
+    /// `Clone` because a widget is declared together with the message it sends,
+    /// every frame.
     type Message: Clone + 'static;
     /// Once, before the first view: open channels, spawn startup work.
     fn init(&mut self, _effects: &mut Effects<'_, Self::Message>) {}
@@ -42,9 +42,9 @@ pub trait App: 'static {
     /// on another thread, another window) through `effects`. Runs once for each
     /// message of a batch, before the view runs.
     fn update(&mut self, message: Self::Message, effects: &mut Effects<'_, Self::Message>);
-    /// Declares what the window looks like now, by calling `ui`. It reads `&self`,
-    /// so it cannot change the state, and it runs at most once for a batch of
-    /// input, after every `update` of it.
+    /// Declares what the window looks like now, by calling `ui`. It takes
+    /// `&self`, and it runs at most once for a batch of input in a window, after
+    /// every `update` of the batch.
     fn view(&self, ui: &mut Ui<'_, Self::Message>);
     /// What `glassmere-dev` keeps across a rebuild.
     fn save_state(&self) -> Option<String> {

@@ -38,19 +38,19 @@ Three things to notice.
 
 **Handlers are values.** `ui.checkbox(label, checked, |done| Msg::Toggle(id, done))` takes a function from what the widget reports to your message. The text field takes `Msg::Draft`, a tuple variant used directly as the function.
 
-**The view is a loop.** There is no list widget to update, no diffing to write. The tasks are a `for`, and tomorrow they can be a `filter().map()`.
+**The view is a loop.** There is no diffing to write. The tasks are a `for`, and tomorrow they can be a `filter().map()`.
 
-**`ui.keyed` gives rows a name.** This needs a closer look.
+**`ui.keyed` names a widget from your data.** This needs a closer look.
 
 ## Identity
 
-A widget with no explicit key is identified by *where in your code it was declared*, and by how many siblings the same line declared before it. That is why `ui.button(..)` after an `if` doesn't steal the state of the widget after it.
+A widget with no explicit key is identified by *where in your code it was declared*, and by how many siblings the same line declared before it. That is why a widget declared inside an `if` does not change the identity of the widgets declared after it.
 
 A loop is the one place where that is not enough: one line declares many widgets, told apart only by their order. Delete the first task and every row below it moves up one, so the framework would believe the *second row's checkbox* is now the first. The focus ring, the hover state and the half-typed text of a row would all jump to the wrong task.
 
-`ui.keyed(task.id.to_string(), |ui| ..)` names the row from the data instead. Now the row for task 7 is the row for task 7, whatever its position, and it keeps its state when siblings come and go. The rule is short: **in a loop over data that can be inserted into, removed from or reordered, key by id.**
+`ui.keyed(task.id.to_string(), |ui| ..)` names a widget from the data instead: the next one declared inside the closure. Here that is the checkbox, so the checkbox of task 7 is the checkbox of task 7, whatever its position, and it keeps its state when siblings come and go. To name a whole row, put its widgets in one container and key that, as [the next chapter](layout.md) does; the widgets in the container are then told apart inside it. The rule is short: **in a loop over data that can be inserted into, removed from or reordered, key by id.**
 
-A key that changes every frame throws all of this away. The framework notices, and says so in the inspector as an `UnstableIds` warning, and in debug builds prints it once on stderr.
+A key that changes every frame throws all of this away. After eight frames in a row in which a container's children are all replaced, the framework says so in the inspector as an `UnstableIds` warning, and prints it once on stderr (the checks are on in debug builds).
 
 ## Fields without a message each
 

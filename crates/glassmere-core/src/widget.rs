@@ -24,9 +24,12 @@ pub struct CustomWidget {
     /// name and whether it can take the focus.
     pub semantics: Semantics,
     /// What the widget paints, in its own coordinates and clipped to its
-    /// bounds. Every `PushClip` needs a matching `PopClip`.
+    /// bounds. Every `PushClip` needs a matching `PopClip`, and every
+    /// `PushLayer` a matching `PopLayer`.
     pub primitives: Vec<Primitive>,
-    /// Which events that reach the widget it hears. By default none.
+    /// Which events it hears when they reach it: pointer, keyboard and scroll.
+    /// By default none. `UiEvent::Activate` is heard whatever this says, when
+    /// the widget has no `on_click`.
     pub input: EventArea,
 }
 
@@ -39,9 +42,12 @@ pub struct CustomWidget {
 pub struct WidgetInput {
     /// What the node was laid out at, and zero on the frame it appears.
     pub size: Size,
-    /// Whether the pointer is over the widget.
+    /// Whether the pointer is over the widget. Only a widget that takes the
+    /// pointer can be: one with focusable semantics, with a role that is
+    /// pressed, or whose style has `blocks_pointer`.
     pub hovered: bool,
-    /// Whether the widget is being pressed.
+    /// Whether the widget is being pressed, by the pointer, a touch or Enter
+    /// or Space. Like `hovered`, only a widget that takes the pointer can be.
     pub pressed: bool,
     /// Whether the widget has the keyboard focus.
     pub focused: bool,
@@ -50,8 +56,8 @@ pub struct WidgetInput {
 }
 
 /// A custom widget declared with `Ui::widget`: how it is built, and the
-/// message its events send. Without [`WidgetBuilder::on_event`] it sends
-/// nothing.
+/// messages it sends. With neither [`WidgetBuilder::on_click`] nor
+/// [`WidgetBuilder::on_event`] it sends nothing.
 pub struct WidgetBuilder<F, M = ()> {
     pub(crate) build: F,
     pub(crate) on_event: Option<Box<dyn Fn(crate::UiEvent) -> Option<M>>>,
@@ -81,20 +87,21 @@ impl<F, M> WidgetBuilder<F, M> {
     /// The message sent when the widget is clicked, or activated with Enter
     /// or Space or an assistive technology's Activate. A click is a press
     /// that began on the widget and is released on it: drag away and let go
-    /// and nothing is sent, as with a web page's `click` and a stock button.
-    /// The widget needs a role that is pressed, `Button`, `Checkbox`,
-    /// `Radio`, `Tab`, `MenuButton`, `MenuItem` or `Option`, and
-    /// `Semantics::focusable` to be reached by the keyboard. The click is
-    /// not repeated to `on_event` as `Activate`; the pointer events still
-    /// are.
+    /// and nothing is sent. The widget needs a role that is pressed:
+    /// `Button`, `Checkbox`, `Radio`, `Tab`, `MenuButton`, `MenuItem` or
+    /// `Option`; and `Semantics::focusable` to be reached by the keyboard. The
+    /// click is not repeated to `on_event` as `Activate`; the pointer events
+    /// still are.
     pub fn on_click(mut self, message: M) -> Self {
         self.on_click = Some(message);
         self
     }
 
     /// The message an event that reaches the widget sends, or none for an
-    /// event it does not take. Pointer positions are in the widget's own
-    /// coordinates, from its top left corner. A disabled widget hears nothing.
+    /// event it does not take. What reaches it is what `CustomWidget::input`
+    /// watches, and `UiEvent::Activate`. Pointer positions are in the
+    /// widget's own coordinates, from its top left corner. A disabled widget
+    /// hears nothing.
     pub fn on_event(mut self, on_event: impl Fn(crate::UiEvent) -> Option<M> + 'static) -> Self {
         self.on_event = Some(Box::new(on_event));
         self
@@ -160,19 +167,22 @@ impl CustomWidget {
 /// drawing, declared with [`Ui::gpu_view`](crate::Ui::gpu_view).
 ///
 /// The view is a leaf that lays out like any other (its `Style` gives it a
-/// size, or `flex(1.0)` lets it take the room that is left) and paints a
-/// [`Primitive::Custom`] over the whole of it, a hole that the GPU renderer
-/// fills by calling what was registered for `id` with
-/// `Renderer::set_custom_draw`; that callback is handed the device, the queue,
-/// the render pass already scissored to the view, the view's rectangle and
-/// the format of the target. The CPU renderer leaves the hole empty, so give
-/// the view a [`backdrop`](Self::backdrop) to say that something belongs
-/// there.
+/// size, or `Style::flex(1.0)` lets it take the room that is left) and paints
+/// a [`Primitive::Custom`] over the whole of it once it has a size, a hole that
+/// the GPU renderer fills by calling what was registered for `id` with
+/// `Renderer::set_custom_draw`. That callback is handed the device, the queue,
+/// the render pass, scissored to the part of the view that shows, the view's
+/// rectangle in the window's logical pixels (so not from `0, 0`: the origin
+/// is where the view sits), the scale, the size of the target and its format.
+/// The CPU renderer leaves the hole as it is, so there the view shows its
+/// [`backdrop`](Self::backdrop) and [`underlay`](Self::underlay), if it has
+/// them.
 ///
 /// Pointer, wheel and (opt in) keyboard events that reach the view are
-/// handed to [`on_event`](Self::on_event) with positions in the view's own
-/// coordinates, from its top left corner, which is the space the callback's
-/// rectangle starts in too.
+/// handed to [`on_event`](Self::on_event), with pointer positions in the
+/// view's own coordinates, from its top left corner. A press on the view does
+/// not hold the pointer: moves and the release outside the view are not
+/// heard.
 pub struct GpuView<M = ()> {
     pub(crate) id: u64,
     pub(crate) label: String,
@@ -209,15 +219,15 @@ impl<M> GpuView<M> {
         }
     }
 
-    /// What assistive technology calls the view. Without one it is read
-    /// as an unnamed image, which the diagnostics report.
+    /// What assistive technology calls the view, which it knows as an image
+    /// (`Role::Image`). Empty unless set.
     pub fn label(mut self, label: impl Into<String>) -> Self {
         self.label = label.into();
         self
     }
 
-    /// The size the view asks for when its style gives none: 320 by 240
-    /// unless set.
+    /// The size, in logical pixels, that the view asks for when its style
+    /// gives none: 320 by 240 unless set.
     pub fn size(mut self, size: Size) -> Self {
         self.size = size;
         self
@@ -225,27 +235,29 @@ impl<M> GpuView<M> {
 
     /// A colour painted under the hole. The GPU renderer paints over it, so
     /// it shows only where the application's drawing leaves a pixel
-    /// untouched, and on the CPU renderer, which draws no hole, it is all
-    /// there is.
+    /// untouched, and on the CPU renderer, which draws no hole, it shows with
+    /// the underlay.
     pub fn backdrop(mut self, color: glassmere_scene::Color) -> Self {
         self.backdrop = Some(color);
         self
     }
 
-    /// Scene commands painted under the hole, in the view's own coordinates,
-    /// for the view's size: what shows where there is no GPU, such as a note
-    /// that says so, and what a frame may change to make the renderer draw
-    /// the whole view again, since a scene that did not change has no damage
-    /// and so no reason to call the application's drawing. It is called each
-    /// time the view is declared, once it has a size.
+    /// Scene commands painted after the backdrop and before the hole, in the
+    /// view's own coordinates (its top left corner is `0, 0`), made for the
+    /// size the view was laid out at. They show where there is no GPU, such
+    /// as a note that says so. A change in them is a change in the scene where
+    /// the view is, which damages it: a scene that did not change has no
+    /// damage regions, and a renderer that is given damage calls a custom
+    /// draw only for the regions it overlaps. It is called each time the view
+    /// is declared, once it has a size.
     pub fn underlay(mut self, underlay: impl Fn(Size) -> Vec<Primitive> + 'static) -> Self {
         self.underlay = Some(Box::new(underlay));
         self
     }
 
-    /// Whether the view takes keyboard focus and hears keys and typed text.
-    /// Off by default, because a view that only displays should not be a
-    /// stop in the tab order.
+    /// Whether the view takes keyboard focus, which puts it in the tab order,
+    /// and, with an [`on_event`](Self::on_event), hears keys and inserted
+    /// text while it has the focus. Off by default.
     pub fn keyboard(mut self, keyboard: bool) -> Self {
         self.keyboard = keyboard;
         self
@@ -253,8 +265,9 @@ impl<M> GpuView<M> {
 
     /// The message an event that reaches the view sends, or none for an
     /// event it does not take. Pointer positions are in the view's own
-    /// coordinates. Without it the view hears nothing and does not stop the
-    /// wheel from scrolling what it is in.
+    /// coordinates. Without it the view hears nothing. With it the view hears
+    /// the wheel, but does not keep it from a scroll area the view is in,
+    /// which scrolls as well.
     pub fn on_event(mut self, on_event: impl Fn(UiEvent) -> Option<M> + 'static) -> Self {
         self.on_event = Some(Box::new(on_event));
         self

@@ -1,11 +1,11 @@
-//! Chapter 5: a component with a state and messages of its own.
+//! Chapter 4: a component with a state and messages of its own.
 use glassmere::{
     App, AppOptions, Button, Component, Effects, Length, Size, Style, TextInput, Ui, run,
 };
 
 // ANCHOR: component
 /// The field that new tasks are typed into. It owns the draft, so the
-/// application's own messages say nothing about typing.
+/// application never handles typing itself.
 #[derive(Default)]
 struct Composer {
     draft: String,
@@ -120,7 +120,8 @@ impl App for Tasks {
 }
 
 // A function is the lightest kind of widget: it declares built-in ones.
-// `#[track_caller]` lets each call site keep an identity of its own.
+// `#[track_caller]` tells apart the widgets it declares directly by where it
+// is called; its row is named by `keyed` instead.
 #[track_caller]
 fn task_row(ui: &mut Ui<'_, Msg>, task: &Task) {
     let id = task.id;

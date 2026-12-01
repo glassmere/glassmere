@@ -4,7 +4,8 @@ use alloc::string::String;
 
 /// What a property grid sends when the user does something to it. A value
 /// names its row by path, such as `Layout/Width`; the grid's own state (the
-/// filter, a collapsed group) is applied with [`PropertyGridState::apply`].
+/// filter, a collapsed group, the name column's share) is applied with
+/// [`PropertyGridState::apply`].
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum PropertyMsg {
@@ -20,7 +21,10 @@ pub enum PropertyMsg {
         collapsed: bool,
     },
     /// The divider between the name and value columns moved: the name
-    /// column's new share of the width, between 0.0 and 1.0.
+    /// column's new share, between 0.0 and 1.0, of the header's width less the
+    /// divider's own 6 logical pixels. The divider keeps the name column at
+    /// least 60 and the value column at least 100 logical pixels wide, when
+    /// the grid is wide enough for both.
     NameShare(f32),
     /// A number row was edited.
     Number {
@@ -84,11 +88,15 @@ pub trait PropertyChoice: Sized {
 /// be saved with the rest of a workspace.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PropertyGridState {
-    /// Text of the filter box; rows whose name or group contains it show.
+    /// Text of the filter box. Rows whose name, or the name of a group they
+    /// are in, contains it show; case and surrounding whitespace are ignored.
     pub filter: String,
     /// Paths of collapsed groups, such as `Layout` or `Layout/Margins`.
     pub collapsed: HashSet<String>,
-    /// The name column's share of the width, moved by the header's divider.
+    /// The name column's share of the width, moved by the header's divider;
+    /// 0.4 by default. [`PropertyGridState::apply`] stores a
+    /// [`PropertyMsg::NameShare`] here clamped to 0.0..=1.0, and ignores one
+    /// that is not finite.
     pub name_share: f32,
 }
 
@@ -127,14 +135,18 @@ impl PropertyGridState {
 /// filter box, whether its rows scroll, and its style.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PropertyGridOptions {
-    /// Accessible name of the filter box and the grid.
+    /// Names the grid in the accessible name of the filter box, which the
+    /// default messages make `Filter` followed by this label. Unused while
+    /// `filter` is false.
     pub label: String,
     /// Whether the filter box shows.
     pub filter: bool,
-    /// Rows scroll inside this height, and only the ones in view are
-    /// declared; `None` lets the grid grow and declares every row.
+    /// Rows scroll inside this height, in logical pixels, and only the ones in
+    /// view and a few beyond are declared; `None` lets the grid grow and
+    /// declares every row.
     pub height: Option<f32>,
-    /// Style of the whole grid; full width unless it says otherwise.
+    /// Style of the whole grid; full width unless it sets a width. Its `gap`
+    /// is replaced by 4.
     pub style: Style,
 }
 
@@ -165,15 +177,16 @@ impl PropertyGridOptions {
         self
     }
 
-    /// Makes the rows scroll inside `height`, and declares only the rows in
-    /// view. Without it the grid grows and declares every row.
+    /// Makes the rows scroll inside `height`, in logical pixels, and declares
+    /// only the rows in view and a few beyond. Without it the grid grows and
+    /// declares every row.
     pub fn height(mut self, height: f32) -> Self {
         self.height = Some(height);
         self
     }
 
-    /// Sets the style of the whole grid; it is full width unless it says
-    /// otherwise.
+    /// Sets the style of the whole grid. It is full width unless the style
+    /// sets a width, and its `gap` is replaced by 4.
     pub fn style(mut self, style: Style) -> Self {
         self.style = style;
         self

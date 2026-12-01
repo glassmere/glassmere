@@ -2,7 +2,7 @@
 
 [![crates.io](https://img.shields.io/crates/v/glassmere-derive)](https://crates.io/crates/glassmere-derive) [![docs.rs](https://img.shields.io/docsrs/glassmere-derive)](https://docs.rs/glassmere-derive) ![License](https://img.shields.io/badge/license-Apache--2.0-blue)
 
-Procedural macros for Glassmere: `#[derive(Properties)]` turns a struct into property grid rows (an editor per field type, with groups, ranges, choices and nested structs), `#[derive(PropertyChoice)]` edits an enum as a drop-down, `tr!` checks a localization key and its arguments at compile time, and `style_sheet!` parses a stylesheet while the crate compiles.
+Procedural macros for Glassmere: `#[derive(Properties)]` turns a struct into property grid rows (an editor per field type, with groups, ranges, choices and nested structs), `#[derive(PropertyChoice)]` edits an enum as a drop-down, `tr!` checks a localization key and its arguments at compile time against the catalog named under `[package.metadata.glassmere]` in the using crate's manifest, and `style_sheet!` parses a stylesheet while the crate compiles.
 
 Part of [Glassmere](https://github.com/glassmere/glassmere), a native GUI framework for Rust. You write the view as plain function calls every frame, Elm-style (`update` and `view`); underneath, a retained tree keeps widget identity, layout and paint between frames and only redoes what changed.
 

@@ -86,9 +86,11 @@ pub enum BlockKind {
     /// Body text. The default.
     #[default]
     Paragraph,
-    /// Levels 1 to 3.
+    /// Levels 1 to 3. The Markdown writer clamps any other level into that
+    /// range.
     Heading(u8),
-    /// An item of a bulleted list. Consecutive bullet blocks form one list.
+    /// An item of a bulleted list. Consecutive bullet blocks are written as
+    /// one Markdown list, without blank lines between them.
     Bullet,
     /// An item of a numbered list, counted from one across consecutive
     /// numbered blocks.
@@ -115,9 +117,10 @@ pub struct Block {
 pub struct RichPosition {
     /// Index of the block in [`RichDocument::blocks`], counted from zero.
     pub block: usize,
-    /// Byte offset into the block's plain text, counted from zero. It should
-    /// fall on a character boundary; the document moves one that does not
-    /// back to the previous boundary.
+    /// Byte offset into the block's plain text, counted from zero.
+    /// [`RichDocument::set_cursor`] and [`RichDocument::select_word`] take one
+    /// past the end of the text to the end, and one inside a character back to
+    /// the start of that character.
     pub offset: usize,
 }
 
@@ -133,11 +136,14 @@ pub enum RichMotion {
     /// One grapheme cluster forward in the text. At the end of a block it goes to
     /// the start of the next one.
     Right,
-    /// To the start of the word before the cursor, skipping whitespace. At the
-    /// start of a block it moves like [`RichMotion::Left`].
+    /// To the start of the word before the cursor, skipping whitespace first.
+    /// A word is a run of letters, digits and `_`, or a run of other
+    /// characters that are not whitespace. At the start of a block it moves
+    /// like [`RichMotion::Left`].
     WordLeft,
-    /// Past the end of the word at the cursor and the whitespace after it. At
-    /// the end of a block it moves like [`RichMotion::Right`].
+    /// Past the end of the word at the cursor and the whitespace after it, a
+    /// word being as for [`RichMotion::WordLeft`]. At the end of a block it
+    /// moves like [`RichMotion::Right`].
     WordRight,
     /// To the start of the current block.
     BlockStart,
@@ -375,8 +381,10 @@ impl RichDocument {
     pub fn blocks(&self) -> &[Block] {
         &self.blocks
     }
-    /// A counter that grows with every change to the blocks, undo and redo
-    /// included. Moving the cursor does not change it. It starts at zero.
+    /// A counter that grows with every edit, undo and redo included, even an
+    /// edit that leaves the blocks as they were, such as making a paragraph a
+    /// paragraph. Moving the cursor, selecting, or toggling a mark at a caret
+    /// does not change it. It starts at zero.
     pub fn revision(&self) -> u64 {
         self.revision
     }
@@ -439,8 +447,10 @@ impl RichDocument {
         }
     }
 
-    /// Selects the word at `position`, by Unicode word boundaries. Where there
-    /// is none the cursor is just placed there.
+    /// Selects the segment of the block's text between Unicode word
+    /// boundaries that holds `position`, the earlier one when `position` is on
+    /// a boundary. That can be a run of spaces or a punctuation mark as well
+    /// as a word. In an empty block the cursor is just placed there.
     pub fn select_word(&mut self, position: RichPosition) {
         let position = self.clamp(position);
         let text = self.blocks[position.block].text();
@@ -710,9 +720,10 @@ impl RichDocument {
         self.anchor = self.cursor;
     }
 
-    /// Enter: splits the block. An empty list item or quote becomes a
-    /// paragraph instead, and a second Enter at the end of a code block
-    /// leaves it.
+    /// Enter: removes the selection and splits the block. An empty list item
+    /// or quote becomes a paragraph instead, and a second Enter at the end of
+    /// a code block leaves it. Splitting a heading at its end leaves a
+    /// paragraph after it.
     pub fn newline(&mut self) {
         // Formatting continues on the new line, as in word processors.
         let marks = Some(self.marks()).filter(|marks| *marks != Marks::default());
@@ -795,7 +806,11 @@ impl RichDocument {
         }
     }
 
-    /// Marks at the caret (what typing would produce) or of the selection.
+    /// The marks typing would produce: the ones a toggle at the caret or a
+    /// line break left for the next typing, if any; else those of the
+    /// character before the caret, or of the first selected character (of the
+    /// last character of its block when the selection starts at the end of
+    /// the block).
     pub fn marks(&self) -> Marks {
         if let Some(marks) = &self.typing {
             return marks.clone();
@@ -828,7 +843,8 @@ impl RichDocument {
         self.each_selected(|block, range| block.each(range, |marks| marks.set(mark, !all)));
     }
 
-    /// Links or unlinks the selection.
+    /// Links the selection to `target`, or unlinks it with `None`. Without a
+    /// selection it does nothing.
     pub fn set_link(&mut self, target: Option<&str>) {
         if !self.has_selection() {
             return;
@@ -956,7 +972,13 @@ impl RichDocument {
         out
     }
 
-    /// Reads what `to_markdown` writes; anything else stays literal text.
+    /// Reads Markdown as one block per line: `#`, `##` and `###` headings,
+    /// `-` and `*` bullets, numbered items (digits, a full stop and a space)
+    /// and `> ` quotes, each at the start of the line, with the inline marks
+    /// `to_markdown` writes and backslash escapes. A line that starts with
+    /// three backticks opens a code block that a line of just three backticks
+    /// closes, or the end of the text does. Blank lines are skipped, and
+    /// anything not recognised stays literal text.
     pub fn from_markdown(text: &str) -> Self {
         let mut blocks = Vec::new();
         let mut code: Option<Vec<&str>> = None;

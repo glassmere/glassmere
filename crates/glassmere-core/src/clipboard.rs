@@ -11,16 +11,18 @@ use glassmere_scene::Image;
 /// One copy, in every form it has.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Clip {
-    /// What other applications see. Empty means the copy says nothing to
-    /// them, which is a surprise worth avoiding.
+    /// The text form, which other applications can paste. The winit host
+    /// writes it to the system clipboard unless it is empty; it writes the
+    /// image instead, and not the text, when the clip has an image with pixels
+    /// and the host's `images` feature is on.
     pub text: String,
     /// Pixels, when there are some.
     pub image: Option<Image>,
     /// Bytes under a name of the application's own, and that name. These
-    /// stay inside this application: putting a private format on the system
-    /// clipboard needs platform calls the framework does not make. They
-    /// survive between its windows, and are dropped as soon as anything else
-    /// takes the clipboard over.
+    /// stay inside this application: the winit host does not put a private
+    /// format on the system clipboard. They are shared between its windows,
+    /// and come back on a paste only while the system clipboard's text is
+    /// still the text this clip was copied with.
     pub custom: Option<(String, Vec<u8>)>,
 }
 
@@ -33,9 +35,9 @@ impl Clip {
         }
     }
 
-    /// A clip that carries only an image. Add a text form with
-    /// [`Clip::with_text`] when other applications should see something besides
-    /// the pixels.
+    /// A clip that carries only an image. A text form can be added with
+    /// [`Clip::with_text`]; the winit host writes the image and not the text
+    /// when the image has pixels and its `images` feature is on.
     pub fn image(image: Image) -> Self {
         Self {
             image: Some(image),

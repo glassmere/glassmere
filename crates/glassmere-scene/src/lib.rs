@@ -88,13 +88,16 @@ impl Rect {
     }
 
     /// Whether `p` is inside the rectangle. The left and top edges are inside, the
-    /// right and bottom edges are not.
+    /// right and bottom edges are not, so a rectangle with no width or no height
+    /// contains no point.
     pub fn contains(self, p: Point) -> bool {
         p.x >= self.x && p.y >= self.y && p.x < self.x + self.width && p.y < self.y + self.height
     }
 
-    /// The area both rectangles cover. When they do not overlap, the result has no
-    /// width or no height (or both), and its position is not meaningful.
+    /// The area both rectangles cover. When they do not overlap, or only share an
+    /// edge, the result has no width, no height, or neither. Its `x` and `y` are
+    /// still the larger of the two left edges and the larger of the two top
+    /// edges.
     pub fn intersect(self, other: Self) -> Self {
         let x = self.x.max(other.x);
         let y = self.y.max(other.y);
@@ -254,22 +257,24 @@ impl Affine {
 /// One command of a scene's display list. Primitives are drawn in order, later
 /// ones over earlier ones; see `docs/renderers.md` for what a renderer must do
 /// with each. Coordinates are logical pixels and colours are straight sRGB.
-/// The enum is non-exhaustive, so a renderer needs a fallback arm.
+/// The enum is non-exhaustive, so a renderer needs a fallback arm. The
+/// `glassmere-embedded` renderer draws a subset of what is described here; its
+/// crate documentation lists what it leaves out.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum Primitive {
-    /// A rounded rectangle in one colour. A `radius` of half the shorter side makes
-    /// a circle.
+    /// A rounded rectangle in one colour. A `radius` is limited to half the shorter
+    /// side of `rect`, which on a square makes a circle.
     Quad {
         /// The area to fill, in logical pixels.
         rect: Rect,
         /// The fill colour.
         color: Color,
-        /// Corner radius in logical pixels. Zero gives square corners.
+        /// Corner radius in logical pixels. Zero or less gives square corners.
         radius: f32,
     },
-    /// A block of text in the default style apart from its size: sans-serif,
-    /// weight 400, upright, not wrapped, left to right. Lines break at `\n`.
+    /// A block of text in the default `TextStyle` apart from its size: sans-serif,
+    /// weight 400, upright, not wrapped. Lines break at `\n`.
     Text {
         /// Where the block is placed, in logical pixels.
         rect: Rect,
@@ -283,7 +288,8 @@ pub enum Primitive {
     /// A block of text in a given style. The text wraps at `rect.width` when
     /// `style.wrap` asks for it, and is not wrapped to any width otherwise.
     StyledText {
-        /// Where the block is placed, in logical pixels. Its width is the width to wrap at.
+        /// Where the block is placed, in logical pixels. Its width is the width that
+        /// wrapped text breaks at.
         rect: Rect,
         /// The text to draw.
         text: String,
@@ -296,7 +302,8 @@ pub enum Primitive {
     /// size, wrapping and the defaults spans fall back to, `color` the default
     /// colour. Lines break at `\n` and, when wrapping, at `rect.width`.
     RichText {
-        /// Where the block is placed, in logical pixels. Its width is the width to wrap at.
+        /// Where the block is placed, in logical pixels. Its width is the width that
+        /// wrapped text breaks at.
         rect: Rect,
         /// The runs of text, in order. Their texts are concatenated to make the block.
         spans: Vec<TextSpan>,
@@ -307,12 +314,13 @@ pub enum Primitive {
         color: Color,
     },
     /// Draws the `source` part of an image into `rect`, scaled with linear
-    /// filtering. `source` is in the image's own units (pixels of a raster
-    /// image, natural-size units of a vector image); fit modes and nine-slice
-    /// are expressed by the caller through `rect` and `source`. `tint` replaces
-    /// the image's colour and keeps its alpha, for single-colour icons.
-    /// `radius` rounds the corners of `rect`. Vector images are rasterized for
-    /// the device pixels `rect` covers.
+    /// filtering by the CPU and wgpu renderers. `source` is in the image's own
+    /// units (pixels of a raster image, natural-size units of a vector image);
+    /// fit modes and nine-slice are expressed by the caller through `rect` and
+    /// `source`. `tint` replaces the image's colour with its own and multiplies
+    /// the image's alpha by the tint's alpha, for single-colour icons. `radius`
+    /// rounds the corners of `rect`. A vector image is rasterized whole, at the
+    /// size in device pixels that makes `source` fill `rect`.
     Image {
         /// Where the image is drawn, in logical pixels.
         rect: Rect,
@@ -321,15 +329,15 @@ pub enum Primitive {
         /// The part of the image to draw, in the image's own units. Use the whole
         /// image to draw all of it.
         source: Rect,
-        /// A colour that replaces the image's own, keeping its alpha. `None` draws the
-        /// image as it is.
+        /// A colour that replaces the image's own; the image's alpha is multiplied by
+        /// the alpha of this colour. `None` draws the image as it is.
         tint: Option<Color>,
         /// Corner radius of `rect`, in logical pixels.
         radius: f32,
     },
     /// Starts a rectangular clip. Nothing is drawn outside the rectangle, which is
-    /// intersected with the clip already active, until the matching `PopClip`.
-    /// Clips nest and must be balanced.
+    /// intersected (as by `Rect::intersect`) with the clip already active, until
+    /// the matching `PopClip`. Clips nest and must be balanced.
     PushClip(Rect),
     /// Ends the clip started by the latest unmatched `PushClip`.
     PopClip,
@@ -338,12 +346,14 @@ pub enum Primitive {
     /// into the parent with `opacity` applied to the whole group and `transform`
     /// applied to its pixels in absolute logical coordinates. The clip active at
     /// the push bounds the composited result; clips inside apply to the group's
-    /// untransformed content. Layers nest. Renderers may draw a layer with full
-    /// opacity and an identity transform inline.
+    /// untransformed content. Layers nest. An `opacity` above `1.0` counts as `1.0`,
+    /// and one of `0.0` or less draws nothing. Renderers may draw a layer with
+    /// full opacity and an identity transform inline.
     PushLayer {
         /// The area the group covers, in logical pixels.
         bounds: Rect,
-        /// Opacity of the whole group, `0.0` for invisible to `1.0` for opaque.
+        /// Opacity of the whole group, `0.0` for invisible to `1.0` for opaque. Values
+        /// above `1.0` count as `1.0`.
         opacity: f32,
         /// Transform of the group's pixels, in absolute logical coordinates.
         transform: Affine,
@@ -368,10 +378,13 @@ pub enum Primitive {
         /// Whether the ramp is radial, centred on `from`, rather than linear.
         radial: bool,
     },
-    /// A blurred rounded rectangle, behind whatever is drawn after it or
-    /// inside the rectangle itself. `blur` is the standard deviation of a
-    /// Gaussian in logical pixels, and `spread` grows the rectangle before
-    /// blurring it.
+    /// A blurred rounded rectangle, drawn at its place in the list. An outer
+    /// shadow also covers the area under `rect` itself; an `inset` one instead
+    /// darkens the inside of `rect` from its edges. `blur` is the standard
+    /// deviation of a Gaussian in logical pixels, and `spread` grows the
+    /// rectangle on every side before blurring it. For an inset shadow the
+    /// CPU renderer leaves `spread` out, and moves the area it darkens with
+    /// `offset`, where the wgpu and embedded renderers darken `rect` itself.
     Shadow {
         /// The rectangle the shadow is cast from, in logical pixels, before `spread`
         /// and `offset` are applied.
@@ -389,8 +402,9 @@ pub enum Primitive {
         /// Whether the shadow falls inside the rectangle rather than outside it.
         inset: bool,
     },
-    /// Whatever the application draws itself. Renderers that know the `id`
-    /// draw it in `rect`; the others leave the rectangle empty.
+    /// Whatever the application draws itself. The wgpu renderer runs the drawing
+    /// registered for `id` with `Renderer::set_custom_draw`; the CPU and
+    /// embedded renderers draw nothing for it.
     Custom {
         /// The area handed to the application's drawing, in logical pixels.
         rect: Rect,
@@ -546,8 +560,9 @@ impl Primitive {
 /// primitives to draw on it, in order. This is what a renderer is given.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Scene {
-    /// The size of the surface in logical pixels. Renderers multiply by the scale
-    /// factor to get device pixels.
+    /// The size of the surface in logical pixels. The CPU and wgpu renderers are
+    /// given the size in device pixels and the scale factor as arguments, and
+    /// multiply every coordinate of the scene by the factor.
     pub size: Size,
     /// What to draw, in drawing order.
     pub primitives: Vec<Primitive>,

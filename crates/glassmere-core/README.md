@@ -13,6 +13,7 @@ Part of [Glassmere](https://github.com/glassmere/glassmere), a native GUI framew
 ```toml
 [dependencies]
 glassmere-core = "0.2"
+glassmere-scene = "0.2"   # for `Size`, which this crate does not re-export
 ```
 
 ```rust,ignore

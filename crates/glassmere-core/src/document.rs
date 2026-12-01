@@ -1,4 +1,4 @@
-//! The app-owned text document behind code and rich text editors: a rope,
+//! The app-owned text document behind code editors and text areas: a rope,
 //! one or more selections and edit-based undo. Offsets are `char` indexes.
 use crate::{Indentation, Motion, Selection};
 use alloc::borrow::ToOwned;
@@ -36,8 +36,10 @@ const CHANGE_LOG: usize = 64;
 
 /// Plain text for the code editors and text areas, owned by the application: a
 /// rope with one or more selections and an undo history of up to 1000 steps.
-/// The view only reads it, and each edit the user makes arrives as a [`TextOp`](crate::TextOp)
-/// for [`apply`](Self::apply) or [`apply_with`](Self::apply_with).
+/// The view only reads it, and each edit the user makes arrives as a
+/// [`TextOp`](crate::TextOp) for [`apply`](Self::apply) or
+/// [`apply_with`](Self::apply_with), or for
+/// [`FindState::apply`](crate::FindState::apply) when the editor has a find bar.
 ///
 /// Offsets into the text are counted in chars. A position is a line and a byte
 /// column within it, as [`position`](Self::position) and
@@ -59,9 +61,10 @@ pub struct TextDocument {
     /// The line with the most display columns, found by a pass over the text
     /// on first use and kept up to date by each edit after that.
     widest: OnceLock<Widest>,
-    /// What one level of indentation is and how wide a tab character counts, for
-    /// Tab, Shift+Tab, the indentation a new line gets and the display columns
-    /// vertical moves keep. It survives [`set_text`](Self::set_text).
+    /// What one level of indentation is and where the tab stops are, for Tab,
+    /// Shift+Tab, the indentation a new line gets after an opening bracket and
+    /// the display columns vertical moves keep. It survives
+    /// [`set_text`](Self::set_text).
     pub indentation: Indentation,
 }
 
@@ -142,12 +145,16 @@ impl TextDocument {
         self.rope.len_chars()
     }
     /// The number of lines, at least one: an empty document has one empty line, and
-    /// a line break at the very end starts another.
+    /// a line break at the very end starts another. A line break is `\n`, which is
+    /// what `\r\n` and `\r` become when text is loaded or inserted, or one of U+000B, U+000C,
+    /// U+0085, U+2028 and U+2029, which [`line`](Self::line) keeps at the end of its
+    /// line.
     pub fn len_lines(&self) -> usize {
         self.rope.len_lines()
     }
 
-    /// Line content without its line ending.
+    /// Line content without its `\n`. The other line breaks listed at
+    /// [`len_lines`](Self::len_lines) stay at the end of the line.
     pub fn line(&self, line: usize) -> String {
         if line >= self.len_lines() {
             return String::new();
@@ -350,8 +357,9 @@ impl TextDocument {
     pub fn selections(&self) -> &[Selection] {
         &self.selections
     }
-    /// The primary selection: the one that scrolling follows, and the one most
-    /// recently added with [`add_selection`](Self::add_selection).
+    /// The primary selection: the one the view scrolls to keep in sight.
+    /// [`add_selection`](Self::add_selection) makes the selection it adds the
+    /// primary one.
     pub fn primary(&self) -> Selection {
         self.selections[self.primary]
     }
@@ -416,7 +424,8 @@ impl TextDocument {
         format!("{}\n", self.line(line))
     }
 
-    /// Removes what `copy_text` returned.
+    /// Returns what `copy_text` returns and removes the selections, or, when
+    /// nothing is selected, the line of every caret.
     pub fn cut(&mut self) -> String {
         let text = self.copy_text();
         if self.selections.iter().all(|selection| selection.is_caret()) {
@@ -669,15 +678,21 @@ impl TextDocument {
         self.edit(edits, false)
     }
 
-    /// Deletes the selection of each cursor, or, for a caret, the grapheme before it,
-    /// or the word before it when `word` is true. Returns whether the text changed.
+    /// Deletes the selection of each cursor, or, for a caret, the text back to
+    /// where [`Motion::Left`] would move it: one grapheme, or with `word` true
+    /// back to where [`Motion::WordLeft`] would move it, which takes any
+    /// whitespace between the caret and the word along. A caret at the start of a
+    /// line deletes the line break. Returns whether the text changed.
     pub fn backspace(&mut self, word: bool) -> bool {
         let edits = self.deletions(if word { Motion::WordLeft } else { Motion::Left });
         self.edit(edits, false)
     }
 
-    /// Deletes the selection of each cursor, or, for a caret, the grapheme after it,
-    /// or the word after it when `word` is true. Returns whether the text changed.
+    /// Deletes the selection of each cursor, or, for a caret, the text forward to
+    /// where [`Motion::Right`] would move it: one grapheme, or with `word` true
+    /// forward to where [`Motion::WordRight`] would move it, which takes the
+    /// whitespace after the word along. A caret at the end of a line deletes the
+    /// line break. Returns whether the text changed.
     pub fn delete(&mut self, word: bool) -> bool {
         let edits = self.deletions(if word {
             Motion::WordRight
@@ -819,7 +834,10 @@ impl TextDocument {
         changed
     }
 
-    /// Tab: indents the selected lines, or inserts indentation at carets.
+    /// Tab: if a selection spans lines, adds one [`Indentation::unit`] to each
+    /// non-empty line the selections cover; otherwise replaces each selection
+    /// with spaces up to the next multiple of the unit's width, or with a tab
+    /// character for a unit of `"\t"`.
     pub fn indent(&mut self) -> bool {
         let multi_line = self.selections.iter().any(|selection| {
             self.position(selection.range().start).0 != self.position(selection.range().end).0
@@ -853,7 +871,9 @@ impl TextDocument {
         self.edit(edits, false)
     }
 
-    /// Shift+Tab: removes up to one indentation unit from the touched lines.
+    /// Shift+Tab: removes a leading tab character, or else up to as many leading
+    /// spaces as [`Indentation::unit`] has chars, from each line the selections
+    /// cover.
     pub fn outdent(&mut self) -> bool {
         let width = self.indentation.unit.chars().count().max(1);
         self.shift_lines(|line| {
@@ -1313,8 +1333,10 @@ impl TextDocument {
     }
 
     /// Reverts the latest edit step and restores the selections from before it.
-    /// Runs of plain typing are one step. Returns false when there was nothing to
-    /// undo.
+    /// Single characters inserted one after another at carets, with the
+    /// selections left as they were in between, are merged into one step, except
+    /// that a line break always starts a new one. Returns false when there was
+    /// nothing to undo.
     pub fn undo(&mut self) -> bool {
         let Some(transaction) = self.undo.pop_back() else {
             return false;

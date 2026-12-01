@@ -166,9 +166,10 @@ impl Context {
     /// The node that receives a pointer at `position`, in logical window
     /// pixels, or `None` if nothing there takes it. The search follows reverse
     /// paint order and the clips of the ancestors: open popup panels and
-    /// popovers come first, then the rest of the tree, and a modal dialog or a
-    /// capturing area that consumes pointer events stands over what is under
-    /// it, so that nothing there is hit.
+    /// popovers come first, then the rest of the tree. A modal dialog is hit
+    /// itself instead of what lies behind it, and nothing inside a capturing
+    /// area that consumes pointer events is hit at all, unless the area is on
+    /// a widget of the application's own.
     pub fn hit_test(&self, position: Point) -> Option<NodeId> {
         // A capturing area that consumes pointer events stands between the
         // pointer and everything under it, like a scrim: nothing there is

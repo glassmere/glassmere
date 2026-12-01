@@ -17,7 +17,8 @@ glassmere = { version = "0.2", features = ["icu"] }
 use glassmere::icu::IcuFormat;
 use glassmere::{Date, DateStyle, LocaleFormat};
 
-// In `update`: from now on the number field, data grid and formatting helpers follow it.
+// In `update`: from now on number fields, the data grid's number editors, the date picker and
+// `Ui::format_number`, `format_date` and `format_time` follow it.
 effects.set_format(
     IcuFormat::new("cs-CZ")
         .ok()
@@ -29,7 +30,7 @@ ui.label(ui.format_number(1234567.5, 2));                                       
 ui.label(ui.format_date(Date { year: 2026, month: 9, day: 21 }, DateStyle::Long));
 ```
 
-Relative times, lists, currencies, units, time zones and non-Gregorian calendars are not covered.
+A date is given as a year, month and day of the Gregorian calendar and written in the locale's own calendar (`th-TH` gives Buddhist-era years, `fa-IR` the Persian calendar). Relative times, lists, currencies, units and time zones are not covered.
 
 ## More
 

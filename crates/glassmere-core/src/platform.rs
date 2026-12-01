@@ -17,12 +17,12 @@ use std::path::PathBuf;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum FileKind {
-    /// Pick one existing file. This is the default.
+    /// Pick one file. This is the default.
     #[default]
     Open,
     /// Several at once.
     OpenMany,
-    /// Choose where to save a file; the file need not exist yet.
+    /// Choose a file to save to, with a save dialog.
     Save,
     /// Pick a folder rather than a file.
     Directory,
@@ -39,8 +39,9 @@ pub struct FileRequest {
     pub kind: FileKind,
     /// The dialog's window title.
     pub title: String,
-    /// A name and the extensions it covers, without dots, such as
-    /// `("Images", ["png", "jpg"])`.
+    /// A name and the extensions it covers, such as
+    /// `("Images", ["png", "jpg"])`. The winit host hands each pair to the
+    /// platform dialog as it is.
     pub filters: Vec<(String, Vec<String>)>,
     /// Where it opens. The platform decides when this is `None`.
     pub directory: Option<PathBuf>,
@@ -87,8 +88,8 @@ impl FileRequest {
     }
 
     /// Adds a file filter named `name` (such as `"Images"`) that covers
-    /// `extensions`, written without dots. Call it again for each additional
-    /// filter.
+    /// `extensions` (such as `["png", "jpg"]`). Call it again for each
+    /// additional filter.
     pub fn with_filter(
         mut self,
         name: impl Into<String>,
@@ -118,11 +119,12 @@ impl FileRequest {
 /// platform's business; nothing comes back.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Notification {
-    /// The headline of the notification.
+    /// The title of the notification.
     pub title: String,
-    /// The text below the headline.
+    /// The body text of the notification.
     pub body: String,
-    /// Asks the platform to show it more insistently, where it can.
+    /// Asks the platform to show it more insistently. See
+    /// [`Notification::urgent`] for what the winit host does with it.
     pub urgent: bool,
 }
 
@@ -136,9 +138,9 @@ impl Notification {
         }
     }
 
-    /// Marks the notification as urgent. The host asks for critical urgency
-    /// where the platform has one; macOS notifications have no urgency, so it
-    /// makes no difference there.
+    /// Marks the notification as urgent. The winit host asks the platform for
+    /// critical urgency on every system except macOS, where it does not pass
+    /// an urgency at all, so it makes no difference there.
     pub fn urgent(mut self) -> Self {
         self.urgent = true;
         self
@@ -224,7 +226,9 @@ pub(crate) fn command_at<'a>(mut entries: &'a [MenuEntry], path: &[usize]) -> Op
 /// icon opens.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Menu {
-    /// The top-level entries, in order. In a menu bar these are the headings.
+    /// The top-level entries, in order. A menu bar drawn by `Ui::menu_bar`
+    /// shows each [`MenuEntry::Submenu`] among them as a heading and skips the
+    /// other kinds of entry.
     pub entries: Vec<MenuEntry>,
 }
 
@@ -245,11 +249,11 @@ impl Menu {
 /// An icon in the desktop's notification area, with the menu it opens.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Tray {
-    /// Text shown when the pointer rests on the icon, where the platform has
-    /// tooltips.
+    /// The tooltip text the winit host gives the platform's tray icon.
     pub tooltip: String,
-    /// Shown at whatever size the platform asks for; small and square is the
-    /// only thing that works everywhere.
+    /// The icon image. It must be a raster image: the winit host gives its
+    /// pixels (the first frame, for an animated image) to the platform at the
+    /// image's own size, and a vector image shows no icon.
     pub icon: Option<Image>,
     /// The menu the icon opens. It is empty by default.
     pub menu: Menu,

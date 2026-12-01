@@ -92,7 +92,8 @@ pub struct StyleSheet {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct StyleSheetError {
-    /// Line of the sheet the problem is on, counting from 1.
+    /// Line of the sheet the problem is on, counting from 1. A class that is
+    /// never closed is reported on the last line of the sheet.
     pub line: usize,
     /// What is wrong, in a sentence; [`Display`](core::fmt::Display) puts the
     /// line in front of it.

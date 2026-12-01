@@ -1,5 +1,5 @@
-//! Fonts, shaping and measuring, shared by every renderer so that layout and
-//! pixels agree whichever one draws. Built on cosmic-text.
+//! Fonts, shaping and measuring, shared by the GPU and CPU renderers, which
+//! draw from the same shaped buffers. Built on cosmic-text.
 #![warn(missing_docs)]
 
 pub use cosmic_text;
@@ -325,7 +325,9 @@ impl TextSystem {
         })
     }
 
-    /// Shapes `text` at `font_size` in the default style, unless a buffer for it is already kept, and returns its key.
+    /// Shapes `text` at `font_size` in the default style, unless a buffer for
+    /// it is already kept, and returns its key. A size under 1 is shaped as 1,
+    /// and one that is not finite as 16.
     pub fn ensure(&mut self, text: &str, font_size: f32) -> TextKey {
         self.ensure_styled(
             text,
@@ -337,7 +339,9 @@ impl TextSystem {
         )
     }
 
-    /// [`ensure`](Self::ensure) with a style, wrapped at `width` when there is one.
+    /// [`ensure`](Self::ensure) with a style. `width` wraps the text only
+    /// when there is one and `style.wrap` is not `TextWrap::None`; otherwise
+    /// it is ignored, and the same key is returned with or without it.
     pub fn ensure_styled(&mut self, text: &str, style: &TextStyle, width: Option<f32>) -> TextKey {
         self.ensure_buffer(text, &[], style, width)
     }
@@ -611,7 +615,9 @@ impl TextSystem {
         key
     }
 
-    /// Drops every buffer whose key is not in `active`. A renderer calls it once a frame with the keys that frame's scene used.
+    /// Drops every buffer whose key is not in `active`. The GPU renderer
+    /// calls it each time it prepares a scene, with the keys of the text that
+    /// scene draws.
     pub fn retain(&mut self, active: &HashSet<TextKey>) {
         self.buffers.retain(|key, _| active.contains(key));
     }
