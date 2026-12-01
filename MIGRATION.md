@@ -164,12 +164,19 @@ let length: usize = document.len_chars();
 let app = harness.app_mut();
 ```
 
-`RichEditorResponse::changed` and `selection_changed` are gone too. `Ui::rich_editor` never set them, so they were always false. You apply each `RichOp` in `update`, so read the document there. `link_at_cursor` is unchanged.
+`GridState::cursor` and `GridState::scroll_x` are gone as well: nothing read or wrote them, so delete any assignment to them. `RichEditorResponse::changed` and `selection_changed` are gone too. `Ui::rich_editor` never set them, so they were always false. You apply each `RichOp` in `update`, so read the document there. `link_at_cursor` is unchanged.
 
 ## 7. Behaviour that changed without an error
 
 These compile unchanged. Look at them when a test, a snapshot or a screenshot differs.
 
+- **A newer `Effects::spawn` job supersedes the older one under the same key whatever types they send.** Only jobs that sent the same type did. Code that ran two jobs of different result types under one key and wanted both results must give them different keys.
+- **`Ui::data_grid` checks `VirtualListOptions::height` as the other collections do.** A height of 0, a negative one or NaN is a misuse (a panic in a debug build). Give it a finite positive height, or `.filling()`.
+- **`TextDocument` lines end at `\n` only.** U+000B, U+000C, U+0085, U+2028 and U+2029 are ordinary characters inside a line in every method of the document; `len_lines` used to count them.
+- **`DockLayout::apply` returns false when a `Raise` or a `FloatRect` changes nothing.** If you save or redraw on true, expect fewer calls.
+- **Markup node keys changed.** `gm0` is now `{file}:{line}:{col}/gm0`, and an element with `key` is `{name}~gm{id}`; a test that finds markup nodes by key needs the new ones, and widget state kept under the old keys is lost once. `key` now follows an item through a reorder.
+- **`glassmere_designer::edit::set_text` and `Msg::Text` take the text as written in the file** (escapes included), not the literal text. Pass `Text::raw`, or escape `\`, `"` and newline yourself.
+- **`MonospaceMeasurer` moves a right-to-left block only when it wraps.** A test of the old shift needs `TextWrap::Word`.
 - **A lone `/` in a dock layout's text is an error.** `DockLayout::parse` used to treat it as a comment and drop the rest of the line. Only `//` starts a comment, and a stray `/` now fails with the line it is on.
 
 - **The focus ring follows how focus was given.** A widget that takes no typed text shows its ring after a key that did something (Tab, an arrow key) and not after a press (a click or a touch), as in a browser. A text field always shows it, and so does a window before the first press. A test that clicks and then looks for a ring in the scene sees none, and `Action::Focus` does not bring the ring back after a click: press a key that does something, such as Tab, or focus the widget with `Action::Focus` before any click.

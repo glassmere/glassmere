@@ -258,10 +258,8 @@ glassmere-core   field GridColumns::hidden: alloc::collections::BTreeSet<usize>
 glassmere-core   field GridColumns::order: Vec<usize>
 glassmere-core   field GridColumns::widths: alloc::collections::BTreeMap<usize, f32>
 glassmere-core   field GridState::columns: GridColumns
-glassmere-core   field GridState::cursor: usize
 glassmere-core   field GridState::filters: alloc::collections::BTreeMap<usize, String>
 glassmere-core   field GridState::rows: ListState
-glassmere-core   field GridState::scroll_x: f32
 glassmere-core   field GridState::sort: Option<(usize, SortDirection)>
 glassmere-core   field HighlightSpan::color: Color
 glassmere-core   field HighlightSpan::italic: bool
@@ -934,6 +932,7 @@ glassmere-core   fn ListModel::row_heights(&self) -> Option<&RowHeights> (provid
 glassmere-core   fn ListModel::set_expanded(&mut self, _id: ItemId, _expanded: bool) -> bool (provided)
 glassmere-core   fn ListState::reveal(&mut self, id: ItemId)
 glassmere-core   fn ListState::scroll_offset(&self) -> f32
+glassmere-core   fn ListState::scroll_to(&mut self, offset: f32)
 glassmere-core   fn ListState::select(&mut self, id: Option<ItemId>)
 glassmere-core   fn ListState::selected(&self) -> Option<ItemId>
 glassmere-core   fn LocaleFormat::date(&self, date: Date, style: DateStyle) -> String
