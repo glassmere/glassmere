@@ -1,4 +1,6 @@
+// Needed where `core` lacks the method (the MSRV); unused where `core` has it.
 #[cfg(not(feature = "std"))]
+#[allow(unused_imports)]
 use crate::float::FloatExt as _;
 use crate::{
     CustomWidget, Length, Shortcut, Style, Ui,

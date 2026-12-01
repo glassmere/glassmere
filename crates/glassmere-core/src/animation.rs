@@ -1,6 +1,8 @@
 //! Animation vocabulary: easing, transitions, visual transforms, enter/exit
 //! effects and keyframes. The retained engine lives in `tree::animation_state`.
+// Needed where `core` lacks the method (the MSRV); unused where `core` has it.
 #[cfg(not(feature = "std"))]
+#[allow(unused_imports)]
 use crate::float::FloatExt as _;
 use alloc::vec;
 use alloc::vec::Vec;

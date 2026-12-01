@@ -1,4 +1,6 @@
+// Needed where `core` lacks the method (the MSRV); unused where `core` has it.
 #[cfg(not(feature = "std"))]
+#[allow(unused_imports)]
 use crate::float::DoubleExt as _;
 use alloc::format;
 use alloc::string::String;
