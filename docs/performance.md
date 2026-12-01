@@ -46,18 +46,20 @@ Two things to read out of that table. First, size costs nothing that is not on s
 
 ## Startup
 
-`GLASSMERE_STARTUP=1` prints how far into startup each step was reached. A release build of the counter example on that machine:
+`GLASSMERE_STARTUP=1` makes the desktop host print a line `GLASSMERE_STARTUP <step>_ms=<time>` for each step of startup, with the time since `run` was called. A release build of the counter example on that machine:
 
-| Step | Reached at |
-| --- | --- |
-| Window and graphics instance | 23 ms |
-| Adapter chosen | 301 ms |
-| Device created | 353 ms |
-| Surface configured | 356 ms |
-| Renderer, pipelines and fonts | 444 ms |
-| First frame on screen | 491 ms |
+| Step | Printed as | Reached at |
+| --- | --- | --- |
+| Window and graphics instance | `gpu_instance` | 23 ms |
+| Adapter chosen | `adapter_detected` | 301 ms |
+| Device created | `gpu_device` | 353 ms |
+| Surface configured | `presentation_buffers` | 356 ms |
+| Renderer, pipelines and fonts | `renderer_and_fonts` | 444 ms |
+| First frame on screen | `first_frame` | 491 ms |
 
-The framework's own share is small: the same example with `GLASSMERE_RENDERER=cpu`, which skips the graphics stack entirely, shows its first frame at 56 ms. The 278 ms between the instance and the adapter is the driver enumerating adapters, which nothing here can shorten. An application that wants to start faster than its driver allows can paint with the CPU renderer.
+A `surface_created` line is printed between the first two steps and is not in the table.
+
+The framework's own share is small: the same example with `GLASSMERE_RENDERER=cpu`, which skips the graphics stack entirely, shows its first frame at 56 ms. The 278 ms between the instance and the adapter are the host creating the surface and calling wgpu's `request_adapter`. An application that wants to start without a graphics adapter can paint with the CPU renderer.
 
 ## Footprint
 
@@ -68,26 +70,26 @@ Release builds of the counter example, which is a whole application:
 | Default features: desktop, syntax, images, derive, fluent, regex | 15.8 MB |
 | `--no-default-features --features desktop` | 12.3 MB |
 
-There is nothing to install beside it and no runtime to ship. On Windows the debug information is in a separate `.pdb`, so `-C strip=symbols` changes nothing: both numbers above are what is deployed. The 3.5 MB difference is syntax highlighting, image decoding, translation catalogs and regular expressions, each of which is a feature an application turns off if it does not use it.
+The 3.5 MB difference is what the `syntax`, `images`, `derive`, `fluent` and `regex` features add, and an application turns off the ones it does not use.
 
 ## Memory
 
-The counter example in a release build, Direct3D 12 on the same machine, four seconds after launch: about 67 MiB private resident, 109 MiB total resident and 122 MiB private commit, and no measurable CPU while idle. Most of that is the graphics driver and device, which exist before any widget does; the retained tree and the renderer are a small part. The defaults are chosen for it: one backend is initialised rather than all of them, allocations use compact 4 to 16 MiB blocks, the Direct3D descriptor heap is limited to 4,096 bindings, and the frame queue is one deep. `GraphicsOptions` changes each, and the `diagnostics` feature adds startup checkpoints and the `GLASSMERE_MEMORY_*` variables described in [platform](platform.md). The CPU renderer avoids the graphics stack altogether.
+The counter example in a release build, Direct3D 12 on the same machine, four seconds after launch: about 67 MiB private resident, 109 MiB total resident and 122 MiB private commit, and no measurable CPU while idle. The defaults of `GraphicsOptions` are: backends are tried one at a time and the first that starts is kept, the device is asked for 4 to 16 MiB allocation blocks (`GpuMemoryPolicy::Compact`), the Direct3D 12 descriptor heap is limited to 4,096 bindings (`max_resource_bindings`), and the frame queue is one deep (`maximum_frame_latency`). Each is a field of `GraphicsOptions`, and the `diagnostics` feature adds `GLASSMERE_MEMORY_TRACE` and `GLASSMERE_MEMORY_PROFILE`, described in [platform](platform.md). The CPU renderer starts no graphics instance.
 
 ## Allocation
 
-A declaration is thrown away every frame, so what it allocates is what a frame costs in allocation. `FrameStats::elements` and `element_bytes` count it exactly: one element per widget declared, and the bytes of the keys and text they carry. The vectors those elements live in are pooled and reused between frames.
+A declaration is thrown away once the tree has been reconciled with it. `FrameStats::elements` and `element_bytes` count it: one element for each widget or container the view declared, and the bytes of the named keys and text they carry. The vectors those elements live in are pooled and reused between frames.
 
-Everything else is retained: nodes, layout, paint chunks, GPU buffers, decoded images and shaped text all survive frames and are reused by identity. There are no widget trait objects anywhere; a widget is a variant of an enum, and an application's own widget is a leaf of primitives.
+What the declaration produces is retained: nodes, their layout and their paint chunks survive from frame to frame and are updated in place, and so do decoded images and shaped text, and the GPU renderer keeps its buffers while the scene is unchanged. There are no widget trait objects; a widget is a variant of an enum, and an application's own widget is a leaf of primitives.
 
 ## Seeing it on a running window
 
-F12 opens the inspector. Its tabs answer different questions:
+F12 opens the inspector (`AppOptions::devtools`, on by default). It has the tabs Tree, Accessibility, Events, Frames, GPU, Scene, State and Diagnostics; these answer questions about cost:
 
 - **Frames** is the profiler: declare, layout, paint, shaping, render and GPU time per frame, with what was created, reused and repainted. `Export CSV` writes the ring buffer, with the element and byte counts in it.
-- **Scene** is what the window holds: nodes, text, scene primitives, paint caches and decoded images, and the layers of the last frame with their opacities and transforms. Layers cost a texture and a pass each.
+- **Scene** is what the window holds: nodes, text, scene primitives, paint caches and decoded images, and the layers of the last frame with their opacities and whether they are transformed. Layers cost a texture and a pass each.
 - **GPU** is the renderer: pass times from the GPU's own clock where the adapter has timestamp queries, draw calls, and memory by category beside the driver's own report.
 - **State** is the reactive graph, when the window observes a store: what each derived value read and which one moved last.
-- **Damage** and **Repaints** draw the changed regions and the repainted nodes over the window itself.
+The **Damage** and **Repaints** checkboxes under the tabs draw the changed regions and outline the repainted nodes over the window itself.
 
-`tracing` spans cover the same phases for an application that already collects them.
+`tracing` spans at trace level cover the same phases for an application that already collects them: `glassmere.declare`, `glassmere.layout` and `glassmere.paint` in the kernel, and, in the desktop host, `glassmere.frame` around a redraw and `glassmere.render` around the GPU renderer's draw.

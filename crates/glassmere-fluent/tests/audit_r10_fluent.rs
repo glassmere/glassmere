@@ -49,3 +49,29 @@ fn isolates_are_off_until_asked_for_and_add_reports_what_it_did() {
     // A missing folder is not an error.
     assert_eq!(messages.load_dir("/nonexistent/audit-r10"), Ok(0));
 }
+
+/// The crate documentation's example: build, load a folder, install, look up
+/// with a number argument written as a bare literal.
+#[test]
+fn the_crate_example_builds_loads_installs_and_looks_up() -> Result<(), Box<dyn std::error::Error>>
+{
+    use glassmere_core::{Context, MonospaceMeasurer};
+    use glassmere_scene::Size;
+    let dir = std::env::temp_dir().join(format!("audit-r10-fluent-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("en"))?;
+    std::fs::write(dir.join("cs.ftl"), "files-deleted = Smazáno { $count }\n")?;
+    std::fs::write(dir.join("en").join("a.ftl"), "other = x\n")?;
+    std::fs::write(dir.join("en").join("note.txt"), "not = a catalog\n")?;
+    let mut messages = FluentMessages::new("cs-CZ", "en")?;
+    // `cs.ftl` and `en/a.ftl`; `en/note.txt` is not a catalog.
+    assert_eq!(messages.load_dir(&dir)?, 2);
+    let mut context = Context::new();
+    context.set_messages(Some(Box::new(messages)));
+    let mut shown = String::new();
+    context.run(Size::new(100.0, 100.0), &mut MonospaceMeasurer, |ui| {
+        shown = ui.tr_args("files-deleted", &[("count", 3.into())]);
+    });
+    assert_eq!(shown, "Smazáno 3");
+    std::fs::remove_dir_all(dir)?;
+    Ok(())
+}

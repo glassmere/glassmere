@@ -399,3 +399,36 @@ fn offset_in_rtl() {
         bounds(&context, &["page", "flow"])
     );
 }
+
+#[test]
+fn margins_add() {
+    let mut context = Context::new();
+    run(&mut context, |ui| {
+        ui.keyed("page", |ui| {
+            ui.column(Style::default().gap(0.0), |ui| {
+                ui.keyed("a", |ui| ui.container(panel(50.0, 20.0).margin(12.0), |_| {}));
+                ui.keyed("b", |ui| ui.container(panel(50.0, 20.0).margin(12.0), |_| {}));
+            })
+        });
+    });
+    let (a, b) = (bounds(&context, &["page", "a"]), bounds(&context, &["page", "b"]));
+    println!("margins: a bottom {} b top {} gap {}", a.y + a.height, b.y, b.y - (a.y + a.height));
+}
+
+#[test]
+fn bad_areas_in_debug_mode() {
+    let result = std::panic::catch_unwind(|| {
+        let mut context = Context::new();
+        context.run(WINDOW, &mut MonospaceMeasurer, |ui: &mut Ui<'_>| {
+            ui.grid(Style::default().areas(["a b", "c"]), |ui| {
+                ui.label("x");
+            });
+        });
+    });
+    let message = result
+        .unwrap_err()
+        .downcast_ref::<String>()
+        .cloned()
+        .unwrap_or_default();
+    println!("debug build panics with: {message}");
+}

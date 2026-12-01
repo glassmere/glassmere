@@ -22,7 +22,7 @@ The diff is then part of the change, to be read and explained. Anything that app
 
 ## Versioning
 
-What a release broke, and the edit that fixes each, is in [MIGRATION.md](../MIGRATION.md), which a minor release extends or replaces.
+What 0.2 broke, and the edit that fixes each, is in [MIGRATION.md](../MIGRATION.md).
 
 The workspace is at `0.2`. Before `1.0` a breaking change raises the minor version, which is what Cargo treats as incompatible for a `0.x` crate, so `glassmere = "0.2"` will not pick one up. 0.2 is the release that made the surface ready to stay: its breaking changes (non-exhaustive enums and structs, boxed `Style` fields, the new stroke API) are what let 0.2.x add things without breaking you. After `1.0` the usual semantic versioning applies.
 
@@ -52,4 +52,4 @@ Some mistakes never reach the API at all:
 - `#[derive(Properties)]` checks that every field has an editor for its type.
 - Styles, lengths, alignments, colours and models are typed, so a property takes what it means and nothing else.
 
-What is left is checked when a view is declared, and says so plainly: duplicate keys among siblings or dialogs, two enabled commands with one shortcut in a scope, a slider whose range is empty, grid columns without a width, list options out of range, a popover with nothing to anchor to, a property default of the wrong type, an unbalanced clip in a custom widget. A debug build panics with the message, because a view that declares them is wrong every frame rather than only sometimes. A release build leaves the offending widget out, keeps the rest of the view, and reports a `DiagnosticKind::Misuse` diagnostic, even with the other checks switched off. A memo that writes state panics in debug and drops the write in release; a memo derived from itself panics in both, since there is no value to fall back on. Model identities that are not unique are an error from the model's constructor.
+What is left is checked when a view is declared, and says so plainly: duplicate keys among siblings or dialogs, two enabled commands with one shortcut in a scope, a slider whose range is empty or reversed, grid columns without a finite positive width, list options out of range, a popover with nothing to anchor to, a property default of the wrong type, an unbalanced clip in a custom widget. A debug build panics with the message, because a view that declares them is wrong every frame rather than only sometimes. A release build leaves the offending widget out, keeps the rest of the view, and reports a `DiagnosticKind::Misuse` diagnostic, even with the other checks switched off. A memo that writes state panics in debug and drops the write in release; a memo derived from itself panics in both, since there is no value to fall back on. Model identities that are not unique are an error from the model's constructor.
