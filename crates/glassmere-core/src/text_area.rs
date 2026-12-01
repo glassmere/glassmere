@@ -386,11 +386,17 @@ impl Default for CodeEditorOptions<'_> {
     }
 }
 
-/// How far a click selects.
+/// How far a click selects, as [`TextOp::Pointer`] carries it. The editor
+/// sends `Word` for a double click and `Line` for a triple one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Granularity {
+    /// Puts the caret at the point, or with `select` extends the primary
+    /// selection from its anchor to the point.
     Char,
+    /// Selects the word at the point, as `TextDocument::word_at` finds it.
     Word,
+    /// Selects the whole line the point is on, its line ending included
+    /// when it has one.
     Line,
 }
 

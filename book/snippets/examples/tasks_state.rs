@@ -1,5 +1,5 @@
 //! Chapter 2: a task list. State, messages and widget identity.
-use glassmere::{App, AppOptions, Button, Effects, TextInput, Ui, run};
+use glassmere::{App, AppOptions, Button, Effects, Style, TextInput, Ui, run};
 
 // ANCHOR: model
 struct Task {
@@ -67,13 +67,16 @@ impl App for Tasks {
 
         for task in &self.tasks {
             let id = task.id;
-            // The key names the next widget declared inside, here the
-            // checkbox, after the task and not after its place in the list.
+            // The key names the next widget declared inside, here the row,
+            // after the task and not after its place in the list. What is
+            // inside the row is told apart within it.
             ui.keyed(id.to_string(), |ui| {
-                ui.checkbox(task.title.clone(), task.done, move |done| {
-                    Msg::Toggle(id, done)
+                ui.row(Style::default().gap(8.0), |ui| {
+                    ui.checkbox(task.title.clone(), task.done, move |done| {
+                        Msg::Toggle(id, done)
+                    });
+                    ui.button(Button::new("Remove").on_click(Msg::Remove(id)));
                 });
-                ui.button(Button::new("Remove").on_click(Msg::Remove(id)));
             });
         }
     }

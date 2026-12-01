@@ -61,7 +61,7 @@ pub trait App: 'static {
     /// of the items the view lists, or `Some(0)` for a view that reads
     /// nothing else at all. A change in what a window shows of its own
     /// accord (size, hover and focus the view observed, a theme or locale
-    /// change, an `Effects::request_redraw`) still declares it, and so does
+    /// change, a `Ui::request_redraw`) still declares it, and so does
     /// input waiting for a `Response`. One value covers every window.
     fn view_state(&self) -> Option<u64> {
         None

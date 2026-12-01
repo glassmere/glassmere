@@ -110,6 +110,7 @@ glassmere-core   field Command::label: String
 glassmere-core   field Command::scoped: bool
 glassmere-core   field Command::shortcut: Option<Shortcut>
 glassmere-core   field Command::while_editing: bool
+glassmere-core   field CustomWidget::hole: Option<u64>
 glassmere-core   field CustomWidget::input: EventArea
 glassmere-core   field CustomWidget::primitives: Vec<Primitive>
 glassmere-core   field CustomWidget::semantics: Semantics
@@ -1543,6 +1544,9 @@ glassmere-core   variant FindEdit::ReplaceAll
 glassmere-core   variant FindEdit::ReplaceOne
 glassmere-core   variant FindEdit::Replacement(String)
 glassmere-core   variant FindEdit::WholeWord(bool)
+glassmere-core   variant Granularity::Char
+glassmere-core   variant Granularity::Line
+glassmere-core   variant Granularity::Word
 glassmere-core   variant GridMsg::Activate(ItemId)
 glassmere-core   variant GridMsg::Deselect
 glassmere-core   variant GridMsg::Edit { row: ItemId, column: usize, value: CellValue }
@@ -1637,6 +1641,9 @@ glassmere-core   variant ResizeEdge::South
 glassmere-core   variant ResizeEdge::SouthEast
 glassmere-core   variant ResizeEdge::SouthWest
 glassmere-core   variant ResizeEdge::West
+glassmere-core   variant RichGranularity::Block
+glassmere-core   variant RichGranularity::Char
+glassmere-core   variant RichGranularity::Word
 glassmere-core   variant RichMotion::BlockEnd
 glassmere-core   variant RichMotion::BlockStart
 glassmere-core   variant RichMotion::DocumentEnd
@@ -1827,6 +1834,7 @@ glassmere-core enum EditorCommand #[derive(Clone, Copy, Debug, PartialEq)] #[non
 glassmere-core enum Event #[derive(Clone, Debug)] #[non_exhaustive]
 glassmere-core enum FileKind #[cfg(feature = "std")] #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)] #[non_exhaustive]
 glassmere-core enum FindEdit #[derive(Clone, Debug, PartialEq)] #[non_exhaustive]
+glassmere-core enum Granularity #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 glassmere-core enum GridMsg #[derive(Clone, Debug, PartialEq)] #[non_exhaustive]
 glassmere-core enum ImageFit #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)] #[non_exhaustive]
 glassmere-core enum ImageSource #[derive(Clone, Debug, PartialEq)] #[non_exhaustive]
@@ -1843,6 +1851,7 @@ glassmere-core enum Motion #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 glassmere-core enum PropertyMsg #[derive(Clone, Debug, PartialEq)] #[non_exhaustive]
 glassmere-core enum Repeat #[derive(Clone, Copy, Debug, Eq, PartialEq)] #[non_exhaustive]
 glassmere-core enum ResizeEdge #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+glassmere-core enum RichGranularity #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 glassmere-core enum RichMotion #[derive(Clone, Copy, Debug, Eq, PartialEq)] #[non_exhaustive]
 glassmere-core enum RichOp #[derive(Clone, Debug, PartialEq)] #[non_exhaustive]
 glassmere-core enum Role #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)] #[non_exhaustive]
@@ -2156,7 +2165,7 @@ glassmere-core struct TreeModel (private fields)
 glassmere-core struct Ui<'a, M: 'static = ()> (private fields)
 glassmere-core struct VirtualListOptions #[derive(Clone, Debug)]
 glassmere-core struct WidgetBuilder<F, M = ()> (private fields)
-glassmere-core struct WidgetInput #[derive(Clone, Debug, Default, PartialEq)] #[non_exhaustive]
+glassmere-core struct WidgetInput #[derive(Clone, Debug, Default, PartialEq)] #[non_exhaustive] (private fields)
 glassmere-core struct WindowButtons #[derive(Clone, Copy, Debug, PartialEq)] (private fields)
 glassmere-core struct WindowId #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 glassmere-core struct WindowInfo #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -2259,6 +2268,7 @@ glassmere-core use GestureResponse = tree::GestureResponse
 glassmere-core use GpuView = widget::GpuView
 glassmere-core use Gradient = style::Gradient
 glassmere-core use GradientStop = glassmere_scene::GradientStop
+glassmere-core use Granularity = text_area::Granularity
 glassmere-core use GraphNode = reactive::GraphNode
 glassmere-core use GridArea = style::GridArea
 glassmere-core use GridColumn = collection::GridColumn
@@ -2330,6 +2340,7 @@ glassmere-core use Response = ui::Response
 glassmere-core use RichDocument = rich_document::RichDocument
 glassmere-core use RichEditorOptions = rich_editor::RichEditorOptions
 glassmere-core use RichEditorResponse = rich_editor::RichEditorResponse
+glassmere-core use RichGranularity = rich_editor::RichGranularity
 glassmere-core use RichMotion = rich_document::RichMotion
 glassmere-core use RichOp = rich_editor::RichOp
 glassmere-core use RichPosition = rich_document::RichPosition

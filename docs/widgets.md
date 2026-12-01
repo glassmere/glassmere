@@ -104,6 +104,7 @@ pub fn view<M: Clone + 'static>(
         semantics: Semantics { role: Role::Slider, label: label.into(), focusable: true, ..Semantics::default() },
         primitives: self.paint(input, face, ring),
         input: EventArea { pointer: true, keyboard: true, capture: true, consume: true, ..EventArea::default() },
+        ..CustomWidget::default()
     })
     // Pointer positions in the event are the widget's own.
     .on_event(move |event| Some(wrap(DialMsg::Heard(event))));

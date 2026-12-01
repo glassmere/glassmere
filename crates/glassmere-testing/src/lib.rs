@@ -562,8 +562,8 @@ fn app_frame<A: App>(
 /// counted from one, with the expected and actual text of that line (`<end>`
 /// where one side has no such line). Texts whose lines are all equal but which
 /// differ in their line breaks, such as a final line break one has and the
-/// other lacks, or `\r\n` in `actual`, are not handled: the search for a
-/// differing line does not end.
+/// other lacks, or `\r\n` in `actual`, also fail, and the panic says that
+/// only the line endings differ.
 pub fn assert_snapshot(dir: impl AsRef<Path>, name: &str, actual: &str) {
     let path = dir.as_ref().join(format!("{name}.snap"));
     let write = || {
@@ -584,15 +584,20 @@ pub fn assert_snapshot(dir: impl AsRef<Path>, name: &str, actual: &str) {
     if expected == actual {
         return;
     }
-    let (line, old, new) = expected
-        .lines()
-        .map(Some)
-        .chain(std::iter::repeat(None))
-        .zip(actual.lines().map(Some).chain(std::iter::repeat(None)))
-        .enumerate()
-        .find(|(_, (old, new))| old != new)
-        .map(|(index, (old, new))| (index + 1, old.unwrap_or("<end>"), new.unwrap_or("<end>")))
-        .expect("differing snapshots differ on some line");
+    let expected_lines: Vec<&str> = expected.lines().collect();
+    let actual_lines: Vec<&str> = actual.lines().collect();
+    let first = (0..expected_lines.len().max(actual_lines.len()))
+        .find(|&index| expected_lines.get(index) != actual_lines.get(index));
+    let Some(index) = first else {
+        // Every line is the same, so what differs is how the lines end: the
+        // last one, or a carriage return in the text under test.
+        panic!(
+            "snapshot {name} differs only in line endings or in the newline at the end; set UPDATE_SNAPSHOTS=1 to accept the new output"
+        );
+    };
+    let line = index + 1;
+    let old = expected_lines.get(index).copied().unwrap_or("<end>");
+    let new = actual_lines.get(index).copied().unwrap_or("<end>");
     panic!(
         "snapshot {name} mismatch at line {line}:\n  expected: {old}\n  actual:   {new}\nset UPDATE_SNAPSHOTS=1 to accept the new output"
     );

@@ -289,10 +289,6 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// item activates that command, exactly as the platform's own menu does,
     /// so a view handles both the same way: through the command it declared.
     ///
-    /// Two levels are shown. A submenu inside a submenu is drawn as a heading
-    /// with its items under it, because the framework's own menus do not
-    /// nest.
-    ///
     /// When `menu` is also the one given to `Ui::set_menu`, the host leaves
     /// out the window's own menu bar on Windows, so that it is shown once.
     /// A submenu inside a menu is a row that opens it beside the menu, to

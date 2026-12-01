@@ -12,13 +12,22 @@ use glassmere::{
 pub enum Msg {
     Draft(String),
     Add,
-    Remove(usize),
+    Remove(u32),
     ToggleTheme,
     OpenPreview,
 }
 
+/// One note. The id is what names its row, so two notes with the same text
+/// are two rows, and removing one leaves the other's focus and hover alone.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Note {
+    pub id: u32,
+    pub text: String,
+}
+
 pub struct Notes {
-    pub notes: Vec<String>,
+    pub notes: Vec<Note>,
+    next_id: u32,
     pub draft: String,
     pub dark: bool,
     /// The second window, while it is open.
@@ -29,6 +38,7 @@ impl Default for Notes {
     fn default() -> Self {
         Self {
             notes: Vec::new(),
+            next_id: 0,
             draft: String::new(),
             // `main` starts the window in the dark theme.
             dark: true,
@@ -40,10 +50,24 @@ impl Default for Notes {
 impl Notes {
     /// The state a rebuild under `glassmere-dev` hands back: one note a line.
     pub fn restore(saved: &str) -> Self {
-        Self {
-            notes: saved.lines().map(str::to_owned).collect(),
-            ..Self::default()
+        let mut notes = Self::default();
+        for line in saved.lines() {
+            notes.push(line.to_owned());
         }
+        notes
+    }
+
+    /// The text of every note, in order.
+    pub fn texts(&self) -> Vec<&str> {
+        self.notes.iter().map(|note| note.text.as_str()).collect()
+    }
+
+    fn push(&mut self, text: String) {
+        self.notes.push(Note {
+            id: self.next_id,
+            text,
+        });
+        self.next_id += 1;
     }
 }
 
@@ -56,15 +80,11 @@ impl App for Notes {
             Msg::Add => {
                 let note = self.draft.trim().to_owned();
                 if !note.is_empty() {
-                    self.notes.push(note);
+                    self.push(note);
                     self.draft.clear();
                 }
             }
-            Msg::Remove(index) => {
-                if index < self.notes.len() {
-                    self.notes.remove(index);
-                }
-            }
+            Msg::Remove(id) => self.notes.retain(|note| note.id != id),
             Msg::ToggleTheme => {
                 self.dark = !self.dark;
                 effects.set_theme(if self.dark {
@@ -106,14 +126,14 @@ impl App for Notes {
                 ui.button(Button::new("Add").on_click(Msg::Add));
             });
             ui.scroll(Style::default().flex(1.0).gap(4.0), |ui| {
-                for (index, note) in self.notes.iter().enumerate() {
-                    // Key rows by their text, so that removing one does not
-                    // move the focus and hover state of the rest. Two equal
-                    // notes would share a key, which panics in a debug build.
-                    ui.keyed(note.clone(), |ui| {
+                for note in &self.notes {
+                    let id = note.id;
+                    // Key rows by the note's id, so that removing one does not
+                    // move the focus and hover state of the rest.
+                    ui.keyed(id.to_string(), |ui| {
                         ui.row(Style::default().gap(8.0), |ui| {
-                            ui.label(note.clone());
-                            ui.button(Button::new("Remove").on_click(Msg::Remove(index)));
+                            ui.label(note.text.clone());
+                            ui.button(Button::new("Remove").on_click(Msg::Remove(id)));
                         });
                     });
                 }
@@ -128,7 +148,7 @@ impl App for Notes {
     fn view_window(&self, _window: WindowId, ui: &mut Ui<'_, Msg>) {
         ui.column(Style::default().padding(16.0).gap(8.0), |ui| {
             for note in &self.notes {
-                ui.keyed(note.clone(), |ui| ui.label(note.clone()));
+                ui.keyed(note.id.to_string(), |ui| ui.label(note.text.clone()));
             }
         });
     }
@@ -141,6 +161,6 @@ impl App for Notes {
 
     /// Kept across a rebuild by `glassmere-dev`.
     fn save_state(&self) -> Option<String> {
-        Some(self.notes.join("\n"))
+        Some(self.texts().join("\n"))
     }
 }

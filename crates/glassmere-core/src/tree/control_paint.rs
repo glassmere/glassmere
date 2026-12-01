@@ -23,6 +23,18 @@ pub(super) fn caret_flag(scene: &mut Scene, caret: Rect, rtl: Option<bool>, colo
     });
 }
 
+impl Node {
+    /// Whether the children are lined up by the baseline of their text: a row
+    /// that asks for `Align::Baseline` and has more than one child. Only a
+    /// row, because the children are moved down to meet each other; in a
+    /// column they would be moved over one another.
+    fn lines_up_baselines(&self) -> bool {
+        self.kind == Kind::Row
+            && self.style.align_items == crate::Align::Baseline
+            && self.children.len() > 1
+    }
+}
+
 impl Context {
     /// How far a node's first baseline sits below its top edge, when it holds
     /// text at all. A container answers with its first child that does.
@@ -93,7 +105,7 @@ impl Context {
                 node.changed_frame != frame,
                 "a node changed without a declaration"
             );
-            if node.style.align_items == crate::Align::Baseline && node.children.len() > 1 {
+            if node.lines_up_baselines() {
                 assert_eq!(found.baseline_rows.get(rows), Some(id));
                 rows += 1;
             }
@@ -156,7 +168,7 @@ impl Context {
         } else {
             found.clear();
             for (id, node) in &self.nodes {
-                if node.style.align_items == crate::Align::Baseline && node.children.len() > 1 {
+                if node.lines_up_baselines() {
                     found.baseline_rows.push(*id);
                 }
                 match node.kind {

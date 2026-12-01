@@ -88,7 +88,7 @@ pub use reactive::{GraphNode, Memo, Signal, StateKind, Store, TextSource};
 pub use rich_document::{
     Block, BlockKind, InlineRun, Mark, Marks, RichDocument, RichMotion, RichPosition,
 };
-pub use rich_editor::{RichEditorOptions, RichEditorResponse, RichOp};
+pub use rich_editor::{RichEditorOptions, RichEditorResponse, RichGranularity, RichOp};
 pub use rich_text::{RichRun, RichText};
 pub use selection::{Indentation, Motion, Selection};
 pub use style::{
@@ -101,7 +101,9 @@ pub use stylesheet::{StyleSheet, StyleSheetError};
 pub use task::{Cancel, TaskSender, Tasks};
 #[cfg(feature = "std")]
 pub use text_area::{CodeEditorOptions, FindState, Highlighter};
-pub use text_area::{Diagnostic, EditorCommand, FindEdit, HighlightSpan, Severity, TextOp};
+pub use text_area::{
+    Diagnostic, EditorCommand, FindEdit, Granularity, HighlightSpan, Severity, TextOp,
+};
 pub use theme::{TOKENS, Theme};
 #[cfg(feature = "std")]
 pub use toast::ToastSender;

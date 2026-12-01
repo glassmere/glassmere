@@ -410,6 +410,7 @@ mod dial {
                     consume: true,
                     ..EventArea::default()
                 },
+                ..CustomWidget::default()
             })
             // Pointer positions in the event are the widget's own.
             .on_event(move |event| Some(wrap(DialMsg::Heard(event))));

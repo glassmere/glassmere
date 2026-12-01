@@ -67,8 +67,9 @@ fn holes(ui: &Harness<Page>) -> Vec<(u64, glassmere_scene::Rect)> {
 #[test]
 fn the_hole_covers_the_view_where_it_was_laid_out() {
     let mut ui = Harness::app(Size::new(400.0, 300.0), Page::default());
-    // The first declaration has no size to draw into and asks for another.
-    assert!(holes(&ui).is_empty());
+    // The hole is the node's own bounds when the scene is built, so it is
+    // there from the first frame, at the size the layout gave it.
+    assert_eq!(holes(&ui).len(), 1);
     ui.run();
     let node = ui.by_label("Scene");
     let bounds = ui.context().node(node).unwrap().bounds;
@@ -132,4 +133,42 @@ fn a_view_without_a_handler_hears_nothing() {
     let node = ui.by_label("Scene");
     ui.click(node);
     assert!(ui.state().heard.is_empty());
+}
+
+/// A view with no room, such as one in a collapsed section, asks for the one
+/// frame a new view asks for, and then no more: it must not keep the window
+/// redrawing for as long as it stays that size.
+struct Collapsed;
+
+impl App for Collapsed {
+    type Message = ();
+
+    fn update(&mut self, _: (), _: &mut Effects<'_, ()>) {}
+
+    fn view(&self, ui: &mut Ui<'_, ()>) {
+        ui.gpu_view(
+            Style::default()
+                .width(Length::Px(0.0))
+                .height(Length::Px(0.0)),
+            GpuView::new(VIEW).size(Size::new(0.0, 0.0)),
+        );
+    }
+}
+
+#[test]
+fn a_view_with_no_room_does_not_keep_asking_for_frames() {
+    let mut ui = Harness::app(Size::new(400.0, 300.0), Collapsed);
+    assert!(ui.context().animating(), "a new view asks once");
+    ui.run();
+    assert!(!ui.context().animating(), "and not again");
+    ui.run();
+    assert!(!ui.context().animating());
+    // Nothing to draw into: no hole in the scene.
+    assert!(
+        ui.context()
+            .scene()
+            .primitives
+            .iter()
+            .all(|primitive| !matches!(primitive, Primitive::Custom { .. }))
+    );
 }

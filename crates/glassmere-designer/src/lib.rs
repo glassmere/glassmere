@@ -139,12 +139,13 @@ pub enum Msg {
     /// component. The selection stays on the element.
     Move(bool),
     /// Choose the entry of the palette of new elements, by index, from 0 to 11.
+    /// A larger index chooses the last entry.
     Palette(usize),
     /// Add the chosen palette element inside the selected element as its last
     /// child (`true`), or after it as its next sibling (`false`).
     Add(bool),
     /// Choose the size of the preview, by index, from 0 to 4. Zero fills the
-    /// window.
+    /// window. A larger index chooses the last size.
     Size(usize),
     /// Set the preview's values back to those of the `data` block of the last
     /// version of the file that parsed.
@@ -415,7 +416,7 @@ impl App for Designer {
                     self.selected.set(Some(id));
                 }
             }
-            Msg::Palette(index) => self.palette = index,
+            Msg::Palette(index) => self.palette = index.min(PALETTE.len() - 1),
             Msg::Add(inside) => {
                 let snippet = PALETTE[self.palette].1;
                 self.edit("", String::new(), |source, _, element| {
@@ -426,7 +427,7 @@ impl App for Designer {
                     })
                 });
             }
-            Msg::Size(index) => self.size = index,
+            Msg::Size(index) => self.size = index.min(SIZES.len() - 1),
             Msg::ResetData => {
                 let mut document = self.document.borrow_mut();
                 document.values = document

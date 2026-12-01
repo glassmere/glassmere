@@ -51,7 +51,7 @@
 //! | `Shadow` | Approximated from the distance to the shape's edge; can be turned off |
 //! | `PushClip`, `PopClip` | Rectangles, rounded outward to whole pixels |
 //! | `PushLayer`, `PopLayer` | Without an offscreen buffer: the opacity multiplies into everything inside, a move is applied, and scale, rotation and skew are ignored |
-//! | `Path` | Fills by the non-zero rule and strokes with mitred or bevelled corners |
+//! | `Path` | Fills by the fill's rule in one colour (the first stop for a gradient), and strokes with the stroke's width, caps, joins and miter limit; dashes are not drawn |
 //! | `Custom` | Skipped; draw into the buffer yourself afterwards |
 //!
 //! Text is left to right whatever its style says. The face is the one whose

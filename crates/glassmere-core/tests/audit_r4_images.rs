@@ -1,3 +1,4 @@
+//! How an image is sized by its options, and what its alternative text does to what assistive technology sees.
 use glassmere_core::{Context, ImageOptions, Length, MonospaceMeasurer, Style};
 use glassmere_scene::{Image, Primitive, Size};
 

@@ -334,7 +334,8 @@ pub struct InspectorModel {
     /// The recorder's events, oldest first.
     pub events: Vec<EventRecord>,
     /// What the host reported about the last CSV export, if anything; the Frames
-    /// tab shows it after `Written to`. `glassmere-winit` stores the path of the
+    /// tab shows it after `Written to`, or as `Export failed: ` and the error
+    /// when it starts with `failed: `. `glassmere-winit` stores the path of the
     /// file, or `failed: ` and the error.
     pub export_path: Option<String>,
     /// Unknown style classes requested by the inspected window.
@@ -933,7 +934,11 @@ impl Inspector {
                 });
                 if let Some(path) = &model.export_path {
                     ui.keyed("path", |ui| {
-                        ui.label(Label::new(format!("Written to {path}")).style(Style {
+                        let text = match path.strip_prefix("failed: ") {
+                            Some(error) => format!("Export failed: {error}"),
+                            None => format!("Written to {path}"),
+                        };
+                        ui.label(Label::new(text).style(Style {
                             font_size: Some(13.0),
                             foreground: Some(MUTED),
                             ..Style::default()

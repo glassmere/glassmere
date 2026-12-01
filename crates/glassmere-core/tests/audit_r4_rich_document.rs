@@ -1,3 +1,4 @@
+//! The rich document: cursor and selection, undo and revisions, motions and marks, and its Markdown forms, as documented.
 use glassmere_core::{Block, BlockKind, Mark, RichDocument, RichMotion, RichOp, RichPosition};
 
 fn at(block: usize, offset: usize) -> RichPosition {

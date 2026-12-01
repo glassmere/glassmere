@@ -1,3 +1,4 @@
+//! The property grid's filter, its name share and its options, as their documentation describes them.
 use glassmere_core::{
     Context, MonospaceMeasurer, PropertyGridOptions, PropertyGridState, PropertyMsg,
 };

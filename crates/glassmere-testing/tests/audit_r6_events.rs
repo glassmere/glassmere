@@ -57,6 +57,7 @@ impl App for Page {
                         },
                         primitives: Vec::new(),
                         input,
+                        ..CustomWidget::default()
                     })
                     .on_event(|e| Some(Msg::Widget(e)));
                 if self.click {

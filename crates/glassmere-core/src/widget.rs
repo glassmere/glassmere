@@ -31,12 +31,21 @@ pub struct CustomWidget {
     /// By default none. `UiEvent::Activate` is heard whatever this says, when
     /// the widget has no `on_click`.
     pub input: EventArea,
+    /// An id for the application's own GPU drawing over the widget's whole
+    /// box, painted after `primitives`: the scene gets a
+    /// `Primitive::Custom` with this id whose rectangle is the widget's
+    /// bounds in window logical pixels when the scene is built, so it follows
+    /// the layout as it is now rather than the size the widget was told in
+    /// the last frame. Nothing is painted for a widget without a size.
+    /// `Ui::gpu_view` sets it.
+    pub hole: Option<u64>,
 }
 
 /// What a widget of the application's own is told before it paints: the room
 /// it was given, how it is being touched, and what has reached it since it
-/// last painted. Everything here is of the last frame, because that is what
-/// there is to know when this one is being declared.
+/// last painted. `size` is what the last layout gave the node, because that
+/// is what there is to know when this declaration is made; the rest is the
+/// node's state as it is when the view runs.
 #[derive(Clone, Debug, Default, PartialEq)]
 #[non_exhaustive]
 pub struct WidgetInput {
@@ -53,6 +62,9 @@ pub struct WidgetInput {
     pub focused: bool,
     /// False inside a disabled scope, so the widget can paint itself so.
     pub enabled: bool,
+    /// Whether the node was already in the tree when this declaration began,
+    /// that is, whether `size` is a layout's answer and not a placeholder.
+    pub(crate) known: bool,
 }
 
 /// A custom widget declared with `Ui::widget`: how it is built, and the
@@ -168,8 +180,11 @@ impl CustomWidget {
 ///
 /// The view is a leaf that lays out like any other (its `Style` gives it a
 /// size, or `Style::flex(1.0)` lets it take the room that is left) and paints
-/// a [`Primitive::Custom`] over the whole of it once it has a size, a hole that
-/// the GPU renderer fills by calling what was registered for `id` with
+/// a [`Primitive::Custom`] over the whole of it, a hole whose rectangle is the
+/// view's bounds as the layout has them when the scene is built, so it is
+/// there from the first frame and follows a resize at once. Nothing is
+/// painted for a view with no room. The GPU renderer fills the hole by
+/// calling what was registered for `id` with
 /// `Renderer::set_custom_draw`. That callback is handed the device, the queue,
 /// the render pass, scissored to the part of the view that shows, the view's
 /// rectangle in the window's logical pixels (so not from `0, 0`: the origin
@@ -180,9 +195,11 @@ impl CustomWidget {
 ///
 /// Pointer, wheel and (opt in) keyboard events that reach the view are
 /// handed to [`on_event`](Self::on_event), with pointer positions in the
-/// view's own coordinates, from its top left corner. A press on the view does
-/// not hold the pointer: moves and the release outside the view are not
-/// heard.
+/// view's own coordinates, from its top left corner. A view with an
+/// `on_event` has the wheel to itself, so what it is in does not scroll as
+/// well, and a press on it holds the pointer until it is released: the moves
+/// and the release that follow are heard wherever the pointer goes, with
+/// positions that then lie outside the view.
 pub struct GpuView<M = ()> {
     pub(crate) id: u64,
     pub(crate) label: String,
@@ -233,10 +250,12 @@ impl<M> GpuView<M> {
         self
     }
 
-    /// A colour painted under the hole. The GPU renderer paints over it, so
-    /// it shows only where the application's drawing leaves a pixel
-    /// untouched, and on the CPU renderer, which draws no hole, it shows with
-    /// the underlay.
+    /// The view's background colour, under everything else it paints: it is
+    /// the node's `Style::background`, unless the style given to
+    /// [`Ui::gpu_view`](crate::Ui::gpu_view) sets one. The GPU renderer paints
+    /// over it, so it shows only where the application's drawing leaves a
+    /// pixel untouched, and on the CPU renderer, which draws no hole, it shows
+    /// with the underlay.
     pub fn backdrop(mut self, color: glassmere_scene::Color) -> Self {
         self.backdrop = Some(color);
         self
@@ -244,12 +263,14 @@ impl<M> GpuView<M> {
 
     /// Scene commands painted after the backdrop and before the hole, in the
     /// view's own coordinates (its top left corner is `0, 0`), made for the
-    /// size the view was laid out at. They show where there is no GPU, such
-    /// as a note that says so. A change in them is a change in the scene where
-    /// the view is, which damages it: a scene that did not change has no
-    /// damage regions, and a renderer that is given damage calls a custom
-    /// draw only for the regions it overlaps. It is called each time the view
-    /// is declared, once it has a size.
+    /// size the view was laid out at the last time. They show where there is
+    /// no GPU, such as a note that says so. A change in them is a change in
+    /// the scene where the view is, which damages it: a scene that did not
+    /// change has no damage regions, and a renderer that is given damage calls
+    /// a custom draw only for the regions it overlaps. It is called each time
+    /// the view is declared, once the view has been laid out. A view that is
+    /// new has not been, so it is made on the declaration that the first one
+    /// asks the host for.
     pub fn underlay(mut self, underlay: impl Fn(Size) -> Vec<Primitive> + 'static) -> Self {
         self.underlay = Some(Box::new(underlay));
         self
@@ -265,9 +286,9 @@ impl<M> GpuView<M> {
 
     /// The message an event that reaches the view sends, or none for an
     /// event it does not take. Pointer positions are in the view's own
-    /// coordinates. Without it the view hears nothing. With it the view hears
-    /// the wheel, but does not keep it from a scroll area the view is in,
-    /// which scrolls as well.
+    /// coordinates. Without it the view hears nothing, and the wheel over it
+    /// scrolls what it is in. With it the view has the wheel, and a press on
+    /// it holds the pointer until the release.
     pub fn on_event(mut self, on_event: impl Fn(UiEvent) -> Option<M> + 'static) -> Self {
         self.on_event = Some(Box::new(on_event));
         self
@@ -278,28 +299,12 @@ impl<M> GpuView<M> {
     /// What the view paints at the size it was laid out at, which is zero
     /// the frame it appears, and until then there is nothing to draw into.
     pub(crate) fn paint(&self, laid_out: Size, listens: bool) -> CustomWidget {
-        let whole = Rect {
-            x: 0.0,
-            y: 0.0,
-            width: laid_out.width,
-            height: laid_out.height,
-        };
         let mut primitives = Vec::new();
-        if laid_out.width > 0.0 && laid_out.height > 0.0 {
-            if let Some(color) = self.backdrop {
-                primitives.push(Primitive::Quad {
-                    rect: whole,
-                    color,
-                    radius: 0.0,
-                });
-            }
-            if let Some(underlay) = &self.underlay {
-                primitives.extend(underlay(laid_out));
-            }
-            primitives.push(Primitive::Custom {
-                rect: whole,
-                id: self.id,
-            });
+        if laid_out.width > 0.0
+            && laid_out.height > 0.0
+            && let Some(underlay) = &self.underlay
+        {
+            primitives.extend(underlay(laid_out));
         }
         CustomWidget {
             size: self.size,
@@ -314,9 +319,12 @@ impl<M> GpuView<M> {
                 pointer: listens,
                 scroll: listens,
                 keyboard: listens && self.keyboard,
+                // Captures, so that the wheel over the view is the view's
+                // and does not also scroll what it is in.
+                capture: listens,
                 consume: listens,
-                ..EventArea::default()
             },
+            hole: Some(self.id),
         }
     }
 }

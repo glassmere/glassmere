@@ -683,7 +683,10 @@ impl Context {
             // these, and the first pop would move all of them to one twice as
             // big.
             let pops = 1 + usize::from(layer.is_some());
-            let room = widget.primitives.len() + pops;
+            let hole = widget
+                .hole
+                .filter(|_| node.bounds.width > 0.0 && node.bounds.height > 0.0);
+            let room = widget.primitives.len() + usize::from(hole.is_some()) + pops;
             scene.primitives.reserve_exact(room);
             scene.primitives.extend(
                 widget
@@ -691,6 +694,12 @@ impl Context {
                     .iter()
                     .map(|primitive| primitive.translated(offset)),
             );
+            if let Some(id) = hole {
+                scene.primitives.push(Primitive::Custom {
+                    rect: node.bounds,
+                    id,
+                });
+            }
         }
         self.paint_control(id, shown, &mut scene);
         let node = &self.nodes[&id];

@@ -1,7 +1,10 @@
-//! Pins what the README's opening snippet and its "Why this shape" table say:
-//! the snippet compiles and works, a quiet frame does not run the view, an
+//! Pins what the README and MIGRATION.md say about behaviour: the opening
+//! snippet compiles and works, a quiet frame does not run the view, an
 //! unchanged declaration skips layout and paint, a changed label damages only
-//! itself, and focus, undo history and a scroll offset survive a redeclaration.
+//! itself, focus, the selection, undo history and a scroll offset survive a
+//! redeclaration, a right-to-left row mirrors, and the changes that 0.2 made
+//! without a compile error (dock layout comments, the focus ring, scroll
+//! containers, the cursor and widgets with a pressed role).
 
 use glassmere::{App, AppOptions, Button, Effects, Primitive, Style, Ui, run};
 use glassmere_scene::Size;
@@ -37,6 +40,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     run(AppOptions::default(), Counter { count: 0 })
 }
 
+/// The README's counter counts, and a batch with no input does not run the view.
 #[test]
 fn readme_counter_counts_and_only_declares_when_it_must() {
     let mut harness = Harness::app(Size::new(400.0, 300.0), Counter { count: 0 });
@@ -49,6 +53,7 @@ fn readme_counter_counts_and_only_declares_when_it_must() {
     harness.by_label("Count: 1");
 }
 
+/// Declaring an unchanged view again lays out and paints nothing.
 #[test]
 fn an_unchanged_declaration_skips_layout_and_paint() {
     let mut harness = Harness::app(Size::new(400.0, 300.0), Counter { count: 0 });
@@ -120,6 +125,7 @@ fn notes() -> Harness<Notes> {
     )
 }
 
+/// A message that changes one label damages one rectangle, around that label.
 #[test]
 fn a_changed_label_damages_that_label_and_not_the_window() {
     let mut harness = notes();
@@ -139,6 +145,8 @@ fn a_changed_label_damages_that_label_and_not_the_window() {
     );
 }
 
+/// Focus, the selection, the undo history and a scroll offset survive
+/// redeclarations, among them one that removes a widget declared before them.
 #[test]
 fn focus_undo_history_and_scroll_offset_survive_redeclaration() {
     let mut harness = notes();
@@ -200,6 +208,7 @@ use glassmere::{
     WidgetBuilder,
 };
 
+/// `//` still starts a comment in a dock layout; a lone `/` is an error on its line.
 #[test]
 fn a_lone_slash_in_a_dock_layout_is_an_error_naming_its_line() {
     assert!(DockLayout::parse("dock v1 // header\nmain { } // trailing\n").is_ok());
@@ -349,6 +358,8 @@ fn a_scroll_container_takes_focus_only_while_it_scrolls_and_shows_the_arrow() {
     let mut harness = Harness::app(Size::new(300.0, 300.0), Views { tall: false });
     let area = harness.find(&["page", "area"]);
     assert!(!harness.action(area, Action::Focus));
+    harness.click(area);
+    assert_ne!(harness.context().focused(), Some(area));
     harness.press(Key::Tab);
     assert_ne!(harness.context().focused(), Some(area));
     assert_eq!(harness.context().cursor(area), Cursor::Default);
@@ -362,6 +373,19 @@ fn a_scroll_container_takes_focus_only_while_it_scrolls_and_shows_the_arrow() {
     let area = harness.find(&["page", "area"]);
     assert!(harness.action(area, Action::Focus));
     assert_eq!(harness.context().focused(), Some(area));
+    let offset = |harness: &Harness<Views>| {
+        harness
+            .context()
+            .node(harness.find(&["page", "area"]))
+            .and_then(|node| node.scroll)
+            .map_or(0.0, |scroll| scroll.offset)
+    };
+    assert_eq!(offset(&harness), 0.0);
+    harness.press(Key::ArrowDown);
+    let after_arrow = offset(&harness);
+    assert!(after_arrow > 0.0);
+    harness.press(Key::PageDown);
+    assert!(offset(&harness) > after_arrow);
     assert_eq!(harness.context().cursor(area), Cursor::Default);
 }
 
@@ -401,4 +425,50 @@ fn the_focus_ring_follows_how_focus_was_given() {
     harness.press_shift(Key::Tab);
     assert_eq!(harness.context().focused(), Some(tab));
     assert!(rings(&harness) > 0, "after a key that did something");
+}
+
+struct Mirror {
+    rtl: bool,
+}
+
+impl App for Mirror {
+    type Message = Nothing;
+
+    fn update(&mut self, _: Nothing, _: &mut Effects<'_, Nothing>) {}
+
+    fn view(&self, ui: &mut Ui<'_, Nothing>) {
+        let style = Style {
+            direction: self.rtl.then_some(glassmere::Direction::Rtl),
+            width: glassmere::Length::Px(300.0),
+            ..Style::default()
+        };
+        ui.keyed("row", |ui| {
+            ui.row(style, |ui| {
+                ui.keyed("first", |ui| ui.label("First"));
+                ui.keyed("second", |ui| ui.label("Second"));
+            });
+        });
+    }
+}
+
+/// A right-to-left row runs from the right: its first child is on the right of
+/// its second, where in a left-to-right row it is on the left.
+#[test]
+fn a_right_to_left_row_mirrors_its_children() {
+    let order = |rtl: bool| {
+        let harness = Harness::app(Size::new(400.0, 100.0), Mirror { rtl });
+        let x = |key: &str| {
+            harness
+                .context()
+                .node(harness.find(&["row", key]))
+                .unwrap()
+                .bounds
+                .x
+        };
+        (x("first"), x("second"))
+    };
+    let (first, second) = order(false);
+    assert!(first < second);
+    let (first, second) = order(true);
+    assert!(first > second);
 }

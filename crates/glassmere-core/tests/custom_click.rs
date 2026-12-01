@@ -29,6 +29,7 @@ fn pill(role: Role, checked: Option<bool>) -> impl FnOnce(&WidgetInput) -> Custo
         },
         primitives: Vec::new(),
         input: EventArea::default(),
+        ..CustomWidget::default()
     }
 }
 
@@ -202,6 +203,7 @@ fn a_widget_with_events_and_a_click_gets_both() {
                         pointer: true,
                         ..EventArea::default()
                     },
+                    ..CustomWidget::default()
                 })
                 .on_event(|event| match event {
                     glassmere_core::UiEvent::PointerDown(_) => {

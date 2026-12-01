@@ -1,6 +1,6 @@
 [package]
 name = "glassmere-win32"
-description = "The one crate with unsafe code: what Windows will only tell a window procedure."
+description = "The one library crate with unsafe code: what Windows will only tell a window procedure."
 keywords = ["gui", "windows", "win32", "snap-layouts"]
 categories = ["os::windows-apis", "gui"]
 version.workspace = true

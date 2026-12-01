@@ -593,7 +593,8 @@ pub struct Style {
     pub offset_end: Option<(f32, f32)>,
     /// Whether the node can take focus, by a click or by Tab. `false` keeps a
     /// widget that is focusable by kind, a divider or a scroll container,
-    /// out of the focus order, and a click on it leaves focus where it was.
+    /// out of the focus order, and a click on it takes focus away from what had
+    /// it, as a click on nothing does.
     /// It still reacts to the pointer. A container that scrolls nothing is
     /// not focusable whatever this says.
     pub focusable: bool,

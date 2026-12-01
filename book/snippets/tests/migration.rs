@@ -30,8 +30,8 @@ fn boxed_style_fields() -> Style {
 fn describe(role: Role) -> &'static str {
     match role {
         Role::Button => "a button",
-        // A match on a `#[non_exhaustive]` enum needs an arm for the
-        // rest, because the enum can gain variants.
+        // A variant can be added in any release, so a match on a
+        // `#[non_exhaustive]` enum needs an arm for the rest.
         _ => "something else",
     }
 }

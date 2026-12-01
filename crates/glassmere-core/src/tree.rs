@@ -583,6 +583,14 @@ impl Node {
     fn takes_pointer(&self) -> bool {
         !self.hidden
             && (self.style.blocks_pointer
+                // A view the application draws into, and listens to the
+                // pointer: a press on it is its own, and holds the pointer
+                // until it is released, wherever it goes.
+                || self.enabled
+                    && self
+                        .custom
+                        .as_ref()
+                        .is_some_and(|widget| widget.hole.is_some() && widget.input.pointer)
                 || self.focus_kind()
                 || self.activatable()
                 || (self.enabled

@@ -36,6 +36,7 @@ impl<'a, M: 'static> Ui<'a, M> {
                 .node(id)
                 .map_or_else(glassmere_scene::Rect::default, |node| node.bounds);
             input.size = glassmere_scene::Size::new(bounds.width, bounds.height);
+            input.known = true;
             input.hovered = self.context.hovered() == Some(id);
             input.focused = self.context.focused() == Some(id);
             input.pressed = self.context.pressed(id);
@@ -87,27 +88,34 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// A rectangle the application fills with its own GPU drawing. See
     /// [`GpuView`](crate::GpuView): `style` sizes it like any other leaf, and
     /// what the GPU renderer draws into it is what was registered for the
-    /// view's id with `Renderer::set_custom_draw`. The first declaration of a
-    /// view paints nothing, because the view has no size yet, and asks the
-    /// host for another frame with [`Ui::request_redraw`].
+    /// view's id with `Renderer::set_custom_draw`. The hole follows the
+    /// view's bounds as the layout has them when the scene is built. The
+    /// underlay is made for the size of the last layout, which a view that
+    /// has just appeared does not have yet, so the first declaration of a
+    /// view asks the host for one more frame with [`Ui::request_redraw`].
     #[track_caller]
     pub fn gpu_view(&mut self, style: Style, view: crate::GpuView<M>) -> Response<'a> {
-        let mut view = view;
+        let (mut style, mut view) = (style, view);
         let on_event = view.on_event.take();
         let listens = on_event.is_some();
-        // A view is laid out before it knows its size, so it has nothing to
-        // draw into the first time it is declared. Another frame, which the
-        // host is asked for below, declares it again at the size it got.
-        let unsized_yet = core::cell::Cell::new(false);
+        // The backdrop is the node's own background, which a style of the
+        // caller's takes precedence over.
+        if style.background.is_none() {
+            style.background = view.backdrop;
+        }
+        // A view that is new has no layout to read a size from. Another
+        // frame, which the host is asked for below, declares it again at
+        // the size it got, so that its underlay is made for it.
+        let appeared = core::cell::Cell::new(false);
         let widget = crate::WidgetBuilder::new(|input: &crate::WidgetInput| {
-            unsized_yet.set(input.size.width <= 0.0 || input.size.height <= 0.0);
+            appeared.set(!input.known);
             view.paint(input.size, listens)
         });
         let response = match on_event {
             Some(on_event) => self.widget(style, widget.on_event(on_event)),
             None => self.widget(style, widget),
         };
-        if unsized_yet.get() {
+        if appeared.get() {
             self.request_redraw();
         }
         response

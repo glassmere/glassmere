@@ -184,3 +184,18 @@ fn audit_r8_event_log() {
     assert!(harness.query_label("toggled() = true").is_none());
     std::fs::remove_file(path).unwrap();
 }
+
+/// An index past the end of the palette or of the preview sizes chooses the
+/// last one; it does not stop the designer.
+#[test]
+fn audit_r8_a_palette_or_size_index_past_the_end_chooses_the_last() {
+    let (mut harness, path) = open("clamp", VIEW);
+    harness.send(Msg::Palette(40));
+    harness.send(Msg::Size(40));
+    // Adding with the palette choice and drawing the preview both read the
+    // chosen entries.
+    harness.send(Msg::Select(0));
+    harness.send(Msg::Add(true));
+    harness.run();
+    std::fs::remove_file(path).unwrap();
+}

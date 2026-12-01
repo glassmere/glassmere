@@ -205,7 +205,7 @@ fn the_hole_is_where_the_view_was_laid_out_in_window_coordinates() {
 }
 
 #[test]
-fn the_first_declaration_has_no_hole_and_asks_for_another_frame() {
+fn the_first_declaration_has_its_hole_and_asks_for_another_frame_for_the_underlay() {
     let page = Page {
         label: true,
         backdrop: true,
@@ -214,9 +214,11 @@ fn the_first_declaration_has_no_hole_and_asks_for_another_frame() {
     };
     let asked = page.asked.clone();
     let mut ui = Harness::app(Size::new(800.0, 600.0), page);
-    // Declared once, at no size: nothing to draw into, and the host is asked
-    // for another frame.
-    assert!(holes(&ui).is_empty());
+    // Declared once, at no size: the hole is the node's own bounds when the
+    // scene is built, so it is there already. The underlay is made for the
+    // size of the last layout, which there is not yet, so it was not asked,
+    // and the host is asked for another frame.
+    assert_eq!(holes(&ui).len(), 1);
     assert!(asked.borrow().is_empty(), "the underlay was not asked");
     assert!(ui.context().animating());
 
@@ -235,7 +237,7 @@ fn a_view_that_appears_later_asks_again() {
     });
     assert!(!ui.context().animating());
     ui.send(Msg::Appear);
-    assert!(holes(&ui).is_empty());
+    assert_eq!(holes(&ui).len(), 1);
     assert!(ui.context().animating());
     ui.run();
     assert_eq!(holes(&ui).len(), 1);
@@ -386,6 +388,26 @@ fn the_wheel_over_a_view_with_a_handler_reaches_it() {
     );
 }
 
+/// A view that listens has the wheel to itself: what it is in does not also
+/// scroll, so a viewport that zooms on the wheel does not move the page.
+#[test]
+fn the_wheel_over_a_view_with_a_handler_does_not_scroll_what_it_is_in() {
+    let mut ui = started(Page {
+        label: true,
+        listens: true,
+        scrolling: true,
+        ..Page::default()
+    });
+    let node = ui.by_label("Scene");
+    hover_at(&mut ui, node, 30.0, 20.0);
+    ui.event(Event::Scroll {
+        delta_x: 0.0,
+        delta_y: 30.0,
+    });
+    ui.run();
+    assert_eq!(scrolled(&ui), 0.0);
+}
+
 #[test]
 fn keys_and_text_need_keyboard_and_a_handler() {
     // Off by default: the view is not a stop in the tab order, and a key
@@ -449,7 +471,7 @@ fn a_view_with_flex_takes_the_room_that_is_left() {
 }
 
 #[test]
-fn a_press_on_a_view_does_not_hold_the_pointer() {
+fn a_press_on_a_view_holds_the_pointer_until_it_is_released() {
     let mut ui = started(Page {
         label: true,
         listens: true,
@@ -460,12 +482,20 @@ fn a_press_on_a_view_does_not_hold_the_pointer() {
     ui.event(Event::PointerDown);
     ui.run();
     ui.app_mut().heard.clear();
-    // Moves and the release outside the view are not the view's.
+    // The press holds the pointer, so the release outside the view is the
+    // view's too.
     ui.event(Event::PointerMoved(Point { x: 790.0, y: 590.0 }));
     ui.run();
     ui.event(Event::PointerUp);
     ui.run();
-    assert!(ui.state().heard.is_empty(), "{:?}", ui.state().heard);
+    assert!(
+        ui.state()
+            .heard
+            .iter()
+            .any(|event| matches!(event, UiEvent::PointerUp(_))),
+        "{:?}",
+        ui.state().heard
+    );
 }
 
 #[test]
