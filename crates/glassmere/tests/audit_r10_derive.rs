@@ -133,7 +133,7 @@ fn shown(h: &Harness<App>, name: &str) -> String {
 
 #[test]
 fn numbers_step_by_one_integers_show_no_decimals_and_optional_numbers_start_in_range() {
-    let h = Harness::app(
+    let mut h = Harness::app(
         Size::new(600.0, 800.0),
         App {
             state: PropertyGridState::default(),
@@ -148,13 +148,7 @@ fn numbers_step_by_one_integers_show_no_decimals_and_optional_numbers_start_in_r
             },
         },
     );
-    let numeric = |label: &str| {
-        h.context()
-            .node(h.by_label(label))
-            .unwrap()
-            .numeric
-            .unwrap()
-    };
+    let numeric = |name: &str| h.context().node(field(&h, name)).unwrap().numeric.unwrap();
     // A number steps by 1 unless `step` says otherwise.
     assert_eq!(numeric("Plain").step, 1.0);
     assert_eq!(numeric("Stepped").step, 0.25);
@@ -173,6 +167,12 @@ fn numbers_step_by_one_integers_show_no_decimals_and_optional_numbers_start_in_r
     // Setting an optional number gives zero within the range: the nearest bound.
     assert_eq!(shown(&h, "Ranged"), "5");
     assert_eq!(shown(&h, "Below"), "-2");
+    for row in ["row:Ranged", "row:Below"] {
+        let set = h.find(&["grid", "$rows", row, "$editor", "$set"]);
+        h.click(set);
+    }
+    assert_eq!(h.state().numbers.ranged, Some(5));
+    assert_eq!(h.state().numbers.below, Some(-2.0));
     assert_eq!(
         <Side as PropertyChoice>::NAMES,
         ["Top", "Bottom edge", "Top left"]

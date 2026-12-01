@@ -120,6 +120,11 @@ fn password_and_reveal() {
     h.focus(field);
     h.event(Event::Text(TextEdit::SelectAll));
     println!("masked: selected {:?}", h.context().selected_text());
+    for node in h.context().snapshots() {
+        if node.semantics.label == "Pw" {
+            println!("masked node {:?} {:?}", node.semantics.role, node.value);
+        }
+    }
     let reveal = h.find(&["pw", "$reveal"]);
     h.click(reveal);
     h.focus(field);

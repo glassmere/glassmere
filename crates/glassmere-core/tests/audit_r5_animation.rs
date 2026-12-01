@@ -3,8 +3,8 @@
 
 use glassmere_core::Label;
 use glassmere_core::{
-    Animation, Context, Easing, Effect, Keyframe, Length, MonospaceMeasurer, Repeat, Style,
-    Transform, Transition, Ui,
+    Animation, Context, Easing, Effect, Keyframe, MonospaceMeasurer, Repeat, Style, Transform,
+    Transition, Ui,
 };
 use glassmere_scene::{Affine, Color, Point, Primitive, Rect, Size};
 use std::time::Duration;
@@ -267,7 +267,7 @@ fn repeat_counts_end_on_the_last_keyframe_unless_alternating_ends_on_a_backwards
     // Once holds the last keyframe; a count of zero plays once.
     assert_eq!(opacity_after(Repeat::Once, false, 500), (0.0, false));
     assert_eq!(opacity_after(Repeat::Once, true, 500), (0.0, false));
-    assert_eq!(opacity_after(Repeat::Count(0), false, 50).1, true);
+    assert!(opacity_after(Repeat::Count(0), false, 50).1);
     assert_eq!(opacity_after(Repeat::Count(0), false, 500), (0.0, false));
     assert_eq!(opacity_after(Repeat::Count(3), false, 500), (0.0, false));
     // Three alternating runs end forwards, two end backwards.
@@ -336,5 +336,4 @@ fn an_exit_effect_ends_at_the_effect_opacity_times_the_resting_opacity() {
         .collect();
     let product: f32 = opacities.iter().product();
     assert!(close(product, 0.5 * 0.505), "{opacities:?}");
-    let _ = Length::Auto;
 }
