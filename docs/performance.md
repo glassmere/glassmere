@@ -4,37 +4,34 @@ What makes a frame expensive here, what it costs, and how to see it. [Measuring 
 
 ## The five phases of a frame
 
-A frame runs the view, reconciles what it declared against the retained tree, lays out what moved, paints what changed and hands the scene to a renderer. Each phase can be skipped, and skipping is the whole design.
+A frame runs the view, reconciles what it declared against the retained tree, lays out what moved, paints what changed and hands the scene to a renderer. Each phase can be skipped.
 
 | Phase | Runs when | What makes it expensive | What to do about it |
 | --- | --- | --- | --- |
-| Declare | Every frame the host asks for one: input arrived, a message arrived, an animation is running, or the application asked. A wheel step over a plain scroll area is not one: nothing the view reads has moved. | The view itself, plus one `Element` per widget it declares. | `Ui::memo` skips a subtree whose state has not changed. `App::view_state` skips the whole view after a message that changes nothing it reads, and `Ui::bound_label` keeps a label current without it (see [state](state.md#declaring-nothing)). Virtualized collections declare only what is visible, whatever the model's size. |
-| Reconcile | With the declaration. | Matching keys against the retained children, one map lookup per widget. | Stable keys. A key that changes every frame destroys and recreates the node, and its scroll, focus and animation state with it. |
-| Layout | Only when a declaration changed something layout depends on: size, spacing, text that measures differently. | Taffy over the dirty subtree, plus the text measurer. | Do not change sizes for a cosmetic state. A colour change alone never reaches layout. |
-| Paint | When anything changed that is drawn: layout, colour, text, focus, hover. | One chunk per node; unchanged subtrees reuse the chunk they had. | The inspector's Repaints overlay shows what repainted. |
-| Present | When the scene changed. | Uploading changed buffers and drawing; with damage, only the changed pixels are cleared and drawn. | Nothing usually. Damage is automatic. |
+| Declare | When something the view reads may have changed, for example when a message reached `update` (unless `App::view_state` says it changed nothing the view reads), input arrived that no handler answers, the window changed size, `Ui::request_redraw` was called, or hover, focus or a press moved on or off a widget the view observed. A frame that only runs an animation, moves the pointer between widgets the view did not observe, or takes a wheel step over a plain scroll area does not run the view. | The view itself, plus one `Element` for each widget or container it declares. | `Ui::memo` skips a subtree whose state has not changed. `App::view_state` skips the whole view after a message that changes nothing it reads, and `Ui::bound_label` keeps a label current without it (see [state](state.md#declaring-nothing)). Virtualized collections declare only what is visible, whatever the model's size. |
+| Reconcile | With the declaration. | Matching each declared key with the retained child in the same place, and, once one is not there, with a map of the children not yet matched. | Stable keys. A key that changes every frame destroys and recreates the node, and its scroll offset, focus and animation state with it. |
+| Layout | Only when a declaration changed something layout depends on: size, spacing, text that measures differently. | Taffy, which keeps what it computed for subtrees that did not change, plus the text measurer. | Do not change sizes for a cosmetic state. A colour change alone never reaches layout. |
+| Paint | When anything changed that is drawn: layout, colour, text, focus, hover. | One chunk per node; a node whose paint did not change reuses the chunk it had. | The inspector's Repaints checkbox outlines what repainted. |
+| Present | When the scene changed. | Uploading the buffers of a changed scene and drawing; where the renderer honours damage, only the damaged regions are cleared and drawn. | Nothing. The context reports the damage. |
 
-A node that its ancestors clip away is not painted, nor is what is inside it, so a long list in a scroll area paints what shows. It is still declared, laid out and kept in the tree: a list of thousands of rows is cheap to scroll and costs a declaration of every row each time the view runs. Past a thousand or so rows, use a virtual list, which declares only the rows in view, or put the rows in a `Ui::memo` so that the view does not declare them again while they are unchanged.
+A node that its ancestors clip away is not painted, nor is what is inside it, so a long list in a scroll area paints what shows. The exceptions are a popup or popover, a node that is animating, has a transform, a shadow or less than full opacity, and a node that is `Style::unclipped`. A clipped row is still declared, laid out and kept in the tree: a wheel step over a long list declares nothing, but the view declares every row each time it runs. For a long list, use a virtual list, which declares only the rows in view, or put the rows in a `Ui::memo` so that the view does not declare them again while they are unchanged.
 
 Text shaping happens inside declare, layout and paint rather than beside them, and is timed separately, so a frame that is slow because of text says so.
 
 ## What a frame costs
 
-From `cargo run -p glassmere-core --example bench --release`, which runs the four hardest cases headlessly, without a GPU or a font stack:
+From `cargo run -p glassmere-core --example bench --release`, which runs a table, a tree, a text file and an animation headlessly, without a GPU or a font stack, and prints a CSV row for each phase of them:
 
 | Case | Frame | Declared |
 | --- | --- | --- |
-| A table of 1,000,000 rows, still | 0.53 ms | 353 elements, 2.3 kB |
-| The same table, scrolled a page at a time | 1.15 ms | 373 elements, 2.5 kB |
+| A table of 1,000,000 rows, revealing the row ten further on each frame | 1.15 ms | 373 elements, 2.5 kB |
 | The same table, jumping to a random row each frame | 1.40 ms | 373 elements, 2.6 kB |
-| A tree of 100,000 nodes, all expanded | 0.18 ms | 131 elements, 1.1 kB |
 | The same tree, scrolled | 0.36 ms | 139 elements, 1.3 kB |
 | The same tree, collapsing and expanding a branch | 6.0 ms | 131 elements, 1.1 kB |
-| A 3.2 MB text file, opening it | 47 µs | 2 elements |
 | The same file, typing in it | 40 µs | 2 elements |
 | 400 elements, all animating | 0.9 ms | 401 elements, 3.1 kB |
 
-That table was measured before 0.1.8. The same benchmark on one other machine (four cores at 2.1 GHz, with other builds running beside it), as the mean frame over three runs of each version:
+A frame with no input declares nothing: the example's phases without input (`still`, `expanded`, `open`) report 0 elements. The same benchmark on one other machine (four cores at 2.1 GHz, with other builds running beside it), as the mean frame over three runs of each version:
 
 | Case | 0.1.7 | 0.1.8 |
 | --- | --- | --- |
@@ -45,7 +42,7 @@ That table was measured before 0.1.8. The same benchmark on one other machine (f
 | A 3.2 MB text file, typing in it | 8.0 to 9.2 ms | 25 to 28 µs |
 | The tree, collapsing and expanding a branch | 3.7 to 6.0 ms | 3.7 to 4.2 ms (the application's model, unchanged) |
 
-Two things to read out of that table. First, size costs nothing that is not on screen: a million rows and a hundred thousand nodes declare a few hundred elements, because only the viewport is realized. Second, the one slow case is the tree's collapse, and that is the application's model rebuilding its visible order over 100,000 nodes, not the framework.
+Two things to read out of that table. First, size costs nothing that is not on screen: a million rows and a hundred thousand nodes declare a few hundred elements, because only the viewport is realized. Second, the one slow case is the tree's collapse, and the work in it is `TreeModel::set_expanded`, which `update` calls and which rebuilds the visible order over the 100,000 nodes, not the declaration of 131 elements.
 
 ## Startup
 
