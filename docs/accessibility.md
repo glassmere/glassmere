@@ -12,12 +12,16 @@ pub struct Semantics {
     pub focusable: bool,       // in the tab order, and takes the keyboard
     pub value: Option<String>, // what it holds, read after the label
     pub numeric: Option<NumericValue>,  // where that sits on a scale
+    pub checked: Option<bool>,   // on or off, for a checkbox or a switch
+    pub selected: Option<bool>,  // the chosen one, for a radio, a tab or an option
+    pub expanded: Option<bool>,  // open or closed, for a disclosure or a menu button
+    pub switch: bool,            // a Checkbox reported as a switch
 }
 ```
 
-Built-in controls fill this in. A button's label is its text, a slider reports its value and range, a list reports its rows and which is selected, a toast is a live region so it is announced without stealing focus, a modal dialog hides what is behind it.
+Built-in controls fill this in. A button's label is its text, a slider reports its value and range, a list reports its rows and which is selected, a toast is a live region so it is announced without stealing focus, a modal dialog is reported as modal and traps focus.
 
-A control that ends up with no name is reported as an `Inaccessible` diagnostic, in debug builds, with the path to the node. That is the check that catches an icon button before a user does.
+An enabled button, text field, check box, radio button, slider, combo box, menu button or tab that ends up with no name, or with only symbols for one, and has no tooltip, is reported as an `Inaccessible` diagnostic, with the path to the node. Diagnostics are on in debug builds. That is the check that catches an icon button before a user does.
 
 ## Naming things
 
@@ -27,7 +31,7 @@ A control that ends up with no name is reported as an `Inaccessible` diagnostic,
 
 ## The keyboard
 
-Tab and Shift+Tab move between focusable nodes in declaration order. A focus scope traps the keyboard inside a dialog or a panel and restores what had it when the scope goes away. Arrow keys move within a group: a radio set, a list, a menu, a tab strip. Escape dismisses a popup, a menu or a dialog.
+Tab and Shift+Tab move between focusable nodes in declaration order. A focus scope (`Ui::focus_scope`) can trap Tab inside a panel, restore the focus to what had it when the scope goes away, and turn on arrow-key navigation among its widgets; a modal dialog traps Tab as well. Arrow keys move within a group: a radio set, a list, a menu, a tab strip. Escape dismisses a popup, a menu or a dialog.
 
 Tab and Escape are never consumed by an event area or a widget of the application's own, so nothing can trap the keyboard.
 
@@ -44,7 +48,7 @@ A text field, a number field, a text area, a code editor and a rich text editor 
 - `Context::editor_text` returns the shaped lines of an editor: for each visual line its text, its box, its direction, the length, position and width of every character (a grapheme cluster), and where its words start in the line. It walks every declared line, so it is not part of `NodeSnapshot`, which the host reads for hover and cursor on every frame; the accessibility adapter asks for it per editor when it builds the tree and when it receives `SetTextSelection`. The host turns each line into a text run child of the editor, cuts a line of more than 255 characters into linked runs, and sets the editor's text selection from the selection of the result.
 - A run's id is made of the editor, the paragraph, the wrapped line in the paragraph and the piece of a long line, not of its place in the list, so a line keeps its id when other lines scroll in or out of a text area's window. Inserting a line above renumbers the paragraphs below it, so those ids do change.
 - A single-line field is a `TextInput` (a `SpinButton` for a number field). A text area, a code editor and a rich editor are a `MultilineTextInput`: one run per line, and a wrapped paragraph of the rich editor has one per visual line. The line break at the end of a paragraph is a character of the run, as the platform expects.
-- The caret is the selection with `anchor == focus`. While an IME composes, the caret is after the preedit text. An editor with several cursors reports the primary one.
+- The caret is the selection with `anchor == focus`. While an IME composes, the caret is after the preedit text; a single-line field puts it where the input method says its cursor is inside the preedit text, when it says. An editor with several cursors reports the primary one.
 - A text area and a code editor declare only the lines around their view, so only those are readable; scrolling declares others. The selection is reported only when both of its ends are in declared lines, and `SetSelection` is refused unless both ends are, because an end outside the window cannot be told from its edge.
 - `SetSelection` is refused while text is being composed, in a field, a text area and a rich editor alike.
 - A password field is a `PasswordInput` that reads as bullets. It has no text runs, no selection and no word boundaries, so nothing is read by character or word and no character of it reaches the platform.
@@ -56,13 +60,14 @@ A text field, a number field, a text area, a code editor and a rich text editor 
 let mut harness = Harness::app(size, app);
 harness.run();
 assert_eq!(harness.by_label("Save"), harness.find(&["toolbar", "save"]));
-assert!(harness.snapshot_accessibility().contains("Slider \"Gain\" value=\"70%\" number=70.0"));
+assert!(harness.snapshot_accessibility().contains("Slider \"Gain\" number=70.0"));
 harness.action(harness.by_label("Save"), Action::Activate);
+harness.run(); // an action is handled by the next batch
 ```
 
-`snapshot_accessibility` prints the whole tree with roles, names, values, checked and selected states and what has focus, which is what a snapshot test should assert on rather than pixels. `by_label` finds a node the way assistive technology would, so a test that cannot find a control is a control a screen reader cannot find either.
+`snapshot_accessibility` prints the whole tree with roles, names, values, numbers, checked, selected and expanded states and what has focus, which is what a snapshot test should assert on rather than pixels. `by_label` finds a node the way assistive technology would, so a test that cannot find a control is a control a screen reader cannot find either.
 
-`Action` is the platform's vocabulary: `Focus`, `Activate`, `Increment`, `Decrement`, `Expand`, `Collapse`, `SetText`, `SetNumber`, `SetSelection`, `ScrollIntoView`, `StartDrag`, `Drop`. Everything a pointer can do, an action can do, which is both how assistive technology drives the window and how the tests do.
+`Action` is the platform's vocabulary: `Focus`, `Activate`, `Increment`, `Decrement`, `Expand`, `Collapse`, `SetText`, `SetNumber`, `SetSelection`, `ScrollBy`, `ScrollTo`, `ScrollByX`, `ScrollToX`, `ScrollIntoView`, `StartDrag`, `Drop`. It is how assistive technology drives the window and how the tests do.
 
 ## A widget of your own
 

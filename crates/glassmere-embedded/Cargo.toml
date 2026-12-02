@@ -5,6 +5,8 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/glassmere-embedded"
 readme = "README.md"
 description = "Software renderer for glassmere scenes on microcontrollers: no_std, a plain framebuffer, built-in bitmap fonts."
 keywords = ["gui", "embedded", "no-std", "renderer", "framebuffer"]
@@ -23,6 +25,11 @@ libm.workspace = true
 [dev-dependencies]
 glassmere-core.workspace = true
 glassmere-render-cpu.workspace = true
+
+# It drives `EmbeddedUi`, which is there only with the `ui` feature.
+[[test]]
+name = "audit_w3_embedded"
+required-features = ["ui"]
 
 [lints]
 workspace = true

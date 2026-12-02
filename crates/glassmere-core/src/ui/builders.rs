@@ -23,6 +23,7 @@ pub struct Label {
 }
 
 impl Label {
+    /// A label showing `text` in `Style::default()`, not selectable.
     pub fn new(text: impl Into<String>) -> Self {
         Self {
             text: text.into(),
@@ -72,6 +73,8 @@ impl<M> Default for Button<M> {
 }
 
 impl<M> Button<M> {
+    /// An enabled button showing `text`, which is also its accessible name. It
+    /// sends nothing until [`Button::on_click`] gives it a message.
     pub fn new(text: impl Into<String>) -> Self {
         Self {
             text: text.into(),
@@ -127,6 +130,8 @@ impl<M> Default for Link<M> {
 }
 
 impl<M> Link<M> {
+    /// An enabled link showing `text`, which is also its accessible name. It
+    /// sends nothing until [`Link::on_click`] gives it a message.
     pub fn new(text: impl Into<String>) -> Self {
         Self {
             text: text.into(),
@@ -170,6 +175,8 @@ pub struct RangeSlider {
 }
 
 impl RangeSlider {
+    /// A range slider. The label is written above the track and names the two
+    /// thumbs.
     pub fn new(label: impl Into<String>) -> Self {
         Self {
             label: label.into(),
@@ -263,6 +270,8 @@ pub struct ComboBox {
 }
 
 impl ComboBox {
+    /// A drop-down. The label names it for a screen reader; the field itself
+    /// shows the selected item.
     pub fn new(label: impl Into<String>) -> Self {
         Self {
             label: label.into(),
@@ -287,6 +296,8 @@ pub struct Progress {
 }
 
 impl Progress {
+    /// A progress bar. The label is what a screen reader announces, and is not
+    /// drawn.
     pub fn new(label: impl Into<String>) -> Self {
         Self {
             label: label.into(),
@@ -314,6 +325,8 @@ pub struct Spinner {
 }
 
 impl Spinner {
+    /// A spinner. The label is what a screen reader announces, and is not
+    /// drawn.
     pub fn new(label: impl Into<String>) -> Self {
         Self {
             label: label.into(),
@@ -339,6 +352,7 @@ pub struct Switch {
 }
 
 impl Switch {
+    /// A switch. The label is written beside it and is its accessible name.
     pub fn new(label: impl Into<String>) -> Self {
         Self {
             label: label.into(),
@@ -365,6 +379,8 @@ pub struct Checkbox {
 }
 
 impl Checkbox {
+    /// A check box. The label is written beside the box and is its accessible
+    /// name.
     pub fn new(label: impl Into<String>) -> Self {
         Self {
             label: label.into(),
@@ -390,6 +406,8 @@ pub struct Radio {
 }
 
 impl Radio {
+    /// A radio button. The label is written beside it and is its accessible
+    /// name.
     pub fn new(label: impl Into<String>) -> Self {
         Self {
             label: label.into(),
@@ -411,11 +429,15 @@ impl Radio {
 /// and states in `tab`.
 #[derive(Clone, Debug, Default)]
 pub struct TabStyle {
+    /// The style of every tab.
     pub tab: Style,
+    /// The style of the selected tab, in place of `tab`.
     pub active: Style,
 }
 
 impl TabStyle {
+    /// A tab style from the style of every tab and the style of the selected
+    /// one.
     pub fn new(tab: Style, active: Style) -> Self {
         Self { tab, active }
     }
@@ -432,6 +454,8 @@ pub struct Collapsible {
 }
 
 impl Collapsible {
+    /// A collapsible section. The label is written in the header and is its
+    /// accessible name.
     pub fn new(label: impl Into<String>) -> Self {
         Self {
             label: label.into(),
@@ -635,6 +659,7 @@ pub struct AppBar {
 }
 
 impl AppBar {
+    /// An app bar with the window's title and no menu.
     pub fn new() -> Self {
         Self::default()
     }

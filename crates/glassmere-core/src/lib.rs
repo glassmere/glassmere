@@ -1,8 +1,11 @@
 //! Stable identity, reconciliation, layout, input, and semantic metadata.
 #![no_std]
 #![forbid(unsafe_code)]
+#![warn(missing_docs)]
 extern crate alloc;
-#[cfg(feature = "std")]
+// The test harness is built on `std`, so the unit tests may use it even when
+// the crate does not.
+#[cfg(any(feature = "std", test))]
 extern crate std;
 
 mod animation;
@@ -87,7 +90,7 @@ pub use reactive::{GraphNode, Memo, Signal, StateKind, Store, TextSource};
 pub use rich_document::{
     Block, BlockKind, InlineRun, Mark, Marks, RichDocument, RichMotion, RichPosition,
 };
-pub use rich_editor::{RichEditorOptions, RichEditorResponse, RichOp};
+pub use rich_editor::{RichEditorOptions, RichEditorResponse, RichGranularity, RichOp};
 pub use rich_text::{RichRun, RichText};
 pub use selection::{Indentation, Motion, Selection};
 pub use style::{
@@ -100,7 +103,9 @@ pub use stylesheet::{StyleSheet, StyleSheetError};
 pub use task::{Cancel, TaskSender, Tasks};
 #[cfg(feature = "std")]
 pub use text_area::{CodeEditorOptions, FindState, Highlighter};
-pub use text_area::{Diagnostic, EditorCommand, FindEdit, HighlightSpan, Severity, TextOp};
+pub use text_area::{
+    Diagnostic, EditorCommand, FindEdit, Granularity, HighlightSpan, Severity, TextOp,
+};
 pub use theme::{TOKENS, Theme};
 #[cfg(feature = "std")]
 pub use toast::ToastSender;
@@ -121,5 +126,5 @@ pub use ui::{
     GestureBuilder, Label, Link, Progress, PropertyGrid, Radio, RangeSlider, Response, Spinner,
     Switch, TabStyle, TextInput, Ui, WindowButtons, suggest,
 };
-pub use widget::{CustomWidget, WidgetBuilder, WidgetInput};
+pub use widget::{CustomWidget, GpuView, WidgetBuilder, WidgetInput};
 pub use window::{ResizeEdge, WindowCommand, WindowId, WindowInfo, WindowRequest};

@@ -1082,7 +1082,11 @@ impl Context {
             return Some(false);
         }
         match action {
-            Action::SetText(text) if node.editor.is_some() => {
+            // Selectable text has an editor to select with, and no text of
+            // its own to replace.
+            Action::SetText(text)
+                if node.editor.is_some() && !matches!(node.control, Control::SelectableText) =>
+            {
                 let selected = self.edit(target, TextEdit::SelectAll);
                 Some(self.edit(target, TextEdit::Insert(text.clone())) || selected)
             }

@@ -1,0 +1,160 @@
+//! The "after" code of MIGRATION.md. Each function is one section of it, and
+//! it compiles against the version the guide is for, so the guide cannot
+//! describe an API that is not there. Keep the two in step.
+#![allow(dead_code)]
+
+use glassmere::{
+    App, AppOptions, Button, Cap, Color, CustomWidget, Dash, Effects, EventArea, Fill, FrameStats,
+    Join, Key, Path, Point, Primitive, Role, Semantics, Size, Stroke, Style, TextDocument,
+    TextStyle, Transition, Ui, WidgetBuilder,
+};
+use glassmere_testing::Harness;
+
+// ANCHOR: boxed
+fn boxed_style_fields() -> Style {
+    // The setter is unchanged:
+    let by_setter = Style::default().transition(Transition::new(150));
+
+    // Assigning the field wraps the value in a box:
+    let by_field = Style {
+        transition: Some(Box::new(Transition::new(150))),
+        ..Style::default()
+    };
+
+    assert_eq!(by_setter.transition, by_field.transition);
+    by_setter
+}
+// ANCHOR_END: boxed
+
+// ANCHOR: non_exhaustive
+fn describe(role: Role) -> &'static str {
+    match role {
+        Role::Button => "a button",
+        // A variant can be added in any release, so a match on a
+        // `#[non_exhaustive]` enum needs an arm for the rest.
+        _ => "something else",
+    }
+}
+// ANCHOR_END: non_exhaustive
+
+// ANCHOR: read_only
+fn read_only(stats: glassmere::FrameStats) -> u64 {
+    let FrameStats { frame, .. } = stats; // the `..` is now required
+    frame
+}
+// ANCHOR_END: read_only
+
+// ANCHOR: literals
+fn literals() -> (AppOptions, Semantics, TextStyle) {
+    (
+        // Ends with the defaults, so a field added later does not break it.
+        AppOptions {
+            title: "My app".into(),
+            ..AppOptions::default()
+        },
+        Semantics {
+            role: Role::Image,
+            label: "Chart".into(),
+            ..Semantics::default()
+        },
+        TextStyle {
+            font_size: 14.0,
+            ..TextStyle::default()
+        },
+    )
+}
+// ANCHOR_END: literals
+
+// ANCHOR: strokes
+fn strokes(path: Path, color: Color) -> Primitive {
+    // 0.1.9: path.with_cap(LineCap::Round).with_join(LineJoin::Round).dashed(&[6.0, 4.0], 0.0)
+    // The path is only a shape. How it is stroked is the stroke's business:
+    Primitive::Path {
+        path,
+        // `fill` holds a brush and a rule; a colour converts into one.
+        fill: Some(color.into()),
+        stroke: Some(Stroke {
+            width: 3.0,
+            color,
+            cap: Cap::Round,
+            join: Join::Round,
+            dash: Some(Dash::new([6.0, 4.0])),
+            ..Stroke::default()
+        }),
+    }
+}
+
+fn fills() -> Option<Fill> {
+    Some(Color::rgb(26, 156, 143).into())
+}
+// ANCHOR_END: strokes
+
+// ANCHOR: removed
+fn removed(document: &TextDocument, harness: &mut Harness<Nothing>) {
+    // `TextDocument::rope` is gone; the document answers for its own text.
+    let _all: String = document.text();
+    let _first: String = document.line(0);
+    let _length: usize = document.len_chars();
+
+    // `Harness::state_mut` is gone.
+    let _app: &mut Nothing = harness.app_mut();
+}
+// ANCHOR_END: removed
+
+// ANCHOR: pressed
+fn painted_checkbox<M: Clone + 'static>(
+    toggle: M,
+) -> WidgetBuilder<impl FnOnce(&glassmere::WidgetInput) -> CustomWidget, M> {
+    // A widget with the role of a checkbox is pressed like a button: a click,
+    // Enter and Space activate it, once. Ask for that with `on_click`
+    // instead of handling Enter and Space in `on_event`: a widget that
+    // listens to the keyboard now hears a key and then an `Activate` for
+    // each press.
+    WidgetBuilder::new(|input: &glassmere::WidgetInput| CustomWidget {
+        size: Size::new(24.0, 24.0),
+        semantics: Semantics {
+            role: Role::Checkbox,
+            label: "Notify me".into(),
+            focusable: true,
+            checked: Some(input.pressed),
+            ..Semantics::default()
+        },
+        ..CustomWidget::default()
+    })
+    .on_click(toggle)
+}
+// ANCHOR_END: pressed
+
+struct Nothing;
+
+impl App for Nothing {
+    type Message = ();
+    fn update(&mut self, _: (), _: &mut Effects<'_, ()>) {}
+    fn view(&self, ui: &mut Ui<'_, ()>) {
+        ui.button(Button::new("A button"));
+    }
+}
+
+#[test]
+fn the_snippets_do_what_the_guide_says() {
+    boxed_style_fields();
+    assert_eq!(describe(Role::Button), "a button");
+    let (options, semantics, text) = literals();
+    assert_eq!(options.title, "My app");
+    assert_eq!(semantics.label, "Chart");
+    assert_eq!(text.font_size, 14.0);
+
+    let mut path = Path::new();
+    path.move_to(Point { x: 0.0, y: 0.0 })
+        .line_to(Point { x: 10.0, y: 10.0 });
+    let Primitive::Path { stroke, .. } = strokes(path, Color::rgb(1, 2, 3)) else {
+        unreachable!()
+    };
+    assert_eq!(stroke.unwrap().cap, Cap::Round);
+    assert!(fills().is_some());
+
+    let mut harness = Harness::app(Size::new(200.0, 100.0), Nothing);
+    removed(&TextDocument::default(), &mut harness);
+    harness.press(Key::Tab);
+    let _ = EventArea::default();
+}

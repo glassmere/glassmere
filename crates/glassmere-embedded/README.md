@@ -1,5 +1,7 @@
 # glassmere-embedded
 
+[![crates.io](https://img.shields.io/crates/v/glassmere-embedded)](https://crates.io/crates/glassmere-embedded) [![docs.rs](https://img.shields.io/docsrs/glassmere-embedded)](https://docs.rs/glassmere-embedded) ![License](https://img.shields.io/badge/license-Apache--2.0-blue)
+
 A software renderer for microcontroller displays. It paints a
 [`glassmere_scene::Scene`](https://docs.rs/glassmere-scene) into a plain pixel
 buffer (a framebuffer, a band of one, or just the part that changed) and comes
@@ -50,7 +52,7 @@ shows.
 | `Shadow` | Approximated from the distance to the edge, exact on straight edges; much smaller shapes than the blur come out too dark. `RenderOptions::shadows` turns them off |
 | `PushClip`, `PopClip` | Rectangles, rounded outward to whole pixels |
 | `PushLayer`, `PopLayer` | No offscreen buffer: opacity multiplies into everything inside (so overlapping parts of a faded group show through each other), a move is applied, and scale, rotation and skew are ignored |
-| `Path` | Fill (non-zero) and stroke; mitre joins up to four widths, bevel beyond, square ends |
+| `Path` | Fill by the fill's rule, non-zero or even-odd, and stroke, each in one flat colour: a gradient fill paints its first stop's colour. A stroke has its width, caps (butt, square, round) and joins (mitre up to its miter limit, round, bevel); dashes are not applied |
 | `Custom` | Skipped: draw into the buffer yourself afterwards |
 
 Text is left to right whatever the style says. Each character takes one cell
@@ -112,8 +114,9 @@ and `EmbeddedMeasurer::new`.
 
 ## Looking at frames
 
-The integration tests paint a real UI at 320x240 in RGB565. With
-`EMBEDDED_DUMP=<dir>` set they also write each frame as a PPM file there:
+`tests/ui.rs` paints a real UI at 320x240 in RGB565, and `tests/render.rs`
+paints each primitive at 128x96 in RGB888. With `EMBEDDED_DUMP=<dir>` set they
+also write each frame as a PPM file there (`ui.ppm`, `render_<name>.ppm`):
 
 ```sh
 EMBEDDED_DUMP=/tmp/frames cargo test -p glassmere-embedded --tests

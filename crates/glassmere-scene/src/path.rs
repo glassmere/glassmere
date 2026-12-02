@@ -27,15 +27,21 @@ pub struct Path {
     segments: Vec<Segment>,
 }
 
+/// One step of a [`Path`], as [`Path::segments`] reports it. Curves and lines
+/// start where the previous segment ended.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum Segment {
+    /// Starts a new subpath at this point, without drawing to it.
     Move(Point),
+    /// A straight line from the current point to this one.
     Line(Point),
     /// A quadratic curve: its control point, then where it ends.
     Quad(Point, Point),
     /// A cubic curve: its two control points, then where it ends.
     Cubic(Point, Point, Point),
+    /// A straight edge back to where the subpath started, which ends it. The
+    /// stroke joins the two ends instead of capping them.
     Close,
 }
 
@@ -43,8 +49,9 @@ pub enum Segment {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Join {
-    /// The outer edges run on to meet in a point, unless that point is more
-    /// than `Stroke::miter_limit` widths from the corner: then it is bevelled.
+    /// The outer edges run on to meet in a point, unless the corner is longer
+    /// than `Stroke::miter_limit` allows, measured as described there: then it
+    /// is bevelled.
     #[default]
     Miter,
     /// A circular arc around the corner.
@@ -79,29 +86,36 @@ pub enum FillRule {
     EvenOdd,
 }
 
-/// What a fill is painted with.
+/// What a fill is painted with. A ramp needs at least two stops, and a
+/// renderer keeps the first eight: with fewer than two the CPU and wgpu
+/// renderers draw nothing, and the embedded renderer paints a ramp as one
+/// colour, that of its first stop.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum Brush {
+    /// One colour.
     Solid(Color),
     /// A ramp from `from` to `to`. Both are in the path's own units, where
     /// (0, 0) is the top left corner of `Path::bounds` and (1, 1) the bottom
     /// right one, as in `Primitive::Gradient`; so are the units of a radial
     /// ramp, which is an ellipse where the bounds are not square.
     Linear {
+        /// Where the ramp starts, in the path's own units.
         from: Point,
+        /// Where the ramp ends, in the path's own units.
         to: Point,
-        /// Sorted by position, which runs from 0 to 1. Fewer than two stops
-        /// draws nothing.
+        /// Sorted by position, which runs from 0 to 1.
         stops: Vec<GradientStop>,
     },
     /// A ramp running outward from `from` to the distance of `to`, in the
     /// same units.
     Radial {
+        /// The centre of the ramp, in the path's own units.
         from: Point,
+        /// A point at the radius of the ramp: the ramp reaches its last stop at
+        /// the distance of `to` from `from`.
         to: Point,
-        /// Sorted by position, which runs from 0 to 1. Fewer than two stops
-        /// draws nothing.
+        /// Sorted by position, which runs from 0 to 1.
         stops: Vec<GradientStop>,
     },
 }
@@ -109,7 +123,9 @@ pub enum Brush {
 /// The inside of a path, and how it is painted.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Fill {
+    /// What paints the inside.
     pub brush: Brush,
+    /// How the inside is found: which points the subpaths enclose.
     pub rule: FillRule,
 }
 
@@ -129,16 +145,17 @@ impl From<Color> for Fill {
     }
 }
 
-/// A pattern of dashes along a stroke.
+/// A pattern of dashes along a stroke. The embedded renderer does not dash.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Dash {
     /// Lengths in logical pixels, alternately drawn and skipped, starting
     /// with a drawn one. An odd count is repeated, so `[3.0]` is three on and
     /// three off. A pattern that is empty, has a negative or non-finite
-    /// length, or sums to nothing draws the stroke solid.
+    /// length, or sums to nothing draws the stroke solid, and so does a
+    /// non-finite `offset`.
     pub lengths: Vec<f32>,
-    /// How far into the pattern the stroke starts. It restarts at every
-    /// subpath.
+    /// How far into the pattern the stroke starts, in logical pixels. It
+    /// restarts at every subpath.
     pub offset: f32,
 }
 
@@ -148,6 +165,8 @@ impl Dash {
     /// is drawn solid.
     pub const MAX_COUNT: usize = 2048;
 
+    /// A pattern of drawn and skipped `lengths`, in logical pixels, starting at
+    /// its beginning. See [`Dash::lengths`] for how it is read.
     pub fn new(lengths: impl Into<Vec<f32>>) -> Self {
         Self {
             lengths: lengths.into(),
@@ -181,15 +200,20 @@ impl Dash {
 /// mitred corners, butt ends and no dashes.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Stroke {
+    /// How thick the outline is, in logical pixels, centred on the path.
     pub width: f32,
+    /// The colour of the outline.
     pub color: Color,
+    /// How the outline turns a corner.
     pub join: Join,
     /// The longest a mitred corner may be, in stroke widths, from the inside
     /// of the corner to its tip; past it the corner is bevelled. A limit of 1
     /// or less, or one that is not a number or is infinite, bevels every
     /// corner.
     pub miter_limit: f32,
+    /// How the outline ends, at the ends of an open subpath and of each dash.
     pub cap: Cap,
+    /// A dash pattern, or `None` for a solid outline.
     pub dash: Option<Dash>,
 }
 
@@ -207,6 +231,7 @@ impl Default for Stroke {
 }
 
 impl Path {
+    /// An empty path.
     pub fn new() -> Self {
         Self::default()
     }
@@ -265,36 +290,47 @@ impl Path {
         path
     }
 
+    /// Starts a new subpath at `to`, without drawing to it.
     pub fn move_to(&mut self, to: Point) -> &mut Self {
         self.segments.push(Segment::Move(to));
         self
     }
 
+    /// Adds a straight line from the current point to `to`.
     pub fn line_to(&mut self, to: Point) -> &mut Self {
         self.segments.push(Segment::Line(to));
         self
     }
 
+    /// Adds a quadratic curve from the current point to `to`, bent toward
+    /// `control`.
     pub fn quad_to(&mut self, control: Point, to: Point) -> &mut Self {
         self.segments.push(Segment::Quad(control, to));
         self
     }
 
+    /// Adds a cubic curve from the current point to `to`, shaped by the control
+    /// points `first` and `second`.
     pub fn cubic_to(&mut self, first: Point, second: Point, to: Point) -> &mut Self {
         self.segments.push(Segment::Cubic(first, second, to));
         self
     }
 
+    /// Joins the subpath back to where it started with a straight edge, and
+    /// ends it.
     pub fn close(&mut self) -> &mut Self {
         self.segments.push(Segment::Close);
         self
     }
 
+    /// Every segment, in the order they were added.
     pub fn segments(&self) -> &[Segment] {
         &self.segments
     }
 
-    /// A rectangle holding every point and control point, so the whole shape.
+    /// The smallest rectangle holding every point and control point, so the
+    /// whole shape, not counting the width of a stroke. A path with no points
+    /// gives `Rect::default()`.
     pub fn bounds(&self) -> Rect {
         let mut points = self.segments.iter().flat_map(|segment| match *segment {
             Segment::Move(a) | Segment::Line(a) => [Some(a), None, None],
@@ -324,6 +360,7 @@ impl Path {
         }
     }
 
+    /// A copy of the path with every point moved by `offset`.
     pub fn translated(&self, offset: Point) -> Self {
         let moved = |point: Point| Point {
             x: point.x + offset.x,

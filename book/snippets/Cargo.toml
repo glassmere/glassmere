@@ -1,0 +1,17 @@
+[package]
+name = "glassmere-book"
+description = "The programs the Glassmere guide is made of, built and tested with the workspace so that the book cannot drift from the API."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+license.workspace = true
+
+[dependencies]
+glassmere = { path = "../../crates/glassmere" }
+
+[dev-dependencies]
+glassmere-testing.workspace = true
+
+[lints]
+workspace = true

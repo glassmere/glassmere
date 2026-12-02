@@ -1,6 +1,8 @@
 use super::*;
 use super::{DragSourceBuilder, DropTargetBuilder};
+// Needed where `core` lacks the method (the MSRV); unused where `core` has it.
 #[cfg(not(feature = "std"))]
+#[allow(unused_imports)]
 use crate::float::FloatExt as _;
 use crate::{
     GridModel, GridMsg, GridState, Length, ListModel, ListState, RowHeights, SortDirection,
@@ -147,6 +149,13 @@ impl<'a, Msg: 'static> Ui<'a, Msg> {
                 .all(|column| column.width.is_finite() && column.width > 0.0)
         {
             self.misuse("grid columns need finite positive widths".to_owned());
+            return;
+        }
+        // The same limits as a list or tree, checked before anything is
+        // declared. The rows' own check, made on the height that is left for
+        // them, then only has the extent of the model to add.
+        if let Err(message) = options.check(0.0) {
+            self.misuse(message.to_owned());
             return;
         }
         let count = columns.len();
@@ -341,10 +350,22 @@ impl<'a, Msg: 'static> Ui<'a, Msg> {
         self.group(
             key,
             Kind::Column,
-            Style {
-                width: options.style.width,
-                gap: 0.0,
-                ..Style::default()
+            {
+                let mut wrapper = Style {
+                    width: options.style.width,
+                    gap: 0.0,
+                    ..Style::default()
+                };
+                if options.fill {
+                    // The header and the footer take what they need and the
+                    // rows, which also grow, share the rest: the wrapper
+                    // has to be what the parent leaves, or they have none.
+                    wrapper.height = Length::Px(0.0);
+                    wrapper.min_height = Length::Px(0.0);
+                    wrapper.grow = 1.0;
+                    wrapper.shrink = 1.0;
+                }
+                wrapper
             },
             |ui| {
                 spread(
@@ -891,20 +912,24 @@ impl<'a, Msg: 'static> Ui<'a, Msg> {
         let top = (geometry.extent(model.len()) - f64::from(options.height)).max(0.0) as f32;
         let mut offset = native.clamp(0.0, top);
         // A row the user or the application just moved to, or asked to
-        // reveal, is scrolled into view once.
+        // reveal, is scrolled into view once; so is an offset it asked for
+        // with `ListState::scroll_to`.
         if let Some(owner) = owner
             && self.context.reveal_selection(owner, state.reveal_target())
-            && let Some(index) = state.reveal_target().0.and_then(|id| model.index_of(id))
         {
-            let first = geometry.top(index);
-            let last = first + geometry.height(index);
-            if first < offset {
-                offset = first;
+            if let Some(target) = state.scroll_target() {
+                offset = target.clamp(0.0, top);
+            } else if let Some(index) = state.reveal_target().0.and_then(|id| model.index_of(id)) {
+                let first = geometry.top(index);
+                let last = first + geometry.height(index);
+                if first < offset {
+                    offset = first;
+                }
+                if last > offset + options.height {
+                    offset = last - options.height;
+                }
+                offset = offset.clamp(0.0, top);
             }
-            if last > offset + options.height {
-                offset = last - options.height;
-            }
-            offset = offset.clamp(0.0, top);
         }
         if let Some(owner) = owner {
             let first = geometry.row_at(offset);

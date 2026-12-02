@@ -223,6 +223,7 @@ impl Dial {
                 capture: true,
                 consume: true,
             },
+            ..CustomWidget::default()
         }
     }
 }

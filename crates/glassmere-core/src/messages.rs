@@ -11,8 +11,11 @@ use core::fmt::Write as _;
 /// A value substituted into a message.
 #[derive(Clone, Debug, PartialEq)]
 pub enum MessageArg {
+    /// Text. The built-in English texts insert it unchanged.
     Text(String),
-    /// Numbers select plural forms and are formatted for the locale.
+    /// A number. The built-in English texts write it as Rust's `Display` for
+    /// `f64` does (`3` for `3.0`); `glassmere-fluent` passes it to Fluent,
+    /// whose selectors choose a plural form by it.
     Number(f64),
 }
 

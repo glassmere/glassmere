@@ -1,4 +1,6 @@
 //! Headless harness, semantic finders and text snapshots for UI tests.
+#![warn(missing_docs)]
+
 use glassmere_core::{
     Action, App, AppDriver, Context, Event, FrameStats, Key, MonospaceMeasurer, NodeId,
     NodeSnapshot, TextEdit,
@@ -37,7 +39,7 @@ impl<S> Harness<S> {
     }
 
     /// One batch: the app updates on the batch's messages and declares at
-    /// most once.
+    /// most once. Returns what the batch did.
     pub fn run(&mut self) -> FrameStats {
         let Runner { driver, frame } = &mut self.runner;
         let stats = frame(&mut self.state, &mut **driver, &mut self.context, self.size);
@@ -50,23 +52,31 @@ impl<S> Harness<S> {
         self.stats
     }
 
+    /// The application under test, for assertions on its plain fields.
     pub fn state(&self) -> &S {
         &self.state
     }
+    /// The framework context the app was declared into, for anything the finders do not cover.
     pub fn context(&self) -> &Context {
         &self.context
     }
     /// Moves the host clock the context reads for timed behaviour, such as a
-    /// grid's filter delay. The harness never moves it by itself.
+    /// grid's filter delay. It does not run a batch, and the harness never
+    /// moves the clock by itself.
     pub fn set_now(&mut self, now: std::time::Duration) {
         self.context.set_now(now);
     }
+    /// Resizes the window the app is declared into, and runs one batch.
     pub fn resize(&mut self, size: Size) -> FrameStats {
         self.size = size;
         self.run()
     }
 
-    /// Explicit key path from the root; panics listing the keys present at the failing level.
+    /// The node reached from the root by `path`, one key per level; an empty
+    /// path is the root. A key is what [`Ui::keyed`](glassmere_core::Ui::keyed)
+    /// gave, or the call site `file.rs:line:column` of a node declared without
+    /// one, as [`path`](Self::path) shows it. Panics when a level has no child
+    /// with the key, listing the keys that level does have.
     pub fn find(&self, path: &[&str]) -> NodeId {
         let mut id = self.context.root();
         for (depth, key) in path.iter().enumerate() {
@@ -94,7 +104,9 @@ impl<S> Harness<S> {
         id
     }
 
-    /// The unique node whose semantic label is exactly `label`.
+    /// The unique node whose semantic label is exactly `label`; the root is
+    /// not searched. Panics when no node has it, listing the nodes whose label
+    /// contains `label`, and when more than one does, listing their paths.
     pub fn by_label(&self, label: &str) -> NodeId {
         let matches = self.labelled(label);
         match matches.as_slice() {
@@ -113,6 +125,7 @@ impl<S> Harness<S> {
             }
         }
     }
+    /// The unique node whose semantic label is exactly `label`, or `None` when there is not exactly one. [`by_label`](Self::by_label) panics instead.
     pub fn query_label(&self, label: &str) -> Option<NodeId> {
         let matches = self.labelled(label);
         (matches.len() == 1).then(|| matches[0].0)
@@ -130,7 +143,9 @@ impl<S> Harness<S> {
             .into_iter()
             .filter(move |node| node.id != root)
     }
-    /// Key path such as `page/actions/save`.
+    /// The keys from the root's child down to `id`, joined by `/`, such as
+    /// `page/actions/save`; empty for the root. A node declared without an
+    /// explicit key contributes its call site, `file.rs:line:column`.
     pub fn path(&self, id: NodeId) -> String {
         let mut keys = Vec::new();
         let mut next = Some(id);
@@ -142,29 +157,45 @@ impl<S> Harness<S> {
         keys.join("/")
     }
 
+    /// Delivers one raw input event to the context and returns what
+    /// [`Context::event`] returns. It does not run a batch: the next
+    /// [`run`](Self::run), or helper that runs one, handles it.
     pub fn event(&mut self, event: Event) -> bool {
         self.context.event(event)
     }
+    /// Performs an accessibility action on a node, as assistive technology
+    /// would, and returns what [`Context::action`] returns. Like
+    /// [`event`](Self::event), it does not run a batch.
     pub fn action(&mut self, id: NodeId, action: Action) -> bool {
         self.context.action(id, action)
     }
+    /// Asks the node to take keyboard focus with `Action::Focus`, and runs one
+    /// batch. A node that cannot take focus leaves the focus where it was.
     pub fn focus(&mut self, id: NodeId) -> FrameStats {
         self.context.action(id, Action::Focus);
         self.run()
     }
+    /// Moves the pointer to the centre of the node's bounds, and runs one
+    /// batch. Panics if `id` is not a live node.
     pub fn hover(&mut self, id: NodeId) -> FrameStats {
         self.context.event(Event::PointerMoved(self.center(id)));
         self.run()
     }
+    /// Moves the pointer to the centre of the node's bounds, presses and
+    /// releases the primary button, and runs one batch. Panics if `id` is not
+    /// a live node.
     pub fn click(&mut self, id: NodeId) -> FrameStats {
         self.context.event(Event::PointerMoved(self.center(id)));
         self.context.event(Event::PointerDown);
         self.context.event(Event::PointerUp);
         self.run()
     }
+    /// Delivers a key down (not a repeat, Shift not held) and a key up for
+    /// `key`, and runs one batch.
     pub fn press(&mut self, key: Key) -> FrameStats {
         self.press_with(key, false)
     }
+    /// [`press`](Self::press) with Shift held.
     pub fn press_shift(&mut self, key: Key) -> FrameStats {
         self.press_with(key, true)
     }
@@ -177,6 +208,8 @@ impl<S> Harness<S> {
         self.context.event(Event::KeyUp(key));
         self.run()
     }
+    /// Delivers `text` as one `TextEdit::Insert` for the focused text field,
+    /// and runs one batch.
     pub fn type_text(&mut self, text: &str) -> FrameStats {
         self.context
             .event(Event::Text(TextEdit::Insert(text.into())));
@@ -194,11 +227,19 @@ impl<S> Harness<S> {
         }
     }
 
-    /// `key kind role "label" [disabled] [focusable]`, parent-first, indented by depth.
+    /// One line per node below the root, each parent before its children and
+    /// indented two spaces per level: `key kind role "label"`, then
+    /// ` [disabled]` and ` [focusable]` where they apply. The key is the one
+    /// given to `Ui::keyed`, or `#n` for a node without one, `n` being its
+    /// place among its siblings, so that a snapshot does not name a source
+    /// line.
     pub fn snapshot_tree(&self) -> String {
         self.lines(|prefix, _| prefix.to_owned())
     }
-    /// Tree lines plus `@ x,y w×h` and `clip …` when the clip differs from the bounds.
+    /// The [`snapshot_tree`](Self::snapshot_tree) lines, each followed by
+    /// `@ x,y w×h`, the node's bounds in logical pixels to one decimal, and by
+    /// `clip x,y w×h` when the clip, written the same way, differs from the
+    /// bounds.
     pub fn snapshot_layout(&self) -> String {
         self.lines(|prefix, node| {
             let mut line = format!("{prefix} @ {}", rect(node.bounds));
@@ -208,7 +249,11 @@ impl<S> Harness<S> {
             line
         })
     }
-    /// What assistive technology sees: role, label and present state fields.
+    /// One line per node, indented as in [`snapshot_tree`](Self::snapshot_tree)
+    /// but without the key and kind: `Role "label"`, then `value="…"`,
+    /// `checked=`, `selected=`, `expanded=` and `number=` (one decimal) for the
+    /// fields the node has, then ` [focused]` and ` [disabled]` where they
+    /// apply.
     pub fn snapshot_accessibility(&self) -> String {
         self.lines(|_, node| {
             let mut line = format!("{:?} {:?}", node.semantics.role, node.semantics.label);
@@ -273,7 +318,8 @@ impl<S> Harness<S> {
         }
         out
     }
-    /// One primitive per line, indented by clip depth.
+    /// The scene's primitives, one per line in paint order, indented one level
+    /// for each enclosing `PushClip` or `PushLayer`.
     pub fn snapshot_scene(&self) -> String {
         let mut out = String::new();
         let mut depth = 0usize;
@@ -455,12 +501,10 @@ fn hex(c: Color) -> String {
     }
 }
 
-/// Compares `actual` with `<dir>/<name>.snap`. `UPDATE_SNAPSHOTS` rewrites the
-/// file; a missing file is written and reported so it can be reviewed.
 impl<A: App> Harness<A> {
-    /// Runs `app` on a real `Context` with synthetic text metrics: each input
-    /// helper is one batch, which updates on its messages and declares the
-    /// view at most once.
+    /// Runs `app` on a real `Context` with synthetic text metrics, and runs
+    /// its first batch. Each input helper is one batch, which updates on its
+    /// messages and declares the view at most once.
     pub fn app(size: Size, app: A) -> Self {
         Self::start(
             size,
@@ -480,8 +524,9 @@ impl<A: App> Harness<A> {
         }
         self.run()
     }
-    /// The app, to change outside `update`; `state()` reads it (`app` is
-    /// the constructor). The next batch declares the view.
+    /// Mutable access to the app, for changing it outside `update`. The next
+    /// batch declares the view whatever else happened; [`state`](Self::state)
+    /// reads it.
     pub fn app_mut(&mut self) -> &mut A {
         if let Some(driver) = self.driver() {
             driver.invalidate();
@@ -505,8 +550,20 @@ fn app_frame<A: App>(
     driver.frame(app, context, size, &mut MonospaceMeasurer)
 }
 
-/// Compares `actual` with `<dir>/<name>.snap`. `UPDATE_SNAPSHOTS` rewrites the
-/// file; a missing file is written and reported so it can be reviewed.
+/// Compares `actual` with the file `<dir>/<name>.snap`.
+///
+/// When the environment variable `UPDATE_SNAPSHOTS` is set, to any value
+/// (`0` and the empty string included), the file is written with `actual`
+/// instead, creating `dir` if need be, and nothing is compared. Without it, a
+/// missing file is written and then the call panics, so that the test fails
+/// until the new snapshot has been reviewed and the test is run again. An
+/// existing file is compared line by line after `\r\n` in it becomes `\n`;
+/// on a difference the call panics naming the first line that differs, as
+/// counted from one, with the expected and actual text of that line (`<end>`
+/// where one side has no such line). Texts whose lines are all equal but which
+/// differ in their line breaks, such as a final line break one has and the
+/// other lacks, or `\r\n` in `actual`, also fail, and the panic says that
+/// only the line endings differ.
 pub fn assert_snapshot(dir: impl AsRef<Path>, name: &str, actual: &str) {
     let path = dir.as_ref().join(format!("{name}.snap"));
     let write = || {
@@ -527,15 +584,20 @@ pub fn assert_snapshot(dir: impl AsRef<Path>, name: &str, actual: &str) {
     if expected == actual {
         return;
     }
-    let (line, old, new) = expected
-        .lines()
-        .map(Some)
-        .chain(std::iter::repeat(None))
-        .zip(actual.lines().map(Some).chain(std::iter::repeat(None)))
-        .enumerate()
-        .find(|(_, (old, new))| old != new)
-        .map(|(index, (old, new))| (index + 1, old.unwrap_or("<end>"), new.unwrap_or("<end>")))
-        .expect("differing snapshots differ on some line");
+    let expected_lines: Vec<&str> = expected.lines().collect();
+    let actual_lines: Vec<&str> = actual.lines().collect();
+    let first = (0..expected_lines.len().max(actual_lines.len()))
+        .find(|&index| expected_lines.get(index) != actual_lines.get(index));
+    let Some(index) = first else {
+        // Every line is the same, so what differs is how the lines end: the
+        // last one, or a carriage return in the text under test.
+        panic!(
+            "snapshot {name} differs only in line endings or in the newline at the end; set UPDATE_SNAPSHOTS=1 to accept the new output"
+        );
+    };
+    let line = index + 1;
+    let old = expected_lines.get(index).copied().unwrap_or("<end>");
+    let new = actual_lines.get(index).copied().unwrap_or("<end>");
     panic!(
         "snapshot {name} mismatch at line {line}:\n  expected: {old}\n  actual:   {new}\nset UPDATE_SNAPSHOTS=1 to accept the new output"
     );

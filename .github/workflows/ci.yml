@@ -47,6 +47,13 @@ jobs:
       - run: cargo test --workspace --all-targets --all-features --locked
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       - run: cargo check -p glassmere --no-default-features --locked
+      - name: Each crate without its default features
+        if: runner.os == 'Linux'
+        run: |
+          for crate in glassmere glassmere-core glassmere-scene glassmere-embedded; do
+            cargo clippy -p "$crate" --no-default-features --all-targets --locked -- -D warnings
+            cargo test -p "$crate" --no-default-features --no-fail-fast --locked
+          done
       # The kernel crates build without `std`, for a target that has no OS.
       - name: Kernel on a bare-metal target
         if: runner.os == 'Linux'
@@ -57,12 +64,35 @@ jobs:
           cargo check -p glassmere-embedded --lib --target thumbv7em-none-eabihf --locked
           cargo check --manifest-path examples/embedded-firmware/Cargo.toml --target thumbv7em-none-eabihf --locked
 
+      # Nothing runs on the web yet (there is no browser host), but the kernel,
+      # the shaping, both renderers and the test harness compile for it, and
+      # this keeps them from picking up something that does not.
+      - name: Kernel and renderers for WebAssembly
+        if: runner.os == 'Linux'
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo check -p glassmere-scene -p glassmere-core -p glassmere-text -p glassmere-render-cpu -p glassmere-render-wgpu -p glassmere-testing --target wasm32-unknown-unknown --locked
+          cargo check -p glassmere --no-default-features --target wasm32-unknown-unknown --locked
+
       # A real window on every platform, not only a build of one. Linux has
       # no display in CI, so Xvfb provides one and the CPU renderer paints
       # into it; the point is that the whole host path runs.
       - name: Windowed smoke run
         if: runner.os == 'Linux'
         run: xvfb-run -a cargo run --example counter --locked -- --smoke
+        env:
+          GLASSMERE_RENDERER: cpu
+
+      # The flagship examples open their windows, present three frames and
+      # print a marker only after the loop has ended cleanly, so a window
+      # that never opened cannot pass.
+      - name: Windowed smoke run of the flagship examples
+        if: runner.os == 'Linux'
+        run: |
+          for example in ide dashboard shader; do
+            marker="$(echo "$example" | tr a-z A-Z)_SMOKE_OK"
+            xvfb-run -a cargo run -p glassmere-examples --example "$example" --locked -- --smoke | tee /dev/stderr | grep "$marker" > /dev/null
+          done
         env:
           GLASSMERE_RENDERER: cpu
 
@@ -96,3 +126,50 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y $LINUX_DEV_PACKAGES
       - run: cargo check --workspace --all-features --locked
+
+  # What crates.io shows: a README of its own, a usage snippet and the links
+  # for every crate that is published.
+  metadata:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - run: python3 scripts/check-crate-metadata.py
+
+  # `cargo generate` renders templates/app; this builds and tests the result.
+  template:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Linux packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y $LINUX_DEV_PACKAGES
+      - run: scripts/check-template.sh
+
+  # The guide's programs are built and tested with the workspace; this checks
+  # that the book itself builds, so that no include points at a missing file.
+  book:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: mdbook
+      - run: mdbook build book
+
+  # Known vulnerabilities, licenses outside the allowed list, registries and
+  # git sources that are not crates.io. `deny.toml` holds the policy. A new
+  # advisory can fail a build that did not change, which is the point.
+  deny:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny
+      - run: cargo deny --locked check

@@ -10,54 +10,115 @@ use alloc::vec::Vec;
 pub struct NodeId(pub u64);
 
 bitflags::bitflags! {
+    /// Kinds of work a change asks for. The context collects them while a
+    /// declaration or input runs. Layout runs only when `LAYOUT` was collected
+    /// and painting only when `PAINT` was; the others are reported and decide
+    /// nothing. The set a frame collected is in `FrameStats::dirty`, and what a
+    /// declaration changed on one node is in `NodeDetails::changed`.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct Dirty: u8 {
+        /// Nodes were created, removed or reordered.
         const TREE = 1;
+        /// A node's declared style changed, or a new theme, message source or
+        /// number format asked for everything to be drawn again. Text
+        /// properties a node inherits are not counted: a change in them is
+        /// `TEXT` and `PAINT` on the node.
         const STYLE = 2;
+        /// Sizes or positions may have changed, so layout has to run again.
         const LAYOUT = 4;
+        /// Appearance changed, so the scene has to be painted again.
         const PAINT = 8;
+        /// What assistive technology reads may have changed: a node's text,
+        /// control, enabled state or tooltip, focus, a scroll offset or
+        /// bounds.
         const ACCESSIBILITY = 16;
+        /// A node's text, or the font, size, weight, alignment, spacing,
+        /// wrapping or direction it is shaped with, changed. A node that
+        /// shows text is measured again.
         const TEXT = 32;
     }
 }
 
+/// What a node is to assistive technology. The tree derives it from the
+/// widget; a widget of the application's own declares it in its `Semantics`,
+/// where `Button`, `Checkbox`, `Radio`, `Tab`, `MenuButton`, `MenuItem` and
+/// `Option` also make it a widget that is pressed: clicked, and activated with
+/// Enter or Space.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Role {
+    /// A container with no meaning of its own. What layout containers and
+    /// widgets with no more specific role report.
     #[default]
     Group,
+    /// Static text, including rich text.
     Label,
+    /// A button, a disclosure triangle or a link.
     Button,
+    /// A container that scrolls its content.
     ScrollView,
+    /// A single-line text field.
     TextInput,
     /// A text area, a code editor or a rich text editor.
     MultilineTextInput,
+    /// A single-line text field whose text is masked.
     PasswordInput,
+    /// A check box, or a switch when `Semantics::switch` is set.
     Checkbox,
+    /// A radio button.
     Radio,
+    /// A value chosen on a scale by moving a thumb.
     Slider,
+    /// A field that opens a popup: a list of choices, or the calendar of a
+    /// date picker.
     ComboBox,
+    /// A button that opens a menu.
     MenuButton,
+    /// The panel of a menu or context menu.
     Menu,
+    /// A list of choices: the popup of a combo box or an autocomplete
+    /// field, or a list collection.
     ListBox,
+    /// One choice in a list box, or a row of a list collection.
     Option,
+    /// An item of a menu, including one that opens a submenu.
     MenuItem,
+    /// A tree collection.
     Tree,
+    /// A row of a tree collection.
     TreeItem,
+    /// A table of rows and columns: a data grid, or the month of a calendar.
     Grid,
+    /// A row of a grid, or a week of a calendar.
     Row,
+    /// The collection of a data grid that holds its data rows; the header
+    /// cells are outside it.
     RowGroup,
+    /// A cell of a grid, or a day of a calendar.
     Cell,
+    /// The header of a grid column, or a weekday heading of a calendar.
     ColumnHeader,
+    /// A dialog, or the calendar popup of a date picker.
     Dialog,
+    /// The strip that holds a set of tabs.
     TabList,
+    /// One tab of a tab list; it is selected or not.
     Tab,
+    /// The content that a tab shows.
     TabPanel,
+    /// The divider between the two panes of a split, or the handle that
+    /// resizes a data grid column.
     Splitter,
+    /// An image that has an accessible name. An image without one is
+    /// decorative and reports as a [`Role::Group`].
     Image,
+    /// A text field for a number, which `Action::Increment` and
+    /// `Action::Decrement` step.
     SpinButton,
-    /// A toast; `Alert` for errors.
+    /// A toast, a progress bar or a spinner; error toasts are `Alert`.
     Status,
+    /// A toast that is an assertive live region, which is how an error toast
+    /// is reported.
     Alert,
 }
 
@@ -85,8 +146,11 @@ impl Role {
 /// neither is a dial that says nothing.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Semantics {
+    /// What the node is.
     pub role: Role,
+    /// The accessible name: what assistive technology calls the node.
     pub label: String,
+    /// Whether the node ignores input.
     pub disabled: bool,
     /// Joins the tab order and can be given the keyboard, whatever the role.
     pub focusable: bool,
@@ -101,40 +165,93 @@ pub struct Semantics {
     pub selected: Option<bool>,
     /// Whether what it opens is open, for a disclosure or a menu button.
     pub expanded: Option<bool>,
-    /// A `Checkbox` that is announced as a switch, which assistive technology
-    /// reads as "on" and "off" where a checkbox is "checked". Every
-    /// `Ui::switch` has it; a switch of the application's own sets it.
+    /// A `Checkbox` that is reported to assistive technology as a switch
+    /// rather than a check box. Every `Ui::switch` has it; a switch of the
+    /// application's own sets it.
     pub switch: bool,
 }
 
+/// What the tree says about one node: its place in the hierarchy, its
+/// geometry and its semantics. A copy, taken by `Context::node` or
+/// `Context::snapshots`; it does not change when the node does.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct NodeSnapshot {
+    /// The node's identity.
     pub id: NodeId,
+    /// The node's parent; `None` for the root, and for dock panel content
+    /// that is parked because its tab is not the selected one.
     pub parent: Option<NodeId>,
+    /// The node's children in order. Children that are not reported, such as
+    /// hidden ones, are left out.
     pub children: Vec<NodeId>,
+    /// The node's box in logical pixels, in window coordinates, with the
+    /// offsets of its scrolled ancestors already applied. It can reach outside
+    /// the visible area; see `clip`.
     pub bounds: Rect,
+    /// The role and states that come from the node's widget.
     pub semantics: Semantics,
+    /// Whether the node has keyboard focus.
     pub focused: bool,
+    /// The part of the window, in logical pixels, in which the node can be
+    /// seen: its own box cut by the clips of its ancestors, or, for a popup
+    /// panel or a popover, by the window. Empty for a hidden node. Hit testing
+    /// uses it.
     pub clip: Rect,
+    /// How far the node is scrolled, for the nodes that scroll: scroll views,
+    /// popup panels and collections. `None` for the rest.
     pub scroll: Option<ScrollState>,
+    /// What the node holds, read out after its label. A text field gives its
+    /// text, including what was typed since the last declaration, and a
+    /// password field one bullet for each character, or its text while it is
+    /// revealed; a text area or a rich editor gives the line or block the
+    /// caret is in; a combo box its
+    /// chosen item; a determinate progress bar a whole-number percentage such
+    /// as `40%`; a date picker its date as written, if it has one. A widget of
+    /// the application's own gives what its semantics say.
     pub value: Option<String>,
+    /// Whether the node is on, for a check box or a switch, or what the
+    /// semantics of a widget of the application's own say. `None` for a node
+    /// with no such state.
     pub checked: Option<bool>,
+    /// Whether the node is the chosen one, for a radio button, a tab, a
+    /// calendar day, a collection row or an option. `None` for a node with no
+    /// such state.
     pub selected: Option<bool>,
+    /// The node's value on a scale: a slider, a number field, a determinate
+    /// progress bar (as a percentage from 0 to 100), a splitter divider (its
+    /// position as a percentage from 0 to 100), a data grid column sizer (its
+    /// width) or a widget of the application's own that reports one.
     pub numeric: Option<NumericValue>,
     /// Set for toasts.
     pub live: Option<Live>,
+    /// Whether what the node opens is open: a disclosure, a menu button, a
+    /// combo box or date picker, a submenu, an autocomplete field or an
+    /// expandable collection row. `None` for a node that opens nothing.
     pub expanded: Option<bool>,
+    /// The descendant that has the keyboard's attention while focus stays on
+    /// this node: the highlighted item of an open popup or menu, the day with
+    /// the cursor in a calendar or in the open popup of a date picker, or the
+    /// selected row of a collection.
     pub active_descendant: Option<NodeId>,
+    /// The selection of a single-line text field or of selectable text, as
+    /// byte offsets into its text. `None` for a node without such an editor.
     pub text_selection: Option<TextSelection>,
+    /// Whether the node is a popup panel or a popover, which paints over the
+    /// rest of the window.
     pub is_popup: bool,
     /// A modal dialog layer; assistive technology treats it as modal.
     pub modal: bool,
     /// Tooltip text, exposed as the accessible description.
     pub description: Option<String>,
-    /// Splitter dividers report the axis their panes are laid out along.
+    /// Splitter dividers report the axis their panes are laid out along, and
+    /// a data grid column sizer reports `Horizontal`.
     pub orientation: Option<crate::Axis>,
+    /// Where the node sits in a list, tree, grid or calendar, and how big the
+    /// collection is. `None` for a node outside one.
     pub collection: Option<CollectionInfo>,
+    /// Whether the node is a drag source or a drop target, and the state of the
+    /// drag. `None` for a node that is neither.
     pub drag: Option<crate::DragInfo>,
 }
 
@@ -143,7 +260,9 @@ pub struct NodeSnapshot {
 /// by document line and a rich editor by block.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EditorPoint {
+    /// The paragraph, counting from zero.
     pub paragraph: usize,
+    /// The offset in bytes from the start of the paragraph's text.
     pub byte: usize,
 }
 
@@ -153,6 +272,7 @@ pub struct EditorPoint {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct EditorText {
+    /// The shaped lines, in document order.
     pub lines: Vec<EditorLine>,
     /// Absent when an end of the selection is in a line that is not declared.
     pub selection: Option<EditorSelection>,
@@ -161,7 +281,9 @@ pub struct EditorText {
 /// The ends of a selection; a caret has both in one place.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EditorSelection {
+    /// Where the selection started, which stays put as it grows or shrinks.
     pub anchor: EditorPoint,
+    /// Where the selection ends, which is where the caret is.
     pub focus: EditorPoint,
 }
 
@@ -172,11 +294,14 @@ pub struct EditorLine {
     /// The paragraph the line belongs to, and the byte offset in it where the
     /// line starts. A wrapped paragraph has several lines.
     pub paragraph: usize,
+    /// The offset in bytes where the line starts in its paragraph's text.
     pub start: usize,
     /// The line's text. The last line of a paragraph that is followed by
     /// another one ends in a line break.
     pub text: String,
+    /// The line's box in logical pixels, in window coordinates.
     pub bounds: Rect,
+    /// Whether the line runs right to left.
     pub rtl: bool,
     /// The selectable characters (grapheme clusters) of `text` in reading
     /// order. Their lengths add up to the length of `text`.
@@ -194,44 +319,82 @@ pub struct EditorCharacter {
     /// Distance from the line's start edge, along its direction, and the
     /// advance. Both are in pixels of the logical window.
     pub position: f32,
+    /// The character's advance, in the same units as `position`.
     pub width: f32,
 }
 
+/// Where a node sits in a list, tree, grid or calendar. Which fields are
+/// set depends on what the node is: a collection, one of its rows, a grid, a
+/// cell or a calendar day.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct CollectionInfo {
+    /// The application's identity for the item the row shows. `None` for
+    /// anything that is not a collection row.
     pub item: Option<crate::ItemId>,
+    /// The position of the row or cell, counting from zero. For a data grid
+    /// cell, the index of its row in the model, which is 0 for a header cell as
+    /// well as for the first data row, and counts a footer row after the data
+    /// rows. For a calendar day or week, the row of weekday headings is 0 and
+    /// the first week is 1.
     pub index: usize,
+    /// How many items the collection has, counting the ones that are not
+    /// declared because they are out of view. For a data grid, its number of
+    /// rows, footer rows included and header rows not; for a calendar, its
+    /// weeks and the row of weekday headings. Zero where it does not apply.
     pub total: usize,
+    /// How deeply a collection row is nested: `ListModel::depth` of the row
+    /// plus 1, so 1 is the top level, which is where a list leaves every row.
+    /// Zero for a node that is not a collection row.
     pub level: usize,
+    /// The column of a data grid cell or header cell, a calendar day or a
+    /// calendar weekday heading, counting from zero.
     pub column: Option<usize>,
+    /// How many columns a data grid shows, or a calendar has.
     pub columns: Option<usize>,
+    /// The direction the column of a header cell is sorted in, if it is.
     pub sort: Option<crate::SortDirection>,
 }
 
 /// How assistive technology announces a node whose content appears on its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Live {
+    /// Passed on to assistive technology as a polite live region, which is
+    /// what a toast other than an error is.
     Polite,
+    /// Passed on to assistive technology as an assertive live region, which is
+    /// what an error toast is.
     Assertive,
 }
 
+/// A value on a scale, as assistive technology reads it out for a slider or
+/// a dial.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NumericValue {
+    /// The current value.
     pub value: f64,
+    /// The smallest value the scale allows.
     pub min: f64,
+    /// The largest value the scale allows.
     pub max: f64,
+    /// The size of one step. `Action::Increment` and `Action::Decrement` move
+    /// a slider or a number field by it. A progress bar, a splitter divider and
+    /// a column sizer report one too, but those two actions do nothing to them.
     pub step: f64,
 }
 
+/// How far a scrolling node is scrolled on each axis, in logical pixels.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ScrollState {
     /// Vertical offset and how far it can go.
     pub offset: f32,
+    /// The largest vertical offset: how far the content reaches past the
+    /// viewport.
     pub maximum: f32,
     /// Horizontal offset from the start side (the left, or the right in a
     /// right-to-left container) and how far it can go.
     pub offset_x: f32,
+    /// The largest horizontal offset.
     pub maximum_x: f32,
 }
 
@@ -240,75 +403,172 @@ pub struct ScrollState {
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub enum Action {
+    /// Gives the node keyboard focus, if it can take it. On a collection row
+    /// it selects the row and focuses the collection.
     Focus,
+    /// Does what a click on the node does, such as pressing a button or
+    /// toggling a check box.
     Activate,
+    /// Scrolls a scroll view, popup, collection or editor vertically by a
+    /// number of logical pixels. Positive moves toward the end of the content.
+    /// The offset stays within the scrollable range, and the action is not
+    /// taken when the offset does not change.
     ScrollBy(f32),
+    /// Scrolls vertically to an offset in logical pixels from the top, kept
+    /// within the scrollable range like `ScrollBy`.
     ScrollTo(f32),
     /// Horizontal, in physical direction: positive moves the view right.
     ScrollByX(f32),
     /// Horizontal offset from the start side.
     ScrollToX(f32),
+    /// Scrolls the scroll views, popups, collections and tab strips around the
+    /// node so that it comes into view, as far as their ranges allow. Not taken
+    /// when nothing needed to move.
     ScrollIntoView,
+    /// Replaces the text of a single-line text field.
     SetText(String),
+    /// Sets the value of a slider, a number field, a splitter divider or a
+    /// column sizer. A slider keeps the value within its range and on its
+    /// step. A number field takes it as typed text and commits it as Enter
+    /// does. A divider takes a percentage from 0 to 100, kept within the
+    /// minimum sizes of its panes; a sizer takes a width in logical pixels,
+    /// kept between its minimum and maximum.
     SetNumber(f64),
+    /// Raises a slider or number field by one step.
     Increment,
+    /// Lowers a slider or number field by one step.
     Decrement,
+    /// Opens what the node controls: a menu or submenu, a combo box or date
+    /// picker popup, a disclosure, or a tree row's children.
     Expand,
+    /// Closes what the node controls, as `Expand` opens it.
     Collapse,
-    /// Moves the caret, or selects from `anchor` to `focus`, in an editor.
+    /// Moves the caret, or selects from `anchor` to `focus`, in a single-line
+    /// text field (not a password field), a text area or a rich editor, and
+    /// focuses it. Not taken while text is being composed.
     SetSelection {
+        /// Where the selection starts.
         anchor: EditorPoint,
+        /// Where it ends, and where the caret goes.
         focus: EditorPoint,
     },
+    /// Picks up a drag source, as pressing it and moving would.
     StartDrag,
+    /// Delivers the drag in progress to a drop target. Not taken when no drag
+    /// is under way or the target does not accept what is dragged.
     Drop,
 }
 
+/// The keys the tree acts on. A host translates its own key events into
+/// these; what a key does depends on the widget that has focus.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Key {
+    /// Moves focus to the next focusable widget, or to the previous one with
+    /// `shift`. A text area or code editor that is not read-only indents with
+    /// it instead (outdents with `shift`), unless Escape was the last key the
+    /// editor took.
     Tab,
+    /// Presses the focused button, check box, link or other widget that takes
+    /// a press, which activates on release. In a single-line field it submits
+    /// the text, in a text area or rich editor that is not read-only it
+    /// starts a new line, and with a menu or list popup open it chooses the
+    /// highlighted row.
     Enter,
+    /// Presses the focused widget that takes a press, other than a link, which
+    /// activates on release. With a menu or combo box popup open it chooses
+    /// the highlighted row.
     Space,
+    /// Cancels a press, closes a popup, popover or menu, ends a drag, and
+    /// asks a dismissible dialog to close.
     Escape,
+    /// Moves up: the current row of a list, the highlight of a menu, the caret
+    /// of a text area or rich editor by a line, or the scroll position of the
+    /// nearest scroll view around the focus. A slider or number field takes it as
+    /// one step up.
     ArrowUp,
+    /// Moves down: the current row of a list, the highlight of a menu, the
+    /// caret of a text area or rich editor by a line, or the scroll position
+    /// of the nearest scroll view around the focus. A slider or number field
+    /// takes it as one step down.
     ArrowDown,
+    /// Moves or scrolls up by about a page. A slider or number field takes it
+    /// as ten steps up.
     PageUp,
+    /// Moves or scrolls down by about a page. A slider or number field takes it
+    /// as ten steps down.
     PageDown,
+    /// Goes to the start: of a line, a list, a menu or a scroll range, or to a
+    /// slider's minimum.
     Home,
+    /// Goes to the end: of a line, a list, a menu or a scroll range, or to a
+    /// slider's maximum.
     End,
+    /// Moves left: the caret in a text field, or a slider. In an open menu it
+    /// leaves a submenu (or enters one, in a right-to-left window).
     ArrowLeft,
+    /// Moves right: the caret in a text field, or a slider. In an open menu it
+    /// opens the highlighted submenu (or leaves one, in a right-to-left window).
     ArrowRight,
+    /// Deletes before the caret in a text field, text area or rich editor.
     Backspace,
+    /// Deletes after the caret in a text field, text area or rich editor. On a
+    /// closable tab it closes the tab.
     Delete,
-    /// The Menu key or Shift+F10.
+    /// Opens the context menu of the focused widget or of the one around it.
+    /// The winit host sends it for the Menu key and for Shift+F10.
     ContextMenu,
     /// Starts editing the current cell of a grid.
     F2,
 }
 
+/// What a host feeds a context: pointer, keyboard, text, touch and window
+/// events, in logical pixels. `Context::event` delivers one and says whether
+/// a declaration or redraw is needed.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub enum Event {
+    /// The mouse pointer moved to a point in logical window pixels.
     PointerMoved(Point),
+    /// The mouse pointer left the window. Hover clears; a press that is held
+    /// stays captured until release.
     PointerLeft,
+    /// The primary mouse button went down at the pointer's last position.
     PointerDown,
+    /// The primary button went down with Shift held, which extends a
+    /// selection in a text field.
     PointerDownWithShift,
+    /// The primary button was released.
     PointerUp,
+    /// A key went down.
     KeyDown {
+        /// The key.
         key: Key,
+        /// Whether Shift is held.
         shift: bool,
+        /// Whether this is an auto-repeat of a key already held.
         repeat: bool,
     },
+    /// A key was released. A widget that Enter or Space pressed activates on
+    /// this event.
     KeyUp(Key),
+    /// The window lost focus. Presses, drags and touches end, hover clears,
+    /// an open popup closes and no node has the focus afterwards.
     FocusLost,
     /// Logical pixels. Positive `delta_y` moves toward the end of content;
     /// positive `delta_x` moves the view to the right.
     Scroll {
+        /// Horizontal scroll, positive toward the right.
         delta_x: f32,
+        /// Vertical scroll, positive toward the end of the content.
         delta_y: f32,
     },
+    /// An edit for the focused text field, text area or rich editor: typed
+    /// text, a deletion, a caret move or input method composition.
     Text(TextEdit),
+    /// A shortcut the user pressed. It activates the enabled command bound to
+    /// it; while a widget that takes typed text has the focus, only a command
+    /// declared to work while editing.
     Shortcut(crate::Shortcut),
     /// A command chosen somewhere outside the window: a native menu, a tray
     /// icon, or an application's own path to it. Activates the command
@@ -316,7 +576,9 @@ pub enum Event {
     Command(String),
     /// The host supplies a logical drop point for external data.
     DropAt {
+        /// Where the data was dropped, in logical window pixels.
         position: Point,
+        /// What was dropped.
         payload: crate::DragPayload,
     },
     /// A context-menu request (right click) at a logical point.
@@ -326,8 +588,11 @@ pub enum Event {
     /// A finger or a pen. Each contact is a pointer of its own, told apart by
     /// `id`, which the host may reuse once the contact has ended.
     Touch {
+        /// Tells the contacts apart.
         id: u64,
+        /// What the contact is doing.
         phase: TouchPhase,
+        /// Where the contact is, in logical window pixels.
         position: Point,
         /// Pressure from 0 to 1, where the device reports it.
         force: Option<f32>,
@@ -343,31 +608,49 @@ pub enum Event {
     Rotate(f32),
 }
 
+/// What the latest frame did and what it cost: nodes made, kept and
+/// removed, layout and paint work, and how long each phase took. Reset at
+/// the start of each frame, whether or not the view is declared in it;
+/// `declared` says which. `Context::stats` returns it.
 #[derive(Clone, Copy, Debug, Default)]
 #[non_exhaustive]
 pub struct FrameStats {
+    /// Nodes created.
     pub created: usize,
+    /// Nodes matched with one from the previous declaration.
     pub reused: usize,
+    /// Nodes removed, counting every descendant of a removed subtree.
     pub removed: usize,
     /// Subtrees `Ui::memo` kept without declaring them again.
     pub skipped: usize,
+    /// How many text measurements the frame made, while declaring and while
+    /// laying out.
     pub text_measures: usize,
     /// Number of root layout requests (Taffy caches unchanged subtrees internally).
     pub layout_passes: usize,
+    /// Whether the scene was assembled again this frame.
     pub scene_rebuilt: bool,
+    /// Everything that asked for work since the previous frame ended: input
+    /// as well as this frame's declaration.
     pub dirty: Dirty,
+    /// Nodes whose paint was generated this frame.
     pub paint_nodes: usize,
+    /// Nodes whose cached paint was reused as it was this frame.
     pub paint_cache_hits: usize,
     /// Monotonic declaration counter for this context.
     pub frame: u64,
     /// CPU time spent running the view and reconciling the tree.
     pub declare: Duration,
-    /// CPU time spent in layout and bounds propagation; zero when skipped.
+    /// CPU time spent in the layout step: layout when something asked for it,
+    /// and the bounds that follow. A frame with nothing to lay out still
+    /// spends a little here.
     pub layout: Duration,
     /// CPU time spent generating and flattening paint chunks; zero when skipped.
     pub paint: Duration,
-    /// CPU time the text measurer spent shaping and measuring, which is part
-    /// of declare, layout and paint rather than extra to them.
+    /// CPU time spent inside the text measurer during the frame, wherever it
+    /// was called from: the view, layout, control preparation or paint. The
+    /// declare, layout and paint times include the part of it that falls in
+    /// them.
     pub shaping: Duration,
     /// Elements the view built this frame. Each one is a declaration the
     /// framework allocated and threw away, so this is what a frame costs in
@@ -382,26 +665,35 @@ pub struct FrameStats {
     pub messages: usize,
 }
 
-/// What the framework is holding on the CPU. Counted by walking the tree, so
-/// it is exact for what it names and silent about what it cannot see: the
-/// layout engine's own arena, the allocator's overhead, and the glyph atlas,
-/// which lives on the GPU behind glyphon.
+/// What the framework is holding on the CPU, counted by walking the tree. The
+/// sizes of nodes and primitives are the size of the type times a count, so
+/// what those point at is not in them, and neither are the layout engine's own
+/// arena or the allocator's overhead. The glyph atlas of the GPU renderer is
+/// not counted either.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct MemoryReport {
+    /// How many nodes the tree holds.
     pub nodes: usize,
     /// The nodes themselves, without what they point at.
     pub node_bytes: usize,
-    /// Text, keys and resolved style strings the nodes hold.
+    /// Bytes of the nodes' text and of their explicit keys; a key taken from
+    /// the call site counts as nothing.
     pub text_bytes: usize,
     /// Primitives in the last scene, and what they occupy.
     pub scene_primitives: usize,
+    /// The size of a primitive times `scene_primitives`: what the text or paths
+    /// a primitive points at take is not in it.
     pub scene_bytes: usize,
     /// Nodes holding a paint cache, and the primitives in those caches.
     pub cached_nodes: usize,
+    /// Primitives held in those paint caches.
     pub cached_primitives: usize,
-    /// Decoded images kept, and their pixels.
+    /// Files in the image cache, loaded or not. Zero without the `std`
+    /// feature.
     pub images: usize,
+    /// Bytes of the decoded pixels of the raster images among them. Zero
+    /// without the `std` feature.
     pub image_bytes: usize,
 }
 
@@ -409,19 +701,27 @@ pub struct MemoryReport {
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct NodeDetails {
-    /// Explicit key, or the declaring call site as `file.rs:line:column`,
-    /// with `#n` for the n-th repeat of one site.
+    /// The key as a path segment: its name for a named key, `$panel:` and the
+    /// panel's name for a dock panel, or else the declaring call site as
+    /// `file.rs:line:column`, with `#n` for the n-th repeat of one site.
     pub key: String,
-    /// Whether the key was given with `Ui::keyed` rather than taken from
-    /// the call site.
+    /// Whether the key is a name, as `Ui::keyed` gives, rather than a call
+    /// site or a dock panel. Names the framework gives its own nodes, such as
+    /// `$popup`, count as well.
     pub explicit: bool,
+    /// The widget kind of the node, by name, such as `Button` or `Scroll`.
     pub kind: String,
+    /// The text the node was declared with, such as a label's content or a
+    /// button's caption; empty if it has none.
     pub text: String,
+    /// The node's style as declared, before text properties are inherited.
     pub style: Style,
     /// Text properties after inheritance from ancestors and the theme.
     pub resolved: ResolvedText,
-    /// What the most recent declaration changed on this node; empty if untouched.
+    /// What the latest frame changed on this node: everything for a node it
+    /// created. Empty if the declaration left the node alone, and in a frame
+    /// that did not declare the view.
     pub changed: Dirty,
-    /// Whether this node's paint chunk was regenerated by the most recent declaration.
+    /// Whether this node's paint chunk was regenerated in the latest frame.
     pub painted: bool,
 }

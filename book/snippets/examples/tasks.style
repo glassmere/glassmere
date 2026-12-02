@@ -1,0 +1,20 @@
+// The stylesheet of chapter 6. Save it while the app runs and the window
+// follows within a fraction of a second.
+
+// Tokens replace the theme's own colours, whether it is dark or light.
+token accent #1a9c8f
+token focus #1a9c8f
+
+--radius: 8
+
+class title { font-size: 26; font-weight: 700 }
+class muted { font-size: 13; foreground: #8a97a8 }
+
+class primary {
+    background: #1a9c8f
+    foreground: #ffffff
+    padding: 12
+    radius: var(--radius)
+    &:hover { background: #22b0a0 }
+    &:pressed { background: #157d72 }
+}

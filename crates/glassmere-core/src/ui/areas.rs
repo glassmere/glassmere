@@ -36,6 +36,7 @@ impl<'a, M: 'static> Ui<'a, M> {
                 .node(id)
                 .map_or_else(glassmere_scene::Rect::default, |node| node.bounds);
             input.size = glassmere_scene::Size::new(bounds.width, bounds.height);
+            input.known = true;
             input.hovered = self.context.hovered() == Some(id);
             input.focused = self.context.focused() == Some(id);
             input.pressed = self.context.pressed(id);
@@ -84,6 +85,42 @@ impl<'a, M: 'static> Ui<'a, M> {
         response
     }
 
+    /// A rectangle the application fills with its own GPU drawing. See
+    /// [`GpuView`](crate::GpuView): `style` sizes it like any other leaf, and
+    /// what the GPU renderer draws into it is what was registered for the
+    /// view's id with `Renderer::set_custom_draw`. The hole follows the
+    /// view's bounds as the layout has them when the scene is built. The
+    /// underlay is made for the size of the last layout, which a view that
+    /// has just appeared does not have yet, so the first declaration of a
+    /// view asks the host for one more frame with [`Ui::request_redraw`].
+    #[track_caller]
+    pub fn gpu_view(&mut self, style: Style, view: crate::GpuView<M>) -> Response<'a> {
+        let (mut style, mut view) = (style, view);
+        let on_event = view.on_event.take();
+        let listens = on_event.is_some();
+        // The backdrop is the node's own background, which a style of the
+        // caller's takes precedence over.
+        if style.background.is_none() {
+            style.background = view.backdrop;
+        }
+        // A view that is new has no layout to read a size from. Another
+        // frame, which the host is asked for below, declares it again at
+        // the size it got, so that its underlay is made for it.
+        let appeared = core::cell::Cell::new(false);
+        let widget = crate::WidgetBuilder::new(|input: &crate::WidgetInput| {
+            appeared.set(!input.known);
+            view.paint(input.size, listens)
+        });
+        let response = match on_event {
+            Some(on_event) => self.widget(style, widget.on_event(on_event)),
+            None => self.widget(style, widget),
+        };
+        if appeared.get() {
+            self.request_redraw();
+        }
+        response
+    }
+
     /// A leaf the application paints, which sends `on_click` when it is
     /// activated: a click, or Enter or Space on it, or an accessibility
     /// Activate. A leaf that only paints is a [`Ui::widget`].
@@ -120,6 +157,9 @@ impl<M> core::fmt::Debug for DragSourceBuilder<M> {
 }
 
 impl<M> DragSourceBuilder<M> {
+    /// A drag source that carries `payload`. The label is its accessible name.
+    /// It sends nothing until [`DragSourceBuilder::on_drag_end`] gives it a
+    /// message.
     pub fn new(label: impl Into<String>, payload: crate::DragPayload) -> Self {
         Self {
             label: label.into(),
@@ -150,6 +190,9 @@ impl<M> core::fmt::Debug for DropTargetBuilder<M> {
 }
 
 impl<M> DropTargetBuilder<M> {
+    /// A drop target that takes payloads of the `accepts` kind. The label is
+    /// its accessible name. It sends nothing until
+    /// [`DropTargetBuilder::on_drop`] gives it a message.
     pub fn new(label: impl Into<String>, accepts: crate::DropKind) -> Self {
         Self {
             label: label.into(),
@@ -184,6 +227,8 @@ impl<M> Default for GestureBuilder<M> {
 }
 
 impl<M> GestureBuilder<M> {
+    /// A gesture area with no message: it sends nothing until
+    /// [`GestureBuilder::on_gesture`] gives it one.
     pub fn new() -> Self {
         Self::default()
     }
@@ -210,6 +255,8 @@ impl<M> core::fmt::Debug for AreaBuilder<M> {
 }
 
 impl<M> AreaBuilder<M> {
+    /// An event area that watches what `area` says it does. It sends nothing
+    /// until [`AreaBuilder::on_event`] gives it a message.
     pub fn new(area: crate::EventArea) -> Self {
         Self {
             area,

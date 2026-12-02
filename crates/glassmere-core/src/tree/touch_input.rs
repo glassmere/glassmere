@@ -3,12 +3,14 @@
 //! context's pointer fields while its events run. Widgets therefore need no
 //! touch code, and two sliders follow two fingers.
 //!
-//! A contact that lands on a `Ui::gesture_area` presses nothing: it moves,
-//! scales and turns whatever the app shows there.
+//! A contact that lands on a `Ui::gesture_area`, and not on a control inside
+//! it, presses nothing: it moves, scales and turns whatever the app shows
+//! there. A control inside the area is pressed as anywhere else.
 //!
 //! What differs from a mouse: a press that moves pans the scroll view under
-//! it and keeps going after release; a press that rests opens the context
-//! menu, or picks up a drag source; there is no hover once the finger lifts.
+//! it and keeps going after release; a press that rests selects the word under
+//! it in a text field, picks up a drag source, or else opens the context menu;
+//! there is no hover once the finger lifts.
 use super::*;
 use alloc::boxed::Box;
 use alloc::collections::VecDeque;
@@ -17,23 +19,30 @@ use alloc::vec::Vec;
 /// Movement that turns a press into a pan, in logical pixels.
 const SLOP: f32 = 10.0;
 const LONG_PRESS: Duration = Duration::from_millis(500);
-/// Pixels per second below which a release does not fling and a fling ends.
+/// Logical pixels per second below which a release does not fling and a fling
+/// ends.
 const FLING_MINIMUM: f32 = 50.0;
 /// Seconds in which a fling loses all but 1/e of its speed.
 const FLING_DECAY: f32 = 0.325;
-/// Positions older than this do not count toward the speed at release.
+/// Positions older than this are dropped from the speed at release, as long
+/// as two remain.
 const VELOCITY_WINDOW: Duration = Duration::from_millis(100);
 /// How soon after a tap, and how near it, a second one is a double tap.
 const DOUBLE_TAP: Duration = Duration::from_millis(400);
 const DOUBLE_TAP_NEAR: f32 = 24.0;
-/// Pixels a second a flick must reach to be a swipe rather than a pan.
+/// Logical pixels a second that a flick must reach to be reported as a
+/// `Swipe`.
 const SWIPE_SPEED: f32 = 350.0;
 
+/// Where a contact is in its life, as reported by the host in `Event::Touch`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum TouchPhase {
+    /// The contact has just touched down.
     Started,
+    /// The contact moved while still down.
     Moved,
+    /// The contact lifted normally.
     Ended,
     /// The system took the contact away, such as for a gesture of its own.
     Cancelled,
@@ -43,26 +52,36 @@ pub enum TouchPhase {
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Swipe {
+    /// The way the finger was moving just before it lifted: the dominant axis
+    /// of the recent movement.
     pub direction: SwipeDirection,
     /// Logical pixels a second.
     pub speed: f32,
 }
 
+/// The direction of a [`Swipe`], as the finger travelled in window
+/// coordinates.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SwipeDirection {
+    /// The finger travelled toward the left edge.
     Left,
+    /// The finger travelled toward the right edge.
     Right,
+    /// The finger travelled toward the top edge.
     Up,
+    /// The finger travelled toward the bottom edge.
     Down,
 }
 
-/// What a pen reports besides where it is. No desktop backend gives these
-/// today; the contact carries them for one that does.
+/// What a pen reports besides where it is. No backend in this repository
+/// gives these today; the contact carries them for one that does.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 #[non_exhaustive]
 pub struct Pen {
-    /// Away from straight up, in degrees, along each axis.
+    /// How far the pen leans along one axis, as the host reports it. Nothing in
+    /// the framework reads it; `Context::touches` hands it on.
     pub tilt_x: f32,
+    /// How far the pen leans along the other axis, as the host reports it.
     pub tilt_y: f32,
     /// The button on the barrel is held.
     pub barrel: bool,
@@ -74,7 +93,9 @@ pub struct Pen {
 enum Mode {
     /// Down and still within the slop: a tap, a long press or a pan to be.
     Pressing,
-    /// A control follows the finger: a slider, a divider, a dock tab, a drag.
+    /// A control follows the finger: a slider, a divider, the handle of a
+    /// floating dock group, a drag picked up by resting, or a text selection
+    /// extended after resting.
     Dragging,
     Panning,
     /// Spent: the long press fired, or another pointer holds the control.
@@ -83,7 +104,8 @@ enum Mode {
     Gesture(NodeId),
 }
 
-/// What happened in a `Ui::gesture_area` since the last declaration. One
+/// What happened in a `Ui::gesture_area` since its handler last ran. Moves
+/// add up, scales multiply and turns add up over what happened in between. One
 /// finger pans; two also scale and turn; a pinch on a trackpad and Ctrl with
 /// the wheel scale about the pointer.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -91,20 +113,31 @@ enum Mode {
 pub struct GestureResponse {
     /// Fingers are down in the area.
     pub active: bool,
+    /// Horizontal movement, in logical pixels, of the finger or of the point
+    /// between two fingers. Positive is to the right.
     pub pan_x: f32,
+    /// Vertical movement, in logical pixels, of the finger or of the point
+    /// between two fingers. Positive is downward.
     pub pan_y: f32,
     /// A factor: 1 is no change, 2 is twice as large.
     pub scale: f32,
     /// Clockwise radians.
     pub rotation: f32,
-    /// Where the change is centred, from the area's top left corner: between
-    /// the fingers, or under the pointer.
+    /// Where the latest change is centred, in logical pixels from the area's
+    /// top left corner: under the finger, between two fingers, or under the
+    /// mouse pointer.
     pub center: Option<Point>,
-    /// A tap that was neither a pan nor a long press.
+    /// A finger that went down and lifted without leaving the slop of 10
+    /// logical pixels and with no other finger of the area down, unless a
+    /// long press opened a context menu. The point is measured from the
+    /// area's top left corner.
     pub tapped: Option<Point>,
-    /// A second tap soon after the first, at the same place.
+    /// A tap within 400 milliseconds and 24 logical pixels of the one before
+    /// it, which `tapped` reports as well. The point is measured from the
+    /// area's top left corner.
     pub double_tapped: Option<Point>,
-    /// A flick, once the finger has lifted.
+    /// A flick, once the finger has lifted: a finger that left the slop and
+    /// lifted while moving at 350 logical pixels a second or more.
     pub swipe: Option<Swipe>,
     /// The firmest contact in the area, 0 to 1, where the device reports it.
     pub pressure: Option<f32>,
@@ -128,6 +161,9 @@ impl Default for GestureResponse {
 }
 
 impl GestureResponse {
+    /// Whether anything moved, scaled or turned: a pan other than zero, a
+    /// `scale` other than 1 or a `rotation` other than zero. Taps, swipes and
+    /// `pressure` are not counted.
     pub fn changed(&self) -> bool {
         self.pan_x != 0.0 || self.pan_y != 0.0 || self.scale != 1.0 || self.rotation != 0.0
     }
@@ -562,8 +598,9 @@ impl Context {
 }
 
 impl Context {
-    /// Whether this tap follows another soon enough and near enough. Records
-    /// it either way.
+    /// Whether this tap follows another soon enough and near enough. A tap that
+    /// does not is recorded, so that the next one can follow it; one that does
+    /// is not, so that a third tap starts again.
     fn tapped_again(&mut self, position: Point) -> bool {
         let again = self.last_tap.is_some_and(|(when, at)| {
             self.now.saturating_sub(when) <= DOUBLE_TAP
@@ -574,8 +611,9 @@ impl Context {
         again
     }
 
-    /// Selects the word a contact rested or tapped twice on, where there is
-    /// an editor to select in. The press is kept, so the drag extends it.
+    /// Selects the word a contact rested or tapped twice on, where there is a
+    /// single-line field or selectable text to select in. After a rest the
+    /// press is kept, so the drag that follows extends the selection.
     fn select_word_at(&mut self, position: Point) -> bool {
         let Some(id) = self.hit_test(position) else {
             return false;
@@ -626,8 +664,9 @@ impl Context {
         None
     }
 
-    /// Another finger of the area: the one with the lowest id. A third finger
-    /// moves the picture against the first only.
+    /// The other finger of the area that has the lowest id, if there is one,
+    /// and the position it was last counted at. A third finger moves the
+    /// picture against that one only.
     fn gesture_partner(&self, area: NodeId) -> Option<Point> {
         self.touches
             .iter()
@@ -636,7 +675,7 @@ impl Context {
             .map(|(_, touch)| touch.last)
     }
 
-    /// Adds to what the area reports at its next declaration.
+    /// Adds to what the area's handler is sent next.
     fn gesture(
         &mut self,
         area: NodeId,

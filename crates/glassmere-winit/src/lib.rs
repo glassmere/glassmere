@@ -1,4 +1,5 @@
 //! Event-driven desktop host with logical coordinates and a wgpu surface.
+#![warn(missing_docs)]
 mod accessibility;
 mod desktop;
 mod diagnostics;
@@ -7,6 +8,7 @@ pub mod hot;
 mod images;
 mod input;
 mod os_drag;
+mod placement;
 mod platform;
 mod system_motion;
 mod wakeup;
@@ -49,8 +51,8 @@ use winit::{
 /// and a `Primitive::Custom` with that id in a `CustomWidget` is where it
 /// draws. Nothing runs on a window painted without a graphics adapter.
 ///
-/// The closure is `Send` because the options travel to the thread a window
-/// opens on; it runs there, on the renderer's own thread.
+/// The closure has to be `Send`. It is called on the event loop's thread,
+/// when a window opens.
 ///
 /// ```ignore
 /// AppOptions {
@@ -66,6 +68,10 @@ pub struct GpuSetup(SharedSetup);
 type SharedSetup = std::sync::Arc<std::sync::Mutex<dyn FnMut(&mut Renderer) + Send>>;
 
 impl GpuSetup {
+    /// Wraps `setup`, which is called with the GPU renderer each time a window
+    /// opens with these options, to register custom draw callbacks on it.
+    /// Windows share one renderer, so a later window calls it again on the
+    /// renderer the first one made.
     pub fn new(setup: impl FnMut(&mut Renderer) + Send + 'static) -> Self {
         Self(std::sync::Arc::new(std::sync::Mutex::new(setup)))
     }
@@ -84,11 +90,23 @@ pub enum Placement {
     /// Wherever the system puts it, which is usually sensible.
     #[default]
     System,
-    /// In the middle of the screen the pointer is on, or of the primary one.
+    /// In the middle of the screen the pointer is on, or of the primary one
+    /// when the host cannot tell where the pointer is. winit 0.30 has no
+    /// query for the pointer, so the host knows it only as the last position
+    /// winit reported inside one of the application's windows, and only while
+    /// that window has not reported the pointer leaving; it is placed on the
+    /// screen that holds that point, or, where the window cannot report its
+    /// own position, on the screen the window is on. With no window under the
+    /// pointer, which is always so for the first window, it is the primary
+    /// screen, or the first one when the system names no primary. The window
+    /// is then moved with `Window::set_outer_position`, which winit's
+    /// documentation lists as unsupported on Wayland.
     Centered,
-    /// In the middle of the screen its owner is on. A window without an owner
-    /// is centred on the pointer's screen instead, so a dialog stays with the
-    /// window it belongs to.
+    /// In the middle of the screen its owner is on. A window the application
+    /// opens with a `modal_owner` has this placement, whatever the main
+    /// window's. The owner's screen is the one winit's `Window::current_monitor`
+    /// names for it; a window without an owner, such as the first one, or
+    /// whose owner's screen it cannot name, is placed as `Centered` is.
     WithOwner,
     /// In the middle of the screen whose name contains this text, ignoring
     /// case, or of the primary one when nothing matches. The names are the
@@ -101,8 +119,11 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum ThemeChoice {
-    /// The OS light/dark preference, re-applied when the OS switches.
+    /// The OS light/dark preference, re-applied when the OS switches; the dark
+    /// theme when the OS reports none.
     System,
+    /// This theme, set when the window opens; the OS preference is not
+    /// followed.
     Fixed(Theme),
 }
 
@@ -110,14 +131,20 @@ pub enum ThemeChoice {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum DirectionChoice {
-    /// Right-to-left when the OS locale's language is written that way.
+    /// Right-to-left when the OS locale's language is one that
+    /// `locale_direction` lists as right-to-left, left-to-right otherwise.
     #[default]
     Auto,
+    /// Always left-to-right.
     Ltr,
+    /// Always right-to-left.
     Rtl,
 }
 
 impl DirectionChoice {
+    /// The direction to lay out with: the one chosen, or for `Auto` the one
+    /// `locale_direction` gives for the OS locale, left-to-right when the
+    /// locale cannot be read.
     pub fn resolve(self) -> glassmere_core::Direction {
         match self {
             Self::Ltr => glassmere_core::Direction::Ltr,
@@ -413,14 +440,30 @@ mod reduced_motion_tests {
     }
 }
 
+/// How an application's windows are created and what they follow. Every field
+/// has a default (see `Default`), so an application names only the ones it
+/// changes. A window the application opens later takes the main window's
+/// options, except that it has its own `title` and `size` and its `placement`:
+/// `Placement::WithOwner` when its `WindowRequest` has a `modal_owner`, and
+/// `Placement::System` otherwise.
 #[derive(Clone, Debug)]
 pub struct AppOptions {
+    /// The window's title: given to the system when the window opens, the
+    /// label of the window's root node in the accessibility tree, and the text
+    /// `Ui::app_bar` shows when its `AppBar` has no title of its own.
     pub title: String,
+    /// The inner size the window opens at, in logical pixels. After a
+    /// development restart the first window opens at the size the previous run
+    /// saved, when it saved one.
     pub size: Size,
     /// Clear color; `None` uses the active theme's window token.
     pub background: Option<Color>,
     /// Useful for unattended native-window smoke checks; None runs until closed.
     pub frame_limit: Option<u64>,
+    /// Which graphics backend renders the windows and how the device is set
+    /// up. Taken from the options given to `run`: every window shares that
+    /// device and renderer, and a window opened later has its own `graphics`
+    /// replaced by them.
     pub graphics: GraphicsOptions,
     /// Registers the application's own GPU drawing when the window opens.
     pub gpu: Option<GpuSetup>,
@@ -429,6 +472,8 @@ pub struct AppOptions {
     pub placement: Placement,
     /// F12 opens an inspector window for this window; `GLASSMERE_INSPECT` opens it at start.
     pub devtools: bool,
+    /// Whether the window follows the OS light or dark preference (dark when
+    /// the OS reports none) or keeps a fixed theme.
     pub theme: ThemeChoice,
     /// A stylesheet file installed at start and reloaded when it changes on disk.
     pub stylesheet: Option<PathBuf>,
@@ -451,6 +496,8 @@ pub struct AppOptions {
     /// The system's title bar and border. Without them the window has no way
     /// to be moved or resized but the one the application draws.
     pub decorations: bool,
+    /// Whether the window is created resizable, as winit's `with_resizable`.
+    /// `size` is what it opens at either way.
     pub resizable: bool,
     /// The smallest the window can be dragged to, in logical pixels, for a
     /// layout that does not fit in less. `None` leaves it to the system. Windows
@@ -1086,6 +1133,10 @@ struct Application {
     restore_focus: Option<glassmere_core::NodeId>,
     close_requested: bool,
     pointer: Point,
+    /// Whether the pointer is in this window: set when winit reports a
+    /// position inside it, cleared when winit says the pointer left. The
+    /// desktop reads it to say which screen the pointer is on.
+    pub(crate) pointer_inside: bool,
     logical_size: Size,
     recorder: Recorder,
     inspector_requested: bool,
@@ -1167,6 +1218,7 @@ impl Application {
             restore_focus: None,
             close_requested: false,
             pointer: Point::default(),
+            pointer_inside: false,
             logical_size: Size::default(),
             recorder: Recorder::new(256),
             inspector_requested: false,
@@ -1823,6 +1875,7 @@ impl Application {
                                 ("Image atlas".into(), memory.image_atlas),
                                 ("Image textures".into(), memory.image_textures),
                                 ("Offscreen layers".into(), memory.layers),
+                                ("Damage canvas".into(), memory.canvas),
                                 ("Profiling".into(), memory.profiling),
                             ],
                             memory_peak: memory.peak,
@@ -2041,6 +2094,7 @@ impl Application {
                     || position.y < 0.0
                     || position.x >= size.width
                     || position.y >= size.height;
+                self.pointer_inside = !outside;
                 self.input(Event::PointerMoved(self.pointer));
                 // A drag that leaves the window becomes the system's, if the
                 // platform can carry its payload; otherwise it stays ours and
@@ -2068,7 +2122,10 @@ impl Application {
                 position: self.pointer,
                 payload: DragPayload::Files(vec![path]),
             }),
-            WindowEvent::CursorLeft { .. } => self.input(Event::PointerLeft),
+            WindowEvent::CursorLeft { .. } => {
+                self.pointer_inside = false;
+                self.input(Event::PointerLeft);
+            }
             // Trackpad gestures, which winit reports on macOS only.
             WindowEvent::PinchGesture { delta, .. } => {
                 self.input(Event::Zoom(1.0 + delta as f32));

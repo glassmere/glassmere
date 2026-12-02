@@ -1128,8 +1128,8 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// Children fill `style.columns` cells in row-major order, wrapping into
     /// implicit rows sized by `auto_rows`; a child's `area` places it explicitly,
     /// and its `area_name` places it in one of the container's `areas`.
-    /// Items without a width stretch to their cell. Percentage widths resolve
-    /// against the grid container, not the cell, so prefer `Length::Auto` to fill.
+    /// Items without a width stretch to their cell. A percentage width is a
+    /// fraction of the item's grid area, as [`Length::Percent`](crate::Length::Percent) says.
     #[track_caller]
     pub fn grid(&mut self, style: Style, content: impl FnOnce(&mut Ui<'_, M>)) {
         let key = self.next_key();
@@ -1420,6 +1420,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "std")]
     fn a_scope_of_names_chosen_to_collide_costs_a_few_comparisons_each() {
         use crate::collections::tests::{one_bucket, one_hash, padded, pairs};
         use alloc::string::ToString;

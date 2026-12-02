@@ -163,6 +163,13 @@ impl Context {
         consumed
     }
 
+    /// The node that receives a pointer at `position`, in logical window
+    /// pixels, or `None` if nothing there takes it. The search follows reverse
+    /// paint order and the clips of the ancestors: open popup panels and
+    /// popovers come first, then the rest of the tree. A modal dialog is hit
+    /// itself instead of what lies behind it, and nothing inside a capturing
+    /// area that consumes pointer events is hit at all, unless the area is on
+    /// a widget of the application's own.
     pub fn hit_test(&self, position: Point) -> Option<NodeId> {
         // A capturing area that consumes pointer events stands between the
         // pointer and everything under it, like a scrim: nothing there is
@@ -1722,6 +1729,7 @@ mod tests {
     }
 
     /// How many nodes of each kind the editors' counters should hold.
+    #[cfg(feature = "std")]
     fn recounted(context: &Context) -> (usize, usize) {
         let count = |kind| {
             context
@@ -1734,6 +1742,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "std")]
     fn the_editor_counters_follow_the_nodes_that_come_and_go() {
         use crate::{CodeEditorOptions, RichDocument, RichEditorOptions, TextDocument};
         let text = TextDocument::from_text("one\ntwo");

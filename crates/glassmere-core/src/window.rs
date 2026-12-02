@@ -6,18 +6,26 @@
 //! on a press the platform takes the pointer over for as long as the drag
 //! lasts.
 
-/// Which edge or corner a resize pulls.
 use alloc::string::String;
 
+/// Which edge or corner of the window a resize pulls.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ResizeEdge {
+    /// The top edge.
     North,
+    /// The bottom edge.
     South,
+    /// The right edge.
     East,
+    /// The left edge.
     West,
+    /// The top right corner.
     NorthEast,
+    /// The top left corner.
     NorthWest,
+    /// The bottom right corner.
     SouthEast,
+    /// The bottom left corner.
     SouthWest,
 }
 
@@ -59,9 +67,11 @@ pub enum WindowCommand {
     Drag,
     /// The same, pulling an edge or a corner.
     Resize(ResizeEdge),
+    /// Minimizes the window.
     Minimize,
     /// Maximizes it, or restores it when it already is.
     ToggleMaximize,
+    /// Closes the window.
     Close,
 }
 
@@ -78,16 +88,24 @@ impl WindowId {
 /// over, if it is.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct WindowRequest {
+    /// The title the window opens with.
     pub title: String,
+    /// The size of the window, in logical pixels. With `None` the winit host
+    /// opens it at 900 by 650, the size `AppOptions::default()` has.
     pub size: Option<glassmere_scene::Size>,
+    /// The window this one is modal over: while it is open, the winit host
+    /// keeps input from the owner. Only on Windows is the new window also an
+    /// owned window of it.
     pub modal_owner: Option<WindowId>,
 }
 
 /// What the host says about the window, for a view that draws its own frame.
-/// Everything here is of the last frame.
+/// The winit host sets it before each declaration.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct WindowInfo {
+    /// Whether the window is maximized.
     pub maximized: bool,
+    /// Whether the window has the keyboard focus.
     pub focused: bool,
 }
 

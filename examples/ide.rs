@@ -1,0 +1,1377 @@
+//! A miniature IDE over a small project that lives in memory.
+//!
+//! The explorer on the left is a tree view of the project's files. Opening a
+//! file adds a tab to the editor group, which is a dock: drag a tab onto an
+//! edge of another group to split the editors, or drag Problems and Outline
+//! wherever suits. Each file is a `TextDocument` with its own undo history,
+//! find bar and diagnostics, so closing a tab with unsaved changes keeps them
+//! until the file is opened again. Rust and Markdown are coloured by
+//! `SyntectHighlighter`; TOML, which syntect's bundled grammars lack, is
+//! coloured by a `Highlighter` written here, to show how small one is. A
+//! stand-in lint marks TODO, FIXME and `unwrap()`, and the status bar reports
+//! the caret, the file type and the problem counts.
+//!
+//! Ctrl+F and Ctrl+H search and replace inside an editor, Ctrl+S saves, and F12
+//! opens the inspector of the host.
+//!
+//! Run it with `cargo run -p glassmere-examples --example ide`; add `--smoke`
+//! to draw three frames and exit.
+use glassmere::syntax::SyntectHighlighter;
+use glassmere::{
+    Align, App, AppOptions, Button, CodeEditorOptions, Color, Command, Diagnostic, DockAction,
+    DockLayout, DockNode, DockOptions, DockPanel, DockTarget, DockZone, EditorCommand, Effects,
+    FindState, GridMsg, HighlightSpan, Highlighter, ItemId, Label, Length, ListModel, ListState,
+    Severity, Shortcut, Size, Style, TextDocument, TextOp, TextWrap, Theme, Toast, TreeItem,
+    TreeModel, Ui, VirtualListOptions, run,
+};
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::ops::Range;
+
+const CARGO_TOML: &str = r#"[package]
+name = "wordcount"
+version = "0.3.1"
+edition = "2024"
+description = "Counts words, lines and bytes."
+
+[dependencies]
+# TODO: replace with clap once the flags settle.
+lexopt = "0.3"
+
+[features]
+default = ["unicode"]
+unicode = []
+"#;
+
+const README: &str = r#"# wordcount
+
+A small command line tool that counts words, lines and bytes in text files.
+
+## Usage
+
+    wordcount [--lines] [--bytes] FILE...
+
+## Status
+
+The tokenizer handles ASCII and Unicode word boundaries. Hyphenated words
+count as one word; see the design notes for why.
+
+TODO: document the exit codes.
+"#;
+
+const DESIGN: &str = r#"# Design notes
+
+## Tokenizer
+
+Words are runs of alphanumeric characters. An apostrophe or a hyphen between
+two such characters stays inside the word, so `don't` and `well-known` are one
+word each.
+
+## Configuration
+
+Flags are read once at start and passed down as a `Config`. Nothing reads the
+environment after that.
+
+## Open questions
+
+- Should `--bytes` count the bytes read, or the bytes of the decoded text?
+- FIXME: decide how to treat a file that is not valid UTF-8.
+"#;
+
+const MAIN_RS: &str = r#"use std::process::ExitCode;
+use wordcount::{Config, count_file};
+
+fn main() -> ExitCode {
+    let config = match Config::from_args(std::env::args().skip(1)) {
+        Ok(config) => config,
+        Err(message) => {
+            eprintln!("wordcount: {message}");
+            return ExitCode::from(2);
+        }
+    };
+    let mut failed = false;
+    for path in &config.files {
+        match count_file(path, &config) {
+            Ok(counts) => println!("{counts} {path}"),
+            Err(error) => {
+                eprintln!("wordcount: {path}: {error}");
+                failed = true;
+            }
+        }
+    }
+    if failed { ExitCode::FAILURE } else { ExitCode::SUCCESS }
+}
+"#;
+
+const LIB_RS: &str = r#"//! Counts words, lines and bytes.
+mod config;
+mod tokenizer;
+
+pub use config::Config;
+pub use tokenizer::words;
+
+use std::fmt;
+use std::fs;
+use std::io;
+
+/// What was counted in one file.
+#[derive(Debug, Default, PartialEq)]
+pub struct Counts {
+    pub words: usize,
+    pub lines: usize,
+    pub bytes: usize,
+}
+
+impl fmt::Display for Counts {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(out, "{:>8} {:>8} {:>8}", self.lines, self.words, self.bytes)
+    }
+}
+
+pub fn count_text(text: &str) -> Counts {
+    Counts {
+        words: words(text).count(),
+        lines: text.lines().count(),
+        bytes: text.len(),
+    }
+}
+
+pub fn count_file(path: &str, config: &Config) -> io::Result<Counts> {
+    let text = fs::read_to_string(path)?;
+    let mut counts = count_text(&text);
+    if !config.lines {
+        counts.lines = 0;
+    }
+    // FIXME: the byte count ignores the byte order mark.
+    if !config.bytes {
+        counts.bytes = 0;
+    }
+    Ok(counts)
+}
+"#;
+
+const TOKENIZER_RS: &str = r#"/// The words of `text`: runs of letters and digits, where an apostrophe or a
+/// hyphen between two of them stays inside the word.
+pub fn words(text: &str) -> impl Iterator<Item = &str> {
+    let mut start = None;
+    let mut chars = text.char_indices().peekable();
+    let mut found = Vec::new();
+    while let Some((at, ch)) = chars.next() {
+        let inside = ch.is_alphanumeric()
+            || (matches!(ch, '\'' | '-')
+                && start.is_some()
+                && chars.peek().is_some_and(|(_, next)| next.is_alphanumeric()));
+        match (inside, start) {
+            (true, None) => start = Some(at),
+            (false, Some(from)) => {
+                found.push(&text[from..at]);
+                start = None;
+            }
+            _ => {}
+        }
+    }
+    if let Some(from) = start {
+        found.push(&text[from..]);
+    }
+    // TODO: yield lazily instead of collecting.
+    found.into_iter()
+}
+"#;
+
+const CONFIG_RS: &str = r#"/// What the command line asked for.
+#[derive(Debug, Default)]
+pub struct Config {
+    pub files: Vec<String>,
+    pub lines: bool,
+    pub bytes: bool,
+}
+
+impl Config {
+    pub fn from_args(args: impl Iterator<Item = String>) -> Result<Self, String> {
+        let mut config = Self::default();
+        for arg in args {
+            match arg.as_str() {
+                "--lines" => config.lines = true,
+                "--bytes" => config.bytes = true,
+                flag if flag.starts_with("--") => return Err(format!("unknown flag {flag}")),
+                _ => config.files.push(arg),
+            }
+        }
+        if config.files.is_empty() {
+            return Err("no files given".into());
+        }
+        Ok(config)
+    }
+}
+"#;
+
+const COUNT_TEST_RS: &str = r#"use wordcount::{Counts, count_text, words};
+
+#[test]
+fn hyphens_and_apostrophes_stay_inside_words() {
+    let found: Vec<_> = words("a well-known don't").collect();
+    assert_eq!(found, ["a", "well-known", "don't"]);
+}
+
+#[test]
+fn counts_a_short_text() {
+    let counts = count_text("one two\nthree\n");
+    assert_eq!(counts, Counts { words: 3, lines: 2, bytes: 14 });
+    let first = words("").next().unwrap();
+    assert_eq!(first, "");
+}
+"#;
+
+/// A file of the project: its path and the text last saved.
+struct ProjectFile {
+    path: &'static str,
+    saved: String,
+}
+
+/// Directories first, then files, as an explorer lists them.
+fn project() -> Vec<ProjectFile> {
+    [
+        ("docs/design.md", DESIGN),
+        ("src/config.rs", CONFIG_RS),
+        ("src/lib.rs", LIB_RS),
+        ("src/main.rs", MAIN_RS),
+        ("src/tokenizer.rs", TOKENIZER_RS),
+        ("tests/count.rs", COUNT_TEST_RS),
+        ("Cargo.toml", CARGO_TOML),
+        ("README.md", README),
+    ]
+    .into_iter()
+    .map(|(path, text)| ProjectFile {
+        path,
+        saved: text.into(),
+    })
+    .collect()
+}
+
+/// A directory's item id is this plus its number; a file's is its index in
+/// the project.
+const DIRECTORY: u64 = 1000;
+
+/// The explorer's model: one item per file and per directory they sit in.
+fn explorer(files: &[ProjectFile]) -> TreeModel {
+    let mut items: Vec<TreeItem> = Vec::new();
+    let mut directories: Vec<String> = Vec::new();
+    for (index, file) in files.iter().enumerate() {
+        let parts: Vec<&str> = file.path.split('/').collect();
+        let mut parent = None;
+        let mut prefix = String::new();
+        for (depth, part) in parts.iter().enumerate() {
+            if depth + 1 == parts.len() {
+                items.push(TreeItem {
+                    id: ItemId(index as u64),
+                    parent,
+                    label: (*part).into(),
+                });
+                break;
+            }
+            if !prefix.is_empty() {
+                prefix.push('/');
+            }
+            prefix.push_str(part);
+            let number = directories
+                .iter()
+                .position(|directory| *directory == prefix)
+                .unwrap_or_else(|| {
+                    directories.push(prefix.clone());
+                    items.push(TreeItem {
+                        id: ItemId(DIRECTORY + directories.len() as u64 - 1),
+                        parent,
+                        label: (*part).into(),
+                    });
+                    directories.len() - 1
+                });
+            parent = Some(ItemId(DIRECTORY + number as u64));
+        }
+    }
+    let mut tree = TreeModel::new(items).expect("every path is its own item");
+    for number in 0..directories.len() as u64 {
+        tree.set_expanded(ItemId(DIRECTORY + number), true);
+    }
+    tree
+}
+
+/// What a file is, from its name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FileType {
+    Rust,
+    Toml,
+    Markdown,
+}
+
+impl FileType {
+    fn of(path: &str) -> Self {
+        match path.rsplit('.').next() {
+            Some("rs") => Self::Rust,
+            Some("toml") => Self::Toml,
+            _ => Self::Markdown,
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Rust => "Rust",
+            Self::Toml => "TOML",
+            Self::Markdown => "Markdown",
+        }
+    }
+}
+
+/// A stand-in for a language server: every TODO warns, every FIXME is an
+/// error, and an `unwrap()` is worth a mention.
+fn lint(document: &TextDocument) -> Vec<Diagnostic> {
+    let mut diagnostics = Vec::new();
+    for (marker, severity, message, whole_word) in [
+        ("TODO", Severity::Warning, "TODO: unfinished work", true),
+        ("FIXME", Severity::Error, "FIXME: known defect", true),
+        (
+            "unwrap()",
+            Severity::Info,
+            "unwrap() panics instead of reporting an error",
+            false,
+        ),
+    ] {
+        for range in document.find_all(marker, true, whole_word) {
+            diagnostics.push(Diagnostic {
+                range,
+                severity,
+                message: message.into(),
+            });
+        }
+    }
+    diagnostics.sort_by_key(|diagnostic| diagnostic.range.start);
+    diagnostics
+}
+
+/// A highlighter of TOML: comments, `[tables]`, keys, strings and numbers.
+/// It has no state between lines, so it never needs to be told what changed.
+struct TomlHighlighter {
+    dark: bool,
+}
+
+impl TomlHighlighter {
+    fn colors(&self) -> [Color; 5] {
+        // Comment, table, key, string, number.
+        if self.dark {
+            [
+                Color::rgb(101, 115, 126),
+                Color::rgb(235, 203, 139),
+                Color::rgb(143, 161, 179),
+                Color::rgb(163, 190, 140),
+                Color::rgb(208, 135, 112),
+            ]
+        } else {
+            [
+                Color::rgb(110, 118, 129),
+                Color::rgb(130, 80, 223),
+                Color::rgb(5, 80, 174),
+                Color::rgb(10, 48, 105),
+                Color::rgb(207, 34, 46),
+            ]
+        }
+    }
+
+    fn spans(&self, line: &str) -> Vec<HighlightSpan> {
+        let [comment, table, key, string, number] = self.colors();
+        let span = |range: Range<usize>, color, italic| HighlightSpan {
+            range,
+            color,
+            weight: None,
+            italic,
+        };
+        let trimmed = line.trim_start();
+        let start = line.len() - trimmed.len();
+        let mut spans = Vec::new();
+        if trimmed.starts_with('#') {
+            spans.push(span(start..line.len(), comment, true));
+            return spans;
+        }
+        if trimmed.starts_with('[') {
+            let end = trimmed.find(']').map_or(line.len(), |at| start + at + 1);
+            spans.push(span(start..end, table, false));
+            return spans;
+        }
+        let Some(equals) = line.find('=') else {
+            return spans;
+        };
+        spans.push(span(start..equals, key, false));
+        let mut at = equals + 1;
+        while let Some(ch) = line[at..].chars().next() {
+            let length = ch.len_utf8();
+            match ch {
+                '#' => {
+                    spans.push(span(at..line.len(), comment, true));
+                    break;
+                }
+                '"' => {
+                    let end = line[at + 1..]
+                        .find('"')
+                        .map_or(line.len(), |close| at + close + 2);
+                    spans.push(span(at..end, string, false));
+                    at = end;
+                }
+                digit if digit.is_ascii_digit() => {
+                    let end = line[at..]
+                        .find(|ch: char| !(ch.is_ascii_digit() || ch == '.'))
+                        .map_or(line.len(), |stop| at + stop);
+                    spans.push(span(at..end, number, false));
+                    at = end;
+                }
+                _ => at += length,
+            }
+        }
+        spans
+    }
+}
+
+impl Highlighter for TomlHighlighter {
+    fn highlight(&mut self, document: &TextDocument, line: usize) -> Vec<HighlightSpan> {
+        self.spans(&document.line(line))
+    }
+}
+
+/// The colouring of one file in one theme, whichever way it is made.
+enum Colouring {
+    Syntect(Box<SyntectHighlighter>),
+    Toml(TomlHighlighter),
+}
+
+impl Colouring {
+    fn new(file_type: FileType, dark: bool) -> Self {
+        match file_type {
+            FileType::Rust => Self::Syntect(Box::new(SyntectHighlighter::new("rs", dark))),
+            FileType::Markdown => Self::Syntect(Box::new(SyntectHighlighter::new("md", dark))),
+            FileType::Toml => Self::Toml(TomlHighlighter { dark }),
+        }
+    }
+}
+
+impl Highlighter for Colouring {
+    fn begin(&mut self, document: &TextDocument) {
+        match self {
+            Self::Syntect(highlighter) => highlighter.begin(document),
+            Self::Toml(highlighter) => highlighter.begin(document),
+        }
+    }
+
+    fn highlight(&mut self, document: &TextDocument, line: usize) -> Vec<HighlightSpan> {
+        match self {
+            Self::Syntect(highlighter) => highlighter.highlight(document, line),
+            Self::Toml(highlighter) => highlighter.highlight(document, line),
+        }
+    }
+
+    fn strings_and_comments(&mut self, document: &TextDocument, line: usize) -> Vec<Range<usize>> {
+        match self {
+            Self::Syntect(highlighter) => highlighter.strings_and_comments(document, line),
+            Self::Toml(highlighter) => highlighter.strings_and_comments(document, line),
+        }
+    }
+
+    fn pending(&self) -> bool {
+        match self {
+            Self::Syntect(highlighter) => highlighter.pending(),
+            Self::Toml(highlighter) => highlighter.pending(),
+        }
+    }
+}
+
+/// An open file: its text, its find bar and what the lint found.
+struct Buffer {
+    document: TextDocument,
+    find: FindState,
+    diagnostics: Vec<Diagnostic>,
+    /// One highlighter per window theme; the view reads the one that fits,
+    /// and the editor fills it as it declares.
+    dark: RefCell<Colouring>,
+    light: RefCell<Colouring>,
+}
+
+impl Buffer {
+    fn new(file: &ProjectFile) -> Self {
+        let document = TextDocument::from_text(&file.saved);
+        let file_type = FileType::of(file.path);
+        Self {
+            diagnostics: lint(&document),
+            document,
+            find: FindState::default(),
+            dark: RefCell::new(Colouring::new(file_type, true)),
+            light: RefCell::new(Colouring::new(file_type, false)),
+        }
+    }
+
+    /// Applies an edit, a caret move or a change of the find bar, and lints
+    /// again when the text changed.
+    fn apply(&mut self, op: TextOp, effects: &mut Effects<'_, Msg>) {
+        let revision = self.document.revision();
+        self.find.apply(&mut self.document, op, effects);
+        if self.document.revision() != revision {
+            self.diagnostics = lint(&self.document);
+        }
+    }
+
+    /// `(errors, warnings)`.
+    fn problems(&self) -> (usize, usize) {
+        let count = |severity| {
+            self.diagnostics
+                .iter()
+                .filter(|diagnostic| diagnostic.severity == severity)
+                .count()
+        };
+        (count(Severity::Error), count(Severity::Warning))
+    }
+}
+
+/// The lines that start something worth jumping to: items of Rust, headings
+/// of Markdown, tables of TOML. A line number and the text to show.
+fn symbols(file_type: FileType, document: &TextDocument) -> Vec<(usize, String)> {
+    const ITEMS: [&str; 11] = [
+        "pub fn ",
+        "fn ",
+        "pub struct ",
+        "struct ",
+        "pub enum ",
+        "enum ",
+        "pub trait ",
+        "trait ",
+        "impl ",
+        "pub mod ",
+        "mod ",
+    ];
+    (0..document.len_lines())
+        .filter_map(|line| {
+            let text = document.line(line);
+            let trimmed = text.trim();
+            let symbol = match file_type {
+                FileType::Rust => ITEMS
+                    .iter()
+                    .any(|item| trimmed.starts_with(item))
+                    .then(|| trimmed.trim_end_matches(['{', ';', ' ']).to_owned()),
+                FileType::Markdown => trimmed
+                    .starts_with('#')
+                    .then(|| trimmed.trim_start_matches('#').trim().to_owned()),
+                FileType::Toml => trimmed.starts_with('[').then(|| trimmed.to_owned()),
+            };
+            symbol.map(|symbol| (line, symbol))
+        })
+        .collect()
+}
+
+#[derive(Clone, Debug)]
+enum Msg {
+    /// A row of the explorer was chosen or opened.
+    Explorer(GridMsg),
+    /// A tab was dragged, selected or closed, or a divider moved.
+    Dock(DockAction),
+    /// An edit, a caret move or a find bar change in a file's editor.
+    Edit(usize, TextOp),
+    /// Open a file and put the caret at a char offset of it.
+    Goto {
+        file: usize,
+        offset: usize,
+    },
+    Save,
+    SaveAll,
+    /// Opens the find bar, with the replace row when asked.
+    Find {
+        replace: bool,
+    },
+    ResetLayout,
+    Dark(bool),
+}
+
+struct Ide {
+    project: Vec<ProjectFile>,
+    explorer: TreeModel,
+    explorer_state: ListState,
+    /// Every file opened so far, whether its tab is still there or not.
+    buffers: BTreeMap<usize, Buffer>,
+    layout: DockLayout,
+    /// The file the status bar, the problems and the outline are about: the
+    /// last one whose tab was chosen or whose editor was used.
+    current: Option<usize>,
+    notice: String,
+}
+
+fn default_layout() -> DockLayout {
+    DockLayout::new(DockNode::row(
+        0.2,
+        DockNode::tabs(["explorer"]),
+        DockNode::column(
+            0.72,
+            DockNode::tabs(["welcome"]),
+            DockNode::tabs(["problems", "outline"]),
+        ),
+    ))
+}
+
+impl Ide {
+    fn new() -> Self {
+        let project = project();
+        let explorer = explorer(&project);
+        let mut ide = Self {
+            project,
+            explorer,
+            explorer_state: ListState::default(),
+            buffers: BTreeMap::new(),
+            layout: default_layout(),
+            current: None,
+            notice: String::from("Ready"),
+        };
+        ide.open(ide.file_named("src/main.rs"));
+        ide
+    }
+
+    fn file_named(&self, path: &str) -> usize {
+        self.project
+            .iter()
+            .position(|file| file.path == path)
+            .expect("a file of the project")
+    }
+
+    /// The file a dock panel shows, for the panels that are files.
+    fn file_of(&self, panel: &str) -> Option<usize> {
+        self.project.iter().position(|file| file.path == panel)
+    }
+
+    fn panels(&self) -> Vec<DockPanel> {
+        let mut panels = vec![
+            DockPanel::pinned("welcome", "Welcome"),
+            DockPanel::pinned("explorer", "Explorer"),
+            DockPanel::pinned("problems", "Problems"),
+            DockPanel::pinned("outline", "Outline"),
+        ];
+        for (file, buffer) in &self.buffers {
+            let name = self.project[*file].path.rsplit('/').next().unwrap_or("");
+            let modified = if buffer.document.is_modified() {
+                " ●"
+            } else {
+                ""
+            };
+            panels.push(DockPanel::new(
+                self.project[*file].path,
+                format!("{name}{modified}"),
+            ));
+        }
+        panels
+    }
+
+    /// Makes the file the one in use, and selects it in the explorer.
+    fn make_current(&mut self, file: usize) {
+        if self.current != Some(file) {
+            self.current = Some(file);
+            self.explorer_state.select(Some(ItemId(file as u64)));
+        }
+    }
+
+    /// Opens a file: a tab next to the one in use, or the welcome tab, or
+    /// just chooses it if it is open already.
+    fn open(&mut self, file: usize) {
+        self.buffers
+            .entry(file)
+            .or_insert_with(|| Buffer::new(&self.project[file]));
+        let path = self.project[file].path;
+        if !self.layout.activate(path) {
+            let anchor = self
+                .current
+                .map(|current| self.project[current].path)
+                .filter(|path| self.layout.contains(path))
+                .unwrap_or("welcome");
+            self.layout.show(path);
+            self.layout.move_panel(
+                path,
+                DockTarget::Group {
+                    anchor: anchor.into(),
+                    zone: DockZone::Center,
+                },
+            );
+        }
+        self.make_current(file);
+    }
+
+    /// After a tab went away: the file in use is one that still has a tab.
+    fn keep_current_open(&mut self) {
+        let shown = |file: &usize| self.layout.contains(self.project[*file].path);
+        if !self.current.as_ref().is_some_and(shown) {
+            self.current = self.buffers.keys().copied().find(shown);
+            if let Some(file) = self.current {
+                self.explorer_state.select(Some(ItemId(file as u64)));
+            }
+        }
+    }
+
+    fn save(&mut self, file: usize) {
+        if let Some(buffer) = self.buffers.get_mut(&file) {
+            self.project[file].saved = buffer.document.text();
+            buffer.document.mark_saved();
+            self.notice = format!("Saved {}", self.project[file].path);
+        }
+    }
+
+    /// The tabs that are in the layout.
+    fn open_files(&self) -> Vec<usize> {
+        self.buffers
+            .keys()
+            .copied()
+            .filter(|file| self.layout.contains(self.project[*file].path))
+            .collect()
+    }
+
+    fn welcome(&self, ui: &mut Ui<'_, Msg>) {
+        let muted = ui.theme().text_muted;
+        let body = Style::default()
+            .wrap(TextWrap::Word)
+            .width(Length::Percent(1.0))
+            .foreground(muted);
+        ui.label(Label::new("wordcount").style(Style::default().font_size(24.0)));
+        ui.label(
+            Label::new(
+                "A project of eight files, kept in memory. Open one from the explorer; \
+                 Save writes it back to memory, and nothing touches the disk.",
+            )
+            .style(body.clone()),
+        );
+        for line in [
+            "Ctrl+F and Ctrl+H search and replace in the editor, F3 steps to the next match.",
+            "Ctrl+S saves the file in use, Ctrl+Shift+S saves them all.",
+            "Click a problem or an outline entry to jump to it.",
+            "Drag a tab onto an edge of an editor to split the editors, or onto another tab \
+             strip to join it. Right-click a tab for the same moves as a menu.",
+            "F12 opens the inspector.",
+        ] {
+            ui.keyed(line, |ui| ui.label(Label::new(line).style(body.clone())));
+        }
+    }
+
+    fn tree(&self, ui: &mut Ui<'_, Msg>) {
+        let options = VirtualListOptions {
+            label: "Project files".into(),
+            row_height: 28.0,
+            style: Style::default().width(Length::Percent(1.0)),
+            ..VirtualListOptions::default()
+        }
+        .filling();
+        let muted = ui.theme().text_muted;
+        ui.tree_view_with(
+            &self.explorer,
+            &self.explorer_state,
+            options,
+            Msg::Explorer,
+            |ui, model, index, _| {
+                let item = model.item_id(index);
+                let file = (item.0 < DIRECTORY).then_some(item.0 as usize);
+                let modified = file
+                    .and_then(|file| self.buffers.get(&file))
+                    .is_some_and(|buffer| buffer.document.is_modified());
+                let prefix = match model.expanded(index) {
+                    Some(true) => "▾",
+                    Some(false) => "▸",
+                    None => " ",
+                };
+                ui.keyed("label", |ui| {
+                    ui.label(
+                        Label::new(format!(
+                            "{prefix}  {}{}",
+                            model.label(index),
+                            if modified { "  ●" } else { "" }
+                        ))
+                        .style(Style {
+                            width: Length::Percent(1.0),
+                            padding: 5.0,
+                            foreground: file.is_none().then_some(muted),
+                            ..Style::default()
+                        }),
+                    )
+                });
+            },
+        );
+    }
+
+    /// The problems of every open file, errors first within a file.
+    fn problems(&self, ui: &mut Ui<'_, Msg>) {
+        let theme = ui.theme().clone();
+        let mut any = false;
+        let row = Style::button()
+            .width(Length::Percent(1.0))
+            .padding(6.0)
+            .background(Color::TRANSPARENT);
+        ui.scroll(
+            Style::default()
+                .width(Length::Percent(1.0))
+                .grow(1.0)
+                .shrink(1.0)
+                .gap(2.0),
+            |ui| {
+                for file in self.open_files() {
+                    let buffer = &self.buffers[&file];
+                    for diagnostic in &buffer.diagnostics {
+                        any = true;
+                        let (line, _) = buffer.document.position(diagnostic.range.start);
+                        let (mark, color) = match diagnostic.severity {
+                            Severity::Error => ("✖", Color::rgb(235, 87, 87)),
+                            Severity::Warning => ("▲", Color::rgb(235, 173, 53)),
+                            _ => ("●", theme.accent),
+                        };
+                        let key = format!("{file}:{}", diagnostic.range.start);
+                        ui.keyed(key, |ui| {
+                            ui.row(Style::default().width(Length::Percent(1.0)), |ui| {
+                                ui.button(
+                                    Button::new(format!(
+                                        "{mark}  {}   {}:{}",
+                                        diagnostic.message,
+                                        self.project[file].path,
+                                        line + 1
+                                    ))
+                                    .style(row.clone().foreground(color))
+                                    .on_click(Msg::Goto {
+                                        file,
+                                        offset: diagnostic.range.start,
+                                    }),
+                                );
+                            })
+                        });
+                    }
+                }
+                if !any {
+                    ui.label(
+                        Label::new("No problems in the open files.")
+                            .style(Style::default().foreground(theme.text_muted)),
+                    );
+                }
+            },
+        );
+    }
+
+    fn outline(&self, ui: &mut Ui<'_, Msg>) {
+        let muted = ui.theme().text_muted;
+        let Some(file) = self.current else {
+            ui.label(Label::new("Nothing is open.").style(Style::default().foreground(muted)));
+            return;
+        };
+        let document = &self.buffers[&file].document;
+        let row = Style::button()
+            .width(Length::Percent(1.0))
+            .padding(6.0)
+            .background(Color::TRANSPARENT);
+        ui.scroll(
+            Style::default()
+                .width(Length::Percent(1.0))
+                .grow(1.0)
+                .shrink(1.0)
+                .gap(2.0),
+            |ui| {
+                for (line, symbol) in symbols(FileType::of(self.project[file].path), document) {
+                    ui.keyed(line.to_string(), |ui| {
+                        ui.button(
+                            Button::new(format!("{:>4}  {symbol}", line + 1))
+                                .style(row.clone())
+                                .on_click(Msg::Goto {
+                                    file,
+                                    offset: document.offset(line, 0),
+                                }),
+                        )
+                    });
+                }
+            },
+        );
+    }
+
+    fn editor(&self, ui: &mut Ui<'_, Msg>, file: usize) {
+        let Some(buffer) = self.buffers.get(&file) else {
+            return;
+        };
+        let theme = ui.theme();
+        let window = theme.window;
+        let dark = u32::from(window.0) + u32::from(window.1) + u32::from(window.2) < 384;
+        let highlighter: &RefCell<dyn Highlighter> =
+            if dark { &buffer.dark } else { &buffer.light };
+        ui.code_editor(
+            &buffer.document,
+            CodeEditorOptions {
+                label: format!("{} editor", self.project[file].path),
+                style: Style::default()
+                    .width(Length::Percent(1.0))
+                    .grow(1.0)
+                    .shrink(1.0)
+                    .padding(4.0),
+                highlighter: Some(highlighter),
+                find: Some(&buffer.find),
+                diagnostics: &buffer.diagnostics,
+                ..CodeEditorOptions::default()
+            },
+            move |op| Msg::Edit(file, op),
+        );
+    }
+
+    fn panel(&self, ui: &mut Ui<'_, Msg>, id: &str) {
+        match id {
+            "welcome" => self.welcome(ui),
+            "explorer" => self.tree(ui),
+            "problems" => self.problems(ui),
+            "outline" => self.outline(ui),
+            path => {
+                if let Some(file) = self.file_of(path) {
+                    self.editor(ui, file);
+                }
+            }
+        }
+    }
+
+    fn status_bar(&self, ui: &mut Ui<'_, Msg>) {
+        let theme = ui.theme().clone();
+        let bar = Style::default()
+            .width(Length::Percent(1.0))
+            .padding(6.0)
+            .gap(18.0)
+            .align_items(Align::Center)
+            .background(theme.surface);
+        let small = Style::default().font_size(13.0);
+        ui.row(bar, |ui| {
+            let Some(file) = self.current else {
+                ui.label(Label::new("No file open").style(small.clone()));
+                return;
+            };
+            let buffer = &self.buffers[&file];
+            let document = &buffer.document;
+            let (line, byte) = document.position(document.primary().cursor);
+            let column = document.line(line)[..byte].chars().count() + 1;
+            let (errors, warnings) = buffer.problems();
+            let path = self.project[file].path;
+            ui.label(Label::new(path).style(small.clone().font_weight(700)));
+            ui.label(Label::new(format!("Ln {}, Col {column}", line + 1)).style(small.clone()));
+            if document.selections().len() > 1 {
+                ui.label(
+                    Label::new(format!("{} cursors", document.selections().len()))
+                        .style(small.clone()),
+                );
+            }
+            ui.label(Label::new(FileType::of(path).name()).style(small.clone()));
+            ui.label(Label::new("UTF-8  ·  LF").style(small.clone()));
+            let problems = Style {
+                foreground: Some(if errors > 0 {
+                    Color::rgb(235, 87, 87)
+                } else if warnings > 0 {
+                    Color::rgb(235, 173, 53)
+                } else {
+                    theme.text_muted
+                }),
+                ..small.clone()
+            };
+            ui.label(Label::new(format!("{errors} errors, {warnings} warnings")).style(problems));
+            ui.label(
+                Label::new(if document.is_modified() {
+                    "modified"
+                } else {
+                    "saved"
+                })
+                .style(small.clone().foreground(theme.text_muted)),
+            );
+            ui.label(Label::new(&self.notice).style(small.clone().foreground(theme.text_muted)));
+        });
+    }
+}
+
+impl App for Ide {
+    type Message = Msg;
+
+    fn update(&mut self, message: Msg, effects: &mut Effects<'_, Msg>) {
+        match message {
+            Msg::Explorer(GridMsg::Select(id) | GridMsg::Activate(id)) => {
+                if id.0 < DIRECTORY {
+                    self.open(id.0 as usize);
+                } else if let Some(index) = self.explorer.index_of(id) {
+                    let open = self.explorer.expanded(index) == Some(false);
+                    self.explorer.set_expanded(id, open);
+                    self.explorer_state.select(Some(id));
+                }
+            }
+            Msg::Explorer(GridMsg::Expand { row, open }) => {
+                self.explorer.set_expanded(row, open);
+            }
+            Msg::Explorer(_) => {}
+            Msg::Dock(action) => {
+                let selected = match &action {
+                    DockAction::Select(panel) => self.file_of(panel),
+                    _ => None,
+                };
+                if self.layout.apply(action) {
+                    if let Some(file) = selected {
+                        self.make_current(file);
+                    }
+                    self.keep_current_open();
+                }
+            }
+            Msg::Edit(file, op) => {
+                if let Some(buffer) = self.buffers.get_mut(&file) {
+                    buffer.apply(op, effects);
+                    self.make_current(file);
+                }
+            }
+            Msg::Goto { file, offset } => {
+                self.open(file);
+                if let Some(buffer) = self.buffers.get_mut(&file) {
+                    buffer.document.set_selection(offset, offset);
+                }
+            }
+            Msg::Save => {
+                if let Some(file) = self.current {
+                    self.save(file);
+                    effects.toast(Toast::success(self.notice.clone()));
+                }
+            }
+            Msg::SaveAll => {
+                let modified: Vec<usize> = self
+                    .buffers
+                    .iter()
+                    .filter(|(_, buffer)| buffer.document.is_modified())
+                    .map(|(file, _)| *file)
+                    .collect();
+                for file in &modified {
+                    self.save(*file);
+                }
+                self.notice = format!("Saved {} files", modified.len());
+                effects.toast(Toast::success(self.notice.clone()));
+            }
+            Msg::Find { replace } => {
+                if let Some(buffer) = self.current.and_then(|file| self.buffers.get_mut(&file)) {
+                    let command = if replace {
+                        EditorCommand::Replace
+                    } else {
+                        EditorCommand::Find
+                    };
+                    buffer.apply(TextOp::Command(command), effects);
+                }
+            }
+            Msg::ResetLayout => {
+                let open = self.open_files();
+                self.layout = default_layout();
+                self.current = None;
+                for file in open {
+                    self.open(file);
+                }
+                self.keep_current_open();
+            }
+            Msg::Dark(dark) => effects.set_theme(if dark { Theme::dark() } else { Theme::light() }),
+        }
+    }
+
+    fn view(&self, ui: &mut Ui<'_, Msg>) {
+        let theme = ui.theme().clone();
+        let dark =
+            u32::from(theme.window.0) + u32::from(theme.window.1) + u32::from(theme.window.2) < 384;
+        let modified = self
+            .current
+            .and_then(|file| self.buffers.get(&file))
+            .is_some_and(|buffer| buffer.document.is_modified());
+        let any_modified = self
+            .buffers
+            .values()
+            .any(|buffer| buffer.document.is_modified());
+        let page = Style::default()
+            .width(Length::Percent(1.0))
+            .height(Length::Percent(1.0))
+            .gap(0.0);
+        ui.column(page, |ui| {
+            ui.row(
+                Style::default()
+                    .width(Length::Percent(1.0))
+                    .padding(8.0)
+                    .gap(8.0)
+                    .align_items(Align::Center),
+                |ui| {
+                    // `while_editing` lets the shortcut reach past the editor
+                    // that has the keyboard.
+                    let save = Command {
+                        enabled: modified,
+                        while_editing: true,
+                        ..Command::new("Save", Some(Shortcut::primary('s')))
+                    };
+                    let save_all = Command {
+                        enabled: any_modified,
+                        while_editing: true,
+                        ..Command::new(
+                            "Save all",
+                            Some(Shortcut {
+                                shift: true,
+                                ..Shortcut::primary('s')
+                            }),
+                        )
+                    };
+                    ui.command_button(&save, Msg::Save);
+                    ui.command_button(&save_all, Msg::SaveAll);
+                    ui.enabled(self.current.is_some(), |ui| {
+                        ui.button(Button::new("Find").on_click(Msg::Find { replace: false }));
+                        ui.button(Button::new("Replace").on_click(Msg::Find { replace: true }));
+                    });
+                    ui.button(Button::new("Reset layout").on_click(Msg::ResetLayout));
+                    ui.button(
+                        Button::new(if dark { "Light theme" } else { "Dark theme" })
+                            .on_click(Msg::Dark(!dark)),
+                    );
+                },
+            );
+            ui.dock(
+                &self.layout,
+                &self.panels(),
+                DockOptions {
+                    style: Style::default()
+                        .width(Length::Percent(1.0))
+                        .grow(1.0)
+                        .shrink(1.0),
+                    ..DockOptions::default()
+                },
+                Msg::Dock,
+                |ui, id| self.panel(ui, id),
+            );
+            self.status_bar(ui);
+        });
+    }
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let smoke = std::env::args().any(|arg| arg == "--smoke");
+    run(
+        AppOptions {
+            title: "Glassmere / IDE".into(),
+            size: Size::new(1180.0, 760.0),
+            frame_limit: smoke.then_some(3),
+            ..AppOptions::default()
+        },
+        Ide::new(),
+    )?;
+    if smoke {
+        println!("IDE_SMOKE_OK");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glassmere::FindEdit;
+    use glassmere_testing::Harness;
+
+    fn ide() -> Harness<Ide> {
+        Harness::app(Size::new(1180.0, 760.0), Ide::new())
+    }
+
+    /// The index in the project of a file.
+    fn file(harness: &Harness<Ide>, path: &str) -> usize {
+        harness.state().file_named(path)
+    }
+
+    fn type_into_main(harness: &mut Harness<Ide>, text: &str) {
+        let editor = harness.by_label("src/main.rs editor");
+        harness.focus(editor);
+        harness.type_text(text);
+    }
+
+    #[test]
+    fn it_starts_with_main_open_and_in_use() {
+        let harness = ide();
+        let main = file(&harness, "src/main.rs");
+        assert_eq!(harness.state().current, Some(main));
+        assert!(harness.state().layout.contains("src/main.rs"));
+        assert!(!harness.state().layout.contains("Cargo.toml"));
+        harness.by_label("src/main.rs editor");
+        harness.by_label("Ln 1, Col 1");
+        harness.by_label("Rust");
+    }
+
+    #[test]
+    fn clicking_a_file_in_the_explorer_opens_it_beside_the_other_tabs() {
+        let mut harness = ide();
+        let row = harness.by_label("Cargo.toml");
+        harness.click(row);
+
+        let cargo = file(&harness, "Cargo.toml");
+        let ide = harness.state();
+        assert_eq!(ide.current, Some(cargo));
+        assert!(ide.buffers.contains_key(&cargo));
+        assert_eq!(
+            ide.layout.group_of("Cargo.toml"),
+            ide.layout.group_of("src/main.rs"),
+            "a new file joins the editor tabs, not the explorer's"
+        );
+        assert_eq!(ide.explorer_state.selected(), Some(ItemId(cargo as u64)));
+        harness.by_label("Cargo.toml editor");
+        harness.by_label("TOML");
+    }
+
+    #[test]
+    fn typing_edits_the_document_and_the_lint_follows() {
+        let mut harness = ide();
+        let main = file(&harness, "src/main.rs");
+        assert_eq!(harness.state().buffers[&main].problems(), (0, 0));
+
+        type_into_main(&mut harness, "// FIXME: handle empty input\n");
+
+        let buffer = &harness.state().buffers[&main];
+        assert!(buffer.document.is_modified());
+        assert!(
+            buffer
+                .document
+                .text()
+                .starts_with("// FIXME: handle empty input\nuse ")
+        );
+        assert_eq!(buffer.problems(), (1, 0));
+        let titles: Vec<_> = harness
+            .state()
+            .panels()
+            .into_iter()
+            .map(|panel| panel.title)
+            .collect();
+        assert!(titles.contains(&"main.rs ●".to_owned()), "{titles:?}");
+        harness.by_label("1 errors, 0 warnings");
+        harness.by_label("modified");
+    }
+
+    #[test]
+    fn find_and_replace_all_rewrites_every_match() {
+        let mut harness = ide();
+        let lib = file(&harness, "src/lib.rs");
+        harness.send(Msg::Goto {
+            file: lib,
+            offset: 0,
+        });
+        harness.send(Msg::Find { replace: true });
+        let find = &harness.state().buffers[&lib].find;
+        assert!(find.open && find.replace);
+
+        let before = harness.state().buffers[&lib].document.text();
+        let count = before.matches("words").count();
+        assert!(count > 2);
+        for edit in [
+            FindEdit::Query("words".into()),
+            FindEdit::Replacement("tokens".into()),
+            FindEdit::ReplaceAll,
+        ] {
+            harness.send(Msg::Edit(lib, TextOp::Find(edit)));
+        }
+
+        let buffer = &harness.state().buffers[&lib];
+        let after = buffer.document.text();
+        assert_eq!(after.matches("words").count(), 0);
+        assert_eq!(after.matches("tokens").count(), count);
+        assert!(buffer.document.is_modified());
+        assert!(buffer.document.can_undo());
+    }
+
+    #[test]
+    fn save_writes_the_text_back_and_clears_the_mark() {
+        let mut harness = ide();
+        let main = file(&harness, "src/main.rs");
+        type_into_main(&mut harness, "// note\n");
+        harness.send(Msg::Save);
+
+        let ide = harness.state();
+        assert!(!ide.buffers[&main].document.is_modified());
+        assert!(ide.project[main].saved.starts_with("// note\nuse "));
+        assert_eq!(ide.notice, "Saved src/main.rs");
+    }
+
+    #[test]
+    fn closing_a_tab_keeps_unsaved_edits_for_the_next_time() {
+        let mut harness = ide();
+        let main = file(&harness, "src/main.rs");
+        type_into_main(&mut harness, "// keep me\n");
+        harness.send(Msg::Dock(DockAction::Close("src/main.rs".into())));
+
+        assert!(!harness.state().layout.contains("src/main.rs"));
+        assert_eq!(harness.state().current, None, "no other file is open");
+        harness.by_label("No file open");
+
+        let row = harness.by_label("main.rs");
+        harness.click(row);
+        let buffer = &harness.state().buffers[&main];
+        assert!(buffer.document.text().starts_with("// keep me\n"));
+        assert!(buffer.document.is_modified());
+        assert_eq!(harness.state().current, Some(main));
+    }
+
+    #[test]
+    fn a_problem_takes_the_caret_to_its_place() {
+        let mut harness = ide();
+        let row = harness.by_label("lib.rs");
+        harness.click(row);
+        let lib = file(&harness, "src/lib.rs");
+        let diagnostic = harness.state().buffers[&lib].diagnostics[0].clone();
+        assert_eq!(diagnostic.severity, Severity::Error);
+
+        let problem = harness.by_label("✖  FIXME: known defect   src/lib.rs:40");
+        harness.click(problem);
+
+        let document = &harness.state().buffers[&lib].document;
+        assert_eq!(document.primary().cursor, diagnostic.range.start);
+        assert_eq!(document.position(document.primary().cursor).0, 39);
+        harness.by_label("Ln 40, Col 8");
+    }
+
+    #[test]
+    fn the_lint_marks_todo_fixme_and_unwrap() {
+        let document = TextDocument::from_text("a // TODO: x\nb.unwrap()\n// FIXME: y\ntodolist\n");
+        let found: Vec<_> = lint(&document)
+            .into_iter()
+            .map(|diagnostic| (diagnostic.severity, diagnostic.range))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                (Severity::Warning, 5..9),
+                (Severity::Info, 15..23),
+                (Severity::Error, 27..32),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_toml_highlighter_colours_what_it_should() {
+        let mut highlighter = TomlHighlighter { dark: true };
+        let [comment, table, key, string, number] = highlighter.colors();
+        let document = TextDocument::from_text(
+            "[package] # c\nname = \"x\" # why\nlevel = 3\n  # note\nplain\n",
+        );
+        let mut colors = |line: usize| -> Vec<(Range<usize>, Color)> {
+            highlighter
+                .highlight(&document, line)
+                .into_iter()
+                .map(|span| (span.range, span.color))
+                .collect()
+        };
+        assert_eq!(colors(0), [(0..9, table)]);
+        assert_eq!(colors(1), [(0..5, key), (7..10, string), (11..16, comment)]);
+        assert_eq!(colors(2), [(0..6, key), (8..9, number)]);
+        assert_eq!(colors(3), [(2..8, comment)]);
+        assert_eq!(colors(4), []);
+    }
+
+    #[test]
+    fn the_outline_lists_items_headings_and_tables() {
+        let lib = TextDocument::from_text(LIB_RS);
+        let names: Vec<_> = symbols(FileType::Rust, &lib)
+            .into_iter()
+            .map(|(_, name)| name)
+            .collect();
+        assert!(names.contains(&"pub struct Counts".to_owned()), "{names:?}");
+        assert!(
+            names.contains(
+                &"pub fn count_file(path: &str, config: &Config) -> io::Result<Counts>".to_owned()
+            ),
+            "{names:?}"
+        );
+        let readme = TextDocument::from_text(README);
+        assert_eq!(
+            symbols(FileType::Markdown, &readme)[0],
+            (0, "wordcount".to_owned())
+        );
+        let cargo = TextDocument::from_text(CARGO_TOML);
+        assert_eq!(
+            symbols(FileType::Toml, &cargo)[2],
+            (10, "[features]".to_owned())
+        );
+    }
+}

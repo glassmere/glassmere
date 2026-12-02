@@ -2,13 +2,18 @@
 //! that apps install (the `glassmere-icu` crate provides one backed by CLDR);
 //! without one, numbers are plain and dates are ISO-like.
 
-/// A calendar date in the proleptic Gregorian calendar.
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
 
+/// A date: year, month and day in the proleptic Gregorian calendar.
+/// [`Date::new`] checks that the date exists; a value built by struct literal
+/// is not checked. [`Date::weekday`] reads an impossible month or day as the
+/// nearest one that exists, while [`Context::format_date`](crate::Context::format_date)
+/// without an installed format writes the fields as they are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Date {
+    /// The calendar year. There is a year 0, and years before it are negative.
     pub year: i32,
     /// 1 to 12.
     pub month: u8,
@@ -118,12 +123,19 @@ impl Date {
 /// A day of the week.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Weekday {
+    /// Monday, the first day of the week in the order of this enum.
     Monday,
+    /// Tuesday.
     Tuesday,
+    /// Wednesday.
     Wednesday,
+    /// Thursday.
     Thursday,
+    /// Friday.
     Friday,
+    /// Saturday.
     Saturday,
+    /// Sunday, the last day of the week in the order of this enum.
     Sunday,
 }
 
@@ -159,23 +171,34 @@ pub(crate) fn days_in_month(year: i32, month: u8) -> u8 {
     }
 }
 
-/// A time of day.
+/// A time of day. The fields are not checked: without an installed format
+/// [`Context::format_time`](crate::Context::format_time) writes them as they
+/// are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Time {
+    /// Hour of the day on a 24-hour clock, 0 to 23.
     pub hour: u8,
+    /// Minute of the hour, 0 to 59.
     pub minute: u8,
+    /// Second of the minute, 0 to 59.
     pub second: u8,
 }
 
+/// How much of a date [`LocaleFormat::date`] writes out. The default is
+/// `Medium`. What each style looks like is up to the installed format and the
+/// locale: with `glassmere-icu`, 21 September 2026 is `9/21/26`,
+/// `Sep 21, 2026` and `September 21, 2026` in en-US, and `21. 09. 26`,
+/// `21. 9. 2026` and `21. září 2026` in cs-CZ. Without an installed format
+/// every style gives `2026-09-21`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum DateStyle {
-    /// All numbers, such as 21. 9. 2026 or 9/21/26.
+    /// Such as `9/21/26` in en-US.
     Short,
-    /// An abbreviated month, such as Sep 21, 2026.
+    /// Such as `Sep 21, 2026` in en-US.
     #[default]
     Medium,
-    /// A full month name, such as 21. září 2026.
+    /// Such as `September 21, 2026` in en-US.
     Long,
 }
 
@@ -184,9 +207,13 @@ pub trait LocaleFormat {
     /// The number with exactly `decimals` digits after the decimal separator,
     /// grouped and written the way the locale does.
     fn number(&self, value: f64, decimals: usize) -> String;
-    /// The number in text a user of this locale typed; `None` when it is not one.
+    /// The number in text a user of this locale typed; `None` when it is not
+    /// one.
     fn parse_number(&self, text: &str) -> Option<f64>;
+    /// The date written in the given style, the way the locale writes it.
     fn date(&self, date: Date, style: DateStyle) -> String;
+    /// The time of day in the locale's convention (for example 12 or 24 hours),
+    /// with the seconds when `seconds` is true.
     fn time(&self, time: Time, seconds: bool) -> String;
 }
 
@@ -214,6 +241,10 @@ impl crate::Context {
         self.repaint_all();
     }
 
+    /// The number with exactly `decimals` digits after the decimal separator.
+    /// With a format installed it is grouped and written the way that locale
+    /// does; without one it has no grouping and a decimal point, such as
+    /// `1234.50`.
     pub fn format_number(&self, value: f64, decimals: usize) -> String {
         match &self.format {
             Some(format) => format.number(value, decimals),
@@ -221,7 +252,10 @@ impl crate::Context {
         }
     }
 
-    /// The number a user typed, in the installed locale's notation.
+    /// The number a user typed, in the installed locale's notation. Without an
+    /// installed format it is plain notation: a decimal point or a decimal
+    /// comma, a minus sign or U+2212, and no grouping. `None` when the text is
+    /// not a number.
     pub fn parse_number(&self, text: &str) -> Option<f64> {
         match &self.format {
             Some(format) => format.parse_number(text),
@@ -250,14 +284,19 @@ impl crate::Context {
 }
 
 impl<'a, M: 'static> crate::Ui<'a, M> {
+    /// The number with exactly `decimals` digits, formatted as
+    /// [`crate::Context::format_number`] does.
     pub fn format_number(&self, value: f64, decimals: usize) -> String {
         self.context.format_number(value, decimals)
     }
 
+    /// The date in the given style, as [`crate::Context::format_date`] writes it.
     pub fn format_date(&self, date: Date, style: DateStyle) -> String {
         self.context.format_date(date, style)
     }
 
+    /// The time of day, with seconds when `seconds` is true, as
+    /// [`crate::Context::format_time`] writes it.
     pub fn format_time(&self, time: Time, seconds: bool) -> String {
         self.context.format_time(time, seconds)
     }

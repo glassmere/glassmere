@@ -50,6 +50,11 @@ name = "counter"
 path = "counter.rs"
 
 [[example]]
+name = "dashboard"
+path = "dashboard.rs"
+test = true
+
+[[example]]
 name = "dates"
 path = "dates.rs"
 
@@ -72,6 +77,11 @@ path = "gestures.rs"
 [[example]]
 name = "grid"
 path = "grid.rs"
+
+[[example]]
+name = "ide"
+path = "ide.rs"
+test = true
 
 [[example]]
 name = "images"
@@ -117,6 +127,11 @@ path = "reactive.rs"
 [[example]]
 name = "richtext"
 path = "richtext.rs"
+
+[[example]]
+name = "shader"
+path = "shader.rs"
+test = true
 
 [[example]]
 name = "tasks"

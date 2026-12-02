@@ -1,6 +1,6 @@
 # Styling
 
-A `Style` belongs to one node, a `Theme` to a window, and a `StyleSheet` names styles so they can live in a file. Everything here is plain data; none of it reaches layout unless a size changes.
+A `Style` belongs to one node, a `Theme` to a window (`Effects::set_theme` changes it in every window of the application), and a `StyleSheet` names styles so they can live in a file. Everything here is plain data.
 
 ## Style
 
@@ -13,19 +13,19 @@ let card = Style::default()
     .gap(8.0)
     .radius(8.0)
     .background(ui.theme().surface)
-    .shadow(Shadow::lift(Color::rgba(0, 0, 0, 80), 12.0, 4.0));
+    .shadow(Shadow::lift(Color(0, 0, 0, 80), 12.0, 4.0));
 ```
 
-Layout is Taffy's: flexbox for `row` and `column`, grid for `Ui::grid` with `columns`, `rows`, `auto_columns`, `auto_rows`, `auto_flow`, `areas` and `area`. Children do not shrink unless `shrink` is set. Percentage widths on a grid item resolve against the grid container, not the cell; leave `width` at `Auto` to fill a cell. Baseline alignment lines up text bottoms, not font baselines.
+Layout is Taffy's: flexbox for `row` and `column`, grid for `Ui::grid` with `columns`, `rows`, `auto_columns`, `auto_rows`, `auto_flow`, `areas` and `area`. Children do not shrink unless `shrink` is set. A percentage width on a grid item is a fraction of the item's cell, not of the grid container (50% of a 200 px cell is 100 px); leave `width` at `Auto` to fill a cell. `Align::Baseline` lines the children of a row up by the baseline of their first text, so labels of different sizes sit on one line.
 
 A grid has the CSS shapes for its tracks and placement:
 
 - `Track::auto_fill(tracks)` and `Track::auto_fit(tracks)` repeat as many times as fit. Their tracks need a definite size (`Px`, `Percent`, or a `MinMax` with one), so `auto_fill(vec![Track::MinMax(TrackSize::Px(120.0), TrackSize::Fr(1.0))])` makes as many columns of at least 120 as the width holds. `auto_fit` collapses repetitions no child landed in, so the others grow into the space; `auto_fill` keeps them. `Track::repeat(n, tracks)` repeats a fixed count and takes `MinMax` inside. Repeats apply to `columns` and `rows`, not to `auto_columns` and `auto_rows`, and do not nest.
 - `row_gap` and `column_gap` override `gap` on one axis; `gap` sets both.
 - `auto_flow` is `AutoFlow::Row`, `Column`, `RowDense` or `ColumnDense`. Dense packing lets a later, smaller child fill a hole an earlier larger one left, so children can end up out of order. It matters for children that span tracks without a fixed position: `GridArea::auto_span(columns, rows)`, or a `GridArea` with a line of 0 on one axis.
-- `areas` names regions, one string per row: `.areas(["head head", "side body", "foot ."])`, with `.` for an empty cell. A child picks one with `area_name("body".to_owned())`, wherever it is declared. Every row needs the same number of cells and a name must cover one rectangle; otherwise `Ui::grid` reports misuse. A name with no matching area falls back to implicit lines.
+- `areas` names regions, one string per row: `.areas(["head head", "side body", "foot ."])`, with `.` for an empty cell. A child picks one with `area_name("body".to_owned())`, wherever it is declared. Every row needs the same number of cells and a name must cover one rectangle; otherwise `Ui::grid` reports misuse: a debug build panics with the reason, and a release build leaves the grid out and reports a `DiagnosticKind::Misuse` diagnostic. A child whose name matches no area is placed outside the explicit tracks, on implicit ones.
 
-Text properties (`foreground`, `font_size`, `font_family`, `font_weight`, `italic`, `wrap`) are optional and inherit from the parent. Padding, gap and `wrap` do not inherit. Backgrounds default to a theme token per widget kind.
+Text properties (`foreground`, `font_size`, `font_family`, `font_weight`, `italic`, and `text_align`, `line_height`, `letter_spacing`, `direction` and `base_direction`, described below) are optional and inherit from the parent. Padding, gap and `wrap` do not inherit: `wrap` is a plain value on every node, `TextWrap::None` unless it says otherwise. Backgrounds default to a theme token per widget kind.
 
 Pointer and focus states are overrides on top of the base style: `on_hover`, `on_pressed`, `on_focused` and `on_disabled`, each taking a `Paint` (background, foreground, radius, opacity, transform). They repaint; they never lay out again.
 
@@ -35,7 +35,7 @@ Pointer and focus states are overrides on top of the base style: `on_hover`, `on
 
 `Style::border(2.0)` draws a border `2` px wide along the edge of the box, inside it, in `border_color`, or in the theme's `track` colour when none is set. It follows `radius`. A border takes room like padding does: the content starts inside both, `Style::inset()` is the sum of the two, and a box that sizes itself grows by it. A focus ring sits inside the border.
 
-In a stylesheet: `margin: 8` (all sides), `margin: 4 8` (vertical, horizontal), `margin: 1 2 3 4` (top, right, bottom, left), `margin-top` and the other sides, `border: 2 #475a7a` (width and an optional colour), `border-width` and `border-color`. Padding is one value for all sides.
+In a stylesheet: `margin: 8` (all sides), `margin: 4 8` (vertical, horizontal), `margin: 1 2 3 4` (top, right, bottom, left), `margin-top` and the other sides, `border: 2 #475a7a` (width and an optional colour), `border-width` and `border-color`. `padding` takes one to four numbers in the same way; see [Padding per side](#padding-per-side).
 
 ### Wrapping rows
 
@@ -43,23 +43,23 @@ In a stylesheet: `margin: 8` (all sides), `margin: 4 8` (vertical, horizontal), 
 
 ### The focus ring
 
-A focused widget outlines itself with a ring: a stroke 2 px wide in the theme's `focus` colour, drawn inside the widget's box along its rounded edge, over its background and gradient. A widget with square corners gets four bars, which land exactly on pixels.
+A focused widget outlines itself with a ring: a stroke 2 px wide in the theme's `focus` colour, drawn inside the widget's box along its rounded edge, over its background and gradient. A widget whose `radius` is no larger than the ring's inset plus its border gets four straight bars; any other gets a stroked rounded path.
 
 The ring follows how focus was given, as it does in a browser. A widget that takes no typed text shows it after the keyboard, Tab and the arrow keys, and not after a click or a touch; the next key that does something brings it back, and the next press hides it again. A field you type into always shows it, because it is where the text goes. A window shows it from the start, until the first press.
 
-`Style::focus_ring(FocusRing::new(3.0).color(color).inset(2.0))` sets the width, the colour and how far the ring sits inside the edge, for one widget; `Style::no_focus_ring()` draws none, for a widget that shows focus some other way. The ring stays inside the widget's box, which is what is repainted when focus moves; outside it, it would be left behind. The colour of the default ring is the theme's `focus` token.
+`Style::focus_ring(FocusRing::new(3.0).color(color).inset(2.0))` sets the width, the colour and how far the ring sits inside the edge, for one widget; `Style::no_focus_ring()` draws none, for a widget that shows focus some other way. The ring stays inside the widget's box: an inset below 0 counts as 0. The colour of the default ring is the theme's `focus` token.
 
 ### What takes focus
 
-Buttons, fields, checkboxes, sliders, list rows, tabs, links and the like take focus from a click and from Tab. A container that only lays things out does not: a column, a row, a grid, a pane, a spacer. Clicking one of them, or empty space inside a scroll area, focuses nothing.
+Buttons, fields, checkboxes, sliders, lists, links and the like take focus from a click and from Tab, as does the selected tab of a tab strip. A disabled widget does not. A container that only lays things out does not: a column, a row, a grid, a container. Clicking one of them, or empty space inside a scroll area that has nothing to scroll, focuses nothing.
 
 Two kinds are in between. A scroll container takes focus only while it scrolls, because the arrow keys and Page Up and Page Down act on the one that has it; one that fits its content is layout, and is skipped. A pane divider takes focus so that the arrow keys, Home and End can move it, and shows its ring after the keyboard like anything else.
 
-`Style::focusable(false)` takes any widget that would take focus out of the focus order, and a click on it leaves focus where it was. It still reacts to the pointer: a button with `focusable(false)` can be clicked and cannot be tabbed to. Use it for what is only for the mouse, or what shows its state some other way.
+`Style::focusable(false)` takes any widget that would take focus out of the focus order, and a click on it takes focus away from whatever had it, as a click on empty space does. It still reacts to the pointer: a button with `focusable(false)` can be clicked and cannot be tabbed to. Use it for what is only for the mouse, or what shows its state some other way.
 
 ### The pointer
 
-Over a widget that takes a press the pointer is a hand, over text it is an I-beam, over a divider it is the resize pointer of its direction, and over a layout container, a scroll area or a disabled widget it is the arrow. `Style::cursor(Cursor::Grab)` sets another for one node and for everything inside it that sets none of its own, so a container can give its whole area a pointer. `Context::cursor(id)` is the answer a host shows; the winit host takes it from the hovered node. Whether a widget can take focus has no part in it: a button with `focusable(false)` still shows the hand. To show the arrow over every pressable widget, as a browser does, set `AppOptions::pressable_cursor` (or `Context::set_pressable_cursor`) to `Cursor::Default`; text fields keep the I-beam and a node's own `Style::cursor` still wins.
+Over a widget that takes a press the pointer is a hand, over a text field or selectable text it is an I-beam, over a divider it is the resize pointer of its direction, and over a layout container, a scroll area or a disabled widget it is the arrow. `Style::cursor(Cursor::Grab)` sets another for one node and for everything inside it that sets none of its own, so a container can give its whole area a pointer. `Context::cursor(id)` is the answer a host shows; the winit host takes it from the hovered node. `Style::focusable` has no part in it: a button with `focusable(false)` still shows the hand. To show the arrow over every pressable widget, as a browser does, set `AppOptions::pressable_cursor` (or `Context::set_pressable_cursor`) to `Cursor::Default`; text fields keep the I-beam and a node's own `Style::cursor` still wins.
 
 ## Theme
 
@@ -73,11 +73,11 @@ A theme carries colours and the base font. Spacing, radii and control sizes are 
 
 ## Stylesheets
 
-`AppOptions::stylesheet` names a file that is installed at start and reloaded within about a tenth of a second of a change (about half a second when nothing has changed for two minutes), except that a sheet that is empty or missing is taken up only half a second after the change, so that a save in progress is not shown; a sheet that fails to parse is reported and the last good one stays. `StyleSheet::parse` reads text directly, and `style_sheet!("styles/app.style")` parses a file while the crate compiles, so an unknown property is a build error naming the line. `ui.class("name")` returns the style of a class and records a warning when it is missing.
+`AppOptions::stylesheet` names a file that is installed when the window opens; if it is missing or does not parse then, `run` returns the error. Afterwards the host looks at the file's modification time and size every 100 ms for two minutes after the window opens and after each time a sheet is installed or fails to load, and every 500 ms otherwise. A changed file is read once its time and size have stayed the same for 40 ms; one that is empty or missing is read 500 ms after the change was first seen, so that a save in progress is not shown. A sheet that fails to parse is reported on standard error and the last good one stays. `StyleSheet::parse` reads text directly, and `style_sheet!("styles/app.style")` parses a file while the crate compiles, so an unknown property is a build error naming the line. `ui.class("name")` returns the style of a class and records a warning when it is missing.
 
 ```text
 // comments start with //
-theme dark                  // optional base; tokens overlay whichever theme is active
+theme dark                  // optional base theme; the tokens below overlay it
 token accent #1a9c8f
 
 class primary {
@@ -91,11 +91,11 @@ class primary {
 class danger extends primary { background: #c0392b }
 ```
 
-One property per line, or separated by `;`. Colours are `#rrggbb` or `#rrggbbaa`. A token overlays whichever theme is active, so an OS light and dark switch keeps the application's accent.
+One property per line, or separated by `;`. Colours are `#rrggbb` or `#rrggbbaa`. Without a `theme` line a token overlays whichever theme is active, so an OS light and dark switch keeps the application's accent. With one, that theme is the base whatever is asked for: while the sheet is installed, `Effects::set_theme` and the OS light and dark switch leave the theme as the sheet says.
 
 ### Variables
 
-A line outside any class declares a variable, `--name: value`, with one or more declarations per line separated by `;`. A name is `--` followed by letters, digits, `-` or `_`. `var(--name)` stands for its value wherever a value is written: in a property, in a `token` line, or in another variable. `var(--name, fallback)` uses the fallback, which may itself contain `var()`, when no variable of that name has been declared.
+A line outside any class declares a variable, `--name: value`, with one or more declarations per line separated by `;`. A name is `--` followed by ASCII letters, digits, `-` or `_`. `var(--name)` stands for its value wherever a value is written: in a property, in a `token` line, or in another variable. `var(--name, fallback)` uses the fallback, which may itself contain `var()`, when no variable of that name has been declared.
 
 Variables are read from the top of the sheet down, with one scope for the whole sheet, and they are replaced before the value is parsed. So a variable can use only the ones declared above it, a later declaration of the same name replaces the value for the lines below it, and a variable that uses itself is an error. Using one before it is declared is an error naming the line (`unknown variable`) unless a fallback is given. A value is checked where it is used: `--size: wide` is fine until a `padding: var(--size)` reads it. Text inside double quotes is left alone, so `"var(--x)"` is a font name.
 
@@ -137,35 +137,35 @@ A nested rule that does not start with `&:` or `&.` is an error. A class is a na
 | Spacing and shape | `padding`, `gap`, `radius`, `opacity` |
 | Alignment | `align-items`, `align-self`, `justify-self` (`start`, `center`, `end`, `stretch`, `baseline`), `justify-content` (also `space-between`, `space-around`, `space-evenly`) |
 | Grid | `columns`, `rows`, `auto-columns`, `auto-rows` (`120 50% 1fr auto minmax(100, 1fr) repeat(3, 1fr) repeat(auto-fill, minmax(120, 1fr))`), `row-gap`, `column-gap` (`gap` sets both), `auto-flow` (`row`, `column`, `row dense`, `column dense`), `areas` (`"head head" "side body"`, `.` for an empty cell), `area` (`column row [colspan rowspan]`, `auto` for a line left to auto-flow, or an area name such as `body`) |
-| Colour | `background`, `foreground`, `shadow` (`x y blur colour [spread] [inset]`), `gradient` (`x1 y1 x2 y2 colour colour`, or `radial ...`) |
+| Colour | `background`, `foreground`, `shadow` (`x y blur [spread] colour [inset]`, or `none`), `gradient` (`x1 y1 x2 y2 colour colour ...`, two or more colours spread evenly, or `radial x y x2 y2 colour colour ...`, or `none`) |
 | Text | `font-size`, `font-weight`, `font-family` (`sans`, `serif`, `monospace`, `"Name"`), `italic`, `wrap` (`word`, `none`), `direction` (`ltr`, `rtl`) |
-| Image | `background-image` (`url(panel.png)` relative to the sheet, or `none`), `background-fit` (`cover`, `contain`, `fill`, `none`), `background-slice` (nine-slice insets in image pixels: one, two or four numbers), `background-tint` (`foreground`, a colour, `none`) |
+| Image | `background-image` (`url(panel.png)`, relative to the sheet's folder when the sheet is loaded through `AppOptions::stylesheet` or after `StyleSheet::rebase`, or `none`), `background-fit` (`cover`, `contain`, `fill`, `none`), `background-slice` (nine-slice insets in image pixels: one, two or four numbers, or `none`), `background-tint` (`foreground`, a colour, `none`) |
 | Motion | `translate` (`x y`), `scale` (`factor` or `x y`), `rotate` (clockwise degrees), `transition` and `layout-transition` (`150ms ease-out [delay]`), and `enter-` / `exit-` prefixed `opacity`, `translate`, `scale`, `rotate`, `transition` |
 | States | `hover.`, `pressed.`, `focused.`, `disabled.` before `background`, `foreground`, `radius`, `opacity`, `translate`, `scale`, `rotate` |
 
-Easings are `linear`, `ease-in`, `ease-out`, `ease-in-out` and `cubic-bezier(x1, y1, x2, y2)`. A state cannot swap the background image; tint through a state `foreground` instead.
+The table is not all of them: `align-content`, `wrap-items`, `reverse`, `flex`, `basis`, `margin` and `border` with their sides, `padding-` sides, `text-align`, `text-decoration`, `text-overflow`, `line-height`, `letter-spacing`, `visibility`, `overflow`, `z-index` and `blocks-pointer` are described in the sections below. `background-fit`, `background-slice` and `background-tint` are errors unless a `background-image` comes before them in the class. Easings are `linear`, `ease-in`, `ease-out`, `ease-in-out` and `cubic-bezier(x1, y1, x2, y2)`; a time is a number with `ms` or `s`. A state cannot swap the background image; tint through a state `foreground` instead.
 
 ## Motion
 
-`Style::transition` eases a node's background, foreground, radius, opacity and transform when they change. One transition covers all of them; there is no per-property timing and no spring. `layout_transition` animates position and size changes relative to the parent. `enter` and `exit` take an `Effect` (`fade`, `slide`, `zoom`); an exiting node is drawn as an image until it finishes, so it does not reflow. `Style::animation` runs looping `Keyframe`s (`Animation::pulse`, `spin`, or `Animation::new` with keyframes). Gradients and shadows are not animated.
+`Style::transition` eases a node's background, foreground, radius, opacity and transform when they change. One transition covers all of them; there is no per-property timing and no spring. `layout_transition` animates position and size changes relative to the parent. `enter` and `exit` take an `Effect` (`fade`, `slide`, `zoom`); an exiting node is kept as a copy of what it last drew, outside the layout, until the effect finishes, so nothing reflows around it. `Style::animation` runs `Keyframe`s: `Animation::pulse` and `Animation::spin` repeat forever, and `Animation::new` plays once unless `.repeat(..)` says otherwise. Gradients and shadows are not animated.
 
 Ancestors clip to their bounds, so a node that slides or scales needs room inside its parent. A transformed layer is a bilinear-filtered image, so text softens while it is scaled or turned.
 
-`AppOptions::reduced_motion` skips animations. `true` forces them off, and then the system is not asked; `false` follows the system. On Windows the host reads the "Animation effects" switch (`SPI_GETCLIENTAREAANIMATION`) at startup and whenever a window gains focus, and skips animations while it is off. On Linux and the BSDs it asks `gsettings get org.gnome.desktop.interface enable-animations` on a background thread at startup and, at most once a second, whenever a window gains focus, and treats `false` as reduced motion, whatever the desktop; without `gsettings`, that setting or a session bus there is no preference. KDE Plasma's own animation setting is not read and macOS has no preference read yet, so only the application option applies where there is no answer. `follow_system_reduced_motion(false)`, called before `run`, or `GLASSMERE_SYSTEM_MOTION=off` in the environment keeps the host from asking the system on any platform (on Linux and the BSDs that is what starts `gsettings`), and the option alone decides. Otherwise an application cannot turn animations on against the system.
+`AppOptions::reduced_motion` skips animations. `true` forces them off, and then the system is not asked; `false` follows the system. On Windows the host reads the system's switch for client-area animations (`SPI_GETCLIENTAREAANIMATION`) when a window opens and whenever a window gains focus, and skips animations while it is off. On Linux and the BSDs it asks `gsettings get org.gnome.desktop.interface enable-animations` on a background thread at startup and, at most once a second, whenever a window gains focus, and treats `false` as reduced motion, whatever the desktop; without `gsettings`, that setting or a session bus there is no preference. KDE Plasma's own animation setting is not read and macOS has no preference read yet, so only the application option applies where there is no answer. `follow_system_reduced_motion(false)`, called before `run`, or `GLASSMERE_SYSTEM_MOTION=off` in the environment keeps the host from asking the system on any platform (on Linux and the BSDs that is what starts `gsettings`), and the option alone decides. Otherwise an application cannot turn animations on against the system.
 
 ## Images and backgrounds
 
-`Ui::image(&Image, ImageOptions)` and `Ui::image_file(path, options)` show an image; `ImageFit` is `Contain`, `Cover`, `Fill` or `None`, and `ImageTint` is `None`, `Foreground` or `Color`. `glassmere::image::decode` and `load` produce an `Image` from PNG, JPEG, WebP, GIF and SVG; EXIF orientation is applied, and an embedded RGB or grey ICC profile is converted to sRGB (CMYK profiles are ignored, and pixels without a profile are taken as sRGB). `image_file` loads on a background thread and polls the file's modification time and size, so replacing the file updates the window.
+`Ui::image(&Image, ImageOptions)` and `Ui::image_file(path, options)` show an image; `ImageFit` is `Contain`, `Cover`, `Fill` or `None`, and `ImageTint` is `None`, `Foreground` or `Color`. `glassmere::image::decode` and `load` produce an `Image` from PNG, JPEG, WebP, GIF and SVG; EXIF orientation is applied, and an embedded RGB or grey ICC profile is converted to sRGB (CMYK profiles are ignored, and pixels without a profile are taken as sRGB). `image_file` loads on a background thread and looks at the file's modification time and size every half second, so replacing the file updates the window.
 
-An animated GIF, WebP or APNG decodes to an animated image: `Image::frames` lists the full-picture stills with their delays and `Image::loops` the number of plays (`None` forever), and `Image::animated` builds one from your own stills. `Ui::image` and `Ui::image_file` play it from the moment it is first shown. The window sleeps between frames, wakes at each frame's deadline and repaints only the image's own rectangle; an image scrolled out of view does not run, and with reduced motion the first frame stays. After the last loop it rests on the last frame. A decoded animation keeps all its frames in memory, so one is kept only while they add up to 32 MiB (a 480 by 270 GIF keeps about 64 frames); a longer one shows its first frame, as a still image. A background image always shows the first frame.
+An animated GIF, WebP or APNG decodes to an animated image: `Image::frames` lists the full-picture stills with their delays and `Image::loops` the number of plays (`None` forever), and `Image::animated` builds one from your own stills. `Ui::image` and `Ui::image_file` play it from the moment it is first shown. The window sleeps between frames, wakes at each frame's deadline and repaints only the image's own rectangle; an image scrolled out of view does not run, and with reduced motion the first frame stays. After the last loop it rests on the last frame. A decoded animation keeps all its frames in memory, so one is kept only while they add up to 32 MiB (a 480 by 270 GIF keeps 64 frames, and one of 65 shows its first frame); a longer one shows its first frame, as a still image. A background image always shows the first frame.
 
-`Style::background_image(BackgroundImage)` paints an image over the background colour and under the content, fitted like an image widget or nine-sliced with `BackgroundImage::slice` so one small frame skins boxes of any size. One background image per node; no tiling, and no position other than centred.
+`Style::background_image(BackgroundImage)` paints an image over the background colour and under the content, fitted with `Cover` unless `BackgroundImage::fit` says another `ImageFit`, or nine-sliced with `BackgroundImage::slice` so one small frame skins boxes of any size (the node's `radius` does not apply to a sliced image). One background image per node; no tiling, and no position other than centred.
 
-There is no mipmap chain, but a photo drawn at under half its natural size is box-filtered down in halving steps, so it does not alias; shrinking large photos first only saves that work, which runs on the render thread the first time each step is drawn. A vector image is rasterised on the render thread the first time each size is drawn.
+There is no mipmap chain, but a photo drawn at half its natural size or less is box-filtered down in halving steps, so it does not alias; shrinking large photos first only saves that work, which runs while the frame is drawn, the first time the photo is drawn at that size. A vector image is rasterised at the size it is drawn, also while the frame is drawn, the first time each size is drawn.
 
 ## Direction
 
-A window runs left to right or right to left according to `AppOptions::direction` (`DirectionChoice::Auto` follows the OS locale). `Style::direction` overrides it for a subtree: layout mirrors, text aligns to the end side, and directional internals follow. Physical values stay physical: `offset`, transforms, slide effects, floating dock rectangles and `DockZone::Left` and `Right` mean the same pixels in both directions. `Style::base_direction` forces the base direction of a text paragraph, in labels and in text fields, text areas, code editors and rich editors (every line or block takes it; a text field and a rich editor align to it, a text area and a code editor only order by it).
+A window runs left to right or right to left according to `AppOptions::direction` (`DirectionChoice::Auto` follows the OS locale). `Style::direction` overrides it for a subtree: layout mirrors, text aligns to the end side, and directional internals follow. Physical values stay physical: `offset`, transforms, slide effects and floating dock rectangles mean the same pixels in both directions. `DockZone::Left` and `Right` do not: they are the first and second side of a split, so `DockLayout::move_panel` with `Left` puts the panel on the right in a right-to-left window. The drop indicators and previews of a dock drag, and the panel menu's "Dock left" and "Dock right", are on the sides of the screen they name in both directions: the drag and the menu send the zone that puts the panel there. The drag follows the direction of the dock, `Style::direction` included; the menu follows the window's. `Style::base_direction` forces the base direction of a text paragraph, in labels and in text fields, text areas, code editors and rich editors (every line or block takes it; a text field and a rich editor align to it, a text area and a code editor only order by it).
 
 ## Automatic margins
 
@@ -177,7 +177,7 @@ A window runs left to right or right to left according to `AppOptions::direction
 
 ## Border per side
 
-`Style::border_sides(Edges::new(top, right, bottom, left))` gives a node that holds other nodes a border of its own width on each side, drawn in `border_color`. A side of 0 draws nothing, so `Edges::new(0.0, 0.0, 2.0, 0.0)` is an underline. Each side takes room like padding does. In a stylesheet, `border-bottom-width: 2` and the like set one side, the others staying what `border-width` made them. The sides are straight lines along the inside of the box: a `radius` rounds the fill but not them, so a rounded outline is the one `border`. A label, a button, a field, a scroll view and a list keep the one `border`.
+`Style::border_sides(Edges::new(top, right, bottom, left))` gives a node that holds other nodes a border of its own width on each side, drawn in `border_color`. A side of 0 draws nothing, so `Edges::new(0.0, 0.0, 2.0, 0.0)` is an underline. Each side takes room like padding does. In a stylesheet, `border-bottom-width: 2` and the like set one side, the others staying what `border-width` made them (write `border-width` first: one that comes after does not change the sides). The sides are straight lines along the inside of the box: a `radius` rounds the fill but not them, so a rounded outline is the one `border`. A label, a button, a field, a scroll view and a list keep the one `border`.
 
 ## Underline and strikethrough
 
@@ -201,7 +201,8 @@ A container is transparent to the pointer: only widgets that take a press, a key
 
 ## Coming from CSS
 
-glassmere's defaults are not CSS's: `Style::default()` has a `gap` of 12, children that do not shrink (`shrink` 0) and that keep their own size across the container (`align_items` start). `Style::web()` is a style with CSS's flex defaults instead: no gap, `shrink` 1 and `align_items` stretch. `ui.row(Style::web().width(Length::Px(200.0)), |ui| ..)` lays three 100 px children out 66.67 px each, touching, as a browser does. Give a child `Style::web()` or `.shrink(1.0)` for it to give way, since shrinking is a property of the child. Changing what `Style::default()` is waits for 0.2.0.
+glassmere's defaults are not CSS's: `Style::default()` has a `gap` of 12, children that do not shrink (`shrink` 0) and that keep their own size across the container (`align_items` start). `Style::web()` is a style with CSS's flex defaults instead: no gap, `shrink` 1 and `align_items` stretch. `ui.row(Style::web().width(Length::Px(200.0)), |ui| ..)` lays three children of `Style::web().width(Length::Px(100.0))` out 66.67 px each, touching, as a browser does. Give a child `Style::web()` or `.shrink(1.0)` for it to give way, since shrinking is a property of the child. `Style::default()` keeps its own values.
+
 ## Text alignment
 
 `Style::text_align(TextAlign::Center)` (stylesheet `text-align: center`) sets where text sits in a box wider than it. For wrapped text the shaper aligns every line between the edges (`Start`, `Center`, `End`, or `Justify`, which stretches the spaces of every line but the last), so a selection and the caret follow the drawn text. A single line sits at the start, the middle or the end of its box, so a right-aligned number in a fixed-width cell is `text_align(TextAlign::End)`. It is inherited, like the font: set it on a column and every label in it takes it, and a label's own value wins. It follows the reading direction: `Start` is the left edge in a left-to-right window and the right edge in a right-to-left one, and `End` the other. Without it text is where it was, or where `justify_content` puts a single line.

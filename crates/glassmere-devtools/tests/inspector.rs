@@ -132,6 +132,20 @@ fn the_diagnostics_tab_lists_entries_and_selecting_one_shows_its_node_in_the_tre
         shown.host.inspector.selected(),
         context.find(&["page", "nameless"])
     );
+    // The node is outlined in the inspected window, where the problem is.
+    let nameless = context.find(&["page", "nameless"]).unwrap();
+    let bounds = shown.host.model.node(nameless).unwrap().snapshot.bounds;
+    let overlay = shown.host.inspector.overlay(&shown.host.model);
+    assert!(
+        overlay.iter().any(|primitive| matches!(
+            primitive,
+            glassmere_scene::Primitive::Quad { rect, .. }
+                if rect.x >= bounds.x - 2.0 && rect.y >= bounds.y - 2.0
+                    && rect.x + rect.width <= bounds.x + bounds.width + 2.0
+                    && rect.y + rect.height <= bounds.y + bounds.height + 2.0
+        )),
+        "no outline of {bounds:?} in {overlay:?}"
+    );
     // The inspector's own UI raises no diagnostics.
     assert!(
         shown.context.diagnostics().is_empty(),
@@ -257,4 +271,33 @@ fn the_events_tab_follows_the_newest_event_in_its_own_row_style() {
             .is_none(),
         "the oldest is scrolled away"
     );
+}
+
+/// What the Frames tab says of the last CSV export: where it was written, or
+/// that it failed and why, which `glassmere-winit` reports as `failed: ` and
+/// the error.
+#[test]
+fn the_frames_tab_reports_a_written_export_and_a_failed_one_in_words() {
+    fn shown_with(export: &str) -> Vec<String> {
+        let mut context = Context::new();
+        let recorder = Recorder::new(8);
+        declare(&mut context, &mut Recorder::new(8), "Hello");
+        let mut model = InspectorModel::capture(&context, "Target", TARGET, &recorder);
+        model.export_path = Some(export.to_owned());
+        let mut shown = Shown::new(Inspector::showing(Tab::Frames), model);
+        shown.frame();
+        shown
+            .context
+            .snapshots()
+            .into_iter()
+            .map(|node| node.semantics.label)
+            .collect()
+    }
+
+    let written = shown_with("/tmp/frames.csv");
+    assert!(written.contains(&"Written to /tmp/frames.csv".to_owned()));
+
+    let failed = shown_with("failed: permission denied");
+    assert!(failed.contains(&"Export failed: permission denied".to_owned()));
+    assert!(!failed.iter().any(|label| label.starts_with("Written to")));
 }

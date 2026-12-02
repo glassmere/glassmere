@@ -7,18 +7,23 @@ use alloc::vec::Vec;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum DiagnosticKind {
-    /// A container's children are destroyed and recreated frame after frame,
-    /// which loses focus, scroll and editing state: their keys are not stable.
+    /// A container removes some children and creates as many new ones, frame
+    /// after frame, which loses focus, scroll and editing state: their keys are
+    /// not stable.
     UnstableIds,
     /// Layout runs every frame without moving anything.
     Relayout,
     /// Most of the tree repaints every frame.
     Repaint,
-    /// An interactive control has no accessible name.
+    /// An enabled button, text field, check box, radio button, slider, combo
+    /// box, menu button or tab that a declaration touched has no accessible
+    /// name, or only symbols for one, and no tooltip.
     Inaccessible,
-    /// A render layer is large enough to cost real GPU memory and fill rate.
+    /// A node that is composited as a layer, for its opacity or a transform,
+    /// has a box larger than `LAYER_AREA`.
     OversizedLayer,
-    /// A container declares a very large number of children directly.
+    /// A container that is not a virtual list, tree or grid declares more than
+    /// `HUGE_CHILDREN` children directly.
     HugeCollection,
     /// A file the view asked for could not be read or decoded.
     Resource,
@@ -27,36 +32,49 @@ pub enum DiagnosticKind {
     Font,
     /// The view used the API in a way it does not support, such as two
     /// siblings with one key. Debug builds panic instead; release builds
-    /// leave the offending widget out and always report it.
+    /// report it even with the other checks off, and go on. A widget with a
+    /// key that a sibling has is left out.
     Misuse,
 }
 
 /// One framework warning. Repeats of the same kind on the same node count up
-/// instead of adding entries.
+/// instead of adding entries. At most 256 entries are kept, and later ones are
+/// dropped.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct FrameDiagnostic {
+    /// What the warning is about.
     pub kind: DiagnosticKind,
+    /// The node the warning is about. `None` for a warning that belongs to no one
+    /// node, such as a missing font or a file that could not be read.
     pub node: Option<NodeId>,
-    /// Keys from the root, such as `page/list/main.rs:42:9#3`.
+    /// Keys from the root, such as `page/list/main.rs:42:9#3`. Empty when
+    /// `node` is `None`.
     pub path: String,
+    /// A sentence describing the problem. A repeat replaces it with the text
+    /// of the latest one.
     pub message: String,
+    /// How many times this kind of warning was reported for this node, counting
+    /// the first.
     pub count: u32,
     /// The last frame that reported it.
     pub frame: u64,
 }
 
-/// Consecutive frames of wholesale child replacement before it is reported.
+/// Consecutive frames in which a container removed some children and created
+/// as many before it is reported.
 pub const UNSTABLE_ID_FRAMES: u8 = 8;
-/// Consecutive frames of layout that moved nothing.
+/// Consecutive frames in which layout ran and moved nothing.
 pub const RELAYOUT_FRAMES: u32 = 30;
 /// Consecutive frames that repainted more than half of a tree of at least
 /// `REPAINT_MIN_NODES` nodes.
 pub const REPAINT_FRAMES: u32 = 60;
+/// The smallest tree, in nodes, for which [`REPAINT_FRAMES`] is checked.
 pub const REPAINT_MIN_NODES: usize = 20;
-/// Layer area in logical pixels, about a 2560 by 1600 surface.
+/// Layer area in square logical pixels, that of a 2560 by 1600 surface.
 pub const LAYER_AREA: f32 = 4_096_000.0;
-/// Direct children of one container.
+/// Direct children above which a container that is not a virtual collection
+/// is reported.
 pub const HUGE_CHILDREN: usize = 500;
 const CAPACITY: usize = 256;
 
@@ -87,18 +105,21 @@ impl DiagnosticState {
 impl Context {
     /// Framework warnings collected so far: unstable ids, needless relayout,
     /// excessive repainting, controls without an accessible name, oversized
-    /// layers and huge unvirtualized containers. Collected in debug builds by
-    /// default; see `set_diagnostics`.
+    /// layers, huge unvirtualized containers, files that could not be read,
+    /// fonts that are not installed, and API misuse (see [`DiagnosticKind`]).
+    /// Collected in debug builds by default, apart from misuse, which is
+    /// always reported; see `set_diagnostics`.
     pub fn diagnostics(&self) -> &[FrameDiagnostic] {
         &self.diagnostic.entries
     }
 
     /// Turns the checks on or off. They are on in debug builds and off in
-    /// release builds unless switched here.
+    /// release builds unless switched here. Misuse is reported either way.
     pub fn set_diagnostics(&mut self, enabled: bool) {
         self.diagnostic.enabled = enabled;
     }
 
+    /// Whether the checks are on; see [`Context::set_diagnostics`].
     pub fn diagnostics_enabled(&self) -> bool {
         self.diagnostic.enabled
     }
@@ -115,9 +136,9 @@ impl Context {
         self.families.borrow().iter().cloned().collect()
     }
 
-    /// Whether a misuse of the API panics, as it does in debug builds, or
-    /// leaves the widget out and is reported as a
-    /// [`DiagnosticKind::Misuse`] diagnostic, as in release builds.
+    /// Whether a misuse of the API panics, as it does in debug builds, or is
+    /// reported as a [`DiagnosticKind::Misuse`] diagnostic and the view goes
+    /// on, as in release builds.
     pub(crate) fn misuse_panics(&self) -> bool {
         self.diagnostic.misuse_panics
     }
@@ -134,6 +155,8 @@ impl Context {
         self.record(DiagnosticKind::Misuse, node, message);
     }
 
+    /// Forgets every warning collected so far. A problem that persists is
+    /// reported again, as a new entry with a count of one.
     pub fn clear_diagnostics(&mut self) {
         self.diagnostic.entries.clear();
     }

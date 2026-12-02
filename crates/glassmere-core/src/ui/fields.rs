@@ -33,6 +33,9 @@ impl<M> Default for Autocomplete<M> {
 }
 
 impl<M> Autocomplete<M> {
+    /// An autocomplete with no extra messages. A pick sends only the field's
+    /// `on_change`, and Enter with no suggestion highlighted sends nothing,
+    /// until [`Autocomplete::on_pick`] or [`Autocomplete::on_submit`] says so.
     pub fn new() -> Self {
         Self::default()
     }

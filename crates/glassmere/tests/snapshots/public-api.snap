@@ -110,6 +110,7 @@ glassmere-core   field Command::label: String
 glassmere-core   field Command::scoped: bool
 glassmere-core   field Command::shortcut: Option<Shortcut>
 glassmere-core   field Command::while_editing: bool
+glassmere-core   field CustomWidget::hole: Option<u64>
 glassmere-core   field CustomWidget::input: EventArea
 glassmere-core   field CustomWidget::primitives: Vec<Primitive>
 glassmere-core   field CustomWidget::semantics: Semantics
@@ -257,10 +258,8 @@ glassmere-core   field GridColumns::hidden: alloc::collections::BTreeSet<usize>
 glassmere-core   field GridColumns::order: Vec<usize>
 glassmere-core   field GridColumns::widths: alloc::collections::BTreeMap<usize, f32>
 glassmere-core   field GridState::columns: GridColumns
-glassmere-core   field GridState::cursor: usize
 glassmere-core   field GridState::filters: alloc::collections::BTreeMap<usize, String>
 glassmere-core   field GridState::rows: ListState
-glassmere-core   field GridState::scroll_x: f32
 glassmere-core   field GridState::sort: Option<(usize, SortDirection)>
 glassmere-core   field HighlightSpan::color: Color
 glassmere-core   field HighlightSpan::italic: bool
@@ -379,9 +378,7 @@ glassmere-core   field RichEditorOptions::label: String
 glassmere-core   field RichEditorOptions::read_only: bool
 glassmere-core   field RichEditorOptions::style: Style
 glassmere-core   field RichEditorOptions::toolbar: bool
-glassmere-core   field RichEditorResponse::changed: bool
 glassmere-core   field RichEditorResponse::link_at_cursor: Option<String>
-glassmere-core   field RichEditorResponse::selection_changed: bool
 glassmere-core   field RichPosition::block: usize
 glassmere-core   field RichPosition::offset: usize
 glassmere-core   field RichRun::background: Option<Color>
@@ -863,6 +860,13 @@ glassmere-core   fn FindState::refresh(&mut self, document: &TextDocument) #[cfg
 glassmere-core   fn GestureBuilder::new() -> Self [impl<M> GestureBuilder<M>]
 glassmere-core   fn GestureBuilder::on_gesture(mut self, message: impl Fn(crate::GestureResponse) -> M + 'static) -> Self [impl<M> GestureBuilder<M>]
 glassmere-core   fn GestureResponse::changed(&self) -> bool
+glassmere-core   fn GpuView::backdrop(mut self, color: glassmere_scene::Color) -> Self [impl<M> GpuView<M>]
+glassmere-core   fn GpuView::keyboard(mut self, keyboard: bool) -> Self [impl<M> GpuView<M>]
+glassmere-core   fn GpuView::label(mut self, label: impl Into<String>) -> Self [impl<M> GpuView<M>]
+glassmere-core   fn GpuView::new(id: u64) -> Self [impl<M> GpuView<M>]
+glassmere-core   fn GpuView::on_event(mut self, on_event: impl Fn(UiEvent) -> Option<M> + 'static) -> Self [impl<M> GpuView<M>]
+glassmere-core   fn GpuView::size(mut self, size: Size) -> Self [impl<M> GpuView<M>]
+glassmere-core   fn GpuView::underlay(mut self, underlay: impl Fn(Size) -> Vec<Primitive> + 'static) -> Self [impl<M> GpuView<M>]
 glassmere-core   fn Gradient::down(from: Color, to: Color) -> Self
 glassmere-core   fn Gradient::linear(from: (f32, f32), to: (f32, f32), start: Color, end: Color) -> Self
 glassmere-core   fn Gradient::radial(centre: Color, edge: Color) -> Self
@@ -928,6 +932,7 @@ glassmere-core   fn ListModel::row_heights(&self) -> Option<&RowHeights> (provid
 glassmere-core   fn ListModel::set_expanded(&mut self, _id: ItemId, _expanded: bool) -> bool (provided)
 glassmere-core   fn ListState::reveal(&mut self, id: ItemId)
 glassmere-core   fn ListState::scroll_offset(&self) -> f32
+glassmere-core   fn ListState::scroll_to(&mut self, offset: f32)
 glassmere-core   fn ListState::select(&mut self, id: Option<ItemId>)
 glassmere-core   fn ListState::selected(&self) -> Option<ItemId>
 glassmere-core   fn LocaleFormat::date(&self, date: Date, style: DateStyle) -> String
@@ -1321,6 +1326,7 @@ glassmere-core   fn Ui::format_date(&self, date: Date, style: DateStyle) -> Stri
 glassmere-core   fn Ui::format_number(&self, value: f64, decimals: usize) -> String [impl<'a, M: 'static> crate::Ui<'a, M>]
 glassmere-core   fn Ui::format_time(&self, time: Time, seconds: bool) -> String [impl<'a, M: 'static> crate::Ui<'a, M>]
 glassmere-core   fn Ui::gesture_area(&mut self, style: Style, gesture: GestureBuilder<M>, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
+glassmere-core   fn Ui::gpu_view(&mut self, style: Style, view: crate::GpuView<M>) -> Response<'a> #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::grid(&mut self, style: Style, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::image(&mut self, image: &Image, options: ImageOptions) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::image_file(&mut self, path: impl AsRef<std::path::Path>, options: ImageOptions) #[cfg(feature = "std")] #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
@@ -1537,6 +1543,9 @@ glassmere-core   variant FindEdit::ReplaceAll
 glassmere-core   variant FindEdit::ReplaceOne
 glassmere-core   variant FindEdit::Replacement(String)
 glassmere-core   variant FindEdit::WholeWord(bool)
+glassmere-core   variant Granularity::Char
+glassmere-core   variant Granularity::Line
+glassmere-core   variant Granularity::Word
 glassmere-core   variant GridMsg::Activate(ItemId)
 glassmere-core   variant GridMsg::Deselect
 glassmere-core   variant GridMsg::Edit { row: ItemId, column: usize, value: CellValue }
@@ -1631,6 +1640,9 @@ glassmere-core   variant ResizeEdge::South
 glassmere-core   variant ResizeEdge::SouthEast
 glassmere-core   variant ResizeEdge::SouthWest
 glassmere-core   variant ResizeEdge::West
+glassmere-core   variant RichGranularity::Block
+glassmere-core   variant RichGranularity::Char
+glassmere-core   variant RichGranularity::Word
 glassmere-core   variant RichMotion::BlockEnd
 glassmere-core   variant RichMotion::BlockStart
 glassmere-core   variant RichMotion::DocumentEnd
@@ -1821,6 +1833,7 @@ glassmere-core enum EditorCommand #[derive(Clone, Copy, Debug, PartialEq)] #[non
 glassmere-core enum Event #[derive(Clone, Debug)] #[non_exhaustive]
 glassmere-core enum FileKind #[cfg(feature = "std")] #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)] #[non_exhaustive]
 glassmere-core enum FindEdit #[derive(Clone, Debug, PartialEq)] #[non_exhaustive]
+glassmere-core enum Granularity #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 glassmere-core enum GridMsg #[derive(Clone, Debug, PartialEq)] #[non_exhaustive]
 glassmere-core enum ImageFit #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)] #[non_exhaustive]
 glassmere-core enum ImageSource #[derive(Clone, Debug, PartialEq)] #[non_exhaustive]
@@ -1837,6 +1850,7 @@ glassmere-core enum Motion #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 glassmere-core enum PropertyMsg #[derive(Clone, Debug, PartialEq)] #[non_exhaustive]
 glassmere-core enum Repeat #[derive(Clone, Copy, Debug, Eq, PartialEq)] #[non_exhaustive]
 glassmere-core enum ResizeEdge #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+glassmere-core enum RichGranularity #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 glassmere-core enum RichMotion #[derive(Clone, Copy, Debug, Eq, PartialEq)] #[non_exhaustive]
 glassmere-core enum RichOp #[derive(Clone, Debug, PartialEq)] #[non_exhaustive]
 glassmere-core enum Role #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)] #[non_exhaustive]
@@ -2001,6 +2015,7 @@ glassmere-core impl<M> core::fmt::Debug for CommandPalette<M>
 glassmere-core impl<M> core::fmt::Debug for DragSourceBuilder<M>
 glassmere-core impl<M> core::fmt::Debug for DropTargetBuilder<M>
 glassmere-core impl<M> core::fmt::Debug for GestureBuilder<M>
+glassmere-core impl<M> core::fmt::Debug for GpuView<M>
 glassmere-core impl<T: Send + 'static> Delivery for Tasks<String, T> #[cfg(feature = "std")]
 glassmere-core impl<T: Send + 'static> Delivery for crate::Mailbox<T> #[cfg(feature = "std")]
 glassmere-core impl<T> Clone for Memo<T>
@@ -2063,6 +2078,7 @@ glassmere-core struct FrameDiagnostic #[derive(Clone, Debug, PartialEq)] #[non_e
 glassmere-core struct FrameStats #[derive(Clone, Copy, Debug, Default)] #[non_exhaustive]
 glassmere-core struct GestureBuilder<M = ()> (private fields)
 glassmere-core struct GestureResponse #[derive(Clone, Copy, Debug, PartialEq)] #[non_exhaustive]
+glassmere-core struct GpuView<M = ()> (private fields)
 glassmere-core struct Gradient #[derive(Clone, Debug, PartialEq)]
 glassmere-core struct GraphNode #[derive(Clone, Debug, Eq, PartialEq)] #[non_exhaustive]
 glassmere-core struct GridArea #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -2148,7 +2164,7 @@ glassmere-core struct TreeModel (private fields)
 glassmere-core struct Ui<'a, M: 'static = ()> (private fields)
 glassmere-core struct VirtualListOptions #[derive(Clone, Debug)]
 glassmere-core struct WidgetBuilder<F, M = ()> (private fields)
-glassmere-core struct WidgetInput #[derive(Clone, Debug, Default, PartialEq)] #[non_exhaustive]
+glassmere-core struct WidgetInput #[derive(Clone, Debug, Default, PartialEq)] #[non_exhaustive] (private fields)
 glassmere-core struct WindowButtons #[derive(Clone, Copy, Debug, PartialEq)] (private fields)
 glassmere-core struct WindowId #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 glassmere-core struct WindowInfo #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -2248,8 +2264,10 @@ glassmere-core use FrameDiagnostic = tree::diagnostics::FrameDiagnostic
 glassmere-core use FrameStats = tree::FrameStats
 glassmere-core use GestureBuilder = ui::GestureBuilder
 glassmere-core use GestureResponse = tree::GestureResponse
+glassmere-core use GpuView = widget::GpuView
 glassmere-core use Gradient = style::Gradient
 glassmere-core use GradientStop = glassmere_scene::GradientStop
+glassmere-core use Granularity = text_area::Granularity
 glassmere-core use GraphNode = reactive::GraphNode
 glassmere-core use GridArea = style::GridArea
 glassmere-core use GridColumn = collection::GridColumn
@@ -2321,6 +2339,7 @@ glassmere-core use Response = ui::Response
 glassmere-core use RichDocument = rich_document::RichDocument
 glassmere-core use RichEditorOptions = rich_editor::RichEditorOptions
 glassmere-core use RichEditorResponse = rich_editor::RichEditorResponse
+glassmere-core use RichGranularity = rich_editor::RichGranularity
 glassmere-core use RichMotion = rich_document::RichMotion
 glassmere-core use RichOp = rich_editor::RichOp
 glassmere-core use RichPosition = rich_document::RichPosition
@@ -2653,6 +2672,7 @@ glassmere-text struct TextKey #[derive(Clone, Debug, Eq, Hash, PartialEq)] (priv
 glassmere-text struct TextSystem
 glassmere-text use cosmic_text = cosmic_text
 glassmere-render-wgpu   field CustomDraw::device: &'a wgpu::Device
+glassmere-render-wgpu   field CustomDraw::format: wgpu::TextureFormat
 glassmere-render-wgpu   field CustomDraw::pass: &'a mut wgpu::RenderPass<'static>
 glassmere-render-wgpu   field CustomDraw::queue: &'a wgpu::Queue
 glassmere-render-wgpu   field CustomDraw::rect: Rect

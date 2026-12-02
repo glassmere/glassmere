@@ -5,6 +5,7 @@
 //! window, an element is selected in the outline or by picking it in the
 //! preview; its text, class and properties are edited on the right, and
 //! every change is written back to the file.
+#![warn(missing_docs)]
 pub mod edit;
 
 use glassmere::markup::{
@@ -89,27 +90,72 @@ const PROPERTIES: [&str; 40] = [
     "selectable",
 ];
 
+/// A message of the designer's window.
+///
+/// The edit messages (`Text`, `Class`, `Property`, `RemoveProperty`,
+/// `AddProperty`, `Delete`, `Move` and `Add`) change the selected element. Each
+/// leaves the file as it is when nothing is selected, when the file does not
+/// parse, or when the change would leave a file that does not parse.
 #[derive(Clone, Debug)]
 pub enum Msg {
-    /// From a widget of the previewed view.
+    /// From a widget of the previewed view. A `bind` is stored in the preview's
+    /// values; any other event that has a name is added to the log.
     View(MarkupEvent),
+    /// Pick mode is turned on or off. While it is on, the next press in the
+    /// preview selects the element under the pointer.
     TogglePick,
+    /// A press at this point of the preview, which selects the element under it,
+    /// or clears the selection when none is, and ends pick mode. Ignored unless
+    /// pick mode is on.
     PickAt(Point),
+    /// Select the element with this [`Element::id`].
     Select(usize),
+    /// The selected element's text, written to the file between quotes exactly
+    /// as it is given. It is the text as it stands in the file, which is what
+    /// the window's text field shows and sends: a quote in it is written `\"`, a
+    /// backslash `\\` and a newline `\n`, and `{name}` is a value. A quote with no
+    /// backslash before it is not written: the field keeps the text and says so.
     Text(String),
+    /// The selected element's class, which is written to the file. Empty removes
+    /// it.
     Class(String),
+    /// Set the property of the selected element with this name to this value,
+    /// which is written to the file. The element gets the property if it has none.
     Property(String, String),
+    /// Remove the property with this name from the selected element.
     RemoveProperty(String),
+    /// The text of the name field for a new property.
     NewName(String),
+    /// The text of the value field for a new property.
     NewValue(String),
+    /// Add the property from the name and value fields, trimmed, to the selected
+    /// element; if it has a property of that name already, that one gets the
+    /// value. If either field is empty nothing is added and the window says so.
     AddProperty,
+    /// Delete the selected element from the file.
     Delete,
+    /// Swap the selected element with the element written before it (`true`) or
+    /// after it (`false`) in the same list. Nothing happens at either end, or when
+    /// the neighbour is a condition or a loop, or the element is inside a
+    /// component. The selection stays on the element.
     Move(bool),
+    /// Choose the entry of the palette of new elements, by index, from 0 to 11.
+    /// A larger index chooses the last entry.
     Palette(usize),
+    /// Add the chosen palette element inside the selected element as its last
+    /// child (`true`), or after it as its next sibling (`false`).
     Add(bool),
+    /// Choose the size of the preview, by index, from 0 to 4. Zero fills the
+    /// window. A larger index chooses the last size.
     Size(usize),
+    /// Set the preview's values back to those of the `data` block of the last
+    /// version of the file that parsed.
     ResetData,
+    /// Set the preview value at this path (see [`Values::set`]), as when a field
+    /// of the data panel is edited.
     Data(String, Value),
+    /// Clear the log of the events that the previewed view has sent and no `bind`
+    /// stored.
     ClearLog,
 }
 
@@ -138,6 +184,9 @@ impl Document {
     }
 }
 
+/// The designer, an [`App`] that previews one markup file and edits it.
+/// [`Designer::open`] makes it; every accepted change is written to the file
+/// at once, and a change made to the file elsewhere is read again.
 pub struct Designer {
     path: PathBuf,
     document: RefCell<Document>,
@@ -183,6 +232,7 @@ impl Designer {
         })
     }
 
+    /// The file being edited.
     pub fn path(&self) -> &Path {
         &self.path
     }
@@ -192,6 +242,7 @@ impl Designer {
         self.document.borrow().source.clone()
     }
 
+    /// The [`Element::id`] of the selected element, if any.
     pub fn selected(&self) -> Option<usize> {
         self.selected.get()
     }
@@ -298,9 +349,30 @@ impl App for Designer {
                 self.problem = None;
             }
             Msg::Text(text) => {
+                let mut altered = false;
                 self.edit("text", text.clone(), |source, _, element| {
-                    Some(edit::set_text(source, element, &text))
+                    let changed = edit::set_text(source, element, &text);
+                    // A quote with no backslash ends the text there, and the
+                    // rest is read as what follows it in the file: the file
+                    // would parse, and not hold what was typed. A file that
+                    // does not parse is refused with its error below.
+                    let Ok(markup) = Markup::parse(&changed) else {
+                        return Some(changed);
+                    };
+                    let kept = markup
+                        .element(element.id)
+                        .and_then(|element| element.text.as_ref())
+                        .is_some_and(|written| written.raw == text);
+                    altered = !kept;
+                    kept.then_some(changed)
                 });
+                if altered {
+                    self.drafts.insert("text".to_owned(), text);
+                    self.problem = Some(
+                        "the text would not be read back as it is: write a quote as \\\""
+                            .to_owned(),
+                    );
+                }
             }
             Msg::Class(class) => {
                 self.edit("class", class.clone(), |source, _, element| {
@@ -366,7 +438,7 @@ impl App for Designer {
                     self.selected.set(Some(id));
                 }
             }
-            Msg::Palette(index) => self.palette = index,
+            Msg::Palette(index) => self.palette = index.min(PALETTE.len() - 1),
             Msg::Add(inside) => {
                 let snippet = PALETTE[self.palette].1;
                 self.edit("", String::new(), |source, _, element| {
@@ -377,7 +449,7 @@ impl App for Designer {
                     })
                 });
             }
-            Msg::Size(index) => self.size = index,
+            Msg::Size(index) => self.size = index.min(SIZES.len() - 1),
             Msg::ResetData => {
                 let mut document = self.document.borrow_mut();
                 document.values = document

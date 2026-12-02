@@ -1,6 +1,6 @@
 [package]
 name = "glassmere-win32"
-description = "The one crate with unsafe code: what Windows will only tell a window procedure."
+description = "Windows only, empty elsewhere: the snap layouts hit test, the frame shadow, the animation setting and the menu bar. The one library crate with unsafe code."
 keywords = ["gui", "windows", "win32", "snap-layouts"]
 categories = ["os::windows-apis", "gui"]
 version.workspace = true
@@ -8,7 +8,9 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-readme.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/glassmere-win32"
+readme = "README.md"
 
 [features]
 # A window's menu bar, which muda attaches with unsafe calls.

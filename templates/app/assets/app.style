@@ -1,0 +1,8 @@
+// Save this file while the app runs and the window follows within a
+// fraction of a second. A mistake is reported and the last good sheet stays.
+
+// Tokens replace the theme's colours, in both the dark and the light theme.
+token accent #1a9c8f
+token focus #1a9c8f
+
+class title { font-size: 28; font-weight: 700 }

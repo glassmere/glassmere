@@ -3,11 +3,20 @@ use glassmere_scene::Size;
 
 const ROOT: Size = Size::new(400.0, 300.0);
 
+/// Without `std` the flag that says a view is declaring is one for the whole
+/// program, so tests that declare or write state take turns.
+static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn turn() -> std::sync::MutexGuard<'static, ()> {
+    TURN.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 /// A store a view is declared from: a temperature, the same in another unit,
 /// and a sentence about it. Nothing here is the framework's business until
 /// the view says so.
 #[test]
 fn a_view_declared_from_a_store_shows_its_graph_to_the_inspector() {
+    let _turn = turn();
     let store = Store::new();
     let celsius = store.signal("celsius", 20i32);
     let read = celsius.clone();
@@ -48,6 +57,7 @@ fn a_view_declared_from_a_store_shows_its_graph_to_the_inspector() {
 /// only when something it was declared from has moved.
 #[test]
 fn a_memoized_subtree_follows_the_store_version() {
+    let _turn = turn();
     let store = Store::new();
     let items = store.signal("items", vec!["one".to_owned()]);
     let unrelated = store.signal("unrelated", 0u32);

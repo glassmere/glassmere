@@ -71,14 +71,19 @@ impl<'a, P: Pixel> Framebuffer<'a, P> {
         self.origin = [x, y];
     }
 
+    /// Width of the buffer in pixels.
     pub fn width(&self) -> u32 {
         self.width
     }
 
+    /// Height of the buffer in pixels.
     pub fn height(&self) -> u32 {
         self.height
     }
 
+    /// Pixels from the start of one row to the start of the next; at least
+    /// `width`; a buffer that is a window into a wider one has a stride past
+    /// its width.
     pub fn stride(&self) -> u32 {
         self.stride
     }
@@ -134,6 +139,8 @@ impl<'a, P: Pixel> Framebuffer<'a, P> {
         self.pixels
     }
 
+    /// The same slice, to write to directly, for example to clear it or to
+    /// fill it from a decoder. Rows are `stride` pixels apart.
     pub fn pixels_mut(&mut self) -> &mut [P] {
         self.pixels
     }

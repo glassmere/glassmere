@@ -12,17 +12,41 @@ use glassmere_scene::Point;
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum UiEvent {
+    /// A pointer press, at its position measured from the top left corner of
+    /// the area (or widget) that receives it.
     PointerDown(Point),
+    /// A pointer release, at its position measured from the receiver's top
+    /// left corner, which can be outside it. A press on a control that takes
+    /// the pointer, such as a button, holds the pointer, so the release
+    /// reaches an area around that control wherever the pointer has gone. A
+    /// press on content that takes no pointer holds nothing: its release goes
+    /// to whatever is then under the pointer.
     PointerUp(Point),
+    /// The pointer moved to this position, measured from the receiver's top
+    /// left corner. While a press that landed on a control is held, moves
+    /// keep reaching an area around that control.
     PointerMoved(Point),
+    /// A wheel or trackpad scroll over the area, in logical pixels. Positive
+    /// `delta_y` moves toward the end of the content and positive `delta_x`
+    /// moves the view to the right.
     Scroll {
+        /// How far to scroll horizontally, in logical pixels.
         delta_x: f32,
+        /// How far to scroll vertically, in logical pixels.
         delta_y: f32,
     },
+    /// A key pressed while focus is inside the area. A capturing area cannot
+    /// keep `Tab` or `Escape` from the widgets, so it cannot trap the
+    /// keyboard.
     Key {
+        /// The key that was pressed.
         key: Key,
+        /// Whether Shift was held.
         shift: bool,
     },
+    /// Text inserted at the focus, as typing or pasting does. Other edits of
+    /// the text (a deletion, a caret move) and the composition and commit of an
+    /// input method are not reported.
     Text(String),
     /// The widget was activated by Enter or Space on it, or by the Activate
     /// that assistive technology sends. A pointer click is not repeated as
@@ -46,16 +70,24 @@ impl UiEvent {
 /// What an area watches, and whether it lets the event through.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EventArea {
+    /// Whether the area watches pointer presses, releases and moves.
     pub pointer: bool,
+    /// Whether the area watches key presses and inserted text while the focus
+    /// is inside it.
     pub keyboard: bool,
+    /// Whether the area watches scrolling over it.
     pub scroll: bool,
     /// See the event before the widgets inside rather than after them.
     pub capture: bool,
-    /// Nothing else sees the event: no widget, and no area further along.
+    /// Keeps the event from what has not seen it yet. A capturing area that
+    /// consumes keeps it from the areas and widgets inside it and from the
+    /// areas that do not capture; one that does not capture keeps it only from
+    /// the areas further out. See [`EventArea::consuming`].
     pub consume: bool,
 }
 
 impl EventArea {
+    /// An area that watches pointer events only.
     pub fn pointer() -> Self {
         Self {
             pointer: true,
@@ -63,6 +95,7 @@ impl EventArea {
         }
     }
 
+    /// An area that watches keys and typed text only.
     pub fn keyboard() -> Self {
         Self {
             keyboard: true,
@@ -70,6 +103,7 @@ impl EventArea {
         }
     }
 
+    /// An area that watches scrolling only.
     pub fn scroll() -> Self {
         Self {
             scroll: true,
@@ -77,6 +111,7 @@ impl EventArea {
         }
     }
 
+    /// An area that watches pointer, keyboard and scroll events.
     pub fn all() -> Self {
         Self {
             pointer: true,
@@ -92,6 +127,12 @@ impl EventArea {
         self
     }
 
+    /// Keeps an event it watches from what has not seen it yet. A
+    /// non-capturing area keeps it from the areas further out, and the widgets
+    /// still act on it. A capturing one keeps it from the capturing areas and
+    /// the widgets inside it and from every area that does not capture, except
+    /// `Tab` and `Escape`; and a capturing area that is itself a widget of the
+    /// application's own (`Ui::widget`) keeps no pointer event from anything.
     pub fn consuming(mut self) -> Self {
         self.consume = true;
         self

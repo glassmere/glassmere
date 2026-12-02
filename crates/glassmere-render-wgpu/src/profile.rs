@@ -16,17 +16,20 @@ const PENDING: u8 = 1;
 const READY: u8 = 2;
 const FAILED: u8 = 3;
 
+/// GPU time of one render pass of a profiled frame.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct GpuPassTime {
     /// `main` for the target, `layer WIDTHxHEIGHT` for an offscreen layer.
     /// Layer composites are draws inside their parent's pass, not passes.
     pub label: String,
+    /// From the pass beginning to it ending on the GPU.
     pub duration: Duration,
 }
 
-/// GPU times of the most recent frame whose timestamps have come back, which
-/// is usually two or three frames behind the one being drawn.
+/// GPU times of the most recent frame whose timestamps have come back. They are
+/// collected without waiting, before a frame is drawn, so they belong to an
+/// earlier frame than the one drawn last; `frame` says which.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct GpuProfile {
@@ -44,7 +47,7 @@ pub struct GpuProfile {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct MemoryStats {
-    /// The retained quad and image vertex buffers.
+    /// The retained vertex buffers: quads, images, gradients, shadows and paths.
     pub buffers: u64,
     /// glyphon does not expose the size of its glyph atlas, its text vertex
     /// buffers or its uniform buffers, so this is `None`: unknown, not zero.
@@ -52,7 +55,8 @@ pub struct MemoryStats {
     pub glyph_atlas: Option<u64>,
     /// Shared image atlas pages.
     pub image_atlas: u64,
-    /// Standalone image textures, vector rasters included.
+    /// Standalone image textures: uploads whose longer side is over 512 pixels,
+    /// which do not go in an atlas page.
     pub image_textures: u64,
     /// Offscreen layer textures, pooled ones included while pooled.
     pub layers: u64,
@@ -90,6 +94,7 @@ pub struct DriverMemory {
     pub allocated: u64,
     /// Bytes reserved in memory blocks, unused regions included.
     pub reserved: u64,
+    /// Number of live allocations.
     pub allocations: usize,
 }
 

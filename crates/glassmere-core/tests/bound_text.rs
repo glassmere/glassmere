@@ -10,6 +10,14 @@ use std::rc::Rc;
 
 const SIZE: Size = Size::new(400.0, 300.0);
 
+/// Without `std` the flag that says a view is declaring is one for the whole
+/// program, so tests that declare or write state take turns.
+static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn turn() -> std::sync::MutexGuard<'static, ()> {
+    TURN.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 #[derive(Clone)]
 enum Msg {
     Add,
@@ -130,6 +138,7 @@ impl Rig {
 
 #[test]
 fn a_bound_label_shows_the_source_when_the_view_declares_it() {
+    let _turn = turn();
     let rig = Rig::new(Declares::Never);
     assert_eq!(rig.text("caption"), "Count 0");
     assert_eq!(rig.text("name"), "Ada");
@@ -137,6 +146,7 @@ fn a_bound_label_shows_the_source_when_the_view_declares_it() {
 
 #[test]
 fn without_a_view_state_every_message_runs_the_view() {
+    let _turn = turn();
     let mut rig = Rig::new(Declares::Never);
     let before = rig.app.views.get();
     let stats = rig.press("add");
@@ -147,6 +157,7 @@ fn without_a_view_state_every_message_runs_the_view() {
 
 #[test]
 fn a_message_that_leaves_the_view_state_alone_skips_the_view_and_still_updates_the_label() {
+    let _turn = turn();
     let mut rig = Rig::new(Declares::Constant);
     let before = rig.app.views.get();
     let narrow = rig.width("caption");
@@ -169,6 +180,7 @@ fn a_message_that_leaves_the_view_state_alone_skips_the_view_and_still_updates_t
 
 #[test]
 fn a_source_the_message_did_not_touch_is_not_shown_again() {
+    let _turn = turn();
     let mut rig = Rig::new(Declares::Constant);
     rig.press("add");
     let stats = rig.press("rename");
@@ -179,6 +191,7 @@ fn a_source_the_message_did_not_touch_is_not_shown_again() {
 
 #[test]
 fn a_changed_view_state_runs_the_view() {
+    let _turn = turn();
     let mut rig = Rig::new(Declares::Items);
     let before = rig.app.views.get();
     let stats = rig.press("add");
@@ -195,6 +208,7 @@ fn a_changed_view_state_runs_the_view() {
 
 #[test]
 fn a_frame_with_nothing_to_show_changes_nothing() {
+    let _turn = turn();
     let mut rig = Rig::new(Declares::Constant);
     rig.press("add");
     let stats = rig.frame();

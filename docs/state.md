@@ -60,13 +60,13 @@ fn view(&self, ui: &mut Ui<'_, Msg>) {
 
 `bind` takes what the widget reports and writes it; `change` is a message that changes the state and needs no name. `view` still only reads, and every change still goes through `update`, where the one arm applies it. A `Component` binds its own fields the same way, through its own message. Keep a named message for what has consequences beyond the field: a request, a job, another window, anything `update` needs `Effects` for, or anything a test or a log should be able to name.
 
-A bound field whose setter captures nothing, like the ones above, allocates nothing when it is declared; the change is allocated when the widget reports. A setter that captures something, such as the index of a row, is stored with the widget's handler, which is one allocation per declaration, and it must be `Clone`. A check box builds the change for its next state while it is declared, so a bound check box costs one allocation per declaration. `change` is made at declaration too, one allocation each time. That is nothing for a few buttons and check boxes, and worth a named message in a list of thousands of rows, as is a bound field whose setter captures. `examples/bindings.rs` is a form written this way.
+A bound field whose setter captures nothing, like the ones above, costs a declaration no more allocations than a text field that sends a named message from a function (`Msg::Name`); the change is allocated when the widget reports. A setter that captures something, such as the index of a row, is stored with the widget's handler, which is one allocation per declaration, and it must be `Clone`. A check box builds the change for its next state while it is declared, so a bound check box costs one allocation per declaration more than one that sends a named message. `change` is made at declaration too, one allocation each time. These costs are per widget and per declaration, so a list of thousands of rows pays them thousands of times. `examples/bindings.rs` is a form written this way.
 
 ## What the framework keeps
 
-Each node keeps what an application should not have to: whether it has focus, how far it is scrolled, what is selected in it, the undo history of a text field, where an animation is. That state belongs to the node's identity, which is normally where the node is declared among its siblings, so it survives every declaration of the same shape.
+Each node keeps what an application should not have to: whether it has focus, how far it is scrolled, what is selected in it, the undo history of a text field, where an animation is. That state belongs to the node's identity, which is the source line that declares the widget within its parent, plus how many widgets that same line declared before it, so it survives every declaration of the same shape. A widget behind an `if` does not move the identity of the ones after it.
 
-Declare children conditionally or in an order that moves and position stops meaning the same thing from one frame to the next, so the state lands on the wrong row. `ui.keyed(item.id, |ui| ..)` names one from the data instead:
+A line that runs in a loop declares its widgets by their order. Insert, remove or reorder the items and that order stops meaning the same thing from one frame to the next, so the state lands on the wrong row. `ui.keyed(item.id.to_string(), |ui| ..)` names a widget from the data instead:
 
 ```rust
 for row in &self.rows {
@@ -77,9 +77,9 @@ for row in &self.rows {
 }
 ```
 
-A key that changes every frame throws all of it away. The framework says so as an `UnstableIds` diagnostic, and in debug builds prints it once on stderr as well.
+A key that changes every frame throws all of it away. After eight declarations in a row in which a parent created as many children as it removed, the framework says so as an `UnstableIds` diagnostic, and in debug builds the host prints it once on stderr as well.
 
-State an application does want to hold and pass in has an explicit type: `ListState`, `GridState`, `PropertyGridState`, `FindState`, `TextDocument`, `RichDocument`, `DockLayout`. Each has an `apply` for the messages its widget sends, and those are the ones worth saving to disk.
+State an application does want to hold and pass in has an explicit type: `ListState`, `GridState`, `PropertyGridState`, `FindState`, `TextDocument`, `RichDocument`, `DockLayout`. All but `ListState` have an `apply` for the messages their widget sends; for a list or a tree, `update` reads the `GridMsg` and calls `ListState::select` or `ListState::reveal` itself.
 
 ## Getting answers back
 
@@ -105,7 +105,31 @@ fn update(&mut self, message: Msg, effects: &mut Effects<'_, Msg>) {
 }
 ```
 
-A job can be cancelled, a newer job supersedes the one before it under the same key, and a superseded job's results are dropped before `update` sees them, which is what makes search-as-you-type correct. No executor is started: a job is a thread, or a future on whatever runtime the application already has. `Effects::channel` is the plainer version when messages from elsewhere are all that is needed; it is typically opened in `App::init`.
+A job can be cancelled (`Effects::cancel(key)`, or the `Cancel` that `spawn` returns), a newer job supersedes the one before it under the same key, and a superseded job's results are dropped before `update` sees them, which is what makes search-as-you-type correct. No executor is started: `spawn` runs the job on a thread of its own, and a future runs inside one (see below). `Effects::channel` is the plainer version when messages from elsewhere are all that is needed; it can be opened in `App::init`, which runs once before the first view.
+
+### Futures
+
+A job is a closure on a thread, and a future runs inside one. That needs nothing from the framework, and works with whatever runtime the application already has:
+
+```rust
+// A future on a tokio runtime the application owns (kept in the app, and cloned as a handle).
+Msg::Fetch => {
+    let handle = self.runtime.handle().clone();
+    effects.spawn("fetch", move |out| {
+        let answer = handle.block_on(async { fetch().await });
+        let _ = out.send_blocking(answer);
+    }, Msg::Fetched);
+}
+
+// A future that needs no runtime of its own: run it to the end on the job's thread.
+Msg::Wait => {
+    effects.spawn("wait", |out| {
+        let _ = out.send_blocking(pollster::block_on(async { compute().await }));
+    }, Msg::Waited);
+}
+```
+
+Both forms were compiled against this release. Cancelling and superseding behave as for any job, with one caveat: the framework stops delivering what a cancelled job sends, but it cannot stop a future that is already awaiting, so a job that should end early looks at `out.cancelled()` between awaits or races the future against it. Why there is no `spawn_future`, and what one would cost, is in [the design note](design/async-effects.md).
 
 ## When ordinary state is not enough
 
@@ -131,7 +155,7 @@ It is single threaded, like everything else a view touches. Work on another thre
 ui.memo(&(&self.rows, self.selected), style, |ui| { .. });
 ```
 
-The retained subtree stays exactly as it was, so it still paints, scrolls and animates, and the handlers it left keep sending. The state must cover everything the content reads. `Store::version` and `Signal::version` are hashable, so a store plugs straight in.
+The retained subtree stays exactly as it was, so it still paints and scrolls, and the handlers it left keep sending. The state must cover everything the content reads. `Store::version` and `Signal::version` are hashable, so a store plugs straight in.
 
 ## Declaring nothing
 
@@ -148,7 +172,7 @@ fn view_state(&self) -> Option<u64> {
 }
 ```
 
-`App::view_state` is a promise: the view reads nothing from `self` but what the returned value hashes and the sources of its `bound_label`s. A message after which it is equal to what it was when the view last ran does not run the view. The label is then brought up to date in the retained tree: its text is replaced, measured again if that changes its size, and repainted, and the screen reader hears the new text. A message after which it differs runs the view as before, and so does everything else that always did: a resized window, a hover, focus or press the view asked about, a theme, locale or `request_redraw`, and input that no handler answered and so waits for a `Response`. The default, `None`, runs the view after every message.
+`App::view_state` is a promise: the view reads nothing from `self` but what the returned value hashes and the sources of its `bound_label`s. A message after which it is equal to what it was when the view last ran does not run the view. The label is then brought up to date in the retained tree: its text is replaced, measured again if that changes its size, and repainted, and the accessibility tree gets the new text. A message after which it differs runs the view as before, and so does everything else that always did: a resized window, a hover, focus or press the view asked about through a `Response`, a theme, locale or `Ui::request_redraw`, and input that no handler answered. The default, `None`, runs the view after every message.
 
 Return a hash of whatever the view reads that is not bound, or a counter that `update` bumps when it changes: the number of rows the view lists, say. A view that reads state it did not hash shows stale content after a message, which is the same mistake as the state of a `Ui::memo` that does not cover its content.
 
@@ -156,7 +180,9 @@ A label is bound by key like any widget: keep its place in the view stable. A la
 
 ## Docking layouts
 
-`DockLayout` is the layout of a docked workspace: a tree of splits and tab groups, floating groups and detached windows. It is plain data the application owns. `Ui::dock(&layout, &panels, options, Msg::Dock, |ui, id| ..)` draws it and sends a `DockAction` for every move, resize, selection, close and raise; `update` applies it with `layout.apply(action)` and saves the layout if that returned true. `Ui::dock_window` draws one detached window from `view_window`. A panel is a `DockPanel::new(id, title)`, or `pinned` when it cannot be closed. `DockLayout::show`, `move_panel(id, DockTarget)`, `redock` and `remove_window` change it from code.
+`DockLayout` is the layout of a docked workspace: a tree of splits and tab groups, floating groups and detached windows. It is plain data the application owns. `Ui::dock(&layout, &panels, options, Msg::Dock, |ui, id| ..)` draws it and sends a `DockAction` for every move, resize, selection, close and raise; `update` applies it with `layout.apply(action)`, which returns whether the layout changed (a raise of the frontmost float, or a float rectangle it already has, changes nothing). `Ui::dock_window` draws one detached window from `view_window`. A panel is a `DockPanel::new(id, title)`, or `pinned` when it cannot be closed. `DockLayout::show`, `move_panel(id, DockTarget)`, `redock` and `remove_window` change it from code.
+
+A tab dragged onto a drop indicator docks on the side of the screen the indicator and its preview are on, in left-to-right and right-to-left windows alike; the `DockZone` that the action carries is a side of the layout (`Left` is the first side of a split, which is on the right in a right-to-left window), and `move_panel` takes it the same way. A tab dropped on a tab strip sends a `DockTarget::Tab` whose `index` counts the group's full list of panels, so panels the application does not declare do not shift it.
 
 ```rust
 let layout = DockLayout::new(DockNode::row(
@@ -187,7 +213,7 @@ window 1 640 480 {
 }
 ```
 
-`tabs` takes the active index and the panel ids; `split` an axis and the fraction given to the first child. `float x y width height` holds one `tabs` group and `window id width height` a split or tabs node of its own. Parsing drops duplicate panel ids. `//` starts a comment. A malformed file is a `DockLayoutError` naming the line. `retain_panels` drops ids the application no longer has. Opening a detached window is the application's job: see `examples/docking.rs`, which opens an OS window for each `layout.windows` entry and calls `redock` when one closes.
+`tabs` takes the active index and the panel ids; `split` an axis and the fraction given to the first child. `float x y width height` holds one `tabs` group and `window id width height` a split or tabs node of its own. Parsing drops duplicate panel ids. `//` starts a comment. A malformed file is a `DockLayoutError` naming the line. `retain_panels(keep)` drops the ids that `keep` rejects, such as ones the application no longer has. Opening a detached window is the application's job: see `examples/docking.rs`, which opens an OS window for each `layout.windows` entry and calls `redock` when one closes.
 
 ## State that outlives the process
 

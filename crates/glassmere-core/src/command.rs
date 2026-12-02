@@ -2,19 +2,33 @@ use crate::Key;
 use alloc::format;
 use alloc::string::String;
 
+/// The key of a [`Shortcut`], without its modifiers.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ShortcutKey {
+    /// A character key. A shortcut matches only when it is equal, so the
+    /// character has to be as the host reports it: `Shortcut::primary` and
+    /// the winit host both lowercase it with `to_ascii_lowercase`.
     Character(char),
+    /// A key the host reports by name, such as an arrow key or `Enter`.
     Named(Key),
 }
 
+/// A key with the modifiers held while it is pressed. A command's shortcut
+/// activates it only when the key and all four modifiers are equal to the ones
+/// pressed.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Shortcut {
+    /// The key pressed.
     pub key: ShortcutKey,
+    /// Whether Ctrl is held.
     pub control: bool,
+    /// Whether Alt is held.
     pub alt: bool,
+    /// Whether Shift is held.
     pub shift: bool,
+    /// Whether the super modifier is held, which the winit host takes from
+    /// winit's `super_key`: the Windows key, or Command on a Mac.
     pub super_key: bool,
 }
 impl Shortcut {
@@ -61,13 +75,24 @@ impl Shortcut {
     }
 }
 
+/// An action the user can reach by a button, a menu item or a keyboard
+/// shortcut, and that a command palette lists. Declare it with
+/// `Ui::command_button`: its shortcut and a menu pick of it activate that
+/// button, and a palette reports the index of the command picked.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Command {
-    /// Identity for binding overrides, and what a palette returns. Labels are
-    /// translated; this is not.
+    /// Identity for binding overrides (`Effects::set_binding`) and for
+    /// `Event::Command`, which a menu pick sends. Labels are translated; this
+    /// is not.
     pub id: String,
+    /// What the user reads on the button, menu item or palette entry.
+    /// Translated text belongs here, not in `id`.
     pub label: String,
+    /// The chord that activates the command, if it has one. A binding set with
+    /// `Effects::set_binding` replaces it; see `Ui::command`.
     pub shortcut: Option<Shortcut>,
+    /// Whether the command can be activated. A disabled command shows disabled
+    /// and its shortcut does nothing. Starts true.
     pub enabled: bool,
     /// Explicit opt-in to intercept shortcuts while a text field is focused.
     pub while_editing: bool,
@@ -83,6 +108,9 @@ impl Command {
         Self::with_id(label.clone(), label, shortcut)
     }
 
+    /// A command with an `id` of its own, apart from its label. It starts
+    /// enabled, not scoped and not intercepting shortcuts while a text field is
+    /// focused.
     pub fn with_id(
         id: impl Into<String>,
         label: impl Into<String>,

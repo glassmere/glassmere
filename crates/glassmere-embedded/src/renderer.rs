@@ -17,8 +17,8 @@ use glassmere_scene::{
 /// own.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ImageFilter {
-    /// The nearest texel: cheapest, and exact for an image drawn at its own
-    /// size, but blocky when scaled.
+    /// The texel the pixel's centre falls in, so an enlarged image shows as
+    /// blocks.
     Nearest,
     /// A mix of the four nearest texels.
     #[default]
@@ -28,9 +28,9 @@ pub enum ImageFilter {
 /// What the renderer may spend time on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RenderOptions {
-    /// Draw shadows. They are the costliest primitive per pixel, so a target
-    /// short of time turns them off.
+    /// Draw shadows. When `false`, `Primitive::Shadow` draws nothing.
     pub shadows: bool,
+    /// How images drawn at another size than their own are sampled.
     pub image_filter: ImageFilter,
 }
 
@@ -65,6 +65,7 @@ struct Layer {
 #[derive(Default)]
 pub struct EmbeddedRenderer {
     fonts: FontSet,
+    /// What the renderer may spend time on; change it between frames.
     pub options: RenderOptions,
     coverage: Vec<u8>,
     lines: Vec<LineSpan>,
@@ -506,17 +507,31 @@ impl<P: Pixel> Painter<'_, '_, P> {
         let finite = [
             half[0], half[1], center[0], center[1], sigma, radius, spread,
         ];
-        if !(half[0] > 0.0 && half[1] > 0.0 && finite.iter().all(|value| value.is_finite())) {
+        // A spread that eats the rectangle leaves nothing to blur: an outer
+        // shadow is not drawn, and an inset one darkens all of `rect`.
+        let shaped = half[0] > 0.0 && half[1] > 0.0;
+        if !(shaped || inset) || !finite.iter().all(|value| value.is_finite()) {
             return;
         }
-        let corner = (radius + spread).clamp(0.0, half[0].min(half[1]));
-        let mut shadow = Shadow::new(color, sigma, center, half, corner, inset);
         if inset {
             // An inset shadow darkens the inside of the unmoved rectangle.
-            if let Some(shape) = Shape::new(rect, radius) {
+            let Some(shape) = Shape::new(rect, radius) else {
+                return;
+            };
+            if shaped {
+                let corner = (radius + spread).clamp(0.0, half[0].min(half[1]));
+                let mut shadow = Shadow::new(color, sigma, center, half, corner, true);
                 self.fill_shape(&shape, &mut shadow);
+            } else {
+                let mut solid = Solid {
+                    rgb: [color.0, color.1, color.2],
+                    alpha: color.3,
+                };
+                self.fill_shape(&shape, &mut solid);
             }
         } else {
+            let corner = (radius + spread).clamp(0.0, half[0].min(half[1]));
+            let mut shadow = Shadow::new(color, sigma, center, half, corner, false);
             // A Gaussian is spent three standard deviations out.
             let reach = 3.0 * sigma;
             self.fill_rect(

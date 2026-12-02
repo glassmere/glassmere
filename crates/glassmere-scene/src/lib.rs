@@ -1,5 +1,6 @@
 //! Renderer-independent geometry, text measurement, and ordered paint commands.
 #![no_std]
+#![warn(missing_docs)]
 extern crate alloc;
 #[cfg(feature = "std")]
 extern crate std;
@@ -9,7 +10,9 @@ mod float;
 mod image;
 mod path;
 mod text;
+// Needed where `core` lacks the method (the MSRV); unused where `core` has it.
 #[cfg(not(feature = "std"))]
+#[allow(unused_imports)]
 use float::FloatExt as _;
 
 use alloc::string::String;
@@ -21,33 +24,49 @@ pub use text::{
     TextLine, TextMeasurer, TextSpan, TextStyle, TextWrap,
 };
 
+/// A position in logical pixels, measured from the top left corner of whatever the
+/// coordinates are relative to. `x` grows to the right and `y` grows downward.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Point {
+    /// Distance from the left, in logical pixels.
     pub x: f32,
+    /// Distance from the top, in logical pixels.
     pub y: f32,
 }
 
+/// A width and a height in logical pixels.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Size {
+    /// Horizontal extent, in logical pixels.
     pub width: f32,
+    /// Vertical extent, in logical pixels.
     pub height: f32,
 }
 
 impl Size {
+    /// A size of `width` by `height` logical pixels. Usable in constants.
     pub const fn new(width: f32, height: f32) -> Self {
         Self { width, height }
     }
 }
 
+/// A rectangle in logical pixels, given by its top left corner and its extent.
+/// It covers `x..x + width` horizontally and `y..y + height` vertically, so the
+/// left and top edges are inside it and the right and bottom edges are not.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Rect {
+    /// Left edge, in logical pixels.
     pub x: f32,
+    /// Top edge, in logical pixels.
     pub y: f32,
+    /// Horizontal extent, in logical pixels.
     pub width: f32,
+    /// Vertical extent, in logical pixels.
     pub height: f32,
 }
 
 impl Rect {
+    /// The rectangle moved by `offset`, with the same size.
     pub fn translated(self, offset: Point) -> Self {
         Self {
             x: self.x + offset.x,
@@ -56,6 +75,9 @@ impl Rect {
         }
     }
 
+    /// The smallest rectangle that contains both. A rectangle with no width or
+    /// height still counts by its position, so the union with an empty one can be
+    /// larger than the other rectangle.
     pub fn union(self, other: Self) -> Self {
         let x = self.x.min(other.x);
         let y = self.y.min(other.y);
@@ -67,10 +89,17 @@ impl Rect {
         }
     }
 
+    /// Whether `p` is inside the rectangle. The left and top edges are inside, the
+    /// right and bottom edges are not, so a rectangle with no width or no height
+    /// contains no point.
     pub fn contains(self, p: Point) -> bool {
         p.x >= self.x && p.y >= self.y && p.x < self.x + self.width && p.y < self.y + self.height
     }
 
+    /// The area both rectangles cover. When they do not overlap, or only share an
+    /// edge, the result has no width, no height, or neither. Its `x` and `y` are
+    /// still the larger of the two left edges and the larger of the two top
+    /// edges.
     pub fn intersect(self, other: Self) -> Self {
         let x = self.x.max(other.x);
         let y = self.y.max(other.y);
@@ -88,13 +117,20 @@ impl Rect {
 pub struct Color(pub u8, pub u8, pub u8, pub u8);
 
 impl Color {
+    /// Fully transparent black, `(0, 0, 0, 0)`.
     pub const TRANSPARENT: Self = Self(0, 0, 0, 0);
+    /// Opaque white, `(255, 255, 255, 255)`.
     pub const WHITE: Self = Self(255, 255, 255, 255);
 
+    /// An opaque colour from its red, green and blue channels, each `0..=255`.
     pub const fn rgb(r: u8, g: u8, b: u8) -> Self {
         Self(r, g, b, 255)
     }
 
+    /// The colour as four floats for blending in linear light: red, green and blue
+    /// decoded from the sRGB encoding to linear values in `0.0..=1.0`, and alpha
+    /// as `alpha / 255` with no transfer curve applied. The result is not
+    /// premultiplied.
     pub fn linear(self) -> [f32; 4] {
         let convert = |c: u8| {
             let c = f32::from(c) / 255.0;
@@ -117,11 +153,17 @@ impl Color {
 /// `x' = a·x + c·y + e`, `y' = b·x + d·y + f`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Affine {
+    /// Horizontal scale; the multiplier of `x` in the new `x`.
     pub a: f32,
+    /// How much `x` adds to the new `y`: a shear, or the sine of a rotation.
     pub b: f32,
+    /// How much `y` adds to the new `x`: a shear, or the negative sine of a rotation.
     pub c: f32,
+    /// Vertical scale; the multiplier of `y` in the new `y`.
     pub d: f32,
+    /// Horizontal translation, in logical pixels, added to the new `x`.
     pub e: f32,
+    /// Vertical translation, in logical pixels, added to the new `y`.
     pub f: f32,
 }
 
@@ -132,6 +174,7 @@ impl Default for Affine {
 }
 
 impl Affine {
+    /// The transform that changes nothing.
     pub const IDENTITY: Self = Self {
         a: 1.0,
         b: 0.0,
@@ -141,6 +184,7 @@ impl Affine {
         f: 0.0,
     };
 
+    /// A move by `x` to the right and `y` down, in logical pixels.
     pub fn translate(x: f32, y: f32) -> Self {
         Self {
             e: x,
@@ -149,6 +193,8 @@ impl Affine {
         }
     }
 
+    /// A scale by `x` horizontally and `y` vertically, about the origin. Negative
+    /// values mirror.
     pub fn scale(x: f32, y: f32) -> Self {
         Self {
             a: x,
@@ -189,6 +235,7 @@ impl Affine {
             .then(Self::translate(pivot.x, pivot.y))
     }
 
+    /// The point after the transform.
     pub fn apply(self, point: Point) -> Point {
         Point {
             x: self.a * point.x + self.c * point.y + self.e,
@@ -196,6 +243,8 @@ impl Affine {
         }
     }
 
+    /// Whether the transform changes nothing, within a tolerance of `1e-5` on each
+    /// coefficient.
     pub fn is_identity(self) -> bool {
         const EPSILON: f32 = 1e-5;
         (self.a - 1.0).abs() < EPSILON
@@ -207,61 +256,108 @@ impl Affine {
     }
 }
 
+/// One command of a scene's display list. Primitives are drawn in order, later
+/// ones over earlier ones; see `docs/renderers.md` for what a renderer must do
+/// with each. Coordinates are logical pixels and colours are straight sRGB.
+/// The enum is non-exhaustive, so a renderer needs a fallback arm. The
+/// `glassmere-embedded` renderer draws a subset of what is described here; its
+/// crate documentation lists what it leaves out.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum Primitive {
+    /// A rounded rectangle in one colour. A `radius` is limited to half the shorter
+    /// side of `rect`, which on a square makes a circle.
     Quad {
+        /// The area to fill, in logical pixels.
         rect: Rect,
+        /// The fill colour.
         color: Color,
+        /// Corner radius in logical pixels. Zero or less gives square corners.
         radius: f32,
     },
+    /// A block of text in the default `TextStyle` apart from its size: sans-serif,
+    /// weight 400, upright, not wrapped. Lines break at `\n`.
     Text {
+        /// Where the block is placed, in logical pixels.
         rect: Rect,
+        /// The text to draw.
         text: String,
+        /// Font size in logical pixels.
         font_size: f32,
+        /// The text colour.
         color: Color,
     },
+    /// A block of text in a given style. The text wraps at `rect.width` when
+    /// `style.wrap` asks for it, and is not wrapped to any width otherwise.
     StyledText {
+        /// Where the block is placed, in logical pixels. Its width is the width that
+        /// wrapped text breaks at.
         rect: Rect,
+        /// The text to draw.
         text: String,
+        /// Font, size, wrapping, direction and spacing of the block.
         style: TextStyle,
+        /// The text colour.
         color: Color,
     },
     /// One shaped block of differently styled runs. `style` gives the font
     /// size, wrapping and the defaults spans fall back to, `color` the default
     /// colour. Lines break at `\n` and, when wrapping, at `rect.width`.
     RichText {
+        /// Where the block is placed, in logical pixels. Its width is the width that
+        /// wrapped text breaks at.
         rect: Rect,
+        /// The runs of text, in order. Their texts are concatenated to make the block.
         spans: Vec<TextSpan>,
+        /// Font size, wrapping, direction and spacing of the block, and the font
+        /// properties that spans leave unset.
         style: TextStyle,
+        /// The colour of spans that set none.
         color: Color,
     },
     /// Draws the `source` part of an image into `rect`, scaled with linear
-    /// filtering. `source` is in the image's own units (pixels of a raster
-    /// image, natural-size units of a vector image); fit modes and nine-slice
-    /// are expressed by the caller through `rect` and `source`. `tint` replaces
-    /// the image's colour and keeps its alpha, for single-colour icons.
-    /// `radius` rounds the corners of `rect`. Vector images are rasterized for
-    /// the device pixels `rect` covers.
+    /// filtering by the CPU and wgpu renderers. `source` is in the image's own
+    /// units (pixels of a raster image, natural-size units of a vector image);
+    /// fit modes and nine-slice are expressed by the caller through `rect` and
+    /// `source`. `tint` replaces the image's colour with its own and multiplies
+    /// the image's alpha by the tint's alpha, for single-colour icons. `radius`
+    /// rounds the corners of `rect`. A vector image is rasterized whole, at the
+    /// size in device pixels that makes `source` fill `rect`.
     Image {
+        /// Where the image is drawn, in logical pixels.
         rect: Rect,
+        /// The image to draw.
         image: Image,
+        /// The part of the image to draw, in the image's own units. Use the whole
+        /// image to draw all of it.
         source: Rect,
+        /// A colour that replaces the image's own; the image's alpha is multiplied by
+        /// the alpha of this colour. `None` draws the image as it is.
         tint: Option<Color>,
+        /// Corner radius of `rect`, in logical pixels.
         radius: f32,
     },
+    /// Starts a rectangular clip. Nothing is drawn outside the rectangle, which is
+    /// intersected (as by `Rect::intersect`) with the clip already active, until
+    /// the matching `PopClip`. Clips nest and must be balanced.
     PushClip(Rect),
+    /// Ends the clip started by the latest unmatched `PushClip`.
     PopClip,
     /// Starts a group. Everything up to the matching `PopLayer` is rendered as
     /// one image covering `bounds` (content outside is clipped), then composited
     /// into the parent with `opacity` applied to the whole group and `transform`
     /// applied to its pixels in absolute logical coordinates. The clip active at
     /// the push bounds the composited result; clips inside apply to the group's
-    /// untransformed content. Layers nest. Renderers may draw a layer with full
-    /// opacity and an identity transform inline.
+    /// untransformed content. Layers nest. An `opacity` above `1.0` counts as `1.0`,
+    /// and one of `0.0` or less draws nothing. Renderers may draw a layer with
+    /// full opacity and an identity transform inline.
     PushLayer {
+        /// The area the group covers, in logical pixels.
         bounds: Rect,
+        /// Opacity of the whole group, `0.0` for invisible to `1.0` for opaque. Values
+        /// above `1.0` count as `1.0`.
         opacity: f32,
+        /// Transform of the group's pixels, in absolute logical coordinates.
         transform: Affine,
     },
     /// A rounded rectangle filled with a ramp of colours. `from` and `to` are
@@ -269,41 +365,70 @@ pub enum Primitive {
     /// (1, 1) its bottom right one. A linear ramp runs from one to the other;
     /// a radial one runs outward from `from` to the distance of `to`.
     Gradient {
+        /// The area to fill, in logical pixels.
         rect: Rect,
+        /// Corner radius in logical pixels.
         radius: f32,
+        /// Where the ramp starts, in the rectangle's own units: (0, 0) is its top left
+        /// corner and (1, 1) its bottom right one.
         from: Point,
+        /// Where the ramp ends, in the same units as `from`.
         to: Point,
         /// Sorted by position, which runs from 0 to 1. Fewer than two stops
-        /// draws nothing.
+        /// draws nothing, and a renderer keeps the first eight.
         stops: Vec<GradientStop>,
+        /// Whether the ramp is radial, centred on `from`, rather than linear.
         radial: bool,
     },
-    /// A blurred rounded rectangle, behind whatever is drawn after it or
-    /// inside the rectangle itself. `blur` is the standard deviation of a
-    /// Gaussian in logical pixels, and `spread` grows the rectangle before
-    /// blurring it.
+    /// A blurred rounded rectangle, drawn at its place in the list. `blur` is
+    /// the standard deviation of a Gaussian in logical pixels. The shape that
+    /// is blurred is `rect` grown by `spread` on every side and moved by
+    /// `offset`. An outer shadow is that shape, so it also covers the area
+    /// under `rect` itself. An `inset` shadow is what that shape does not
+    /// cover, kept inside the unmoved `rect`: a negative `spread` leaves a wider
+    /// frame of shadow, a positive one a narrower frame or none, and `offset`
+    /// moves the shape under `rect`, not `rect`. A spread that shrinks the shape
+    /// away leaves nothing to blur: an outer shadow draws nothing and an inset
+    /// one darkens all of `rect`. The CPU, wgpu and embedded renderers draw it
+    /// so.
     Shadow {
+        /// The rectangle the shadow is cast from, in logical pixels, before `spread`
+        /// and `offset` are applied.
         rect: Rect,
+        /// Corner radius of the rectangle, in logical pixels.
         radius: f32,
+        /// The shadow colour.
         color: Color,
+        /// Standard deviation of the Gaussian blur, in logical pixels.
         blur: f32,
+        /// How far the rectangle is grown before blurring, in logical pixels.
         spread: f32,
+        /// How far the shadow is moved from `rect`, in logical pixels.
         offset: Point,
+        /// Whether the shadow falls inside the rectangle rather than outside it.
         inset: bool,
     },
-    /// Whatever the application draws itself. Renderers that know the `id`
-    /// draw it in `rect`; the others leave the rectangle empty.
+    /// Whatever the application draws itself. The wgpu renderer runs the drawing
+    /// registered for `id` with `Renderer::set_custom_draw`; the CPU and
+    /// embedded renderers draw nothing for it.
     Custom {
+        /// The area handed to the application's drawing, in logical pixels.
         rect: Rect,
+        /// Identifies which of the application's drawing routines draws here.
         id: u64,
     },
+    /// Ends the group started by the latest unmatched `PushLayer` and composites it
+    /// into its parent.
     PopLayer,
     /// A shape filled, outlined, or both; the outline is drawn over the fill.
     /// The fill says how the inside is found and painted, the stroke how the
     /// outline is joined, capped and dashed.
     Path {
+        /// The shape to draw.
         path: Path,
+        /// How the inside of the path is found and painted. `None` draws no fill.
         fill: Option<Fill>,
+        /// How the outline is drawn. `None` draws no outline.
         stroke: Option<Stroke>,
     },
 }
@@ -313,10 +438,13 @@ pub enum Primitive {
 pub struct GradientStop {
     /// 0 at the start of the ramp, 1 at its end.
     pub at: f32,
+    /// The colour of the stop.
     pub color: Color,
 }
 
 impl Primitive {
+    /// A copy moved by `offset`. A layer's transform is adjusted so that its content
+    /// moves by the same amount.
     pub fn translated(&self, offset: Point) -> Self {
         match self {
             Self::Quad {
@@ -434,8 +562,14 @@ impl Primitive {
     }
 }
 
+/// A frame's display list: the size of the surface in logical pixels and the
+/// primitives to draw on it, in order. This is what a renderer is given.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Scene {
+    /// The size of the surface in logical pixels. The CPU and wgpu renderers are
+    /// given the size in device pixels and the scale factor as arguments, and
+    /// multiply every coordinate of the scene by the factor.
     pub size: Size,
+    /// What to draw, in drawing order.
     pub primitives: Vec<Primitive>,
 }

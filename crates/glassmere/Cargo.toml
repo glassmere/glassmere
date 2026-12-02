@@ -5,7 +5,9 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-readme.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/glassmere"
+readme = "README.md"
 description = "Immediate-style GUI framework over a retained, incremental UI kernel, with widgets, layout, text, theming and accessibility."
 keywords = ["gui", "ui", "immediate-mode", "widgets", "wgpu"]
 categories = ["gui", "graphics"]
@@ -67,6 +69,21 @@ glassmere-testing.workspace = true
 syn = { version = "3.0", features = ["full", "parsing", "printing"] }
 quote = "1.0"
 proc-macro2 = "1.0"
+
+# The README and snippet tests run what the documentation shows, and the
+# documentation shows the default features, so they are built only with the
+# features each one uses.
+[[test]]
+name = "audit_p1_readme"
+required-features = ["desktop", "derive"]
+
+[[test]]
+name = "audit_p3_readme_snippets"
+required-features = ["desktop", "derive", "images", "syntax", "fluent"]
+
+[[test]]
+name = "audit_w1_snippets"
+required-features = ["desktop"]
 
 [lints]
 workspace = true

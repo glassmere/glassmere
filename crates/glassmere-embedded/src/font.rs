@@ -11,6 +11,8 @@ pub struct GlyphRange {
 }
 
 impl GlyphRange {
+    /// The code points `first..=last`, whose glyphs are numbers `index`,
+    /// `index + 1` and on in the font's data, in code point order.
     pub const fn new(first: u32, last: u32, index: u32) -> Self {
         Self { first, last, index }
     }
@@ -145,14 +147,17 @@ impl FontFace {
         Self { regular, bold }
     }
 
+    /// Cell width of the face, which is every glyph's advance.
     pub const fn width(&self) -> u32 {
         self.regular.width()
     }
 
+    /// Cell height of the face, which is the line height.
     pub const fn height(&self) -> u32 {
         self.regular.height()
     }
 
+    /// Rows from the top of the cell to the baseline.
     pub const fn ascent(&self) -> u32 {
         self.regular.ascent()
     }
@@ -184,8 +189,7 @@ pub struct FontSet {
 impl FontSet {
     /// The faces shipped with this crate: 6x13 and 9x18, each with a bold
     /// version, covering Latin-1, Latin Extended-A and common punctuation and
-    /// symbols. About 35 KiB of flash; a set that names only some of them
-    /// leaves the others out of the binary.
+    /// symbols. About 35 KiB of glyph data.
     pub const BUILTIN: Self = Self::new(BUILTIN_FACES);
 
     /// `faces` must not be empty and must grow in cell height.
@@ -199,6 +203,7 @@ impl FontSet {
         Self { faces }
     }
 
+    /// The faces of the set, in order of growing cell height.
     pub const fn faces(&self) -> &'static [FontFace] {
         self.faces
     }

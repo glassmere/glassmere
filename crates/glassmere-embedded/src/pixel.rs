@@ -6,7 +6,11 @@
 /// To draw to a display with another layout, such as RGB565 with the bytes
 /// swapped for a SPI panel, implement this for a type of your own.
 pub trait Pixel: Copy {
+    /// A pixel showing the colour `rgb` (red, green, blue, each `0..=255`) as
+    /// closely as the format can: `Rgb565` rounds each channel, `Gray8` and
+    /// `Mono` keep only its luma.
     fn from_rgb(rgb: [u8; 3]) -> Self;
+    /// The colour of the pixel as `[red, green, blue]`, each `0..=255`.
     fn to_rgb(self) -> [u8; 3];
 }
 
@@ -20,8 +24,8 @@ pub struct Rgb565(pub u16);
 #[repr(transparent)]
 pub struct Rgb888(pub [u8; 3]);
 
-/// 32 bits, `0xFFRRGGBB`: the top byte is not used by displays and is set to
-/// full so that it reads as an opaque ARGB pixel too.
+/// 32 bits, `0xFFRRGGBB`: `from_rgb` sets the top byte to `0xFF`, so that the
+/// pixel reads as an opaque ARGB one too, and `to_rgb` ignores it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(transparent)]
 pub struct Xrgb8888(pub u32);
@@ -31,8 +35,8 @@ pub struct Xrgb8888(pub u32);
 #[repr(transparent)]
 pub struct Gray8(pub u8);
 
-/// One bit, as a bool: `true` is lit. Colours at least half as bright as
-/// white by luma, and shapes at least half covered, come out lit.
+/// One bit, as a bool: `true` is lit. A colour is lit when its luma is 128 or
+/// more, so the colour a shape's edge blends to decides whether the edge is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(transparent)]
 pub struct Mono(pub bool);

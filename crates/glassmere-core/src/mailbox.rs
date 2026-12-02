@@ -70,6 +70,10 @@ pub struct Mailbox<T> {
     shared: Arc<Shared>,
 }
 impl<T> Mailbox<T> {
+    /// Takes up to `limit` messages, oldest first. `limit` must be at least
+    /// one: a debug build panics on zero, and a release build takes one. When
+    /// messages are left, it asks for another UI turn so they are not
+    /// stranded.
     pub fn drain(&self, limit: usize) -> Vec<T> {
         debug_assert!(limit > 0, "mailbox drain limit must be positive");
         let limit = limit.max(1);

@@ -1,0 +1,8 @@
+[template]
+cargo_generate_version = ">=0.21.0"
+description = "A Glassmere desktop app: two windows, a theme switch, a live stylesheet, hot restart that keeps state, the F12 inspector, and a headless test."
+
+[placeholders.description]
+type = "string"
+prompt = "What does the app do, in a line?"
+default = "A desktop app built with Glassmere."

@@ -7,6 +7,13 @@
 //! Each scenario is an `App`: a frame sends the messages its input produces,
 //! and a frame with none declares only when something it reads changed.
 //!
+//! The phases named `open` time the first frame of a scenario, the one that
+//! declares and lays out everything for the first time: one frame, so its mean
+//! and p95 are the same number. The phases named `still` or `idle` time frames
+//! with no input after that, and the example stops if one of them declares or
+//! if an `open` does not. Every other phase times `RUNS` frames after one
+//! that is thrown away.
+//!
 //! ```sh
 //! cargo run -p glassmere-core --example bench --release
 //! ```
@@ -25,7 +32,8 @@ const ROWS: usize = 1_000_000;
 const NODES: usize = 100_000;
 const LINES: usize = 40_000;
 const ANIMATED: usize = 400;
-/// Frames per phase, after one that is thrown away as the cold one.
+/// Frames per phase, after one that is thrown away as the cold one. The
+/// `open` phases are the exception: they are that cold frame, timed.
 const RUNS: usize = 30;
 
 /// A million rows, numbered. Nothing is stored: the model answers from the
@@ -138,6 +146,45 @@ fn measure(
     }
 }
 
+/// The frame that opens a scenario: the first, timed on its own, and the only
+/// sample, so `mean` and `p95` are the same. It has to declare something,
+/// since nothing was declared before it.
+fn open(scenario: &'static str, frame: impl FnOnce() -> FrameStats) -> Timing {
+    let started = Instant::now();
+    let stats = frame();
+    let time = started.elapsed().as_secs_f64() * 1_000_000.0;
+    assert!(
+        stats.declared && stats.elements > 0,
+        "{scenario}: the opening frame declares"
+    );
+    Timing {
+        scenario,
+        phase: "open",
+        mean: time,
+        p95: time,
+        stats,
+    }
+}
+
+/// Frames with no input, after the opening one: like `measure`, and every
+/// measured frame has to declare nothing, or the phase would not be what it
+/// is called. The frame `measure` throws away is not held to that: the table
+/// declares once more after its opening frame, before it settles.
+fn idle(
+    scenario: &'static str,
+    phase: &'static str,
+    mut frame: impl FnMut() -> FrameStats,
+) -> Timing {
+    measure(scenario, phase, RUNS, |run| {
+        let stats = frame();
+        assert!(
+            run == 0 || !stats.declared,
+            "{scenario} {phase}: an idle frame declares"
+        );
+        stats
+    })
+}
+
 /// One scenario's application with its context, driven one batch at a time.
 struct Run<A: App> {
     app: A,
@@ -214,8 +261,10 @@ fn table() -> Vec<Timing> {
         model,
         state: GridState::default(),
     });
+    let open = open("table", || run.frame(Vec::new()));
     vec![
-        measure("table", "still", RUNS, |_| run.frame(Vec::new())),
+        open,
+        idle("table", "still", || run.frame(Vec::new())),
         measure("table", "scrolling", RUNS, |index| {
             run.frame(vec![TableMsg::Reveal(index * 10)])
         }),
@@ -282,8 +331,10 @@ fn tree() -> Vec<Timing> {
         model,
         state: ListState::default(),
     });
+    let open = open("tree", || run.frame(Vec::new()));
     vec![
-        measure("tree", "expanded", RUNS, |_| run.frame(Vec::new())),
+        open,
+        idle("tree", "still", || run.frame(Vec::new())),
         measure("tree", "scrolling", RUNS, |index| {
             run.frame(vec![OutlineMsg::Reveal(index * 10)])
         }),
@@ -343,8 +394,8 @@ fn text() -> Vec<Timing> {
     let mut run = Run::new(Source {
         document: TextDocument::from_text(&source),
     });
-    let open = measure("text", "open", 1, |_| run.frame(Vec::new()));
-    let still = measure("text", "still", RUNS, |_| run.frame(Vec::new()));
+    let open = open("text", || run.frame(Vec::new()));
+    let still = idle("text", "still", || run.frame(Vec::new()));
     let typing = measure("text", "typing", RUNS, |index| {
         run.frame(vec![SourceMsg::Type(format!("{index}"))])
     });

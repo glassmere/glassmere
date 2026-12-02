@@ -1,0 +1,212 @@
+# Migrating from 0.1 to 0.2
+
+Before 1.0 a breaking change raises the minor version, so what had to change did so in 0.2. Sections 1 to 3 are changes that let a later release add variants and fields without breaking you.
+
+This guide lists every breaking change with the edit that fixes each. It was built from the changelog and from a diff of the public API snapshot (`crates/glassmere/tests/snapshots/public-api.snap`) between 0.1.9 and 0.2: every item that diff removes, every signature or type it changes, every field it adds to a struct built with a literal, every `#[non_exhaustive]` it adds and the one `Copy` it removes is in the sections below. Every "after" snippet is compiled by the workspace (`book/snippets/tests/migration.rs`). What 0.2 adds is in the [changelog](CHANGELOG.md).
+
+## Start here
+
+```toml
+[dependencies]
+glassmere = "0.2"
+```
+
+- **Rust 1.92 or newer.** 0.1.9 needed 1.90. The native menu, file dialog and tray crates raised it.
+- **wgpu 30.** It is part of the public API through `AppOptions::gpu`, `CustomDraw` and the renderer. An application that draws with wgpu itself needs wgpu 30 too, and with it whatever changed in wgpu between your version and that one. Most applications use `glassmere::render::wgpu` and need nothing else.
+
+Then `cargo check` and look the compiler's message up in this table.
+
+| The compiler says | Section |
+| --- | --- |
+| `non-exhaustive patterns: ... not covered` on a `match` | [1](#1-match-on-an-enum-needs-a-_-arm) |
+| `missing field ... in initializer of ...` (or `missing fields ...`) | [2](#2-struct-literals-end-with-default) |
+| `cannot create non-exhaustive struct using struct expression`, or `..` required with struct marked as non-exhaustive | [3](#3-structs-the-framework-fills-in-cannot-be-built) |
+| `mismatched types`, expected `Box<...>` (or `Option<Box<...>>`) on a `Style` field | [4](#4-style-keeps-its-rare-fields-in-a-box) |
+| `unresolved import ... LineCap` / `no method named dashed`, `with_cap`; `mismatched types`, expected `Fill`, found `Color` | [5](#5-strokes-say-how-they-are-drawn) |
+| `no method named rope` / `state_mut`, or `no field changed` on `RichEditorResponse` | [6](#6-removed) |
+| Nothing: a test or a screenshot differs | [7](#7-behaviour-that-changed-without-an-error) |
+
+## 1. `match` on an enum needs a `_` arm
+
+Most public enums are now `#[non_exhaustive]`, so that a later release can add a variant without breaking your `match`.
+
+```rust
+fn describe(role: Role) -> &'static str {
+    match role {
+        Role::Button => "a button",
+        // A variant can be added in any release, so a match on a
+        // `#[non_exhaustive]` enum needs an arm for the rest.
+        _ => "something else",
+    }
+}
+```
+
+The enums affected, by crate:
+
+- **`glassmere` (core):** `Action`, `Align`, `BlockKind`, `CaretMovement`, `CellEditor`, `CellValue`, `DateStyle`, `DiagnosticKind`, `DockAction`, `DockArea`, `DockNode`, `DockPlace`, `DockTarget`, `DockZone`, `DragOutcome`, `DragPayload`, `DropKind`, `Easing`, `EditorCommand`, `Event`, `FileKind`, `FindEdit`, `GridMsg`, `ImageFit`, `ImageSource`, `ImageTint`, `Justify`, `Key`, `Length`, `Mark`, `MenuEntry`, `ModelError`, `PropertyMsg`, `Repeat`, `RichMotion`, `RichOp`, `Role`, `Severity`, `ShortcutKey`, `StateKind`, `TextEdit`, `TextMove`, `TextOp`, `ToastKind`, `TouchPhase`, `Track`, `TrackSize`, `UiEvent`, `WindowCommand`.
+- **`glassmere-scene`:** `FontFamily`, `Primitive`, `Segment`, `TextWrap`. A renderer of your own needs a `_` arm in its `match` on `Primitive`; draw nothing for a primitive you do not know.
+- **`glassmere-winit`:** `DirectionChoice`, `GpuMemoryPolicy`, `GraphicsBackend`, `Placement`, `ThemeChoice`.
+- **`glassmere-devtools`:** `InspectorMsg`, `Tab`.
+
+These enums stay exhaustive, and gain a variant only in a minor version: `Axis`, `Cursor`, `Direction`, `Live`, `MessageArg`, `Motion`, `ResizeEdge`, `SortDirection`, `SwipeDirection`, `TextDecoration`, `TextOverflow`, `TooltipPlacement` and `Weekday` in `glassmere` (core), `Affinity` and `TextAlign` in `glassmere-scene`, and `CaptionEvent` in `glassmere-win32`. [API stability](docs/api-stability.md#what-a-release-can-add) says what each kind of type promises.
+
+## 2. Struct literals end with `..Default`
+
+Several structs you build by hand gained fields. A literal that names every field stops compiling; one that ends with the defaults does not, and keeps compiling the next time a field is added. Write them that way:
+
+```rust
+AppOptions {
+    title: "My app".into(),
+    ..AppOptions::default()
+}
+
+Semantics {
+    role: Role::Image,
+    label: "Chart".into(),
+    ..Semantics::default()
+}
+
+TextStyle {
+    font_size: 14.0,
+    ..TextStyle::default()
+}
+```
+
+| Struct | New fields |
+| --- | --- |
+| `AppOptions` | `min_size`, `max_size`, `pressable_cursor` |
+| `NumberOptions` | `field_style`, `stepper_style`, `steppers` |
+| `VirtualListOptions` | `fill` |
+| `Semantics` | `switch`, `checked`, `selected`, `expanded` |
+| `TextStyle` | `align`, `line_height`, `letter_spacing` |
+| `Style` | many, for margins, borders, wrapping, `z_index`, `hidden`, `cursor` and the like; see the changelog |
+| `CustomWidget` | `hole` |
+| `Stroke` | `join`, `miter_limit`, `cap`, `dash` (see [5](#5-strokes-say-how-they-are-drawn)) |
+
+`Stroke` and `DialogOptions` now implement `Default`, so they can end this way too. `examples/dial-widget` shows a widget crate that does.
+
+## 3. Structs the framework fills in cannot be built
+
+Structs the framework fills in and the application only reads are now `#[non_exhaustive]`. Reading their fields is unchanged. What stops working is building one yourself with a struct literal, and naming every field in a pattern without `..`:
+
+```rust
+let FrameStats { frame, .. } = stats;   // the `..` is now required
+```
+
+You will meet this in a custom host, a test that fakes what a host reports, or a tool that reads the inspector's records. The structs are:
+
+- **`glassmere`:** `CollectionInfo`, `DockLayoutError`, `DragInfo`, `FrameDiagnostic`, `FrameStats`, `GestureResponse`, `GraphNode`, `MemoryReport`, `NodeDetails`, `NodeSnapshot`, `Pen`, `ResolvedText`, `RichEditorResponse`, `StyleSheetError`, `Swipe`, `WidgetInput`.
+- **Renderers:** `CustomDraw`, `DriverMemory`, `GpuPassTime`, `GpuProfile`, `MemoryStats` and `RenderStats` in `glassmere-render-wgpu`; `CpuStats` in `glassmere-render-cpu`.
+- **Tooling:** `EventRecord`, `FrameRecord`, `InspectedNode`, `InspectorResponse` and `LayerRow` in `glassmere-devtools`; `FluentError` in `glassmere-fluent`.
+
+To test code that takes one of these, get it from `glassmere-testing`'s `Harness` (`Harness::stats` gives a `FrameStats`, and `Harness::context().snapshots()` the `NodeSnapshot`s) rather than constructing it.
+
+## 4. `Style` keeps its rare fields in a box
+
+`Style::transition`, `layout_transition`, `enter`, `exit`, `animation` and `background_image` are `Option<Box<_>>`, so a node that sets none of them carries a pointer for each. `Style` went from 768 bytes in 0.1.9 to 552, as measured on x86-64 Linux, and a test keeps it at 560 or less.
+
+The setters and the stylesheet are unchanged, and are what almost all code uses. Only code that assigns the fields directly changes:
+
+```rust
+// The setter is unchanged:
+let by_setter = Style::default().transition(Transition::new(150));
+
+// Assigning the field wraps the value in a box:
+let by_field = Style {
+    transition: Some(Box::new(Transition::new(150))),
+    ..Style::default()
+};
+```
+
+## 5. Strokes say how they are drawn
+
+How a path is stroked moved from the `Path` to the `Stroke`, and a path can now also be filled with a gradient, dashed with an offset and stroked with a miter limit. `Stroke` gained `join`, `miter_limit`, `cap` and `dash`, and is no longer `Copy`, because its dash pattern is a `Vec`. `Primitive::Path`'s `fill` is an `Option<Fill>` (a brush and a fill rule), which a colour converts into.
+
+```rust
+// 0.1.9: path.with_cap(LineCap::Round).with_join(LineJoin::Round).dashed(&[6.0, 4.0], 0.0)
+Primitive::Path {
+    path,
+    // `fill` holds a brush and a rule; a colour converts into one.
+    fill: Some(color.into()),
+    stroke: Some(Stroke {
+        width: 3.0,
+        color,
+        cap: Cap::Round,
+        join: Join::Round,
+        dash: Some(Dash::new([6.0, 4.0])),
+        ..Stroke::default()
+    }),
+}
+```
+
+| 0.1.9 | 0.2 |
+| --- | --- |
+| `Path::with_cap(LineCap::Round)`, `Path::cap()` | `Stroke { cap: Cap::Round, .. }` |
+| `Path::with_join(LineJoin::Bevel)`, `Path::join()` | `Stroke { join: Join::Bevel, .. }` |
+| `Path::dashed(&[6.0, 4.0], 0.0)` | `Stroke { dash: Some(Dash::new([6.0, 4.0])), .. }`, with the `offset` field of `Dash` for the phase |
+| `LineCap`, `LineJoin` | `Cap`, `Join` |
+| `fill: Some(color)` | `fill: Some(color.into())` |
+| a `Stroke` copied by value | `.clone()` |
+
+`examples/paths.rs` shows joins, caps, dashes, both fill rules and gradient fills. The embedded renderer draws caps and joins, but not dashes.
+
+## 6. Removed
+
+Both were deprecated in 0.1.1; the deprecation note on `TextDocument::rope` said it would go in 0.2. The path methods that went are in the section above.
+
+```rust
+// `TextDocument::rope` exposed the ropey type. The document answers for its own text:
+let all: String = document.text();
+let first: String = document.line(0);
+let length: usize = document.len_chars();
+
+// `Harness::state_mut` is `Harness::app_mut`.
+let app = harness.app_mut();
+```
+
+`GridState::cursor` and `GridState::scroll_x` are gone as well: nothing read or wrote them, so delete any assignment to them. `RichEditorResponse::changed` and `selection_changed` are gone too. `Ui::rich_editor` never set them, so they were always false. You apply each `RichOp` in `update`, so read the document there. `link_at_cursor` is unchanged.
+
+## 7. Behaviour that changed without an error
+
+These compile unchanged. Look at them when a test, a snapshot or a screenshot differs.
+
+- **A newer `Effects::spawn` job supersedes the older one under the same key whatever types they send.** Only jobs that sent the same type did. Code that ran two jobs of different result types under one key and wanted both results must give them different keys.
+- **`Ui::data_grid` checks `VirtualListOptions::height` as the other collections do.** A height of 0, a negative one or NaN is a misuse (a panic in a debug build). Give it a finite positive height, or `.filling()`.
+- **`TextDocument` lines end at `\n` only.** U+000B, U+000C, U+0085, U+2028 and U+2029 are ordinary characters inside a line in every method of the document; `len_lines` used to count them.
+- **`DockLayout::apply` returns false when a `Raise` or a `FloatRect` changes nothing.** If you save or redraw on true, expect fewer calls.
+- **Markup node keys changed.** `gm0` is now `{file}:{line}:{col}/gm0`, and an element with `key` is `{name}~gm{id}`; a test that finds markup nodes by key needs the new ones, and widget state kept under the old keys is lost once. `key` now follows an item through a reorder.
+- **`glassmere_designer::edit::set_text` and `Msg::Text` take the text as written in the file** (escapes included), not the literal text. Pass `Text::raw`, or escape `\`, `"` and newline yourself.
+- **`MonospaceMeasurer` moves a right-to-left block only when it wraps.** A test of the old shift needs `TextWrap::Word`.
+- **A lone `/` in a dock layout's text is an error.** `DockLayout::parse` used to treat it as a comment and drop the rest of the line. Only `//` starts a comment, and a stray `/` now fails with the line it is on.
+
+- **The focus ring follows how focus was given.** A widget that takes no typed text shows its ring after a key that did something (Tab, an arrow key) and not after a press (a click or a touch), as in a browser. A text field always shows it, and so does a window before the first press. A test that clicks and then looks for a ring in the scene sees none, and `Action::Focus` does not bring the ring back after a click: press a key that does something, such as Tab, or focus the widget with `Action::Focus` before any click.
+- **A scroll container takes focus only while it scrolls.** One that fits its content, such as a pane that is only there for layout, no longer takes focus from a click on it, or on empty space inside it, and Tab no longer stops there. Code that focused such a view with `Action::Focus` now finds the action refused. One that overflows still takes focus, so that the arrow keys and Page Up and Page Down scroll the one you clicked.
+- **The pointer over a scroll area is the arrow**, not a hand. A button with `Style::focusable(false)` keeps its hand.
+- **A widget of your own with a pressed role is pressed like a button.** With the role `Checkbox`, `Radio`, `Tab`, `MenuButton`, `MenuItem` or `Option`, a click, Enter and Space now activate it; before, it was announced as such but reached by neither. If it handled Enter and Space itself in `on_event`, it now hears `UiEvent::Key` and then `UiEvent::Activate` for each press, and a widget that toggles on both toggles twice. Ask for the click instead, which is sent once. `PointerDown` and `PointerUp` are unchanged.
+
+```rust
+WidgetBuilder::new(|input: &WidgetInput| CustomWidget {
+    size: Size::new(24.0, 24.0),
+    semantics: Semantics {
+        role: Role::Checkbox,
+        label: "Notify me".into(),
+        focusable: true,
+        checked: Some(input.pressed),
+        ..Semantics::default()
+    },
+    ..CustomWidget::default()
+})
+.on_click(toggle)
+```
+
+- **A switch is a switch to assistive technology.** `Ui::switch` is published to AccessKit with the role `Switch`, where it was `CheckBox`. `Role` is unchanged: a switch is still a `Role::Checkbox`, with `Semantics::switch` set.
+- **A gradient whose start and end are the same point** paints its last stop on the GPU, as it already did on the CPU. The GPU used to paint the first.
+- **The focus ring of a rounded node** is a stroked rounded outline inside its box, drawn over its fill. A node with a gradient or a translucent background no longer loses it while focused.
+
+## 8. Custom GPU drawing
+
+If you register drawing with `AppOptions::gpu` and `Renderer::set_custom_draw`, two things changed. `CustomDraw` is `#[non_exhaustive]` (you only read it, so nothing to do), and it has a new `format` field with the format of the target, which a pipeline's colour target has to match. Stop guessing it. The new `Ui::gpu_view` declares the hole for you, with its size, its events and a fallback for the CPU renderer; see [renderers](docs/renderers.md#an-applications-own-drawing).
+
+## If something is not here
+
+An error this guide does not explain is a hole in the guide. Please [open an issue](https://github.com/glassmere/glassmere/issues/new/choose) with the compiler's message, or a pull request that adds the row.

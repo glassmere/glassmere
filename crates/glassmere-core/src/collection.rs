@@ -22,7 +22,12 @@ pub enum GridMsg {
     MoveColumn(Vec<usize>),
     /// The filter text of a column changed. The model is not filtered until
     /// `FiltersApplied`, which comes once typing pauses.
-    Filter { column: usize, text: String },
+    Filter {
+        /// Model column index of the field's column.
+        column: usize,
+        /// What the field holds now, as typed, so it may have spaces around it.
+        text: String,
+    },
     /// The filter text has settled: the model filters by
     /// [`GridState::applied_filters`].
     FiltersApplied,
@@ -37,12 +42,20 @@ pub enum GridMsg {
     Deselect,
     /// A cell was edited to `value`; `set_cell` stores it.
     Edit {
+        /// The row that was edited.
         row: ItemId,
+        /// Model column index of the edited cell.
         column: usize,
+        /// What the user entered, in the kind the column's [`CellEditor`] produces.
         value: CellValue,
     },
     /// A tree row was opened or closed; `set_expanded` stores it.
-    Expand { row: ItemId, open: bool },
+    Expand {
+        /// The tree row.
+        row: ItemId,
+        /// `true` if the user opened the row, `false` if the user closed it.
+        open: bool,
+    },
     /// A column was hidden from the header menu.
     HideColumn(usize),
     /// Every hidden column shows again.
@@ -61,22 +74,31 @@ pub struct ItemId(pub u64);
 /// Random access to application-owned data. These methods should be O(1).
 /// Item IDs must be unique within the model and stable across reorder/filtering.
 pub trait ListModel {
+    /// The number of rows.
     fn len(&self) -> usize;
+    /// Whether the model has no rows.
     fn is_empty(&self) -> bool {
         self.len() == 0
     }
+    /// The identity of the row at `index`, which must be less than `len`.
     fn item_id(&self, index: usize) -> ItemId;
+    /// The current position of the row with this identity, or `None` when the model has no such row.
     fn index_of(&self, id: ItemId) -> Option<usize>;
+    /// The text shown for the row at `index`. It is also the row's accessible name.
     fn label(&self, index: usize) -> String;
+    /// How deeply row `index` is nested, `0` for a top-level row. A list leaves every row at `0`.
     fn depth(&self, _index: usize) -> usize {
         0
     }
+    /// Whether row `index` can be expanded and, if so, whether it is open now: `None` for a row without children, which is the default for every row.
     fn expanded(&self, _index: usize) -> Option<bool> {
         None
     }
+    /// The identity of the parent of row `id`, or `None` for a top-level row. Rows of a flat list have no parent.
     fn parent(&self, _id: ItemId) -> Option<ItemId> {
         None
     }
+    /// Opens or closes the row `id`, and returns whether anything changed. The default does nothing and returns false, as for a list that has no expandable rows.
     fn set_expanded(&mut self, _id: ItemId, _expanded: bool) -> bool {
         false
     }
@@ -125,10 +147,12 @@ impl RowHeights {
         Self { rows, spans }
     }
 
+    /// The number of rows this index covers. For a list or tree it must equal the model's `len`, or the collection reports a misuse.
     pub fn len(&self) -> usize {
         self.rows.len()
     }
 
+    /// Whether the index covers no rows.
     pub fn is_empty(&self) -> bool {
         self.rows.is_empty()
     }
@@ -200,6 +224,7 @@ pub struct ItemOrder {
 }
 
 impl ItemOrder {
+    /// Builds the order from `ids`, first to last. Fails with [`ModelError::Duplicate`] when an identity occurs twice.
     pub fn new(ids: impl IntoIterator<Item = ItemId>) -> Result<Self, ModelError> {
         let ids: Vec<_> = ids.into_iter().collect();
         let mut indices = HashMap::with_capacity(ids.len());
@@ -210,19 +235,25 @@ impl ItemOrder {
         }
         Ok(Self { ids, indices })
     }
+    /// The identities in order.
     pub fn ids(&self) -> &[ItemId] {
         &self.ids
     }
+    /// The position of `id` in the order, or `None` when it is not in it.
     pub fn index_of(&self, id: ItemId) -> Option<usize> {
         self.indices.get(&id).copied()
     }
 }
 
+/// Why a collection model's structure was rejected when it was built.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ModelError {
+    /// Two items have this identity.
     Duplicate(ItemId),
+    /// An item names this identity as its parent, and no item has it.
     MissingParent(ItemId),
+    /// The parents of the items form a loop; this identity is on it.
     Cycle(ItemId),
 }
 impl core::fmt::Display for ModelError {
@@ -232,11 +263,22 @@ impl core::fmt::Display for ModelError {
 }
 impl core::error::Error for ModelError {}
 
+/// How a list, tree or grid is named and sized. `height` must be finite and
+/// positive, `row_height` finite and at least 1, and `overscan` at most 128;
+/// otherwise the collection reports a misuse instead of declaring rows. So does
+/// content more than a billion logical pixels taller than `height`. A grid
+/// applies the same limits, before it declares anything. A grid whose `height`
+/// is smaller than its header, filter and footer rows is not a misuse: its
+/// body is then 1 logical pixel high.
 #[derive(Clone, Debug)]
 pub struct VirtualListOptions {
+    /// The accessible name of the collection, as an assistive technology announces it.
     pub label: String,
+    /// The height of the collection in logical pixels. With `fill` set, it is only the height assumed until the collection has been laid out, and it is checked all the same.
     pub height: f32,
+    /// The height of a row in logical pixels, for every row the model does not give another height. A grid uses it for its header, filter, body and footer rows.
     pub row_height: f32,
+    /// How many rows are declared beyond each edge of the visible range, so that scrolling a little does not reveal rows that are not there yet.
     pub overscan: usize,
     /// Width, colors and text styling. Height, padding and gap are managed by the list.
     pub style: Style,
@@ -266,32 +308,64 @@ impl Default for VirtualListOptions {
     }
 }
 
+/// What a list or tree keeps between frames: the selected row, a pending
+/// request to scroll a row into view or to a scroll offset, and the scroll
+/// offset the application last asked for. A grid keeps one as
+/// [`GridState::rows`].
 #[derive(Clone, Debug, Default)]
 pub struct ListState {
     selected: Option<ItemId>,
     reveal: Option<ItemId>,
-    /// Counts every `select` and `reveal`, so a message-form list scrolls to
-    /// a row each time it is asked to, not only when the row changes.
+    /// Counts every `select`, `reveal` and `scroll_to`, so a message-form
+    /// list scrolls each time it is asked to, not only when the row or the
+    /// offset changes.
     reveals: u32,
+    /// The offset of the latest `scroll_to`, or `0.0`.
     pub(crate) offset: f32,
+    /// Whether the latest request is a `scroll_to` rather than a row to reveal.
+    scrolling: bool,
 }
 impl ListState {
+    /// The identity of the selected row, or `None`.
     pub fn selected(&self) -> Option<ItemId> {
         self.selected
     }
+    /// Selects the row `id`, or clears the selection with `None`, and scrolls the row into view.
     pub fn select(&mut self, id: Option<ItemId>) {
         self.selected = id;
         self.reveal = id;
+        self.scrolling = false;
         self.reveals = self.reveals.wrapping_add(1);
     }
+    /// Scrolls the row `id` into view without selecting it.
     pub fn reveal(&mut self, id: ItemId) {
         self.reveal = Some(id);
+        self.scrolling = false;
+        self.reveals = self.reveals.wrapping_add(1);
+    }
+    /// Scrolls the collection to `offset` pixels from its top, limited to what
+    /// its rows allow. The collection shows this offset when it is first
+    /// declared, and again on the declaration after each call. A later call
+    /// to [`select`](Self::select) or [`reveal`](Self::reveal) before the
+    /// next declaration replaces this request, and the other way round. A
+    /// NaN is taken as `0.0`; a negative offset shows the top.
+    pub fn scroll_to(&mut self, offset: f32) {
+        self.offset = if offset.is_nan() { 0.0 } else { offset };
+        self.scrolling = true;
         self.reveals = self.reveals.wrapping_add(1);
     }
     /// What a message-form list scrolls into view, and which request it is.
     pub(crate) fn reveal_target(&self) -> (Option<ItemId>, u32) {
         (self.reveal, self.reveals)
     }
+    /// The offset to scroll to when the latest request is a `scroll_to`.
+    pub(crate) fn scroll_target(&self) -> Option<f32> {
+        self.scrolling.then_some(self.offset)
+    }
+    /// The offset given to the latest [`scroll_to`](Self::scroll_to), or `0.0`
+    /// when there has been none. It is what a collection starts from when it is
+    /// first declared. It does not follow scrolling by the user or the
+    /// scrolling that [`select`](Self::select) and [`reveal`](Self::reveal) cause.
     pub fn scroll_offset(&self) -> f32 {
         self.offset
     }
@@ -403,10 +477,14 @@ impl VirtualListOptions {
     }
 }
 
+/// One row of a [`TreeModel`]: its identity, the row it hangs under and the text it shows.
 #[derive(Clone, Debug)]
 pub struct TreeItem {
+    /// The identity of the row. It must be unique in the tree.
     pub id: ItemId,
+    /// The row this one is nested under, or `None` for a top-level row. The parent must be an item of the same tree.
     pub parent: Option<ItemId>,
+    /// The text shown for the row.
     pub label: String,
 }
 
@@ -432,6 +510,7 @@ impl core::fmt::Debug for TreeModel {
     }
 }
 impl TreeModel {
+    /// Builds a tree from `items`, in any order; siblings keep the order they have in `items`. Every row starts closed, so only top-level rows are visible. Fails with [`ModelError`] when an identity is used twice, a parent is missing from the items, or the parents form a cycle.
     pub fn new(items: Vec<TreeItem>) -> Result<Self, ModelError> {
         let mut map = HashMap::with_capacity(items.len());
         let mut children: HashMap<_, Vec<_>> = HashMap::new();
@@ -514,6 +593,7 @@ impl TreeModel {
                 .map(|id| self.heights.get(id).copied()),
         );
     }
+    /// The item with this identity, whether or not it is visible now.
     pub fn item(&self, id: ItemId) -> Option<&TreeItem> {
         self.items.get(&id)
     }
@@ -581,17 +661,23 @@ impl ListModel for TreeModel {
     }
 }
 
+/// The order a column is sorted in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SortDirection {
+    /// The header shows an up arrow for it, and sends it for a click on a column that is not sorted ascending. What order it means for the rows is up to the model's `sort`.
     Ascending,
+    /// The header shows a down arrow for it, and sends it for a click on a column sorted ascending. What order it means for the rows is up to the model's `sort`.
     Descending,
 }
 /// What a cell holds, as its editor sees it.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum CellValue {
+    /// A string, for [`CellEditor::Text`] columns and for any column whose [`GridModel::value`] is not overridden.
     Text(String),
+    /// A number, for columns edited with [`CellEditor::Number`].
     Number(f64),
+    /// A true or false value, for columns edited with [`CellEditor::Bool`].
     Bool(bool),
     /// An index into the column's choices.
     Choice(usize),
@@ -601,25 +687,32 @@ pub enum CellValue {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum CellEditor {
+    /// A text field; the value is a [`CellValue::Text`].
     Text,
     /// Typed as text; committing parses, clamps and snaps it like a number
     /// input. Boxed because the options carry a whole style; see `number`.
     Number(Box<crate::NumberOptions>),
     /// No editor opens: editing toggles the value.
     Bool,
+    /// A pick from this list of choices; the value is a [`CellValue::Choice`] holding the index of the one picked.
     Choice(Vec<String>),
 }
 
 impl CellEditor {
+    /// A number editor with these options, as [`CellEditor::Number`] holds them.
     pub fn number(options: crate::NumberOptions) -> Self {
         Self::Number(Box::new(options))
     }
 }
 
+/// Describes one column of a [`GridModel`].
 #[derive(Clone, Debug)]
 pub struct GridColumn {
+    /// The text of the column's header.
     pub label: String,
+    /// The default width of the column, in logical pixels. A grid reports a misuse for a width that is not finite and positive. A width the user chose, kept in [`GridColumns`], takes its place, and either is limited to [`GridColumns::MIN_WIDTH`] through [`GridColumns::MAX_WIDTH`].
     pub width: f32,
+    /// Whether the header offers sorting by this column, which sends [`GridMsg::Sort`].
     pub sortable: bool,
     /// `None` makes the column read-only.
     pub editor: Option<CellEditor>,
@@ -639,16 +732,19 @@ impl GridColumn {
         }
     }
 
+    /// Sets whether the column shows a filter field under the header. What the field filters is up to [`GridModel::filter`].
     pub fn filterable(mut self, filterable: bool) -> Self {
         self.filterable = filterable;
         self
     }
 
+    /// Sets whether the header sorts by this column.
     pub fn sortable(mut self, sortable: bool) -> Self {
         self.sortable = sortable;
         self
     }
 
+    /// Makes the column editable in place, with this editor.
     pub fn editor(mut self, editor: CellEditor) -> Self {
         self.editor = Some(editor);
         self
@@ -658,7 +754,9 @@ impl GridColumn {
 /// The data a grid shows. Its mutating methods are called by the application
 /// from `update`, as it applies a [`GridMsg`]; a grid's `view` never calls them.
 pub trait GridModel: ListModel {
+    /// The columns, in model order. Their number is what the model column indices of [`GridModel::cell`], [`GridMsg`] and [`GridColumns`] range over.
     fn columns(&self) -> &[GridColumn];
+    /// The text shown in the cell of model row `row` and model column `column`, both counted from zero.
     fn cell(&self, row: usize, column: usize) -> String;
     /// Called from `update` on [`GridMsg::Sort`]. Return true after actually
     /// changing the application-owned order.
@@ -728,17 +826,15 @@ pub(crate) struct FilterTimer {
     pub filters: Filters,
     pub fired: bool,
 }
+/// What a grid keeps between frames, which the application holds and changes with [`GridState::apply`]: the row selection, the sort, the column layout and the filter texts. The grid keeps the current cell and the sideways scroll itself, in its node.
 #[derive(Clone, Debug, Default)]
 pub struct GridState {
+    /// The selection of the rows and their scroll offset; see [`ListState`].
     pub rows: ListState,
+    /// The column and direction last applied from [`GridMsg::Sort`], which the header shows as the sort indicator. It does not sort anything by itself; the model's `sort` does.
     pub sort: Option<(usize, SortDirection)>,
     /// What the user did to the columns.
     pub columns: GridColumns,
-    /// Model column of the current cell; its row is the selected row.
-    pub cursor: usize,
-    /// How far the unfrozen columns are scrolled, from the start side. The
-    /// grid clamps it and moves it to keep the current cell in view.
-    pub scroll_x: f32,
     /// Text of the filter fields by model column. Changing it from code
     /// filters at the next declaration, without the typing delay.
     pub filters: alloc::collections::BTreeMap<usize, String>,
@@ -872,7 +968,9 @@ pub struct GridColumns {
 }
 
 impl GridColumns {
+    /// The narrowest a column can be, in logical pixels.
     pub const MIN_WIDTH: f32 = 40.0;
+    /// The widest a column can be, in logical pixels.
     pub const MAX_WIDTH: f32 = 2000.0;
 
     /// All `count` model columns in display order, hidden ones included.
@@ -903,6 +1001,7 @@ impl GridColumns {
         }
     }
 
+    /// The width of model column `column` in logical pixels: the width the user set, or `default` when there is none, limited to [`MIN_WIDTH`](Self::MIN_WIDTH) through [`MAX_WIDTH`](Self::MAX_WIDTH).
     pub fn width(&self, column: usize, default: f32) -> f32 {
         self.widths
             .get(&column)
@@ -911,6 +1010,7 @@ impl GridColumns {
             .clamp(Self::MIN_WIDTH, Self::MAX_WIDTH)
     }
 
+    /// Sets the width of model column `column`, limited to [`MIN_WIDTH`](Self::MIN_WIDTH) through [`MAX_WIDTH`](Self::MAX_WIDTH). A width that is not finite is ignored.
     pub fn set_width(&mut self, column: usize, width: f32) {
         if width.is_finite() {
             self.widths
@@ -966,6 +1066,7 @@ impl GridColumns {
         self.hidden.insert(column)
     }
 
+    /// Shows every hidden column again.
     pub fn show_all(&mut self) {
         self.hidden.clear();
     }

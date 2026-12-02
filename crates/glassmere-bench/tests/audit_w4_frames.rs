@@ -1,0 +1,277 @@
+//! Pins what `docs/performance.md` and `docs/profiling.md` say about which
+//! frames declare, lay out and paint, on the form the benchmark scenarios
+//! use and on two small applications of their own.
+
+use glassmere_bench::{Change, Form, FormMsg, Run};
+use glassmere_core::{
+    Action, App, Context, Dirty, Easing, Effects, Event, Label, Length, MonospaceMeasurer, NodeId,
+    Style, Transition, Ui,
+};
+use glassmere_scene::{Color, Point, Rect};
+use std::time::Duration;
+
+fn form(change: Change) -> Run<Form, MonospaceMeasurer> {
+    Run::new(Form::new(300, change), MonospaceMeasurer)
+}
+
+/// The box of one part of a row of the form: 0 the label, 1 the field, 2 the
+/// checkbox, 3 the button.
+fn part(context: &Context, row: usize, part: usize) -> Rect {
+    let row = context.find(&["form", &row.to_string()]).expect("the row");
+    let id = context.node(row).expect("the row").children[part];
+    context.node(id).expect("the part").bounds
+}
+
+/// A frame with no input declares nothing; a message declares the whole form
+/// again, and behind `Ui::memo` the rows are skipped.
+#[test]
+fn a_message_declares_the_form_and_an_idle_frame_does_not() {
+    let mut run = form(Change::Heading);
+    let idle = run.frame([]);
+    assert!(!idle.declared);
+    assert_eq!(idle.elements, 0);
+
+    let declared = run.frame([FormMsg::Tick]);
+    assert!(declared.declared);
+    // 300 rows of a row container and four widgets, the heading, the scroll
+    // area and the keyed form.
+    assert_eq!(declared.elements, 300 * 5 + 2);
+    assert_eq!((declared.created, declared.removed), (0, 0));
+
+    let mut memoized = Form::new(300, Change::Heading);
+    memoized.memo = true;
+    let mut run = Run::new(memoized, MonospaceMeasurer);
+    let stats = run.frame([FormMsg::Tick]);
+    assert_eq!(stats.skipped, 300);
+    assert_eq!(stats.elements, 302);
+}
+
+/// A wheel step over a plain scroll area moves every box and declares and
+/// lays out nothing.
+#[test]
+fn a_wheel_step_over_a_scroll_area_declares_nothing() {
+    let mut run = form(Change::Heading);
+    run.context
+        .event(Event::PointerMoved(Point { x: 600.0, y: 400.0 }));
+    run.frame([]);
+    run.context.event(Event::Scroll {
+        delta_x: 0.0,
+        delta_y: 120.0,
+    });
+    let stats = run.frame([]);
+    assert!(!stats.declared);
+    assert_eq!(stats.elements, 0);
+    assert_eq!(stats.layout_passes, 0);
+    assert!(stats.paint_nodes > 0);
+}
+
+/// The pointer moving between widgets the view did not observe repaints a few
+/// nodes and declares and lays out nothing.
+#[test]
+fn hover_between_unobserved_widgets_only_repaints() {
+    let mut run = form(Change::Heading);
+    for at in 1..8usize {
+        let over = part(&run.context, at / 3 % 10, 1 + at % 3);
+        run.context.event(Event::PointerMoved(Point {
+            x: over.x + over.width / 2.0,
+            y: over.y + over.height / 2.0,
+        }));
+        let stats = run.frame([]);
+        assert!(!stats.declared, "step {at}");
+        assert_eq!(stats.layout_passes, 0, "step {at}");
+        assert!((1..=8).contains(&stats.paint_nodes), "step {at}");
+    }
+}
+
+/// A colour change reaches paint and not layout; a text change reaches layout;
+/// a change of the window's width declares and lays out.
+#[test]
+fn colour_reaches_paint_text_reaches_layout_and_a_resize_both() {
+    let mut run = form(Change::Colours);
+    let colours = run.frame([FormMsg::Tick]);
+    assert!(colours.declared);
+    assert_eq!(colours.layout_passes, 0);
+    assert!(!colours.dirty.contains(Dirty::LAYOUT));
+    assert!(colours.dirty.contains(Dirty::PAINT));
+
+    let mut run = form(Change::Texts);
+    let texts = run.frame([FormMsg::Tick]);
+    assert_eq!(texts.layout_passes, 1);
+    assert!(texts.dirty.contains(Dirty::LAYOUT));
+
+    let mut run = form(Change::Heading);
+    run.size.width -= 200.0;
+    let resized = run.frame([]);
+    assert!(resized.declared);
+    assert_eq!(resized.layout_passes, 1);
+}
+
+struct Wall {
+    lit: bool,
+}
+
+#[derive(Clone)]
+enum WallMsg {
+    Retarget,
+}
+
+impl App for Wall {
+    type Message = WallMsg;
+
+    fn update(&mut self, _: WallMsg, _: &mut Effects<'_, WallMsg>) {
+        self.lit = !self.lit;
+    }
+
+    fn view(&self, ui: &mut Ui<'_, WallMsg>) {
+        ui.keyed("wall", |ui| {
+            ui.row(Style::default(), |ui| {
+                for index in 0..20 {
+                    ui.keyed(format!("cell{index}"), |ui| {
+                        ui.label(
+                            Label::new("*").style(
+                                Style::default()
+                                    .width(Length::Px(20.0))
+                                    .background(if self.lit {
+                                        Color::rgb(220, 40, 60)
+                                    } else {
+                                        Color::rgb(40, 60, 220)
+                                    })
+                                    .transition(Transition::new(300).easing(Easing::EaseInOut)),
+                            ),
+                        )
+                    });
+                }
+            })
+        });
+    }
+}
+
+/// While a transition runs the context asks for frames, and those frames
+/// repaint without running the view.
+#[test]
+fn animation_frames_do_not_declare() {
+    let mut run = Run::new(Wall { lit: true }, MonospaceMeasurer);
+    let mut now = Duration::ZERO;
+    let mut step = |run: &mut Run<Wall, MonospaceMeasurer>, messages: Vec<WallMsg>| {
+        now += Duration::from_millis(16);
+        run.context.set_now(now);
+        run.frame(messages)
+    };
+    let retarget = step(&mut run, vec![WallMsg::Retarget]);
+    assert!(retarget.declared);
+    assert!(run.context.animating());
+    for _ in 0..5 {
+        let between = step(&mut run, Vec::new());
+        assert!(!between.declared);
+        assert_eq!(between.elements, 0);
+        assert!(between.paint_nodes > 0);
+    }
+}
+
+struct Pane {
+    generation: usize,
+    stable: bool,
+    typed: String,
+}
+
+#[derive(Clone)]
+enum PaneMsg {
+    Next,
+    Typed(String),
+}
+
+impl App for Pane {
+    type Message = PaneMsg;
+
+    fn update(&mut self, message: PaneMsg, _: &mut Effects<'_, PaneMsg>) {
+        match message {
+            PaneMsg::Next => self.generation += 1,
+            PaneMsg::Typed(text) => self.typed = text,
+        }
+    }
+
+    fn view(&self, ui: &mut Ui<'_, PaneMsg>) {
+        let key = if self.stable {
+            "pane".to_owned()
+        } else {
+            format!("pane{}", self.generation)
+        };
+        ui.keyed(key, |ui| {
+            ui.scroll(
+                Style::default()
+                    .width(Length::Px(200.0))
+                    .height(Length::Px(100.0)),
+                |ui| {
+                    for row in 0..50 {
+                        ui.keyed(format!("row{row}"), |ui| ui.label(format!("row {row}")));
+                    }
+                    ui.keyed("input", |ui| {
+                        ui.text_input("Name", &self.typed, PaneMsg::Typed)
+                    });
+                },
+            );
+        });
+    }
+}
+
+/// The scroll offset of the first scroll area under `id`.
+fn scroll_offset(context: &Context, id: NodeId) -> Option<f32> {
+    let node = context.node(id)?;
+    node.scroll.map(|scroll| scroll.offset).or_else(|| {
+        node.children
+            .iter()
+            .find_map(|c| scroll_offset(context, *c))
+    })
+}
+
+/// A key that changes with every declaration makes a new node each time and
+/// drops the scroll offset and the focus the old one had; a stable key keeps
+/// both.
+#[test]
+fn a_changing_key_recreates_the_node_and_its_scroll_and_focus() {
+    for stable in [true, false] {
+        let path = |generation: usize| {
+            if stable {
+                "pane".to_owned()
+            } else {
+                format!("pane{generation}")
+            }
+        };
+        let mut run = Run::new(
+            Pane {
+                generation: 0,
+                stable,
+                typed: String::new(),
+            },
+            MonospaceMeasurer,
+        );
+        run.context
+            .event(Event::PointerMoved(Point { x: 50.0, y: 50.0 }));
+        run.context.event(Event::Scroll {
+            delta_x: 0.0,
+            delta_y: 120.0,
+        });
+        run.frame([]);
+        let input = run.context.find(&[&path(0), "input"]).expect("the field");
+        assert!(run.context.action(input, Action::Focus));
+        assert_eq!(run.context.focused(), Some(input));
+        // Focusing the field scrolled it into view.
+        run.frame([]);
+        let pane = run.context.find(&[&path(0)]).expect("the pane");
+        let scrolled = scroll_offset(&run.context, pane).expect("a scroll area");
+        assert!(scrolled > 0.0);
+
+        let stats = run.frame([PaneMsg::Next]);
+        let pane = run.context.find(&[&path(1)]).expect("the pane");
+        let offset = scroll_offset(&run.context, pane).expect("a scroll area");
+        if stable {
+            assert_eq!((stats.created, stats.removed), (0, 0));
+            assert_eq!(offset, scrolled);
+            assert!(run.context.focused().is_some());
+        } else {
+            assert_eq!((stats.created, stats.removed), (52, 52));
+            assert_eq!(offset, 0.0);
+            assert_eq!(run.context.focused(), None);
+        }
+    }
+}

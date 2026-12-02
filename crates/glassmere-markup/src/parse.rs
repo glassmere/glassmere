@@ -706,10 +706,10 @@ impl<'s> Parser<'s> {
         {
             return Err(self.error(at, "`tabs` holds `tab` elements only"));
         }
-        let mut fixed = Box::new(if kind_name == "button" {
-            Style::button()
-        } else {
-            Style::default()
+        let mut fixed = Box::new(match kind_name {
+            // What the widget looks like without a style of its own.
+            "button" | "checkbox" | "radio" => Style::button(),
+            _ => Style::default(),
         });
         let mut styled = false;
         let mut properties = Vec::new();

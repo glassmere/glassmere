@@ -1,18 +1,27 @@
+// Needed where `core` lacks the method (the MSRV); unused where `core` has it.
 #[cfg(not(feature = "std"))]
+#[allow(unused_imports)]
 use crate::float::DoubleExt as _;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
+/// One row of a popup menu such as the one `Ui::menu` opens: a label, whether
+/// it can be chosen, and a shortcut hint.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MenuItem {
+    /// The text of the item. A disabled item with an empty label and no hint is
+    /// a separator.
     pub label: String,
+    /// Whether the item can be chosen. A disabled item is shown dimmed and
+    /// skipped by the keyboard.
     pub enabled: bool,
     /// Written along the end edge of the item, such as `Ctrl+S`.
     pub hint: String,
 }
 
 impl MenuItem {
+    /// An enabled item with the given label and no hint.
     pub fn new(label: impl Into<String>) -> Self {
         Self {
             label: label.into(),
@@ -20,6 +29,7 @@ impl MenuItem {
             hint: String::new(),
         }
     }
+    /// A disabled item with the given label and no hint.
     pub fn disabled(label: impl Into<String>) -> Self {
         Self {
             enabled: false,
@@ -56,12 +66,15 @@ impl MenuItem {
 pub struct NumberOptions {
     /// Unbounded by default.
     pub min: f64,
+    /// Largest value allowed. Unbounded by default.
     pub max: f64,
     /// What one arrow key, wheel notch or button press adds, and the grid
     /// committed values snap to (counted from `min`, or from zero without
     /// one). Zero or less disables snapping.
     pub step: f64,
-    /// Digits after the decimal point; `None` shows as many as `step` has.
+    /// Digits after the decimal point. `None` shows the fewest that write
+    /// `step` exactly, at most nine: a step that needs more, or is below 1e-9,
+    /// gets nine, and a step of zero gets none.
     pub decimals: Option<usize>,
     /// Shown after the number, such as `" px"`; typing it is optional.
     pub suffix: String,
@@ -95,26 +108,35 @@ impl Default for NumberOptions {
 }
 
 impl NumberOptions {
+    /// Sets the smallest and largest value. A `max` below `min` is raised to
+    /// `min`.
     pub fn range(mut self, min: f64, max: f64) -> Self {
         (self.min, self.max) = (min, max.max(min));
         self
     }
 
+    /// Sets the step: what one arrow key, wheel notch or button press adds, and
+    /// the grid that committed values snap to. Zero or less turns snapping off.
     pub fn step(mut self, step: f64) -> Self {
         self.step = step;
         self
     }
 
+    /// Sets the number of digits shown after the decimal separator, instead of
+    /// the fewest that write the step exactly (at most nine).
     pub fn decimals(mut self, decimals: usize) -> Self {
         self.decimals = Some(decimals);
         self
     }
 
+    /// Sets the text shown after the number, such as `" px"`. Typing it is
+    /// optional.
     pub fn suffix(mut self, suffix: impl Into<String>) -> Self {
         self.suffix = suffix.into();
         self
     }
 
+    /// Sets the style of the whole field.
     pub fn style(mut self, style: crate::Style) -> Self {
         self.style = style;
         self
@@ -141,17 +163,23 @@ impl NumberOptions {
 
     fn places(&self) -> usize {
         self.decimals.unwrap_or_else(|| {
-            // The fewest digits that write the step exactly, up to nine.
+            // The fewest digits that write the step exactly, up to nine. A
+            // step that rounds to nothing at some count of digits is not
+            // written by it: only a step of zero gets none.
+            if self.step == 0.0 {
+                return 0;
+            }
             (0..9)
                 .find(|places| {
                     let scaled = self.step.abs() * 10f64.powi(*places);
-                    (scaled - scaled.round()).abs() < 1e-9
+                    scaled.round() >= 1.0 && (scaled - scaled.round()).abs() < 1e-9
                 })
                 .unwrap_or(9) as usize
         })
     }
 
-    /// Clamps to the range, snaps to the step and drops floating-point dust.
+    /// Clamps to the range, snaps to the step and drops floating-point dust:
+    /// the result is rounded to nine decimal places before it is clamped.
     pub fn constrain(&self, value: f64) -> f64 {
         let origin = if self.min.is_finite() { self.min } else { 0.0 };
         if !value.is_finite() {
@@ -417,6 +445,10 @@ pub(crate) enum Control {
     DockGroup {
         /// Visible panel ids in tab order.
         panels: Vec<String>,
+        /// For each visible panel, its position in the group's full list of
+        /// panels ([`DockTabs::panels`](crate::DockTabs::panels)), which also
+        /// holds the ids the app does not declare.
+        slots: Vec<usize>,
         float: bool,
     },
     DockFloat,
@@ -569,17 +601,31 @@ pub(crate) enum ControlUpdate {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum DockAction {
+    /// Move a panel to a new place. Sent when a tab is dropped, or when an
+    /// entry of the panel menu such as "Dock left" or "Float" is chosen.
     Move {
+        /// Id of the panel being moved.
         panel: String,
+        /// Where it goes.
         target: crate::DockTarget,
     },
+    /// A floating group was moved by its grip or resized by its corner handle,
+    /// with the pointer or with the arrow keys on a focused handle. It also
+    /// becomes the frontmost float.
     FloatRect {
+        /// Id of the group's first panel, which identifies the floating group.
         float: String,
+        /// New left edge, in logical pixels from the dock's top-left corner.
         x: f32,
+        /// New top edge, in logical pixels from the dock's top-left corner.
         y: f32,
+        /// New width in logical pixels.
         width: f32,
+        /// New height in logical pixels.
         height: f32,
     },
+    /// A floating group was pressed and should be drawn in front of the others.
+    /// The string is the id of the group's first panel.
     Raise(String),
     /// A tab was selected in its group.
     Select(String),
@@ -588,8 +634,12 @@ pub enum DockAction {
     /// A divider moved. `path` leads from the area's root to the split (0 is
     /// its first side, 1 its second); `fraction` is the first side's share.
     Ratio {
+        /// The dock surface that holds the split.
         area: crate::DockArea,
+        /// The steps from the area's root to the split: 0 for the first side, 1
+        /// for the second. Empty means the root itself.
         path: Vec<usize>,
+        /// The new share of the first side, between 0 and 1.
         fraction: f32,
     },
 }
