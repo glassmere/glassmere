@@ -813,15 +813,19 @@ fn nested_rules_may_share_a_line_with_the_class_and_with_each_other() {
         Some(Color::rgb(4, 5, 6))
     );
     assert_eq!(nested.class("g.h").unwrap().padding, 7.0);
-    // Braces inside quotes and `url(...)` are not rules.
-    let plain = StyleSheet::parse(
-        "class a { font-family: \"A {B}\" }\nclass b { background-image: url(x{1}.png) }",
-    )
-    .unwrap();
+    // Braces inside quotes are not rules.
+    let plain = StyleSheet::parse("class a { font-family: \"A {B}\" }").unwrap();
     assert_eq!(
         plain.class("a").unwrap().font_family,
         Some(FontFamily::Named("A {B}".into()))
     );
+}
+
+// An image is a path, which needs `std`.
+#[cfg(feature = "std")]
+#[test]
+fn braces_inside_a_url_are_not_rules() {
+    let plain = StyleSheet::parse("class b { background-image: url(x{1}.png) }").unwrap();
     assert!(plain.class("b").unwrap().background_image.is_some());
 }
 

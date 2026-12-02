@@ -3,7 +3,9 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 extern crate alloc;
-#[cfg(feature = "std")]
+// The test harness is built on `std`, so the unit tests may use it even when
+// the crate does not.
+#[cfg(any(feature = "std", test))]
 extern crate std;
 
 mod animation;

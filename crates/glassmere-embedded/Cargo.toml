@@ -26,5 +26,10 @@ libm.workspace = true
 glassmere-core.workspace = true
 glassmere-render-cpu.workspace = true
 
+# It drives `EmbeddedUi`, which is there only with the `ui` feature.
+[[test]]
+name = "audit_w3_embedded"
+required-features = ["ui"]
+
 [lints]
 workspace = true

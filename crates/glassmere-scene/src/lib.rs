@@ -10,7 +10,9 @@ mod float;
 mod image;
 mod path;
 mod text;
+// Needed where `core` lacks the method (the MSRV); unused where `core` has it.
 #[cfg(not(feature = "std"))]
+#[allow(unused_imports)]
 use float::FloatExt as _;
 
 use alloc::string::String;

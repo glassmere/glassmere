@@ -1420,6 +1420,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "std")]
     fn a_scope_of_names_chosen_to_collide_costs_a_few_comparisons_each() {
         use crate::collections::tests::{one_bucket, one_hash, padded, pairs};
         use alloc::string::ToString;

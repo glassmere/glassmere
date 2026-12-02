@@ -14,6 +14,8 @@
 //! regions of the window that changed.
 //!
 //! ```no_run
+//! # #[cfg(feature = "desktop")]
+//! # mod example {
 //! use glassmere::{run, App, AppOptions, Button, Effects, Label, Length, Style, Theme, Toast, Ui};
 //!
 //! #[derive(Clone)]
@@ -76,6 +78,8 @@
 //! fn main() -> Result<(), Box<dyn std::error::Error>> {
 //!     run(AppOptions::default(), Counter { count: 0 })
 //! }
+//! # }
+//! # fn main() {}
 //! ```
 //!
 //! Press F12 in the running window for the inspector; `AppOptions::devtools`,

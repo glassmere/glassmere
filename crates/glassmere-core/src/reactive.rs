@@ -111,6 +111,8 @@ mod declaration {
                 REFUSED.store(self.1, Ordering::Relaxed);
             }
         }
+        #[cfg(test)]
+        let _serial = serial::enter();
         let mode = if panics { PANICKING } else { REFUSING };
         let restore = Restore(
             MODE.swap(mode, Ordering::Relaxed),
@@ -130,12 +132,58 @@ mod declaration {
     /// Whether a write may go ahead. Inside a declaration it may not: a debug
     /// build panics with the message, a release build counts the refusal.
     pub(super) fn allows(message: impl FnOnce() -> String) -> bool {
+        #[cfg(test)]
+        let _serial = serial::enter();
         match MODE.load(Ordering::Relaxed) {
             IDLE => true,
             PANICKING => panic!("{}", message()),
             _ => {
                 REFUSED.fetch_add(1, Ordering::Relaxed);
                 false
+            }
+        }
+    }
+
+    /// The flag is one for the whole program, which is right for a UI on one
+    /// thread and wrong for a test harness that runs tests on many. In a test
+    /// build a declaration therefore holds this lock for as long as it runs,
+    /// and a write outside any declaration takes it for the instant it
+    /// checks the flag, so one test's declaration never refuses another
+    /// test's write. The flag and the count are the ones a program uses.
+    #[cfg(test)]
+    mod serial {
+        use core::cell::{Cell, RefCell};
+        use std::sync::{Mutex, MutexGuard};
+
+        static LOCK: Mutex<()> = Mutex::new(());
+
+        std::thread_local! {
+            static DEPTH: Cell<usize> = const { Cell::new(0) };
+            static HELD: RefCell<Option<MutexGuard<'static, ()>>> = const { RefCell::new(None) };
+        }
+
+        /// Holds the lock, once per thread however deeply it is entered.
+        pub(super) struct Entered;
+
+        pub(super) fn enter() -> Entered {
+            DEPTH.with(|depth| {
+                if depth.get() == 0 {
+                    let guard = LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                    HELD.with(|held| *held.borrow_mut() = Some(guard));
+                }
+                depth.set(depth.get() + 1);
+            });
+            Entered
+        }
+
+        impl Drop for Entered {
+            fn drop(&mut self) {
+                DEPTH.with(|depth| {
+                    depth.set(depth.get() - 1);
+                    if depth.get() == 0 {
+                        HELD.with(|held| held.borrow_mut().take());
+                    }
+                });
             }
         }
     }

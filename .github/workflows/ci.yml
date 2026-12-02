@@ -47,6 +47,13 @@ jobs:
       - run: cargo test --workspace --all-targets --all-features --locked
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       - run: cargo check -p glassmere --no-default-features --locked
+      - name: Each crate without its default features
+        if: runner.os == 'Linux'
+        run: |
+          for crate in glassmere glassmere-core glassmere-scene glassmere-embedded; do
+            cargo clippy -p "$crate" --no-default-features --all-targets --locked -- -D warnings
+            cargo test -p "$crate" --no-default-features --no-fail-fast --locked
+          done
       # The kernel crates build without `std`, for a target that has no OS.
       - name: Kernel on a bare-metal target
         if: runner.os == 'Linux'

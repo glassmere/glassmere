@@ -43,5 +43,96 @@ ropey = { workspace = true, optional = true }
 hashbrown.workspace = true
 libm.workspace = true
 
+# These targets use tasks, files, the text editors or other `std` APIs, so
+# they are built only with the default `std` feature. Without it the crate
+# is still checked and tested by its other targets.
+[[example]]
+name = "bench"
+required-features = ["std"]
+
+[[test]]
+name = "application"
+required-features = ["std"]
+
+[[test]]
+name = "audit_r3_documents"
+required-features = ["std"]
+
+[[test]]
+name = "audit_r6_core"
+required-features = ["std"]
+
+[[test]]
+name = "bidi"
+required-features = ["std"]
+
+[[test]]
+name = "code_editor"
+required-features = ["std"]
+
+[[test]]
+name = "diagnostics"
+required-features = ["std"]
+
+[[test]]
+name = "direction"
+required-features = ["std"]
+
+[[test]]
+name = "docking"
+required-features = ["std"]
+
+[[test]]
+name = "driver_effects"
+required-features = ["std"]
+
+[[test]]
+name = "driver_windows"
+required-features = ["std"]
+
+[[test]]
+name = "editor_text"
+required-features = ["std"]
+
+[[test]]
+name = "effects_supersede_across_types"
+required-features = ["std"]
+
+[[test]]
+name = "granularity_exports"
+required-features = ["std"]
+
+[[test]]
+name = "hot_reload"
+required-features = ["std"]
+
+[[test]]
+name = "image"
+required-features = ["std"]
+
+[[test]]
+name = "platform"
+required-features = ["std"]
+
+[[test]]
+name = "prepare_reuse"
+required-features = ["std"]
+
+[[test]]
+name = "press_routing"
+required-features = ["std"]
+
+[[test]]
+name = "reconcile_reuse"
+required-features = ["std"]
+
+[[test]]
+name = "text_document_line_breaks"
+required-features = ["std"]
+
+[[test]]
+name = "toasts"
+required-features = ["std"]
+
 [lints]
 workspace = true

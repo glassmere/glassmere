@@ -1729,6 +1729,7 @@ mod tests {
     }
 
     /// How many nodes of each kind the editors' counters should hold.
+    #[cfg(feature = "std")]
     fn recounted(context: &Context) -> (usize, usize) {
         let count = |kind| {
             context
@@ -1741,6 +1742,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "std")]
     fn the_editor_counters_follow_the_nodes_that_come_and_go() {
         use crate::{CodeEditorOptions, RichDocument, RichEditorOptions, TextDocument};
         let text = TextDocument::from_text("one\ntwo");

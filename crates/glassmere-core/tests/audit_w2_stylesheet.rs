@@ -68,6 +68,17 @@ fn tracks_repeat_by_count_or_to_fill_and_do_not_nest() {
     assert!(set("columns", "repeat(2, repeat(2, 1fr))").is_err());
 }
 
+// A background image is read from a file, so it needs `std`.
+#[cfg(not(feature = "std"))]
+#[test]
+fn without_std_a_background_image_is_a_stylesheet_error_not_a_silent_omission() {
+    let error = StyleSheet::parse("class panel {\n  background-image: url(panel.png)\n}")
+        .expect_err("a stylesheet that names an image cannot load one without std");
+    assert_eq!(error.line, 2);
+    assert!(error.message.contains("`std` feature"), "{}", error.message);
+}
+
+#[cfg(feature = "std")]
 #[test]
 fn the_image_properties_need_an_image_before_them_and_a_state_cannot_set_it() {
     assert!(set("background-fit", "contain").is_err());
