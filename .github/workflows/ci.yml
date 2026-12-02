@@ -161,3 +161,15 @@ jobs:
         with:
           tool: mdbook
       - run: mdbook build book
+
+  # Known vulnerabilities, licenses outside the allowed list, registries and
+  # git sources that are not crates.io. `deny.toml` holds the policy. A new
+  # advisory can fail a build that did not change, which is the point.
+  deny:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny
+      - run: cargo deny --locked check
