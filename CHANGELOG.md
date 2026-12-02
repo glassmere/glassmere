@@ -98,6 +98,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Every published crate's package carries the Apache-2.0 license text. 0.1.9's carried none, because a package holds only its own folder. `scripts/check-crate-metadata.py` fails when a crate's `LICENSE` is missing or differs from the repository's.
 - The links in each crate's page on crates.io no longer lead to a 404. 0.1.9 shipped README links such as `docs/architecture.md`, which crates.io resolves against the crate's own folder, `crates/glassmere/docs/`, where nothing is. Every README link is now a full address, `scripts/check-crate-metadata.py` fails on a relative one or on a link to a path the repository does not hold, and a documentation link from one crate's page to another's by relative path, which docs.rs cannot follow, is an address too.
 - `glassmere_testing::assert_snapshot` never returned when the snapshot and the text differed only in how their lines end (a missing final newline, or a `\r` in the text). It fails and says so.
 - `Align::Baseline` in a column moved the children over one another. It lines up the text of a row only, and does nothing in a column.

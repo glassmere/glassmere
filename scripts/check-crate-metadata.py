@@ -3,7 +3,8 @@
 
 Every crate that is not `publish = false` needs a description, keywords, a
 license, a repository and homepage, and a README of its own in its directory
-that names the crate and holds a usage snippet. Its links must work from
+that names the crate and holds a usage snippet, and a copy of the
+repository's LICENSE, because a package carries only its own folder. Its links must work from
 crates.io, where a relative link is resolved against the crate's own folder
 in the repository and so leads nowhere: every link in a README is absolute,
 and a link into the repository names a path that exists in this checkout.
@@ -74,6 +75,11 @@ for package in metadata["packages"]:
     if "docs.rs/" + name not in text:
         failures.append(f"{name}: README.md does not link its docs.rs page")
     check_links(f"{name}: README.md", text)
+    license_file = directory / "LICENSE"
+    if not license_file.is_file() or license_file.read_text() != (root / "LICENSE").read_text():
+        failures.append(
+            f"{name}: LICENSE is missing or differs from the repository's; the package must carry the license text (cp LICENSE {directory.relative_to(root)}/)"
+        )
 
 # Documentation comments are rendered by docs.rs, one crate at a time, so a
 # relative link from one crate's page to another crate's leads nowhere there.
