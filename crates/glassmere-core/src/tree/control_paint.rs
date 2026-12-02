@@ -144,6 +144,7 @@ impl Context {
         // frame whether anything had changed or not.
         let frame = self.frame;
         let mut found = core::mem::take(&mut self.preparing);
+        let epoch = found.epoch;
         if found.valid {
             // Nodes come, go and change kind, style, children or editor only
             // while a declaration reconciles, and a declaration starts by
@@ -215,13 +216,18 @@ impl Context {
                 continue;
             };
             let width = (node.bounds.width - node.style.inset() * 2.0).max(1.0);
-            let text_style = node.text_style();
             // A forced paragraph direction aligns the text as it reads.
-            let rtl = text_style.base.unwrap_or(node.resolved.rtl());
-            let reflowed = node
-                .editor
-                .as_mut()
-                .is_some_and(|editor| editor.prepare(measurer, text_style, width, rtl));
+            let rtl = node.resolved.paragraph_rtl();
+            let (resolved, wrap) = (&node.resolved, node.style.wrap);
+            let reflowed = node.editor.as_mut().is_some_and(|editor| {
+                editor.prepare_in(
+                    measurer,
+                    || resolved.text_style(wrap),
+                    Some(epoch),
+                    width,
+                    rtl,
+                )
+            });
             if reflowed {
                 self.invalidate_paint(*id);
             }
