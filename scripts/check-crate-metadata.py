@@ -3,19 +3,44 @@
 
 Every crate that is not `publish = false` needs a description, keywords, a
 license, a repository and homepage, and a README of its own in its directory
-that names the crate and holds a usage snippet. Run from anywhere:
+that names the crate and holds a usage snippet. Its links must work from
+crates.io, where a relative link is resolved against the crate's own folder
+in the repository and so leads nowhere: every link in a README is absolute,
+and a link into the repository names a path that exists in this checkout.
+Run from anywhere:
 
     python3 scripts/check-crate-metadata.py
 """
 import json
 import pathlib
+import re
 import subprocess
 import sys
 
 metadata = json.loads(
     subprocess.check_output(["cargo", "metadata", "--no-deps", "--format-version", "1"])
 )
+root = pathlib.Path(metadata["workspace_root"])
+repository_links = re.compile(
+    r"https://github\.com/glassmere/glassmere/(?:blob|tree)/main/([^)\s\"'>#]+)"
+)
 failures = []
+
+
+def check_links(label, text):
+    """Reports each link that crates.io or docs.rs would send to a 404."""
+    for target in re.findall(r"\]\(([^)\s]+)", text) + re.findall(
+        r'(?:href|src)="([^"]+)"', text
+    ):
+        if not re.match(r"(https?://|mailto:|#)", target):
+            failures.append(
+                f"{label}: `{target}` is a relative link; crates.io resolves it "
+                "against the crate's folder, so use the full "
+                "https://github.com/glassmere/glassmere/blob/main/... address"
+            )
+    for path in repository_links.findall(text):
+        if not (root / path.rstrip("/")).exists():
+            failures.append(f"{label}: links `{path}`, which is not in the repository")
 
 for package in metadata["packages"]:
     if package["publish"] == []:
@@ -48,6 +73,19 @@ for package in metadata["packages"]:
         failures.append(f"{name}: README.md has no usage snippet")
     if "docs.rs/" + name not in text:
         failures.append(f"{name}: README.md does not link its docs.rs page")
+    check_links(f"{name}: README.md", text)
+
+# Documentation comments are rendered by docs.rs, one crate at a time, so a
+# relative link from one crate's page to another crate's leads nowhere there.
+for source in sorted(root.glob("crates/*/src/**/*.rs")):
+    for number, line in enumerate(source.read_text().splitlines(), 1):
+        if line.lstrip().startswith(("//!", "///")) and re.search(
+            r"\]\((?:\.\./|\./)[^)]*\)", line
+        ):
+            failures.append(
+                f"{source.relative_to(root)}:{number}: a documentation link by relative path "
+                "does not resolve on docs.rs; use an intra-doc link or a full address"
+            )
 
 if failures:
     print("\n".join(failures))

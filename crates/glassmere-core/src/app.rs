@@ -91,7 +91,7 @@ pub trait Component {
     fn view(&self, ui: &mut Ui<'_, Self::Message>);
 }
 
-/// The message of [`run_with`](../../glassmere/fn.run_with.html): a change to
+/// The message of [`run_with`](https://docs.rs/glassmere-winit/latest/glassmere_winit/fn.run_with.html): a change to
 /// apply to the state. It costs one `Rc` per handler per declaration, so
 /// applications of any size use an enum.
 pub type Action<S> = Rc<dyn Fn(&mut S)>;
