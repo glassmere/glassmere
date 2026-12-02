@@ -1932,6 +1932,12 @@ impl ResolvedText {
         self.direction == Direction::Rtl
     }
 
+    /// The direction a paragraph reads in: the forced one, else the node's.
+    pub(crate) fn paragraph_rtl(&self) -> bool {
+        self.base_direction
+            .map_or_else(|| self.rtl(), |base| base == Direction::Rtl)
+    }
+
     /// The text style for shaping a run with these properties, wrapped as
     /// `wrap` says.
     pub fn text_style(&self, wrap: TextWrap) -> TextStyle {

@@ -89,6 +89,8 @@ struct Preparing {
     /// children or editor only while a declaration reconciles; whatever
     /// else starts to do that must drop it too.
     valid: bool,
+    /// Counts declarations, which are the only time a node's style changes.
+    epoch: u64,
 }
 
 impl Preparing {

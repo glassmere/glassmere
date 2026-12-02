@@ -40,6 +40,7 @@ impl Context {
         };
         self.begin_frame(size);
         self.preparing.valid = false;
+        self.preparing.epoch += 1;
         let declare_started = Instant::now();
         let declare_span = tracing::trace_span!("glassmere.declare").entered();
         let mut clicks = core::mem::take(&mut self.clicks);
