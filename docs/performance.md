@@ -74,7 +74,7 @@ The 3.5 MB difference is what the `syntax`, `images`, `derive`, `fluent` and `re
 
 ## Memory
 
-The counter example in a release build, Direct3D 12 on the same machine, four seconds after launch: about 67 MiB private resident, 109 MiB total resident and 122 MiB private commit, and no measurable CPU while idle. The defaults of `GraphicsOptions` are: backends are tried one at a time and the first that starts is kept, the device is asked for 4 to 16 MiB allocation blocks (`GpuMemoryPolicy::Compact`), the Direct3D 12 descriptor heap is limited to 4,096 bindings (`max_resource_bindings`), and the frame queue is one deep (`maximum_frame_latency`). Each is a field of `GraphicsOptions`, and the `diagnostics` feature adds `GLASSMERE_MEMORY_TRACE` and `GLASSMERE_MEMORY_PROFILE`, described in [platform](platform.md). The CPU renderer starts no graphics instance.
+The counter example in a release build, Direct3D 12 on the same machine, four seconds after launch: about 67 MiB private resident, 109 MiB total resident and 122 MiB private commit, and no measurable CPU while idle. The defaults of `GraphicsOptions` are: backends are tried one at a time and the first that starts is kept, the device is asked for 4 to 16 MiB allocation blocks (`GpuMemoryPolicy::Compact`), the Direct3D 12 descriptor heap is limited to 4,096 bindings (`max_resource_bindings`), and the frame queue is one deep (`maximum_frame_latency`). Each is a field of `GraphicsOptions`, and the `diagnostics` feature adds `GLASSMERE_MEMORY_TRACE`, described in [platform](platform.md). The CPU renderer starts no graphics instance.
 
 ## Allocation
 

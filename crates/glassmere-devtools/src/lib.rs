@@ -1101,17 +1101,6 @@ fn outline(out: &mut Vec<Primitive>, rect: Rect, thickness: f32, color: Color) {
     ));
 }
 
-fn hex(color: Color) -> String {
-    if color.3 == 255 {
-        format!("#{:02x}{:02x}{:02x}", color.0, color.1, color.2)
-    } else {
-        format!(
-            "#{:02x}{:02x}{:02x}{:02x}",
-            color.0, color.1, color.2, color.3
-        )
-    }
-}
-
 fn details(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, node: &InspectedNode) {
     let snapshot = &node.snapshot;
     let details = &node.details;
@@ -1261,8 +1250,10 @@ fn details(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, node: &Inspect
         "colors",
         format!(
             "Background {} · Foreground {}{}",
-            style.background.map_or("theme default".to_owned(), hex),
-            hex(resolved.foreground),
+            style
+                .background
+                .map_or("theme default".to_owned(), Color::hex),
+            resolved.foreground.hex(),
             if style.foreground.is_none() {
                 " (inherited)"
             } else {

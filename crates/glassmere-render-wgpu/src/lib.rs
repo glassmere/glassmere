@@ -7,7 +7,7 @@ pub use glassmere_text::TextSystem;
 pub use profile::{DriverMemory, GpuPassTime, GpuProfile, MAX_TIMED_PASSES, MemoryStats};
 pub use wgpu;
 
-use glassmere_scene::{Brush, Color, GradientStop, Point, Primitive, Rect, Scene};
+use glassmere_scene::{Brush, Color, GradientStop, Point, Primitive, Rect, Scene, add_damage};
 use glyphon::{
     Cache, Resolution, SwashCache, TextArea, TextAtlas, TextBounds, TextRenderer, Viewport,
 };
@@ -22,12 +22,6 @@ pub type RenderResult<T> = Result<T, Box<dyn Error>>;
 
 /// Gradient stops one ramp can hold. A ramp given more keeps the first eight.
 pub const MAX_GRADIENT_STOPS: usize = 8;
-/// A damaged frame is drawn as at most this many regions, one scissored pass
-/// each.
-const DAMAGE_REGIONS: usize = 8;
-/// Damaged rectangles this close, in logical pixels, are drawn as one: a
-/// second pass over a thin gap costs more than drawing the gap.
-const DAMAGE_GAP: f32 = 8.0;
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -1574,8 +1568,12 @@ impl Renderer {
             texture: None,
             draws: Vec::new(),
         };
+        let mut regions = Vec::new();
+        for &rect in damage {
+            add_damage(&mut regions, rect);
+        }
         Some(
-            coalesce(damage)
+            regions
                 .into_iter()
                 .map(|rect| scissor(rect, &surface))
                 .filter(|clip| clip[2] > 0 && clip[3] > 0)
@@ -1957,42 +1955,6 @@ fn scissor(rect: Rect, surface: &Surface) -> [u32; 4] {
         .max(0.0)
         .min(size[1] as f32) as u32;
     [x, y, right.saturating_sub(x), bottom.saturating_sub(y)]
-}
-
-/// The rectangles to redraw for `damage`: those that overlap or nearly touch
-/// are one, and past `DAMAGE_REGIONS` the pair that costs the least extra area
-/// is joined. What lies between the regions is kept.
-fn coalesce(damage: &[Rect]) -> Vec<Rect> {
-    let near = |a: Rect, b: Rect| {
-        a.x - DAMAGE_GAP <= b.x + b.width
-            && b.x - DAMAGE_GAP <= a.x + a.width
-            && a.y - DAMAGE_GAP <= b.y + b.height
-            && b.y - DAMAGE_GAP <= a.y + a.height
-    };
-    let area = |rect: Rect| rect.width * rect.height;
-    let mut regions: Vec<Rect> = Vec::new();
-    for mut rect in damage
-        .iter()
-        .copied()
-        .filter(|rect| rect.width > 0.0 && rect.height > 0.0)
-    {
-        while let Some(at) = regions.iter().position(|region| near(*region, rect)) {
-            rect = rect.union(regions.swap_remove(at));
-        }
-        regions.push(rect);
-        while regions.len() > DAMAGE_REGIONS {
-            let waste = |a: usize, b: usize| {
-                area(regions[a].union(regions[b])) - area(regions[a]) - area(regions[b])
-            };
-            let (a, b) = (0..regions.len())
-                .flat_map(|a| (a + 1..regions.len()).map(move |b| (a, b)))
-                .min_by(|x, y| waste(x.0, x.1).total_cmp(&waste(y.0, y.1)))
-                .unwrap();
-            let joined = regions[a].union(regions.swap_remove(b));
-            regions[a] = joined;
-        }
-    }
-    regions
 }
 
 /// Two scissors of one surface, as one. Empty where they do not meet.

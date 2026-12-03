@@ -48,7 +48,7 @@ The enums affected, by crate:
 - **`glassmere-winit`:** `DirectionChoice`, `GpuMemoryPolicy`, `GraphicsBackend`, `Placement`, `ThemeChoice`.
 - **`glassmere-devtools`:** `InspectorMsg`, `Tab`.
 
-These enums stay exhaustive, and gain a variant only in a minor version: `Axis`, `Cursor`, `Direction`, `Live`, `MessageArg`, `Motion`, `ResizeEdge`, `SortDirection`, `SwipeDirection`, `TextDecoration`, `TextOverflow`, `TooltipPlacement` and `Weekday` in `glassmere` (core), `Affinity` and `TextAlign` in `glassmere-scene`, and `CaptionEvent` in `glassmere-win32`. [API stability](docs/api-stability.md#what-a-release-can-add) says what each kind of type promises.
+These enums stay exhaustive, and gain a variant only in a minor version: `Axis`, `Cursor`, `Direction`, `Live`, `MessageArg`, `Motion`, `ResizeEdge`, `SortDirection`, `SwipeDirection`, `TextDecoration`, `TextOverflow`, `TooltipPlacement` and `Weekday` in `glassmere` (core), and `Affinity` and `TextAlign` in `glassmere-scene`. [API stability](docs/api-stability.md#what-a-release-can-add) says what each kind of type promises.
 
 ## 2. Struct literals end with `..Default`
 
@@ -165,6 +165,8 @@ let app = harness.app_mut();
 ```
 
 `GridState::cursor` and `GridState::scroll_x` are gone as well: nothing read or wrote them, so delete any assignment to them. `RichEditorResponse::changed` and `selection_changed` are gone too. `Ui::rich_editor` never set them, so they were always false. You apply each `RichOp` in `update`, so read the document there. `link_at_cursor` is unchanged.
+
+`glassmere_win32::CaptionEvent` and `Caption::take` are gone. `Caption::take_input` reports the same events as `CaptionInput`, and the presses besides; a `match` on it needs a `_` arm. `hot::active` is gone too. To know whether the development runner started the process, see whether the variable named by `hot::STATE_ENV` is set.
 
 ## 7. Behaviour that changed without an error
 

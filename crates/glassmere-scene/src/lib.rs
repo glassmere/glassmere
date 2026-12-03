@@ -5,6 +5,9 @@ extern crate alloc;
 #[cfg(feature = "std")]
 extern crate std;
 
+#[cfg(feature = "std")]
+#[doc(hidden)]
+pub mod filter;
 #[cfg(not(feature = "std"))]
 mod float;
 mod image;
@@ -15,6 +18,7 @@ mod text;
 #[allow(unused_imports)]
 use float::FloatExt as _;
 
+use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 pub use image::{Image, ImageFrame, VectorImage};
@@ -112,6 +116,46 @@ impl Rect {
     }
 }
 
+/// A damaged frame is at most this many regions, so that a renderer does not
+/// draw an unbounded number of scissored passes.
+const DAMAGE_REGIONS: usize = 8;
+/// Damaged rectangles this close, in logical pixels, are one: a second pass
+/// over a thin gap costs more than painting the gap.
+const DAMAGE_GAP: f32 = 8.0;
+
+/// Adds `rect` to the damaged `regions`. Rectangles that overlap or nearly
+/// touch become one, and no more than `DAMAGE_REGIONS` are kept: past that the
+/// pair that costs the least extra area is joined. For the kernel and the
+/// renderers; not part of the public API.
+#[doc(hidden)]
+pub fn add_damage(regions: &mut Vec<Rect>, mut rect: Rect) {
+    if !(rect.width > 0.0 && rect.height > 0.0) {
+        return;
+    }
+    let near = |a: Rect, b: Rect| {
+        a.x - DAMAGE_GAP <= b.x + b.width
+            && b.x - DAMAGE_GAP <= a.x + a.width
+            && a.y - DAMAGE_GAP <= b.y + b.height
+            && b.y - DAMAGE_GAP <= a.y + a.height
+    };
+    while let Some(at) = regions.iter().position(|region| near(*region, rect)) {
+        rect = rect.union(regions.swap_remove(at));
+    }
+    regions.push(rect);
+    let area = |rect: Rect| rect.width * rect.height;
+    while regions.len() > DAMAGE_REGIONS {
+        let waste = |a: usize, b: usize| {
+            area(regions[a].union(regions[b])) - area(regions[a]) - area(regions[b])
+        };
+        let (a, b) = (0..regions.len())
+            .flat_map(|a| (a + 1..regions.len()).map(move |b| (a, b)))
+            .min_by(|x, y| waste(x.0, x.1).total_cmp(&waste(y.0, y.1)))
+            .unwrap();
+        let joined = regions[a].union(regions.swap_remove(b));
+        regions[a] = joined;
+    }
+}
+
 /// sRGB color, with straight alpha.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Color(pub u8, pub u8, pub u8, pub u8);
@@ -125,6 +169,18 @@ impl Color {
     /// An opaque colour from its red, green and blue channels, each `0..=255`.
     pub const fn rgb(r: u8, g: u8, b: u8) -> Self {
         Self(r, g, b, 255)
+    }
+
+    /// `#rrggbb`, or `#rrggbbaa` when not opaque. For the framework's own
+    /// tools; not part of the public API.
+    #[doc(hidden)]
+    pub fn hex(self) -> String {
+        let Self(r, g, b, a) = self;
+        if a == 255 {
+            format!("#{r:02x}{g:02x}{b:02x}")
+        } else {
+            format!("#{r:02x}{g:02x}{b:02x}{a:02x}")
+        }
     }
 
     /// The colour as four floats for blending in linear light: red, green and blue

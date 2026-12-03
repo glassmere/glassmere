@@ -6,8 +6,6 @@
 //! ```sh
 //! profile --list
 //! profile form/relayout                           # five seconds of it
-//! profile form/relayout --flamegraph relayout.svg # sampled (Linux, macOS)
-//! profile form/relayout --folded relayout.folded  # the stacks themselves
 //! profile form/relayout --steps 200               # exactly 200 steps
 //! profile form/relayout --fingerprint             # what 64 steps left
 //! profile all --fingerprint                       # for every scenario
@@ -24,8 +22,6 @@ struct Options {
     seconds: f64,
     /// Exactly this many steps, in place of running for a time.
     steps: Option<u64>,
-    flamegraph: Option<String>,
-    folded: Option<String>,
     fingerprint: bool,
     /// Where to write what the last step left, in full.
     dump: Option<String>,
@@ -33,8 +29,7 @@ struct Options {
 
 fn usage() -> ExitCode {
     eprintln!(
-        "usage: profile <scenario|all> [--seconds N | --steps N] [--flamegraph FILE.svg] \
-         [--folded FILE] [--fingerprint] [--dump FILE]"
+        "usage: profile <scenario|all> [--seconds N | --steps N] [--fingerprint] [--dump FILE]"
     );
     eprintln!("       profile --list");
     ExitCode::from(2)
@@ -45,8 +40,6 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Option<Options> {
         scenario: String::new(),
         seconds: 5.0,
         steps: None,
-        flamegraph: None,
-        folded: None,
         fingerprint: false,
         dump: None,
     };
@@ -54,8 +47,6 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Option<Options> {
         match argument.as_str() {
             "--seconds" => options.seconds = arguments.next()?.parse().ok()?,
             "--steps" => options.steps = Some(arguments.next()?.parse().ok()?),
-            "--flamegraph" => options.flamegraph = Some(arguments.next()?),
-            "--folded" => options.folded = Some(arguments.next()?),
             "--fingerprint" => options.fingerprint = true,
             "--dump" => options.dump = Some(arguments.next()?),
             name if !name.starts_with('-') && options.scenario.is_empty() => {
@@ -91,72 +82,6 @@ fn run(step: &mut dyn FnMut(), seconds: f64, steps: Option<u64>) -> (u64, Durati
         done += 16;
     }
     (done, started.elapsed())
-}
-
-#[cfg(unix)]
-fn sampled(
-    step: &mut dyn FnMut(),
-    options: &Options,
-) -> Result<(u64, Duration), Box<dyn std::error::Error>> {
-    use std::io::Write as _;
-    // A prime rate, so that the samples do not fall in step with the frames.
-    let guard = pprof::ProfilerGuardBuilder::default()
-        .frequency(997)
-        .blocklist(&["libc", "libgcc", "pthread", "vdso"])
-        .build()?;
-    let measured = run(step, options.seconds, options.steps);
-    let report = guard.report().build()?;
-    if let Some(path) = &options.flamegraph {
-        report.flamegraph(std::fs::File::create(path)?)?;
-    }
-    if let Some(path) = &options.folded {
-        // One line a stack, outermost frame first, then how many samples
-        // had it: the form flamegraph tools and speedscope read. A frame is
-        // `function@file:line` where the line is known.
-        let mut lines: Vec<String> = report
-            .data
-            .iter()
-            .map(|(stack, samples)| {
-                let frames: Vec<String> = stack
-                    .frames
-                    .iter()
-                    .rev()
-                    .flat_map(|frame| frame.iter().rev())
-                    .map(|symbol| {
-                        let name = symbol.name().replace(';', ":");
-                        match (&symbol.filename, symbol.lineno) {
-                            (Some(file), Some(line)) => {
-                                let file = file.to_string_lossy();
-                                let short = file.rsplit("/crates/").next().unwrap_or(&file);
-                                format!("{name}@{short}:{line}")
-                            }
-                            _ => name,
-                        }
-                    })
-                    .collect();
-                format!("{} {samples}", frames.join(";"))
-            })
-            .collect();
-        lines.sort();
-        let mut file = std::io::BufWriter::new(std::fs::File::create(path)?);
-        for line in lines {
-            writeln!(file, "{line}")?;
-        }
-    }
-    Ok(measured)
-}
-
-#[cfg(not(unix))]
-fn sampled(
-    _: &mut dyn FnMut(),
-    _: &Options,
-) -> Result<(u64, Duration), Box<dyn std::error::Error>> {
-    Err(
-        "--flamegraph and --folded sample from inside the process, which needs Linux or \
-         macOS; on Windows run without them under an outside profiler (see \
-         docs/profiling.md)"
-            .into(),
-    )
 }
 
 /// The fingerprint of what each of `steps` steps of a scenario left, and
@@ -222,27 +147,12 @@ fn main() -> ExitCode {
     for _ in 0..32 {
         step();
     }
-    let measured = if options.flamegraph.is_some() || options.folded.is_some() {
-        sampled(&mut step, &options)
-    } else {
-        Ok(run(&mut step, options.seconds, options.steps))
-    };
-    match measured {
-        Ok((steps, elapsed)) => {
-            let each = elapsed.as_secs_f64() * 1_000_000.0 / steps as f64;
-            println!(
-                "{}: {steps} steps in {:.2} s, {each:.1} µs each",
-                scenario.name,
-                elapsed.as_secs_f64()
-            );
-            for path in [&options.flamegraph, &options.folded].into_iter().flatten() {
-                println!("written to {path}");
-            }
-            ExitCode::SUCCESS
-        }
-        Err(error) => {
-            eprintln!("{error}");
-            ExitCode::FAILURE
-        }
-    }
+    let (steps, elapsed) = run(&mut step, options.seconds, options.steps);
+    let each = elapsed.as_secs_f64() * 1_000_000.0 / steps as f64;
+    println!(
+        "{}: {steps} steps in {:.2} s, {each:.1} µs each",
+        scenario.name,
+        elapsed.as_secs_f64()
+    );
+    ExitCode::SUCCESS
 }

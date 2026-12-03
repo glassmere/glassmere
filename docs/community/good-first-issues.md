@@ -16,12 +16,6 @@ When a first pull request lands, thank them in the review thread, and ask what w
 
 ## The first batch
 
-### Documentation
-
-`#![warn(missing_docs)]` is on in every published crate that has a library except `glassmere-win32`, and `cargo rustc -p <crate> --lib -- -W missing_docs` prints no warning for any of them. `glassmere-win32` is empty except on Windows (`#![cfg(windows)]`), so the lint cannot be run for it anywhere else.
-
-- **Document `glassmere-win32` and turn the lint on.** Reading `crates/glassmere-win32/src/lib.rs`, three public enum variants have no doc comment: `CaptionEvent::Left`, `CaptionInput::Left` and `CaptionInput::Up`. Document them (see how `CaptionInput::Down` and `Hover` are written), add `#![warn(missing_docs)]` next to `#![cfg(windows)]`, and on a Windows machine check that `cargo rustc -p glassmere-win32 --lib --all-features -- -W missing_docs` prints no warning and `cargo clippy -p glassmere-win32 --all-targets --all-features -- -D warnings` passes. The lint, not this list, says whether any item was missed.
-
 ### Styling tokens
 
 - **Toast kinds are not theme tokens.** `crates/glassmere-core/src/ui/toasts.rs:21-23` colours success, warning and error toasts with fixed RGB values, so they do not follow a custom theme or a stylesheet's `token`. Add `success`, `warning` and `danger` tokens to `Theme` (see how `accent` is defined and read in `theme.rs`, including `Theme::token` and `set_token`), use them there, document them in `docs/styling.md`, and add a test that a stylesheet can override one.
