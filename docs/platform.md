@@ -39,7 +39,7 @@ The wgpu renderer tries one compiled backend at a time (Metal, Direct3D 12, Vulk
 | `GLASSMERE_STARTUP` | Print how far startup had got at each step. |
 | `GLASSMERE_HOT_STATE`, `GLASSMERE_HOT_STOP` | Set by `glassmere-dev`; not for hand use. |
 
-With the `diagnostics` feature: `GLASSMERE_MEMORY_TRACE`, `GLASSMERE_MEMORY_PROFILE`, `GLASSMERE_FRAME_LATENCY` and `GLASSMERE_BINDING_LIMIT` trace memory (`GLASSMERE_MEMORY_TRACE` prints a checkpoint to standard output at each startup stage and waits for a line on standard input before going on), pick a memory preset (`compact` or `memory`) and override the frame latency (a 0 is raised to 1) and the resource binding limit, for measuring. A value that is not a number is ignored.
+With the `diagnostics` feature, `GLASSMERE_MEMORY_TRACE` traces memory, for measuring: it prints a checkpoint to standard output at each startup stage and waits for a line on standard input before going on.
 
 ## Input
 

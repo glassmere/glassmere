@@ -24,13 +24,14 @@
 mod photo;
 mod text_memo;
 
+use glassmere_scene::filter::{Premultiply, Srgb, decode_table, encode_table, halved_side};
 use glassmere_scene::{
     Affine, Brush, Color, Dash, GradientStop, Image, Path, Point, Primitive, Rect, Scene, Segment,
-    Stroke,
+    Stroke, add_damage,
 };
 use glassmere_text::cosmic_text::{SwashCache, SwashContent};
 use glassmere_text::{TextKey, TextSystem};
-use photo::{PHOTO_BYTES, Premultiply, Raster};
+use photo::{PHOTO_BYTES, Raster};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 use text_memo::{TextMemo, ensure_text, text_bytes};
@@ -40,11 +41,6 @@ use tiny_skia::{
 
 /// The longest side a vector image or a layer is rasterized at.
 const MAX_SIDE: u32 = 8192;
-/// A damaged frame is painted as at most this many regions, one pass each.
-const DAMAGE_REGIONS: usize = 8;
-/// Damaged rectangles this close, in logical pixels, are painted as one: a
-/// second pass over a thin gap costs more than painting the gap.
-const DAMAGE_GAP: f32 = 8.0;
 /// Bytes of text that frames painted in part may shape, beyond the text the
 /// last whole frame held, before the next frame is painted whole.
 const STALE_TEXT_BYTES: usize = 64 * 1024;
@@ -151,29 +147,10 @@ struct Gamma {
 
 impl Gamma {
     fn new() -> Self {
-        let mut gamma = Self {
-            linear: [0; 256],
-            back: [0; 4096],
-        };
-        for (byte, linear) in gamma.linear.iter_mut().enumerate() {
-            let value = byte as f32 / 255.0;
-            let light = if value <= 0.040_45 {
-                value / 12.92
-            } else {
-                ((value + 0.055) / 1.055).powf(2.4)
-            };
-            *linear = (light * 4095.0).round() as u16;
+        Self {
+            linear: decode_table(),
+            back: encode_table(),
         }
-        for (light, byte) in gamma.back.iter_mut().enumerate() {
-            let light = light as f32 / 4095.0;
-            let value = if light <= 0.003_130_8 {
-                light * 12.92
-            } else {
-                1.055 * light.powf(1.0 / 2.4) - 0.055
-            };
-            *byte = (value * 255.0).round() as u8;
-        }
-        gamma
     }
 
     /// A straight sRGB colour under `alpha` (0..=255), premultiplied in linear
@@ -181,15 +158,6 @@ impl Gamma {
     #[inline]
     fn light(&self, rgb: [u8; 3], alpha: u32) -> [u32; 3] {
         rgb.map(|channel| (u32::from(self.linear[usize::from(channel)]) * alpha + 127) / 255)
-    }
-
-    /// A colour channel of a texel with `alpha`, neither 0 nor 255, as it is
-    /// stored once premultiplied: straight, in linear light under the alpha,
-    /// sRGB-encoded again.
-    fn premultiplied(&self, channel: u8, alpha: u8) -> u8 {
-        let straight = (u32::from(channel) * 255 / u32::from(alpha)).min(255) as usize;
-        let light = f32::from(self.linear[straight]) * f32::from(alpha) / 255.0;
-        self.back[light.round().clamp(0.0, 4095.0) as usize]
     }
 
     /// Source over destination, in linear light.
@@ -205,13 +173,21 @@ impl Gamma {
     }
 }
 
-/// `side` halved, rounding up, for as long as the result still covers `drawn`
-/// pixels: what is left is under twice what is drawn.
-fn halved_side(mut side: u32, drawn: f32) -> u32 {
-    while side > 1 && side.div_ceil(2) as f32 >= drawn {
-        side = side.div_ceil(2);
+impl Srgb for Gamma {
+    fn decode(&self) -> &[u16; 256] {
+        &self.linear
     }
-    side
+
+    fn encode(&self) -> &[u8; 4096] {
+        &self.back
+    }
+
+    /// Through the 12-bit tables.
+    fn premultiplied(&self, channel: u8, alpha: u8) -> u8 {
+        let straight = (u32::from(channel) * 255 / u32::from(alpha)).min(255) as usize;
+        let light = f32::from(self.linear[straight]) * f32::from(alpha) / 255.0;
+        self.back[light.round().clamp(0.0, 4095.0) as usize]
+    }
 }
 
 impl Default for CpuRenderer {
@@ -457,43 +433,6 @@ fn toward(transform: Transform, corner: [u32; 4]) -> Transform {
     transform.post_translate(-(corner[0] as f32), -(corner[1] as f32))
 }
 
-/// The rectangles to paint for `damage`: those that overlap or nearly touch
-/// are one, and past `DAMAGE_REGIONS` the pair that costs the least extra
-/// area is joined. Each is cleared and painted over on its own, so what lies
-/// between them is left alone.
-fn coalesce(damage: &[Rect]) -> Vec<Rect> {
-    let near = |a: Rect, b: Rect| {
-        a.x - DAMAGE_GAP <= b.x + b.width
-            && b.x - DAMAGE_GAP <= a.x + a.width
-            && a.y - DAMAGE_GAP <= b.y + b.height
-            && b.y - DAMAGE_GAP <= a.y + a.height
-    };
-    let area = |rect: Rect| rect.width * rect.height;
-    let mut regions: Vec<Rect> = Vec::new();
-    for mut rect in damage
-        .iter()
-        .copied()
-        .filter(|rect| rect.width > 0.0 && rect.height > 0.0)
-    {
-        while let Some(at) = regions.iter().position(|region| near(*region, rect)) {
-            rect = rect.union(regions.swap_remove(at));
-        }
-        regions.push(rect);
-        while regions.len() > DAMAGE_REGIONS {
-            let waste = |a: usize, b: usize| {
-                area(regions[a].union(regions[b])) - area(regions[a]) - area(regions[b])
-            };
-            let (a, b) = (0..regions.len())
-                .flat_map(|a| (a + 1..regions.len()).map(move |b| (a, b)))
-                .min_by(|x, y| waste(x.0, x.1).total_cmp(&waste(y.0, y.1)))
-                .unwrap();
-            let joined = regions[a].union(regions.swap_remove(b));
-            regions[a] = joined;
-        }
-    }
-    regions
-}
-
 impl CpuRenderer {
     /// A renderer with a default `TextSystem`.
     pub fn new() -> Self {
@@ -579,7 +518,13 @@ impl CpuRenderer {
         // Painting over the last frame: only what the damage shows is drawn.
         let partial = kept && !damage.is_empty();
         let regions = match (kept, damage.is_empty()) {
-            (true, false) => coalesce(damage),
+            (true, false) => {
+                let mut regions = Vec::new();
+                for &rect in damage {
+                    add_damage(&mut regions, rect);
+                }
+                regions
+            }
             _ => vec![Rect {
                 x: 0.0,
                 y: 0.0,

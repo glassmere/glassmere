@@ -910,8 +910,8 @@ impl WindowState {
                 // clock where the adapter can; nothing is measured until an
                 // inspector is open.
                 required_features: adapter.features() & wgpu::Features::TIMESTAMP_QUERY,
-                memory_hints: diagnostics::memory_hints(options.memory_policy.hints()),
-                required_limits: diagnostics::device_limits(options.limits()),
+                memory_hints: options.memory_policy.hints(),
+                required_limits: options.limits(),
                 ..Default::default()
             })
             .await?;
@@ -928,8 +928,7 @@ impl WindowState {
             .find(wgpu::TextureFormat::is_srgb)
             .ok_or("No sRGB surface format")?;
         config.present_mode = wgpu::PresentMode::Fifo;
-        config.desired_maximum_frame_latency =
-            diagnostics::frame_latency(options.maximum_frame_latency.max(1));
+        config.desired_maximum_frame_latency = options.maximum_frame_latency.max(1);
         surface.configure(&device, &config);
         crate::startup_stage("presentation_buffers");
         diagnostics::checkpoint("presentation_buffers", Some(&device));

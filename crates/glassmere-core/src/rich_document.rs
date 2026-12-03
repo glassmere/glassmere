@@ -339,7 +339,7 @@ impl Default for RichDocument {
     }
 }
 
-fn word_class(ch: char) -> u8 {
+pub(crate) fn word_class(ch: char) -> u8 {
     if ch.is_alphanumeric() || ch == '_' {
         2
     } else if ch.is_whitespace() {

@@ -32,15 +32,6 @@ fn contains(text: &str, filter: &str) -> bool {
     text.to_lowercase().contains(filter)
 }
 
-fn hex(color: Color) -> String {
-    let Color(r, g, b, a) = color;
-    if a == 255 {
-        format!("#{r:02x}{g:02x}{b:02x}")
-    } else {
-        format!("#{r:02x}{g:02x}{b:02x}{a:02x}")
-    }
-}
-
 fn parse_hex(text: &str) -> Option<Color> {
     let digits = text.trim().trim_start_matches('#');
     if !(digits.len() == 6 || digits.len() == 8) || !digits.is_ascii() {
@@ -583,7 +574,7 @@ impl<M: 'static> PropertyGrid<'_, '_, M> {
                         ui.context.tr("glassmere-property-mixed", &[]),
                     )
                 } else {
-                    (hex(value), "#rrggbb".to_owned())
+                    (value.hex(), "#rrggbb".to_owned())
                 };
                 let field = Style {
                     grow: 1.0,
