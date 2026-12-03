@@ -468,6 +468,17 @@ fn error_of(text: &str) -> StyleSheetError {
 }
 
 #[test]
+fn a_color_of_non_ascii_text_is_an_error_not_a_panic() {
+    // Six and eight bytes, with a two-byte character across a channel boundary.
+    for value in ["#aéaaa", "#aaaaaéa"] {
+        assert_eq!(
+            error_of(&format!("class a {{ background: {value} }}")).message,
+            format!("color `{value}` must be #rrggbb or #rrggbbaa")
+        );
+    }
+}
+
+#[test]
 fn variables_are_declared_once_and_stand_in_for_any_value() {
     let sheet = StyleSheet::parse(
         r#"

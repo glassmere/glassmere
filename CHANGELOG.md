@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0 a breaking change raises the minor version; see [API stability](docs/api-stability.md).
 
+## [Unreleased]
+
+### Fixed
+
+- A style sheet color with non-ASCII text, such as `#aéaaa`, is reported as an error instead of panicking.
+
 ## [0.1.9] - 2026-11-29
 
 ### Added
