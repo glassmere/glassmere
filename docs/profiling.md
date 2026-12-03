@@ -65,23 +65,17 @@ It then says for each scenario whether the difference is real or within the nois
 
 ## Flamegraphs: where the time goes
 
-The `profile` binary runs one scenario for five seconds, or for `--seconds N`. On Linux and macOS it can sample itself and write a flamegraph:
-
-```sh
-cargo run -p glassmere-bench --profile profiling --bin profile -- editor/type --flamegraph type.svg
-```
-
-Open the SVG in a browser. The width of a box is the share of samples with that function on the stack; click one to zoom into it. Read it from the bottom for the wide boxes, then up into whichever is wider than it should be.
-
-The `profiling` profile is the release build with line tables, so that stacks have names. Always profile with it: a debug build spends its time in different places.
-
-On Windows the sampler is not available, because it reads the stack from a signal handler, and `--flamegraph` and `--folded` stop with an error saying so. Run the same binary without them under a profiler that samples from outside, for example `samply`:
+The `profile` binary runs one scenario for five seconds, or for `--seconds N`, to be sampled from outside, for example by `samply`, which runs on Windows, Linux and macOS and shows a flame graph:
 
 ```sh
 cargo install samply
 cargo build -p glassmere-bench --profile profiling --bin profile
-samply record target/profiling/profile.exe editor/type --seconds 10
+samply record target/profiling/profile editor/type --seconds 10
 ```
+
+The width of a box is the share of samples with that function on the stack. Read it from the bottom for the wide boxes, then up into whichever is wider than it should be. On Windows the binary is `target/profiling/profile.exe`.
+
+The `profiling` profile is the release build with line tables, so that stacks have names. Always profile with it: a debug build spends its time in different places.
 
 To profile an application instead of a scenario, add this profile to the application's own `Cargo.toml` (the one in this workspace is not inherited by an application), build with `--profile profiling` and record it the same way:
 
@@ -105,8 +99,6 @@ callgrind_annotate relayout.out | head -40
 Callgrind, part of Valgrind, reports instructions executed, in total and for each function, and the totals of two runs of the same build agree to a fraction of a percent. `--toggle-collect='profile::run'` counts only the steps: not building the scenario, which for a tree of 100,000 nodes is most of the run, and not the steps that warm it up. Compare the total before and after a change; `callgrind_annotate --inclusive=yes` shows the cost of a function with everything it calls. It runs the program many times slower, so keep `--steps` small.
 
 `valgrind --tool=dhat` on the same command counts allocations and says where they are made.
-
-`--folded FILE` writes the sampled stacks themselves, one a line with its count, outermost frame first and each frame as `function@file:line` where the file and line are known. That is the form flamegraph tools and [speedscope](https://www.speedscope.app) read, and a few lines of script over it give the time in each function alone, which a flamegraph only shows as the part of a box with nothing above it.
 
 ## Checking that nothing else changed
 

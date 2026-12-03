@@ -5,10 +5,6 @@ param(
     [switch]$TraceStages,
     [switch]$Stress,
     [ValidateRange(2, 100000)] [int]$StressFrames = 600,
-    [ValidateSet('default', 'memory', 'compact')]
-    [string]$MemoryProfile = 'default',
-    [ValidateSet(1, 2)] [int]$FrameLatency = 1,
-    [ValidateRange(16, 1000000)] [int]$BindingLimit = 4096,
     [int]$SettleSeconds = 4
 )
 $ErrorActionPreference = 'Stop'
@@ -45,9 +41,6 @@ function Read-ProbeMemory([System.Diagnostics.Process]$Process, [string]$Stage) 
     $memory = [GuiMemoryCounters]::Read($Process.Handle)
     [pscustomobject]@{
         Backend = $Backend
-        MemoryProfile = $MemoryProfile
-        FrameLatency = $FrameLatency
-        BindingLimit = $BindingLimit
         Stage = $Stage
         ProcessId = $Process.Id
         PrivateWorkingSetMiB = [math]::Round($memory.PrivateWorkingSetSize.ToUInt64() / 1MB, 2)
@@ -64,10 +57,6 @@ $probeInfo.CreateNoWindow = $true
 $probeInfo.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden
 if ($Backend -eq 'auto') { $probeInfo.EnvironmentVariables.Remove('WGPU_BACKEND') }
 else { $probeInfo.EnvironmentVariables['WGPU_BACKEND'] = $Backend }
-if ($MemoryProfile -eq 'default') { $probeInfo.EnvironmentVariables.Remove('GLASSMERE_MEMORY_PROFILE') }
-else { $probeInfo.EnvironmentVariables['GLASSMERE_MEMORY_PROFILE'] = $MemoryProfile }
-$probeInfo.EnvironmentVariables['GLASSMERE_FRAME_LATENCY'] = [string]$FrameLatency
-$probeInfo.EnvironmentVariables['GLASSMERE_BINDING_LIMIT'] = [string]$BindingLimit
 if ($TraceStages) {
     $probeInfo.EnvironmentVariables['GLASSMERE_MEMORY_TRACE'] = '1'
     $probeInfo.RedirectStandardInput = $true

@@ -5,7 +5,7 @@ use glassmere_core::{
     Action, App, AppDriver, Context, Event, FrameStats, Key, MonospaceMeasurer, NodeId,
     NodeSnapshot, TextEdit,
 };
-use glassmere_scene::{Brush, Cap, Color, FillRule, Join, Point, Primitive, Rect, Size};
+use glassmere_scene::{Brush, Cap, FillRule, Join, Point, Primitive, Rect, Size};
 use std::{any::Any, path::Path};
 
 /// Erases the app's message type, so `Harness<S>` needs no bound on `S`.
@@ -333,7 +333,7 @@ impl<S> Harness<S> {
                     rect: r,
                     color,
                     radius,
-                } => format!("Quad {} {} r={radius:.1}", rect(*r), hex(*color)),
+                } => format!("Quad {} {} r={radius:.1}", rect(*r), color.hex()),
                 Primitive::Gradient {
                     rect: r,
                     radius,
@@ -351,7 +351,7 @@ impl<S> Harness<S> {
                     to.y,
                     stops
                         .iter()
-                        .map(|stop| format!("{:.2}:{}", stop.at, hex(stop.color)))
+                        .map(|stop| format!("{:.2}:{}", stop.at, stop.color.hex()))
                         .collect::<Vec<_>>()
                         .join(" ")
                 ),
@@ -366,7 +366,7 @@ impl<S> Harness<S> {
                 } => format!(
                     "Shadow {} r={radius:.1} {} blur={blur:.1} spread={spread:.1} at={:.1},{:.1}{}",
                     rect(*r),
-                    hex(*color),
+                    color.hex(),
                     offset.x,
                     offset.y,
                     if *inset { " inset" } else { "" }
@@ -379,7 +379,7 @@ impl<S> Harness<S> {
                     fill.as_ref().map_or_else(String::new, |fill| format!(
                         " fill={}{}",
                         match &fill.brush {
-                            Brush::Solid(color) => hex(*color),
+                            Brush::Solid(color) => color.hex(),
                             Brush::Linear { .. } => "linear".to_string(),
                             Brush::Radial { .. } => "radial".to_string(),
                             _ => "unknown".to_string(),
@@ -393,7 +393,7 @@ impl<S> Harness<S> {
                     stroke.as_ref().map_or_else(String::new, |stroke| format!(
                         " stroke={:.1} {}{}{}{}",
                         stroke.width,
-                        hex(stroke.color),
+                        stroke.color.hex(),
                         if stroke.join == Join::Miter {
                             String::new()
                         } else {
@@ -415,7 +415,7 @@ impl<S> Harness<S> {
                     text,
                     font_size,
                     color,
-                } => format!("Text {} {font_size:.1} {text:?} {}", rect(*r), hex(*color)),
+                } => format!("Text {} {font_size:.1} {text:?} {}", rect(*r), color.hex()),
                 Primitive::StyledText {
                     rect: r,
                     text,
@@ -426,7 +426,7 @@ impl<S> Harness<S> {
                     rect(*r),
                     style.font_size,
                     style.family,
-                    hex(*color)
+                    color.hex()
                 ),
                 Primitive::RichText {
                     rect: r,
@@ -442,7 +442,7 @@ impl<S> Harness<S> {
                         .iter()
                         .map(|span| span.text.as_str())
                         .collect::<String>(),
-                    hex(*color)
+                    color.hex()
                 ),
                 Primitive::Image {
                     rect: r,
@@ -457,7 +457,7 @@ impl<S> Harness<S> {
                     image.size().height,
                     if image.is_vector() { " vector" } else { "" },
                     rect(*source),
-                    tint.map_or_else(String::new, |tint| format!(" tint={}", hex(tint)))
+                    tint.map_or_else(String::new, |tint| format!(" tint={}", tint.hex()))
                 ),
                 Primitive::PushClip(r) => format!("PushClip {}", rect(*r)),
                 Primitive::PopClip => "PopClip".into(),
@@ -492,13 +492,6 @@ impl<S> Harness<S> {
 
 fn rect(r: Rect) -> String {
     format!("{:.1},{:.1} {:.1}×{:.1}", r.x, r.y, r.width, r.height)
-}
-fn hex(c: Color) -> String {
-    if c.3 == 255 {
-        format!("#{:02x}{:02x}{:02x}", c.0, c.1, c.2)
-    } else {
-        format!("#{:02x}{:02x}{:02x}{:02x}", c.0, c.1, c.2, c.3)
-    }
 }
 
 impl<A: App> Harness<A> {

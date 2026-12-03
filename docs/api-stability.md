@@ -10,7 +10,9 @@ An application is written against these crates' signatures. This says which of t
 UPDATE_SNAPSHOTS=1 cargo test -p glassmere --test api
 ```
 
-The diff is then part of the change, to be read and explained. Anything that appears there is public; anything else is not, whatever its visibility says.
+The diff is then part of the change, to be read and explained. Anything that appears there is public, except what is marked `#[doc(hidden)]` or sits in a hidden module; anything else is not, whatever its visibility says.
+
+Hidden items are what the framework's own crates share, and promise an application nothing. Cargo may still pair one crate with a later patch of another, so a hidden item that another crate uses changes only with the minor version. `cargo semver-checks` does not look at them, so the snapshot's diff is where to notice.
 
 ## Tiers
 

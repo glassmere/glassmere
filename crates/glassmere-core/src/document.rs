@@ -1,5 +1,6 @@
 //! The app-owned text document behind code editors and text areas: a rope,
 //! one or more selections and edit-based undo. Offsets are `char` indexes.
+use crate::rich_document::word_class;
 use crate::{Indentation, Motion, Selection};
 use alloc::borrow::ToOwned;
 use alloc::format;
@@ -82,16 +83,6 @@ struct Widest {
     columns: usize,
     /// The tab width the columns were counted with.
     tab: usize,
-}
-
-fn word_class(ch: char) -> u8 {
-    if ch.is_alphanumeric() || ch == '_' {
-        2
-    } else if ch.is_whitespace() {
-        0
-    } else {
-        1
-    }
 }
 
 impl TextDocument {

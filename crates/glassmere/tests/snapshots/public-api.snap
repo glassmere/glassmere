@@ -2425,6 +2425,7 @@ glassmere-scene   const Color::WHITE: Self
 glassmere-scene   const Dash::MAX_COUNT: usize
 glassmere-scene   const fn Color::rgb(r: u8, g: u8, b: u8) -> Self
 glassmere-scene   const fn Size::new(width: f32, height: f32) -> Self
+glassmere-scene   const fn filter::Premultiply::new() -> Self #[cfg(feature = "std")]
 glassmere-scene   field Affine::a: f32
 glassmere-scene   field Affine::b: f32
 glassmere-scene   field Affine::c: f32
@@ -2489,6 +2490,7 @@ glassmere-scene   field TextStyle::line_height: f32
 glassmere-scene   field TextStyle::rtl: bool
 glassmere-scene   field TextStyle::weight: u16
 glassmere-scene   field TextStyle::wrap: TextWrap
+glassmere-scene   field filter::Premultiply::evaluated: usize
 glassmere-scene   fn Affine::about(self, pivot: Point) -> Self
 glassmere-scene   fn Affine::apply(self, point: Point) -> Point
 glassmere-scene   fn Affine::is_identity(self) -> bool
@@ -2496,6 +2498,7 @@ glassmere-scene   fn Affine::rotate(degrees: f32) -> Self
 glassmere-scene   fn Affine::scale(x: f32, y: f32) -> Self
 glassmere-scene   fn Affine::then(self, next: Self) -> Self
 glassmere-scene   fn Affine::translate(x: f32, y: f32) -> Self
+glassmere-scene   fn Color::hex(self) -> String #[doc(hidden)]
 glassmere-scene   fn Color::linear(self) -> [f32; 4]
 glassmere-scene   fn Dash::new(lengths: impl Into<Vec<f32>>) -> Self
 glassmere-scene   fn Dash::pattern(&self) -> Option<Vec<f32>>
@@ -2549,6 +2552,10 @@ glassmere-scene   fn TextSpan::new(text: impl Into<String>) -> Self
 glassmere-scene   fn TextSpan::weight(mut self, weight: u16) -> Self
 glassmere-scene   fn VectorImage::rasterize(&self, width: u32, height: u32) -> Vec<u8>
 glassmere-scene   fn VectorImage::size(&self) -> Size
+glassmere-scene   fn filter::Premultiply::convert(&mut self, channel: u8, alpha: u8, tables: &impl Srgb) -> u8 #[cfg(feature = "std")]
+glassmere-scene   fn filter::Srgb::decode(&self) -> &[u16; 256]
+glassmere-scene   fn filter::Srgb::encode(&self) -> &[u8; 4096]
+glassmere-scene   fn filter::Srgb::premultiplied(&self, channel: u8, alpha: u8) -> u8
 glassmere-scene   variant Affinity::Downstream
 glassmere-scene   variant Affinity::Upstream
 glassmere-scene   variant Brush::Linear { from: Point, to: Point, stops: Vec<GradientStop> }
@@ -2600,6 +2607,12 @@ glassmere-scene enum Primitive #[derive(Clone, Debug, PartialEq)] #[non_exhausti
 glassmere-scene enum Segment #[derive(Clone, Copy, Debug, PartialEq)] #[non_exhaustive]
 glassmere-scene enum TextAlign #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 glassmere-scene enum TextWrap #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)] #[non_exhaustive]
+glassmere-scene fn add_damage(regions: &mut Vec<Rect>, mut rect: Rect) #[doc(hidden)]
+glassmere-scene fn filter::decode_table() -> [u16; 256] #[cfg(feature = "std")]
+glassmere-scene fn filter::encode_table() -> [u8; 4096] #[cfg(feature = "std")]
+glassmere-scene fn filter::encoded(linear: f32) -> u8 #[cfg(feature = "std")]
+glassmere-scene fn filter::halve<T: Srgb>(src: &[u8], width: u32, height: u32, axes: [bool; 2], premultiply: Option<&mut Premultiply>, tables: &T, halved: &mut [u8]) #[cfg(feature = "std")]
+glassmere-scene fn filter::halved_side(mut side: u32, drawn: f32) -> u32 #[cfg(feature = "std")]
 glassmere-scene impl Default for Affine
 glassmere-scene impl Default for Fill
 glassmere-scene impl Default for Stroke
@@ -2610,6 +2623,7 @@ glassmere-scene impl TextMeasurer for MonospaceMeasurer
 glassmere-scene impl core::fmt::Debug for Image
 glassmere-scene impl fmt::Display for SvgPathError
 glassmere-scene impl std::error::Error for SvgPathError #[cfg(feature = "std")]
+glassmere-scene mod filter #[cfg(feature = "std")] #[doc(hidden)]
 glassmere-scene struct Affine #[derive(Clone, Copy, Debug, PartialEq)]
 glassmere-scene struct CaretStop #[derive(Clone, Copy, Debug, PartialEq)]
 glassmere-scene struct Color #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -2631,8 +2645,10 @@ glassmere-scene struct TextGeometry #[derive(Clone, Debug, Default, PartialEq)]
 glassmere-scene struct TextLine #[derive(Clone, Debug, PartialEq)]
 glassmere-scene struct TextSpan #[derive(Clone, Debug, Default, PartialEq)]
 glassmere-scene struct TextStyle #[derive(Clone, Debug, PartialEq)]
+glassmere-scene struct filter::Premultiply #[cfg(feature = "std")] #[derive(Default)] (private fields)
 glassmere-scene trait TextMeasurer
 glassmere-scene trait VectorImage: Send + Sync
+glassmere-scene trait filter::Srgb #[cfg(feature = "std")]
 glassmere-scene use Affinity = text::Affinity
 glassmere-scene use Brush = path::Brush
 glassmere-scene use Cap = path::Cap

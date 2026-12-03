@@ -2,6 +2,7 @@
 //! their translucent texels once for each colour, and deciding how long the
 //! filtered texels are worth keeping.
 use super::Gamma;
+use glassmere_scene::filter::{self, Premultiply};
 use std::collections::HashMap;
 use tiny_skia::Pixmap;
 
@@ -22,56 +23,7 @@ pub(crate) struct Raster {
     pub photo: bool,
 }
 
-/// What a translucent texel's colour channel is converted to, for every
-/// channel and alpha that has come up. The result depends on those two bytes
-/// alone, and a photo has a few distinct ones among millions of texels.
-pub(crate) struct Premultiply {
-    /// By `alpha << 8 | channel`; empty until the first conversion.
-    bytes: Vec<u16>,
-    /// How many conversions were worked out rather than looked up.
-    #[cfg(test)]
-    pub(crate) evaluated: usize,
-}
-
-/// A slot of `Premultiply` that has not been worked out. No converted byte is
-/// as large.
-const UNKNOWN: u16 = u16::MAX;
-
-impl Premultiply {
-    pub(crate) const fn new() -> Self {
-        Self {
-            bytes: Vec::new(),
-            #[cfg(test)]
-            evaluated: 0,
-        }
-    }
-
-    /// The colour channel of a texel with `alpha`, stored as the sRGB encoding
-    /// of its premultiplied linear light. `alpha` is neither 0 nor 255: those
-    /// texels need no conversion and are not asked about.
-    #[inline]
-    pub(crate) fn convert(&mut self, channel: u8, alpha: u8, gamma: &Gamma) -> u8 {
-        debug_assert!(!matches!(alpha, 0 | 255));
-        if self.bytes.is_empty() {
-            self.bytes = vec![UNKNOWN; 1 << 16];
-        }
-        let slot = &mut self.bytes[usize::from(alpha) << 8 | usize::from(channel)];
-        if *slot == UNKNOWN {
-            *slot = u16::from(gamma.premultiplied(channel, alpha));
-            #[cfg(test)]
-            {
-                self.evaluated += 1;
-            }
-        }
-        *slot as u8
-    }
-}
-
-/// A box filter over `src`, `width` by `height` premultiplied texels, that
-/// halves the flagged axes in linear light. Odd trailing rows and columns
-/// repeat their last texel. With `premultiply`, translucent texels are
-/// converted as they are read, which is the conversion of the whole image
-/// before filtering without a copy of it.
+/// `filter::halve` into a new pixmap.
 ///
 /// `None` when `src` is not `width` by `height` texels, or when the result
 /// cannot be allocated.
@@ -83,95 +35,25 @@ pub(crate) fn halve(
     premultiply: Option<&mut Premultiply>,
     gamma: &Gamma,
 ) -> Option<Pixmap> {
-    let (columns, rows) = (width as usize, height as usize);
-    if columns.checked_mul(rows)?.checked_mul(4)? != src.len() {
+    if (width as usize)
+        .checked_mul(height as usize)?
+        .checked_mul(4)?
+        != src.len()
+    {
         return None;
     }
     let (across, down) = (1 + u32::from(axes[0]), 1 + u32::from(axes[1]));
     let mut halved = Pixmap::new(width.div_ceil(across), height.div_ceil(down))?;
-    match axes {
-        [true, true] => halve_into::<2, 2>(src, columns, rows, premultiply, gamma, &mut halved),
-        [true, false] => halve_into::<2, 1>(src, columns, rows, premultiply, gamma, &mut halved),
-        [false, true] => halve_into::<1, 2>(src, columns, rows, premultiply, gamma, &mut halved),
-        [false, false] => halve_into::<1, 1>(src, columns, rows, premultiply, gamma, &mut halved),
-    }
+    filter::halve(
+        src,
+        width,
+        height,
+        axes,
+        premultiply,
+        gamma,
+        halved.data_mut(),
+    );
     Some(halved)
-}
-
-/// `halve` for `ACROSS` by `DOWN` texels to one, written into `halved`.
-fn halve_into<const ACROSS: usize, const DOWN: usize>(
-    src: &[u8],
-    columns: usize,
-    rows: usize,
-    premultiply: Option<&mut Premultiply>,
-    gamma: &Gamma,
-    halved: &mut Pixmap,
-) {
-    // Opaque and clear texels are read as they are, which is most of them.
-    let plain = |texel: &[u8]| {
-        [
-            gamma.linear[usize::from(texel[0])],
-            gamma.linear[usize::from(texel[1])],
-            gamma.linear[usize::from(texel[2])],
-            u16::from(texel[3]),
-        ]
-    };
-    match premultiply {
-        None => sum_taps::<ACROSS, DOWN>(src, columns, rows, plain, gamma, halved),
-        Some(premultiply) => {
-            let converting = |texel: &[u8]| {
-                let alpha = texel[3];
-                if matches!(alpha, 0 | 255) {
-                    return plain(texel);
-                }
-                [
-                    gamma.linear[usize::from(premultiply.convert(texel[0], alpha, gamma))],
-                    gamma.linear[usize::from(premultiply.convert(texel[1], alpha, gamma))],
-                    gamma.linear[usize::from(premultiply.convert(texel[2], alpha, gamma))],
-                    u16::from(alpha),
-                ]
-            };
-            sum_taps::<ACROSS, DOWN>(src, columns, rows, converting, gamma, halved);
-        }
-    }
-}
-
-/// The mean of the `ACROSS` by `DOWN` texels under each texel of `halved`,
-/// `light` being a texel's linear colour in 12 bits and its alpha.
-fn sum_taps<const ACROSS: usize, const DOWN: usize>(
-    src: &[u8],
-    columns: usize,
-    rows: usize,
-    mut light: impl FnMut(&[u8]) -> [u16; 4],
-    gamma: &Gamma,
-    halved: &mut Pixmap,
-) {
-    let taps = (ACROSS * DOWN) as u32;
-    let mean = |total: u32| ((total + taps / 2) / taps) as usize;
-    let stride = columns * 4;
-    let row = halved.width() as usize * 4;
-    for (y, line) in halved.data_mut().chunks_exact_mut(row).enumerate() {
-        // Past the last row, the last row again.
-        let lines: [&[u8]; DOWN] = std::array::from_fn(|dy| {
-            let at = (DOWN * y + dy).min(rows - 1);
-            &src[at * stride..][..stride]
-        });
-        for (x, pixel) in line.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-            let mut sum = [0u32; 4];
-            for line in lines {
-                for dx in 0..ACROSS {
-                    let at = (ACROSS * x + dx).min(columns - 1) * 4;
-                    for (total, value) in sum.iter_mut().zip(light(&line[at..][..4])) {
-                        *total += u32::from(value);
-                    }
-                }
-            }
-            for (channel, total) in pixel[..3].iter_mut().zip(sum) {
-                *channel = gamma.back[mean(total)];
-            }
-            pixel[3] = mean(sum[3]) as u8;
-        }
-    }
 }
 
 /// Lets go of the rasters that have gone unused for long enough, and then,
