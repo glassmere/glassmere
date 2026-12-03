@@ -19,11 +19,6 @@ fn env_path(name: &str) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-/// Whether this process runs under the development runner.
-pub fn active() -> bool {
-    env_path(STATE_ENV).is_some()
-}
-
 /// Whether the runner may ask this process to stop through a file. The host
 /// reads it once, not on every event.
 pub(crate) fn watching() -> bool {

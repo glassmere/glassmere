@@ -97,6 +97,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `TextDocument::rope`. Use `TextDocument`'s own text methods.
 - `Harness::state_mut`. Use `Harness::app_mut`.
 - `Path::dashed`, `Path::with_cap`, `Path::with_join`, `Path::cap`, `Path::join`, `LineCap` and `LineJoin`, added in 0.1.9. A stroke says how it ends, turns and dashes: `Stroke::cap`, `Stroke::join` and `Stroke::dash`, drawn the same way by every renderer.
+- `glassmere_win32::CaptionEvent` and `Caption::take`. Use `Caption::take_input`, which reports the same events as `CaptionInput`, and the presses besides.
+- `hot::active`. Nothing called it. The development runner sets the variable named by `hot::STATE_ENV`.
 
 ### Fixed
 

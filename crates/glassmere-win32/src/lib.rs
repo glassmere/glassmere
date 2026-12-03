@@ -34,18 +34,6 @@ use windows_sys::Win32::{
     },
 };
 
-/// Where the pointer went over the caption buttons: [`CaptionInput`] without
-/// the presses, as [`Caption::take`] reports it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CaptionEvent {
-    /// The pointer is over a button, at this point in client pixels.
-    Hover(i32, i32),
-    /// Windows sent `WM_NCMOUSELEAVE` to the window: the pointer left the
-    /// non-client area it was tracking. Every such message is reported,
-    /// whether or not the pointer had been over a button.
-    Left,
-}
-
 /// What the window procedure saw over the caption buttons. The framework
 /// does not hear of it otherwise: while the buttons are part of the caption
 /// as far as Windows is concerned, no ordinary mouse message arrives there.
@@ -189,18 +177,6 @@ impl Caption {
     /// Where the close button is, as `set_maximize`.
     pub fn set_close(&self, button: Option<(i32, i32, i32, i32)>) {
         self.shared.set(2, button);
-    }
-
-    /// Where the pointer went since the last call, leaving out presses.
-    pub fn take(&self) -> Vec<CaptionEvent> {
-        self.take_input()
-            .into_iter()
-            .filter_map(|input| match input {
-                CaptionInput::Hover(x, y) => Some(CaptionEvent::Hover(x, y)),
-                CaptionInput::Left => Some(CaptionEvent::Left),
-                _ => None,
-            })
-            .collect()
     }
 
     /// What the window procedure saw since the last call, in order.
