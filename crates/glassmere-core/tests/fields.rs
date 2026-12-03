@@ -1102,3 +1102,52 @@ fn a_number_range_the_fields_make_empty_or_not_a_number_does_not_stop_a_frame() 
     assert_eq!(options.constrain(4.0), 4.0);
     assert_eq!(options.constrain(30.0), 10.0);
 }
+
+#[test]
+fn escape_in_a_field_that_is_not_composing_closes_the_dialog_around_it() {
+    struct Rename {
+        open: bool,
+        name: String,
+    }
+    let mut app = Driven::new(
+        ROOT,
+        Rename {
+            open: true,
+            name: String::new(),
+        },
+        |state: &Rename, ui: &mut Ui<'_, Msg<Rename>>| {
+            ui.dialog(
+                "rename",
+                state.open,
+                glassmere_core::DialogOptions::new("Rename"),
+                on(|s: &mut Rename, open: bool| s.open = open),
+                |ui| {
+                    ui.keyed("name", |ui| {
+                        ui.text_input(
+                            "Name",
+                            &state.name,
+                            on(|s: &mut Rename, name: String| s.name = name),
+                        );
+                    });
+                },
+            );
+        },
+    );
+    let name = app
+        .context
+        .find(&["$dialog:rename", "$panel", "name"])
+        .unwrap();
+    app.context.action(name, Action::Focus);
+    // The input method is composing: Escape is its to cancel.
+    app.context.event(Event::Text(TextEdit::Preedit {
+        text: "ni".into(),
+        selection: None,
+    }));
+    assert!(key(&mut app.context, Key::Escape));
+    app.frame();
+    assert!(!app.context.composing_text());
+    assert!(app.state().open);
+    key(&mut app.context, Key::Escape);
+    app.frame();
+    assert!(!app.state().open);
+}

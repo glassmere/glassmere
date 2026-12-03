@@ -277,7 +277,7 @@ impl Context {
                 }
                 if node.kind == Kind::DockHandle {
                     let (origin, _) = self.handle_rect(hit)?;
-                    self.focus_control(hit);
+                    self.focus_in_place(hit);
                     self.captured = Some(hit);
                     self.dock_grab = Some(DockGrab {
                         handle: hit,

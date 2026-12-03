@@ -430,7 +430,7 @@ impl Context {
                     _ => 1,
                 };
                 state.last_click = Some((now, point, count));
-                self.focus_control(id);
+                self.focus_in_place(id);
                 self.captured = Some(id);
                 self.rich_op(
                     id,

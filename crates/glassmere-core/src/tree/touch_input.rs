@@ -625,7 +625,7 @@ impl Context {
         {
             return false;
         }
-        self.focus_control(id);
+        self.focus_in_place(id);
         self.editor_pointer(id, position, false);
         let back = crate::TextEdit::Move {
             direction: crate::TextMove::Left,

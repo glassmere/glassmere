@@ -3,7 +3,8 @@ mod support;
 use glassmere_core::app::Action as Message;
 use glassmere_core::{
     Action, CellEditor, CellValue, Event, GridColumn, GridModel, GridMsg, GridState, ItemId, Key,
-    ListModel, NodeId, NumberOptions, SortDirection, TextEdit, Ui, VirtualListOptions,
+    ListModel, MenuItem, NodeId, NumberOptions, SortDirection, Style, TextEdit, Ui,
+    VirtualListOptions,
 };
 use glassmere_scene::{Point, Size};
 use support::{Driven, act};
@@ -118,6 +119,33 @@ fn table_view(state: &Table, ui: &mut Ui<'_, Message<Table>>) {
     ui.button("after");
 }
 
+/// Twenty people in a grid whose age column edits with `age`.
+fn table(age: NumberOptions) -> Table {
+    Table {
+        model: People {
+            columns: vec![
+                GridColumn::new("Name", 160.0).editor(CellEditor::Text),
+                GridColumn::new("City", 120.0)
+                    .editor(CellEditor::Choice(CITIES.map(String::from).to_vec())),
+                GridColumn::new("Age", 100.0).editor(CellEditor::number(age)),
+                GridColumn::new("Active", 80.0).editor(CellEditor::Bool),
+                GridColumn::new("Id", 80.0),
+            ],
+            rows: (0..20)
+                .map(|row| Person {
+                    name: format!("Person {row}"),
+                    city: row % 3,
+                    age: 30.0 + row as f64,
+                    active: false,
+                })
+                .collect(),
+        },
+        grid: GridState::default(),
+        edited: Vec::new(),
+        activated: Vec::new(),
+    }
+}
+
 struct App {
     driven: Driven<Table>,
 }
@@ -128,33 +156,7 @@ impl App {
     }
 
     fn with_age(age: NumberOptions) -> Self {
-        let mut driven = Driven::new(
-            ROOT,
-            Table {
-                model: People {
-                    columns: vec![
-                        GridColumn::new("Name", 160.0).editor(CellEditor::Text),
-                        GridColumn::new("City", 120.0)
-                            .editor(CellEditor::Choice(CITIES.map(String::from).to_vec())),
-                        GridColumn::new("Age", 100.0).editor(CellEditor::number(age)),
-                        GridColumn::new("Active", 80.0).editor(CellEditor::Bool),
-                        GridColumn::new("Id", 80.0),
-                    ],
-                    rows: (0..20)
-                        .map(|row| Person {
-                            name: format!("Person {row}"),
-                            city: row % 3,
-                            age: 30.0 + row as f64,
-                            active: false,
-                        })
-                        .collect(),
-                },
-                grid: GridState::default(),
-                edited: Vec::new(),
-                activated: Vec::new(),
-            },
-            table_view,
-        );
+        let mut driven = Driven::new(ROOT, table(age), table_view);
         let rows = driven.context.find(&["grid", "$rows"]).unwrap();
         driven.context.action(rows, Action::Focus);
         driven.state_mut().grid.rows.select(Some(ItemId(0)));
@@ -868,4 +870,33 @@ mod filtering {
             "the view declared {declared} times in 6 batches"
         );
     }
+}
+
+#[test]
+fn typing_while_a_context_menu_is_open_over_the_grid_edits_nothing() {
+    let view = |state: &Table, ui: &mut Ui<'_, Message<Table>>| {
+        ui.keyed("area", |ui| {
+            ui.context_menu(
+                &[MenuItem::new("Delete")],
+                Style::default(),
+                |_| act(|_: &mut Table| {}),
+                |ui| table_view(state, ui),
+            );
+        });
+    };
+    let mut driven = Driven::new(ROOT, table(NumberOptions::default()), view);
+    let rows = driven.context.find(&["area", "grid", "$rows"]).unwrap();
+    driven.context.action(rows, Action::Focus);
+    let at = driven.context.node(rows).unwrap().bounds;
+    driven.context.event(Event::ContextMenu(Point {
+        x: at.x + 20.0,
+        y: at.y + 10.0,
+    }));
+    driven.frame();
+    assert!(driven.context.find(&["area", "$popup"]).is_some());
+    assert!(
+        !driven
+            .context
+            .event(Event::Text(TextEdit::Insert("Z".into())))
+    );
 }
