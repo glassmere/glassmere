@@ -2836,7 +2836,6 @@ glassmere-winit enum GraphicsBackend #[derive(Clone, Copy, Debug, Default, Eq, P
 glassmere-winit enum Placement #[derive(Clone, Debug, Default, Eq, PartialEq)] #[non_exhaustive]
 glassmere-winit enum ThemeChoice #[derive(Clone, Debug, PartialEq)] #[non_exhaustive]
 glassmere-winit fn follow_system_reduced_motion(follow: bool)
-glassmere-winit fn hot::active() -> bool
 glassmere-winit fn hot::saved_state() -> Option<String>
 glassmere-winit fn locale_direction(locale: &str) -> glassmere_core::Direction
 glassmere-winit fn run<A: App>(options: AppOptions, app: A) -> Result<()>
@@ -2991,16 +2990,12 @@ glassmere-image struct Loader (private fields)
 glassmere-win32   fn Caption::set_close(&self, button: Option<(i32, i32, i32, i32)>)
 glassmere-win32   fn Caption::set_maximize(&self, button: Option<(i32, i32, i32, i32)>)
 glassmere-win32   fn Caption::set_minimize(&self, button: Option<(i32, i32, i32, i32)>)
-glassmere-win32   fn Caption::take(&self) -> Vec<CaptionEvent>
 glassmere-win32   fn Caption::take_input(&self) -> Vec<CaptionInput>
 glassmere-win32   fn MenuBar::set_dark(&mut self, dark: bool) #[cfg(feature = "menu")]
-glassmere-win32   variant CaptionEvent::Hover(i32, i32)
-glassmere-win32   variant CaptionEvent::Left
 glassmere-win32   variant CaptionInput::Down(i32, i32)
 glassmere-win32   variant CaptionInput::Hover(i32, i32)
 glassmere-win32   variant CaptionInput::Left
 glassmere-win32   variant CaptionInput::Up(i32, i32)
-glassmere-win32 enum CaptionEvent #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 glassmere-win32 enum CaptionInput #[derive(Clone, Copy, Debug, Eq, PartialEq)] #[non_exhaustive]
 glassmere-win32 fn animations_disabled() -> Option<bool>
 glassmere-win32 fn attach(window: isize) -> Option<Caption>
