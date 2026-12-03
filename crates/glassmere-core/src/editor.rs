@@ -137,6 +137,9 @@ pub(crate) struct Editor {
     composition: Option<Composition>,
     undo: VecDeque<Snapshot>,
     redo: VecDeque<Snapshot>,
+    /// Where the run of typed characters ends: one typed there belongs to the
+    /// same undo step.
+    typed_to: Option<usize>,
     pub geometry: TextGeometry,
     pub scroll_x: f32,
     geometry_key: Option<(String, TextStyle)>,
@@ -255,6 +258,7 @@ impl Editor {
             composition: None,
             undo: VecDeque::new(),
             redo: VecDeque::new(),
+            typed_to: None,
             geometry: TextGeometry::default(),
             scroll_x: 0.0,
             geometry_key: None,
@@ -299,6 +303,7 @@ impl Editor {
             self.composition = None;
             self.undo.clear();
             self.redo.clear();
+            self.typed_to = None;
         }
     }
 
@@ -418,9 +423,13 @@ impl Editor {
         let range = self.selection.range();
         let mut text = self.text.clone();
         text.replace_range(range.clone(), &replacement);
+        let typed = replacement.chars().count() == 1;
+        let continues = typed && range.is_empty() && self.typed_to == Some(range.start);
         if text != self.text {
-            let snapshot = self.snapshot();
-            Self::push_history(&mut self.undo, snapshot);
+            if !continues {
+                let snapshot = self.snapshot();
+                Self::push_history(&mut self.undo, snapshot);
+            }
             self.redo.clear();
             self.text = text;
         }
@@ -429,6 +438,7 @@ impl Editor {
             anchor: cursor,
             cursor,
         };
+        self.typed_to = typed.then_some(cursor);
     }
 
     fn adjacent(&self, right: bool, word: bool) -> usize {
@@ -583,6 +593,16 @@ impl Editor {
             self.affinity,
         );
         let moving = matches!(edit, TextEdit::Move { .. });
+        if matches!(
+            edit,
+            TextEdit::Move { .. }
+                | TextEdit::Select { .. }
+                | TextEdit::SelectAll
+                | TextEdit::Undo
+                | TextEdit::Redo
+        ) {
+            self.typed_to = None;
+        }
         let typed = matches!(edit, TextEdit::Insert(_) | TextEdit::Commit(_));
         match edit {
             TextEdit::Preedit { text, selection } => {

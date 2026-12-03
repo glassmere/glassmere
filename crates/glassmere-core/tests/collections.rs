@@ -2,12 +2,13 @@ mod support;
 
 use glassmere_core::app::Action as Message;
 use glassmere_core::{
-    Action, Event, GridColumn, GridModel, GridMsg, GridState, ItemId, ItemOrder, Key, ListModel,
-    ListState, ModelError, SortDirection, TreeItem, TreeModel, Ui, VirtualListOptions,
+    Action, Event, GridColumn, GridModel, GridMsg, GridState, ItemId, ItemOrder, Key, Length,
+    ListModel, ListState, MenuItem, ModelError, SortDirection, Style, TreeItem, TreeModel, Ui,
+    VirtualListOptions,
 };
 use glassmere_scene::{Point, Size};
 use std::cell::Cell;
-use support::{Driven, act};
+use support::{Driven, act, center};
 
 const ROOT: Size = Size::new(500.0, 500.0);
 
@@ -455,4 +456,52 @@ fn stable_selection_outlives_unrealized_nodes_and_reorder_preserves_anchor() {
     driven.frame();
     assert_eq!(driven.state().list.selected(), None);
     assert_eq!(offset(&driven), 0.0);
+}
+
+/// A page that scrolls, with a list whose lower part is below its edge and a
+/// context menu around the list.
+fn cut_off_list(state: &Lists, ui: &mut Ui<'_, Message<Lists>>) {
+    ui.keyed("page", |ui| {
+        ui.scroll(Style::default().height(Length::Px(500.0)), |ui| {
+            ui.keyed("above", |ui| {
+                ui.column(Style::default().height(Length::Px(300.0)), |_| {});
+            });
+            ui.keyed("area", |ui| {
+                ui.context_menu(
+                    &[MenuItem::new("Delete")],
+                    Style::default(),
+                    |_| act(|_: &mut Lists| {}),
+                    |ui| list_view(state, ui),
+                );
+            });
+        });
+    });
+}
+
+const CUT_OFF_ROW: [&str; 4] = ["page", "area", "list", "item-3"];
+
+#[test]
+fn a_right_click_on_a_row_selects_it_before_the_menu_opens() {
+    let mut driven = Driven::new(ROOT, lists(10), cut_off_list);
+    let at = center(&driven.context, &CUT_OFF_ROW);
+    assert!(driven.context.event(Event::ContextMenu(at)));
+    driven.frame();
+    assert_eq!(driven.state().list.selected(), Some(ItemId(3)));
+    assert!(driven.context.find(&["page", "area", "$popup"]).is_some());
+}
+
+#[test]
+fn a_press_in_a_partly_visible_list_selects_the_row_and_leaves_the_page_where_it_is() {
+    let mut driven = Driven::new(ROOT, lists(10), cut_off_list);
+    let page = driven.context.find(&["page"]).unwrap();
+    let at = center(&driven.context, &CUT_OFF_ROW);
+    driven.context.event(Event::PointerMoved(at));
+    let offset = |driven: &Driven<Lists>| driven.context.node(page).unwrap().scroll.unwrap().offset;
+    driven.context.event(Event::PointerDown);
+    driven.frame();
+    assert_eq!(offset(&driven), 0.0, "the press moved the page");
+    driven.context.event(Event::PointerUp);
+    driven.frame();
+    assert_eq!(offset(&driven), 0.0, "the release moved the page");
+    assert_eq!(driven.state().list.selected(), Some(ItemId(3)));
 }

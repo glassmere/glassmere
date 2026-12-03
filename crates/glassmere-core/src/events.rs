@@ -44,9 +44,9 @@ pub enum UiEvent {
         /// Whether Shift was held.
         shift: bool,
     },
-    /// Text inserted at the focus, as typing or pasting does. Other edits of
-    /// the text (a deletion, a caret move) and the composition and commit of an
-    /// input method are not reported.
+    /// Text typed while focus is inside the area, in a text field or not, or
+    /// pasted into one. Other edits of the text (a deletion, a caret move) and
+    /// the composition and commit of an input method are not reported.
     Text(String),
     /// The widget was activated by Enter or Space on it, or by the Activate
     /// that assistive technology sends. A pointer click is not repeated as

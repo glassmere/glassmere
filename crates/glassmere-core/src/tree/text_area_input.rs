@@ -349,7 +349,7 @@ impl Context {
                 };
                 area.last_click = Some((now, point, count));
                 area.tab_escape = false;
-                self.focus_control(id);
+                self.focus_in_place(id);
                 self.captured = Some(id);
                 self.area_op(
                     id,
@@ -388,7 +388,7 @@ impl Context {
                     return None;
                 }
                 let (line, byte) = self.area_position(id, *point)?;
-                self.focus_control(id);
+                self.focus_in_place(id);
                 self.area_op(
                     id,
                     TextOp::Pointer {

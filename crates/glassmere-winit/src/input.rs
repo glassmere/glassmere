@@ -116,18 +116,25 @@ fn pressed(
         modifiers.control_key()
     };
     let shift = modifiers.shift_key();
-    if editing {
-        // The IME owns character and navigation keys until it commits/cancels.
-        if composing && !matches!(key, WinitKey::Named(NamedKey::Escape | NamedKey::Tab)) {
-            return None;
+    // The IME owns character and navigation keys until it commits/cancels.
+    if composing && !matches!(key, WinitKey::Named(NamedKey::Escape | NamedKey::Tab)) {
+        return None;
+    }
+    let shortcut = match key {
+        WinitKey::Character(character) if command && !modifiers.alt_key() => {
+            Some(character.to_lowercase())
         }
-        if command
-            && !modifiers.alt_key()
-            && let WinitKey::Character(character) = key
-        {
-            return Some(match character.to_lowercase().as_str() {
-                "a" => Command::Input(Event::Text(TextEdit::SelectAll)),
-                "c" => Command::Copy,
+        _ => None,
+    };
+    // Selecting and copying work on read-only text too, which takes no input.
+    match shortcut.as_deref() {
+        Some("a") => return Some(Command::Input(Event::Text(TextEdit::SelectAll))),
+        Some("c") => return Some(Command::Copy),
+        _ => {}
+    }
+    if editing {
+        if let Some(letter) = shortcut {
+            return Some(match letter.as_str() {
                 "x" => Command::Cut,
                 "v" => Command::Paste,
                 "z" if shift => Command::Input(Event::Text(TextEdit::Redo)),
@@ -169,14 +176,20 @@ fn pressed(
             };
             return Some(Command::Input(Event::Text(edit)));
         }
-        // Ctrl+Alt is AltGr on Windows/Linux and may produce printable text.
-        if (!command || modifiers.alt_key())
-            && !modifiers.super_key()
-            && let Some(text) =
-                text.filter(|text| !text.is_empty() && text.chars().all(|ch| !ch.is_control()))
-        {
-            return Some(Command::Input(Event::Text(TextEdit::Insert(text.into()))));
-        }
+    }
+    // Outside a text field a grid or a custom widget still hears what is typed.
+    // There Space stays a key, which activates, and Alt is left to menus.
+    let types = editing
+        || (!matches!(key, WinitKey::Named(NamedKey::Space))
+            && (!modifiers.alt_key() || modifiers.control_key()));
+    // Ctrl+Alt is AltGr on Windows/Linux and may produce printable text.
+    if types
+        && (!command || modifiers.alt_key())
+        && !modifiers.super_key()
+        && let Some(text) =
+            text.filter(|text| !text.is_empty() && text.chars().all(|ch| !ch.is_control()))
+    {
+        return Some(Command::Input(Event::Text(TextEdit::Insert(text.into()))));
     }
     named(key).map(|key| Command::Input(Event::KeyDown { key, shift, repeat }))
 }
@@ -542,6 +555,54 @@ mod tests {
             matches!(pressed(&WinitKey::Character("@".into()), Some("@"), ModifiersState::CONTROL | ModifiersState::ALT, false, true, false), Some(Command::Input(Event::Text(TextEdit::Insert(text)))) if text == "@")
         );
         assert!(pressed(&character, Some("z"), command, false, false, false).is_none());
+    }
+
+    #[test]
+    fn text_that_takes_no_input_still_selects_copies_and_hears_typing() {
+        let command = if cfg!(target_os = "macos") {
+            ModifiersState::SUPER
+        } else {
+            ModifiersState::CONTROL
+        };
+        // `editing` is false: a selectable label, a read-only editor, a grid.
+        let outside = |key: &str, modifiers| {
+            let character = WinitKey::Character(key.into());
+            pressed(&character, Some(key), modifiers, false, false, false)
+        };
+        assert!(matches!(outside("c", command), Some(Command::Copy)));
+        assert!(matches!(
+            outside("a", command),
+            Some(Command::Input(Event::Text(TextEdit::SelectAll)))
+        ));
+        assert!(outside("x", command).is_none());
+        assert!(outside("v", command).is_none());
+        // A grid starts editing with what is typed into it.
+        for (key, modifiers) in [
+            ("q", ModifiersState::empty()),
+            ("@", ModifiersState::CONTROL | ModifiersState::ALT),
+        ] {
+            assert!(matches!(
+                outside(key, modifiers),
+                Some(Command::Input(Event::Text(TextEdit::Insert(text)))) if text == key
+            ));
+        }
+        // Space still activates, and Alt is left to menus.
+        let space = WinitKey::Named(NamedKey::Space);
+        assert!(matches!(
+            pressed(
+                &space,
+                Some(" "),
+                ModifiersState::empty(),
+                false,
+                false,
+                false
+            ),
+            Some(Command::Input(Event::KeyDown {
+                key: Key::Space,
+                ..
+            }))
+        ));
+        assert!(outside("f", ModifiersState::ALT).is_none());
     }
 
     #[test]

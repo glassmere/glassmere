@@ -116,6 +116,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `docs/platform.md`, `docs/architecture.md` and `docs/styling.md` now say what the code does: an explicit graphics backend that cannot start falls back to the CPU renderer, a list is updated from `GridMsg` by the application (only a grid has `GridState::apply`), and `wrap` does not inherit.
 - `VirtualListOptions::fill` now works for `Ui::data_grid`. The grid's own column took only its width from the options, so a filling grid was as tall as its header and the rows had no room. It is now as tall as the room its parent leaves, with the header and footer inside it, as a list or tree is.
 - The focus ring of a node with rounded corners and no opaque background was four square bars. It is now a stroked rounded outline for every node with a radius, drawn inside its box over its fill. A node with a gradient or a translucent background no longer loses it while focused: the old ring replaced the fill of an opaque node with the focus colour and drew the background back inside it, and skipped the gradient.
+- Escape in a text field that is not composing reaches the dialog, popover or command palette around it. The field used to swallow it.
+- Ctrl+C and Ctrl+A (Cmd on macOS) copy and select on selectable labels and read-only editors. The winit host sent them only to editable ones.
+- Typing on a data grid starts editing the cell in a window, not only under `glassmere-testing`. Characters typed while the focus is on a widget that takes no text now reach the event areas around it as `UiEvent::Text`.
+- A right click on a list, tree or grid row selects it before the context menu opens.
+- A click on a list, field or editor that was only partly visible scrolled the page under the pointer, and the click was lost. A press no longer scrolls.
+- Undo in a single-line field takes back a whole run of typed characters, not one letter at a time.
 
 ## [0.1.9] - 2026-11-29
 

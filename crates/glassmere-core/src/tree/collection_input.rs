@@ -265,7 +265,11 @@ impl Context {
         let owner = node.parent?;
         match action {
             Action::Activate | Action::Focus => {
-                self.focus_control(owner);
+                // A click has focused the list in place already, and focusing
+                // it again would scroll the page right after the release.
+                if self.focused != Some(owner) || matches!(action, Action::Focus) {
+                    self.focus_control(owner);
+                }
                 Some(self.collection_queue(owner, CollectionInput::Select(item)))
             }
             Action::Expand | Action::Collapse => {
@@ -297,8 +301,23 @@ impl Context {
                     {
                         self.collection_queue(owner, CollectionInput::Cell { item, position });
                     }
-                    self.focus_control(owner);
+                    self.focus_in_place(owner);
                     self.captured = Some(id);
+                    return Some(true);
+                }
+            }
+            // A context menu acts on the row under the pointer, so that row is
+            // selected before the menu opens.
+            Event::ContextMenu(point) => {
+                let node = &self.nodes[&self.hit_test(*point)?];
+                if node.enabled
+                    && let Control::CollectionRow { item, .. } = node.control
+                {
+                    let owner = node.parent?;
+                    self.pointer = Some(*point);
+                    self.focus_in_place(owner);
+                    self.collection_queue(owner, CollectionInput::Select(item));
+                    self.open_context_menu_at(*point);
                     return Some(true);
                 }
             }
@@ -352,7 +371,7 @@ impl Context {
                     },
                 ));
             }
-            Event::Text(crate::TextEdit::Insert(text)) => {
+            Event::Text(crate::TextEdit::Insert(text)) if self.popup.is_none() => {
                 let id = self.focused?;
                 let typed = matches!(
                     self.nodes.get(&id)?.control,

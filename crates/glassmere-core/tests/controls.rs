@@ -490,3 +490,41 @@ fn wrapped_text_reflows_with_parent_width_and_retains_font_style() {
         if style.weight == 700 && style.italic && rect.width == 300.0)
     ));
 }
+
+#[test]
+fn characters_typed_one_after_another_undo_as_one_step() {
+    let mut app = input("");
+    let id = app.context.find(&["input"]).unwrap();
+    app.context.action(id, Action::Focus);
+    let insert = |app: &mut Driven<Input>, text: &str| {
+        app.context
+            .event(Event::Text(TextEdit::Insert(text.into())));
+        app.frame();
+    };
+    let undo = |app: &mut Driven<Input>| {
+        app.context.event(Event::Text(TextEdit::Undo));
+        app.frame();
+        app.state().value.clone()
+    };
+    for ch in ["a", "b", "c"] {
+        insert(&mut app, ch);
+    }
+    insert(&mut app, " pasted");
+    insert(&mut app, "d");
+    // Moving the caret ends a run, even when it comes back.
+    key(&mut app.context, Key::ArrowLeft);
+    key(&mut app.context, Key::ArrowRight);
+    insert(&mut app, "e");
+    assert_eq!(app.state().value, "abc pastedde");
+    assert_eq!(undo(&mut app), "abc pastedd");
+    assert_eq!(undo(&mut app), "abc pasted");
+    assert_eq!(undo(&mut app), "abc");
+    assert_eq!(undo(&mut app), "");
+    // Typing over a selection starts the run it replaces it with.
+    insert(&mut app, "old text");
+    app.context.event(Event::Text(TextEdit::SelectAll));
+    for ch in ["n", "e", "w"] {
+        insert(&mut app, ch);
+    }
+    assert_eq!(undo(&mut app), "old text");
+}

@@ -287,14 +287,22 @@ impl Context {
         true
     }
 
+    /// Focuses a widget and scrolls what is around it until it shows.
     pub(super) fn focus_control(&mut self, id: NodeId) {
+        self.focus_in_place(id);
+        self.scroll_into_view(id);
+    }
+
+    /// Focus given by a press. What was pressed is on screen already, and
+    /// scrolling it into view would move it from under the pointer before the
+    /// release, which loses the click.
+    pub(super) fn focus_in_place(&mut self, id: NodeId) {
         if let Some(old) = self.focused {
             self.invalidate_paint(old);
         }
         self.focused = Some(id);
         self.keyboard_pressed = None;
         self.cancel_compositions_except(Some(id));
-        self.scroll_into_view(id);
         self.pending |= Dirty::ACCESSIBILITY;
         self.invalidate_paint(id);
     }
@@ -874,14 +882,14 @@ impl Context {
                     if kind == Kind::Divider {
                         // A column sizer is dragged without taking focus.
                         if !matches!(self.nodes[&id].control, Control::Sizer { .. }) {
-                            self.focus_control(id);
+                            self.focus_in_place(id);
                         }
                         self.captured = Some(id);
                         return Some(true);
                     }
                     if matches!(kind, Kind::TextInput | Kind::Slider) || self.nodes[&id].read_only()
                     {
-                        self.focus_control(id);
+                        self.focus_in_place(id);
                         self.captured = Some(id);
                         if kind == Kind::Slider {
                             self.slider_pointer(id, position);
@@ -947,6 +955,10 @@ impl Context {
                 let node = &self.nodes[&id];
                 if node.editor.is_some() {
                     let read_only = node.read_only();
+                    let composing = node
+                        .editor
+                        .as_ref()
+                        .is_some_and(|editor| editor.composing());
                     let steps = match key {
                         Key::ArrowUp => 1.0,
                         Key::ArrowDown => -1.0,
@@ -993,7 +1005,8 @@ impl Context {
                         },
                         Key::Backspace if !read_only => TextEdit::Backspace { word: false },
                         Key::Delete if !read_only => TextEdit::Delete { word: false },
-                        Key::Escape if !read_only => TextEdit::CancelComposition,
+                        // Otherwise a dialog or popup around the field takes it.
+                        Key::Escape if composing => TextEdit::CancelComposition,
                         Key::Enter if !read_only => {
                             self.queue_submit(id);
                             return Some(true);
