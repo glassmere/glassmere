@@ -122,6 +122,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A right click on a list, tree or grid row selects it before the context menu opens.
 - A click on a list, field or editor that was only partly visible scrolled the page under the pointer, and the click was lost. A press no longer scrolls.
 - Undo in a single-line field takes back a whole run of typed characters, not one letter at a time.
+- A style sheet color with non-ASCII text, such as `#aéaaa`, is reported as an error instead of panicking.
 
 ## [0.1.9] - 2026-11-29
 

@@ -1415,7 +1415,7 @@ fn margin_sides(style: &mut Style, value: &str) -> Result<(), String> {
 fn color(value: &str) -> Result<Color, String> {
     let hex = value
         .strip_prefix('#')
-        .filter(|hex| hex.len() == 6 || hex.len() == 8)
+        .filter(|hex| matches!(hex.len(), 6 | 8) && hex.is_ascii())
         .ok_or_else(|| format!("color `{value}` must be #rrggbb or #rrggbbaa"))?;
     let channel = |index: usize| {
         u8::from_str_radix(&hex[index..index + 2], 16)
