@@ -405,6 +405,7 @@ impl<'a, M: 'static> Ui<'a, M> {
                 }
             }
         });
+        self.set_control(Control::MenuBar);
         if let Some(id) = chosen {
             self.host.commands.push(id);
         }
@@ -481,13 +482,13 @@ impl<'a, M: 'static> Ui<'a, M> {
             Kind::Popup,
             Style {
                 width,
+                // As tall as its rows: the window is what cuts it short.
                 height: crate::Length::Px(
-                    (items
+                    items
                         .iter()
                         .map(|item| if item.is_separator() { 11.0 } else { 34.0 })
                         .sum::<f32>()
-                        + 8.0)
-                        .min(280.0),
+                        + 8.0,
                 ),
                 gap: 2.0,
                 padding: 4.0,

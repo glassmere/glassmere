@@ -694,6 +694,39 @@ fn find_and_replace_search_step_wrap_and_replace_from_the_bar_and_the_keyboard()
 }
 
 #[test]
+fn find_with_the_bar_open_and_the_caret_in_the_text_selects_the_query() {
+    let mut rig = Rig::new("foo bar");
+    click(&mut rig.context, cell(0, 7));
+    rig.frame();
+    let editor = rig.context.focused();
+    rig.context.event(Event::Editor(EditorCommand::Find));
+    rig.frame();
+    insert(&mut rig.context, "bar");
+    rig.frame();
+    let query = rig.context.focused();
+    // Escape-free way back into the text, with the bar still open.
+    let area = labelled(&rig.context, Role::MultilineTextInput, "Source");
+    click(
+        &mut rig.context,
+        Point {
+            x: area.x + PADDING + 1.0,
+            y: area.y + PADDING + 4.0,
+        },
+    );
+    rig.frame();
+    assert_eq!(rig.context.focused(), editor);
+
+    rig.context.event(Event::Editor(EditorCommand::Find));
+    rig.frame();
+    assert_eq!(rig.context.focused(), query);
+    assert_eq!(rig.context.selected_text(), Some("bar"));
+    insert(&mut rig.context, "foo");
+    rig.frame();
+    assert_eq!(rig.app.find.query, "foo");
+    assert_eq!(rig.app.document.text(), "foo bar");
+}
+
+#[test]
 fn several_cursors_come_from_alt_click_next_occurrence_and_vertical_adds() {
     let mut app = started("one two\none two\none two");
     click(&mut app.context, cell(0, 0));

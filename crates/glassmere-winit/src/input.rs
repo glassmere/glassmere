@@ -1,7 +1,8 @@
 use crate::Application;
 use glassmere_core::{
-    Action, Clip, Context, EditorCommand, Event, Key, NodeId, TextEdit, TextMove,
+    Action, Clip, Context, EditorCommand, Event, Key, NodeId, Role, ShortcutKey, TextEdit, TextMove,
 };
+use glassmere_devtools::Recorder;
 #[cfg(feature = "images")]
 use glassmere_scene::Image;
 use winit::{
@@ -297,9 +298,55 @@ impl ClipboardAccess for HostClipboard {
     }
 }
 
-fn execute(context: &mut Context, clipboard: &mut impl ClipboardAccess, command: Command) -> bool {
+/// Hands the window an event, and records it for the inspector if there is a
+/// recorder.
+pub(crate) fn deliver(
+    context: &mut Context,
+    recorder: Option<&mut Recorder>,
+    event: Event,
+) -> bool {
+    let Some(recorder) = recorder else {
+        return context.event(event);
+    };
+    // Told before it is delivered, which may move the focus.
+    let description = describe(context, &event);
+    let handled = context.event(event);
+    recorder.event(context.stats().frame, description, handled);
+    handled
+}
+
+/// An event as the inspector keeps it: all of it, but for what is typed into a
+/// password field.
+fn describe(context: &Context, event: &Event) -> String {
+    let typed = match event {
+        Event::Text(_) => true,
+        Event::Shortcut(shortcut) => matches!(
+            shortcut.key,
+            ShortcutKey::Character(_) | ShortcutKey::Named(Key::Space)
+        ),
+        Event::KeyDown { key, .. } | Event::KeyUp(key) => *key == Key::Space,
+        _ => false,
+    };
+    let secret = typed
+        && context
+            .focused()
+            .and_then(|id| context.node(id))
+            .is_some_and(|node| node.semantics.role == Role::PasswordInput);
+    if secret {
+        "typed in a password field".into()
+    } else {
+        format!("{event:?}")
+    }
+}
+
+fn execute(
+    context: &mut Context,
+    recorder: Option<&mut Recorder>,
+    clipboard: &mut impl ClipboardAccess,
+    command: Command,
+) -> bool {
     match command {
-        Command::Input(event) => context.event(event),
+        Command::Input(event) => deliver(context, recorder, event),
         Command::Copy | Command::Cut => {
             // Multi-line editors keep their text in an app-owned document: the
             // copy is an operation the application applies, and puts on the
@@ -314,12 +361,16 @@ fn execute(context: &mut Context, clipboard: &mut impl ClipboardAccess, command:
                 return false;
             }
             matches!(command, Command::Cut)
-                && context.event(Event::Text(TextEdit::Insert(String::new())))
+                && deliver(
+                    context,
+                    recorder,
+                    Event::Text(TextEdit::Insert(String::new())),
+                )
         }
         Command::Paste => clipboard
             .read()
             .ok()
-            .is_some_and(|text| context.event(Event::Text(TextEdit::Insert(text)))),
+            .is_some_and(|text| deliver(context, recorder, Event::Text(TextEdit::Insert(text)))),
     }
 }
 
@@ -356,15 +407,17 @@ impl Application {
                 key => named(key).map(glassmere_core::ShortcutKey::Named),
             };
             if let Some(key) = key
-                && self
-                    .context
-                    .event(Event::Shortcut(glassmere_core::Shortcut {
+                && deliver(
+                    &mut self.context,
+                    self.options.devtools.then_some(&mut self.recorder),
+                    Event::Shortcut(glassmere_core::Shortcut {
                         key,
                         control: self.modifiers.control_key(),
                         alt: self.modifiers.alt_key(),
                         shift: self.modifiers.shift_key(),
                         super_key: self.modifiers.super_key(),
-                    }))
+                    }),
+                )
             {
                 if let Some(state) = &self.state {
                     state.window.request_redraw();
@@ -394,6 +447,7 @@ impl Application {
         if let Some(command) = command
             && execute(
                 &mut self.context,
+                self.options.devtools.then_some(&mut self.recorder),
                 &mut *self.clipboard.borrow_mut(),
                 command,
             )
@@ -474,22 +528,83 @@ mod tests {
             fail: true,
             ..Clipboard::default()
         };
-        assert!(!execute(&mut context, &mut clipboard, Command::Cut));
+        assert!(!execute(&mut context, None, &mut clipboard, Command::Cut));
         assert_eq!(context.selected_text(), Some("日本語"));
         clipboard.fail = false;
-        assert!(execute(&mut context, &mut clipboard, Command::Cut));
+        assert!(execute(&mut context, None, &mut clipboard, Command::Cut));
         frame(&mut context, &mut field);
         assert!(field.value.is_empty());
         assert_eq!(clipboard.text, "日本語");
         clipboard.text = "two\nlines".into();
-        assert!(execute(&mut context, &mut clipboard, Command::Paste));
+        assert!(execute(&mut context, None, &mut clipboard, Command::Paste));
         frame(&mut context, &mut field);
         assert_eq!(field.value, "two lines");
         context.event(Event::Text(TextEdit::Undo));
         frame(&mut context, &mut field);
         assert!(field.value.is_empty());
-        assert!(!execute(&mut context, &mut clipboard, Command::Copy));
+        assert!(!execute(&mut context, None, &mut clipboard, Command::Copy));
         assert_eq!(clipboard.writes, 1);
+    }
+
+    struct Login;
+
+    impl App for Login {
+        type Message = String;
+
+        fn update(&mut self, _: String, _: &mut Effects<'_, String>) {}
+
+        fn view(&self, ui: &mut Ui<'_, String>) {
+            ui.keyed("name", |ui| ui.text_input("Name", "", |value| value));
+            ui.keyed("password", |ui| {
+                let field = glassmere_core::TextInput::new("Password").password();
+                ui.text_input(field, "", |value| value)
+            });
+        }
+    }
+
+    #[test]
+    fn the_inspector_records_the_keyboard_but_not_what_is_typed_into_a_password() {
+        let mut context = Context::new();
+        AppDriver::new(|| true).frame(
+            &mut Login,
+            &mut context,
+            Size::new(400.0, 200.0),
+            &mut MonospaceMeasurer,
+        );
+        let mut recorder = Recorder::new(16);
+        let mut clipboard = Clipboard {
+            text: "hunter2".into(),
+            ..Clipboard::default()
+        };
+        for field in ["name", "password"] {
+            context.action(context.find(&[field]).unwrap(), Action::Focus);
+            let typed = Command::Input(Event::Text(TextEdit::Insert("secret".into())));
+            execute(&mut context, Some(&mut recorder), &mut clipboard, typed);
+            execute(
+                &mut context,
+                Some(&mut recorder),
+                &mut clipboard,
+                Command::Paste,
+            );
+            let shortcut = Event::Shortcut(glassmere_core::Shortcut {
+                key: ShortcutKey::Character('q'),
+                control: false,
+                alt: false,
+                shift: false,
+                super_key: false,
+            });
+            deliver(&mut context, Some(&mut recorder), shortcut);
+        }
+        let recorded: Vec<&str> = recorder
+            .events()
+            .iter()
+            .map(|event| event.description.as_str())
+            .collect();
+        assert_eq!(recorded.len(), 6);
+        for (plain, typed) in recorded[..3].iter().zip(["secret", "hunter2", "'q'"]) {
+            assert!(plain.contains(typed), "{plain}");
+        }
+        assert_eq!(recorded[3..], ["typed in a password field"; 3]);
     }
 
     #[test]

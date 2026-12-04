@@ -412,6 +412,22 @@ fn the_typed_part_of_a_suggestion_is_drawn_bold_whatever_its_case() {
         })
         .collect();
     assert_eq!(bold, ["zm"]);
+
+    // A row that stays in the list follows what is typed next.
+    retype(&mut app.context, "ZMI");
+    app.frame();
+    app.frame();
+    let bold: Vec<String> = app
+        .context
+        .scene()
+        .primitives
+        .iter()
+        .filter_map(|primitive| match primitive {
+            Primitive::RichText { spans, .. } => Some(spans[1].text.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(bold, ["zmi"]);
 }
 
 #[derive(Default)]
@@ -1049,35 +1065,6 @@ fn a_declared_value_is_shown_without_its_control_characters_and_a_draft_is_rever
 }
 
 #[test]
-fn a_double_click_in_a_text_field_places_a_caret_and_selects_no_word() {
-    struct Name {
-        typed: String,
-    }
-    let mut app = Driven::new(
-        ROOT,
-        Name {
-            typed: "alpha beta gamma".into(),
-        },
-        |state: &Name, ui: &mut Ui<'_, Msg<Name>>| {
-            ui.keyed("name", |ui| {
-                ui.text_input(
-                    "Name",
-                    &state.typed,
-                    on(|s: &mut Name, text: String| s.typed = text),
-                );
-            });
-        },
-    );
-    let name = app.context.find(&["name"]).unwrap();
-    for when in [0, 100] {
-        app.context.set_now(Duration::from_millis(when));
-        click(&mut app.context, name);
-    }
-    let selection = app.context.node(name).unwrap().text_selection.unwrap();
-    assert_eq!(selection.anchor, selection.cursor);
-}
-
-#[test]
 fn a_number_range_the_fields_make_empty_or_not_a_number_does_not_stop_a_frame() {
     let ranges = [
         (10.0, 5.0, 7.0, 10.0),
@@ -1150,4 +1137,77 @@ fn escape_in_a_field_that_is_not_composing_closes_the_dialog_around_it() {
     key(&mut app.context, Key::Escape);
     app.frame();
     assert!(!app.state().open);
+}
+
+#[test]
+fn a_double_press_takes_the_word_of_a_field_and_a_triple_press_all_of_it() {
+    let mut app = Driven::new(
+        ROOT,
+        City {
+            text: "alpha beta gamma".into(),
+        },
+        |state: &City, ui: &mut Ui<'_, Msg<City>>| {
+            ui.keyed("city", |ui| {
+                ui.text_input(
+                    "City",
+                    &state.text,
+                    on(|s: &mut City, text: String| s.text = text),
+                );
+            });
+            ui.keyed("password", |ui| {
+                ui.text_input(
+                    TextInput::new("Password").password(),
+                    &state.text,
+                    on(|s: &mut City, text: String| s.text = text),
+                );
+            });
+        },
+    );
+    // A press inside the second word, as a share of the text's width.
+    let over_beta = |app: &Driven<City>, key: &str| {
+        let id = app.context.find(&[key]).unwrap();
+        let bounds = app.context.node(id).unwrap().bounds;
+        let primitives = &app.context.scene().primitives;
+        let (rect, style, text) = primitives
+            .iter()
+            .find_map(|primitive| match primitive {
+                Primitive::StyledText {
+                    rect, style, text, ..
+                } if rect.y >= bounds.y && rect.y < bounds.y + bounds.height => {
+                    Some((*rect, style.clone(), text.clone()))
+                }
+                _ => None,
+            })
+            .unwrap();
+        let width = MonospaceMeasurer.measure_styled(&text, &style, None).width;
+        Point {
+            x: rect.x + width * 7.5 / 16.0,
+            y: bounds.y + bounds.height / 2.0,
+        }
+    };
+    let press = |context: &mut Context, at: Point| {
+        context.event(Event::PointerMoved(at));
+        context.event(Event::PointerDown);
+        context.event(Event::PointerUp);
+    };
+
+    let at = over_beta(&app, "city");
+    press(&mut app.context, at);
+    assert_eq!(app.context.selected_text(), Some(""));
+    app.frame();
+    press(&mut app.context, at);
+    assert_eq!(app.context.selected_text(), Some("beta"));
+    app.frame();
+    press(&mut app.context, at);
+    assert_eq!(app.context.selected_text(), Some("alpha beta gamma"));
+
+    // A password gives no word away: a double press takes all of it, which
+    // typing then replaces.
+    app.context.set_now(Duration::from_secs(2));
+    let at = over_beta(&app, "password");
+    press(&mut app.context, at);
+    press(&mut app.context, at);
+    app.context.event(Event::Text(TextEdit::Insert("x".into())));
+    app.frame();
+    assert_eq!(app.state().text, "x");
 }

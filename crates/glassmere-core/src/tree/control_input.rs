@@ -232,7 +232,8 @@ impl Context {
     }
 
     /// A double click (a word) or a triple click (a paragraph) in a selectable
-    /// label.
+    /// label or a text field. A password field gives no word boundaries away,
+    /// so either takes all of it.
     fn select_around(&mut self, id: NodeId, position: Point, paragraph: bool) {
         // The press places the caret where the pointer is, on the side of the
         // character it hit.
@@ -241,7 +242,7 @@ impl Context {
             return;
         };
         let (at, hit) = (editor.selection.cursor, editor.affinity);
-        let range = if paragraph {
+        let range = if paragraph || editor.masked {
             paragraph_around(&editor.text, at)
         } else {
             word_around(&editor.text, at, hit == Affinity::Upstream)
@@ -329,6 +330,49 @@ impl Context {
     /// The open popup `owner` owns, at whatever depth.
     pub(crate) fn popup_of(&self, owner: NodeId) -> Option<PopupState> {
         self.popup_levels().find(|popup| popup.owner == owner)
+    }
+
+    /// The headings of the menu bar `owner` is one of, less those with
+    /// nothing to open. Empty for any other menu.
+    fn menu_headings(&self, owner: NodeId) -> Vec<NodeId> {
+        self.nodes
+            .get(&owner)
+            .and_then(|node| self.nodes.get(&node.parent?))
+            .filter(|bar| bar.control == Control::MenuBar)
+            .map_or_else(Vec::new, |bar| {
+                let enabled = |id: &NodeId| self.nodes[id].enabled;
+                bar.children.iter().copied().filter(enabled).collect()
+            })
+    }
+
+    /// Opens the menu of the heading before or after the open one, round at
+    /// the ends. None where there is no menu bar to move along.
+    fn step_menu_bar(&mut self, forward: bool) -> Option<bool> {
+        let open = self.popup_levels().next()?.owner;
+        let headings = self.menu_headings(open);
+        let index = headings.iter().position(|id| *id == open)?;
+        let step = if forward { 1 } else { headings.len() - 1 };
+        let next = headings[(index + step) % headings.len()];
+        (next != open).then(|| self.open_popup(next))
+    }
+
+    /// With a menu of a menu bar open, the pointer opens the menu of another
+    /// heading it comes to.
+    pub(super) fn follow_menu_bar(&mut self, position: Point) -> bool {
+        let Some(open) = self.popup_levels().next().map(|popup| popup.owner) else {
+            return false;
+        };
+        let Some(heading) = self
+            .hit_test(position)
+            .filter(|id| *id != open && self.menu_headings(open).contains(id))
+        else {
+            return false;
+        };
+        self.open_popup(heading);
+        // A pointer move alone asks for no declaration, and this one needs it.
+        self.view_stale = true;
+        self.pending |= Dirty::PAINT | Dirty::ACCESSIBILITY;
+        true
     }
 
     /// The panel of each open menu, outermost first.
@@ -759,7 +803,8 @@ impl Context {
         }
         let popup = self.popup?;
         // The arrow that points the reading way opens the submenu of the
-        // highlighted row, and the other one goes back out of a submenu.
+        // highlighted row, and the other one goes back out of a submenu. Where
+        // there is neither, a menu bar moves to its next or previous menu.
         if matches!(key, Key::ArrowLeft | Key::ArrowRight)
             && self.popup_items(popup.owner).is_some()
             && self.nodes[&popup.owner].editor.is_none()
@@ -769,13 +814,14 @@ impl Context {
             if inward {
                 let row = self
                     .highlighted_row(popup)
-                    .filter(|row| self.is_submenu(*row) && self.nodes[row].enabled)?;
-                return Some(self.open_popup(row));
+                    .filter(|row| self.is_submenu(*row) && self.nodes[row].enabled);
+                if let Some(row) = row {
+                    return Some(self.open_popup(row));
+                }
+            } else if !self.popup_parents.is_empty() {
+                return Some(self.close_submenu());
             }
-            if self.popup_parents.is_empty() {
-                return None;
-            }
-            return Some(self.close_submenu());
+            return self.step_menu_bar(inward);
         }
         match key {
             Key::Escape => Some(self.close_submenu()),
@@ -893,7 +939,7 @@ impl Context {
                         self.captured = Some(id);
                         if kind == Kind::Slider {
                             self.slider_pointer(id, position);
-                        } else if self.nodes[&id].read_only()
+                        } else if self.nodes[&id].editor.is_some()
                             && self.press_count >= 2
                             && matches!(event, Event::PointerDown)
                         {
