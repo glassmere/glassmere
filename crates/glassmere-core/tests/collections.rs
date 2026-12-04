@@ -458,6 +458,30 @@ fn stable_selection_outlives_unrealized_nodes_and_reorder_preserves_anchor() {
     assert_eq!(offset(&driven), 0.0);
 }
 
+#[test]
+fn a_list_at_the_top_stays_there_and_a_scrolled_one_keeps_its_view() {
+    let mut driven = Driven::new(ROOT, lists(1000), list_view);
+    let owner = driven.context.find(&["list"]).unwrap();
+    let offset =
+        |driven: &Driven<Lists>| driven.context.node(owner).unwrap().scroll.unwrap().offset;
+    driven.frame();
+    // A sort reversed at the top shows the new first rows.
+    driven.state_mut().model.reverse = true;
+    driven.frame();
+    assert_eq!(offset(&driven), 0.0);
+    // So does a feed with the newest first.
+    driven.state_mut().model.count = 1005;
+    driven.frame();
+    assert_eq!(offset(&driven), 0.0);
+    assert!(driven.context.find(&["list", "item-1004"]).is_some());
+    // Scrolled down, what is inserted above leaves the view where it was.
+    driven.context.action(owner, Action::ScrollTo(300.0));
+    driven.frame();
+    driven.state_mut().model.count = 1008;
+    driven.frame();
+    assert_eq!(offset(&driven), 390.0);
+}
+
 /// A page that scrolls, with a list whose lower part is below its edge and a
 /// context menu around the list.
 fn cut_off_list(state: &Lists, ui: &mut Ui<'_, Message<Lists>>) {

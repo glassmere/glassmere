@@ -901,8 +901,10 @@ impl<'a, Msg: 'static> Ui<'a, Msg> {
             .and_then(|node| node.scroll.map(|scroll| scroll.offset))
             .unwrap_or(state.scroll_offset());
         // The top row stays in place when the model reorders, unless the user
-        // scrolled since the last declaration.
+        // scrolled since the last declaration. A list at the top stays at the
+        // top, so that a reversed sort or a newest-first feed shows its start.
         if let Some(owner) = owner
+            && native > 0.0
             && let Some(anchor) = self.context.list_anchor(owner)
             && anchor.offset == native
             && let Some(index) = model.index_of(anchor.item)
