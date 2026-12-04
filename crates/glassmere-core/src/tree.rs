@@ -582,11 +582,14 @@ impl Node {
     }
 
     /// Whether a press can land on this node: anything focusable or
-    /// activatable, the pointer-only column sizer, and the window frame a
-    /// view draws for itself.
+    /// activatable, a modal dialog's scrim, the pointer-only column sizer,
+    /// and the window frame a view draws for itself.
     fn takes_pointer(&self) -> bool {
         !self.hidden
             && (self.style.blocks_pointer
+                // A press on the scrim holds the pointer through the frames
+                // until its release dismisses the dialog.
+                || matches!(self.control, Control::Dialog { modal: true, .. })
                 // A view the application draws into, and listens to the
                 // pointer: a press on it is its own, and holds the pointer
                 // until it is released, wherever it goes.

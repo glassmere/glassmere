@@ -172,6 +172,21 @@ fn a_dialog_opens_by_message_and_sends_false_on_escape_and_on_a_scrim_click() {
     assert_eq!(harness.state().picks.len(), 0);
 }
 
+/// A real window declares and redraws between the press and the release.
+#[test]
+fn a_scrim_click_dismisses_with_a_frame_between_press_and_release() {
+    let mut harness = harness();
+    harness.click(harness.by_label("Open dialog"));
+    let scrim = Point { x: 5.0, y: 595.0 };
+    harness.event(Event::PointerMoved(scrim));
+    harness.run();
+    harness.event(Event::PointerDown);
+    harness.run();
+    harness.event(Event::PointerUp);
+    harness.run();
+    assert!(!harness.state().dialog);
+}
+
 #[test]
 fn a_dialog_button_sends_its_own_message_through_the_dialog() {
     let mut harness = harness();
