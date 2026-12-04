@@ -108,6 +108,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The links in each crate's page on crates.io no longer lead to a 404. 0.1.9 shipped README links such as `docs/architecture.md`, which crates.io resolves against the crate's own folder, `crates/glassmere/docs/`, where nothing is. Every README link is now a full address, `scripts/check-crate-metadata.py` fails on a relative one or on a link to a path the repository does not hold, and a documentation link from one crate's page to another's by relative path, which docs.rs cannot follow, is an address too.
 - `glassmere_testing::assert_snapshot` never returned when the snapshot and the text differed only in how their lines end (a missing final newline, or a `\r` in the text). It fails and says so.
 - `Align::Baseline` in a column moved the children over one another. It lines up the text of a row only, and does nothing in a column.
+- A view covered by `App::view_state` no longer runs on every real click, Enter or Space: pressing a button, checkbox, switch or radio button that has a handler no longer counts as a change on its own.
 - `Action::SetText` on selectable text, which is read only, returned true without changing anything. It is refused.
 - The inspector's Frames tab reads `Export failed: ...` when the CSV export fails, where it read `Written to failed: ...`.
 - The designer's `Msg::Palette` and `Msg::Size` with an index past the end panicked. They choose the last entry.

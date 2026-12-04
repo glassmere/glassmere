@@ -355,7 +355,28 @@ impl Context {
             && !self.view_reads_scroll;
         self.wheel_moved_plain = false;
         self.wheel_moved_other = false;
-        if handled && !moved && !draft && !wheel_alone {
+        // A press only takes hold of a button: nothing the view reads changes
+        // until the release queues what its handler answers, and a pressed or
+        // focused state the view observed is compared by `view_wanted`.
+        let held = match event {
+            Event::PointerDown | Event::PointerDownWithShift => self.captured,
+            Event::KeyDown {
+                key: Key::Enter | Key::Space,
+                ..
+            } => self.focused,
+            _ => None,
+        };
+        let press_alone = !arrived
+            && self.queued.len() == queued
+            && self.popup_levels().count() == menus
+            && held.and_then(|id| self.nodes.get(&id)).is_some_and(|node| {
+                node.handler.is_some()
+                    && matches!(
+                        node.kind,
+                        Kind::Button | Kind::Checkbox | Kind::Switch | Kind::Radio
+                    )
+            });
+        if handled && !moved && !draft && !wheel_alone && !press_alone {
             self.note_handled(queued);
         }
         handled || arrived
