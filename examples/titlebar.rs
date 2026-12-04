@@ -92,7 +92,7 @@ impl App for TitleBar {
             }));
             ui.label(
                 Label::new(
-                    "The strip above moves this window, and moves it twice to maximize it. The \
+                    "The strip above moves this window, and a double click on it maximizes it. The \
                  six pixels along each edge resize it. Nothing here is the system's.",
                 )
                 .style(Style {

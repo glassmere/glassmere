@@ -243,6 +243,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Without the flag the application follows the system, where the host reads
     // it (Windows, and GNOME through gsettings).
     let reduced_motion = std::env::args().any(|arg| arg == "--reduced-motion");
+    let toasts = if open { vec![1, 2, 3] } else { vec![1] };
+    let next_toast = toasts.len() as u32 + 1;
     run(
         AppOptions {
             title: "Glassmere / Animations".into(),
@@ -252,8 +254,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..AppOptions::default()
         },
         Animations {
-            toasts: if open { vec![1, 2, 3] } else { vec![1] },
-            next_toast: 4,
+            toasts,
+            next_toast,
             dialog: false,
             expanded: open,
         },

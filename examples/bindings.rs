@@ -90,7 +90,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let smoke = std::env::args().any(|arg| arg == "--smoke");
     run(
         AppOptions {
-            title: "Bindings".into(),
+            title: "Glassmere / Bindings".into(),
             frame_limit: smoke.then_some(2),
             ..AppOptions::default()
         },
