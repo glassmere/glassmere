@@ -1,7 +1,7 @@
 use glassmere::{
-    App, AppOptions, Button, Color, Component, CustomWidget, Effects, Label, Length, MessageSender,
-    Primitive, Rect, Role, Semantics, Size, Style, Ui, UiEvent, WidgetBuilder, WidgetInput,
-    WindowCommand, run,
+    App, AppOptions, Button, Color, Component, CustomWidget, Effects, EventArea, Label, Length,
+    MessageSender, Primitive, Rect, Role, Semantics, Size, Style, Ui, UiEvent, WidgetBuilder,
+    WidgetInput, WindowCommand, run,
 };
 use std::{sync::mpsc::Sender, time::Duration};
 
@@ -195,6 +195,7 @@ fn custom_action(count: u32) -> CustomWidget {
                 color: Color::WHITE,
             },
         ],
+        input: EventArea::pointer(),
         ..CustomWidget::default()
     }
 }

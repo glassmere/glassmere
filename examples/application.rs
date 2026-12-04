@@ -469,6 +469,12 @@ impl App for Application {
         });
     }
 
+    fn window_closed(&mut self, window: WindowId, _effects: &mut Effects<'_, Message>) {
+        if self.details == Some(window) {
+            self.details = None;
+        }
+    }
+
     fn view_window(&self, _window: WindowId, ui: &mut Ui<'_, Message>) {
         // The only window besides the main one is the ticket details.
         ui.column(Style::default().padding(24.0).gap(12.0), |ui| {
