@@ -853,25 +853,29 @@ impl Context {
                 } else {
                     theme.selection_inactive
                 };
-                for rect in selection_boxes(&layout.geometry, from..to) {
+                let mut rects = selection_boxes(&layout.geometry, from..to);
+                // A selected line break shows as a short tail after the text,
+                // part of the rectangle that reaches it.
+                if line < selection.end.0 {
+                    let end = layout.geometry.size.width;
+                    let past = end + font_size * 0.5;
+                    match rects.last_mut() {
+                        Some(last) if last.x + last.width >= end - 0.5 => {
+                            last.width = past - last.x;
+                        }
+                        _ => rects.push(Rect {
+                            x: end,
+                            width: past - end,
+                            ..Rect::default()
+                        }),
+                    }
+                }
+                for rect in rects {
                     scene.primitives.push(Primitive::Quad {
                         rect: Rect {
                             x: origin_x + rect.x,
                             y: row(line),
                             width: rect.width,
-                            height: line_height,
-                        },
-                        color,
-                        radius: 0.0,
-                    });
-                }
-                // A selected line break shows as a short tail after the text.
-                if line < selection.end.0 {
-                    scene.primitives.push(Primitive::Quad {
-                        rect: Rect {
-                            x: origin_x + layout.geometry.size.width,
-                            y: row(line),
-                            width: font_size * 0.5,
                             height: line_height,
                         },
                         color,

@@ -606,8 +606,8 @@ fn a_selection_is_one_rectangle_for_each_line_it_covers() {
     app.context.event(Event::PointerMoved(cell(2, 3)));
     app.context.event(Event::PointerUp);
     app.frame();
-    // Three lines, and the tail that shows each of the two line breaks.
-    assert_eq!(quads(&app.context, app.context.theme().highlight), 5);
+    // The tail that shows a selected line break is part of its line's.
+    assert_eq!(quads(&app.context, app.context.theme().highlight), 3);
 }
 
 fn quads(context: &Context, color: Color) -> usize {
