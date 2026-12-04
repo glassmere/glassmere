@@ -1939,12 +1939,8 @@ impl Application {
     /// Like `input`, and says whether the event was taken.
     fn offer(&mut self, event: Event) -> bool {
         self.sync_clock();
-        let description = self.options.devtools.then(|| format!("{event:?}"));
-        let handled = self.context.event(event);
-        if let Some(description) = description {
-            self.recorder
-                .event(self.context.stats().frame, description, handled);
-        }
+        let recorder = self.options.devtools.then_some(&mut self.recorder);
+        let handled = input::deliver(&mut self.context, recorder, event);
         if handled {
             self.request_redraw();
         }
