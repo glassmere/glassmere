@@ -3,8 +3,8 @@ mod support;
 use glassmere_core::Label;
 use glassmere_core::app::Action as Msg;
 use glassmere_core::{
-    Action, Context, Event, FontFamily, Key, Length, MenuItem, MonospaceMeasurer, Style, TextEdit,
-    TextInput, TextMove, TextWrap, Ui,
+    Action, Command, Context, Event, FontFamily, Key, Length, Menu, MenuEntry, MenuItem,
+    MonospaceMeasurer, Style, TextEdit, TextInput, TextMove, TextWrap, Ui,
 };
 use glassmere_scene::{Point, Primitive, Size};
 use support::{Driven, act, on};
@@ -527,4 +527,41 @@ fn characters_typed_one_after_another_undo_as_one_step() {
         insert(&mut app, ch);
     }
     assert_eq!(undo(&mut app), "old text");
+}
+
+fn long_menus_view(_: &(), ui: &mut Ui<'_, Msg<()>>) {
+    let labels: Vec<String> = (0..12).map(|index| format!("Item {index}")).collect();
+    let items: Vec<MenuItem> = labels.iter().map(MenuItem::new).collect();
+    let menu = Menu::new(
+        labels
+            .iter()
+            .map(|label| MenuEntry::Command(Command::with_id(label.clone(), label.clone(), None))),
+    );
+    ui.keyed("bar", |ui| {
+        ui.row(Style::default().gap(8.0), |ui| {
+            ui.keyed("flat", |ui| {
+                ui.menu("Flat", &items, on(|_: &mut (), _: usize| ()))
+            });
+            ui.keyed("tree", |ui| ui.command_menu("Tree", &menu));
+        })
+    });
+}
+
+#[test]
+fn a_menu_shows_every_item_where_the_window_has_room_and_scrolls_where_not() {
+    for (height, scrolls) in [(500.0, false), (200.0, true)] {
+        let mut app = Driven::new(Size::new(500.0, height), (), long_menus_view);
+        for menu in ["flat", "tree"] {
+            let owner = app.context.find(&["bar", menu]).unwrap();
+            assert!(app.context.action(owner, Action::Expand));
+            app.frame();
+            let popup = app.context.find(&["bar", menu, "$popup"]).unwrap();
+            let popup = app.context.node(popup).unwrap();
+            let maximum = popup.scroll.unwrap().maximum;
+            assert_eq!(maximum > 0.0, scrolls, "{menu} at {height}: {maximum}");
+            assert!(popup.bounds.y + popup.bounds.height <= height);
+            assert!(app.context.action(owner, Action::Collapse));
+            app.frame();
+        }
+    }
 }

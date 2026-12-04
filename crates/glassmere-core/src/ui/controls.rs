@@ -530,6 +530,14 @@ impl<'a, M: 'static> Ui<'a, M> {
             let Color(r, g, b, _) = self.context.theme().text;
             Color(r, g, b, 48)
         };
+        let rows = items
+            .iter()
+            .map(|item| if item.is_separator() { 11.0 } else { 34.0 })
+            .sum::<f32>()
+            + 8.0;
+        // A list is cut short and scrolls; a menu shows every row the window
+        // has room for.
+        let height = if menu { rows } else { rows.min(280.0) };
         let mut child = self.scope(owner);
         child.group(
             WidgetKey::named("$popup"),
@@ -537,14 +545,7 @@ impl<'a, M: 'static> Ui<'a, M> {
             Style {
                 // Percent widths match the owner; compact owners pass pixels.
                 width,
-                height: Length::Px(
-                    (items
-                        .iter()
-                        .map(|item| if item.is_separator() { 11.0 } else { 34.0 })
-                        .sum::<f32>()
-                        + 8.0)
-                        .min(280.0),
-                ),
+                height: Length::Px(height),
                 gap: 2.0,
                 padding: 4.0,
                 ..Style::default()
