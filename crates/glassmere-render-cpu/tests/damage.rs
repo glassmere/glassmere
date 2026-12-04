@@ -3,7 +3,7 @@
 //! pixel. A rectangle the core forgets shows up here as a stale pixel.
 use glassmere_core::{
     App, AppDriver, Button, Context, Easing, Effect, Effects, Event, Key, Label, Length,
-    MonospaceMeasurer, Style, TextEdit, Transition, Ui,
+    MonospaceMeasurer, Style, StyleSheet, TextEdit, Theme, Transition, Ui,
 };
 use glassmere_render_cpu::CpuRenderer;
 use glassmere_scene::{Color, Point, Primitive, Rect, Scene, Size};
@@ -53,7 +53,9 @@ impl App for Form {
     fn view(&self, ui: &mut Ui<'_, Msg>) {
         ui.keyed("page", |ui| {
             ui.column(Style::default().padding(8.0).gap(6.0), |ui| {
-                ui.keyed("title", |ui| ui.label("Damage"));
+                // Follows the accent, so a new one damages something.
+                let accent = Style::default().foreground(ui.theme().accent);
+                ui.keyed("title", |ui| ui.label(Label::new("Damage").style(accent)));
                 ui.keyed("field", |ui| ui.text_input("Name", &self.typed, Msg::Typed));
                 ui.keyed("check", |ui| {
                     ui.checkbox("Ready", self.checked, Msg::Checked)
@@ -224,6 +226,40 @@ fn a_frame_painted_from_damage_is_the_frame_painted_in_full() {
     // And the window losing focus, which drops hover and the caret.
     context.event(Event::FocusLost);
     frame(&mut context, &mut app, "losing focus");
+}
+
+/// A new theme, or a style sheet reloaded with another token, changes colours
+/// that no node's own state shows: the controls drawn from tokens, and the
+/// window around them, which only the clear colour paints.
+#[test]
+fn a_new_theme_or_token_repaints_the_whole_window() {
+    let mut context = Context::new();
+    let mut app = Form {
+        checked: true,
+        volume: 60.0,
+        ..Form::default()
+    };
+    let mut incremental = CpuRenderer::with_text_system(fonts());
+    let mut whole = CpuRenderer::with_text_system(fonts());
+    let physical = [SIZE.width as u32, SIZE.height as u32];
+    let mut driver = AppDriver::new(|| true);
+    let mut frame = |context: &mut Context, step: &str| {
+        driver.frame(&mut app, context, SIZE, &mut MonospaceMeasurer);
+        let damage: Vec<_> = context.damage_regions().to_vec();
+        let (scene, clear) = (context.scene(), context.theme().window);
+        let partial = incremental
+            .render_damaged(physical, 1.0, scene, clear, &damage)
+            .to_vec();
+        let full = whole.render(physical, 1.0, scene, clear).to_vec();
+        assert_frames_match(&partial, &full, physical[0] as usize, step);
+    };
+    frame(&mut context, "the first frame");
+    context.set_stylesheet(StyleSheet::parse("token accent #ff0000").unwrap());
+    frame(&mut context, "reloading the accent");
+    context.set_theme(Theme::light());
+    frame(&mut context, "switching the theme");
+    context.set_direction(glassmere_core::Direction::Rtl);
+    frame(&mut context, "turning right to left");
 }
 
 /// A menu in a title bar: opened by a click, closed by another on the same

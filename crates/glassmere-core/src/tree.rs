@@ -1315,6 +1315,16 @@ impl Context {
         if self.theme == theme {
             return;
         }
+        // A colour from the theme, the one the window is cleared to among
+        // them, changes no node that a renderer would be told about, so the
+        // whole window is damaged, unless only the name differs.
+        let renamed = Theme {
+            name: self.theme.name.clone(),
+            ..theme.clone()
+        } == self.theme;
+        if !renamed {
+            self.damage_scene();
+        }
         self.theme = theme;
         self.repaint_all();
     }
@@ -1475,6 +1485,8 @@ impl Context {
         for node in self.nodes.values_mut() {
             node.paint_cache = None;
         }
+        // A node can mirror what it draws without moving.
+        self.damage_scene();
         self.pending |= Dirty::all();
         self.view_stale = true;
     }
