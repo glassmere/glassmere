@@ -185,7 +185,8 @@ impl RangeSlider {
     }
 
     /// Replaces the default style, which is 280 by 64 pixels, narrower in a
-    /// narrower box, with the caption in its padding. The thumbs fill the box, so give it a size.
+    /// narrower box, with the caption in its padding. The thumbs fill the
+    /// box, so give it a size.
     pub fn style(mut self, style: Style) -> Self {
         self.style = Some(style);
         self
