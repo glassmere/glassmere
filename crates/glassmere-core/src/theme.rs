@@ -56,7 +56,8 @@ pub struct Theme {
     /// The groove of a slider, a progress bar or a switch, and a border with no
     /// colour of its own.
     pub track: Color,
-    /// What moves in a track: the knob of a slider or a switch.
+    /// What moves in a track: the knob of a slider, and of a switch that is
+    /// off. A switch that is on draws its knob in `window`.
     pub thumb: Color,
     /// Scroll bar thumbs.
     pub scrollbar: Color,

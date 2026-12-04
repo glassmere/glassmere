@@ -1052,3 +1052,23 @@ fn a_hovered_or_pressed_button_with_its_own_background_stays_readable() {
         );
     }
 }
+
+#[test]
+fn the_knob_of_a_switch_that_is_on_stands_out_from_its_track() {
+    for theme in [Theme::light(), Theme::dark()] {
+        let mut context = Context::new();
+        context.set_theme(theme.clone());
+        frame(&mut context, |ui| {
+            ui.keyed("wifi", |ui| ui.switch("Wi-Fi", true, |_| ()));
+        });
+        let [track, knob] = quads(&context)[..] else {
+            panic!("a track and a knob, got {:?}", quads(&context));
+        };
+        assert!(
+            contrast(track, knob) >= 3.0,
+            "{}: {:.2}",
+            theme.name,
+            contrast(track, knob)
+        );
+    }
+}
