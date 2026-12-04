@@ -1,10 +1,10 @@
 //! A label bound to a signal or memo follows it, and a view that says what
 //! it reads is not run again for a message that changes nothing it reads.
 use glassmere_core::{
-    Action, App, AppDriver, Button, Context, Effects, FrameStats, Memo, MonospaceMeasurer, Signal,
-    Store, Ui,
+    Action, App, AppDriver, Button, Context, Effects, Event, FrameStats, Key, Memo,
+    MonospaceMeasurer, Signal, Store, TextEdit, Ui,
 };
-use glassmere_scene::Size;
+use glassmere_scene::{Point, Size};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -214,4 +214,49 @@ fn a_frame_with_nothing_to_show_changes_nothing() {
     let stats = rig.frame();
     assert!(!stats.declared);
     assert_eq!(rig.text("caption"), "Count 1");
+}
+
+/// A real press and release, and a real Enter, as a window delivers them:
+/// the press itself queues nothing and must not run the view either.
+#[test]
+fn a_click_and_a_key_press_leave_a_covered_view_alone() {
+    let _turn = turn();
+    let mut rig = Rig::new(Declares::Constant);
+    let before = rig.app.views.get();
+    let id = rig.context.find(&["add"]).unwrap();
+    let bounds = rig.context.node(id).unwrap().bounds;
+    let point = Point {
+        x: bounds.x + bounds.width / 2.0,
+        y: bounds.y + bounds.height / 2.0,
+    };
+    for (step, event) in [
+        Event::PointerMoved(point),
+        Event::PointerDown,
+        Event::PointerUp,
+        Event::KeyDown {
+            key: Key::Enter,
+            shift: false,
+            repeat: false,
+        },
+        Event::KeyUp(Key::Enter),
+        Event::KeyDown {
+            key: Key::Space,
+            shift: false,
+            repeat: false,
+        },
+        Event::Text(TextEdit::Insert(" ".into())),
+        Event::KeyUp(Key::Space),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        rig.context.event(event);
+        rig.frame();
+        assert_eq!(
+            rig.app.views.get(),
+            before,
+            "the view ran after step {step}"
+        );
+    }
+    assert_eq!(rig.text("caption"), "Count 3");
 }
