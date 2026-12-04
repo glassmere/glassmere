@@ -878,11 +878,29 @@ impl Context {
         } else if node.kind == Kind::Label {
             node.editor = None;
         }
+        // The rows of a suggestion list draw what of them was typed.
+        let retyped = matches!(
+            (&node.control, &element.control),
+            (
+                Control::TextInput { value: old, .. },
+                Control::TextInput { value: new, suggestions: Some(_), .. },
+            ) if old != new
+        );
         if !(matches!(node.control, Control::None) && matches!(element.control, Control::None)) {
             node.control = core::mem::take(&mut element.control);
         }
         if paint_changed {
             self.invalidate_paint(id);
+        }
+        if retyped {
+            let rows: Vec<NodeId> = self.nodes[&id]
+                .children
+                .iter()
+                .flat_map(|popup| self.nodes[popup].children.iter().copied())
+                .collect();
+            for row in rows {
+                self.invalidate_paint(row);
+            }
         }
         core::mem::take(&mut element.children)
     }

@@ -412,6 +412,22 @@ fn the_typed_part_of_a_suggestion_is_drawn_bold_whatever_its_case() {
         })
         .collect();
     assert_eq!(bold, ["zm"]);
+
+    // A row that stays in the list follows what is typed next.
+    retype(&mut app.context, "ZMI");
+    app.frame();
+    app.frame();
+    let bold: Vec<String> = app
+        .context
+        .scene()
+        .primitives
+        .iter()
+        .filter_map(|primitive| match primitive {
+            Primitive::RichText { spans, .. } => Some(spans[1].text.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(bold, ["zmi"]);
 }
 
 #[derive(Default)]
