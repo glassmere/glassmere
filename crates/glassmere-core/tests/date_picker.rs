@@ -5,7 +5,7 @@ use glassmere_core::{
     Action, Date, DatePicker, DateStyle, Direction, Event, Key, LocaleFormat, NodeId, Role,
     Shortcut, ShortcutKey, Time, Ui, Weekday,
 };
-use glassmere_scene::{Point, Primitive, Rect, Size};
+use glassmere_scene::{Color, Point, Primitive, Rect, Size};
 use support::{Driven, center, click, on};
 
 const ROOT: Size = Size::new(500.0, 500.0);
@@ -198,11 +198,7 @@ fn the_field_shows_the_date_or_the_placeholder() {
     app.frame();
     assert_eq!(text(&app), "—  ▾");
     assert_eq!(app.context.node(field(&app)).unwrap().value, None);
-    let muted = app.context.theme().text_muted;
-    assert_eq!(
-        app.context.details(field(&app)).unwrap().style.foreground,
-        Some(muted)
-    );
+    assert_eq!(ink(&app, "—  ▾"), app.context.theme().text_muted);
     app.state_mut().placeholder = Some("Pick a day");
     app.frame();
     assert_eq!(text(&app), "Pick a day  ▾");
@@ -676,4 +672,33 @@ fn the_first_weekday_of_the_picker_orders_its_days() {
     app.frame();
     assert_eq!(name(&app, day(&app, 0, 0)), "2026-08-30");
     assert_eq!(name(&app, day(&app, 0, 2)), "2026-09-01");
+}
+
+/// The colour the text `wanted` is drawn in.
+fn ink(app: &Driven<Form>, wanted: &str) -> Color {
+    app.context
+        .scene()
+        .primitives
+        .iter()
+        .find_map(|primitive| match primitive {
+            Primitive::Text { text, color, .. } | Primitive::StyledText { text, color, .. }
+                if text == wanted =>
+            {
+                Some(*color)
+            }
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("{wanted:?} is not drawn"))
+}
+
+#[test]
+fn a_picker_with_no_value_dims_its_placeholder_and_not_its_calendar() {
+    let app = opened(Form {
+        today: Some(date(2026, 12, 4)),
+        ..Form::default()
+    });
+    let theme = app.context.theme().clone();
+    assert_eq!(ink(&app, "—  ▾"), theme.text_muted);
+    assert_eq!(ink(&app, "15"), theme.text, "a day that can be picked");
+    assert_eq!(ink(&app, "December 2026"), theme.text);
 }

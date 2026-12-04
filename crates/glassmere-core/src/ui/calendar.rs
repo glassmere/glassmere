@@ -83,17 +83,11 @@ impl<'a, M: 'static> Ui<'a, M> {
         let value = value.map(Date::normalized);
         let written = value.map(|date| self.context.format_date(date, picker.date_style));
         let children = self.date_popup(&key, &picker, value);
-        let mut style = picker.style.unwrap_or_else(Self::field_style);
+        let style = picker.style.unwrap_or_else(Self::field_style);
         let text = match &written {
             Some(text) => text.as_str(),
-            None => {
-                style.foreground = style.foreground.or(Some(self.context.theme().text_muted));
-                if picker.placeholder.is_empty() {
-                    "—"
-                } else {
-                    picker.placeholder.as_str()
-                }
-            }
+            None if picker.placeholder.is_empty() => "—",
+            None => picker.placeholder.as_str(),
         };
         let response = self.push(Element {
             text: format!("{text}  ▾"),
