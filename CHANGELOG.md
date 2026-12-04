@@ -134,6 +134,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A click on a list, field or editor that was only partly visible scrolled the page under the pointer, and the click was lost. A press no longer scrolls.
 - Undo in a single-line field takes back a whole run of typed characters, not one letter at a time.
 - A style sheet color with non-ASCII text, such as `#aéaaa`, is reported as an error instead of panicking.
+- Data grids, filling lists and code editors fill a resized or maximized window without waiting for input.
+- A list or grid scrolled to the top stays there when its model is reordered or gains items at the front.
+- Switching the theme repaints the whole window, including the area around the content.
+- A reloaded style sheet's new token colours show at once on checkboxes, sliders and other controls.
+- Sliders and range sliders are no wider than their container, so the thumb and focus ring are not cut off.
+- Selections are painted as continuous rectangles, without seams at fractional scale factors.
+- Rich text Markdown export keeps spaces outside emphasis markers and escapes text that would start a block.
 
 ## [0.1.9] - 2026-11-29
 

@@ -319,8 +319,8 @@ impl<'a, Msg: 'static> Ui<'a, Msg> {
         // Which columns exist this frame. The first declaration does not know
         // its width yet and shows everything; the next one knows.
         let viewport = rows
-            .and_then(|rows| self.context.node(rows))
-            .map(|node| node.bounds.width);
+            .and_then(|rows| self.context.read_viewport(rows))
+            .map(|bounds| bounds.width);
         if viewport.is_none() {
             self.request_redraw();
         }
@@ -887,8 +887,8 @@ impl<'a, Msg: 'static> Ui<'a, Msg> {
         // for everything that depends on the true height.
         let realize_height = if options.fill {
             let laid_out = owner
-                .and_then(|id| self.context.node(id))
-                .map(|node| node.bounds.height)
+                .and_then(|id| self.context.read_viewport(id))
+                .map(|bounds| bounds.height)
                 .filter(|height| height.is_finite() && *height > 0.0);
             let window = self.context.size().height;
             options.height = laid_out.unwrap_or(options.height);
@@ -901,8 +901,10 @@ impl<'a, Msg: 'static> Ui<'a, Msg> {
             .and_then(|node| node.scroll.map(|scroll| scroll.offset))
             .unwrap_or(state.scroll_offset());
         // The top row stays in place when the model reorders, unless the user
-        // scrolled since the last declaration.
+        // scrolled since the last declaration. A list at the top stays at the
+        // top, so that a reversed sort or a newest-first feed shows its start.
         if let Some(owner) = owner
+            && native > 0.0
             && let Some(anchor) = self.context.list_anchor(owner)
             && anchor.offset == native
             && let Some(index) = model.index_of(anchor.item)

@@ -596,6 +596,20 @@ fn composition_shows_inline_and_escape_then_tab_leaves_the_editor() {
     assert_eq!(app.state().document.text(), "a日本 b");
 }
 
+/// One quad a grapheme leaves seams between them where they fall between
+/// pixels, as at 125% scale.
+#[test]
+fn a_selection_is_one_rectangle_for_each_line_it_covers() {
+    let mut app = started("let alpha = beta;\nsecond line\nthird");
+    app.context.event(Event::PointerMoved(cell(0, 4)));
+    app.context.event(Event::PointerDown);
+    app.context.event(Event::PointerMoved(cell(2, 3)));
+    app.context.event(Event::PointerUp);
+    app.frame();
+    // The tail that shows a selected line break is part of its line's.
+    assert_eq!(quads(&app.context, app.context.theme().highlight), 3);
+}
+
 fn quads(context: &Context, color: Color) -> usize {
     context
         .scene()

@@ -1060,6 +1060,10 @@ pub struct Context {
     /// view again only in the second case: nothing else reads the offset.
     reading_scroll: core::cell::Cell<bool>,
     view_reads_scroll: bool,
+    /// The laid-out size of each node the last declaration built a virtual
+    /// range from, and of those the declaration before it did.
+    viewports: core::cell::RefCell<Vec<(NodeId, Size)>>,
+    last_viewports: Vec<(NodeId, Size)>,
     /// What the wheel step in progress moved: a plain scroll area, whose
     /// offset only the kernel uses, and anything else, which the view reads.
     wheel_moved_plain: bool,
@@ -1289,6 +1293,8 @@ impl Default for Context {
             view_stale_handled: false,
             reading_scroll: core::cell::Cell::new(false),
             view_reads_scroll: false,
+            viewports: Default::default(),
+            last_viewports: Vec::new(),
             wheel_moved_plain: false,
             wheel_moved_other: false,
             dock: core::cell::Cell::new(None),
@@ -1314,6 +1320,16 @@ impl Context {
         let theme = self.stylesheet.apply_to(&theme);
         if self.theme == theme {
             return;
+        }
+        // A colour from the theme, the one the window is cleared to among
+        // them, changes no node that a renderer would be told about, so the
+        // whole window is damaged, unless only the name differs.
+        let renamed = Theme {
+            name: self.theme.name.clone(),
+            ..theme.clone()
+        } == self.theme;
+        if !renamed {
+            self.damage_scene();
         }
         self.theme = theme;
         self.repaint_all();
@@ -1475,6 +1491,8 @@ impl Context {
         for node in self.nodes.values_mut() {
             node.paint_cache = None;
         }
+        // A node can mirror what it draws without moving.
+        self.damage_scene();
         self.pending |= Dirty::all();
         self.view_stale = true;
     }

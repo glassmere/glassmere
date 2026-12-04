@@ -1,5 +1,6 @@
 //! Bounds, damage and the paint chunks the scene is assembled from.
 
+use super::rich_text::selection_boxes;
 use super::*;
 use crate::FocusRing;
 use alloc::borrow::ToOwned;
@@ -857,7 +858,7 @@ impl Context {
         } else {
             self.theme.selection_inactive
         };
-        for rect in editor.geometry.selection(editor.selection.range()) {
+        for rect in selection_boxes(&editor.geometry, editor.selection.range()) {
             scene.primitives.push(Primitive::Quad {
                 rect: rect.translated(Point {
                     x: text.x,

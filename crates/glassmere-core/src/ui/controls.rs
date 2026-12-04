@@ -348,6 +348,9 @@ impl<'a, M: 'static> Ui<'a, M> {
             format!("{label}: {value:.2}"),
             Style {
                 width: Length::Px(280.0),
+                // A narrower box takes the track with it, rather than
+                // cutting off its end and the thumb there.
+                max_width: Length::Percent(1.0),
                 height: Length::Px(64.0),
                 padding: 10.0,
                 ..Style::button()

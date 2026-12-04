@@ -154,6 +154,9 @@ impl<'a, M: 'static> Ui<'a, M> {
     ) {
         let id = self.context.child(self.parent, &key, Kind::TextArea);
         let view = id.and_then(|id| self.context.area_view(id));
+        if let Some(id) = id {
+            self.context.read_viewport(id);
+        }
 
         let font_size = if options.font_size.is_finite() {
             options.font_size.clamp(6.0, 96.0)

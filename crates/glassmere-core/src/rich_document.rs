@@ -940,32 +940,69 @@ impl RichDocument {
             }
             // Marks open and close as a stack in a fixed order, so neighbouring
             // runs share their common marks instead of colliding delimiters.
+            // Emphasis cannot open before whitespace or close after it, so
+            // the whitespace at the end of a run waits in `space` until it is
+            // known which delimiters come before it.
+            let content = out.len();
             let mut open: Vec<Level> = Vec::new();
+            let mut space = String::new();
             for run in &block.runs {
-                let wanted = Level::of(&run.marks);
+                let text = run.text.as_str();
+                let (mut lead, body, trail) = if run.marks.code {
+                    ("", text, "")
+                } else {
+                    let body = text.trim();
+                    let (lead, rest) = text.split_at(text.len() - text.trim_start().len());
+                    (lead, body, &rest[body.len()..])
+                };
+                let mut wanted = Level::of(&run.marks);
                 let common = open.iter().zip(&wanted).take_while(|(a, b)| a == b).count();
-                for level in open.drain(common..).rev() {
-                    out.push_str(&level.close());
+                if body.is_empty() {
+                    // Whitespace alone starts no emphasis.
+                    let mut at = 0;
+                    wanted.retain(|level| {
+                        at += 1;
+                        at <= common || !level.emphasis()
+                    });
+                }
+                close_levels(&mut out, &mut open, common, &mut space);
+                if !body.is_empty() || wanted.len() > common {
+                    out.push_str(&space);
+                    space.clear();
                 }
                 for level in &wanted[common..] {
+                    if level.emphasis() {
+                        out.push_str(core::mem::take(&mut lead));
+                    }
                     out.push_str(level.open());
                     open.push(level.clone());
                 }
+                if body.is_empty() {
+                    space.push_str(lead);
+                    continue;
+                }
+                out.push_str(lead);
                 if run.marks.code {
                     out.push('`');
-                    out.push_str(&run.text);
+                    out.push_str(body);
                     out.push('`');
                 } else {
-                    for ch in run.text.chars() {
+                    for ch in body.chars() {
                         if matches!(ch, '\\' | '*' | '`' | '[' | ']' | '~' | '<') {
                             out.push('\\');
                         }
                         out.push(ch);
                     }
                 }
+                space.push_str(trail);
             }
-            for level in open.drain(..).rev() {
-                out.push_str(&level.close());
+            close_levels(&mut out, &mut open, 0, &mut space);
+            out.push_str(&space);
+            // A heading's text starts no block of its own.
+            if !matches!(block.kind, BlockKind::Heading(_))
+                && let Some(at) = block_starter(&out[content..])
+            {
+                out.insert(content + at, '\\');
             }
             out.push('\n');
         }
@@ -1057,6 +1094,9 @@ impl Level {
         }
         levels
     }
+    fn emphasis(&self) -> bool {
+        matches!(self, Self::Bold | Self::Italic | Self::Strikethrough)
+    }
     fn open(&self) -> &'static str {
         match self {
             Self::Link(_) => "[",
@@ -1073,6 +1113,49 @@ impl Level {
             other => other.open().into(),
         }
     }
+}
+
+/// Closes the levels above the first `keep`. Whitespace that waits goes inside
+/// a link or an underline, and after the end of emphasis.
+fn close_levels(out: &mut String, open: &mut Vec<Level>, keep: usize, space: &mut String) {
+    for level in open.drain(keep..).rev() {
+        if !level.emphasis() {
+            out.push_str(space);
+            space.clear();
+        }
+        out.push_str(&level.close());
+    }
+}
+
+/// Where a backslash keeps `line` from being read as the start of a heading, a
+/// quote, a list item or a thematic break. The other block starters begin with
+/// a character that is escaped wherever it is.
+fn block_starter(line: &str) -> Option<usize> {
+    let rest = line.trim_start_matches(' ');
+    let indent = line.len() - rest.len();
+    if indent > 3 {
+        return None;
+    }
+    let ends = |tail: &str| tail.is_empty() || tail.starts_with([' ', '\t']);
+    let digits = rest.len()
+        - rest
+            .trim_start_matches(|ch: char| ch.is_ascii_digit())
+            .len();
+    let starts = match rest.chars().next()? {
+        '>' => true,
+        '#' => {
+            let tail = rest.trim_start_matches('#');
+            rest.len() - tail.len() <= 6 && ends(tail)
+        }
+        '-' | '+' if ends(&rest[1..]) => true,
+        mark @ ('-' | '_') => {
+            rest.chars().all(|ch| ch == mark || ch == ' ' || ch == '\t')
+                && rest.matches(mark).count() >= 3
+        }
+        _ => digits > 0 && rest[digits..].starts_with(['.', ')']) && ends(&rest[digits + 1..]),
+    };
+    // A number is no escape: the backslash goes before the stop after it.
+    starts.then_some(indent + digits)
 }
 
 /// An opening delimiter, its closer and the mark it adds.
@@ -1329,5 +1412,82 @@ mod tests {
             document.blocks()
         );
         assert_eq!(RichDocument::from_markdown(&written).to_markdown(), written);
+    }
+
+    #[test]
+    fn markdown_keeps_spaces_outside_emphasis() {
+        let plain = Marks::default();
+        let bold = Marks {
+            bold: true,
+            ..Marks::default()
+        };
+        let both = Marks {
+            italic: true,
+            ..bold.clone()
+        };
+        let written = |runs: &[(&str, &Marks)]| {
+            let runs = runs
+                .iter()
+                .map(|&(text, marks)| InlineRun {
+                    text: text.into(),
+                    marks: marks.clone(),
+                })
+                .collect();
+            let kind = BlockKind::Paragraph;
+            RichDocument::from_blocks(vec![Block { kind, runs }]).to_markdown()
+        };
+        assert_eq!(written(&[("bold ", &bold), ("x", &plain)]), "**bold** x\n");
+        assert_eq!(written(&[("a", &plain), (" bold", &bold)]), "a **bold**\n");
+        assert_eq!(written(&[("bold ", &bold)]), "**bold** \n");
+        assert_eq!(
+            written(&[("a", &plain), (" ", &bold), ("b", &plain)]),
+            "a b\n"
+        );
+        assert_eq!(
+            written(&[("a", &bold), (" ", &plain), ("b", &bold)]),
+            "**a** **b**\n"
+        );
+        assert_eq!(
+            written(&[("one ", &bold), ("two ", &both), ("three", &bold)]),
+            "**one *two* three**\n"
+        );
+        assert_eq!(
+            written(&[
+                ("one", &both),
+                (" two ", &bold),
+                (" ", &bold),
+                ("x", &plain)
+            ]),
+            "***one* two**  x\n"
+        );
+    }
+
+    #[test]
+    fn markdown_escapes_text_that_would_start_a_block() {
+        use BlockKind::{Bullet, Heading, Paragraph, Quote};
+        for (kind, text, written) in [
+            (Paragraph, "# no heading", r"\# no heading"),
+            (Paragraph, "#### nor this", r"\#### nor this"),
+            (Paragraph, "#hashtag", "#hashtag"),
+            (Paragraph, "- no item", r"\- no item"),
+            (Paragraph, "+ nor this", r"\+ nor this"),
+            (Paragraph, "-5 degrees", "-5 degrees"),
+            (Paragraph, "---", r"\---"),
+            (Paragraph, "_ _ _", r"\_ _ _"),
+            (Paragraph, "> no quote", r"\> no quote"),
+            (Paragraph, "1. no list", r"1\. no list"),
+            (Paragraph, "12) nor this", r"12\) nor this"),
+            (Paragraph, "1.5 litres", "1.5 litres"),
+            (Paragraph, "  # indented", r"  \# indented"),
+            (Bullet, "# in an item", r"- \# in an item"),
+            (Quote, "- in a quote", r"> \- in a quote"),
+            (Heading(1), "# in a heading", "# # in a heading"),
+        ] {
+            let document = RichDocument::from_blocks(vec![Block::new(kind, text)]);
+            let markdown = document.to_markdown();
+            assert_eq!(markdown, format!("{written}\n"));
+            let read = RichDocument::from_markdown(&markdown);
+            assert_eq!(shape(&read), [(kind, text.into())], "{markdown}");
+        }
     }
 }
