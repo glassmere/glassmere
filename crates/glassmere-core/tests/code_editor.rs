@@ -600,11 +600,7 @@ fn composition_shows_inline_and_escape_then_tab_leaves_the_editor() {
 /// pixels, as at 125% scale.
 #[test]
 fn a_selection_is_one_rectangle_for_each_line_it_covers() {
-    let mut app = started(
-        "let alpha = beta;
-second line
-third",
-    );
+    let mut app = started("let alpha = beta;\nsecond line\nthird");
     app.context.event(Event::PointerMoved(cell(0, 4)));
     app.context.event(Event::PointerDown);
     app.context.event(Event::PointerMoved(cell(2, 3)));
