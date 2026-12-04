@@ -3000,6 +3000,7 @@ glassmere-win32 enum CaptionInput #[derive(Clone, Copy, Debug, Eq, PartialEq)] #
 glassmere-win32 fn animations_disabled() -> Option<bool>
 glassmere-win32 fn attach(window: isize) -> Option<Caption>
 glassmere-win32 fn attach_menu(window: isize, menu: Menu, dark: bool) -> Option<MenuBar> #[cfg(feature = "menu")]
+glassmere-win32 fn cursor_position(window: isize) -> Option<(i32, i32)>
 glassmere-win32 fn frame_shadow(window: isize)
 glassmere-win32 impl Drop for Caption
 glassmere-win32 impl Drop for MenuBar #[cfg(feature = "menu")]

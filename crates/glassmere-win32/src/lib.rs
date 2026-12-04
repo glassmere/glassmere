@@ -27,9 +27,9 @@ use windows_sys::Win32::{
     UI::{
         Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
         WindowsAndMessaging::{
-            HTCLOSE, HTMAXBUTTON, HTMINBUTTON, SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW,
-            WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE,
-            WM_NCMOUSEMOVE,
+            GetCursorPos, HTCLOSE, HTMAXBUTTON, HTMINBUTTON, SPI_GETCLIENTAREAANIMATION,
+            SystemParametersInfoW, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN,
+            WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE,
         },
     },
 };
@@ -136,6 +136,16 @@ pub fn frame_shadow(window: isize) {
     // SAFETY: `margins` is a live local, and a window handle that is no
     // longer valid only makes the call fail.
     unsafe { DwmExtendFrameIntoClientArea(window as HWND, &raw const margins) };
+}
+
+/// Where the cursor is now, in a window's client pixels, or `None` when
+/// Windows would not say. For a file drop: no pointer message arrives while
+/// another program's drag is over the window.
+pub fn cursor_position(window: isize) -> Option<(i32, i32)> {
+    let mut point = POINT { x: 0, y: 0 };
+    // SAFETY: `point` is a live local that Windows writes.
+    let read = unsafe { GetCursorPos(&raw mut point) } != 0;
+    read.then(|| to_client(window as HWND, point)).flatten()
 }
 
 /// Which subclass this is, among whatever else has subclassed the window.
@@ -266,12 +276,17 @@ unsafe extern "system" fn caption(
 
 /// The screen point a non-client message carries, in client pixels.
 fn client_point(window: HWND, lparam: LPARAM) -> Option<(i32, i32)> {
-    let mut point = POINT {
+    let point = POINT {
         x: (lparam & 0xffff) as i16 as i32,
         y: ((lparam >> 16) & 0xffff) as i16 as i32,
     };
-    // SAFETY: `point` is a live local, and `window` is the window the
-    // message was sent to.
+    to_client(window, point)
+}
+
+/// A screen point in a window's client pixels.
+fn to_client(window: HWND, mut point: POINT) -> Option<(i32, i32)> {
+    // SAFETY: `point` is a live local, and a window handle that is no longer
+    // valid only makes the call fail.
     (unsafe { ScreenToClient(window, &raw mut point) } != 0).then_some((point.x, point.y))
 }
 

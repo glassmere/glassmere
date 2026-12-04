@@ -2115,12 +2115,15 @@ impl Application {
                 }
             }
             // winit 0.30 carries no drop position and Windows sends no
-            // CursorMoved during an OLE drag, so this uses the last known pointer;
-            // upgrade path is a platform cursor query at drop time.
-            WindowEvent::DroppedFile(path) => self.input(Event::DropAt {
-                position: self.pointer,
-                payload: DragPayload::Files(vec![path]),
-            }),
+            // CursorMoved during an OLE drag, so Windows is asked where the
+            // cursor is. Elsewhere this uses the last known pointer.
+            WindowEvent::DroppedFile(path) => {
+                let position = cursor_position(&state.window).unwrap_or(self.pointer);
+                self.input(Event::DropAt {
+                    position,
+                    payload: DragPayload::Files(vec![path]),
+                });
+            }
             WindowEvent::CursorLeft { .. } => {
                 self.pointer_inside = false;
                 self.input(Event::PointerLeft);
@@ -2231,6 +2234,28 @@ impl Application {
             _ => {}
         }
     }
+}
+
+/// Where the cursor is in a window's logical coordinates, where the platform
+/// can be asked.
+#[cfg(windows)]
+fn cursor_position(window: &winit::window::Window) -> Option<Point> {
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let Ok(RawWindowHandle::Win32(handle)) = window.window_handle().map(|handle| handle.as_raw())
+    else {
+        return None;
+    };
+    let (x, y) = glassmere_win32::cursor_position(isize::from(handle.hwnd))?;
+    let scale = window.scale_factor() as f32;
+    Some(Point {
+        x: x as f32 / scale,
+        y: y as f32 / scale,
+    })
+}
+
+#[cfg(not(windows))]
+fn cursor_position(_: &winit::window::Window) -> Option<Point> {
+    None
 }
 
 /// Draws the system's shadow around a window without the system's frame.
