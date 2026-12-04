@@ -230,6 +230,38 @@ fn checkbox_radio_keyboard_and_disabled_scope_share_one_activation_path() {
     assert_eq!(app.state().selected, 2);
 }
 
+#[test]
+fn a_slider_in_a_narrower_box_is_no_wider_than_it_and_keeps_its_thumb_inside() {
+    let mut context = Context::new();
+    context.run(ROOT, &mut MonospaceMeasurer, |ui| {
+        ui.keyed("narrow", |ui| {
+            ui.column(Style::default().width(Length::Px(220.0)), |ui| {
+                ui.keyed("one", |ui| {
+                    ui.slider("Volume", 100.0, 0.0..=100.0, 1.0, |_| ());
+                });
+                ui.keyed("two", |ui| {
+                    ui.range_slider("Price", 0.0..=100.0, 0.0..=100.0, 1.0, |_| ());
+                });
+            })
+        });
+    });
+    let bounds = |path: &[&str]| context.node(context.find(path).unwrap()).unwrap().bounds;
+    assert_eq!(bounds(&["narrow", "one"]).width, 220.0);
+    assert_eq!(bounds(&["narrow", "two"]).width, 220.0);
+    let edge = bounds(&["narrow"]).x + 220.0;
+    let thumbs: Vec<_> = context
+        .scene()
+        .primitives
+        .iter()
+        .filter_map(|primitive| match primitive {
+            Primitive::Quad { rect, color, .. } if *color == context.theme().thumb => Some(*rect),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(thumbs.len(), 3);
+    assert!(thumbs.iter().all(|thumb| thumb.x + thumb.width <= edge));
+}
+
 struct Volume {
     value: f64,
 }

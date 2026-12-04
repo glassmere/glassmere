@@ -1744,6 +1744,7 @@ mod tests {
                 want.text = "Volume: 5.00".into();
                 want.style = Style {
                     width: Length::Px(280.0),
+                    max_width: Length::Percent(1.0),
                     height: Length::Px(64.0),
                     padding: 10.0,
                     ..Style::button()
