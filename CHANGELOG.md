@@ -116,6 +116,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The designer's `Msg::Palette` and `Msg::Size` with an index past the end panicked. They choose the last entry.
 - A lone `/` in the text form of a dock layout is reported as an error naming its line. `DockLayout::parse` used to take it as a comment and drop the rest of the line without a word, although only `//` starts one.
 - The inspector's GPU memory list counts the damage canvas, so its total no longer sits below its own peak. The glyph atlas is still not counted, because glyphon does not report its size.
+- A mouse click on a modal dialog's scrim dismisses the dialog again.
+- Ctrl+F or Ctrl+H with the find bar already open focuses the query field and selects its text.
+- Autocomplete suggestions highlight what is typed now.
+- A double click in a text field selects the word and a triple click all of the text; a password field selects all on either. Tests with a stopped clock that press one spot twice need `Context::set_now` between the presses.
+- With a menu of a menu bar open, hovering another heading switches to it, and Left and Right move to the neighbouring menu.
+- Menus show every item the window has room for instead of scrolling after eight.
+- On Windows a dropped file lands where it was released; `glassmere-win32` gains `cursor_position`.
+- The inspector's Events tab lists keyboard events, without what is typed into password fields.
 - `docs/platform.md`, `docs/architecture.md` and `docs/styling.md` now say what the code does: an explicit graphics backend that cannot start falls back to the CPU renderer, a list is updated from `GridMsg` by the application (only a grid has `GridState::apply`), and `wrap` does not inherit.
 - `VirtualListOptions::fill` now works for `Ui::data_grid`. The grid's own column took only its width from the options, so a filling grid was as tall as its header and the rows had no room. It is now as tall as the room its parent leaves, with the header and footer inside it, as a list or tree is.
 - The focus ring of a node with rounded corners and no opaque background was four square bars. It is now a stroked rounded outline for every node with a radius, drawn inside its box over its fill. A node with a gradient or a translucent background no longer loses it while focused: the old ring replaced the fill of an opaque node with the focus colour and drew the background back inside it, and skipped the gradient.
