@@ -407,6 +407,11 @@ impl Context {
                     return None;
                 }
                 self.area_op(id, TextOp::Command(*command));
+                // A bar already showing does not autofocus again. Its query
+                // waits for the declaration, which may change what it holds.
+                if matches!(command, EditorCommand::Find | EditorCommand::Replace) {
+                    self.find_query_wanted = self.find_query(id);
+                }
                 Some(true)
             }
             // Escape in the find bar closes it; focus returns to the text.
@@ -434,6 +439,34 @@ impl Context {
                 None
             }
             _ => None,
+        }
+    }
+
+    /// The query field of the find bar over `area`, while the bar shows.
+    fn find_query(&self, area: NodeId) -> Option<NodeId> {
+        ["$find", "$search", "$query"].into_iter().try_fold(
+            self.nodes.get(&area)?.parent?,
+            |id, key| {
+                let key = WidgetKey::Named(key.into());
+                self.nodes.get(&id)?.children_by_key.get(&key).copied()
+            },
+        )
+    }
+
+    pub(super) fn focus_find_query(&mut self) {
+        let Some(id) = self.find_query_wanted.take() else {
+            return;
+        };
+        if !self.nodes.get(&id).is_some_and(Node::focusable) {
+            return;
+        }
+        self.focus_control(id);
+        if let Some(editor) = self
+            .nodes
+            .get_mut(&id)
+            .and_then(|node| node.editor.as_mut())
+        {
+            editor.apply(TextEdit::SelectAll);
         }
     }
 

@@ -308,6 +308,7 @@ impl Context {
         self.repair_interaction();
         self.enforce_modal();
         self.focus_new_popovers();
+        self.focus_find_query();
         if let Some((parent, key)) = focus
             && let Some(target) = self
                 .nodes

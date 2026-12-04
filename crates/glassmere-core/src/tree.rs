@@ -1005,6 +1005,8 @@ pub struct Context {
     /// When a tooltip last went because its widget was left.
     tooltip_left: Option<Duration>,
     new_popovers: Vec<NodeId>,
+    /// The find bar's query, to focus and select at the next declaration.
+    find_query_wanted: Option<NodeId>,
     reduced_motion: bool,
     resizing: bool,
     animating_nodes: Vec<NodeId>,
@@ -1262,6 +1264,7 @@ impl Default for Context {
             tooltip: None,
             tooltip_left: None,
             new_popovers: Vec::new(),
+            find_query_wanted: None,
             reduced_motion: false,
             resizing: false,
             animating_nodes: Vec::new(),
