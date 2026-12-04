@@ -89,6 +89,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A scroll container is focusable only while it scrolls. One that fits its content, as a pane that is only there for layout, no longer takes focus from a click on it or on empty space or a spacer inside it, and Tab no longer stops on it. A click there leaves focus where it was, or clears it, as a click on a plain container does. A container that overflows still takes focus, so that the arrow keys, Page Up and Page Down scroll the one you clicked. It was focusable whatever it held; code that focused an empty scroll view with `Action::Focus` now finds the action refused.
 - A widget of your own with the role `Checkbox`, `Radio`, `Tab`, `MenuButton`, `MenuItem` or `Option` is pressed like one with `Button`: a click, Enter and Space activate it. It was announced as what it said but reached by neither. A widget with one of these roles that handles Enter and Space itself through `on_event` now hears `UiEvent::Key` and then `UiEvent::Activate` for each press, where it heard only the key; one that toggles on both toggles twice, so handle one of them, or move to `on_click`, which is sent once. Its `PointerDown` and `PointerUp` are unchanged.
 - A frame that declares nothing no longer builds a text style for each text field: a field is prepared against the style it was last shaped with until the next declaration, which is the only time a node's style changes. An idle frame of 300 fields is about 15% faster than in 0.1.8.
+- The light theme's `accent`, `focus` and `thumb` are darker (`#0f766e`, was `#0d9488`), so they can be told from what they lie on.
 
 ### Removed
 
@@ -112,6 +113,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The inspector's Frames tab reads `Export failed: ...` when the CSV export fails, where it read `Written to failed: ...`.
 - The designer's `Msg::Palette` and `Msg::Size` with an index past the end panicked. They choose the last entry.
 - A lone `/` in the text form of a dock layout is reported as an error naming its line. `DockLayout::parse` used to take it as a comment and drop the rest of the line without a word, although only `//` starts one.
+- A button with its own opaque background shades it on hover and press instead of switching to the theme's fills, so its text stays readable.
+- A switch that is on draws its knob in the theme's `window` colour; in the light theme the knob was invisible.
+- A date picker with no value no longer draws its calendar muted.
+- The focus ring is drawn over a widget's content and children, so custom widgets and list, tree and grid rows no longer hide it; custom widgets also get a 1 px `window` line inside it (use `Style::no_focus_ring()` if the widget draws its own indicator).
 - The inspector's GPU memory list counts the damage canvas, so its total no longer sits below its own peak. The glyph atlas is still not counted, because glyphon does not report its size.
 - `docs/platform.md`, `docs/architecture.md` and `docs/styling.md` now say what the code does: an explicit graphics backend that cannot start falls back to the CPU renderer, a list is updated from `GridMsg` by the application (only a grid has `GridState::apply`), and `wrap` does not inherit.
 - `VirtualListOptions::fill` now works for `Ui::data_grid`. The grid's own column took only its width from the options, so a filling grid was as tall as its header and the rows had no room. It is now as tall as the room its parent leaves, with the header and footer inside it, as a list or tree is.
