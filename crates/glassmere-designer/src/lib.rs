@@ -541,7 +541,11 @@ impl Designer {
             })
             .on_click(Msg::TogglePick);
             if self.pick {
-                pick = pick.style(Style::button().background(theme.accent));
+                pick = pick.style(
+                    Style::button()
+                        .background(theme.accent)
+                        .foreground(theme.window),
+                );
             }
             ui.button(pick);
             ui.tooltip("Select an element by clicking it in the preview");

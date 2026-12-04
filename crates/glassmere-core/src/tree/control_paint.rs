@@ -549,12 +549,20 @@ impl Context {
             width,
             height,
         };
-        let (off, on, thumb) = if node.enabled {
-            (self.theme.track, self.theme.accent, self.theme.thumb)
+        // On the accent the knob takes the window's colour, as the tick of a
+        // checkbox does: `thumb` may be the accent itself.
+        let (off, on, thumb, thumb_on) = if node.enabled {
+            (
+                self.theme.track,
+                self.theme.accent,
+                self.theme.thumb,
+                self.theme.window,
+            )
         } else {
             (
                 self.theme.control_disabled,
                 self.theme.text_disabled,
+                self.theme.text_muted,
                 self.theme.text_muted,
             )
         };
@@ -573,7 +581,7 @@ impl Context {
                 width: diameter,
                 height: diameter,
             },
-            color: thumb,
+            color: crate::animation::lerp_color(thumb, thumb_on, knob),
             radius: diameter / 2.0,
         });
     }

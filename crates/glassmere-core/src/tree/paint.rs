@@ -449,10 +449,14 @@ impl Context {
         if node.kind == Kind::Button {
             if !node.enabled {
                 background = Some(theme.control_disabled);
-            } else if pressed {
-                background = Some(theme.control_pressed);
-            } else if hovered {
-                background = Some(theme.control_hover);
+            } else if pressed || hovered {
+                // An opaque background of the style's own is shaded rather
+                // than replaced: the text colour was chosen to be read on it.
+                background = Some(match node.style.background.filter(|own| own.3 == u8::MAX) {
+                    Some(own) => shade(own, foreground, if pressed { 0.3 } else { 0.15 }),
+                    None if pressed => theme.control_pressed,
+                    None => theme.control_hover,
+                });
             }
         }
         if node.kind == Kind::Link && node.style.foreground.is_none() && node.enabled {
@@ -464,6 +468,13 @@ impl Context {
             } else if hovered {
                 background = Some(theme.control_hover);
             }
+        }
+        // A date picker with no value dims its placeholder here and not in its
+        // style, which the calendar in its popup would inherit.
+        if matches!(node.control, Control::DatePicker { value: None, .. })
+            && node.style.foreground.is_none()
+        {
+            foreground = theme.text_muted;
         }
         if !node.enabled {
             foreground = theme.text_disabled;
@@ -614,7 +625,7 @@ impl Context {
         // A range slider's thumb rings itself: its box is the whole slider.
         let focused =
             self.ring_shown(id) && !matches!(node.control, Control::Slider { span: Some(_), .. });
-        self.paint_fill(node, focused, background, radius, &mut scene);
+        self.paint_fill(node, background, radius, &mut scene);
         self.paint_background_image(node, &mut scene, foreground, radius);
         if node.kind == Kind::RichText {
             self.paint_rich_text(id, &mut scene, foreground);
@@ -692,6 +703,11 @@ impl Context {
         }
         self.paint_scrollbars(id, &mut scene);
         self.paint_strip_edges(id, &mut scene);
+        // After the node and its children, so that neither hides it; what a
+        // calendar marks its days with stays on top.
+        if focused {
+            self.paint_focus_ring(node, radius, &mut scene);
+        }
         self.paint_calendar_today(id, &mut scene);
         self.paint_calendar_cursor(id, &mut scene);
         scene.primitives.push(Primitive::PopClip);
@@ -721,16 +737,8 @@ impl Context {
         chunk
     }
 
-    /// The node's flat colour and gradient, with the focus ring over them
-    /// when `ring` is given.
-    fn paint_fill(
-        &self,
-        node: &Node,
-        ring: bool,
-        background: Option<Color>,
-        radius: f32,
-        scene: &mut Scene,
-    ) {
+    /// The node's flat colour and gradient, with the border over them.
+    fn paint_fill(&self, node: &Node, background: Option<Color>, radius: f32, scene: &mut Scene) {
         if let Some(background) = background
             && background.3 > 0
         {
@@ -764,9 +772,6 @@ impl Context {
         } else if node.style.border > 0.0 {
             self.paint_border(node, radius, scene);
         }
-        if ring {
-            self.paint_focus_ring(node, radius, scene);
-        }
     }
 
     /// Whether the focus ring of `id` is drawn: it has focus, did not get
@@ -780,12 +785,19 @@ impl Context {
     }
 
     /// The node's focus ring: a stroke along its rounded edge, inside its
-    /// box and inside its border, over whatever fill the node has.
+    /// box and inside its border, over whatever the node shows.
     fn paint_focus_ring(&self, node: &Node, radius: f32, scene: &mut Scene) {
         let ring = node.style.focus_ring.unwrap_or(FocusRing::new(2.0));
         let color = ring.color.unwrap_or(self.theme.focus);
         let inset = ring.inset.max(0.0) + node.style.border.max(0.0);
         stroke_inside(node.bounds, radius, ring.width, color, inset, scene);
+        // A custom widget may have painted the ring's own colour under it: a
+        // line in the window's colour sets the two apart.
+        if node.custom.is_some() && ring.width > 0.0 {
+            let inside = inset + ring.width;
+            let window = self.theme.window;
+            stroke_inside(node.bounds, radius, 1.0, window, inside, scene);
+        }
     }
 
     /// The node's border: a stroke along its rounded edge, inside its box.
@@ -1162,6 +1174,19 @@ impl Context {
         }
         (clip.contains(at) && wanted(id, node)).then_some(id)
     }
+}
+
+/// `color` taken `amount` of the way to white or black, whichever leads away
+/// from the lightness of `text` on it. A colour already about there is taken
+/// the other way, or the change would not be seen.
+fn shade(color: Color, text: Color, amount: f32) -> Color {
+    let luma =
+        |c: Color| 0.2126 * f32::from(c.0) + 0.7152 * f32::from(c.1) + 0.0722 * f32::from(c.2);
+    let mut to = if luma(text) < luma(color) { 255 } else { 0 };
+    if (f32::from(to) - luma(color)).abs() < 40.0 {
+        to = 255 - to;
+    }
+    crate::animation::lerp_color(color, Color(to, to, to, color.3), amount)
 }
 
 /// The top of a line `height` tall, moved to `top` as far as a box from `y`,

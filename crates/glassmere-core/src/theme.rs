@@ -22,7 +22,8 @@ pub struct Theme {
     /// at rest.
     pub control: Color,
     /// A button or disclosure under the pointer, and an unselected tab under
-    /// it in the default tab style.
+    /// it in the default tab style. A button with an opaque background of its
+    /// own is shaded from that background instead, here and while pressed.
     pub control_hover: Color,
     /// A button or disclosure while it is pressed.
     pub control_pressed: Color,
@@ -55,7 +56,8 @@ pub struct Theme {
     /// The groove of a slider, a progress bar or a switch, and a border with no
     /// colour of its own.
     pub track: Color,
-    /// What moves in a track: the knob of a slider or a switch.
+    /// What moves in a track: the knob of a slider, and of a switch that is
+    /// off. A switch that is on draws its knob in `window`.
     pub thumb: Color,
     /// Scroll bar thumbs.
     pub scrollbar: Color,
@@ -139,15 +141,15 @@ impl Theme {
             text: Color::rgb(15, 23, 42),
             text_muted: Color::rgb(100, 116, 139),
             text_disabled: Color::rgb(148, 163, 184),
-            accent: Color::rgb(13, 148, 136),
-            focus: Color::rgb(13, 148, 136),
+            accent: Color::rgb(15, 118, 110),
+            focus: Color::rgb(15, 118, 110),
             selection: Color::rgb(204, 251, 241),
             highlight: Color::rgb(191, 219, 254),
             selection_inactive: Color::rgb(226, 232, 240),
             row: Color::rgb(255, 255, 255),
             row_alternate: Color::rgb(241, 245, 249),
             track: Color::rgb(203, 213, 225),
-            thumb: Color::rgb(13, 148, 136),
+            thumb: Color::rgb(15, 118, 110),
             scrollbar: Color::rgb(148, 163, 184),
             scrim: Color(15, 23, 42, 90),
             font_family: FontFamily::SansSerif,

@@ -436,18 +436,18 @@ fn a_switch_is_a_checkbox_flagged_as_a_switch_with_a_name_and_a_checked_state() 
 
 /// The track and the thumb of the one switch drawn, in that order.
 fn switch_parts(context: &Context) -> (Rect, Rect) {
-    let thumb = quads(context, context.theme().thumb);
-    let track: Vec<Rect> = context
-        .scene()
-        .primitives
-        .iter()
-        .filter_map(|primitive| match primitive {
-            Primitive::Quad { rect, .. } if (rect.width, rect.height) == (40.0, 22.0) => {
-                Some(*rect)
-            }
-            _ => None,
-        })
-        .collect();
+    let sized = |size: (f32, f32)| -> Vec<Rect> {
+        context
+            .scene()
+            .primitives
+            .iter()
+            .filter_map(|primitive| match primitive {
+                Primitive::Quad { rect, .. } if (rect.width, rect.height) == size => Some(*rect),
+                _ => None,
+            })
+            .collect()
+    };
+    let (track, thumb) = (sized((40.0, 22.0)), sized((16.0, 16.0)));
     assert_eq!((thumb.len(), track.len()), (1, 1), "one switch is drawn");
     (track[0], thumb[0])
 }

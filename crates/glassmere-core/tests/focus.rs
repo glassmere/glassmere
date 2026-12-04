@@ -1,10 +1,11 @@
 mod support;
 
 use glassmere_core::{
-    Action, Button, Context, DialogOptions, Event, FocusRing, FocusScope, Key, Length,
-    MonospaceMeasurer, Role, Style, Ui,
+    Action, Button, Context, CustomWidget, DialogOptions, Event, FocusRing, FocusScope, ItemId,
+    Key, Length, ListModel, ListState, MonospaceMeasurer, Role, Semantics, Style, Ui,
+    VirtualListOptions, WidgetBuilder, WidgetInput,
 };
-use glassmere_scene::{Color, Point, Primitive, Size};
+use glassmere_scene::{Color, Point, Primitive, Rect, Size};
 use support::{Driven, act, center, click, on};
 
 const ROOT: Size = Size::new(600.0, 400.0);
@@ -830,4 +831,102 @@ fn a_node_that_opts_out_of_focus_still_reacts_to_the_pointer() {
     key(&mut driven.context, Key::Tab);
     driven.frame();
     assert_eq!(focused_key(&driven.context), "after", "Tab skips it");
+}
+
+/// What covers a whole custom widget, to find it in the scene.
+const PAINTED: Color = Color::rgb(1, 2, 3);
+
+fn covered_widget_and_list(ui: &mut Ui<'_>) {
+    ui.keyed("custom", |ui| {
+        ui.widget(
+            Style::default(),
+            WidgetBuilder::new(|_: &WidgetInput| CustomWidget {
+                size: Size::new(200.0, 40.0),
+                semantics: Semantics {
+                    role: Role::Button,
+                    label: "covered".into(),
+                    focusable: true,
+                    ..Semantics::default()
+                },
+                primitives: vec![Primitive::Quad {
+                    rect: Rect {
+                        x: 0.0,
+                        y: 0.0,
+                        width: 200.0,
+                        height: 40.0,
+                    },
+                    color: PAINTED,
+                    radius: 8.0,
+                }],
+                ..CustomWidget::default()
+            }),
+        );
+    });
+    ui.keyed("list", |ui| {
+        ui.virtual_list(
+            &Five,
+            &ListState::default(),
+            VirtualListOptions {
+                height: 150.0,
+                row_height: 30.0,
+                ..VirtualListOptions::default()
+            },
+            |_| (),
+        );
+    });
+}
+
+struct Five;
+impl ListModel for Five {
+    fn len(&self) -> usize {
+        5
+    }
+    fn item_id(&self, index: usize) -> ItemId {
+        ItemId(index as u64)
+    }
+    fn index_of(&self, id: ItemId) -> Option<usize> {
+        Some(id.0 as usize)
+    }
+    fn label(&self, index: usize) -> String {
+        format!("Row {index}")
+    }
+}
+
+/// Where in the scene the last quad of one of `colors` is.
+fn last_quad(context: &Context, colors: &[Color]) -> usize {
+    context
+        .scene()
+        .primitives
+        .iter()
+        .rposition(|primitive| {
+            matches!(primitive, Primitive::Quad { color, .. } if colors.contains(color))
+        })
+        .expect("a quad of the colour")
+}
+
+#[test]
+fn a_focus_ring_is_drawn_over_what_a_custom_widget_paints_and_over_rows() {
+    let mut context = Context::new();
+    frame(&mut context, covered_widget_and_list);
+    let theme = context.theme().clone();
+    let first_ring = |context: &Context| {
+        context
+            .scene()
+            .primitives
+            .iter()
+            .position(|primitive| rings(context).contains(primitive))
+            .expect("a ring")
+    };
+
+    context.action(context.find(&["custom"]).unwrap(), Action::Focus);
+    frame(&mut context, covered_widget_and_list);
+    assert!(first_ring(&context) > last_quad(&context, &[PAINTED]));
+    // The widget may paint the focus colour: a line of the window's colour
+    // inside the ring sets the two apart.
+    assert!(last_quad(&context, &[theme.window]) > last_quad(&context, &[PAINTED]));
+
+    context.action(context.find(&["list"]).unwrap(), Action::Focus);
+    frame(&mut context, covered_widget_and_list);
+    assert_eq!(focused_key(&context), "list");
+    assert!(first_ring(&context) > last_quad(&context, &[theme.row, theme.row_alternate]));
 }
