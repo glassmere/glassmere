@@ -1072,3 +1072,13 @@ fn the_knob_of_a_switch_that_is_on_stands_out_from_its_track() {
         );
     }
 }
+
+#[test]
+fn the_accent_and_the_thumb_of_both_themes_can_be_told_from_what_they_lie_on() {
+    for (name, theme) in [("dark", Theme::dark()), ("light", Theme::light())] {
+        let text = contrast(theme.accent, theme.window);
+        assert!(text >= 4.5, "{name} accent: {text:.2}");
+        let knob = contrast(theme.thumb, theme.track);
+        assert!(knob >= 3.0, "{name} thumb: {knob:.2}");
+    }
+}
