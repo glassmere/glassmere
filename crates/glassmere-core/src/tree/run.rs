@@ -61,6 +61,8 @@ impl Context {
         self.view_stale = false;
         self.view_stale_handled = false;
         self.reading_scroll.set(false);
+        core::mem::swap(self.viewports.get_mut(), &mut self.last_viewports);
+        self.viewports.get_mut().clear();
         self.mark_awaiting(clicks.iter().chain(updates.keys()).copied().collect());
         self.skipped.set(0);
         self.declared.set(0);
@@ -403,9 +405,37 @@ impl Context {
                 self.reveal_in_strip(strip, tab);
             }
         }
+        if layout_ran {
+            self.follow_viewports();
+        }
         drop(layout_span);
         self.stats.layout = layout_started.elapsed();
         self.diagnose_layout(layout_ran);
+    }
+
+    /// The bounds `id` was laid out at, for a declaration that builds a
+    /// virtual range from their size.
+    pub(crate) fn read_viewport(&self, id: NodeId) -> Option<Rect> {
+        let bounds = self.nodes.get(&id)?.bounds;
+        self.viewports
+            .borrow_mut()
+            .push((id, Size::new(bounds.width, bounds.height)));
+        Some(bounds)
+    }
+
+    /// A virtual range built from a size that layout has since changed is
+    /// stale and no input brings another declaration, so one is asked for.
+    /// Going back to the size of the declaration before is not followed,
+    /// which ends a layout that depends on its own range after one round; a
+    /// window resize always is.
+    fn follow_viewports(&mut self) {
+        let moved = self.viewports.borrow().iter().any(|&(id, used)| {
+            self.nodes.get(&id).is_some_and(|node| {
+                let now = Size::new(node.bounds.width, node.bounds.height);
+                now != used && (self.resizing || !self.last_viewports.contains(&(id, now)))
+            })
+        });
+        self.redraw_requested |= moved;
     }
 
     /// Follows the pointer to whatever is under it after layout moved things.

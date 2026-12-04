@@ -319,8 +319,8 @@ impl<'a, Msg: 'static> Ui<'a, Msg> {
         // Which columns exist this frame. The first declaration does not know
         // its width yet and shows everything; the next one knows.
         let viewport = rows
-            .and_then(|rows| self.context.node(rows))
-            .map(|node| node.bounds.width);
+            .and_then(|rows| self.context.read_viewport(rows))
+            .map(|bounds| bounds.width);
         if viewport.is_none() {
             self.request_redraw();
         }
@@ -887,8 +887,8 @@ impl<'a, Msg: 'static> Ui<'a, Msg> {
         // for everything that depends on the true height.
         let realize_height = if options.fill {
             let laid_out = owner
-                .and_then(|id| self.context.node(id))
-                .map(|node| node.bounds.height)
+                .and_then(|id| self.context.read_viewport(id))
+                .map(|bounds| bounds.height)
                 .filter(|height| height.is_finite() && *height > 0.0);
             let window = self.context.size().height;
             options.height = laid_out.unwrap_or(options.height);

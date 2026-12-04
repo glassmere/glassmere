@@ -1055,6 +1055,10 @@ pub struct Context {
     /// view again only in the second case: nothing else reads the offset.
     reading_scroll: core::cell::Cell<bool>,
     view_reads_scroll: bool,
+    /// The laid-out size of each node the last declaration built a virtual
+    /// range from, and of those the declaration before it did.
+    viewports: core::cell::RefCell<Vec<(NodeId, Size)>>,
+    last_viewports: Vec<(NodeId, Size)>,
     /// What the wheel step in progress moved: a plain scroll area, whose
     /// offset only the kernel uses, and anything else, which the view reads.
     wheel_moved_plain: bool,
@@ -1283,6 +1287,8 @@ impl Default for Context {
             view_stale_handled: false,
             reading_scroll: core::cell::Cell::new(false),
             view_reads_scroll: false,
+            viewports: Default::default(),
+            last_viewports: Vec::new(),
             wheel_moved_plain: false,
             wheel_moved_other: false,
             dock: core::cell::Cell::new(None),
