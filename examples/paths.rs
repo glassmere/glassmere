@@ -98,11 +98,11 @@ fn sampler() -> CustomWidget {
         .into_iter()
         .enumerate()
     {
-        let (cx, cy) = (150.0 + 90.0 * index as f32, 190.0);
+        let (cx, cy) = (136.0 + 80.0 * index as f32, 190.0);
         let mut star = Path::new();
         for point in 0..5 {
             let angle = std::f32::consts::PI * 4.0 * point as f32 / 5.0;
-            let to = at(cx + 38.0 * angle.sin(), cy - 38.0 * angle.cos());
+            let to = at(cx + 32.0 * angle.sin(), cy - 32.0 * angle.cos());
             if point == 0 {
                 star.move_to(to);
             } else {

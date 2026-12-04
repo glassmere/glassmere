@@ -160,7 +160,7 @@ impl App for Gallery {
 
             let options = PropertyGridOptions::new("Card properties")
                 .height(600.0)
-                .style(Style::default().width(Length::Px(380.0)));
+                .style(Style::default().width(Length::Px(460.0)));
             ui.property_grid(&self.state, options, Msg::Grid, |grid| {
                 Card::properties_many(&chosen, grid, Msg::Card);
                 // Rows the derive cannot know about: a computed value, which

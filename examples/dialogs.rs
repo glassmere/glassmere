@@ -223,6 +223,12 @@ impl App for Dialogs {
         );
     }
 
+    fn window_closed(&mut self, window: WindowId, _effects: &mut Effects<'_, Msg>) {
+        if self.native == Some(window) {
+            self.native = None;
+        }
+    }
+
     fn view_window(&self, _window: WindowId, ui: &mut Ui<'_, Msg>) {
         // The only window besides the main one is the native modal.
         ui.column(Style::default().padding(24.0).gap(12.0), |ui| {

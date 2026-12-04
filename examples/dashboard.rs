@@ -772,7 +772,7 @@ impl Dashboard {
                 let (mark, color) = match event.level {
                     Level::Info => ("●", Color::rgb(76, 175, 120)),
                     Level::Warn => ("▲", Color::rgb(235, 173, 53)),
-                    Level::Error => ("✖", Color::rgb(235, 87, 87)),
+                    Level::Error => ("✕", Color::rgb(235, 87, 87)),
                 };
                 ui.row(
                     Style::default()
