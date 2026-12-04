@@ -46,6 +46,23 @@ fn aligned(node: &Node, state: &RichState) -> Rect {
     content
 }
 
+/// The rectangles that fill a selection of a byte range: one for each stretch
+/// of clusters that touch. Painted one a cluster they show seams where their
+/// edges fall between pixels. Unlike `line_boxes` this keeps apart what is
+/// apart, as a selection across a change of direction is.
+pub(super) fn selection_boxes(geometry: &TextGeometry, range: Range<usize>) -> Vec<Rect> {
+    let mut rects = geometry.selection(range);
+    rects.sort_by(|a, b| a.y.total_cmp(&b.y).then(a.x.total_cmp(&b.x)));
+    rects.dedup_by(|next, joined| {
+        let touches = next.y == joined.y && next.x <= joined.x + joined.width + 0.5;
+        if touches {
+            *joined = joined.union(*next);
+        }
+        touches
+    });
+    rects
+}
+
 /// One rectangle per visual line for the clusters of a byte range.
 pub(super) fn line_boxes(geometry: &TextGeometry, range: Range<usize>) -> Vec<Rect> {
     let mut lines: Vec<Rect> = Vec::new();
@@ -226,5 +243,46 @@ impl Context {
             }
             _ => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alloc::vec;
+    use glassmere_scene::TextCluster;
+
+    /// A selection across a change of direction covers stretches that do not
+    /// touch, and they stay apart.
+    #[test]
+    fn selection_boxes_join_what_touches_and_nothing_else() {
+        let cluster = |byte: usize, x: f32| TextCluster {
+            bytes: byte..byte + 1,
+            rect: Rect {
+                x,
+                y: 0.0,
+                width: 8.0,
+                height: 10.0,
+            },
+            rtl: byte > 1,
+        };
+        // Bytes 2 and 3 run right to left: the later one is to the left.
+        let geometry = TextGeometry {
+            clusters: vec![
+                cluster(0, 0.0),
+                cluster(1, 8.0),
+                cluster(2, 24.0),
+                cluster(3, 16.0),
+            ],
+            ..TextGeometry::default()
+        };
+        let stretches = |range| -> Vec<(f32, f32)> {
+            selection_boxes(&geometry, range)
+                .iter()
+                .map(|rect| (rect.x, rect.width))
+                .collect()
+        };
+        assert_eq!(stretches(0..3), [(0.0, 16.0), (24.0, 8.0)]);
+        assert_eq!(stretches(0..4), [(0.0, 32.0)]);
     }
 }

@@ -1,3 +1,4 @@
+use super::rich_text::selection_boxes;
 use super::*;
 use alloc::vec::Vec;
 
@@ -307,10 +308,8 @@ impl Context {
             };
             scene.primitives.push(Primitive::PushClip(content));
             if !editor.composing() {
-                for rect in editor
-                    .geometry
-                    .selection(editor.shown_range(editor.selection.range()))
-                {
+                let range = editor.shown_range(editor.selection.range());
+                for rect in selection_boxes(&editor.geometry, range) {
                     scene.primitives.push(Primitive::Quad {
                         rect: rect.translated(origin),
                         color: if self.focused == Some(id) {

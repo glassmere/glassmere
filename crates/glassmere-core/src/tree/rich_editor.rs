@@ -1,4 +1,4 @@
-use super::rich_text::line_boxes;
+use super::rich_text::{line_boxes, selection_boxes};
 use super::text_area_input::insert_span;
 use super::*;
 use crate::rich_editor::{RichBlockView, RichGranularity, RichOp};
@@ -875,7 +875,7 @@ impl Context {
                 } else {
                     theme.selection_inactive
                 };
-                let mut rects = layout.geometry.selection(shifted(from)..shifted(to));
+                let mut rects = selection_boxes(&layout.geometry, shifted(from)..shifted(to));
                 if rects.is_empty() && index < end.block {
                     // An empty block inside the selection still shows.
                     rects.push(Rect {

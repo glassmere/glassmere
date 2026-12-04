@@ -1,3 +1,4 @@
+use super::rich_text::selection_boxes;
 use super::*;
 use crate::text_area::{AreaLine, Granularity, MarkKind, TextOp};
 use crate::{EditorCommand, Motion, TextEdit, TextMove};
@@ -816,7 +817,7 @@ impl Context {
             let Some(layout) = layout_of(mark.line).filter(|_| visible(row(mark.line))) else {
                 continue;
             };
-            for rect in layout.geometry.selection(mark.from..mark.to) {
+            for rect in selection_boxes(&layout.geometry, mark.from..mark.to) {
                 scene.primitives.push(Primitive::Quad {
                     rect: Rect {
                         x: origin_x + rect.x,
@@ -852,7 +853,7 @@ impl Context {
                 } else {
                     theme.selection_inactive
                 };
-                for rect in layout.geometry.selection(from..to) {
+                for rect in selection_boxes(&layout.geometry, from..to) {
                     scene.primitives.push(Primitive::Quad {
                         rect: Rect {
                             x: origin_x + rect.x,

@@ -228,7 +228,7 @@ fn pointer_places_drags_and_multi_clicks_across_blocks() {
             |primitive| matches!(primitive, Primitive::Quad { color, .. } if *color == highlight),
         )
         .count();
-    assert_eq!(selected, 9 + 6);
+    assert_eq!(selected, 2);
 
     app.context.set_now(Duration::from_secs(3));
     click(&mut app.context, cell(0, 8));

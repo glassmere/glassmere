@@ -1610,11 +1610,11 @@ fn dragging_across_a_selectable_label_selects_that_text_and_it_is_copied() {
     frame_at(&mut context, 1, notes);
     assert_eq!(context.focused(), context.find(&["page", "order"]));
     assert_eq!(selected(&context).as_deref(), Some("4711"));
-    // The selection is drawn behind the text, one cell per character.
+    // The selection is drawn behind the text, as one rectangle.
     let (_, size) = text_style(&context, ORDER);
     let highlight = quads(&context, context.theme().highlight);
     let width: f32 = highlight.iter().map(|rect| rect.width).sum();
-    assert_eq!(highlight.len(), 4);
+    assert_eq!(highlight.len(), 1);
     assert!((width - 4.0 * size * 0.6).abs() < 0.01, "{highlight:?}");
     // Dragging back past the anchor reverses it.
     drag(&mut context, to, from);
@@ -1707,16 +1707,16 @@ fn a_selection_dims_when_the_focus_leaves_the_label() {
     let (from, to) = (glyph(&context, ORDER, 0, 0), glyph(&context, ORDER, 0, 5));
     drag(&mut context, from, to);
     frame_at(&mut context, 1, notes);
-    assert_eq!(quads(&context, context.theme().highlight).len(), 5);
+    assert_eq!(quads(&context, context.theme().highlight).len(), 1);
     press(&mut context, Key::Tab);
     frame_at(&mut context, 2, notes);
     assert!(quads(&context, context.theme().highlight).is_empty());
-    assert_eq!(quads(&context, context.theme().selection_inactive).len(), 5);
+    assert_eq!(quads(&context, context.theme().selection_inactive).len(), 1);
     // Back at the label, the selection it kept is live again.
     press_with_shift(&mut context, Key::Tab);
     frame_at(&mut context, 3, notes);
     assert_eq!(selected(&context).as_deref(), Some("Order"));
-    assert_eq!(quads(&context, context.theme().highlight).len(), 5);
+    assert_eq!(quads(&context, context.theme().highlight).len(), 1);
 }
 
 #[test]
@@ -2193,7 +2193,14 @@ fn shift_with_up_and_down_repaints_the_selection_and_the_semantics() {
     press_with_shift(&mut context, Key::ArrowDown);
     frame_at(&mut context, 200, notes);
     // Four cells of the first line and eight of the second.
-    assert_eq!(quads(&context, context.theme().highlight).len(), 12);
+    let (_, size) = text_style(&context, LONG);
+    let cells = quads(&context, context.theme().highlight);
+    let mut widths: Vec<f32> = cells
+        .iter()
+        .map(|cell| (cell.width / (size * 0.6)).round())
+        .collect();
+    widths.sort_by(f32::total_cmp);
+    assert_eq!(widths, [4.0, 8.0]);
     assert!(context.stats().dirty.contains(Dirty::ACCESSIBILITY));
     press_with_shift(&mut context, Key::ArrowUp);
     frame_at(&mut context, 300, notes);
@@ -2473,7 +2480,8 @@ fn selectable_text_in_right_to_left_text_selects_from_its_start_edge() {
     assert_eq!(selected(&context).as_deref(), Some(&hebrew[..4]));
     frame_at(&mut context, 1, view);
     let cells = quads(&context, context.theme().highlight);
-    assert_eq!(cells.len(), 2);
+    assert_eq!(cells.len(), 1);
+    assert!((cells[0].width - 2.0 * advance).abs() < 0.01);
     assert!(
         cells
             .iter()
