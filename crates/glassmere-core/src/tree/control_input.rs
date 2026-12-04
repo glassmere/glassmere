@@ -232,7 +232,8 @@ impl Context {
     }
 
     /// A double click (a word) or a triple click (a paragraph) in a selectable
-    /// label.
+    /// label or a text field. A password field gives no word boundaries away,
+    /// so either takes all of it.
     fn select_around(&mut self, id: NodeId, position: Point, paragraph: bool) {
         // The press places the caret where the pointer is, on the side of the
         // character it hit.
@@ -893,7 +894,7 @@ impl Context {
                         self.captured = Some(id);
                         if kind == Kind::Slider {
                             self.slider_pointer(id, position);
-                        } else if self.nodes[&id].read_only()
+                        } else if self.nodes[&id].editor.is_some()
                             && self.press_count >= 2
                             && matches!(event, Event::PointerDown)
                         {
