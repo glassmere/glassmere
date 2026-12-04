@@ -316,7 +316,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             size: Size::new(640.0, 460.0),
             // How the desktop knows the application: on Linux a
             // `glassmere-platform-example.desktop` file would give it its
-            // taskbar icon. Notifications are posted under this name too.
+            // taskbar icon. On Linux notifications are posted under this name
+            // too; Windows labels them "Windows PowerShell" (docs/limitations.md).
             app_id: Some("glassmere-platform-example".into()),
             icon: Some(icon()),
             frame_limit: smoke.then_some(20),

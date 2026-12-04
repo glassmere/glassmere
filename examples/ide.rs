@@ -812,7 +812,7 @@ impl Ide {
                         any = true;
                         let (line, _) = buffer.document.position(diagnostic.range.start);
                         let (mark, color) = match diagnostic.severity {
-                            Severity::Error => ("✖", Color::rgb(235, 87, 87)),
+                            Severity::Error => ("✕", Color::rgb(235, 87, 87)),
                             Severity::Warning => ("▲", Color::rgb(235, 173, 53)),
                             _ => ("●", theme.accent),
                         };
@@ -1302,7 +1302,7 @@ mod tests {
         let diagnostic = harness.state().buffers[&lib].diagnostics[0].clone();
         assert_eq!(diagnostic.severity, Severity::Error);
 
-        let problem = harness.by_label("✖  FIXME: known defect   src/lib.rs:40");
+        let problem = harness.by_label("✕  FIXME: known defect   src/lib.rs:40");
         harness.click(problem);
 
         let document = &harness.state().buffers[&lib].document;
