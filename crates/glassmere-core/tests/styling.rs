@@ -967,3 +967,88 @@ fn a_reloaded_sheet_with_variables_and_nesting_replaces_the_installed_one() {
     assert!(StyleSheet::parse(&format!("{}\nclass bad {{ &.x", text("#123456"))).is_err());
     assert_eq!(context.theme().accent, Color::rgb(0, 0, 255));
 }
+
+/// The WCAG 2 contrast of two opaque colours.
+fn contrast(a: Color, b: Color) -> f32 {
+    let luminance = |color: Color| {
+        let linear = |channel: u8| {
+            let channel = f32::from(channel) / 255.0;
+            if channel <= 0.04045 {
+                channel / 12.92
+            } else {
+                ((channel + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * linear(color.0) + 0.7152 * linear(color.1) + 0.0722 * linear(color.2)
+    };
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+/// The fill and the text of one button with `background` and `foreground`:
+/// at rest, under the pointer and held down.
+fn button_states(theme: &Theme, background: Color, foreground: Color) -> [(Color, Color); 3] {
+    let mut context = Context::new();
+    context.set_theme(theme.clone());
+    let view = |ui: &mut Ui<'_>| {
+        let style = Style::button()
+            .background(background)
+            .foreground(foreground);
+        ui.keyed("go", |ui| ui.button(Button::new("Go").style(style)));
+    };
+    let painted = |context: &mut Context| {
+        frame(context, view);
+        // A see-through button at rest fills nothing.
+        let fill = quads(context)
+            .first()
+            .copied()
+            .unwrap_or(Color::TRANSPARENT);
+        (fill, text_colors(context)[0])
+    };
+    let rest = painted(&mut context);
+    let go = context.find(&["go"]).unwrap();
+    let bounds = context.node(go).unwrap().bounds;
+    context.event(Event::PointerMoved(Point {
+        x: bounds.x + 2.0,
+        y: bounds.y + bounds.height / 2.0,
+    }));
+    let hover = painted(&mut context);
+    context.event(Event::PointerDown);
+    let pressed = painted(&mut context);
+    [rest, hover, pressed]
+}
+
+#[test]
+fn a_hovered_or_pressed_button_with_its_own_background_stays_readable() {
+    for theme in [Theme::light(), Theme::dark()] {
+        for (background, foreground) in [
+            // A toolbar button that is on.
+            (theme.accent, theme.window),
+            (Color::rgb(192, 57, 43), Color::WHITE),
+            // Nearly white and nearly black: shaded the other way.
+            (Color::WHITE, Color::rgb(15, 23, 42)),
+            (Color::rgb(24, 35, 49), Color::rgb(226, 232, 240)),
+        ] {
+            let [rest, hover, pressed] = button_states(&theme, background, foreground);
+            assert_eq!(rest, (background, foreground));
+            assert_ne!(hover.0, rest.0, "the pointer shows");
+            assert_ne!(pressed.0, hover.0, "the press shows");
+            for (fill, text) in [hover, pressed] {
+                assert!(
+                    contrast(fill, text) >= 4.5,
+                    "{} on {} over {}: {:.2}",
+                    text.hex(),
+                    fill.hex(),
+                    background.hex(),
+                    contrast(fill, text)
+                );
+            }
+        }
+        // A button that is see-through takes the theme's colours.
+        let [_, hover, pressed] = button_states(&theme, Color::TRANSPARENT, theme.text);
+        assert_eq!(
+            (hover.0, pressed.0),
+            (theme.control_hover, theme.control_pressed)
+        );
+    }
+}

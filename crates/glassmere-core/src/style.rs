@@ -488,7 +488,8 @@ pub struct Style {
     /// Wins over `area`.
     pub area_name: Option<String>,
     /// The fill colour of the box; `None` paints the widget kind's theme
-    /// default.
+    /// default. A button under the pointer or pressed shades an opaque one,
+    /// unless its state styles give another.
     pub background: Option<Color>,
     /// A ramp of colours painted over `background` and under
     /// `background_image`.

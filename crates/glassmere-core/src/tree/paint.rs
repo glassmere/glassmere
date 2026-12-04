@@ -448,10 +448,14 @@ impl Context {
         if node.kind == Kind::Button {
             if !node.enabled {
                 background = Some(theme.control_disabled);
-            } else if pressed {
-                background = Some(theme.control_pressed);
-            } else if hovered {
-                background = Some(theme.control_hover);
+            } else if pressed || hovered {
+                // An opaque background of the style's own is shaded rather
+                // than replaced: the text colour was chosen to be read on it.
+                background = Some(match node.style.background.filter(|own| own.3 == u8::MAX) {
+                    Some(own) => shade(own, foreground, if pressed { 0.3 } else { 0.15 }),
+                    None if pressed => theme.control_pressed,
+                    None => theme.control_hover,
+                });
             }
         }
         if node.kind == Kind::Link && node.style.foreground.is_none() && node.enabled {
@@ -1161,6 +1165,19 @@ impl Context {
         }
         (clip.contains(at) && wanted(id, node)).then_some(id)
     }
+}
+
+/// `color` taken `amount` of the way to white or black, whichever leads away
+/// from the lightness of `text` on it. A colour already about there is taken
+/// the other way, or the change would not be seen.
+fn shade(color: Color, text: Color, amount: f32) -> Color {
+    let luma =
+        |c: Color| 0.2126 * f32::from(c.0) + 0.7152 * f32::from(c.1) + 0.0722 * f32::from(c.2);
+    let mut to = if luma(text) < luma(color) { 255 } else { 0 };
+    if (f32::from(to) - luma(color)).abs() < 40.0 {
+        to = 255 - to;
+    }
+    crate::animation::lerp_color(color, Color(to, to, to, color.3), amount)
 }
 
 /// The top of a line `height` tall, moved to `top` as far as a box from `y`,

@@ -22,7 +22,8 @@ pub struct Theme {
     /// at rest.
     pub control: Color,
     /// A button or disclosure under the pointer, and an unselected tab under
-    /// it in the default tab style.
+    /// it in the default tab style. A button with an opaque background of its
+    /// own is shaded from that background instead, here and while pressed.
     pub control_hover: Color,
     /// A button or disclosure while it is pressed.
     pub control_pressed: Color,
