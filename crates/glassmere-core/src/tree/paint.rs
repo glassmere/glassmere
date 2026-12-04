@@ -624,7 +624,7 @@ impl Context {
         // A range slider's thumb rings itself: its box is the whole slider.
         let focused =
             self.ring_shown(id) && !matches!(node.control, Control::Slider { span: Some(_), .. });
-        self.paint_fill(node, focused, background, radius, &mut scene);
+        self.paint_fill(node, background, radius, &mut scene);
         self.paint_background_image(node, &mut scene, foreground, radius);
         if node.kind == Kind::RichText {
             self.paint_rich_text(id, &mut scene, foreground);
@@ -702,6 +702,11 @@ impl Context {
         }
         self.paint_scrollbars(id, &mut scene);
         self.paint_strip_edges(id, &mut scene);
+        // After the node and its children, so that neither hides it; what a
+        // calendar marks its days with stays on top.
+        if focused {
+            self.paint_focus_ring(node, radius, &mut scene);
+        }
         self.paint_calendar_today(id, &mut scene);
         self.paint_calendar_cursor(id, &mut scene);
         scene.primitives.push(Primitive::PopClip);
@@ -731,16 +736,8 @@ impl Context {
         chunk
     }
 
-    /// The node's flat colour and gradient, with the focus ring over them
-    /// when `ring` is given.
-    fn paint_fill(
-        &self,
-        node: &Node,
-        ring: bool,
-        background: Option<Color>,
-        radius: f32,
-        scene: &mut Scene,
-    ) {
+    /// The node's flat colour and gradient, with the border over them.
+    fn paint_fill(&self, node: &Node, background: Option<Color>, radius: f32, scene: &mut Scene) {
         if let Some(background) = background
             && background.3 > 0
         {
@@ -774,9 +771,6 @@ impl Context {
         } else if node.style.border > 0.0 {
             self.paint_border(node, radius, scene);
         }
-        if ring {
-            self.paint_focus_ring(node, radius, scene);
-        }
     }
 
     /// Whether the focus ring of `id` is drawn: it has focus, did not get
@@ -790,12 +784,19 @@ impl Context {
     }
 
     /// The node's focus ring: a stroke along its rounded edge, inside its
-    /// box and inside its border, over whatever fill the node has.
+    /// box and inside its border, over whatever the node shows.
     fn paint_focus_ring(&self, node: &Node, radius: f32, scene: &mut Scene) {
         let ring = node.style.focus_ring.unwrap_or(FocusRing::new(2.0));
         let color = ring.color.unwrap_or(self.theme.focus);
         let inset = ring.inset.max(0.0) + node.style.border.max(0.0);
         stroke_inside(node.bounds, radius, ring.width, color, inset, scene);
+        // A custom widget may have painted the ring's own colour under it: a
+        // line in the window's colour sets the two apart.
+        if node.custom.is_some() && ring.width > 0.0 {
+            let inside = inset + ring.width;
+            let window = self.theme.window;
+            stroke_inside(node.bounds, radius, 1.0, window, inside, scene);
+        }
     }
 
     /// The node's border: a stroke along its rounded edge, inside its box.

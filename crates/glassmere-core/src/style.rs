@@ -851,7 +851,9 @@ pub enum TextOverflow {
 
 /// The outline a node draws while it has keyboard focus. It is a stroked
 /// rounded rectangle that follows the node's radius and lies inside the
-/// node's box, so it is painted and repainted with the node.
+/// node's box, so it is painted and repainted with the node. It is drawn over
+/// the node's content and children; on a custom widget a line one pixel wide
+/// in the theme's `window` colour runs along its inner edge.
 ///
 /// By default a node shows it after keyboard navigation and not after a
 /// click, as a browser does, except in widgets that take typed text, which
