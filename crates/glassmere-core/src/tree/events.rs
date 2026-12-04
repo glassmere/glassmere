@@ -319,7 +319,10 @@ impl Context {
         let queued = self.queued.len();
         let focus = self.noted_focus;
         let menus = self.popup_levels().count();
-        let mut handled = self.handle_event(event.clone());
+        // The mouse only: a tap goes on to press the heading, which would
+        // close the menu this had just opened.
+        let followed = matches!(event, Event::PointerMoved(point) if self.follow_menu_bar(point));
+        let mut handled = self.handle_event(event.clone()) || followed;
         // Only a press from here is counted: touch calls `handle_event` itself.
         self.press_count = 1;
         // The range goes with the press that took it, however that ends.

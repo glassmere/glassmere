@@ -808,3 +808,59 @@ fn a_submenu_opens_on_the_other_side_where_the_window_ends() {
     );
     assert!(panel.x >= 0.0);
 }
+
+/// The heading of `nested_page`'s two whose menu is open.
+fn open_heading(driven: &Driven<Nested>) -> Vec<&'static str> {
+    ["menu0", "menu1"]
+        .into_iter()
+        .filter(|key| driven.context.find(&["bar", key, "$popup"]).is_some())
+        .collect()
+}
+
+#[test]
+fn an_open_menu_of_the_bar_follows_the_pointer_and_the_arrows_to_the_next() {
+    let state = Nested {
+        pushed: true,
+        ..Nested::default()
+    };
+    let mut driven = Driven::new(WIDE, state, nested_page);
+    let first = row(&driven.context, &["bar"], "menu0").bounds;
+    let file = row(&driven.context, &["bar"], "menu1").bounds;
+    // With no menu open, the pointer opens none.
+    hover(&mut driven.context, file);
+    driven.frame();
+    assert!(open_heading(&driven).is_empty());
+
+    hover(&mut driven.context, first);
+    driven.context.event(Event::PointerDown);
+    driven.context.event(Event::PointerUp);
+    driven.frame();
+    assert_eq!(open_heading(&driven), ["menu0"]);
+    hover(&mut driven.context, file);
+    driven.frame();
+    assert_eq!(open_heading(&driven), ["menu1"]);
+
+    // Left and Right go to the neighbouring menu, round at the ends.
+    press(&mut driven.context, Key::ArrowLeft);
+    driven.frame();
+    assert_eq!(open_heading(&driven), ["menu0"]);
+    press(&mut driven.context, Key::ArrowRight);
+    driven.frame();
+    assert_eq!(open_heading(&driven), ["menu1"]);
+
+    // A submenu opens before Right moves on, and closes before Left does.
+    let sub: [&str; 5] = ["bar", "menu1", "$popup", "1", "$popup"];
+    press(&mut driven.context, Key::ArrowDown);
+    press(&mut driven.context, Key::ArrowRight);
+    driven.frame();
+    assert!(driven.context.find(&sub).is_some());
+    press(&mut driven.context, Key::ArrowLeft);
+    driven.frame();
+    assert!(driven.context.find(&sub).is_none());
+    assert_eq!(open_heading(&driven), ["menu1"]);
+    press(&mut driven.context, Key::ArrowRight);
+    driven.frame();
+    press(&mut driven.context, Key::ArrowRight);
+    driven.frame();
+    assert_eq!(open_heading(&driven), ["menu0"]);
+}

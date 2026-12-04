@@ -405,6 +405,7 @@ impl<'a, M: 'static> Ui<'a, M> {
                 }
             }
         });
+        self.set_control(Control::MenuBar);
         if let Some(id) = chosen {
             self.host.commands.push(id);
         }

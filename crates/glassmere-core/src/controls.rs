@@ -264,6 +264,9 @@ pub(crate) enum Control {
     EventArea(crate::EventArea),
     /// A strip that moves the window, and maximizes it when pressed twice.
     TitleBar,
+    /// The row of a drawn menu bar. While the menu of one heading is open,
+    /// the pointer and the arrows move on to the others.
+    MenuBar,
     /// The buttons of a title bar the application draws. Windows asks where
     /// they are, to show their tooltips and offer its snap layouts over the
     /// maximize one.
