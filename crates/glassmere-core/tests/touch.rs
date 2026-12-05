@@ -1,10 +1,14 @@
 mod support;
 
 use glassmere_core::app::Action;
-use glassmere_core::{Button, DragPayload, DragSourceBuilder, DropTargetBuilder};
 use glassmere_core::{
-    Context, DiagnosticKind, DropKind, Event, Label, Length, MenuItem, MonospaceMeasurer, Style,
-    TextEdit, TouchPhase, Ui,
+    AreaBuilder, Button, CustomWidget, DialogOptions, DragPayload, DragSourceBuilder,
+    DropTargetBuilder, EventArea, GestureBuilder, PopoverOptions, Semantics, Toast, UiEvent,
+    WidgetBuilder, WidgetInput,
+};
+use glassmere_core::{
+    Context, DiagnosticKind, DropKind, Event, ItemId, Label, Length, ListModel, ListState,
+    MenuItem, MonospaceMeasurer, Style, TextEdit, TouchPhase, Ui, VirtualListOptions,
 };
 use glassmere_scene::{Point, Primitive, Rect, Size};
 use std::time::Duration;
@@ -624,4 +628,716 @@ fn three_taps_in_a_label_select_a_word_and_never_the_paragraph() {
     // A third tap starts a new pair.
     tap(&mut context, 3, word, 200);
     assert_eq!(context.selected_text(), Some(""));
+}
+
+struct Many;
+
+impl ListModel for Many {
+    fn len(&self) -> usize {
+        10_000
+    }
+    fn item_id(&self, index: usize) -> ItemId {
+        ItemId(index as u64)
+    }
+    fn index_of(&self, id: ItemId) -> Option<usize> {
+        Some(id.0 as usize)
+    }
+    fn label(&self, index: usize) -> String {
+        format!("Row {index}")
+    }
+}
+
+/// The offset moves by the clock, and the list declares its rows by it.
+#[test]
+fn a_fling_over_a_virtual_list_keeps_the_rows_in_view_declared() {
+    let mut driven = Driven::new(ROOT, (), |_, ui: &mut Ui<'_, Action<()>>| {
+        ui.keyed("list", |ui| {
+            let options = VirtualListOptions {
+                row_height: 30.0,
+                ..VirtualListOptions::default()
+            };
+            ui.virtual_list(&Many, &ListState::default(), options, |_| {
+                act(|_: &mut ()| {})
+            })
+        });
+    });
+    let start = center(&driven.context, &["list"]);
+    driven.context.set_now(Duration::ZERO);
+    touch(&mut driven.context, 1, TouchPhase::Started, start);
+    for step in 1..=6u64 {
+        driven.context.set_now(Duration::from_millis(step * 10));
+        let to = at(start.x, start.y - 25.0 * step as f32);
+        touch(&mut driven.context, 1, TouchPhase::Moved, to);
+        driven.frame();
+    }
+    let lifted = at(start.x, start.y - 150.0);
+    touch(&mut driven.context, 1, TouchPhase::Ended, lifted);
+    let offset = |driven: &Driven<()>| {
+        let list = driven.context.find(&["list"]).unwrap();
+        driven.context.node(list).unwrap().scroll.unwrap().offset
+    };
+    for frame in 1..=300u64 {
+        driven
+            .context
+            .set_now(Duration::from_millis(60 + frame * 16));
+        driven.frame();
+        let first = (offset(&driven) / 30.0) as usize;
+        for index in first..first + 8 {
+            let row = format!("item-{index}");
+            assert!(
+                driven.context.find(&["list", &row]).is_some(),
+                "frame {frame}: row {index} is in view and not declared"
+            );
+        }
+        if !driven.context.animating() {
+            break;
+        }
+    }
+    assert!(offset(&driven) > 600.0, "it flung: {}", offset(&driven));
+}
+
+#[test]
+fn a_pan_that_leaves_the_scroll_area_it_started_in_still_moves_it() {
+    let mut driven = Driven::new(ROOT, Page::default(), page);
+    let start = center(&driven.context, &["list", "row0"]);
+    let top = at(start.x, start.y - 100.0);
+    let list = driven.context.find(&["list"]).unwrap();
+    assert!(top.y < driven.context.node(list).unwrap().bounds.y);
+    driven.context.set_now(Duration::ZERO);
+    touch(&mut driven.context, 1, TouchPhase::Started, start);
+    for step in 1..=5u64 {
+        driven.context.set_now(Duration::from_millis(step * 10));
+        let to = at(start.x, start.y - 20.0 * step as f32);
+        touch(&mut driven.context, 1, TouchPhase::Moved, to);
+        driven.frame();
+    }
+    assert_eq!(offset(&driven.context), 100.0);
+    touch(&mut driven.context, 1, TouchPhase::Ended, top);
+    for frame in 1..=20u64 {
+        driven
+            .context
+            .set_now(Duration::from_millis(50 + frame * 16));
+        driven.frame();
+    }
+    assert!(offset(&driven.context) > 150.0, "and it flings on");
+}
+
+#[derive(Default)]
+struct Form {
+    first: String,
+    second: String,
+    heard: Vec<UiEvent>,
+}
+
+/// Two fields and a button above rows, in a column that scrolls.
+fn form(state: &Form, ui: &mut Ui<'_, Action<Form>>) {
+    ui.keyed("page", |ui| {
+        ui.scroll(sized(300.0, 200.0), |ui| {
+            ui.keyed("first", |ui| {
+                ui.text_input(
+                    "First",
+                    &state.first,
+                    on(|s: &mut Form, text: String| s.first = text),
+                );
+            });
+            ui.keyed("second", |ui| {
+                ui.text_input(
+                    "Second",
+                    &state.second,
+                    on(|s: &mut Form, text: String| s.second = text),
+                );
+            });
+            ui.keyed("button", |ui| {
+                ui.button(Button::new("Press").on_click(act(|_: &mut Form| {})));
+            });
+            for index in 0..30 {
+                ui.keyed(format!("row{index}"), |ui| ui.label("row"));
+            }
+        });
+    });
+}
+
+fn drag(context: &mut Context, from: Point, dx: f32, dy: f32) {
+    touch(context, 9, TouchPhase::Started, from);
+    for step in 1..=6 {
+        let part = step as f32 / 6.0;
+        touch(
+            context,
+            9,
+            TouchPhase::Moved,
+            at(from.x + dx * part, from.y + dy * part),
+        );
+    }
+    touch(context, 9, TouchPhase::Ended, at(from.x + dx, from.y + dy));
+}
+
+#[test]
+fn a_pan_leaves_the_keyboard_and_the_caret_where_they_were() {
+    let mut driven = Driven::new(
+        ROOT,
+        Form {
+            first: "alpha".into(),
+            second: "beta gamma".into(),
+            ..Form::default()
+        },
+        form,
+    );
+    driven.context.set_reduced_motion(true);
+    let first = center(&driven.context, &["page", "first"]);
+    touch(&mut driven.context, 1, TouchPhase::Started, first);
+    touch(&mut driven.context, 1, TouchPhase::Ended, first);
+    driven.frame();
+    let kept = driven.context.find(&["page", "first"]);
+    assert_eq!(driven.context.focused(), kept, "a tap takes the keyboard");
+
+    for target in ["second", "button"] {
+        let path = ["page", target];
+        let before = driven
+            .context
+            .node(driven.context.find(&path).unwrap())
+            .unwrap()
+            .text_selection;
+        let from = center(&driven.context, &path);
+        drag(&mut driven.context, from, 0.0, -30.0);
+        driven.frame();
+        assert_eq!(driven.context.focused(), kept, "panned from {target}");
+        let after = driven
+            .context
+            .node(driven.context.find(&path).unwrap())
+            .unwrap()
+            .text_selection;
+        assert_eq!(after, before, "panned from {target}");
+        drag(&mut driven.context, at(from.x, from.y - 30.0), 0.0, 30.0);
+        driven.frame();
+    }
+
+    // And a tap still takes it.
+    let second = center(&driven.context, &["page", "second"]);
+    touch(&mut driven.context, 2, TouchPhase::Started, second);
+    touch(&mut driven.context, 2, TouchPhase::Ended, second);
+    driven.frame();
+    assert_eq!(
+        driven.context.focused(),
+        driven.context.find(&["page", "second"])
+    );
+}
+
+/// A widget of the application's own over rows, in a column that scrolls.
+fn drawn(state: &Form, ui: &mut Ui<'_, Action<Form>>) {
+    let _ = state;
+    ui.keyed("page", |ui| {
+        ui.scroll(sized(300.0, 200.0), |ui| {
+            ui.keyed("pad", |ui| {
+                ui.widget(
+                    Style::default(),
+                    WidgetBuilder::new(|_: &WidgetInput| CustomWidget {
+                        size: Size::new(200.0, 80.0),
+                        semantics: Semantics {
+                            label: "pad".into(),
+                            ..Semantics::default()
+                        },
+                        input: EventArea::pointer(),
+                        ..CustomWidget::default()
+                    })
+                    .on_event(|event| Some(act(move |s: &mut Form| s.heard.push(event.clone())))),
+                );
+            });
+            ui.keyed("watched", |ui| {
+                ui.event_area(
+                    Style::default(),
+                    AreaBuilder::new(EventArea::pointer()).on_event(|event| {
+                        Some(act(move |s: &mut Form| s.heard.push(event.clone())))
+                    }),
+                    |ui| {
+                        for index in 0..30 {
+                            ui.keyed(format!("row{index}"), |ui| ui.label("row"));
+                        }
+                    },
+                );
+            });
+        });
+    });
+}
+
+fn scrolled(context: &Context) -> f32 {
+    let page = context.find(&["page"]).unwrap();
+    context.node(page).unwrap().scroll.unwrap().offset
+}
+
+#[test]
+fn a_finger_drives_a_widget_that_hears_the_pointer() {
+    let mut driven = Driven::new(ROOT, Form::default(), drawn);
+    let from = center(&driven.context, &["page", "pad"]);
+    drag(&mut driven.context, from, 0.0, -30.0);
+    driven.frame();
+    let heard = &driven.state().heard;
+    assert!(heard.contains(&UiEvent::PointerDown(from)), "{heard:?}");
+    assert!(
+        heard.contains(&UiEvent::PointerMoved(at(from.x, from.y - 15.0))),
+        "{heard:?}"
+    );
+    assert!(
+        heard.contains(&UiEvent::PointerUp(at(from.x, from.y - 30.0))),
+        "{heard:?}"
+    );
+    assert_eq!(scrolled(&driven.context), 0.0, "the page stays put");
+
+    // Taken away by the system, the press still ends.
+    touch(&mut driven.context, 1, TouchPhase::Started, from);
+    driven.frame();
+    let reported = driven.state().heard.len();
+    touch(&mut driven.context, 1, TouchPhase::Cancelled, from);
+    driven.frame();
+    assert_eq!(driven.state().heard[reported..], [UiEvent::PointerUp(from)]);
+}
+
+#[test]
+fn a_pan_over_a_watched_part_pans_and_is_not_a_press_there() {
+    let mut driven = Driven::new(ROOT, Form::default(), drawn);
+    driven.context.set_reduced_motion(true);
+    let row = center(&driven.context, &["page", "watched", "row1"]);
+    drag(&mut driven.context, row, 0.0, -30.0);
+    driven.frame();
+    assert_eq!(scrolled(&driven.context), 30.0);
+    assert_eq!(driven.state().heard, []);
+}
+
+#[test]
+fn a_mouse_drag_stays_with_the_widget_it_started_on() {
+    let mut driven = Driven::new(ROOT, Form::default(), drawn);
+    let from = center(&driven.context, &["page", "pad"]);
+    // Out of the widget, and still inside what scrolls around it.
+    let to = at(from.x, from.y + 120.0);
+    driven.context.event(Event::PointerMoved(from));
+    driven.context.event(Event::PointerDown);
+    driven.context.event(Event::PointerMoved(to));
+    driven.context.event(Event::PointerUp);
+    driven.frame();
+    let heard = &driven.state().heard;
+    // Relative to the widget, which is at the page's corner.
+    assert!(heard.contains(&UiEvent::PointerMoved(to)), "{heard:?}");
+    assert!(heard.contains(&UiEvent::PointerUp(to)), "{heard:?}");
+}
+
+/// With nothing around it to hold the press, too.
+#[test]
+fn a_mouse_drag_stays_with_a_widget_at_the_root() {
+    let mut driven = Driven::new(ROOT, Form::default(), |_, ui| {
+        ui.keyed("pad", |ui| {
+            ui.widget(
+                sized(100.0, 100.0),
+                WidgetBuilder::new(|_: &WidgetInput| CustomWidget {
+                    input: EventArea::pointer(),
+                    ..CustomWidget::default()
+                })
+                .on_event(|event| Some(act(move |s: &mut Form| s.heard.push(event.clone())))),
+            );
+        });
+    });
+    let (from, to) = (at(50.0, 50.0), at(50.0, 250.0));
+    driven.context.event(Event::PointerMoved(from));
+    driven.context.event(Event::PointerDown);
+    driven.context.event(Event::PointerMoved(to));
+    driven.context.event(Event::PointerUp);
+    driven.frame();
+    let heard = &driven.state().heard;
+    assert!(heard.contains(&UiEvent::PointerMoved(to)), "{heard:?}");
+    assert!(heard.contains(&UiEvent::PointerUp(to)), "{heard:?}");
+}
+
+#[test]
+fn a_finger_drags_a_scrollbar_thumb_as_the_mouse_does() {
+    let mut driven = Driven::new(ROOT, Page::default(), page);
+    let list = driven
+        .context
+        .node(driven.context.find(&["list"]).unwrap())
+        .unwrap()
+        .bounds;
+    let thumb = at(list.x + list.width - 3.0, list.y + 5.0);
+    drag(&mut driven.context, thumb, 0.0, 30.0);
+    // The thumb goes down with the finger, and the content far further up: a
+    // pan would have had nowhere to go from the top.
+    assert!(
+        offset(&driven.context) > 100.0,
+        "{}",
+        offset(&driven.context)
+    );
+}
+
+/// What the embedded simulator is: a picture in an area that keeps the
+/// pointer, here in a column that scrolls.
+#[test]
+fn a_finger_drives_an_area_that_keeps_the_pointer() {
+    let mut driven = Driven::new(ROOT, Form::default(), |_, ui| {
+        ui.keyed("page", |ui| {
+            ui.scroll(sized(300.0, 200.0), |ui| {
+                ui.keyed("panel", |ui| {
+                    ui.event_area(
+                        Style::default(),
+                        AreaBuilder::new(EventArea::pointer().capturing().consuming()).on_event(
+                            |event| Some(act(move |s: &mut Form| s.heard.push(event.clone()))),
+                        ),
+                        |ui| {
+                            ui.container(sized(300.0, 400.0), |_| {});
+                        },
+                    );
+                });
+            });
+        });
+    });
+    let from = at(100.0, 100.0);
+    drag(&mut driven.context, from, 0.0, -30.0);
+    driven.frame();
+    let heard = &driven.state().heard;
+    assert!(heard.contains(&UiEvent::PointerDown(from)), "{heard:?}");
+    assert!(
+        heard.contains(&UiEvent::PointerUp(at(100.0, 70.0))),
+        "{heard:?}"
+    );
+    assert_eq!(scrolled(&driven.context), 0.0);
+}
+
+#[test]
+fn a_pan_leaves_the_text_being_composed() {
+    for target in ["second", "button"] {
+        let mut driven = Driven::new(ROOT, Form::default(), form);
+        driven.context.set_reduced_motion(true);
+        let first = center(&driven.context, &["page", "first"]);
+        touch(&mut driven.context, 1, TouchPhase::Started, first);
+        touch(&mut driven.context, 1, TouchPhase::Ended, first);
+        driven.frame();
+        driven.context.event(Event::Text(TextEdit::Preedit {
+            text: "にほ".into(),
+            selection: Some((6, 6)),
+        }));
+        driven.frame();
+        let from = center(&driven.context, &["page", target]);
+        drag(&mut driven.context, from, 0.0, -30.0);
+        driven.frame();
+        assert!(driven.context.composing_text(), "panned from {target}");
+    }
+}
+
+#[test]
+fn a_press_that_has_only_gone_down_does_not_scroll_the_page() {
+    let buttons = |_: &Form, ui: &mut Ui<'_, Action<Form>>| {
+        ui.keyed("page", |ui| {
+            ui.scroll(sized(300.0, 100.0), |ui| {
+                for index in 0..10 {
+                    ui.keyed(format!("b{index}"), |ui| {
+                        ui.button(Button::new("Press").on_click(act(|_: &mut Form| {})));
+                    });
+                }
+            });
+        });
+    };
+    let mut driven = Driven::new(ROOT, Form::default(), buttons);
+    let bounds = |driven: &Driven<Form>, index: usize| {
+        let path = ["page", &format!("b{index}")];
+        let id = driven.context.find(&path).unwrap();
+        driven.context.node(id).unwrap().bounds
+    };
+    // The first button that sticks out at the bottom.
+    let index = (0..10)
+        .find(|&index| bounds(&driven, index).y + bounds(&driven, index).height > 100.0)
+        .unwrap();
+    let before = bounds(&driven, index);
+    let on = at(before.x + 10.0, before.y + 4.0);
+    touch(&mut driven.context, 1, TouchPhase::Started, on);
+    driven.frame();
+    assert_eq!(bounds(&driven, index), before, "a finger");
+    touch(&mut driven.context, 1, TouchPhase::Cancelled, on);
+    driven.context.event(Event::PointerMoved(on));
+    driven.context.event(Event::PointerDown);
+    driven.frame();
+    assert_eq!(bounds(&driven, index), before, "the mouse");
+}
+
+#[test]
+fn two_fingers_drive_two_widgets_that_scroll_together() {
+    let pads = |_: &Form, ui: &mut Ui<'_, Action<Form>>| {
+        ui.keyed("page", |ui| {
+            ui.scroll(sized(300.0, 200.0), |ui| {
+                for name in ["left", "right"] {
+                    ui.keyed(name, |ui| {
+                        ui.widget(
+                            Style::default(),
+                            WidgetBuilder::new(|_: &WidgetInput| CustomWidget {
+                                size: Size::new(200.0, 80.0),
+                                input: EventArea::pointer(),
+                                ..CustomWidget::default()
+                            })
+                            .on_event(|event| {
+                                Some(act(move |s: &mut Form| s.heard.push(event.clone())))
+                            }),
+                        );
+                    });
+                }
+            });
+        });
+    };
+    let mut driven = Driven::new(ROOT, Form::default(), pads);
+    let fingers = [(1, "left"), (2, "right")]
+        .map(|(id, name)| (id, center(&driven.context, &["page", name])));
+    for (id, from) in fingers {
+        touch(&mut driven.context, id, TouchPhase::Started, from);
+    }
+    for (id, from) in fingers {
+        touch(
+            &mut driven.context,
+            id,
+            TouchPhase::Moved,
+            at(from.x + 20.0, from.y),
+        );
+    }
+    driven.frame();
+    let heard = &driven.state().heard;
+    // Each pad hears its own finger, in its own coordinates.
+    let (down, moved) = (at(100.0, 40.0), at(120.0, 40.0));
+    for event in [UiEvent::PointerDown(down), UiEvent::PointerMoved(moved)] {
+        let times = heard.iter().filter(|heard| **heard == event).count();
+        assert_eq!(times, 2, "{heard:?}");
+    }
+}
+
+#[test]
+fn a_second_finger_on_a_driven_widget_is_not_heard() {
+    let mut driven = Driven::new(ROOT, Form::default(), drawn);
+    let from = center(&driven.context, &["page", "pad"]);
+    touch(&mut driven.context, 1, TouchPhase::Started, from);
+    driven.frame();
+    let reported = driven.state().heard.len();
+    touch(
+        &mut driven.context,
+        2,
+        TouchPhase::Started,
+        at(from.x + 20.0, from.y),
+    );
+    driven.frame();
+    assert_eq!(driven.state().heard.len(), reported);
+}
+
+#[derive(Default)]
+struct Covered {
+    popover: bool,
+    dialog: bool,
+    heard: Vec<UiEvent>,
+}
+
+/// A pad with a popover of the button above it, or a dialog, over it.
+fn covered(state: &Covered, ui: &mut Ui<'_, Action<Covered>>) {
+    ui.keyed("anchor", |ui| ui.button("Open"));
+    ui.keyed("pop", |ui| {
+        ui.popover(
+            state.popover,
+            PopoverOptions::default(),
+            |_| act(|_: &mut Covered| {}),
+            |ui| {
+                ui.keyed("in", |ui| {
+                    ui.button(Button::new("In").style(sized(100.0, 100.0)));
+                });
+            },
+        );
+    });
+    ui.keyed("pad", |ui| {
+        ui.widget(
+            sized(100.0, 100.0),
+            WidgetBuilder::new(|_: &WidgetInput| CustomWidget {
+                input: EventArea::pointer(),
+                ..CustomWidget::default()
+            })
+            .on_event(|event| Some(act(move |s: &mut Covered| s.heard.push(event.clone())))),
+        );
+    });
+    ui.dialog(
+        "dialog",
+        state.dialog,
+        DialogOptions::default(),
+        |_| act(|_: &mut Covered| {}),
+        |ui| ui.label("Dialog"),
+    );
+}
+
+#[test]
+fn what_lies_under_a_layer_hears_nothing_of_the_pointer() {
+    for (popover, dialog) in [(true, false), (false, true)] {
+        let state = Covered {
+            popover,
+            dialog,
+            heard: Vec::new(),
+        };
+        let mut driven = Driven::new(ROOT, state, covered);
+        let pad = driven.context.find(&["pad"]).unwrap();
+        let pad = driven.context.node(pad).unwrap().bounds;
+        // Inside the popover where there is one, and on the pad in any case.
+        let over = at(pad.x + 20.0, pad.y + 20.0);
+        driven.context.event(Event::PointerMoved(over));
+        driven.context.event(Event::PointerDown);
+        driven.context.event(Event::PointerUp);
+        driven.context.event(Event::PointerLeft);
+        touch(&mut driven.context, 1, TouchPhase::Started, over);
+        touch(&mut driven.context, 1, TouchPhase::Ended, over);
+        driven.frame();
+        let heard = &driven.state().heard;
+        assert!(heard.is_empty(), "popover {popover}: {heard:?}");
+    }
+}
+
+/// A file drop target and a draggable card in a context menu, all under a
+/// popover.
+fn buried(_: &Page, ui: &mut Ui<'_, Action<Page>>) {
+    ui.keyed("anchor", |ui| ui.button("Open"));
+    ui.keyed("pop", |ui| {
+        ui.popover(
+            true,
+            PopoverOptions::default(),
+            |_| act(|_: &mut Page| {}),
+            |ui| {
+                ui.keyed("in", |ui| {
+                    ui.button(Button::new("In").style(sized(150.0, 150.0)));
+                });
+            },
+        );
+    });
+    let items = [MenuItem::new("Copy")];
+    ui.keyed("menu", |ui| {
+        ui.context_menu(
+            &items,
+            sized(150.0, 150.0),
+            |_| act(|_: &mut Page| {}),
+            |ui| {
+                ui.drop_target(
+                    sized(150.0, 150.0),
+                    DropTargetBuilder::new("Bin", DropKind::Text),
+                    |ui| {
+                        ui.drag_source(
+                            sized(150.0, 150.0),
+                            DragSourceBuilder::new("Card", DragPayload::Text("hello".into())),
+                            |ui| ui.label("Card"),
+                        );
+                    },
+                );
+            },
+        );
+    });
+}
+
+#[test]
+fn what_lies_under_a_layer_is_not_dragged_dropped_on_or_asked_for_its_menu() {
+    let mut driven = Driven::new(ROOT, Page::default(), buried);
+    let menu = driven.context.find(&["menu"]).unwrap();
+    let menu = driven.context.node(menu).unwrap().bounds;
+    // Inside the popover and on all three.
+    let over = at(menu.x + 20.0, menu.y + 20.0);
+    driven.context.event(Event::PointerMoved(over));
+    driven.context.event(Event::PointerDown);
+    driven
+        .context
+        .event(Event::PointerMoved(at(over.x + 30.0, over.y)));
+    assert!(driven.context.dragging().is_none(), "dragged");
+    driven.context.event(Event::PointerUp);
+    assert!(
+        !driven.context.event(Event::DropAt {
+            position: over,
+            payload: DragPayload::Text("hello".into()),
+        }),
+        "dropped on"
+    );
+    assert!(!driven.context.event(Event::ContextMenu(over)), "its menu");
+}
+
+#[test]
+fn a_press_on_a_popover_leaves_the_scrollbar_under_it_alone() {
+    let mut driven = Driven::new(ROOT, Page::default(), |_, ui| {
+        ui.keyed("list", |ui| {
+            ui.scroll(sized(100.0, 200.0), |ui| {
+                ui.keyed("anchor", |ui| ui.button("Open"));
+                ui.keyed("pop", |ui| {
+                    ui.popover(
+                        true,
+                        PopoverOptions::default(),
+                        |_| act(|_: &mut Page| {}),
+                        |ui| {
+                            ui.keyed("in", |ui| {
+                                ui.button(Button::new("In").style(sized(200.0, 150.0)));
+                            });
+                        },
+                    );
+                });
+                for index in 0..20 {
+                    ui.keyed(format!("b{index}"), |ui| ui.button("Row"));
+                }
+            });
+        });
+    });
+    let list = driven.context.find(&["list"]).unwrap();
+    let list = driven.context.node(list).unwrap().bounds;
+    // On the track, below the thumb, and under the popover.
+    let over = at(list.x + list.width - 3.0, list.y + 120.0);
+    driven.context.event(Event::PointerMoved(over));
+    driven.context.event(Event::PointerDown);
+    driven.context.event(Event::PointerUp);
+    driven.frame();
+    assert_eq!(offset(&driven.context), 0.0);
+}
+
+#[test]
+fn a_gesture_area_in_a_popover_is_found_over_one_under_it() {
+    let mut driven = Driven::new(ROOT, Form::default(), |_, ui| {
+        let area = |name: &'static str| {
+            GestureBuilder::new()
+                .on_gesture(move |_| act(move |s: &mut Form| s.first = name.to_owned()))
+        };
+        ui.keyed("anchor", |ui| ui.button("Open"));
+        ui.keyed("pop", |ui| {
+            ui.popover(
+                true,
+                PopoverOptions::default(),
+                |_| act(|_: &mut Form| {}),
+                |ui| ui.gesture_area(sized(150.0, 150.0), area("over"), |_| {}),
+            );
+        });
+        ui.gesture_area(sized(150.0, 150.0), area("under"), |_| {});
+    });
+    let anchor = driven.context.find(&["anchor"]).unwrap();
+    let anchor = driven.context.node(anchor).unwrap().bounds;
+    let over = at(40.0, anchor.y + anchor.height + 40.0);
+    touch(&mut driven.context, 1, TouchPhase::Started, over);
+    driven.frame();
+    touch(
+        &mut driven.context,
+        1,
+        TouchPhase::Moved,
+        at(over.x + 40.0, over.y),
+    );
+    driven.frame();
+    assert_eq!(driven.state().first, "over");
+}
+
+#[test]
+fn what_lies_under_a_toast_hears_nothing_of_the_pointer() {
+    let mut driven = Driven::new(ROOT, Form::default(), |_, ui| {
+        ui.keyed("pad", |ui| {
+            ui.widget(
+                sized(600.0, 500.0),
+                WidgetBuilder::new(|_: &WidgetInput| CustomWidget {
+                    input: EventArea::pointer(),
+                    ..CustomWidget::default()
+                })
+                .on_event(|event| Some(act(move |s: &mut Form| s.heard.push(event.clone())))),
+            );
+        });
+    });
+    driven.context.push_toast(Toast::new("Saved").sticky());
+    driven.frame();
+    driven.frame();
+    let toast = driven.context.find(&["$toasts", "1"]).unwrap();
+    let toast = driven.context.node(toast).unwrap().bounds;
+    let over = at(toast.x + 4.0, toast.y + 4.0);
+    driven.context.event(Event::PointerMoved(over));
+    driven.context.event(Event::PointerDown);
+    driven.context.event(Event::PointerUp);
+    driven.frame();
+    let heard = &driven.state().heard;
+    assert!(heard.is_empty(), "{heard:?}");
 }

@@ -108,7 +108,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Every published crate's package carries the Apache-2.0 license text. 0.1.9's carried none, because a package holds only its own folder. `scripts/check-crate-metadata.py` fails when a crate's `LICENSE` is missing or differs from the repository's.
 - The links in each crate's page on crates.io no longer lead to a 404. 0.1.9 shipped README links such as `docs/architecture.md`, which crates.io resolves against the crate's own folder, `crates/glassmere/docs/`, where nothing is. Every README link is now a full address, `scripts/check-crate-metadata.py` fails on a relative one or on a link to a path the repository does not hold, and a documentation link from one crate's page to another's by relative path, which docs.rs cannot follow, is an address too.
 - Examples: the workbench's custom action answers mouse clicks; `dialogs`, `application` and `windows` can reopen a window closed from its title bar, and `windows` opens its second window from a button; a clipped star in `paths`, the cramped Size field in `properties`, toast numbering in `animations`, the `bindings` window title and an error glyph drawn as emoji in `ide` and `dashboard` are fixed.
-- `docs/limitations.md` says that Windows labels notifications "Windows PowerShell", because the backend does not use `AppOptions::app_id` there.
+- On Windows notifications were labelled "Windows PowerShell". With `AppOptions::app_id` set they are posted under it, and the first one registers it for the current user (`HKCU\Software\Classes\AppUserModelId`) with the window's title as the name, unless a name is there already. `glassmere-win32` gains `register_app_id`.
 - `glassmere_testing::assert_snapshot` never returned when the snapshot and the text differed only in how their lines end (a missing final newline, or a `\r` in the text). It fails and says so.
 - `Align::Baseline` in a column moved the children over one another. It lines up the text of a row only, and does nothing in a column.
 - A view covered by `App::view_state` no longer runs on every real click, Enter or Space: pressing a button, checkbox, switch or radio button that has a handler no longer counts as a change on its own.
@@ -136,7 +136,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Ctrl+C and Ctrl+A (Cmd on macOS) copy and select on selectable labels and read-only editors. The winit host sent them only to editable ones.
 - Typing on a data grid starts editing the cell in a window, not only under `glassmere-testing`. Characters typed while the focus is on a widget that takes no text now reach the event areas around it as `UiEvent::Text`.
 - A right click on a list, tree or grid row selects it before the context menu opens.
-- A click on a list, field or editor that was only partly visible scrolled the page under the pointer, and the click was lost. A press no longer scrolls.
+- A click on a list, field or editor that was only partly visible scrolled the page under the pointer, and the click was lost. A press no longer scrolls, on those or on a button or anything else.
 - Undo in a single-line field takes back a whole run of typed characters, not one letter at a time.
 - A style sheet color with non-ASCII text, such as `#aéaaa`, is reported as an error instead of panicking.
 - Data grids, filling lists and code editors fill a resized or maximized window without waiting for input.
@@ -148,7 +148,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Rich text Markdown export keeps spaces outside emphasis markers and escapes text that would start a block.
 - A wheel turned over an open menu or list no longer moves a tab strip, or anything scrolled sideways, underneath it. In a short window the menu did not scroll until the strip behind it had reached its end.
 - The GPU renderer draws square rectangles with hard edges, so the rows of a selection in a text area no longer show a line between them.
-- Examples: the Theme box of `controls` changes the theme, and the focus ring of its custom toggle follows the pill; `theming.style` colours the slider thumb with its accent.
+- Touch. A finger drives a custom widget that hears the pointer (unless its role is pressed like a button's) and an event area that captures and consumes it, and other event areas hear a tap; before, neither got anything from a finger. A finger drags a scrollbar thumb. Two fingers drive two such widgets inside one scroll view. A finger that pans leaves the keyboard, the caret, the page and text being composed alone. A tap, or a pan over plain scroll areas, no longer runs a view covered by `App::view_state`, a fling of a virtual list declares the rows it reaches, a pan goes on after the finger leaves what it started on, and a data grid no longer jumps when panned.
+- A mouse drag on a custom widget that takes no focus lost the moves and the release once outside it, and all of them inside a scroll view.
+- A wheel turned over a popover, a dialog and its scrim, a floating dock panel or a toast no longer scrolls what lies underneath.
+- Nor does the pointer there reach what lies underneath. A custom widget or event area under a popover heard the moves and the press and never the release, a drag source under it could be picked up, a drop target took a drop, a context menu opened, a press could page the scrollbar behind it, and a gesture area inside a popover lost its contact to one underneath.
+- A `Ui::text_area`, or a code or rich editor given no height, with nothing to grow into was laid out zero high and could not be seen or pressed. It is now at least two lines high.
+- A text area, code editor or rich editor dropped its input-method composition neither when it lost the keyboard nor when it became read-only, and went on drawing the uncommitted text.
+- Rich text Markdown reads back what it writes: backticks in code spans and code blocks, parentheses and backslashes in link targets, bold next to italic, and underscores at the edge of a word, which are now escaped.
+- The software and embedded renderers no longer leave seams between rectangles that meet at a fractional position.
+- A progress bar with little progress no longer draws past the end of its track.
+- Muted text has more contrast in both themes, and a hint or date under the pointer stays readable.
+- Examples: the Theme box of `controls` changes the theme, and the focus ring of its custom toggle goes round the pill without the knob covering it; `theming.style` colours the slider thumb with its accent and its light theme is readable; the panel of `embedded` keeps the pointer.
 
 ## [0.1.9] - 2026-11-29
 

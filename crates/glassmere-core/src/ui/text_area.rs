@@ -151,6 +151,7 @@ impl<'a, M: 'static> Ui<'a, M> {
         document: &TextDocument,
         options: CodeEditorOptions<'_>,
         handler: Option<Handler<M>>,
+        framed: bool,
     ) {
         let id = self.context.child(self.parent, &key, Kind::TextArea);
         let view = id.and_then(|id| self.context.area_view(id));
@@ -294,6 +295,11 @@ impl<'a, M: 'static> Ui<'a, M> {
             .padding(options.style.padding)
             .radius(options.style.radius);
         style.background = options.style.background;
+        // With no height of its own and nothing to grow into, it is two
+        // lines tall rather than none.
+        if !framed || options.style.height == Length::Auto {
+            style.min_height = Length::Px(2.0 * (line_height + options.style.padding));
+        }
         // Source code reads left to right whatever the UI direction is.
         style.direction = Some(crate::Direction::Ltr);
         style.base_direction = options.style.base_direction;
@@ -342,7 +348,7 @@ impl<'a, M: 'static> Ui<'a, M> {
         }
         let handler = text_handler(Rc::new(on), options.read_only, options.auto_close);
         let key = self.next_key();
-        self.editor_view(key, document, options, Some(handler));
+        self.editor_view(key, document, options, Some(handler), false);
     }
 
     /// A code editor over a document the view only reads: each edit arrives
@@ -387,6 +393,7 @@ impl<'a, M: 'static> Ui<'a, M> {
                 document,
                 options,
                 handler.take(),
+                true,
             );
         });
     }

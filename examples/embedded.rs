@@ -127,7 +127,9 @@ impl App for Simulator {
             x: point.x / scale,
             y: point.y / scale,
         };
-        let touch = AreaBuilder::new(EventArea::pointer().capturing()).on_event(move |event| {
+        // Consuming, so that a finger drags on the panel as the mouse does.
+        let panel_input = EventArea::pointer().capturing().consuming();
+        let touch = AreaBuilder::new(panel_input).on_event(move |event| {
             Some(match event {
                 UiEvent::PointerDown(point) => Touch::Press(on_panel(point)),
                 UiEvent::PointerMoved(point) => Touch::Move(on_panel(point)),

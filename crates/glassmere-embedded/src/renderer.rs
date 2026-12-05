@@ -228,6 +228,20 @@ fn centred(rect: Rect) -> IRect {
     }
 }
 
+/// A square quad's rectangle moved to the pixels it holds the centres of:
+/// square quads tile, so that rows which abut leave no seam. A side thinner
+/// than a pixel keeps its part of one, so that a hairline does not vanish.
+fn tiled(mut rect: Rect) -> Rect {
+    let pixels = centred(rect);
+    if rect.width >= 1.0 {
+        (rect.x, rect.width) = (pixels.x0 as f32, (pixels.x1 - pixels.x0) as f32);
+    }
+    if rect.height >= 1.0 {
+        (rect.y, rect.height) = (pixels.y0 as f32, (pixels.y1 - pixels.y0) as f32);
+    }
+    rect
+}
+
 /// Whether `transform` only moves, and by how much.
 fn translation(transform: &Affine) -> Option<[f32; 2]> {
     const EPSILON: f32 = 1e-5;
@@ -265,8 +279,12 @@ impl<P: Pixel> Painter<'_, '_, P> {
                 color: Color(red, green, blue, alpha),
                 radius,
             } => {
+                let mut rect = self.moved(*rect);
+                if *radius <= 0.0 {
+                    rect = tiled(rect);
+                }
                 if *alpha > 0
-                    && let Some(shape) = Shape::new(self.moved(*rect), *radius)
+                    && let Some(shape) = Shape::new(rect, *radius)
                 {
                     let mut solid = Solid {
                         rgb: [*red, *green, *blue],
@@ -835,12 +853,14 @@ mod tests {
     }
 
     #[test]
-    fn a_fractional_edge_blends_by_its_coverage() {
-        let pixels = draw(vec![quad(2.5, 2.0, 4.0, 2.0, Color(0, 0, 0, 255), 0.0)]);
+    fn a_hairline_blends_by_its_coverage_and_a_wider_quad_takes_whole_pixels() {
+        let pixels = draw(vec![quad(2.5, 2.0, 0.5, 2.0, Color(0, 0, 0, 255), 0.0)]);
         assert_eq!(at(&pixels, 2, 2), [127, 127, 127]);
-        assert_eq!(at(&pixels, 3, 2), [0, 0, 0]);
-        assert_eq!(at(&pixels, 6, 2), [127, 127, 127]);
-        assert_eq!(at(&pixels, 7, 2), [255; 3]);
+        assert_eq!(at(&pixels, 3, 2), [255; 3]);
+        let pixels = draw(vec![quad(2.5, 2.0, 4.0, 2.0, Color(0, 0, 0, 255), 0.0)]);
+        assert_eq!(at(&pixels, 2, 2), [0, 0, 0]);
+        assert_eq!(at(&pixels, 5, 2), [0, 0, 0]);
+        assert_eq!(at(&pixels, 6, 2), [255; 3]);
         // A translucent colour blends the same way.
         let pixels = draw(vec![quad(0.0, 0.0, 4.0, 4.0, Color(0, 0, 0, 128), 0.0)]);
         assert_eq!(at(&pixels, 1, 1), [127, 127, 127]);

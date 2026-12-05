@@ -492,3 +492,21 @@ fn text_lands_in_the_cells_the_measurer_gave() {
         .count();
     assert!(ink > 30, "{ink}");
 }
+
+#[test]
+fn square_quads_that_abut_leave_no_seam() {
+    let white = Color(255, 255, 255, 255);
+    // Edges that meet in the middle of a pixel, down and across.
+    let primitives = (0..3)
+        .map(|n| quad(rect(2.0, 2.5 + n as f32 * 9.0, 10.0, 9.0), white, 0.0))
+        .chain((0..3).map(|n| quad(rect(20.5 + n as f32 * 9.0, 2.0, 9.0, 10.0), white, 0.0)))
+        .collect();
+    let pixels = embedded(&scene(primitives), RenderOptions::default());
+    let at = |x: u32, y: u32| pixels[(y * WIDTH + x) as usize];
+    for y in 4..28 {
+        assert_eq!(at(5, y), [255; 3], "row {y}");
+    }
+    for x in 22..46 {
+        assert_eq!(at(x, 5), [255; 3], "column {x}");
+    }
+}

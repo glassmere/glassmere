@@ -25,6 +25,28 @@ impl Context {
             .is_some_and(|node| node.custom.is_some())
     }
 
+    /// What a finger there drives, as it does a slider, rather than panning:
+    /// a widget of the application's own that hears the pointer and is not
+    /// pressed like a button, or an area that keeps the pointer from all
+    /// inside it.
+    pub(super) fn takes_finger(&self, at: Point) -> Option<NodeId> {
+        self.deepest_at(at)
+            .filter(|_| !self.areas.is_empty())
+            .and_then(|deepest| {
+                self.path_to(deepest).into_iter().find(|id| {
+                    let node = &self.nodes[id];
+                    node.enabled
+                        && self.areas.get(id).is_some_and(|area| {
+                            area.pointer
+                                && match &node.custom {
+                                    Some(widget) => !widget.semantics.role.is_pressed(),
+                                    None => area.capture && area.consume,
+                                }
+                        })
+                })
+            })
+    }
+
     /// The path from the root down to `id`.
     pub(super) fn path_to(&self, id: NodeId) -> Vec<NodeId> {
         let mut path = Vec::new();
@@ -104,8 +126,9 @@ impl Context {
     /// things rather than taking the pointer themselves, so this is not the
     /// hit test.
     pub(super) fn deepest_at(&self, point: Point) -> Option<NodeId> {
-        // The last node, in painting order, whose clip holds the point.
-        self.last_at(self.root, point, false, &mut |_, _| true)
+        // The last node, in painting order, whose clip holds the point, in
+        // the layer on top there: nothing under a layer is inside it.
+        self.last_at(self.layer_at(point), point, false, &mut |_, _| true)
     }
 
     /// Where an event goes: what it is over, or what has the focus.
@@ -114,21 +137,42 @@ impl Context {
             return false;
         }
         let pointer = self.pointer;
+        if matches!(event, Event::PointerDown | Event::PointerDownWithShift) {
+            self.pressed_on = pointer.and_then(|at| self.deepest_at(at));
+        }
+        // Where the press started, while that keeps it: something around it
+        // holds the pointer, or nothing does and it was a finger's press or
+        // one on a widget of the application's own. Plain content keeps none.
+        let started = self.pressed_on.filter(|id| {
+            self.nodes.get(id).is_some_and(|node| match self.captured {
+                Some(held) => self.path_to(*id).contains(&held),
+                None => {
+                    self.touching
+                        || node
+                            .custom
+                            .as_ref()
+                            .is_some_and(|widget| widget.input.pointer)
+                }
+            })
+        });
         let (carried, target) = match event {
-            Event::PointerDown | Event::PointerDownWithShift => (
-                pointer.map(crate::UiEvent::PointerDown),
-                pointer.and_then(|at| self.deepest_at(at)),
-            ),
-            // A press holds the pointer, so a drag goes on reaching what it
-            // started on however far it wanders.
-            Event::PointerUp => (
-                pointer.map(crate::UiEvent::PointerUp),
-                self.captured
-                    .or_else(|| pointer.and_then(|at| self.deepest_at(at))),
-            ),
+            Event::PointerDown | Event::PointerDownWithShift => {
+                (pointer.map(crate::UiEvent::PointerDown), self.pressed_on)
+            }
+            // A press that is held goes on reaching what it started on however
+            // far it wanders.
+            Event::PointerUp => {
+                self.pressed_on = None;
+                (
+                    pointer.map(crate::UiEvent::PointerUp),
+                    started
+                        .or(self.captured)
+                        .or_else(|| pointer.and_then(|at| self.deepest_at(at))),
+                )
+            }
             Event::PointerMoved(at) => (
                 Some(crate::UiEvent::PointerMoved(*at)),
-                self.captured.or_else(|| self.deepest_at(*at)),
+                started.or(self.captured).or_else(|| self.deepest_at(*at)),
             ),
             Event::Scroll { delta_x, delta_y } => (
                 Some(crate::UiEvent::Scroll {
@@ -185,22 +229,7 @@ impl Context {
         }
         let popovers = self.popovers();
         let panels = self.popup_panels();
-        let mut hit = |_, node: &Node| {
-            let dialog_surface = match node.kind {
-                Kind::Dialog => matches!(node.control, Control::Dialog { modal: true, .. }),
-                Kind::Container => node
-                    .parent
-                    .is_some_and(|parent| self.nodes[&parent].kind == Kind::Dialog),
-                _ => false,
-            };
-            node.takes_pointer()
-                // Floating groups block clicks to whatever lies under them.
-                || matches!(
-                    node.kind,
-                    Kind::Popup | Kind::Popover | Kind::DockFloat | Kind::Toast
-                )
-                || dialog_surface
-        };
+        let mut hit = |_, node: &Node| node.takes_pointer() || self.covers(node);
         // Without popups and popovers there are no panels to search, and the
         // clips of the tree rule out whole subtrees.
         let prune = self.can_prune_at();
@@ -212,6 +241,20 @@ impl Context {
             .chain(popovers.iter().rev())
             .chain(core::iter::once(&self.root))
             .find_map(|top| self.last_at(*top, position, prune, &mut hit))
+    }
+
+    /// Whether `node` is a layer that blocks the pointer and the wheel from
+    /// what lies under it: a popup, a popover, a floating group, a toast, the
+    /// scrim of a modal dialog or the panel of a dialog.
+    pub(super) fn covers(&self, node: &Node) -> bool {
+        match node.kind {
+            Kind::Popup | Kind::Popover | Kind::DockFloat | Kind::Toast => true,
+            Kind::Dialog => matches!(node.control, Control::Dialog { modal: true, .. }),
+            Kind::Container => node
+                .parent
+                .is_some_and(|parent| self.nodes[&parent].kind == Kind::Dialog),
+            _ => false,
+        }
     }
 
     /// Returns true if a declaration/redraw is needed. Pointer capture survives
@@ -279,10 +322,30 @@ impl Context {
                 force,
                 pen,
             } => {
+                let queued = self.queued.len();
+                let menus = self.popup_levels().count();
+                let lifted_pan = phase == TouchPhase::Ended && self.panning(id);
+                self.take_plain_scroll();
                 let handled = self.touch_event(id, phase, position, force, pen);
+                let arrived = waiting(self) > waited;
+                let plain = self.take_plain_scroll();
                 self.note_focus();
-                self.view_stale |= handled;
-                return handled;
+                // As for the mouse, a press that only takes hold of a button
+                // and a scroll of plain areas change nothing the view reads,
+                // and neither does lifting the finger after a pan.
+                let unchanged = !arrived
+                    && self.queued.len() == queued
+                    && self.popup_levels().count() == menus
+                    && match phase {
+                        TouchPhase::Started => self.holds_handler_button(self.pressed_by(id)),
+                        TouchPhase::Moved => plain,
+                        TouchPhase::Ended => lifted_pan,
+                        TouchPhase::Cancelled => false,
+                    };
+                if handled && !unchanged {
+                    self.note_handled(queued);
+                }
+                return handled || arrived;
             }
             Event::Zoom(factor) => {
                 let handled = self.pointer_gesture(factor, 0.0);
@@ -294,7 +357,10 @@ impl Context {
                 self.view_stale |= handled;
                 return handled;
             }
-            Event::FocusLost => self.stop_touches(),
+            Event::FocusLost => {
+                self.stop_touches();
+                self.pressed_on = None;
+            }
             // Any other way of scrolling or pressing ends a fling.
             Event::PointerDown | Event::PointerDownWithShift => {
                 self.fling = None;
@@ -352,12 +418,8 @@ impl Context {
             && self.focused.is_some_and(|id| self.sends_numbers(id));
         // A wheel step that moved only plain scroll areas changed nothing the
         // view reads, unless the last declaration read a scroll offset.
-        let wheel_alone = matches!(event, Event::Scroll { .. })
-            && self.wheel_moved_plain
-            && !self.wheel_moved_other
-            && !self.view_reads_scroll;
-        self.wheel_moved_plain = false;
-        self.wheel_moved_other = false;
+        let plain = self.take_plain_scroll();
+        let wheel_alone = matches!(event, Event::Scroll { .. }) && plain;
         // A press only takes hold of a button: nothing the view reads changes
         // until the release queues what its handler answers, and a pressed or
         // focused state the view observed is compared by `view_wanted`.
@@ -372,13 +434,7 @@ impl Context {
         let press_alone = !arrived
             && self.queued.len() == queued
             && self.popup_levels().count() == menus
-            && held.and_then(|id| self.nodes.get(&id)).is_some_and(|node| {
-                node.handler.is_some()
-                    && matches!(
-                        node.kind,
-                        Kind::Button | Kind::Checkbox | Kind::Switch | Kind::Radio
-                    )
-            });
+            && self.holds_handler_button(held);
         if handled && !moved && !draft && !wheel_alone && !press_alone {
             self.note_handled(queued);
         }
@@ -434,6 +490,8 @@ impl Context {
             self.keyboard_pressed,
         );
         let mut activated = false;
+        // What was pressed is on screen already, see `focus_in_place`.
+        let pressed = matches!(event, Event::PointerDown | Event::PointerDownWithShift);
         match event {
             Event::PointerMoved(position) => {
                 self.pointer = Some(position);
@@ -549,7 +607,7 @@ impl Context {
             self.captured,
             self.keyboard_pressed,
         );
-        self.interaction_changed(before, after, activated)
+        self.interaction_changed(before, after, activated, pressed)
     }
 
     /// The innermost enabled command with that id, wherever the focus is: a
@@ -659,6 +717,18 @@ impl Context {
         false
     }
 
+    /// Whether `held` is a button, checkbox, switch or radio button that
+    /// answers through a handler.
+    fn holds_handler_button(&self, held: Option<NodeId>) -> bool {
+        held.and_then(|id| self.nodes.get(&id)).is_some_and(|node| {
+            node.handler.is_some()
+                && matches!(
+                    node.kind,
+                    Kind::Button | Kind::Checkbox | Kind::Switch | Kind::Radio
+                )
+        })
+    }
+
     /// Repaints whatever gained or lost hover, focus, capture or a keyboard
     /// press, and says whether the event changed anything.
     fn interaction_changed(
@@ -666,11 +736,12 @@ impl Context {
         before: EventState,
         after: EventState,
         activated: bool,
+        pressed: bool,
     ) -> bool {
         if before.1 != after.1 {
             self.cancel_compositions_except(self.focused);
             self.pending |= Dirty::ACCESSIBILITY;
-            if let Some(id) = self.focused {
+            if let Some(id) = self.focused.filter(|_| !pressed) {
                 self.scroll_into_view(id);
             }
         }
@@ -972,12 +1043,16 @@ mod tests {
         context.push_toast(Toast::new("Saved"));
         run(&mut context, Dialog::None);
         // Open a menu over the page, so that its panel is searched first.
-        let area = context.find(&["page", "menu"]).unwrap();
-        let area = context.nodes[&area].bounds;
-        context.event(Event::ContextMenu(Point {
-            x: area.x + 10.0,
-            y: area.y + 10.0,
-        }));
+        let menu = context.find(&["page", "menu"]).unwrap();
+        let area = context.nodes[&menu].bounds;
+        // Not by a right-click: the popovers lie over the whole of the area.
+        context.open_popup_at(
+            menu,
+            Some(Point {
+                x: area.x + 10.0,
+                y: area.y + 10.0,
+            }),
+        );
         run(&mut context, Dialog::None);
         assert!(!context.popup_panels().is_empty());
         assert_eq!(context.popovers().len(), 2);

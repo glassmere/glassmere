@@ -79,6 +79,11 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// Arrow/Home/End on the focused tab sends `on_select(index)`; only the
     /// selected tab is in the Tab order, and Tab moves on into the panel.
     /// Closing a closable tab is not reported here; `tabs_close` reports it.
+    ///
+    /// Tabs that do not fit make the strip scroll, given a box with a limit
+    /// around it. A column with no width of its own is as wide as its widest
+    /// content, the strip included: give each such column
+    /// `max_width(Length::Percent(1.0))`.
     #[track_caller]
     pub fn tabs(
         &mut self,

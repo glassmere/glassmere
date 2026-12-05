@@ -584,3 +584,76 @@ fn a_rich_editor_read_after_every_change_equals_a_fresh_read() {
         last = read;
     }
 }
+
+/// It grows into the room around it; where there is none it is still there
+/// to be seen and pressed.
+#[test]
+fn a_text_area_with_nothing_to_grow_into_has_two_lines() {
+    let app = Driven::new(
+        ROOT,
+        Notes {
+            document: TextDocument::from_text(""),
+        },
+        |state: &Notes, ui| {
+            ui.column(Style::default(), |ui| {
+                ui.column(Style::default(), |ui| notes(state, ui));
+            });
+        },
+    );
+    let id = editor_named(&app.context, "Notes");
+    // Two 14 px lines at 1.4 and the default padding of 8 above and below.
+    let height = app.context.node(id).unwrap().bounds.height;
+    assert!(height >= 2.0 * 14.0 * 1.4, "{height}");
+}
+
+#[test]
+fn a_code_editor_with_no_height_has_two_lines() {
+    let app = Driven::new(
+        ROOT,
+        Notes {
+            document: TextDocument::from_text(""),
+        },
+        |state: &Notes, ui| {
+            ui.keyed("editor", |ui| {
+                ui.code_editor(
+                    &state.document,
+                    CodeEditorOptions {
+                        label: "Source".into(),
+                        style: Style::default(),
+                        ..CodeEditorOptions::default()
+                    },
+                    on(|s: &mut Notes, op: TextOp| s.document.apply(op)),
+                );
+            });
+        },
+    );
+    let id = editor_named(&app.context, "Source");
+    let height = app.context.node(id).unwrap().bounds.height;
+    assert!(height >= 2.0 * 14.0 * 1.4, "{height}");
+}
+
+#[test]
+fn a_rich_editor_with_no_height_has_two_lines() {
+    let app = Driven::new(
+        ROOT,
+        Notes {
+            document: TextDocument::from_text(""),
+        },
+        |_: &Notes, ui| {
+            ui.keyed("editor", |ui| {
+                ui.rich_editor(
+                    &RichDocument::new(),
+                    RichEditorOptions {
+                        label: "Rich".into(),
+                        style: Style::default(),
+                        ..RichEditorOptions::default()
+                    },
+                    on(|_: &mut Notes, _: RichOp| {}),
+                );
+            });
+        },
+    );
+    let id = editor_named(&app.context, "Rich");
+    let height = app.context.node(id).unwrap().bounds.height;
+    assert!(height >= 2.0 * 16.0 * 1.4, "{height}");
+}

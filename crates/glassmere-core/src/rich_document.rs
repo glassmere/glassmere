@@ -923,9 +923,12 @@ impl RichDocument {
                 out.push('\n');
             }
             if block.kind == BlockKind::Code {
-                out.push_str("```\n");
-                out.push_str(&block.text());
-                out.push_str("\n```\n");
+                let text = block.text();
+                // Longer than any line of backticks the code holds itself.
+                let fence = "`".repeat(text.lines().map(backticks).max().unwrap_or(0).max(2) + 1);
+                for part in [&fence, "\n", &text, "\n", &fence, "\n"] {
+                    out.push_str(part);
+                }
                 continue;
             }
             match block.kind {
@@ -983,15 +986,24 @@ impl RichDocument {
                 }
                 out.push_str(lead);
                 if run.marks.code {
-                    out.push('`');
-                    out.push_str(body);
-                    out.push('`');
+                    push_code(&mut out, body);
                 } else {
-                    for ch in body.chars() {
-                        if matches!(ch, '\\' | '*' | '`' | '[' | ']' | '~' | '<') {
+                    let mut previous = None;
+                    let mut chars = body.chars().peekable();
+                    while let Some(ch) = chars.next() {
+                        // An underscore is emphasis only at the edge of a
+                        // word, so `snake_case` and a lone `_` stay readable.
+                        let next = chars.peek().copied();
+                        let letter = |ch: Option<char>| ch.is_some_and(char::is_alphanumeric);
+                        let beside = |ch: Option<char>| ch.is_some_and(|ch| !ch.is_whitespace());
+                        let underscore = ch == '_'
+                            && (beside(previous) || beside(next))
+                            && !(letter(previous) && letter(next));
+                        if underscore || matches!(ch, '\\' | '*' | '`' | '[' | ']' | '~' | '<') {
                             out.push('\\');
                         }
                         out.push(ch);
+                        previous = Some(ch);
                     }
                 }
                 space.push_str(trail);
@@ -1013,16 +1025,18 @@ impl RichDocument {
     /// `-` and `*` bullets, numbered items (digits, a full stop and a space)
     /// and `> ` quotes, each at the start of the line, with the inline marks
     /// `to_markdown` writes and backslash escapes. A line that starts with
-    /// three backticks opens a code block that a line of just three backticks
-    /// closes, or the end of the text does. Blank lines are skipped, and
+    /// three backticks or more, with no backtick after them, opens a code
+    /// block that a line of at least as many closes, or the end of the text
+    /// does. Blank lines are skipped, and
     /// anything not recognised stays literal text.
     pub fn from_markdown(text: &str) -> Self {
         let mut blocks = Vec::new();
-        let mut code: Option<Vec<&str>> = None;
+        let mut code: Option<(usize, Vec<&str>)> = None;
         let normalized = text.replace("\r\n", "\n");
         for line in normalized.lines() {
-            if let Some(lines) = &mut code {
-                if line.trim_end() == "```" {
+            if let Some((fence, lines)) = &mut code {
+                let end = line.trim_end();
+                if backticks(end) >= *fence && backticks(end) == end.len() {
                     blocks.push(Block::new(BlockKind::Code, &lines.join("\n")));
                     code = None;
                 } else {
@@ -1030,8 +1044,10 @@ impl RichDocument {
                 }
                 continue;
             }
-            if line.trim_start().starts_with("```") {
-                code = Some(Vec::new());
+            let opening = line.trim_start();
+            let fence = backticks(opening);
+            if fence >= 3 && !opening[fence..].contains('`') {
+                code = Some((fence, Vec::new()));
                 continue;
             }
             if line.trim().is_empty() {
@@ -1059,7 +1075,7 @@ impl RichDocument {
             inline(rest, &Marks::default(), &mut runs);
             blocks.push(Block { kind, runs });
         }
-        if let Some(lines) = code {
+        if let Some((_, lines)) = code {
             blocks.push(Block::new(BlockKind::Code, &lines.join("\n")));
         }
         Self::from_blocks(blocks)
@@ -1108,7 +1124,13 @@ impl Level {
     }
     fn close(&self) -> String {
         match self {
-            Self::Link(target) => format!("]({target})"),
+            Self::Link(target) => {
+                let escaped = target
+                    .replace('\\', "\\\\")
+                    .replace('(', "\\(")
+                    .replace(')', "\\)");
+                format!("]({escaped})")
+            }
             Self::Underline => "</u>".into(),
             other => other.open().into(),
         }
@@ -1158,6 +1180,95 @@ fn block_starter(line: &str) -> Option<usize> {
     starts.then_some(indent + digits)
 }
 
+/// How many backticks `text` starts with.
+fn backticks(text: &str) -> usize {
+    text.len() - text.trim_start_matches('`').len()
+}
+
+/// A code span, fenced by more backticks than it holds in a row, with a space
+/// of padding where the fence would run into the code.
+fn push_code(out: &mut String, code: &str) {
+    let longest = code.split(|ch| ch != '`').map(str::len).max().unwrap_or(0);
+    let fence = "`".repeat(longest + 1);
+    let spaced = code.starts_with(' ') && code.ends_with(' ') && !code.trim().is_empty();
+    let pad = if spaced || code.starts_with('`') || code.ends_with('`') {
+        " "
+    } else {
+        ""
+    };
+    for part in [&fence, pad, code, pad, &fence] {
+        out.push_str(part);
+    }
+}
+
+/// The code of the span `text` starts with, and the span's length.
+fn code_span(text: &str) -> Option<(&str, usize)> {
+    let fence = backticks(text);
+    let mut at = fence;
+    while fence > 0 && at < text.len() {
+        let next = at + text[at..].find('`')?;
+        let run = backticks(&text[next..]);
+        if run == fence {
+            let code = &text[fence..next];
+            let padded = code.starts_with(' ') && code.ends_with(' ') && !code.trim().is_empty();
+            let code = if padded {
+                &code[1..code.len() - 1]
+            } else {
+                code
+            };
+            return Some((code, next + run));
+        }
+        at = next + run;
+    }
+    None
+}
+
+/// Where `close` is next in `text`, past escaped characters and code spans.
+fn find_closer(text: &str, close: &str) -> Option<usize> {
+    let mut at = 0;
+    while at < text.len() {
+        let rest = &text[at..];
+        if rest.starts_with(close) {
+            return Some(at);
+        }
+        let mut chars = rest.chars();
+        let first = chars.next()?;
+        at += match first {
+            '\\' => 1 + chars.next().map_or(0, char::len_utf8),
+            '`' => code_span(rest).map_or(backticks(rest), |(_, length)| length),
+            _ => first.len_utf8(),
+        };
+    }
+    None
+}
+
+/// Whether an italic opened in `text` is still open at its end.
+fn italic_is_open(text: &str) -> bool {
+    let mut open = false;
+    let mut rest = text;
+    while let Some(at) = find_closer(rest, "*") {
+        open = !open;
+        rest = &rest[at + 1..];
+    }
+    open
+}
+
+/// A link's target as it was before its parentheses were escaped.
+fn unescape_target(target: &str) -> String {
+    let mut out = String::new();
+    let mut chars = target.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match (ch, chars.peek()) {
+            ('\\', Some(&next @ ('\\' | '(' | ')'))) => {
+                out.push(next);
+                chars.next();
+            }
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
 /// An opening delimiter, its closer and the mark it adds.
 type Delimiter = (&'static str, &'static str, fn(&mut Marks));
 
@@ -1180,36 +1291,45 @@ fn inline(text: &str, marks: &Marks, out: &mut Vec<InlineRun>) {
             rest = &rest[1 + escaped.len_utf8()..];
             continue;
         }
-        let delimited: [Delimiter; 5] = [
+        if ch == '`' {
+            if let Some((code, length)) = code_span(rest).filter(|(code, _)| !code.is_empty()) {
+                flush(&mut plain, out);
+                let mut inner = marks.clone();
+                inner.code = true;
+                out.push(InlineRun {
+                    text: code.to_owned(),
+                    marks: inner,
+                });
+                rest = &rest[length..];
+            } else {
+                let run = backticks(rest);
+                plain.push_str(&rest[..run]);
+                rest = &rest[run..];
+            }
+            continue;
+        }
+        let delimited: [Delimiter; 4] = [
             ("**", "**", |marks| marks.bold = true),
             ("~~", "~~", |marks| marks.strikethrough = true),
             ("<u>", "</u>", |marks| marks.underline = true),
             ("*", "*", |marks| marks.italic = true),
-            ("`", "`", |marks| marks.code = true),
         ];
         let mut matched = false;
         for (open, close, apply) in delimited {
             let Some(body) = rest.strip_prefix(open) else {
                 continue;
             };
-            let Some(mut end) = body.find(close).filter(|end| *end > 0) else {
+            let Some(mut end) = find_closer(body, close).filter(|end| *end > 0) else {
                 continue;
             };
             // In `**bold *both***` the first `*` of the run closes the italic.
-            if open == "**" && body[end + 2..].starts_with('*') && body[..end].contains('*') {
+            if open == "**" && body[end + 2..].starts_with('*') && italic_is_open(&body[..end]) {
                 end += 1;
             }
             flush(&mut plain, out);
             let mut inner = marks.clone();
             apply(&mut inner);
-            if inner.code {
-                out.push(InlineRun {
-                    text: body[..end].to_owned(),
-                    marks: inner,
-                });
-            } else {
-                inline(&body[..end], &inner, out);
-            }
+            inline(&body[..end], &inner, out);
             rest = &body[end + close.len()..];
             matched = true;
             break;
@@ -1218,12 +1338,14 @@ fn inline(text: &str, marks: &Marks, out: &mut Vec<InlineRun>) {
             continue;
         }
         if ch == '['
-            && let Some(label_end) = rest.find("](")
-            && let Some(target_end) = rest[label_end..].find(')')
+            && let Some(label_end) = find_closer(rest, "](")
+            && let Some(target_end) = find_closer(&rest[label_end..], ")")
         {
             flush(&mut plain, out);
             let mut inner = marks.clone();
-            inner.link = Some(rest[label_end + 2..label_end + target_end].to_owned());
+            inner.link = Some(unescape_target(
+                &rest[label_end + 2..label_end + target_end],
+            ));
             inline(&rest[1..label_end], &inner, out);
             rest = &rest[label_end + target_end + 1..];
             continue;

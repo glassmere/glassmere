@@ -222,6 +222,15 @@ impl PerPixel {
         let past = |edge: f32| (edge * scale).ceil().max(0.0).min(SIDE as f32) as usize;
         let (left, top) = (quad.x * scale, quad.y * scale);
         let (right, bottom) = (left + quad.width * scale, top + quad.height * scale);
+        // A side of a pixel or more takes the pixels whose centre it holds.
+        let tile = |from: f32, to: f32| {
+            if to - from < 1.0 {
+                (from, to)
+            } else {
+                ((from - 0.5).ceil(), (to - 0.5).ceil())
+            }
+        };
+        let ((left, right), (top, bottom)) = (tile(left, right), tile(top, bottom));
         // How much of pixel `at` lies between two edges, 0..=255.
         let cover = |at: usize, from: f32, to: f32| {
             ((to.min(at as f32 + 1.0) - from.max(at as f32)).clamp(0.0, 1.0) * 255.0).round() as u32
@@ -276,8 +285,7 @@ fn assert_per_pixel(
 fn square_quads_match_the_per_pixel_formula() {
     let per_pixel = PerPixel::new();
     let mut renderer = renderer();
-    // Every edge between pixels: columns and rows covered in part around a
-    // middle that is covered whole.
+    // Every edge between pixels.
     let between = rect(8.25, 8.5, 20.5, 10.25);
     // Two colours side by side, for a translucent quad to lie across.
     let ground = || {
@@ -306,11 +314,10 @@ fn square_quads_match_the_per_pixel_formula() {
             );
         }
     }
-    // What the formula comes to: the middle is the colour itself, and three
-    // quarters of a column of red lie over white in linear light.
+    // What the formula comes to: each pixel is the colour itself or untouched.
     let pixels = render(&mut renderer, 1.0, vec![quad(between, RED, 0.0)]);
     assert_eq!(pixel(&pixels, 9, 9), [255, 0, 0, 255]);
-    assert_near(pixel(&pixels, 8, 12), [255, 137, 137, 255]);
+    assert_eq!(pixel(&pixels, 8, 12), [255, 0, 0, 255]);
     assert_eq!(pixel(&pixels, 7, 12), WHITE);
 }
 
@@ -421,31 +428,28 @@ fn a_wide_square_quad_then_a_narrow_one_and_back() {
 }
 
 /// A column covered 254 steps of 255 is not covered whole: opaque red is mixed
-/// into it, not stored in its place. Each edge of this quad is 0.004 of a
-/// pixel in from a pixel boundary, so the columns and rows along them are
-/// covered 254 of 255 and the pixels at the corners come to 253.
+/// into it, not stored in its place. Only a quad thinner than a pixel is
+/// covered in part: one of these is as a column, the other as a row.
 #[test]
 fn an_edge_one_step_short_of_whole_is_mixed_and_not_stored() {
     let per_pixel = PerPixel::new();
     let mut renderer = renderer();
-    let short = rect(10.004, 4.004, 10.992, 7.992);
-    assert_per_pixel(
-        &mut renderer,
-        &per_pixel,
-        1.0,
-        vec![quad(short, RED, 0.0)],
-        "one step short",
-    );
+    let short = || {
+        vec![
+            quad(rect(10.0, 4.0, 0.996, 8.0), RED, 0.0),
+            quad(rect(20.0, 4.0, 8.0, 0.996), RED, 0.0),
+        ]
+    };
+    assert_per_pixel(&mut renderer, &per_pixel, 1.0, short(), "one step short");
     // A step of 255 of the white under the red is left, and shows as 13 in the
-    // green and the blue, the mix being in linear light. Two of these pixels
-    // are in the columns along the edges, two in the rows.
-    let pixels = render(&mut renderer, 1.0, vec![quad(short, RED, 0.0)]);
-    for (x, y) in [(10, 8), (20, 8), (15, 4), (15, 11)] {
+    // green and the blue, the mix being in linear light.
+    let pixels = render(&mut renderer, 1.0, short());
+    for (x, y) in [(10, 8), (24, 4)] {
         assert_near(pixel(&pixels, x, y), [255, 13, 13, 255]);
     }
-    assert_eq!(pixel(&pixels, 15, 8), [255, 0, 0, 255]);
     assert_eq!(pixel(&pixels, 9, 8), WHITE);
-    assert_eq!(pixel(&pixels, 21, 8), WHITE);
+    assert_eq!(pixel(&pixels, 11, 8), WHITE);
+    assert_eq!(pixel(&pixels, 24, 5), WHITE);
 }
 
 /// A sliver 0.0019607842 of a pixel across is 0.49999997 of one step of 255
@@ -2239,5 +2243,34 @@ fn frames_in_part_may_grow_the_cache_by_what_the_last_whole_frame_kept() {
         kept.render_damaged(size, 1.0, &scene(round), Color::WHITE, &damage);
         assert_eq!(kept.stats().redrawn, SIDE as u64 * 20, "round {round}");
         assert_eq!(kept.text_system().buffers.len(), 301 + round);
+    }
+}
+
+#[test]
+fn square_quads_that_abut_leave_no_seam() {
+    let mut renderer = renderer();
+    // The rows of a selection: 21 logical pixels each, so at 125% they meet
+    // between device pixels. Columns meet the same way.
+    let rows: Vec<Primitive> = (0..3)
+        .map(|n| quad(rect(2.0, 2.0 + n as f32 * 5.0, 5.0, 5.0), RED, 0.0))
+        .chain((0..3).map(|n| quad(rect(10.0 + n as f32 * 5.0, 2.0, 5.0, 5.0), RED, 0.0)))
+        .collect();
+    for scale in [1.0, 1.25, 1.5] {
+        let pixels = render(&mut renderer, scale, rows.clone());
+        let inside = |logical: f32| (logical * scale) as usize;
+        for y in inside(3.0)..inside(16.0) {
+            assert_eq!(
+                pixel(&pixels, inside(4.0), y),
+                [255, 0, 0, 255],
+                "{scale} row {y}"
+            );
+        }
+        for x in inside(11.0)..inside(24.0) {
+            assert_eq!(
+                pixel(&pixels, x, inside(4.0)),
+                [255, 0, 0, 255],
+                "{scale} column {x}"
+            );
+        }
     }
 }

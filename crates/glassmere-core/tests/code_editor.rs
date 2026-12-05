@@ -1142,3 +1142,32 @@ fn find_steps_through_and_replaces_matches_that_span_lines() {
     press(&mut rig, Role::Button, "Replace all");
     assert_eq!(rig.app.document.text(), "on-o\nthree\non-o");
 }
+
+#[test]
+fn an_editor_that_loses_the_keyboard_or_turns_read_only_drops_its_composition() {
+    let compose = |app: &mut Driven<State>| {
+        click(&mut app.context, cell(0, 1));
+        app.frame();
+        app.context.event(Event::Text(TextEdit::Preedit {
+            text: "にほ".into(),
+            selection: Some((6, 6)),
+        }));
+        app.frame();
+        assert_eq!(lines(&app.context), ["aにほb"]);
+    };
+
+    let mut app = started("ab");
+    compose(&mut app);
+    // A press outside every widget takes the keyboard.
+    click(&mut app.context, Point { x: 630.0, y: 390.0 });
+    app.frame();
+    assert_eq!(app.context.focused(), None);
+    assert_eq!(lines(&app.context), ["ab"]);
+
+    let mut app = started("ab");
+    compose(&mut app);
+    app.state_mut().read_only = true;
+    app.frame();
+    assert!(!app.context.composing_text());
+    assert_eq!(lines(&app.context), ["ab"]);
+}

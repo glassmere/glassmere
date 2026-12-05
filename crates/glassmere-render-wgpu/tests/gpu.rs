@@ -1121,6 +1121,24 @@ fn square_quads_that_abut_leave_no_seam() {
 
 #[test]
 #[ignore = "requires a graphics adapter"]
+fn a_square_quad_thinner_than_a_pixel_does_not_vanish() {
+    let mut gpu = Gpu::new();
+    // Neither holds the centre of a pixel.
+    let lines = [
+        quad(rect(30.6, 10.0, 0.4, 40.0), RED),
+        quad(rect(50.0, 30.6, 40.0, 0.4), RED),
+    ];
+    let pixels = gpu.render(1.0, &lines, true);
+    for (name, x, y) in [("upright", 30, 20), ("flat", 70, 30)] {
+        // On white, the less green is left the more red covers.
+        let green = pixels[(y * SIDE + x) * 4 + 1];
+        // Part of a pixel's worth of it: seen, and not as heavy as a whole.
+        assert!((60..230).contains(&green), "{name}: {green}");
+    }
+}
+
+#[test]
+#[ignore = "requires a graphics adapter"]
 fn square_images_that_abut_leave_no_seam() {
     let mut gpu = Gpu::new();
     let white = raster(4, 4, |_, _| [255, 255, 255, 255]);

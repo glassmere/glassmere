@@ -630,13 +630,8 @@ impl Context {
         if let Some(opened) = self.open_strip_menu_at(point) {
             return opened;
         }
-        let mut order = Vec::new();
-        self.order(self.root, &mut order);
-        let Some(owner) = order.into_iter().rev().find(|id| {
-            let node = &self.nodes[id];
-            matches!(node.control, Control::ContextMenu { .. })
-                && node.enabled
-                && node.clip.contains(point)
+        let Some(owner) = self.node_at(point, |node| {
+            matches!(node.control, Control::ContextMenu { .. }) && node.enabled
         }) else {
             return false;
         };

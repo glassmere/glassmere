@@ -869,6 +869,10 @@ pub struct Context {
     areas: HashMap<NodeId, crate::EventArea>,
     /// A cell because `Ui` holds the context by a shared reference.
     pending_area_events: core::cell::RefCell<HashMap<NodeId, Vec<crate::UiEvent>>>,
+    /// The innermost node under the last press, until it is released: areas
+    /// hear a drag and its end from there, also where what holds the pointer
+    /// is something around it.
+    pressed_on: Option<NodeId>,
     /// Nodes that contain something with input waiting, so that a memoized
     /// container above it declares again. Rebuilt for each declaration.
     awaiting: HashSet<NodeId>,
@@ -904,6 +908,12 @@ pub struct Context {
     scrollbar_grab: Option<scrollbar_input::ScrollbarGrab>,
     /// A press held on a scrollbar's track, paging again while it lasts.
     track_hold: Option<scrollbar_input::TrackHold>,
+    /// Whether the events being handled are a contact's, which may yet turn
+    /// out to be a pan and no tap.
+    touching: bool,
+    /// A contact has just touched down: its press leaves the text being
+    /// composed alone, since it may yet pan.
+    may_pan: bool,
     /// The node whose scrollbar the pointer is on, drawn wider.
     bar_hovered: Option<NodeId>,
     /// What `Effects::copy` left for the host, what `Effects::paste` asked
@@ -1188,6 +1198,7 @@ impl Default for Context {
             bindings: HashMap::new(),
             areas: HashMap::new(),
             pending_area_events: core::cell::RefCell::new(HashMap::new()),
+            pressed_on: None,
             awaiting: HashSet::new(),
             skipped: core::cell::Cell::new(0),
             declared: core::cell::Cell::new(0),
@@ -1205,6 +1216,8 @@ impl Default for Context {
             dock_grab: None,
             scrollbar_grab: None,
             track_hold: None,
+            touching: false,
+            may_pan: false,
             bar_hovered: None,
             clip_out: None,
             paste_requested: false,

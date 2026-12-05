@@ -518,19 +518,40 @@ impl Context {
                 ((bounds.width + segment) * eased - segment, segment)
             }
         };
-        if width <= 0.0 {
+        // Both measured from the start edge.
+        let (from, to) = (offset.max(0.0), (offset + width).min(bounds.width));
+        if to <= from {
             return;
         }
-        let x = if node.resolved.rtl() {
-            bounds.x + bounds.width - offset - width
-        } else {
-            bounds.x + offset
+        let rtl = node.resolved.rtl();
+        let span = |from: f32, width: f32| Rect {
+            x: if rtl {
+                bounds.x + bounds.width - from - width
+            } else {
+                bounds.x + from
+            },
+            width,
+            ..bounds
         };
+        let radius = radius.min(bounds.height / 2.0).min(bounds.width / 2.0);
+        // A part shorter than its round ends is cut from a whole pill:
+        // squared off, it would stick out of the track's round end.
+        let whole = (to - from).max(radius * 2.0);
+        let at = if to < bounds.width { from } else { to - whole };
+        let cut = whole > to - from;
+        if cut {
+            scene
+                .primitives
+                .push(Primitive::PushClip(span(from, to - from)));
+        }
         scene.primitives.push(Primitive::Quad {
-            rect: Rect { x, width, ..bounds },
+            rect: span(at, whole),
             color: self.busy_color(node),
-            radius: radius.min(bounds.height / 2.0).min(width / 2.0),
+            radius,
         });
+        if cut {
+            scene.primitives.push(Primitive::PopClip);
+        }
     }
 
     /// A pill and a thumb at the start edge, the thumb moving to the other

@@ -476,6 +476,10 @@ impl Context {
         {
             foreground = theme.text_muted;
         }
+        // Muted ink is too faint on the fill under the pointer.
+        if node.kind == Kind::Button && (hovered || pressed) && foreground == theme.text_muted {
+            foreground = theme.text;
+        }
         if !node.enabled {
             foreground = theme.text_disabled;
         }
@@ -650,7 +654,8 @@ impl Context {
             self.paint_selection(id, node, &mut scene);
             self.paint_text(node, foreground, text.take(), &mut scene);
         }
-        self.paint_hint(node, &mut scene);
+        let fill = background.filter(|fill| fill.3 > 0);
+        self.paint_hint(node, fill.map(|_| foreground), &mut scene);
         paint_shadow(node, radius, true, &mut scene);
         if let Some(widget) = &node.custom {
             let offset = Point {
@@ -1024,8 +1029,10 @@ impl Context {
         }
     }
 
-    /// A menu item's shortcut, along the edge the text ends at.
-    fn paint_hint(&self, node: &Node, scene: &mut Scene) {
+    /// A menu item's shortcut, along the edge the text ends at. `on_fill` is
+    /// the item's text colour when it has a fill, such as the highlight, on
+    /// which muted ink is too faint.
+    fn paint_hint(&self, node: &Node, on_fill: Option<Color>, scene: &mut Scene) {
         if let Control::Choice { hint, .. } | Control::Submenu { hint, .. } | Control::Hint(hint) =
             &node.control
             && !hint.is_empty()
@@ -1048,7 +1055,7 @@ impl Context {
                 text: hint.clone(),
                 style: node.text_style(),
                 color: if node.enabled {
-                    self.theme.text_muted
+                    on_fill.unwrap_or(self.theme.text_muted)
                 } else {
                     self.theme.text_disabled
                 },

@@ -168,7 +168,8 @@ impl Context {
             {
                 return Some((id, bar));
             }
-            at = node.parent;
+            // The bars around a layer are under it.
+            at = node.parent.filter(|_| !self.covers(node));
         }
         None
     }

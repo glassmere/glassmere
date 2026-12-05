@@ -3,6 +3,10 @@
 //! context's pointer fields while its events run. Widgets therefore need no
 //! touch code, and two sliders follow two fingers.
 //!
+//! Event areas hear a tap. A finger drives a widget of the application's own
+//! that hears the pointer and is not pressed like a button, and an area that
+//! keeps the pointer from all inside it, as it drives a slider.
+//!
 //! A contact that lands on a `Ui::gesture_area`, and not on a control inside
 //! it, presses nothing: it moves, scales and turns whatever the app shows
 //! there. A control inside the area is pressed as anywhere else.
@@ -10,7 +14,8 @@
 //! What differs from a mouse: a press that moves pans the scroll view under
 //! it and keeps going after release; a press that rests selects the word under
 //! it in a text field, picks up a drag source, or else opens the context menu;
-//! there is no hover once the finger lifts.
+//! there is no hover once the finger lifts, and the keyboard and the caret move
+//! only then, so a pan leaves them alone.
 use super::*;
 use alloc::boxed::Box;
 use alloc::collections::VecDeque;
@@ -179,6 +184,7 @@ pub(super) struct Touch {
     dock_grab: Option<dock_input::DockGrab>,
     scrollbar_grab: Option<super::scrollbar_input::ScrollbarGrab>,
     track_hold: Option<super::scrollbar_input::TrackHold>,
+    pressed_on: Option<NodeId>,
 
     mode: Mode,
     start: Point,
@@ -192,6 +198,12 @@ pub(super) struct Touch {
     travelled: bool,
     /// The long press had its chance.
     rested: bool,
+    /// What hears all of the finger through its areas, see `takes_finger`.
+    drives: Option<NodeId>,
+    /// The press is on text and not made yet: a pan would move the caret.
+    waits: bool,
+    /// Where the press would put the keyboard, once it is not a pan.
+    focus: Option<Option<NodeId>>,
 }
 
 pub(super) struct Fling {
@@ -213,6 +225,7 @@ impl Context {
         core::mem::swap(&mut self.dock_grab, &mut touch.dock_grab);
         core::mem::swap(&mut self.scrollbar_grab, &mut touch.scrollbar_grab);
         core::mem::swap(&mut self.track_hold, &mut touch.track_hold);
+        core::mem::swap(&mut self.pressed_on, &mut touch.pressed_on);
     }
 
     /// Runs `events` with the contact as the pointer.
@@ -230,7 +243,9 @@ impl Context {
             touch.drag = None;
         }
         self.swap_touch(touch);
+        self.touching = true;
         let handled = events(self);
+        self.touching = false;
         self.swap_touch(touch);
         handled
     }
@@ -270,7 +285,45 @@ impl Context {
     pub(super) fn stop_touches(&mut self) {
         self.fling = None;
         for (_, mut touch) in core::mem::take(&mut self.touches) {
-            self.as_touch(&mut touch, Self::release_press);
+            self.take_away(&mut touch);
+        }
+    }
+
+    /// Lets go of a contact that will not be lifted.
+    fn take_away(&mut self, touch: &mut Touch) {
+        let drives = touch.drives.is_some();
+        self.as_touch(touch, |context| {
+            // An area that heard the press must hear that it ended.
+            if drives {
+                context.travelled(&Event::PointerUp);
+            }
+            context.release_press()
+        });
+    }
+
+    /// A finger's event, which the areas hear as they do the mouse's when
+    /// `heard`.
+    fn finger_event(&mut self, heard: bool, event: Event) -> bool {
+        heard && self.travelled(&event) || self.handle_event(event)
+    }
+
+    /// What a press held back until it was known not to be a pan.
+    fn land(&mut self, waits: bool, focus: Option<Option<NodeId>>) {
+        if waits {
+            self.handle_event(Event::PointerDown);
+        }
+        if let Some(focus) = focus {
+            self.give_keyboard(focus.filter(|id| self.nodes.contains_key(id)));
+        }
+    }
+
+    fn give_keyboard(&mut self, to: Option<NodeId>) {
+        if let Some(id) = to {
+            self.focus_in_place(id);
+        } else if let Some(old) = self.focused.take() {
+            self.cancel_compositions_except(None);
+            self.invalidate_paint(old);
+            self.pending |= Dirty::ACCESSIBILITY;
         }
     }
 
@@ -287,7 +340,7 @@ impl Context {
             TouchPhase::Moved => self.touch_moved(id, position, force, pen),
             TouchPhase::Ended => self.touch_ended(id, position),
             TouchPhase::Cancelled => self.touches.remove(&id).is_some_and(|mut touch| {
-                self.as_touch(&mut touch, Self::release_press);
+                self.take_away(&mut touch);
                 true
             }),
         };
@@ -307,7 +360,7 @@ impl Context {
         self.fling = None;
         // A contact the host never ended must not leave its press behind.
         if let Some(mut stale) = self.touches.remove(&id) {
-            self.as_touch(&mut stale, Self::release_press);
+            self.take_away(&mut stale);
         }
         let mut touch = Touch {
             pointer: None,
@@ -318,6 +371,7 @@ impl Context {
             dock_grab: None,
             scrollbar_grab: None,
             track_hold: None,
+            pressed_on: None,
             mode: Mode::Pressing,
             start: position,
             last: position,
@@ -327,6 +381,9 @@ impl Context {
             pen,
             travelled: false,
             rested: false,
+            drives: None,
+            waits: false,
+            focus: None,
         };
         let target = self.hit_test(position);
         if let Some(area) = self.gesture_area_at(position, target) {
@@ -339,27 +396,63 @@ impl Context {
         // One pointer per control: a second finger on a slider that is being
         // dragged would fight the first. Decided before the press, which
         // already moves a slider.
-        let taken = target.is_some()
-            && (self.captured == target
-                || self.touches.values().any(|other| other.captured == target));
+        let driven = self.takes_finger(position);
+        let taken = match driven {
+            // Not by the capture, which what scrolls around the widget holds.
+            Some(widget) => {
+                self.pressed_on
+                    .is_some_and(|on| self.path_to(on).contains(&widget))
+                    || self.touches.values().any(|other| other.drives == driven)
+            }
+            None => {
+                target.is_some()
+                    && (self.captured == target
+                        || self.touches.values().any(|other| other.captured == target))
+            }
+        };
         if taken {
             touch.mode = Mode::Held;
             self.touches.insert(id, touch);
             return false;
         }
-        let mut follows = false;
+        let drives = driven.is_some();
+        let waits = !drives
+            && target.is_some_and(|id| {
+                let node = &self.nodes[&id];
+                node.editor.is_some() || matches!(node.kind, Kind::TextArea | Kind::RichEditor)
+            });
+        let (mut follows, mut focus) = (drives, None);
         self.as_touch(&mut touch, |context| {
-            context.handle_event(Event::PointerMoved(position));
-            context.handle_event(Event::PointerDown);
-            follows = context.dock_grab.is_some()
+            context.finger_event(drives, Event::PointerMoved(position));
+            if waits {
+                return true;
+            }
+            let before = context.focused;
+            context.may_pan = true;
+            context.finger_event(drives, Event::PointerDown);
+            context.may_pan = false;
+            follows |= context.dock_grab.is_some()
+                || context.scrollbar_grab.is_some()
+                || context.track_hold.is_some()
                 || context.captured.is_some_and(|id| {
-                    matches!(
-                        context.nodes[&id].kind,
-                        Kind::Slider | Kind::Divider | Kind::DockHandle
-                    )
+                    let node = &context.nodes[&id];
+                    matches!(node.kind, Kind::Slider | Kind::Divider | Kind::DockHandle)
+                        || matches!(node.control, Control::GridScrollbar { .. })
                 });
+            // A finger that may be starting a pan takes the keyboard nowhere.
+            if context.focused != before {
+                if follows {
+                    context.cancel_compositions_except(context.focused);
+                } else {
+                    focus = Some(context.focused);
+                    context.may_pan = true;
+                    context.give_keyboard(before);
+                    context.may_pan = false;
+                }
+            }
             true
         });
+        (touch.drives, touch.waits, touch.focus) = (driven, waits, focus);
         if follows {
             touch.mode = Mode::Dragging;
         }
@@ -409,14 +502,19 @@ impl Context {
                     false
                 }
             }
-            Mode::Dragging => self.as_touch(&mut touch, |context| {
-                context.handle_event(Event::PointerMoved(position))
-            }),
+            Mode::Dragging => {
+                let drives = touch.drives.is_some();
+                self.as_touch(&mut touch, |context| {
+                    context.finger_event(drives, Event::PointerMoved(position))
+                })
+            }
             Mode::Panning => {
                 let (x, y) = (touch.last.x - position.x, touch.last.y - position.y);
                 touch.last = position;
+                // What the finger started on moves, wherever it has got to.
+                let start = touch.start;
                 self.as_touch(&mut touch, |context| {
-                    context.pointer = Some(position);
+                    context.pointer = Some(start);
                     let vertical = y != 0.0 && context.scroll_at_pointer(y);
                     let horizontal = x != 0.0 && context.scroll_x_at_pointer(x);
                     vertical || horizontal
@@ -431,22 +529,36 @@ impl Context {
         let Some(mut touch) = self.touches.remove(&id) else {
             return false;
         };
+        // A tap is what the areas that the finger does not drive hear of it.
+        let drives = touch.drives.is_some();
+        let tap = !touch.travelled && !touch.rested;
+        let (waits, focus) = (core::mem::take(&mut touch.waits), touch.focus.take());
+        let hear_tap = |context: &mut Self| {
+            if tap && !drives {
+                context.travelled(&Event::PointerMoved(position));
+                context.travelled(&Event::PointerDown);
+            }
+        };
         match touch.mode {
             Mode::Pressing if self.tapped_again(position) => {
                 // A second tap selects the word under it, as a double click
                 // does, and otherwise behaves like the first.
                 self.as_touch(&mut touch, |context| {
-                    context.handle_event(Event::PointerUp);
+                    context.land(waits, focus);
+                    hear_tap(context);
+                    context.finger_event(true, Event::PointerUp);
                     context.select_word_at(position)
                 });
             }
             Mode::Pressing | Mode::Dragging => {
                 let dragging = touch.mode == Mode::Dragging;
                 self.as_touch(&mut touch, |context| {
+                    context.land(waits, focus);
                     if dragging {
-                        context.handle_event(Event::PointerMoved(position));
+                        context.finger_event(drives, Event::PointerMoved(position));
                     }
-                    context.handle_event(Event::PointerUp);
+                    hear_tap(context);
+                    context.finger_event(drives || tap, Event::PointerUp);
                     true
                 });
             }
@@ -461,7 +573,7 @@ impl Context {
                     };
                     if seconds > 0.0 && velocity.x.hypot(velocity.y) >= FLING_MINIMUM {
                         self.fling = Some(Fling {
-                            at: position,
+                            at: touch.start,
                             velocity,
                             last: self.now,
                         });
@@ -526,6 +638,11 @@ impl Context {
                 self.touches.insert(id, touch);
                 continue;
             }
+            let (waits, focus) = (core::mem::take(&mut touch.waits), touch.focus.take());
+            self.as_touch(&mut touch, |context| {
+                context.land(waits, focus);
+                true
+            });
             // Resting in text selects the word and keeps the press, so the
             // drag that follows extends the selection.
             if self.as_touch(&mut touch, |context| context.select_word_at(at)) {
@@ -578,14 +695,33 @@ impl Context {
         fling.velocity.y *= decay;
         // Scrolling goes by the pointer, so the mouse's place is borrowed.
         let mouse = self.pointer.replace(fling.at);
+        self.take_plain_scroll();
         let vertical = y != 0.0 && self.scroll_at_pointer(y);
         let horizontal = x != 0.0 && self.scroll_x_at_pointer(x);
         self.pointer = mouse;
         self.hovered = mouse.and_then(|position| self.hit_test(position));
+        // A list declares its rows by its offset: without a declaration a
+        // fling would run past the rows there are.
+        if !self.take_plain_scroll() && (vertical || horizontal) {
+            self.view_stale = true;
+        }
         // Against the end of the content there is nothing left to do.
         if (vertical || horizontal) && fling.velocity.x.hypot(fling.velocity.y) >= FLING_MINIMUM {
             self.fling = Some(fling);
         }
+    }
+
+    /// Whether contact `id` is moving the content.
+    pub(super) fn panning(&self, id: u64) -> bool {
+        self.touches
+            .get(&id)
+            .is_some_and(|touch| touch.mode == Mode::Panning)
+    }
+
+    /// What contact `id` holds while it may still be a tap.
+    pub(super) fn pressed_by(&self, id: u64) -> Option<NodeId> {
+        let touch = self.touches.get(&id)?;
+        touch.captured.filter(|_| touch.mode == Mode::Pressing)
     }
 
     /// Contacts that are down: their id, position, pressure from 0 to 1 where
@@ -644,11 +780,8 @@ impl Context {
     /// inside the area is pressed as anywhere else, and whatever lies over
     /// the area (a popup, a dialog) keeps the contact from it.
     fn gesture_area_at(&self, position: Point, target: Option<NodeId>) -> Option<NodeId> {
-        let mut order = Vec::new();
-        self.order(self.root, &mut order);
-        let area = order.into_iter().rev().find(|id| {
-            let node = &self.nodes[id];
-            node.kind == Kind::GestureArea && node.enabled && node.clip.contains(position)
+        let area = self.node_at(position, |node| {
+            node.kind == Kind::GestureArea && node.enabled
         })?;
         let Some(target) = target else {
             return Some(area);

@@ -1,7 +1,7 @@
 //! A view the application fills with its own GPU drawing: a hole in the
 //! scene where the layout put it, and the events that reach it in its own
 //! coordinates.
-use glassmere_core::{App, Effects, GpuView, Length, Style, Ui, UiEvent};
+use glassmere_core::{App, Effects, Event, GpuView, Length, Style, TouchPhase, Ui, UiEvent};
 use glassmere_scene::{Color, Point, Primitive, Size};
 use glassmere_testing::Harness;
 
@@ -170,5 +170,72 @@ fn a_view_with_no_room_does_not_keep_asking_for_frames() {
             .primitives
             .iter()
             .all(|primitive| !matches!(primitive, Primitive::Custom { .. }))
+    );
+}
+
+/// A viewport with rows under it, in a column that scrolls.
+struct Scrolled {
+    heard: Vec<UiEvent>,
+}
+
+impl App for Scrolled {
+    type Message = Msg;
+
+    fn update(&mut self, message: Msg, _: &mut Effects<'_, Msg>) {
+        let Msg::Heard(event) = message;
+        self.heard.push(event);
+    }
+
+    fn view(&self, ui: &mut Ui<'_, Msg>) {
+        ui.scroll(Style::default().height(Length::Px(200.0)), |ui| {
+            ui.gpu_view(
+                Style::default()
+                    .width(Length::Px(200.0))
+                    .height(Length::Px(100.0)),
+                GpuView::new(VIEW)
+                    .label("Scene")
+                    .on_event(|event| Some(Msg::Heard(event))),
+            );
+            for row in 0..20 {
+                ui.keyed(row.to_string(), |ui| ui.label("Row"));
+            }
+        });
+    }
+}
+
+#[test]
+fn a_finger_drives_a_view_that_listens_and_does_not_pan_around_it() {
+    let mut ui = Harness::app(Size::new(400.0, 300.0), Scrolled { heard: Vec::new() });
+    ui.run();
+    let bounds = ui.context().node(ui.by_label("Scene")).unwrap().bounds;
+    for (phase, y) in [
+        (TouchPhase::Started, 80.0),
+        (TouchPhase::Moved, 20.0),
+        (TouchPhase::Ended, 20.0),
+    ] {
+        ui.event(Event::Touch {
+            id: 1,
+            phase,
+            position: Point {
+                x: bounds.x + 50.0,
+                y: bounds.y + y,
+            },
+            force: None,
+            pen: None,
+        });
+        ui.run();
+    }
+    assert_eq!(
+        ui.context().node(ui.by_label("Scene")).unwrap().bounds,
+        bounds
+    );
+    let heard = &ui.state().heard;
+    assert!(
+        heard.contains(&UiEvent::PointerDown(Point { x: 50.0, y: 80.0 })),
+        "{heard:?}"
+    );
+    assert!(
+        heard.contains(&UiEvent::PointerUp(Point { x: 50.0, y: 20.0 })),
+        "{heard:?}"
     );
 }

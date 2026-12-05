@@ -8,11 +8,12 @@
 --amber: #f59e0b
 --amber-light: #fbbf24
 --amber-dark: #d97706
---muted: #8a97a8
+--muted: #788598
 
-token accent var(--amber)
-token focus var(--amber)
-token thumb var(--amber)
+// Tokens are shared by both themes, so they take the shade that shows on white too.
+token accent var(--amber-dark)
+token focus var(--amber-dark)
+token thumb var(--amber-dark)
 
 class title { font-size: 30; font-weight: 700 }
 class muted { font-size: 13; foreground: var(--muted); wrap: word; width: 100% }
@@ -28,7 +29,7 @@ class primary {
     &:hover { background: var(--amber-light) }
     &:pressed { background: var(--amber-dark) }
     &:focused { radius: 2 }
-    &:disabled { background: #4a3b1d; foreground: #8a7a55 }
+    &:disabled { background: #80808040; foreground: #808080 }
     &.large { padding: 18; font-size: 20 }
 }
 

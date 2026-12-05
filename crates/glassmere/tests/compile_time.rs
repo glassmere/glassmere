@@ -30,7 +30,8 @@ fn a_stylesheet_is_parsed_while_compiling_and_cannot_fail_at_start() {
 fn variables_and_nested_rules_are_accepted_while_compiling() {
     let sheet: StyleSheet = style_sheet!("../../examples/theming.style");
     let amber = Color::rgb(0xf5, 0x9e, 0x0b);
-    assert_eq!(sheet.apply_to(&Theme::dark()).accent, amber);
+    let amber_dark = Color::rgb(0xd9, 0x77, 0x06);
+    assert_eq!(sheet.apply_to(&Theme::dark()).accent, amber_dark);
     let primary = sheet.class("primary").expect("the primary class");
     assert_eq!(primary.background, Some(amber));
     let states = primary.states.as_ref().expect("its states");

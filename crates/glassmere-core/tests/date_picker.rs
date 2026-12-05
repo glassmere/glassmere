@@ -702,3 +702,42 @@ fn a_picker_with_no_value_dims_its_placeholder_and_not_its_calendar() {
     assert_eq!(ink(&app, "15"), theme.text, "a day that can be picked");
     assert_eq!(ink(&app, "December 2026"), theme.text);
 }
+
+/// Muted ink is too faint on the fill under the pointer, so a day of the month
+/// beside takes the text colour while the pointer is on it.
+#[test]
+fn a_dimmed_day_under_the_pointer_takes_the_text_colour() {
+    fn over(app: &mut Driven<Form>, id: NodeId) -> Color {
+        let bounds = app.context.node(id).unwrap().bounds;
+        app.context
+            .event(Event::PointerMoved(glassmere_scene::Point {
+                x: bounds.x + bounds.width / 2.0,
+                y: bounds.y + bounds.height / 2.0,
+            }));
+        app.frame();
+        app.context
+            .scene()
+            .primitives
+            .iter()
+            .find_map(|primitive| match primitive {
+                Primitive::Text { rect, color, .. } | Primitive::StyledText { rect, color, .. }
+                    if bounds.contains(glassmere_scene::Point {
+                        x: rect.x + rect.width / 2.0,
+                        y: rect.y + rect.height / 2.0,
+                    }) =>
+                {
+                    Some(*color)
+                }
+                _ => None,
+            })
+            .expect("the text under the pointer")
+    }
+
+    let mut open = opened(Form {
+        today: Some(date(2026, 12, 4)),
+        ..Form::default()
+    });
+    let text = open.context.theme().text;
+    let november = day(&open, 0, 0);
+    assert_eq!(over(&mut open, november), text, "a day of the month before");
+}

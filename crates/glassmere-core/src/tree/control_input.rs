@@ -20,13 +20,37 @@ pub(crate) struct FieldState {
 }
 
 impl Context {
+    /// Drops the composition of every editor but `keep`, and of `keep` too
+    /// when it can no longer take a commit.
     pub(super) fn cancel_compositions_except(&mut self, keep: Option<NodeId>) {
+        if self.may_pan {
+            return;
+        }
         let mut changed = Vec::new();
         for (id, node) in &mut self.nodes {
-            if Some(*id) != keep
-                && let Some(editor) = &mut node.editor
-                && editor.cancel_composition()
-            {
+            let read_only = matches!(
+                node.control,
+                Control::TextArea {
+                    read_only: true,
+                    ..
+                } | Control::RichEditor {
+                    read_only: true,
+                    ..
+                }
+            );
+            if Some(*id) == keep && node.enabled && !read_only {
+                continue;
+            }
+            let mut cancelled = node
+                .editor
+                .as_mut()
+                .is_some_and(|editor| editor.cancel_composition());
+            cancelled |= node.area.as_mut().is_some_and(|area| area.drop_preedit());
+            cancelled |= node
+                .rich_editor
+                .as_mut()
+                .is_some_and(|rich| rich.drop_preedit());
+            if cancelled {
                 changed.push(*id);
             }
         }

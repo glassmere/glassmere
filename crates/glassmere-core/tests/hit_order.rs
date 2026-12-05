@@ -3,11 +3,12 @@
 mod support;
 
 use glassmere_core::{
-    Action, Block, BlockKind, Command, Context, Event, Key, Label, Length, Menu, MenuEntry, NodeId,
-    PopoverOptions, RichDocument, RichEditorOptions, RichOp, Style, Tab, Ui,
+    Action, Block, BlockKind, Button, Command, Context, DialogOptions, DockLayout, DockNode,
+    DockOptions, DockPanel, DockTarget, Event, Key, Label, Length, Menu, MenuEntry, NodeId,
+    PopoverOptions, RichDocument, RichEditorOptions, RichOp, Role, Style, Tab, Toast, Ui,
 };
 use glassmere_scene::{Point, Rect, Size};
-use support::{Driven, center, on};
+use support::{Driven, center, labelled, on};
 
 const ROOT: Size = Size::new(700.0, 400.0);
 
@@ -548,4 +549,275 @@ fn a_sideways_wheel_over_an_open_list_does_not_reach_a_tab_strip_under_it() {
     });
     driven.frame();
     assert_eq!(bounds(&driven.context, &["tabs", "$strip", "0"]).x, start);
+}
+
+/// A long list that fills the window, with layers that can open over it. None
+/// of the layers has anything to scroll.
+#[derive(Default)]
+struct Covered {
+    popover: bool,
+    dialog: bool,
+    modal: bool,
+}
+
+fn rows(ui: &mut Ui<'_, Handler<Covered>>) {
+    ui.keyed("list", |ui| {
+        ui.scroll(sized(700.0, 340.0), |ui| {
+            for n in 0..40 {
+                ui.keyed(n.to_string(), |ui| ui.button(format!("Row {n}")));
+            }
+        })
+    });
+}
+
+fn covered(state: &Covered, ui: &mut Ui<'_, Handler<Covered>>) {
+    ui.keyed("anchor", |ui| ui.button("Anchor"));
+    ui.keyed("popover", |ui| {
+        ui.popover(
+            state.popover,
+            PopoverOptions::default(),
+            on(|s: &mut Covered, open: bool| s.popover = open),
+            |ui| {
+                ui.keyed("inside", |ui| {
+                    ui.button(Button::new("Inside").style(sized(200.0, 120.0)))
+                });
+            },
+        )
+    });
+    rows(ui);
+    ui.dialog(
+        "d",
+        state.dialog,
+        DialogOptions {
+            modal: state.modal,
+            ..DialogOptions::new("Dialog")
+        },
+        on(|s: &mut Covered, open: bool| s.dialog = open),
+        |ui| {
+            ui.keyed("ok", |ui| ui.button("OK"));
+        },
+    );
+}
+
+/// How far a wheel turned at `at` moved the list under the layers.
+fn list_moved(driven: &mut Driven<Covered>, at: Point) -> f32 {
+    driven.context.event(Event::PointerMoved(at));
+    wheel(&mut driven.context, 60.0);
+    driven.frame();
+    offset(&driven.context, &["list"])
+}
+
+fn covering(state: Covered) -> Driven<Covered> {
+    let mut driven = Driven::new(ROOT, state, covered);
+    // Past what enters with a slide.
+    driven.frame();
+    driven
+}
+
+fn middle(rect: Rect) -> Point {
+    Point {
+        x: rect.x + rect.width / 2.0,
+        y: rect.y + rect.height / 2.0,
+    }
+}
+
+#[test]
+fn a_wheel_over_a_popover_does_not_reach_the_list_under_it() {
+    let mut driven = covering(Covered {
+        popover: true,
+        ..Covered::default()
+    });
+    let at = middle(labelled(&driven.context, Role::Button, "Inside"));
+    assert!(inside(bounds(&driven.context, &["list"]), at));
+    assert_eq!(list_moved(&mut driven, at), 0.0);
+}
+
+#[test]
+fn a_wheel_over_a_modal_dialog_or_its_scrim_does_not_reach_the_list_behind_it() {
+    for at in [
+        center_of(ROOT),
+        // On the scrim, clear of the panel.
+        Point { x: 20.0, y: 200.0 },
+    ] {
+        let mut driven = covering(Covered {
+            dialog: true,
+            modal: true,
+            ..Covered::default()
+        });
+        assert_eq!(list_moved(&mut driven, at), 0.0, "{at:?}");
+    }
+}
+
+#[test]
+fn a_wheel_over_a_dialog_that_is_not_modal_stops_at_its_panel() {
+    let state = || Covered {
+        dialog: true,
+        ..Covered::default()
+    };
+    let mut driven = covering(state());
+    let ok = middle(labelled(&driven.context, Role::Button, "OK"));
+    assert_eq!(list_moved(&mut driven, ok), 0.0, "over the panel");
+    let mut driven = covering(state());
+    let beside = Point { x: 20.0, y: 200.0 };
+    assert_eq!(list_moved(&mut driven, beside), 60.0, "beside it");
+}
+
+#[test]
+fn a_wheel_over_a_toast_does_not_reach_the_list_under_it() {
+    let mut driven = covering(Covered::default());
+    driven.context.push_toast(Toast::new("Saved").sticky());
+    driven.frame();
+    driven.frame();
+    let toast = driven.context.find(&["$toasts", "1"]).unwrap();
+    let toast = driven.context.node(toast).unwrap().bounds;
+    // The list ends above the bottom of the window; the point is on both.
+    let at = Point {
+        x: toast.x + 4.0,
+        y: toast.y + 4.0,
+    };
+    assert!(inside(bounds(&driven.context, &["list"]), at), "{toast:?}");
+    assert_eq!(list_moved(&mut driven, at), 0.0);
+}
+
+fn center_of(size: Size) -> Point {
+    Point {
+        x: size.width / 2.0,
+        y: size.height / 2.0,
+    }
+}
+
+struct Floated {
+    layout: DockLayout,
+}
+
+#[test]
+fn a_wheel_over_a_floating_dock_panel_does_not_reach_the_panel_under_it() {
+    fn view(state: &Floated, ui: &mut Ui<'_, Handler<Floated>>) {
+        ui.keyed("dock", |ui| {
+            ui.dock(
+                &state.layout,
+                &[
+                    DockPanel::new("back", "Back"),
+                    DockPanel::new("over", "Over"),
+                ],
+                DockOptions::default(),
+                |_| support::act(|_: &mut Floated| ()),
+                |ui, id| {
+                    if id == "back" {
+                        ui.keyed("list", |ui| {
+                            ui.scroll(sized(600.0, 300.0), |ui| {
+                                for n in 0..40 {
+                                    ui.keyed(n.to_string(), |ui| ui.button(format!("Row {n}")));
+                                }
+                            })
+                        });
+                    } else {
+                        ui.label("Nothing to scroll here");
+                    }
+                },
+            )
+        });
+    }
+    let mut layout = DockLayout::new(DockNode::tabs(["back", "over"]));
+    assert!(layout.move_panel(
+        "over",
+        DockTarget::Float {
+            x: 100.0,
+            y: 100.0,
+            width: 300.0,
+            height: 200.0,
+        },
+    ));
+    let mut driven = Driven::new(ROOT, Floated { layout }, view);
+    driven.frame();
+    let row = |context: &Context| labelled(context, Role::Button, "Row 0").y;
+    let before = row(&driven.context);
+    driven
+        .context
+        .event(Event::PointerMoved(Point { x: 250.0, y: 220.0 }));
+    wheel(&mut driven.context, 60.0);
+    driven.frame();
+    assert_eq!(row(&driven.context), before);
+    // Beside the float it still scrolls.
+    driven
+        .context
+        .event(Event::PointerMoved(Point { x: 40.0, y: 220.0 }));
+    wheel(&mut driven.context, 30.0);
+    driven.frame();
+    assert_eq!(row(&driven.context), before - 30.0);
+}
+
+#[test]
+fn a_list_inside_a_dialog_still_scrolls_and_the_page_behind_it_stays() {
+    fn view(_: &Page, ui: &mut Ui<'_, Handler<Page>>) {
+        rows_of(ui, "behind");
+        ui.dialog(
+            "d",
+            true,
+            DialogOptions {
+                modal: false,
+                ..DialogOptions::new("Dialog")
+            },
+            on(|_: &mut Page, _: bool| ()),
+            |ui| rows_of(ui, "in"),
+        );
+    }
+    fn rows_of(ui: &mut Ui<'_, Handler<Page>>, key: &str) {
+        ui.keyed(key, |ui| {
+            ui.scroll(sized(300.0, 200.0), |ui| {
+                for n in 0..20 {
+                    ui.keyed(n.to_string(), |ui| ui.button(format!("{key} {n}")));
+                }
+            })
+        });
+    }
+    let mut driven = Driven::new(ROOT, Page::default(), view);
+    driven.frame();
+    let row = |context: &Context, label: &str| labelled(context, Role::Button, label).y;
+    let (inside_row, behind_row) = (
+        row(&driven.context, "in 0"),
+        row(&driven.context, "behind 0"),
+    );
+    let at = middle(labelled(&driven.context, Role::Button, "in 1"));
+    driven.context.event(Event::PointerMoved(at));
+    // Far past the end of the inner list: none of it chains to the page.
+    wheel(&mut driven.context, 5000.0);
+    driven.frame();
+    wheel(&mut driven.context, 30.0);
+    driven.frame();
+    assert!(row(&driven.context, "in 0") < inside_row);
+    assert_eq!(row(&driven.context, "behind 0"), behind_row);
+}
+
+#[test]
+fn a_sideways_wheel_over_a_toast_does_not_reach_a_view_under_it() {
+    fn view(_: &Page, ui: &mut Ui<'_, Handler<Page>>) {
+        ui.keyed("wide", |ui| {
+            ui.scroll(sized(700.0, 400.0), |ui| {
+                ui.label(Label::new("wide").style(sized(2000.0, 400.0)));
+            })
+        });
+    }
+    let mut driven = Driven::new(ROOT, Page::default(), view);
+    driven.context.push_toast(Toast::new("Saved").sticky());
+    driven.frame();
+    driven.frame();
+    let toast = driven.context.find(&["$toasts", "1"]).unwrap();
+    let toast = driven.context.node(toast).unwrap().bounds;
+    let sideways = |driven: &mut Driven<Page>, at: Point| {
+        driven.context.event(Event::PointerMoved(at));
+        driven.context.event(Event::Scroll {
+            delta_x: 40.0,
+            delta_y: 0.0,
+        })
+    };
+    let over = Point {
+        x: toast.x + 4.0,
+        y: toast.y + 4.0,
+    };
+    assert!(!sideways(&mut driven, over), "over the toast");
+    assert!(
+        sideways(&mut driven, Point { x: 20.0, y: 20.0 }),
+        "beside it"
+    );
 }

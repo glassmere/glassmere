@@ -67,7 +67,7 @@ for package in metadata["packages"]:
     if not path.is_file():
         failures.append(f"{name}: {path} does not exist")
         continue
-    text = path.read_text()
+    text = path.read_text(encoding="utf-8")
     if f"# {name}" not in text:
         failures.append(f"{name}: README.md does not start with the crate's name")
     if "```" not in text:
@@ -76,7 +76,7 @@ for package in metadata["packages"]:
         failures.append(f"{name}: README.md does not link its docs.rs page")
     check_links(f"{name}: README.md", text)
     license_file = directory / "LICENSE"
-    if not license_file.is_file() or license_file.read_text() != (root / "LICENSE").read_text():
+    if not license_file.is_file() or license_file.read_text(encoding="utf-8") != (root / "LICENSE").read_text(encoding="utf-8"):
         failures.append(
             f"{name}: LICENSE is missing or differs from the repository's; the package must carry the license text (cp LICENSE {directory.relative_to(root)}/)"
         )
@@ -84,7 +84,7 @@ for package in metadata["packages"]:
 # Documentation comments are rendered by docs.rs, one crate at a time, so a
 # relative link from one crate's page to another crate's leads nowhere there.
 for source in sorted(root.glob("crates/*/src/**/*.rs")):
-    for number, line in enumerate(source.read_text().splitlines(), 1):
+    for number, line in enumerate(source.read_text(encoding="utf-8").splitlines(), 1):
         if line.lstrip().startswith(("//!", "///")) and re.search(
             r"\]\((?:\.\./|\./)[^)]*\)", line
         ):

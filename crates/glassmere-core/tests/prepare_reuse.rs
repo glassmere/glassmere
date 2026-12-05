@@ -189,7 +189,7 @@ fn the_baseline_row_stays_lined_up_on_frames_that_scroll_without_declaring() {
     let tail = bounds(&driven.context, &["view", "tail"]);
     let start = Point {
         x: tail.x + 20.0,
-        y: tail.y + 90.0,
+        y: tail.y + 60.0,
     };
     driven.context.set_now(Duration::ZERO);
     touch(&mut driven, TouchPhase::Started, start);

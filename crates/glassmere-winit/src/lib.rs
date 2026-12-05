@@ -509,7 +509,9 @@ pub struct AppOptions {
     /// and the X11 `WM_CLASS` on Linux, which a `<app_id>.desktop` file is
     /// matched against for the taskbar icon and grouping, and the
     /// application name notifications are posted under. `None` uses the
-    /// executable's file name. Read when a window opens.
+    /// executable's file name. On Windows, posting a notification registers
+    /// the id for the user, with the window's title as the name shown, unless
+    /// a name is registered for it already. Read when a window opens.
     pub app_id: Option<String>,
     /// The window's icon, on Windows and X11. A Wayland compositor takes the
     /// icon from the `.desktop` file that `app_id` names instead, and macOS
@@ -1392,7 +1394,8 @@ impl Application {
             }
         }
         for notification in self.context.take_notifications() {
-            platform::notify(&notification, &self.options.resolved_app_id());
+            let name = self.options.app_id.as_ref().map(|_| &*self.options.title);
+            platform::notify(&notification, &self.options.resolved_app_id(), name);
         }
         // Only a menu the view declared differently comes out of the context,
         // so the platform's one is not rebuilt every frame.
