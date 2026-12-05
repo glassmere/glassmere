@@ -15,8 +15,7 @@ enum Msg {
     MoreOptions,
     /// The nested dialog opened or closed.
     Nested(bool),
-    /// The preferences dialog was opened, or dismissed with Escape or a click
-    /// outside it.
+    /// The preferences dialog was opened, or dismissed with Escape.
     Preferences(bool),
     ClosePreferences,
     Name(String),

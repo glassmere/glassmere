@@ -1,7 +1,8 @@
 use glassmere::{
     Align, App, AppOptions, Button, Color, Cursor, CustomWidget, DirectionChoice, Effects,
     FontFamily, Label, Length, Link, MenuItem, NumberOptions, Primitive, Rect, Role, Semantics,
-    Size, Style, TextInput, TextWrap, Toast, Ui, WidgetBuilder, WidgetInput, run, suggest,
+    Size, Style, TextInput, TextWrap, Theme, ThemeChoice, Toast, Ui, WidgetBuilder, WidgetInput,
+    run, suggest,
 };
 use std::time::Duration;
 
@@ -22,10 +23,13 @@ const CITIES: [&str; 10] = [
 /// screen reader (Enter and Space click it, and `checked` is read out), a click
 /// is a press and release on it, and the pointer over it is a hand.
 fn pill(ui: &mut Ui<'_, Msg>, label: &str, on: bool, send: fn(bool) -> Msg) {
-    let (track, knob) = (ui.theme().control, ui.theme().accent);
+    // Coloured as the built-in switch is, so that both themes show the knob.
+    let theme = ui.theme();
+    let (track, accent) = (theme.control, theme.accent);
+    let knob = if on { theme.window } else { theme.thumb };
     let label = label.to_owned();
     let widget = WidgetBuilder::new(move |input: &WidgetInput| {
-        let fill = if on { knob } else { track };
+        let fill = if on { accent } else { track };
         let fill = if input.hovered && input.enabled {
             Color(
                 fill.0.saturating_add(16),
@@ -64,7 +68,7 @@ fn pill(ui: &mut Ui<'_, Msg>, label: &str, on: bool, send: fn(bool) -> Msg) {
                         width: 20.0,
                         height: 20.0,
                     },
-                    color: Color::rgb(255, 255, 255),
+                    color: knob,
                     radius: 10.0,
                 },
             ],
@@ -72,7 +76,9 @@ fn pill(ui: &mut Ui<'_, Msg>, label: &str, on: bool, send: fn(bool) -> Msg) {
         }
     })
     .on_click(send(!on));
-    ui.widget(Style::default().cursor(Cursor::Pointer), widget);
+    // The radius shapes the focus ring like the pill.
+    let style = Style::default().radius(12.0).cursor(Cursor::Pointer);
+    ui.widget(style, widget);
 }
 
 #[derive(Clone)]
@@ -139,7 +145,14 @@ impl App for Controls {
             Msg::Documentation => self.opened += 1,
             Msg::Mode(mode) => self.mode = mode,
             Msg::Volume(volume) => self.volume = volume,
-            Msg::Theme(theme) => self.theme = theme,
+            Msg::Theme(theme) => {
+                self.theme = theme;
+                effects.set_theme(if theme == 1 {
+                    Theme::light()
+                } else {
+                    Theme::dark()
+                });
+            }
             Msg::Quantity(quantity) => self.quantity = quantity,
             Msg::City(city) => self.city = city,
             Msg::Action(index) => {
@@ -179,7 +192,7 @@ impl App for Controls {
     }
 
     fn view(&self, ui: &mut Ui<'_, Msg>) {
-        let muted = Color::rgb(162, 180, 198);
+        let (muted, accent) = (ui.theme().text_muted, ui.theme().accent);
         let bold = Style {
             font_weight: Some(700),
             ..Style::default()
@@ -232,7 +245,7 @@ impl App for Controls {
         };
         let mono = Style {
             font_family: Some(FontFamily::Monospace),
-            foreground: Some(Color::rgb(103, 232, 206)),
+            foreground: Some(accent),
             ..Style::default()
         };
         let choice_column = Style {
@@ -350,12 +363,7 @@ impl App for Controls {
                         );
                     });
                     ui.label("Theme");
-                    ui.combo_box(
-                        "Theme",
-                        self.theme,
-                        &["Dark", "Light", "System"],
-                        Msg::Theme,
-                    );
+                    ui.combo_box("Theme", self.theme, &["Dark", "Light"], Msg::Theme);
                     // Type, then Enter or Tab commits; arrows, PageUp/PageDown and the buttons step.
                     ui.label("Quantity");
                     ui.number_input("Quantity", self.quantity, quantity, Msg::Quantity);
@@ -394,6 +402,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             size: Size::new(880.0, 960.0),
             frame_limit: smoke.then_some(3),
             direction,
+            // Fixed, so the Theme box and the window agree from the start.
+            theme: ThemeChoice::Fixed(Theme::dark()),
             ..AppOptions::default()
         },
         Controls {
