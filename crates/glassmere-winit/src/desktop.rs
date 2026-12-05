@@ -1,4 +1,23 @@
-use super::*;
+use crate::{
+    AppOptions, Declare, Placement, Result, ThemeChoice,
+    application::Application,
+    diagnostics,
+    graphics::GraphicsOptions,
+    hot, input, placement,
+    wakeup::{UserEvent, WakeHandle},
+    window::{Painter, Surfaces, WindowState},
+};
+use glassmere_core::{App, Context, Event, FrameStats, Ui};
+use glassmere_render_wgpu::TextSystem;
+use glassmere_scene::Size;
+use std::{cell::RefCell, error::Error, rc::Rc, sync::Arc};
+use winit::{
+    application::ApplicationHandler,
+    dpi::LogicalSize,
+    event::{StartCause, WindowEvent},
+    event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy},
+    window::{Window, WindowId},
+};
 // A window of an application, as `Effects::open_window` names it.
 use glassmere_core::WindowId as AppWindow;
 use glassmere_core::{AppDriver, Effects, Pacing, TextMeasurer};
@@ -32,7 +51,7 @@ pub(crate) fn run_single(
     let wake = WakeHandle::new(proxy.clone());
     // Linux: ask the desktop in the background while the adapter is
     // enumerated, so the first frame is normally right.
-    crate::probe_system_motion(&wake, options.reduced_motion);
+    crate::reduced_motion::probe_system_motion(&wake, options.reduced_motion);
     let (view, hosting) = setup(wake.clone());
     crate::platform::wake_on_menu_events(wake.clone());
     diagnostics::checkpoint("event_loop", None);
@@ -696,7 +715,7 @@ impl Desktop {
         let window = Arc::new(event_loop.create_window(attributes)?);
         #[cfg(target_os = "windows")]
         if !options.decorations {
-            crate::frame_shadow(&window);
+            crate::application::frame_shadow(&window);
         }
         // Centred by the frame the user sees, which is only known once the
         // window exists, and in the screen's own pixels.
@@ -1187,7 +1206,7 @@ impl ApplicationHandler<UserEvent> for Desktop {
         if matches!(event, WindowEvent::Focused(true)) {
             self.focused = Some(key);
             let reduced_motion = app.options.reduced_motion;
-            crate::probe_system_motion(&self.wake, reduced_motion);
+            crate::reduced_motion::probe_system_motion(&self.wake, reduced_motion);
         }
         let news = match &event {
             WindowEvent::CursorMoved { .. } => PointerNews::Moved,
