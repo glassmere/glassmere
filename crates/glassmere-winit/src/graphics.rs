@@ -1,3 +1,6 @@
+//! The graphics part of `AppOptions`: which backend to render with, how the
+//! device is set up, and the order in which backends are tried before the
+//! window falls back to the CPU renderer.
 use std::fmt;
 
 /// Automatic selection probes one platform-compatible backend at a time. An
@@ -84,6 +87,9 @@ impl Default for GraphicsOptions {
 }
 
 impl GraphicsOptions {
+    /// The backends to try, in order: those asked for (by the option, or by
+    /// `environment`, the value of `WGPU_BACKEND`, when the option is `Auto`)
+    /// that are also in `compiled`.
     pub(crate) fn candidates(
         &self,
         compiled: wgpu::Backends,

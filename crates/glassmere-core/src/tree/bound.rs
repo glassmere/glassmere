@@ -3,6 +3,17 @@
 
 use super::*;
 
+/// An element declared with a text source: its sequence number, the source
+/// and the version of it the declared text was read at.
+pub(super) type DeclaredBound = (u32, Rc<dyn crate::TextSource>, u64);
+
+/// A label's text source: shown again when its version moves, whether or
+/// not the view ran.
+pub(super) struct Bound {
+    source: Rc<dyn crate::TextSource>,
+    seen: u64,
+}
+
 impl Context {
     /// Gives the node declared as element `seq` the text source it was
     /// declared with, or takes the one it had if it was declared without.

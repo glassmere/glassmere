@@ -1,3 +1,8 @@
+//! Data models and state for virtual lists, trees and data grids. The
+//! application owns the data behind [`ListModel`] and [`GridModel`] and the
+//! state a view keeps between frames ([`ListState`], [`GridState`],
+//! [`GridColumns`]); the views send [`GridMsg`] and declare only the rows in
+//! the viewport.
 use crate::collections::{HashMap, HashSet};
 use crate::{Length, Style};
 use alloc::borrow::ToOwned;
@@ -388,6 +393,8 @@ pub(crate) enum CollectionKind {
     Grid,
 }
 
+/// What the kernel queues for a list, tree or grid from pointer and keyboard
+/// input, for its next declaration to turn into selection changes and messages.
 #[derive(Clone, Debug)]
 pub(crate) enum CollectionInput {
     Select(ItemId),

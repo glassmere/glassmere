@@ -1,3 +1,7 @@
+//! What a view declares about its window: the native menu and tray icon,
+//! and the parts of a window that draws its own frame (title bar, caption
+//! buttons, resize grips, menu bar and the ready-made `AppBar`).
+
 use super::*;
 use alloc::borrow::ToOwned;
 use alloc::format;
@@ -359,6 +363,9 @@ impl<'a, M: 'static> Ui<'a, M> {
         self.host.frameless = true;
     }
 
+    /// The row of headings behind `menu_bar` and the menu of an `AppBar`:
+    /// one menu button per top-level submenu, in the `strip` style. A pick
+    /// goes to the host as a command, and the menu is noted as drawn.
     #[track_caller]
     fn draw_menu_bar(&mut self, menu: &crate::Menu, strip: Style) {
         self.host.drawn_menus.push(menu.clone());

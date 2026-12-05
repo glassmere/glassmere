@@ -1,3 +1,6 @@
+//! The public types of the property grid: the messages it sends, the state
+//! the application keeps for it, its options, and the trait that lets an enum
+//! be edited as a drop-down. The grid itself is declared by `Ui::property_grid`.
 use crate::Style;
 use crate::collections::HashSet;
 use alloc::string::String;

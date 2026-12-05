@@ -1,3 +1,9 @@
+//! The text area's side of the tree: shaping the lines the application
+//! declares, turning pointer, key and text input into `TextOp`s for the
+//! application's document, painting the text, gutter and carets, and the
+//! text assistive technology reads. The tree keeps only view state; the
+//! document stays with the application.
+
 use super::rich_text::selection_boxes;
 use super::*;
 use crate::text_area::{AreaLine, Granularity, MarkKind, TextOp};
@@ -8,6 +14,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use glassmere_scene::{Affinity, FontFamily, TextGeometry, TextSpan};
 
+/// One declared line as it was shaped.
 struct LineLayout {
     line: AreaLine,
     /// Byte offset where preedit text was spliced in, and its length.
@@ -174,6 +181,8 @@ impl Context {
         Some(node.area.as_ref()?.caret?.intersect(node.clip))
     }
 
+    /// Queues an operation for the application's document, and updates the
+    /// pending affinity and cursor that depend on what was queued.
     pub(super) fn area_op(&mut self, id: NodeId, op: TextOp) {
         if let Some(area) = self.nodes.get_mut(&id).and_then(|node| node.area.as_mut()) {
             area.pending_affinity = match op {

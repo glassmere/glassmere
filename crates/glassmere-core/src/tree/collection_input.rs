@@ -1,3 +1,8 @@
+//! Input for lists, trees and grids: presses and keys on a collection and
+//! its rows become `CollectionInput` that is queued for the collection to
+//! resolve. Also the state a grid keeps between declarations and the delay
+//! its typed filters wait out.
+
 use super::*;
 use crate::collection::{
     CollectionInput, CollectionKind, FILTER_DELAY, FilterNote, FilterTimer, GridNode, ListAnchor,
@@ -180,6 +185,9 @@ impl Context {
             .min()
     }
 
+    /// Queues input for the collection `owner`: in its grid's inbox when
+    /// only a grid understands it, otherwise as a control update. False
+    /// when `owner` is not an enabled collection.
     pub(crate) fn collection_queue(&mut self, owner: NodeId, input: CollectionInput) -> bool {
         if !self
             .nodes
@@ -298,6 +306,9 @@ impl Context {
         }
     }
 
+    /// Presses, context menus and keys that belong to a collection or one
+    /// of its rows. `None` leaves the event to the handlers after this one
+    /// in `handle_event`.
     pub(super) fn collection_event(&mut self, event: &Event) -> Option<bool> {
         match event {
             Event::PointerDown | Event::PointerDownWithShift => {

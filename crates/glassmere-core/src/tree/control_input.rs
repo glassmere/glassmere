@@ -1,3 +1,8 @@
+//! Input for the built-in controls: text fields and selectable text,
+//! sliders, number fields, and the popups of combo boxes, menus, menu bars
+//! and autocomplete fields. `control_event` and `control_action` are tried
+//! after the more specific handlers in `handle_event` and `handle_action`.
+
 use super::control_paint::slider_track;
 use super::*;
 use crate::editor::{paragraph_around, word_around};
@@ -883,6 +888,9 @@ impl Context {
         }
     }
 
+    /// Pointer, key and text input for the controls this file covers.
+    /// `None` leaves the event to the handlers after this one in
+    /// `handle_event`.
     pub(super) fn control_event(&mut self, event: &Event) -> Option<bool> {
         match event {
             Event::FocusLost => {

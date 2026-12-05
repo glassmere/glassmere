@@ -1,3 +1,5 @@
+//! Options for focus scopes and dialogs, and what a scope remembers about
+//! focus between frames.
 use crate::{Length, NodeId, Style};
 use alloc::string::String;
 

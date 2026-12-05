@@ -1,3 +1,8 @@
+//! The value controls: text input, checkbox, radio, slider, combo box and
+//! menus, and the command button. Each shows a value the application
+//! passes in and sends a message when the user changes it. Also declares
+//! the popup rows of a combo box or menu while it is open.
+
 use super::*;
 use crate::{
     Length, MenuItem,
@@ -511,6 +516,8 @@ impl<'a, M: 'static> Ui<'a, M> {
         })
     }
 
+    /// The popup of the combo box or menu declared under `key`: a panel
+    /// with one row per item, or nothing while the popup is closed.
     #[track_caller]
     pub(super) fn popup_children(
         &mut self,

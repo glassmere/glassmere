@@ -1,3 +1,8 @@
+//! Text as the scene and the layout see it: styles and spans, the
+//! [`TextMeasurer`] trait a shaper implements, and [`TextGeometry`], the
+//! shaped layout that answers caret, hit-test and selection questions. No
+//! fonts are handled here; [`MonospaceMeasurer`] is a synthetic measurer for
+//! headless tests.
 // Needed where `core` lacks the method (the MSRV); unused where `core` has it.
 #[cfg(not(feature = "std"))]
 #[allow(unused_imports)]

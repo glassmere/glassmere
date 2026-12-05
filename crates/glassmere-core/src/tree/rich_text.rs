@@ -1,3 +1,8 @@
+//! Read-only rich text: shaping a block of styled runs, painting it, and
+//! following its links with the pointer or the keyboard. The helpers that
+//! turn a byte range of shaped text into rectangles are shared with the
+//! editors.
+
 use super::*;
 use crate::RichRun;
 use alloc::vec::Vec;

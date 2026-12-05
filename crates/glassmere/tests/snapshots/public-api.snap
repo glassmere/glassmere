@@ -2981,6 +2981,17 @@ glassmere-devtools struct InspectorModel #[derive(Clone, Debug)] (private fields
 glassmere-devtools struct InspectorResponse #[derive(Clone, Debug, Default)] #[non_exhaustive]
 glassmere-devtools struct LayerRow #[derive(Clone, Copy, Debug, PartialEq)] #[non_exhaustive]
 glassmere-devtools struct Recorder (private fields)
+glassmere-devtools use EventRecord = record::EventRecord
+glassmere-devtools use FrameRecord = record::FrameRecord
+glassmere-devtools use GpuSnapshot = record::GpuSnapshot
+glassmere-devtools use InspectedNode = model::InspectedNode
+glassmere-devtools use Inspector = inspector::Inspector
+glassmere-devtools use InspectorModel = model::InspectorModel
+glassmere-devtools use InspectorMsg = inspector::InspectorMsg
+glassmere-devtools use InspectorResponse = inspector::InspectorResponse
+glassmere-devtools use LayerRow = model::LayerRow
+glassmere-devtools use Recorder = record::Recorder
+glassmere-devtools use Tab = model::Tab
 glassmere-image   fn Loader::finished(&self) -> impl Iterator<Item = (PathBuf, Result<Image, String>)> + '_
 glassmere-image   fn Loader::new(done: impl Fn() + Send + 'static) -> Self
 glassmere-image   fn Loader::request(&self, path: PathBuf)

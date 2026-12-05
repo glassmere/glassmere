@@ -267,8 +267,9 @@ fn refresh_from(
     command: &'static [&'static str],
     changed: impl FnOnce() + Send + 'static,
 ) -> Option<JoinHandle<()>> {
-    if crate::system_motion_switched_off(var(crate::SYSTEM_MOTION_VARIABLE).as_deref())
-        || !session_bus_in(var)
+    if crate::reduced_motion::system_motion_switched_off(
+        var(crate::reduced_motion::SYSTEM_MOTION_VARIABLE).as_deref(),
+    ) || !session_bus_in(var)
     {
         return None;
     }
@@ -751,8 +752,8 @@ mod tests {
                 for variable in [None, Some(off), Some(OsStr::new("on"))] {
                     for bus in [false, true] {
                         let expected = !app && following && variable != Some(off) && bus;
-                        let wanted = crate::probe_wanted(app, following)
-                            && !crate::system_motion_switched_off(variable)
+                        let wanted = crate::reduced_motion::probe_wanted(app, following)
+                            && !crate::reduced_motion::system_motion_switched_off(variable)
                             && session_bus_present(None, bus);
                         assert_eq!(wanted, expected, "{app} {following} {variable:?} {bus}");
                     }
