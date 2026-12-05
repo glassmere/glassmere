@@ -4,7 +4,13 @@ Texts come from a *message source* that you install, and the framework's own con
 
 ## Fluent catalogs
 
-`glassmere-fluent` reads [Fluent](https://projectfluent.org) files. Plurals and gender are the catalog's business, not yours:
+`glassmere-fluent` reads [Fluent](https://projectfluent.org) files. It is the `fluent` feature, which is not on by default:
+
+```toml
+glassmere = { version = "0.2", features = ["fluent"] }
+```
+
+Plurals and gender are the catalog's business, not yours:
 
 ```text
 # locales/en.ftl

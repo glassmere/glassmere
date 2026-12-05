@@ -557,6 +557,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             title: "Glassmere / Application workbench".into(),
             size: Size::new(1080.0, 840.0),
             frame_limit: smoke.then_some(4),
+            // `scripts/test-inspector.ps1` drives the inspector of a release
+            // build of this example, and by default only a debug build has one.
+            devtools: true,
             ..AppOptions::default()
         },
         Application {

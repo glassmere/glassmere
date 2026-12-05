@@ -17,8 +17,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 env!("CARGO_MANIFEST_DIR"),
                 "/assets/app.style"
             ))),
-            // F12 opens the inspector. Set this to `false` to ship without it.
-            devtools: true,
+            // The rest are the defaults. One of them is the inspector, which
+            // F12 opens in a debug build and a release build leaves out;
+            // `devtools: true` here keeps it in a release build too.
             ..AppOptions::default()
         },
         app,

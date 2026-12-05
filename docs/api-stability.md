@@ -28,7 +28,7 @@ What 0.2 broke, and the edit that fixes each, is in [MIGRATION.md](../MIGRATION.
 
 The workspace is at `0.2`. Before `1.0` a breaking change raises the minor version, which is what Cargo treats as incompatible for a `0.x` crate, so `glassmere = "0.2"` will not pick one up. 0.2 is the release that made the surface ready to stay: its breaking changes (non-exhaustive enums and structs, boxed `Style` fields, the new stroke API) are what let 0.2.x add things without breaking you. After `1.0` the usual semantic versioning applies.
 
-Features are additive: turning one on adds items and never changes what the others do. The default set can gain a feature in a minor release; taking one out of the defaults is a breaking change.
+Features are additive: turning one on adds items and never changes what the others do. The default set can gain a feature in a minor release; taking one out of the defaults is a breaking change. 0.2 took `syntax`, `fluent` and `regex` out, so that the defaults are what most applications use: `desktop`, `derive` and `images`.
 
 ## What a release can add
 

@@ -470,7 +470,16 @@ pub struct AppOptions {
     /// Which screen the window opens on. Multiple monitors otherwise need no
     /// care: each window follows the scale factor of the screen it is on.
     pub placement: Placement,
-    /// F12 opens an inspector window for this window; `GLASSMERE_INSPECT` opens it at start.
+    /// The inspector: F12 opens an inspector window for this window, and
+    /// `GLASSMERE_INSPECT` in the environment opens it at start. While this
+    /// is off neither does, and the window keeps no record of its input
+    /// events for the inspector's Events tab.
+    ///
+    /// On by default in a debug build and off in a release build, so that an
+    /// application does not ship the inspector unasked: `true` keeps it in a
+    /// release build, to read the frame times of one, and `false` leaves it
+    /// out of a debug build. A debug build is one with debug assertions,
+    /// which Cargo's `dev` profile has and its `release` profile does not.
     pub devtools: bool,
     /// Whether the window follows the OS light or dark preference (dark when
     /// the OS reports none) or keeps a fixed theme.
@@ -547,7 +556,7 @@ impl Default for AppOptions {
             graphics: GraphicsOptions::default(),
             gpu: None,
             placement: Placement::default(),
-            devtools: true,
+            devtools: cfg!(debug_assertions),
             theme: ThemeChoice::System,
             stylesheet: None,
             reduced_motion: false,
@@ -560,6 +569,24 @@ impl Default for AppOptions {
             max_size: None,
             app_id: None,
             icon: None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod devtools_tests {
+    use super::AppOptions;
+
+    /// The inspector is the developer's. A debug build, which is what
+    /// `cargo run` makes, has it unless the application turns it off, and a
+    /// release build has it only where the application turns it on.
+    #[test]
+    fn the_inspector_is_on_by_default_in_a_debug_build_and_off_in_a_release_build() {
+        let on = AppOptions::default().devtools;
+        if cfg!(debug_assertions) {
+            assert!(on, "F12 opens the inspector in a debug build");
+        } else {
+            assert!(!on, "a release build has no inspector it was not asked for");
         }
     }
 }

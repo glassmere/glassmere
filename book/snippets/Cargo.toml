@@ -8,7 +8,8 @@ publish = false
 license.workspace = true
 
 [dependencies]
-glassmere = { path = "../../crates/glassmere" }
+# `fluent` for the localization chapter; the others use the default features.
+glassmere = { path = "../../crates/glassmere", features = ["fluent"] }
 
 [dev-dependencies]
 glassmere-testing.workspace = true

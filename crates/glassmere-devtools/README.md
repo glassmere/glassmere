@@ -4,7 +4,7 @@
 
 The Glassmere inspector. It records per-window frames and events in ring buffers, captures an inspector model of the target window (node tree, styles, accessibility, scene, GPU and diagnostics), and declares the inspector views as ordinary `Ui` code. It has no platform dependencies, so any host can show it.
 
-**In an application you do not depend on this crate.** The desktop host already embeds it: press **F12** in any Glassmere window, or start with `GLASSMERE_INSPECT=1`. Turn it off for release with `AppOptions { devtools: false, ..Default::default() }`.
+**In an application you do not depend on this crate.** The desktop host already embeds it: in a debug build, press **F12** in any Glassmere window, or start with `GLASSMERE_INSPECT=1`. A release build leaves it out unless the application asks for it with `AppOptions { devtools: true, ..Default::default() }`.
 
 Part of [Glassmere](https://github.com/glassmere/glassmere), a native GUI framework for Rust. You write the view as plain function calls every frame, Elm-style (`update` and `view`); underneath, a retained tree keeps widget identity, layout and paint between frames and only redoes what changed.
 

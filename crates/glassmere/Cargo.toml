@@ -17,20 +17,26 @@ categories = ["gui", "graphics"]
 messages = "../../examples/locales/en.ftl"
 
 [package.metadata.docs.rs]
-features = ["diagnostics", "embedded", "icu", "markup", "serde"]
+features = ["diagnostics", "embedded", "fluent", "icu", "markup", "regex", "serde", "syntax"]
 
 [features]
-default = ["desktop", "syntax", "images", "derive", "fluent", "regex"]
+# What most applications use. A feature can be added to these in a later
+# release, but not taken out without breaking an application that counted on
+# it, so the ones that only some applications need are opt-in.
+default = ["desktop", "derive", "images"]
 desktop = ["dep:glassmere-winit", "dep:glassmere-render-wgpu"]
 diagnostics = ["desktop", "glassmere-winit/diagnostics"]
-# `glassmere::syntax`: syntect highlighting for the code editor.
+# `glassmere::syntax`: syntect highlighting for the code editor. Not on by
+# default: only an application with a code editor needs it, and it adds about
+# twenty-five crates to compile.
 syntax = ["dep:glassmere-syntax"]
 # `glassmere::image`: PNG, JPEG, WebP, GIF and SVG decoding, and `Ui::image_file` on the desktop.
 images = ["dep:glassmere-image", "glassmere-winit?/images"]
 # `glassmere::icu`: CLDR numbers, dates and times through ICU4X. Not on by
 # default: a large dependency tree, and about a megabyte of compiled data.
 icu = ["dep:glassmere-icu"]
-# `glassmere::fluent`: Fluent catalogs for `Ui::tr`.
+# `glassmere::fluent`: Fluent catalogs for `Ui::tr`. Not on by default: an
+# application in one language needs no catalogs.
 fluent = ["dep:glassmere-fluent"]
 # `glassmere::embedded`: the framebuffer renderer for microcontrollers, to
 # simulate a device on the desk. Firmware depends on `glassmere-core` and
@@ -40,7 +46,9 @@ embedded = ["dep:glassmere-embedded"]
 markup = ["dep:glassmere-markup"]
 # `#[derive(Properties)]` for property grids.
 derive = ["dep:glassmere-derive"]
-# Regular expressions in the code editor's find bar.
+# Regular expressions in the code editor's find bar. Not on by default: only
+# an application with a find bar needs it. Without it a search that asks for
+# one reports that the feature is off.
 regex = ["glassmere-core/regex"]
 # Native file dialogs, notifications, application menus and tray icons. Not
 # on by default: four dependencies an application may not want.
