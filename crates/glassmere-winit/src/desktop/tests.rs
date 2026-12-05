@@ -1,6 +1,5 @@
-
 use super::*;
-use glassmere_core::MonospaceMeasurer;
+use glassmere_core::{MonospaceMeasurer, Theme};
 
 const SIZE: Size = Size::new(400.0, 300.0);
 

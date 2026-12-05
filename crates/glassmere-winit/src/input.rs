@@ -1,4 +1,4 @@
-use crate::Application;
+use crate::application::Application;
 use glassmere_core::{
     Action, Clip, Context, EditorCommand, Event, Key, NodeId, Role, ShortcutKey, TextEdit, TextMove,
 };

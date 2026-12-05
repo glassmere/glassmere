@@ -1,4 +1,3 @@
-
 use super::*;
 use glassmere_core::{App, AppDriver, Effects, MonospaceMeasurer, Ui};
 use glassmere_scene::Size;
