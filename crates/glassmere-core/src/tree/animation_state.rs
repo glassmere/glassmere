@@ -1,3 +1,8 @@
+//! What the tree keeps to animate a node: its style transition, enter
+//! effect, keyframes and layout move, and the ghosts that paint a removed
+//! subtree while its exit effect runs. `displayed` is asked once per node
+//! when it is painted and answers with what to draw this frame.
+
 use super::*;
 use crate::animation::{Shown, lerp_rect};
 use crate::{Easing, Effect, Transform, Transition};

@@ -1,3 +1,9 @@
+//! What the built-in controls need measured before they are painted, and
+//! how they are painted: baseline alignment, text of editors, labels and
+//! hints in `prepare_controls`, then carets, selections, sliders, switches,
+//! check marks, progress bars and spinners in `paint_control`. Also what a
+//! host asks about the focused text input.
+
 use super::rich_text::selection_boxes;
 use super::*;
 use alloc::vec::Vec;
@@ -151,6 +157,9 @@ impl Context {
     #[cfg(not(debug_assertions))]
     fn check_found(&self, _found: &Preparing) {}
 
+    /// Measures and shapes what the controls paint from, once layout has
+    /// given them their boxes. The lists of nodes to prepare are kept from
+    /// one frame to the next until a declaration drops them.
     pub(super) fn prepare_controls(&mut self, measurer: &mut impl TextMeasurer) {
         // One walk over the nodes finds everything that needs preparing.
         // Each kind used to walk them all itself, which was seven walks a
@@ -282,6 +291,9 @@ impl Context {
         (elapsed as f64 / period.as_nanos() as f64) as f32
     }
 
+    /// Paints what a control adds over its node's box: the text, selection
+    /// and caret of an editor, a slider's track, and the marks the other
+    /// built-in controls are drawn with.
     pub(super) fn paint_control(
         &self,
         id: NodeId,

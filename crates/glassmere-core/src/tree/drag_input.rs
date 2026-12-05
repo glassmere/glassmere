@@ -1,3 +1,8 @@
+//! Drag and drop between drag sources and drop targets: starting a drag
+//! from a press, tracking the target under the pointer, and delivering the
+//! payload on release. Also what a host calls to hand a drag to the
+//! operating system or carry it between windows.
+
 use super::*;
 use crate::{DragPayload, DropKind, drag::DragState};
 use alloc::boxed::Box;

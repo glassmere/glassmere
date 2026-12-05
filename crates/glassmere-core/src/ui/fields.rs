@@ -1,3 +1,7 @@
+//! Fields built on the single-line text input: autocomplete and number
+//! fields. Also the `*_at` builders the framework's own composite widgets
+//! use to declare their parts under fixed names.
+
 use super::controls::FieldExtra;
 use super::*;
 use crate::app::Handler;

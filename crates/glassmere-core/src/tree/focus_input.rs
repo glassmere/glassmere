@@ -1,3 +1,7 @@
+//! Keyboard focus: Tab order, focus scopes and what they remember, arrow-key
+//! navigation inside a scope, keeping focus within a modal dialog, and
+//! Escape dismissing a dialog or popover.
+
 use super::*;
 use alloc::vec::Vec;
 
@@ -248,6 +252,10 @@ impl Context {
             )
     }
 
+    /// Moves focus within a scope that asks for arrow navigation to the
+    /// nearest candidate in the key's direction, counting sideways distance
+    /// double. `None` when the focused widget uses the arrows itself or is
+    /// in no such scope.
     fn arrow_navigate(&mut self, key: Key) -> Option<bool> {
         let focused = self.focused?;
         if self.consumes_arrows(focused) {

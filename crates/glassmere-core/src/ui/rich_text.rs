@@ -1,3 +1,6 @@
+//! The read-only rich text widget: a paragraph of styled runs whose links
+//! send a message.
+
 use super::*;
 use crate::RichText;
 use alloc::boxed::Box;

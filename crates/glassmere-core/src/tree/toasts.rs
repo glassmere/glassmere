@@ -1,3 +1,7 @@
+//! The toast queue of a window: toasts pushed by the view, the host or
+//! another thread, how many show at once, when each one's time starts and
+//! runs out, and the actions their buttons queue for the next declaration.
+
 use super::*;
 #[cfg(feature = "std")]
 use crate::ToastSender;
@@ -22,6 +26,8 @@ struct Queued {
     expires: Option<Duration>,
 }
 
+/// The toasts showing and waiting, oldest first, with the actions their
+/// buttons queued and what other threads sent.
 pub(super) struct ToastState {
     queue: Vec<Queued>,
     next_id: Cell<u64>,
