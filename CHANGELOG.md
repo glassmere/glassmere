@@ -146,6 +146,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Sliders and range sliders are no wider than their container, so the thumb and focus ring are not cut off.
 - Selections are painted as continuous rectangles, without seams at fractional scale factors.
 - Rich text Markdown export keeps spaces outside emphasis markers and escapes text that would start a block.
+- A wheel turned over an open menu or list no longer moves a tab strip, or anything scrolled sideways, underneath it. In a short window the menu did not scroll until the strip behind it had reached its end.
+- The GPU renderer draws square rectangles with hard edges, so the rows of a selection in a text area no longer show a line between them.
+- Examples: the Theme box of `controls` changes the theme, and the focus ring of its custom toggle follows the pill; `theming.style` colours the slider thumb with its accent.
 
 ## [0.1.9] - 2026-11-29
 

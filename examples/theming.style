@@ -12,6 +12,7 @@
 
 token accent var(--amber)
 token focus var(--amber)
+token thumb var(--amber)
 
 class title { font-size: 30; font-weight: 700 }
 class muted { font-size: 13; foreground: var(--muted); wrap: word; width: 100% }

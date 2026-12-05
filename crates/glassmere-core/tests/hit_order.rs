@@ -495,3 +495,57 @@ fn a_wheel_over_two_strips_moves_the_one_that_overflows_though_the_other_is_in_f
     assert_eq!(moved, 60.0);
     assert_eq!(offset(context, &["page"]), 0.0);
 }
+
+/// A list that drops over a tab strip with more tabs than fit.
+fn combo_over_strip(_: &Page, ui: &mut Ui<'_, Handler<Page>>) {
+    let items: Vec<String> = (0..20).map(|n| format!("Item {n}")).collect();
+    let items: Vec<&str> = items.iter().map(String::as_str).collect();
+    let tabs: Vec<Tab> = (0..30).map(|n| Tab::new(format!("Tab {n}"))).collect();
+    ui.keyed("combo", |ui| {
+        ui.combo_box("Pick", 0, &items, on(|_: &mut Page, _: usize| ()));
+    });
+    ui.keyed("tabs", |ui| {
+        ui.tabs(0, &tabs, on(|_: &mut Page, _: usize| ()), |ui, _| {
+            ui.label(Label::new("").style(sized(10.0, 10.0)))
+        });
+    });
+}
+
+/// The view above with the list open and the pointer over both it and the strip.
+fn over_list_and_strip() -> Driven<Page> {
+    let mut driven = Driven::new(Size::new(400.0, 500.0), Page::default(), combo_over_strip);
+    let button = driven.context.find(&["combo"]).unwrap();
+    assert!(driven.context.action(button, Action::Expand));
+    driven.frame();
+    let strip = bounds(&driven.context, &["tabs", "$strip"]);
+    let list = bounds(&driven.context, &["combo", "$popup"]);
+    let at = Point {
+        x: list.x + list.width / 2.0,
+        y: strip.y + strip.height / 2.0,
+    };
+    assert!(inside(list, at) && inside(strip, at), "{list:?} {strip:?}");
+    driven.context.event(Event::PointerMoved(at));
+    driven
+}
+
+#[test]
+fn a_wheel_over_an_open_list_moves_the_list_and_not_a_tab_strip_under_it() {
+    let mut driven = over_list_and_strip();
+    let start = bounds(&driven.context, &["tabs", "$strip", "0"]).x;
+    wheel(&mut driven.context, 30.0);
+    driven.frame();
+    assert_eq!(offset(&driven.context, &["combo", "$popup"]), 30.0);
+    assert_eq!(bounds(&driven.context, &["tabs", "$strip", "0"]).x, start);
+}
+
+#[test]
+fn a_sideways_wheel_over_an_open_list_does_not_reach_a_tab_strip_under_it() {
+    let mut driven = over_list_and_strip();
+    let start = bounds(&driven.context, &["tabs", "$strip", "0"]).x;
+    driven.context.event(Event::Scroll {
+        delta_x: 40.0,
+        delta_y: 0.0,
+    });
+    driven.frame();
+    assert_eq!(bounds(&driven.context, &["tabs", "$strip", "0"]).x, start);
+}

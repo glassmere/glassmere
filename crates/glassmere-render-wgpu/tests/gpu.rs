@@ -1103,6 +1103,24 @@ fn atlas_neighbours_do_not_bleed_and_share_a_draw() {
 
 #[test]
 #[ignore = "requires a graphics adapter"]
+fn square_quads_that_abut_leave_no_seam() {
+    let mut gpu = Gpu::new();
+    // The rows of a selection: 21 logical pixels each, so at 125% they meet
+    // between device pixels.
+    let rows: Vec<Primitive> = (0..3)
+        .map(|n| quad(rect(10.0, 10.0 + n as f32 * 21.0, 40.0, 21.0), RED))
+        .collect();
+    for scale in [1.0, 1.25] {
+        let pixels = gpu.render(scale, &rows, true);
+        let inside = |logical: f32| (logical * scale) as usize;
+        for y in inside(11.0)..inside(72.0) {
+            assert_pixel(&pixels, inside(30.0), y, [255, 0, 0]);
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires a graphics adapter"]
 fn square_images_that_abut_leave_no_seam() {
     let mut gpu = Gpu::new();
     let white = raster(4, 4, |_, _| [255, 255, 255, 255]);

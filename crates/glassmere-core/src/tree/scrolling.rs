@@ -101,11 +101,24 @@ impl Context {
         self.hovered = hovered;
     }
 
+    /// The topmost open popup panel at `point`. It covers what lies under it,
+    /// so a wheel turned there reaches nothing else.
+    fn popup_at(&self, point: Point) -> Option<NodeId> {
+        let panels = self.popup_panels();
+        panels
+            .into_iter()
+            .rev()
+            .find(|panel| self.nodes[panel].clip.contains(point))
+    }
+
     /// The innermost container under the pointer that can still move sideways.
     pub(super) fn scroll_x_at_pointer(&mut self, delta: f32) -> bool {
         let Some(pointer) = self.pointer else {
             return false;
         };
+        if self.popup_at(pointer).is_some() {
+            return false;
+        }
         let mut order = Vec::new();
         self.order(self.root, &mut order);
         order.into_iter().rev().any(|id| {
@@ -122,12 +135,7 @@ impl Context {
         let Some(pointer) = self.pointer else {
             return false;
         };
-        if let Some(panel) = self
-            .popup_panels()
-            .into_iter()
-            .rev()
-            .find(|panel| self.nodes[panel].clip.contains(pointer))
-        {
+        if let Some(panel) = self.popup_at(pointer) {
             return self.set_scroll(panel, self.nodes[&panel].scroll.offset + delta);
         }
         // Innermost first. Trying one changes nothing unless it moves, so
@@ -205,6 +213,9 @@ impl Context {
         let Some(pointer) = self.pointer else {
             return false;
         };
+        if self.popup_at(pointer).is_some() {
+            return false;
+        }
         let strip = self.last_at(self.root, pointer, self.can_prune_at(), &mut |_, node| {
             node.kind == Kind::TabList && node.scroll.maximum_x > 0.0
         });
