@@ -1,3 +1,7 @@
+//! What the built-in controls are made of between the `Ui` methods that
+//! declare them and the tree that runs them: the public option types
+//! ([`MenuItem`], [`NumberOptions`], [`DockAction`]), the `Control` data a node
+//! carries, and the `ControlUpdate` its input leaves for the next declaration.
 // Needed where `core` lacks the method (the MSRV); unused where `core` has it.
 #[cfg(not(feature = "std"))]
 #[allow(unused_imports)]
@@ -249,6 +253,8 @@ impl NumberOptions {
     }
 }
 
+/// What a node needs to know to behave as a built-in control: the values its
+/// declaration gave it, which input handling, painting and semantics read.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) enum Control {
     #[default]
@@ -579,6 +585,9 @@ pub(crate) enum Control {
     },
 }
 
+/// What input did to a control since it was last declared. The tree queues
+/// one per node, and the control's next declaration takes it and turns it
+/// into the application's message.
 #[derive(Clone, Debug)]
 pub(crate) enum ControlUpdate {
     Text(String),

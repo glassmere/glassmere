@@ -1,3 +1,5 @@
+//! Unit tests for the parent module, kept in their own file so the module itself stays short.
+
 use super::*;
 use crate::{
     Action, App, AppDriver, Block, Direction, Effects, Event, Length, MonospaceMeasurer,

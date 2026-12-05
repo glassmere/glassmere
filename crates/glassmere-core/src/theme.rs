@@ -1,3 +1,6 @@
+//! The theme: the colours and font the built-in controls paint with, the
+//! built-in dark and light themes, and the token names by which stylesheets
+//! refer to them.
 use alloc::string::String;
 use glassmere_scene::{Color, FontFamily};
 

@@ -1,3 +1,6 @@
+//! Waking the event loop from other threads: the user event winit carries
+//! and the handle that sends it. A wakeup that is still pending is not sent
+//! again.
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},

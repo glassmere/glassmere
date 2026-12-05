@@ -1,3 +1,6 @@
+//! The data a markup view works with: [`Value`], the dynamically typed value
+//! of a name, [`Values`], the named values an application gives a view, and
+//! [`MarkupEvent`], what a widget of the view sends back.
 use std::collections::BTreeMap;
 use std::fmt;
 

@@ -1,3 +1,6 @@
+//! Drag and drop: what a drag carries, which kinds a drop target accepts, how
+//! a drag handed to the operating system ended, and the state the tree keeps
+//! while one is in progress.
 use crate::{ItemId, NodeId};
 use alloc::string::String;
 #[cfg(feature = "std")]
@@ -80,6 +83,9 @@ pub struct DragInfo {
     pub dragging: bool,
 }
 
+/// The drag the tree is tracking. A press on a draggable node starts one
+/// that is not yet `active`; it becomes a drag once the pointer has moved
+/// far enough from `start`. `over` is the drop target under the pointer.
 pub(crate) struct DragState {
     pub source: NodeId,
     pub payload: DragPayload,

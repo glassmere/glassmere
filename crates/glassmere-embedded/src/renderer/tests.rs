@@ -1,3 +1,4 @@
+//! Unit tests for the parent module, kept in their own file so the module itself stays short.
 
 use super::*;
 use crate::{Gray8, Rgb565, Rgb888};

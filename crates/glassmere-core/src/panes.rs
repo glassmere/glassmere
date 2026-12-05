@@ -1,3 +1,5 @@
+//! Option types for the smaller containers and overlays: tooltips, tab
+//! strips, split panes and popovers.
 use crate::{Length, Style};
 use alloc::borrow::Cow;
 use alloc::boxed::Box;

@@ -1,3 +1,7 @@
+//! The tree a markup file is read into: elements, their properties, `if` and
+//! `for` around them, and the expressions written in them. The public types
+//! keep the source spans and lines of what they were read from, so that a
+//! tool can show and rewrite the file; expressions are private to the crate.
 use crate::Value;
 use glassmere_core::Style;
 use std::ops::Range;
@@ -133,6 +137,8 @@ pub(crate) struct Component {
     pub body: Vec<Node>,
 }
 
+/// One part of text with `{name}` in it: the text as written, or an
+/// expression between braces.
 #[derive(Clone, Debug)]
 pub(crate) enum Piece {
     Text(String),

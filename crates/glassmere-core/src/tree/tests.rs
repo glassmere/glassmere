@@ -1,3 +1,5 @@
+//! Unit tests for the parent module, kept in their own file so the module itself stays short.
+
 use super::*;
 use alloc::vec;
 use glassmere_scene::{Affine, FontFamily, GradientStop, Image, Path, Stroke, TextSpan};

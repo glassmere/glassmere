@@ -1,3 +1,8 @@
+//! The bridge to AccessKit: `tree` turns a window's nodes into the tree
+//! assistive technology reads, and `action` carries what it asks for back
+//! into the `Context`. The text of an editor is published as extra run
+//! nodes, one or more per line, so that the platform can read and set its
+//! selection.
 use accesskit::{
     Action, ActionData, ActionRequest, Node, NodeId, Rect, Role, ScrollUnit, TextDirection,
     TextPosition, TextSelection, TreeId, TreeInfo, TreeUpdate,
@@ -39,6 +44,9 @@ fn run_id(owner: CoreNodeId, paragraph: usize, wrap: usize, piece: usize) -> Nod
     NodeId(RUN_ID | id)
 }
 
+/// The runs of an editor's declared lines, in order: each line cut into
+/// pieces of at most `RUN_CHARACTERS`, without those whose id repeats the
+/// one before.
 fn runs(owner: CoreNodeId, text: &EditorText) -> Vec<Run> {
     let mut runs: Vec<Run> = Vec::new();
     let mut wrap = 0;
@@ -236,6 +244,9 @@ fn text_runs(
     )
 }
 
+/// The whole accessibility tree of a window as it is now, with bounds in
+/// physical pixels (`scale` times the logical ones) and the focus on the
+/// focused node or its active descendant.
 pub(crate) fn tree(context: &Context, title: &str, scale: f64) -> TreeUpdate {
     let root = context.root();
     let snapshots = context.snapshots();
@@ -544,6 +555,8 @@ pub(crate) fn tree(context: &Context, title: &str, scale: f64) -> TreeUpdate {
     }
 }
 
+/// Carries out what assistive technology asked of a node. False when the
+/// request is not one the window understands or the node did not take it.
 pub(crate) fn action(context: &mut Context, request: ActionRequest, scale: f64) -> bool {
     if request.target_tree != TreeId::ROOT {
         return false;

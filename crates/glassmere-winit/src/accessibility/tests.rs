@@ -1,3 +1,5 @@
+//! Unit tests for the parent module, kept in their own file so the module itself stays short.
+
 use super::*;
 use glassmere_core::{
     Block, BlockKind, Button, CodeEditorOptions, Date, EditorPoint, ItemId, Label, Length, Link,

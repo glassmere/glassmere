@@ -1,3 +1,5 @@
+//! A markup file shown from disk and read again when it is saved, for
+//! editing a view while the app runs.
 use crate::{Markup, MarkupError, MarkupEvent, ShowOptions, Values};
 use glassmere_core::{Label, Style, Ui};
 use glassmere_scene::Color;
