@@ -1,3 +1,6 @@
+//! How images are shown: the options of `Ui::image`, background images, and
+//! the geometry that fits or nine-slices an image into a box. Decoding and
+//! loading files are the host's work, not done here.
 use crate::Style;
 use alloc::string::String;
 use alloc::vec::Vec;

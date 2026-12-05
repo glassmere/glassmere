@@ -1,3 +1,9 @@
+//! Editing state of a single-line text field, and the selection of a
+//! selectable label: text, selection, input-method composition, undo history
+//! and the shaped geometry the caret moves in. The public types are the edits
+//! a host sends ([`TextEdit`], [`TextMove`]); `Editor` applies them. Offsets
+//! are byte offsets, kept on grapheme boundaries. Multi-line editing is in
+//! `document` and `text_area`.
 use alloc::borrow::ToOwned;
 use alloc::collections::VecDeque;
 use alloc::format;
@@ -107,12 +113,15 @@ impl TextSelection {
     }
 }
 
+/// One undo or redo step: the whole text and selection as they were.
 #[derive(Clone)]
 struct Snapshot {
     text: String,
     selection: TextSelection,
 }
 
+/// The text an input method is composing: shown in place of the selection,
+/// not part of the text until it is committed.
 #[derive(Clone, Debug, PartialEq)]
 struct Composition {
     text: String,
@@ -131,6 +140,8 @@ struct Settled {
     align_x: u32,
 }
 
+/// The editing state a text field's node keeps between frames. A selectable
+/// label has one too, for its selection, and never edits it.
 pub(crate) struct Editor {
     pub text: String,
     pub selection: TextSelection,
@@ -201,6 +212,7 @@ pub(crate) fn single_line_owned(text: &str) -> String {
     }
 }
 
+/// The last grapheme boundary of `text` at or before `byte`.
 fn boundary(text: &str, byte: usize) -> usize {
     text.grapheme_indices(true)
         .map(|(index, _)| index)

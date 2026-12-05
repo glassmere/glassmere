@@ -1,3 +1,11 @@
+//! The `glassmere-designer` program: opens a window that previews one markup
+//! file, follows every change saved to it and edits it in place.
+//!
+//! Start it with `glassmere-designer <view.glass> [--style <sheet.style>]`.
+//! A file that does not exist is created with a starting view, and without
+//! `--style` a stylesheet of the same name beside the file is used. The
+//! designer itself is in the library crate; this file reads the arguments
+//! and runs it.
 use glassmere::{AppOptions, Size, run};
 use glassmere_designer::{Designer, STARTER};
 use std::path::PathBuf;

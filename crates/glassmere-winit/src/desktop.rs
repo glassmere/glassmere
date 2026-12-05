@@ -1,3 +1,8 @@
+//! The event loop and the windows it owns. `Desktop` is the winit
+//! application handler: it opens and closes windows, routes each event to
+//! the `Application` of its window, and does what concerns more than one of
+//! them: the windows an `App` opens from `update`, native modal dialogs,
+//! inspector windows and drags carried from one window to another.
 use crate::{
     AppOptions, Declare, Placement, Result, ThemeChoice,
     application::Application,
@@ -110,6 +115,8 @@ fn window_icon(image: &glassmere_scene::Image) -> Option<winit::window::Icon> {
         .ok()
 }
 
+/// A window asked for before the event loop resumed, when windows can first
+/// be created.
 struct Pending {
     key: WindowKey,
     options: AppOptions,
@@ -367,6 +374,8 @@ enum PointerNews {
     Nothing,
 }
 
+/// Every window of the process and what they share: the event loop's
+/// handler state.
 struct Desktop {
     windows: HashMap<WindowKey, Application>,
     pending: Vec<Pending>,

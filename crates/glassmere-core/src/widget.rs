@@ -1,3 +1,7 @@
+//! Widgets the application draws itself: [`CustomWidget`], a leaf with its
+//! own size, paint commands and semantics, the builder and input that
+//! `Ui::widget` works with, and [`GpuView`], a rectangle left for the
+//! application's own GPU drawing.
 use crate::{EventArea, Semantics, UiEvent};
 use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
