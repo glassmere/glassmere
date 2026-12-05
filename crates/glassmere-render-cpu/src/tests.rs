@@ -1,6 +1,5 @@
-
 use super::*;
-use glassmere_scene::{Size, VectorImage};
+use glassmere_scene::{Color, Image, Primitive, Rect, Scene, Size, VectorImage};
 
 fn renderer() -> CpuRenderer {
     CpuRenderer::with_text_system(TextSystem::with_fonts([include_bytes!(
