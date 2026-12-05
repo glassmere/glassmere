@@ -16,7 +16,15 @@ icu = ["glassmere/icu"]
 platform = ["glassmere/platform"]
 
 [dependencies]
-glassmere = { path = "../crates/glassmere", features = ["embedded", "markup"] }
+# What the examples use beyond the default features. `icu` and `platform` are
+# features of this crate, for the examples that use them.
+glassmere = { path = "../crates/glassmere", features = [
+    "embedded",
+    "fluent",
+    "markup",
+    "regex",
+    "syntax",
+] }
 embedded-firmware = { path = "embedded-firmware" }
 
 [dev-dependencies]

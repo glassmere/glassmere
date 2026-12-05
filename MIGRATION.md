@@ -13,6 +13,7 @@ glassmere = "0.2"
 
 - **Rust 1.92 or newer.** 0.1.9 needed 1.90. The native menu, file dialog and tray crates raised it.
 - **wgpu 30.** It is part of the public API through `AppOptions::gpu`, `CustomDraw` and the renderer. An application that draws with wgpu itself needs wgpu 30 too, and with it whatever changed in wgpu between your version and that one. Most applications use `glassmere::render::wgpu` and need nothing else.
+- **`syntax`, `fluent` and `regex` are no longer on by default.** An application that highlights code, reads Fluent catalogs or searches with regular expressions names them in its manifest; see [section 9](#9-three-features-are-no-longer-on-by-default).
 
 Then `cargo check` and look the compiler's message up in this table.
 
@@ -24,6 +25,7 @@ Then `cargo check` and look the compiler's message up in this table.
 | `mismatched types`, expected `Box<...>` (or `Option<Box<...>>`) on a `Style` field | [4](#4-style-keeps-its-rare-fields-in-a-box) |
 | `unresolved import ... LineCap` / `no method named dashed`, `with_cap`; `mismatched types`, expected `Fill`, found `Color` | [5](#5-strokes-say-how-they-are-drawn) |
 | `no method named rope` / `state_mut`, or `no field changed` on `RichEditorResponse` | [6](#6-removed) |
+| `unresolved import glassmere::syntax` or `glassmere::fluent`, or `could not find syntax in glassmere`, with a note that the item is gated behind a feature | [9](#9-three-features-are-no-longer-on-by-default) |
 | Nothing: a test or a screenshot differs | [7](#7-behaviour-that-changed-without-an-error) |
 
 ## 1. `match` on an enum needs a `_` arm
@@ -179,6 +181,7 @@ These compile unchanged. Look at them when a test, a snapshot or a screenshot di
 - **Markup node keys changed.** `gm0` is now `{file}:{line}:{col}/gm0`, and an element with `key` is `{name}~gm{id}`; a test that finds markup nodes by key needs the new ones, and widget state kept under the old keys is lost once. `key` now follows an item through a reorder.
 - **`glassmere_designer::edit::set_text` and `Msg::Text` take the text as written in the file** (escapes included), not the literal text. Pass `Text::raw`, or escape `\`, `"` and newline yourself.
 - **`MonospaceMeasurer` moves a right-to-left block only when it wraps.** A test of the old shift needs `TextWrap::Word`.
+- **A regular expression in the find bar needs the `regex` feature**, which is no longer on by default. Without it the application compiles, a search that asks for a regular expression finds nothing, and `FindState::error` says that the feature is off. See [section 9](#9-three-features-are-no-longer-on-by-default).
 - **A lone `/` in a dock layout's text is an error.** `DockLayout::parse` used to treat it as a comment and drop the rest of the line. Only `//` starts a comment, and a stray `/` now fails with the line it is on.
 
 - **The focus ring follows how focus was given.** A widget that takes no typed text shows its ring after a key that did something (Tab, an arrow key) and not after a press (a click or a touch), as in a browser. A text field always shows it, and so does a window before the first press. A test that clicks and then looks for a ring in the scene sees none, and `Action::Focus` does not bring the ring back after a click: press a key that does something, such as Tab, or focus the widget with `Action::Focus` before any click.
@@ -208,6 +211,23 @@ WidgetBuilder::new(|input: &WidgetInput| CustomWidget {
 ## 8. Custom GPU drawing
 
 If you register drawing with `AppOptions::gpu` and `Renderer::set_custom_draw`, two things changed. `CustomDraw` is `#[non_exhaustive]` (you only read it, so nothing to do), and it has a new `format` field with the format of the target, which a pipeline's colour target has to match. Stop guessing it. The new `Ui::gpu_view` declares the hole for you, with its size, its events and a fallback for the CPU renderer; see [renderers](docs/renderers.md#an-applications-own-drawing).
+
+## 9. Three features are no longer on by default
+
+`glassmere = "0.2"` turns on `desktop`, `derive` and `images`. In 0.1 it also turned on `syntax`, `fluent` and `regex`, which only some applications use: one with no code editor compiled a syntax highlighter and its grammars. Name the ones you use:
+
+```toml
+[dependencies]
+glassmere = { version = "0.2", features = ["syntax", "fluent", "regex"] }
+```
+
+| You use | Feature | Without it |
+| --- | --- | --- |
+| `glassmere::syntax`, the highlighter of the code editor | `syntax` | A build error: `unresolved import glassmere::syntax` |
+| `glassmere::fluent`, the Fluent catalogs | `fluent` | A build error: `unresolved import glassmere::fluent` |
+| Regular expressions in the code editor's find bar | `regex` | No error: the search finds nothing and `FindState::error` says that the feature is off |
+
+`tr!` comes with `derive` and still checks its keys against the catalog your manifest names; `fluent` is what reads the catalogs when the application runs. A dependency that already says `default-features = false` and lists its features is not affected.
 
 ## If something is not here
 

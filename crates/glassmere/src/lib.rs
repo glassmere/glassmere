@@ -96,16 +96,17 @@
 //! | To start the window | `run` and `AppOptions`, with the `desktop` feature |
 //! | To draw with wgpu yourself | [`Ui::gpu_view`] and [`GpuView`] |
 //! | To test without a window | the `glassmere-testing` crate's `Harness` |
-//! | To localize | the `fluent` module, and with the `icu` feature the `icu` one |
+//! | To localize | with the `fluent` feature the `fluent` module, and with `icu` the `icu` one |
 //!
 //! # Features
 //!
-//! On by default: `desktop` (the winit host and the GPU renderer), `syntax`
-//! (highlighting for the code editor), `images`, `derive`, `fluent` and
-//! `regex`. Off by default: `icu` (CLDR numbers, dates and times, about a
-//! megabyte of data), `markup` (views read from markup files), `platform`
-//! (native file dialogs, notifications, tray and menus), `embedded`, `serde`
-//! and `diagnostics`.
+//! On by default: `desktop` (the winit host and the GPU renderer), `derive`
+//! and `images`. Off by default: `syntax` (highlighting for the code editor),
+//! `fluent` (message catalogs), `regex` (regular expressions in the code
+//! editor's find bar), `icu` (CLDR numbers, dates and times, about a megabyte
+//! of data), `markup` (views read from markup files), `platform` (native file
+//! dialogs, notifications, tray and menus), `embedded`, `serde` and
+//! `diagnostics`.
 //!
 //! The guide in the repository's `book/src` directory builds an application a
 //! chapter at a time.
