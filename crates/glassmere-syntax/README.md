@@ -10,7 +10,7 @@ Part of [Glassmere](https://github.com/glassmere/glassmere), a native GUI framew
 
 ```toml
 [dependencies]
-glassmere = "0.2"   # the `syntax` feature is on by default
+glassmere = { version = "0.2", features = ["syntax"] }
 ```
 
 ```rust,ignore

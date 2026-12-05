@@ -25,7 +25,7 @@ Glassmere is meant to be complete out of the box:
 
 - **An inspector.** Press <kbd>F12</kbd> in any app: the node tree, styles, accessibility, events, frame and GPU timings, and warnings such as unstable keys. (`glassmere-devtools`; [chapter 8](tooling.md))
 - **Tests without a window.** A headless harness with finders by accessible label, real input paths and text snapshots. (`glassmere-testing`; [chapter 7](testing.md))
-- **Localization.** Fluent catalogs with compile-checked keys, and CLDR numbers and dates behind a feature. (`glassmere-fluent`, `glassmere-icu`; [chapter 9](localization.md))
+- **Localization.** Fluent catalogs with compile-checked keys, and CLDR numbers and dates, each behind a feature. (`glassmere-fluent`, `glassmere-icu`; [chapter 9](localization.md))
 - **Your own GPU drawing.** A rectangle of the window can be yours to fill with wgpu. (`examples/shader.rs`)
 - **A code editor, data grid, docking, rich text, themes, animation and accessibility.**
 

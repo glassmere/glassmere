@@ -10,7 +10,7 @@ Part of [Glassmere](https://github.com/glassmere/glassmere), a native GUI framew
 
 ```toml
 [dependencies]
-glassmere = "0.2"   # `fluent` and `derive` (for `tr!`) are on by default
+glassmere = { version = "0.2", features = ["fluent"] }   # `derive`, for `tr!`, is on by default
 ```
 
 ```rust,ignore

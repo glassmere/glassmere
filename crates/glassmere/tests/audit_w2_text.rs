@@ -1,6 +1,6 @@
 //! Pins what `docs/text.md` says about the number field, the password field, the find bar's
 //! matches, Fluent arguments and the framework's own texts.
-#![cfg(feature = "fluent")]
+#![cfg(all(feature = "fluent", feature = "regex"))]
 use glassmere::fluent::FluentMessages;
 use glassmere::{
     App, Button, Context, Effects, Event, Key, NumberOptions, Size, TextDocument, TextEdit,

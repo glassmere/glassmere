@@ -25,8 +25,8 @@ ui.code_editor(&self.document, CodeEditorOptions::default(), Msg::Edit);
 
 `CodeEditorOptions` carries `label`, `style`, `font_size`, `line_numbers`, `read_only`, `auto_close`, `match_brackets`, `highlighter`, `diagnostics` and `find`. `text_area` is the same editor without the frame, and has no find bar. With a highlighter that implements `Highlighter::strings_and_comments`, as `SyntectHighlighter` does, `match_brackets` pairs a bracket in code only with one in code, and one in a string or comment only within it; `TextDocument::matching_bracket_in` is the same search for your own use.
 
-- **Find and replace.** Give `CodeEditorOptions::find` a `FindState` the application owns and apply every `TextOp` with `FindState::apply` instead. Ctrl+F opens the bar and Ctrl+H adds replace (Cmd instead of Ctrl on macOS, here and below). `FindState::matches` and `error` are read by the view. A match can cross line breaks: a plain query that holds a newline (only the application can set one, the field is a single line) or, with the `regex` feature (on by default), a pattern such as `a\nb`; `^` and `$` match at the edges of lines.
-- **Highlighting.** `glassmere::syntax::SyntectHighlighter::new("rs", dark)` implements `Highlighter`. The grammars and themes load, once per process, when the first `SyntectHighlighter` is made.
+- **Find and replace.** Give `CodeEditorOptions::find` a `FindState` the application owns and apply every `TextOp` with `FindState::apply` instead. Ctrl+F opens the bar and Ctrl+H adds replace (Cmd instead of Ctrl on macOS, here and below). `FindState::matches` and `error` are read by the view. A match can cross line breaks: a plain query that holds a newline (only the application can set one, the field is a single line) or, with the `regex` feature, a pattern such as `a\nb`; `^` and `$` match at the edges of lines. Without the feature a search that asks for a regular expression finds nothing, and `FindState::error` says that the feature is off.
+- **Highlighting.** With the `syntax` feature, `glassmere::syntax::SyntectHighlighter::new("rs", dark)` implements `Highlighter`. The grammars and themes load, once per process, when the first `SyntectHighlighter` is made.
 - **Diagnostics.** `CodeEditorOptions::diagnostics` takes `Diagnostic`s the application computed; the severity colours are fixed.
 - **Keys.** Tab indents, Shift+Tab outdents, and Escape followed by Tab leaves the editor. Ctrl+D selects the next occurrence, Alt+click adds a cursor, Ctrl+Alt+Up and Down add cursors by line, F3 finds the next match.
 
@@ -44,7 +44,7 @@ IME preedit is shown inline and committed as one undo step; the host tells the p
 
 Texts come from a `Messages` source the application installs with `Effects::set_messages(Some(Box::new(..)))`; installing `None` goes back to the built-in English. Lookup order for `ui.tr(key)` and `ui.tr_args(key, &[("count", 3.into())])` is the installed messages, then the framework's own English, then the key itself, which `Context::missing_messages` then lists.
 
-`glassmere::fluent::FluentMessages` reads Fluent catalogs:
+With the `fluent` feature, `glassmere::fluent::FluentMessages` reads Fluent catalogs:
 
 ```rust
 let mut messages = FluentMessages::new("cs", "en")?; // locale, fallback

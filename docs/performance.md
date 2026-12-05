@@ -65,12 +65,17 @@ The framework's own share is small: the same example with `GLASSMERE_RENDERER=cp
 
 Release builds of the counter example, which is a whole application:
 
-| Build | Size |
-| --- | --- |
-| Default features: desktop, syntax, images, derive, fluent, regex | 15.8 MB |
-| `--no-default-features --features desktop` | 12.3 MB |
+| Build | Windows | Linux | Linux, stripped |
+| --- | --- | --- | --- |
+| `desktop`, `derive`, `images`, `syntax`, `fluent` and `regex`, which were the default features of 0.1 | 15.8 MB | 33.8 MB | 25.2 MB |
+| The default features: `desktop`, `derive` and `images` | not measured | 33.7 MB | 25.1 MB |
+| `--no-default-features --features desktop` | 12.3 MB | 27.8 MB | 20.5 MB |
 
-The 3.5 MB difference is what the `syntax`, `images`, `derive`, `fluent` and `regex` features add, and an application turns off the ones it does not use. The `examples` crate of this workspace also enables the `embedded` and `markup` features of `glassmere`, so building its counter example there does not give these sizes.
+The Linux builds are x86-64 with Cargo's own release profile, and a Linux binary that is not stripped carries the symbols Windows keeps in a separate file.
+
+Nearly all of the difference is `images`: the host decodes the files of `Ui::image_file` itself, so the decoders are in every desktop application built with the feature, whether it shows an image or not. `syntax`, `fluent` and `regex` are code that only the application calls, and the linker leaves out what nothing calls, so the counter is 0.1 MB larger with them than without. They are opt-in for what they cost to build and not for bytes in the binary: 35 crates on Linux, 39 on Windows and 38 on macOS, which were about a tenth of the processor time of a clean debug build of the counter (39 of 414 seconds on four cores). `derive` is macros and adds nothing at run time.
+
+The `examples` crate of this workspace also enables the `embedded`, `fluent`, `markup`, `regex` and `syntax` features of `glassmere`, so building its counter example there does not give these sizes.
 
 ## Memory
 
