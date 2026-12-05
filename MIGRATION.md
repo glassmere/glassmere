@@ -230,6 +230,10 @@ glassmere = { version = "0.2", features = ["syntax", "fluent", "regex"] }
 
 `tr!` comes with `derive` and still checks its keys against the catalog your manifest names; `fluent` is what reads the catalogs when the application runs. A dependency that already says `default-features = false` and lists its features is not affected.
 
+## What 0.2 left alone
+
+`Style::default()` still has a 12 px `gap` and a `shrink` of 0. The notes of 0.1.9 said that changing them waited for 0.2.0, and they were not changed: every row and column you wrote is laid out with them, and other values would have moved them all without a compile error. There is nothing to do. For a container that should behave as `display: flex` does in a browser, start from `Style::web()`, which has `gap` 0, `shrink` 1 and stretching `align_items`; [Coming from the web](docs/from-the-web.md) lists the other defaults that differ.
+
 ## If something is not here
 
 An error this guide does not explain is a hole in the guide. Please [open an issue](https://github.com/glassmere/glassmere/issues/new/choose) with the compiler's message, or a pull request that adds the row.
