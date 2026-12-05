@@ -1330,6 +1330,9 @@ mod tests {
 
     #[test]
     fn an_opened_window_inherits_the_main_windows_options_but_its_own_title_and_size() {
+        // Not the default in a debug build nor in a release one, so that
+        // inheriting it shows in both.
+        let devtools = !AppOptions::default().devtools;
         let main = AppOptions {
             title: "Main".into(),
             size: Size::new(1200.0, 800.0),
@@ -1337,7 +1340,7 @@ mod tests {
             theme: ThemeChoice::Fixed(Theme::dark()),
             stylesheet: Some("app.css".into()),
             decorations: false,
-            devtools: false,
+            devtools,
             reduced_motion: true,
             min_size: Some(Size::new(720.0, 480.0)),
             ..AppOptions::default()
@@ -1361,7 +1364,8 @@ mod tests {
         assert_eq!(owned.placement, Placement::WithOwner);
         assert_eq!(options.theme, main.theme);
         assert_eq!(options.stylesheet, main.stylesheet);
-        assert!(!options.decorations && !options.devtools && options.reduced_motion);
+        assert!(!options.decorations && options.reduced_motion);
+        assert_eq!(options.devtools, devtools);
         assert_eq!(options.min_size, Some(Size::new(720.0, 480.0)));
         assert_eq!(AppOptions::default().min_size, None);
         assert_eq!(AppOptions::default().max_size, None);

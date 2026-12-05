@@ -47,7 +47,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-Press **F12** in the running window for the inspector.
+In a debug build, press **F12** in the running window for the inspector.
 
 Features: `desktop` (the winit host and the GPU renderer), `derive` and `images` are on by default. `syntax` (highlighting for the code editor), `fluent` (message catalogs), `regex` (regular expressions in the code editor's find bar), `icu` (CLDR numbers and dates), `markup`, `platform` (file dialogs, notifications, tray, menus), `embedded`, `serde` and `diagnostics` are opt-in.
 

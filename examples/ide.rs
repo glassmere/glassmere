@@ -1139,6 +1139,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             title: "Glassmere / IDE".into(),
             size: Size::new(1180.0, 760.0),
             frame_limit: smoke.then_some(3),
+            // The welcome page says that F12 opens the inspector, so it does
+            // in a release build too. By default only a debug build has it.
+            devtools: true,
             ..AppOptions::default()
         },
         Ide::new(),

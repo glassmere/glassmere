@@ -82,8 +82,8 @@
 //! # fn main() {}
 //! ```
 //!
-//! Press F12 in the running window for the inspector; `AppOptions::devtools`,
-//! which is on by default, turns that off.
+//! In a debug build, F12 in the running window opens the inspector.
+//! `AppOptions::devtools` turns it off there, and on in a release build.
 //!
 //! # Where things are
 //!

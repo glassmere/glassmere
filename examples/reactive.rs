@@ -140,6 +140,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             title: "Glassmere / Reactive state".into(),
             size: Size::new(620.0, 460.0),
             frame_limit: smoke.then_some(20),
+            // The window says to press F12 for the State tab, so the inspector
+            // is there in a release build too. By default only a debug build
+            // has it.
+            devtools: true,
             ..AppOptions::default()
         },
         Pricing::new(smoke),
