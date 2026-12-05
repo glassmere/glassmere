@@ -1,4 +1,3 @@
-
 use super::*;
 use crate::{
     Action, Button, Command, Direction, Event, ItemId, Key, Label, ListModel, ListState, Menu,
