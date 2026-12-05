@@ -1,4 +1,3 @@
-
 use super::*;
 use crate::{
     Action, App, AppDriver, Block, Direction, Effects, Event, Length, MonospaceMeasurer,

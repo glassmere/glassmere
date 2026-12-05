@@ -1,4 +1,3 @@
-
 use super::*;
 use alloc::vec;
 use glassmere_scene::{Affine, FontFamily, GradientStop, Image, Path, Stroke, TextSpan};

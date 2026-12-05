@@ -1,4 +1,3 @@
-
 use super::*;
 use crate::collections::FastSet;
 use crate::{CustomWidget, Effect, Label, MonospaceMeasurer};

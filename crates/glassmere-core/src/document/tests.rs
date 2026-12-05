@@ -1,4 +1,3 @@
-
 use super::*;
 
 fn carets(document: &TextDocument) -> Vec<usize> {

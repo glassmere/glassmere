@@ -1,4 +1,3 @@
-
 use super::*;
 use crate::app::Handler;
 use crate::collections::{FastMap, FastSet};
@@ -28,10 +27,7 @@ fn places() -> Vec<&'static Location<'static>> {
     ];
     places.extend([here(), here(), here(), here()]);
     // Line 1, column 1 of two files.
-    places.extend([
-        include!("places/first.rs"),
-        include!("places/second.rs"),
-    ]);
+    places.extend([include!("places/first.rs"), include!("places/second.rs")]);
     places
 }
 

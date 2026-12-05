@@ -1,4 +1,3 @@
-
 use super::*;
 
 fn at(block: usize, offset: usize) -> RichPosition {

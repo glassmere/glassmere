@@ -1,0 +1,375 @@
+//! The retained node: what the tree keeps for one element between frames,
+//! and what its kind, style and control say about focus, pointer input and
+//! accessibility.
+
+use super::*;
+
+pub(super) struct Node {
+    pub(super) key: WidgetKey,
+    pub(super) kind: Kind,
+    pub(super) parent: Option<NodeId>,
+    pub(super) children: Vec<NodeId>,
+    pub(super) children_by_key: crate::collections::KeyMap<NodeId>,
+    pub(super) text: String,
+    pub(super) style: Style,
+    pub(super) enabled: bool,
+    pub(super) layout_id: taffy::NodeId,
+    pub(super) bounds: Rect,
+    pub(super) clip: Rect,
+    pub(super) scroll: ScrollState,
+    pub(super) custom: Option<CustomWidget>,
+    pub(super) paint_cache: Option<Rc<PaintChunk>>,
+    pub(super) control: Control,
+    // Labels and other controls pay one pointer, not an inline editing history.
+    pub(super) editor: Option<Box<Editor>>,
+    pub(super) changed: Dirty,
+    pub(super) changed_frame: u64,
+    pub(super) painted_frame: u64,
+    pub(super) resolved: ResolvedText,
+    /// This node or an ancestor is `Style::hidden`; set by the bounds walk.
+    pub(super) hidden: bool,
+    pub(super) scope: Option<Box<ScopeState>>,
+    pub(super) tooltip: Option<Box<crate::Tooltip>>,
+    pub(super) anim: Option<Box<animation_state::NodeAnim>>,
+    pub(super) area: Option<Box<text_area_input::AreaState>>,
+    pub(super) rich: Option<Box<rich_text::RichState>>,
+    pub(super) rich_editor: Option<Box<rich_editor::RichEditorState>>,
+    /// Width of the label of a control that is not a text leaf, for
+    /// right-aligning it in right-to-left UI.
+    pub(super) label_width: f32,
+    /// Width of a menu item's hint, which is written along the end edge.
+    pub(super) hint_width: f32,
+    /// What a line that does not fit shows, for `TextOverflow::Ellipsis`.
+    pub(super) ellipsis: Option<Box<ellipsis::Ellipsis>>,
+    /// Consecutive frames in which all of this node's new children replaced
+    /// as many removed ones.
+    pub(super) churn: u8,
+    /// Parent-relative layout rectangle; layout animations start from the old one.
+    pub(super) layout_rect: Rect,
+    /// The slot of what this node sends, in the handler slab of the `App`
+    /// driving the context.
+    pub(super) handler: Option<u32>,
+    /// Whether the view read this node's hover or focus when it last
+    /// declared it, and whether the declaration running now has. A change in
+    /// an observed state declares again; in any other it only repaints.
+    pub(super) observed: core::cell::Cell<bool>,
+    pub(super) observing: core::cell::Cell<bool>,
+    /// The text this label follows, and the version of it last shown. Set
+    /// only by a declaration; `Context::refresh_bound` is what reads it.
+    pub(super) bound: Option<Box<Bound>>,
+}
+
+impl Node {
+    /// Whether the horizontal offset counts from the right. Editors lay their
+    /// text out left to right whatever the direction around them.
+    pub(super) fn scrolls_x_from_end(&self) -> bool {
+        self.resolved.rtl() && self.kind != Kind::TextArea
+    }
+
+    /// The box inside the padding.
+    pub(super) fn content_box(&self) -> Rect {
+        let padding = self.style.inset();
+        Rect {
+            x: self.bounds.x + padding,
+            y: self.bounds.y + padding,
+            width: (self.bounds.width - padding * 2.0).max(0.0),
+            height: (self.bounds.height - padding * 2.0).max(0.0),
+        }
+    }
+
+    pub(super) fn text_style(&self) -> TextStyle {
+        self.resolved.text_style(self.style.wrap)
+    }
+
+    /// Whether the node draws something that moves while it is on screen.
+    pub(super) fn busy(&self) -> bool {
+        matches!(
+            self.control,
+            Control::Progress { value: None, .. } | Control::Spinner { .. }
+        )
+    }
+
+    /// Whether the node can hold focus: it is a widget a press lands on, its
+    /// style has not opted out, and a scroll container scrolls. A container
+    /// that only lays things out, or scrolls nothing, is not a place for
+    /// focus to be, or for the keyboard to land on.
+    pub(super) fn focusable(&self) -> bool {
+        self.focus_kind()
+            && self.style.focusable
+            && (self.kind != Kind::Scroll
+                || self.scroll.maximum > 0.0
+                || self.scroll.maximum_x > 0.0)
+    }
+
+    /// Whether the kind of widget is one that a press lands on and that can
+    /// hold focus, before its style or its scrolling is asked.
+    pub(super) fn focus_kind(&self) -> bool {
+        self.enabled
+            && !self.hidden
+            && !matches!(
+                self.control,
+                Control::Stepper
+                    | Control::StripScroll { .. }
+                    | Control::CalendarStep { .. }
+                    | Control::CalendarDay { .. }
+                    | Control::CalendarGrid { popup: true, .. }
+            )
+            // Pointer-only helpers: a column sizer, whose keyboard path is its
+            // header's menu, and drag sources or drop targets without a name.
+            && !matches!(
+                &self.control,
+                Control::Sizer { .. }
+            )
+            && !matches!(
+                &self.control,
+                Control::DragSource { label, .. } | Control::DropTarget { label, .. }
+                    if label.is_empty()
+            )
+            && (matches!(
+                self.kind,
+                Kind::Button
+                    | Kind::Scroll
+                    | Kind::TextInput
+                    | Kind::Checkbox
+                    | Kind::Switch
+                    | Kind::Disclosure
+                    | Kind::Link
+                    | Kind::Radio
+                    | Kind::Slider
+                    | Kind::ComboBox
+                    | Kind::MenuButton
+                    | Kind::Choice
+                    | Kind::Calendar
+                    | Kind::Collection
+                    | Kind::DragSource
+                    | Kind::DropTarget
+                    | Kind::Divider
+                    | Kind::DockHandle
+                    | Kind::TextArea
+                    | Kind::RichEditor
+            ) || matches!(self.control, Control::Tab { selected: true, .. })
+                || matches!(self.control, Control::RichText { links: 1.., .. })
+                || matches!(self.control, Control::SelectableText)
+                || self
+                    .custom
+                    .as_ref()
+                    .is_some_and(|widget| widget.semantics.focusable))
+    }
+
+    /// Its box does not cut off what is inside it: `Style::unclipped` on a
+    /// kind that does not scroll or float.
+    pub(super) fn unclipped(&self) -> bool {
+        self.style.unclipped
+            && !matches!(
+                self.kind,
+                Kind::Scroll | Kind::Collection | Kind::TabList | Kind::Popup | Kind::Popover
+            )
+    }
+
+    /// Text that is selected and copied but never edited.
+    pub(super) fn read_only(&self) -> bool {
+        matches!(self.control, Control::SelectableText)
+    }
+
+    /// A tab strip's scroll button while no tabs are hidden on its side: it
+    /// is laid out but neither drawn nor reachable, and not reported.
+    pub(super) fn parked(&self) -> bool {
+        self.hidden
+            || matches!(self.control, Control::StripScroll { .. })
+                && (self.clip.width <= 0.0 || self.clip.height <= 0.0)
+    }
+
+    /// Whether a press can land on this node: anything focusable or
+    /// activatable, a modal dialog's scrim, the pointer-only column sizer,
+    /// and the window frame a view draws for itself.
+    pub(super) fn takes_pointer(&self) -> bool {
+        !self.hidden
+            && (self.style.blocks_pointer
+                // A press on the scrim holds the pointer through the frames
+                // until its release dismisses the dialog.
+                || matches!(self.control, Control::Dialog { modal: true, .. })
+                // A view the application draws into, and listens to the
+                // pointer: a press on it is its own, and holds the pointer
+                // until it is released, wherever it goes.
+                || self.enabled
+                    && self
+                        .custom
+                        .as_ref()
+                        .is_some_and(|widget| widget.hole.is_some() && widget.input.pointer)
+                || self.focus_kind()
+                || self.activatable()
+                || (self.enabled
+                    && matches!(
+                        self.control,
+                        Control::Sizer { .. }
+                            | Control::TitleBar
+                            | Control::ResizeGrip(_)
+                            | Control::GridScrollbar { .. }
+                    )))
+    }
+
+    pub(super) fn activatable(&self) -> bool {
+        self.enabled
+            && (matches!(
+                self.kind,
+                Kind::Button
+                    | Kind::Checkbox
+                    | Kind::Switch
+                    | Kind::Disclosure
+                    | Kind::Link
+                    | Kind::Radio
+                    | Kind::ComboBox
+                    | Kind::MenuButton
+                    | Kind::Choice
+                    | Kind::CollectionRow
+                    | Kind::Tab
+            ) || self
+                .custom
+                .as_ref()
+                .is_some_and(|widget| widget.semantics.role.is_pressed()))
+    }
+
+    pub(super) fn semantics(&self) -> Semantics {
+        if let Some(widget) = &self.custom {
+            let mut semantics = widget.semantics.clone();
+            semantics.focusable = self.focusable();
+            return semantics;
+        }
+        let mut semantics = self.named();
+        // A control whose text is a symbol, or nothing at all, is announced
+        // by its tooltip: that is what makes an icon button nameable, and
+        // what the `Inaccessible` diagnostic already counts as a name.
+        if !semantics.label.chars().any(char::is_alphanumeric)
+            && let Some(tooltip) = self
+                .tooltip
+                .as_ref()
+                .filter(|tooltip| !tooltip.text.trim().is_empty())
+        {
+            semantics.label = tooltip.text.clone();
+        }
+        semantics
+    }
+
+    /// The name a control carries itself, before a tooltip is considered.
+    fn named(&self) -> Semantics {
+        Semantics {
+            role: match &self.control {
+                Control::Collection { kind, .. } => match kind {
+                    crate::collection::CollectionKind::List => Role::ListBox,
+                    crate::collection::CollectionKind::Tree => Role::Tree,
+                    crate::collection::CollectionKind::Grid => Role::RowGroup,
+                },
+                Control::CollectionRow { kind, .. } => match kind {
+                    crate::collection::CollectionKind::List => Role::Option,
+                    crate::collection::CollectionKind::Tree => Role::TreeItem,
+                    crate::collection::CollectionKind::Grid => Role::Row,
+                },
+                Control::Grid { .. } | Control::CalendarGrid { .. } => Role::Grid,
+                Control::CalendarRow { .. } => Role::Row,
+                Control::CalendarWeekday { .. } => Role::ColumnHeader,
+                Control::CalendarDay { .. } => Role::Cell,
+                Control::CalendarPopup { .. } => Role::Dialog,
+                Control::GridCell { header: true, .. } => Role::ColumnHeader,
+                Control::GridCell { .. } => Role::Cell,
+                Control::TabList => Role::TabList,
+                Control::Tab { .. } => Role::Tab,
+                Control::TabPanel => Role::TabPanel,
+                Control::Divider { .. } | Control::Sizer { .. } => Role::Splitter,
+                Control::TextInput { password: true, .. } => Role::PasswordInput,
+                Control::Submenu { .. } => Role::MenuItem,
+                Control::TextInput {
+                    number: Some(_), ..
+                } => Role::SpinButton,
+                Control::Toast {
+                    assertive: true, ..
+                } => Role::Alert,
+                Control::Toast { .. } => Role::Status,
+                _ => match self.kind {
+                    Kind::Label | Kind::RichText => Role::Label,
+                    // An image without a name is decorative.
+                    Kind::Image if !self.text.is_empty() => Role::Image,
+                    Kind::Button | Kind::Disclosure | Kind::Link => Role::Button,
+                    Kind::Scroll => Role::ScrollView,
+                    Kind::TextInput => Role::TextInput,
+                    Kind::TextArea | Kind::RichEditor => Role::MultilineTextInput,
+                    Kind::Checkbox | Kind::Switch => Role::Checkbox,
+                    Kind::Radio => Role::Radio,
+                    Kind::Slider => Role::Slider,
+                    Kind::Progress | Kind::Spinner => Role::Status,
+                    Kind::ComboBox => Role::ComboBox,
+                    Kind::MenuButton => Role::MenuButton,
+                    Kind::Dialog => Role::Dialog,
+                    Kind::Popup => {
+                        if matches!(self.control, Control::Popup { menu: true }) {
+                            Role::Menu
+                        } else {
+                            Role::ListBox
+                        }
+                    }
+                    Kind::Choice => {
+                        if matches!(self.control, Control::Choice { menu: true, .. }) {
+                            Role::MenuItem
+                        } else {
+                            Role::Option
+                        }
+                    }
+                    _ => Role::Group,
+                },
+            },
+            label: match &self.control {
+                Control::TextInput { label, .. }
+                | Control::Checkbox { label, .. }
+                | Control::Switch { label, .. }
+                | Control::Disclosure { label, .. }
+                | Control::Radio { label, .. }
+                | Control::Slider { label, .. }
+                | Control::RangeSlider { label }
+                | Control::Progress { label, .. }
+                | Control::Spinner { label }
+                | Control::Combo { label, .. }
+                | Control::Collection { label, .. }
+                | Control::CollectionRow { label, .. }
+                | Control::TextArea { label, .. }
+                | Control::RichEditor { label, .. }
+                | Control::Grid { label, .. }
+                | Control::DatePicker { label, .. }
+                | Control::CalendarPopup { label }
+                | Control::CalendarGrid { label, .. } => label.clone(),
+                Control::CalendarWeekday { name, .. } | Control::CalendarDay { name, .. } => {
+                    name.clone()
+                }
+                Control::DragSource { label, .. } | Control::DropTarget { label, .. } => {
+                    label.clone()
+                }
+                Control::Dialog { title, .. } => title.clone(),
+                Control::Toast { label, .. } => label.clone(),
+                Control::Divider { .. } => "Splitter".into(),
+                Control::Sizer { label, .. } => label.clone(),
+                Control::Reveal { name, .. } => name.clone(),
+                Control::DockFloat => "Floating panel".into(),
+                Control::DockHandle { resize: false, .. } => "Move floating panel".into(),
+                Control::DockHandle { resize: true, .. } => "Resize floating panel".into(),
+                // A shortcut is written beside the item, and read with it.
+                Control::Choice { hint, .. } | Control::Hint(hint) if !hint.is_empty() => {
+                    format!("{}, {hint}", self.text)
+                }
+                // The arrow after a menu button's text is drawn, not read:
+                // the role already says a menu opens. A button that is only
+                // the arrow keeps it, and is named by its tooltip.
+                Control::Menu { .. } => {
+                    let name = self.text.trim_end_matches('▾').trim_end();
+                    if name.is_empty() { &self.text } else { name }.to_owned()
+                }
+                _ => self.text.clone(),
+            },
+            disabled: !self.enabled,
+            focusable: self.focusable(),
+            value: None,
+            numeric: None,
+            checked: None,
+            selected: None,
+            expanded: None,
+            switch: self.kind == Kind::Switch,
+        }
+    }
+}
