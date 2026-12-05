@@ -1,3 +1,9 @@
+//! Input for a dock: dragging a tab out of a group to another place in the
+//! dock, moving and resizing floating groups by their handles, and the
+//! panel menu of a tab strip. Also paints the drop indicators and preview
+//! while a tab is dragged. The tree only queues `DockAction`s; the layout
+//! itself changes when the dock is next declared.
+
 use super::*;
 use crate::controls::DockAction;
 use crate::{DockArea, DockTarget, DockZone};
@@ -177,6 +183,8 @@ impl Context {
         Some(self.open_popup_at(menu, Some(point)))
     }
 
+    /// Asks the dock to give the floating group of `handle` this rectangle,
+    /// held to a minimum size and to where it can still be reached.
     fn float_update(&mut self, handle: NodeId, rect: Rect) -> bool {
         let Some(dock) = self.ancestor(handle, Kind::Dock) else {
             return false;
@@ -391,6 +399,9 @@ impl Context {
         }
     }
 
+    /// Where a tab dragged to `point` would land if released there: the
+    /// group under the pointer, and the target with the rectangle that
+    /// previews it.
     fn dock_target(
         &self,
         dock: NodeId,

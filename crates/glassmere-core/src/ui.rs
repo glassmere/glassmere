@@ -1,3 +1,9 @@
+//! The declarative builder API: `Ui`, which a view declares its widgets
+//! into, the `Element`s a declaration is made of, how a widget is keyed (by
+//! the source line that declares it, or by name), and the `Response` a
+//! widget reports back. The basic containers are declared here; the
+//! submodules add the builder methods of each family of widgets.
+
 use crate::collections::HashMap;
 use crate::collections::HashSet;
 use crate::collections::KeyState;
@@ -46,6 +52,8 @@ pub use window::WindowButtons;
 
 pub use dock::{DockOptions, DockPanel};
 
+/// What identifies a widget among its siblings from one declaration to
+/// the next.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum WidgetKey {
     Named(String),
@@ -427,6 +435,8 @@ impl Kind {
 pub(crate) type MeasureFn<'a> =
     dyn Fn(&str, &glassmere_scene::TextStyle, Option<f32>) -> glassmere_scene::Size + 'a;
 
+/// One declared widget with its children, as a view builds it; the tree
+/// reconciles its nodes against these after the declaration.
 pub(crate) struct Element {
     /// Where among the declaration's handlers this element's is.
     pub handler: Option<u32>,
@@ -710,6 +720,9 @@ impl<'a, M: 'static> Ui<'a, M> {
         }
     }
 
+    /// Adds an element to this scope, which every builder ends in: claims
+    /// its key among the siblings (a duplicate is a misuse and is left
+    /// out), and answers with the state of the node it matches, if any.
     #[track_caller]
     fn push(&mut self, element: Element) -> Response<'a> {
         // The element goes into its place before anything borrows, reads or

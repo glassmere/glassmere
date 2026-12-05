@@ -1,3 +1,7 @@
+//! The multi-line text area and the code editor with its find bar, over a
+//! document the application owns: the view declares the lines near the
+//! viewport, and every edit is sent to the application as a `TextOp`.
+
 use super::*;
 use crate::app::Handler;
 use crate::text_area::{

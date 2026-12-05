@@ -1,3 +1,9 @@
+//! Framework diagnostics: the warnings a `Context` collects about how a view
+//! uses the toolkit (unstable keys, needless relayout or repaint, controls
+//! without an accessible name, oversized layers, API misuse and others), the
+//! thresholds they are held to, and the checks that the declaration, layout
+//! and paint passes call.
+
 use super::*;
 use alloc::format;
 use alloc::string::String;
@@ -195,6 +201,8 @@ impl Context {
         }
     }
 
+    /// Adds a warning, or counts it up when this kind was already reported
+    /// for this node. New entries past `CAPACITY` are dropped.
     fn record(&mut self, kind: DiagnosticKind, node: Option<NodeId>, message: String) {
         let frame = self.frame;
         if let Some(entry) = self

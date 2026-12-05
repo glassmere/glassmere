@@ -1,3 +1,6 @@
+//! Image widgets: one over an image already decoded, and one over a file
+//! the host decodes and reloads.
+
 use super::*;
 use crate::{ImageOptions, Length};
 #[cfg(feature = "std")]

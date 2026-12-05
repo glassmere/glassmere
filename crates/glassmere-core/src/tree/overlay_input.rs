@@ -1,3 +1,8 @@
+//! Tooltips, popovers and context menus: when a tooltip is due, where it
+//! goes and what takes it away, and opening and dismissing the other two.
+//! Also the host's clock (`set_now`, `next_wake`) that the delays run on,
+//! and input for tabs, split dividers and sizers.
+
 use super::*;
 use crate::{Axis, Length, Tooltip, TooltipPlacement, panes::TOOLTIP_DELAY};
 use alloc::borrow::Cow;

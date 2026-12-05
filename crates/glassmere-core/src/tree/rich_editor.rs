@@ -1,3 +1,9 @@
+//! The rich editor's side of the tree: shaping and stacking the blocks the
+//! application declares, turning pointer, key and text input into `RichOp`s
+//! for the application's document, painting, and the text assistive
+//! technology reads. The tree keeps only view state (layouts, caret,
+//! affinity, composition); the document stays with the application.
+
 use super::rich_text::{line_boxes, selection_boxes};
 use super::text_area_input::insert_span;
 use super::*;
@@ -27,6 +33,7 @@ fn gap(above: BlockKind, below: BlockKind) -> f32 {
 /// which `build` reports the same way.
 type Reading = Option<Box<[crate::EditorLine]>>;
 
+/// One declared block as it was shaped, and where it sits in the editor.
 struct BlockLayout {
     view: RichBlockView,
     /// Byte offset where preedit text was spliced in, and its length.
@@ -167,6 +174,9 @@ impl Context {
         Some(node.rich_editor.as_ref()?.caret?.intersect(node.clip))
     }
 
+    /// Queues an operation for the application's document, and updates the
+    /// view state that depends on what was queued: the pending affinity
+    /// and cursor, and the goal column.
     pub(super) fn rich_op(&mut self, id: NodeId, op: RichOp) {
         let vertical = matches!(op, RichOp::SetCursor { .. });
         if let Some(state) = self

@@ -1,3 +1,8 @@
+//! The dock: declares a `DockLayout` as splits, tab groups and floating
+//! groups, with a panel menu on every group. The view only reads the
+//! layout; drags, tab picks, closes and menu picks are sent to the
+//! application as `DockAction`s for it to apply.
+
 use super::*;
 use crate::app::Handler;
 use crate::controls::DockAction;
@@ -82,6 +87,8 @@ const WINDOW_SIZE: (f32, f32) = (640.0, 480.0);
 /// Where a dock's changes go.
 type Sink<M> = Rc<dyn Fn(DockAction) -> M>;
 
+/// What one declaration of a dock carries down its tree of splits and
+/// groups.
 struct Pass<'a, M: 'static> {
     panels: &'a [DockPanel],
     /// The layout as it is declared; changes are never made here.
@@ -385,6 +392,8 @@ fn node<M: 'static>(
     }
 }
 
+/// One tab group: its tab strip with the panel menu, and the content of
+/// the selected panel.
 fn group<M: 'static>(
     ui: &mut Ui<'_, M>,
     tabs: &DockTabs,

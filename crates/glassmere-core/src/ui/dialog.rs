@@ -1,3 +1,6 @@
+//! Dialogs: a layer over the whole window, declared after the normal
+//! content as a child of the root.
+
 use super::*;
 use alloc::format;
 use alloc::string::String;

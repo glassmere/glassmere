@@ -95,8 +95,6 @@ use paint_chunk::*;
 pub use touch_input::{GestureResponse, Pen, Swipe, SwipeDirection, TouchPhase};
 pub use types::*;
 
-/// A second press on a title bar this soon and this near the first means
-/// "maximize" rather than another move.
 /// What one walk over the nodes finds for `prepare_controls`, by what each
 /// needs done.
 #[derive(Default)]
@@ -141,6 +139,8 @@ const STRIP_MENU: &str = "$menu";
 pub(crate) const STRIP_BUTTON: f32 = 22.0;
 /// How far the shade beside a scroll button reaches over the tabs.
 const STRIP_SHADE: f32 = 14.0;
+/// A second press on a title bar this soon and this near the first means
+/// "maximize" rather than another move.
 const TITLE_DOUBLE_PRESS: Duration = Duration::from_millis(400);
 const TITLE_DOUBLE_PRESS_NEAR: f32 = 24.0;
 
