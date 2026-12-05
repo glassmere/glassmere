@@ -89,7 +89,7 @@ What the declaration produces is retained: nodes, their layout and their paint c
 
 ## Seeing it on a running window
 
-F12 opens the inspector (`AppOptions::devtools`, on by default). It has the tabs Tree, Accessibility, Events, Frames, GPU, Scene, State and Diagnostics; these answer questions about cost:
+F12 opens the inspector. `AppOptions::devtools` is on by default in a debug build only, so set it to `true` in the release build you measure. It has the tabs Tree, Accessibility, Events, Frames, GPU, Scene, State and Diagnostics; these answer questions about cost:
 
 - **Frames** is the profiler: declare, layout, paint, shaping, render and GPU time per frame, with what was created, reused and repainted. `Export CSV` writes the ring buffer, with the element and byte counts in it.
 - **Scene** is what the window holds: nodes, text, scene primitives, paint caches and decoded images, and the layers of the last frame with their opacities and whether they are transformed. Layers cost a texture and a pass each.

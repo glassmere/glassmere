@@ -8,7 +8,7 @@ cargo run
 
 | Press | To get |
 | --- | --- |
-| <kbd>F12</kbd> | The inspector: node tree, styles, accessibility, events, frame and GPU timings, diagnostics. |
+| <kbd>F12</kbd> | The inspector: node tree, styles, accessibility, events, frame and GPU timings, diagnostics. It is there in a debug build, which is what `cargo run` makes, and not in a release build unless `main` sets `devtools: true`. |
 
 ## Edit and see
 

@@ -118,7 +118,7 @@ It is a second check beside the tests, not in place of them: it covers what the 
 
 ## Inside a running application
 
-- The inspector (F12) shows the time of each phase of each frame and what repainted; [the performance model](performance.md) says what each of its tabs answers.
+- The inspector (F12) shows the time of each phase of each frame and what repainted; [the performance model](performance.md) says what each of its tabs answers. A release build, which is the one whose times mean something, has the inspector only when the application sets `AppOptions::devtools` to `true`.
 - `FrameStats`, returned by every frame, has the same numbers for a test or a log: time declaring, in layout, painting and shaping text, elements declared, nodes painted, cache hits.
 - `GLASSMERE_STARTUP=1` prints how far into startup each step was reached.
 - `tracing` spans at trace level named `glassmere.declare`, `glassmere.layout` and `glassmere.paint` wrap the phases in the kernel, and `glassmere.frame` and `glassmere.render` a redraw and the GPU renderer's draw in the desktop host.

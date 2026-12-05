@@ -2,7 +2,7 @@
 
 ## The inspector
 
-Press <kbd>F12</kbd> in a Glassmere window. A second window opens, itself written in Glassmere, with tabs for:
+Press <kbd>F12</kbd> in a Glassmere window of a debug build. A second window opens, itself written in Glassmere, with tabs for:
 
 - **Tree.** Every node with its key, kind, style and the dirty flags the latest declaration set on it. Pick one and the target window outlines it.
 - **Accessibility.** The same node list as the Tree tab, showing each node's role, name, value and state (checked, selected, expanded, focused, disabled) as assistive technology sees them.
@@ -13,7 +13,7 @@ Press <kbd>F12</kbd> in a Glassmere window. A second window opens, itself writte
 - **State.** If the view calls `Ui::observe` on the optional reactive `Store`, each signal and derived value with its version, what each derived value read, and which ones changed last.
 - **Diagnostics.** In debug builds the framework warns about the mistakes that cost the most (`Context::set_diagnostics` turns the checks on in a release build): keys that change every frame (`UnstableIds`), layout that moves nothing for thirty frames in a row, a tree that repaints most of itself frame after frame, a container, other than a virtual list, tree or grid, with more than 500 direct children. Each entry shows the node it is about, where it has one, and how many times it was reported.
 
-Setting the `GLASSMERE_INSPECT` environment variable, to any value, opens it at start, and `AppOptions { devtools: false, .. }` turns it off: it is on by default, in release builds too. The model and views live in `glassmere-devtools`, which has no platform dependencies, so a host that is not winit can show the same inspector.
+Setting the `GLASSMERE_INSPECT` environment variable, to any value, opens it at start. The inspector is on by default in a debug build, which is what `cargo run` makes, and off in a release build, so that an application does not ship it unasked. `AppOptions { devtools: true, .. }` keeps it in a release build, to read the frame times of one, and `devtools: false` leaves it out of a debug build. The model and views live in `glassmere-devtools`, which has no platform dependencies, so a host that is not winit can show the same inspector.
 
 ## Hot restart
 

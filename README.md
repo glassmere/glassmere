@@ -66,7 +66,7 @@ Nothing here is a separate project to find and glue on.
 
 | You want | It is | Try |
 | --- | --- | --- |
-| To see what the framework is doing | An inspector window: node tree, styles, accessibility, events, frame and GPU timings, diagnostics for mistakes such as unstable keys. [`glassmere-devtools`](crates/glassmere-devtools) | Press **F12** in any example |
+| To see what the framework is doing | An inspector window: node tree, styles, accessibility, events, frame and GPU timings, diagnostics for mistakes such as unstable keys. [`glassmere-devtools`](crates/glassmere-devtools) | Press **F12** in any example, in a debug build, which is what `cargo run` makes |
 | To edit and see | A runner that rebuilds when a `.rs` or `.toml` file changes and restarts the app **with the state its `App::save_state` hands over**. Stylesheets and `.glass` markup files reload in the running app without a rebuild or a restart. [`glassmere-dev`](crates/glassmere-dev) | `cargo run -p glassmere-dev -- -p glassmere-examples --example counter` |
 | Tests with no window | A headless harness with finders by accessible label, real input paths and text snapshots of the tree, layout, accessibility and scene. [`glassmere-testing`](crates/glassmere-testing) | [Testing chapter](book/src/testing.md) |
 | Other languages | Fluent catalogs with compile-checked keys (the `fluent` feature), right-to-left mirroring, and CLDR numbers and dates through ICU4X (the `icu` feature). [`glassmere-fluent`](crates/glassmere-fluent), [`glassmere-icu`](crates/glassmere-icu) | `cargo run -p glassmere-examples --example localization` |
