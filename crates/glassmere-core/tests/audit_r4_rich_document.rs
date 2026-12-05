@@ -1,5 +1,7 @@
 //! The rich document: cursor and selection, undo and revisions, motions and marks, and its Markdown forms, as documented.
-use glassmere_core::{Block, BlockKind, Mark, RichDocument, RichMotion, RichOp, RichPosition};
+use glassmere_core::{
+    Block, BlockKind, InlineRun, Mark, Marks, RichDocument, RichMotion, RichOp, RichPosition,
+};
 
 fn at(block: usize, offset: usize) -> RichPosition {
     RichPosition { block, offset }
@@ -392,5 +394,65 @@ fn markdown_writes_lists_tight_and_clamps_heading_levels() {
     assert_eq!(
         document.to_markdown(),
         "# zero\n\n### nine\n\n- a\n- b\n\n1. one\n2. two\n\np\n\n1. again\n"
+    );
+}
+
+/// What is written is read back as it was, also where the text is made of the
+/// characters Markdown is.
+#[test]
+fn markdown_reads_back_what_it_writes() {
+    let run = |text: &str, change: fn(&mut Marks)| {
+        let mut marks = Marks::default();
+        change(&mut marks);
+        InlineRun {
+            text: text.into(),
+            marks,
+        }
+    };
+    let link = |marks: &mut Marks| marks.link = Some("https://e.test/a_(b)?c=)".into());
+    let code = |marks: &mut Marks| marks.code = true;
+    let block = |kind, runs| Block { kind, runs };
+    let documents = [
+        block(BlockKind::Paragraph, vec![run("a link", link)]),
+        block(BlockKind::Paragraph, vec![run("`", code)]),
+        block(BlockKind::Paragraph, vec![run("a `` b", code)]),
+        block(BlockKind::Paragraph, vec![run("``", code), run("x", link)]),
+        block(BlockKind::Code, vec![run("```\nfenced\n````", |_| {})]),
+        block(
+            BlockKind::Bullet,
+            vec![run("](", |m| m.link = Some("u".into()))],
+        ),
+        block(BlockKind::Quote, vec![run("</u>", |m| m.underline = true)]),
+        // Bold with italic inside, closed before the bold is, then italic.
+        block(
+            BlockKind::Paragraph,
+            vec![
+                run("*", |m| (m.bold, m.italic) = (true, true)),
+                run("y*", |m| m.bold = true),
+                run("z", |m| m.italic = true),
+            ],
+        ),
+    ];
+    for document in documents {
+        let first = RichDocument::from_blocks(vec![document]);
+        let markdown = first.to_markdown();
+        let second = RichDocument::from_markdown(&markdown);
+        assert_eq!(second.blocks(), first.blocks(), "{markdown:?}");
+    }
+}
+
+/// Underscores that other readers of Markdown would take for emphasis are
+/// escaped; those inside a word are not.
+#[test]
+fn markdown_escapes_underscores_at_the_edge_of_a_word() {
+    let document = RichDocument::from_blocks(vec![Block::new(
+        BlockKind::Paragraph,
+        "__init__ in snake_case",
+    )]);
+    let markdown = document.to_markdown();
+    assert_eq!(markdown, "\\_\\_init\\_\\_ in snake_case\n");
+    assert_eq!(
+        RichDocument::from_markdown(&markdown).blocks(),
+        document.blocks()
     );
 }

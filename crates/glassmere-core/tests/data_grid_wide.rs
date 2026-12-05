@@ -437,3 +437,90 @@ fn a_grid_scrollbar_track_press_stops_repeating_on_release_or_when_the_pointer_l
         assert_eq!(thumb_x(&app), paged);
     }
 }
+
+#[test]
+fn a_finger_pans_the_columns_and_a_fling_carries_them_on() {
+    use glassmere_core::TouchPhase;
+    let mut app = App::new(Direction::Ltr);
+    let rows = app.driven.context.node(app.rows()).unwrap().bounds;
+    let touch = |app: &mut App, phase, x: f32, millis: u64| {
+        app.driven.context.set_now(Duration::from_millis(millis));
+        app.driven.context.event(Event::Touch {
+            id: 1,
+            phase,
+            position: Point {
+                x: rows.x + x,
+                y: rows.y + 50.0,
+            },
+            force: None,
+            pen: None,
+        });
+        app.frame();
+    };
+    // How far the first column has left the view, as long as it is declared.
+    let across = |app: &App| {
+        (0..COLUMNS)
+            .find_map(|column| {
+                app.column(column, false)[2].map(|cell| column as f32 * 100.0 - (cell.x - rows.x))
+            })
+            .unwrap()
+    };
+    touch(&mut app, TouchPhase::Started, 400.0, 1000);
+    for step in 1..=5_u8 {
+        touch(
+            &mut app,
+            TouchPhase::Moved,
+            400.0 - f32::from(step) * 40.0,
+            1000 + u64::from(step) * 16,
+        );
+    }
+    // The columns follow the finger.
+    assert_eq!(across(&app), 200.0);
+    touch(&mut app, TouchPhase::Ended, 200.0, 1096);
+    let lifted = across(&app);
+    for frame in 1..=30 {
+        app.driven
+            .context
+            .set_now(Duration::from_millis(1096 + frame * 16));
+        app.frame();
+    }
+    assert!(
+        across(&app) > lifted + 100.0,
+        "{lifted} then {}",
+        across(&app)
+    );
+    // Header, filters and rows are still together.
+    let column = (0..COLUMNS)
+        .find(|column| app.column(*column, false)[2].is_some())
+        .unwrap();
+    let xs = app.xs(column, false);
+    assert!(xs.iter().all(|x| *x == xs[0]), "{xs:?}");
+}
+
+/// A tap still chooses the cell, and brings a half-visible one into view.
+#[test]
+fn a_tap_on_a_half_visible_cell_brings_it_into_view() {
+    use glassmere_core::TouchPhase;
+    let mut app = App::new(Direction::Ltr);
+    let rows = app.driven.context.node(app.rows()).unwrap().bounds;
+    let position = Point {
+        x: rows.x + 420.0,
+        y: rows.y + 20.0,
+    };
+    for phase in [TouchPhase::Started, TouchPhase::Ended] {
+        app.driven.context.event(Event::Touch {
+            id: 1,
+            phase,
+            position,
+            force: None,
+            pen: None,
+        });
+        // Nothing moves until the finger lifts.
+        app.frame();
+        if phase == TouchPhase::Started {
+            assert_eq!(app.xs(0, false), [rows.x; 3]);
+        }
+    }
+    app.frame();
+    assert_eq!(app.xs(1, false), [rows.x + 50.0; 3]);
+}

@@ -1,6 +1,6 @@
 //! The two renderers on the same scene. They are not meant to agree to the
-//! bit: the GPU feathers the edges of quads and filters resampled images in
-//! linear light, the CPU covers edges exactly and filters on sRGB-encoded
+//! bit: the GPU feathers the rounded edges of quads and filters resampled
+//! images in linear light, the CPU covers them exactly and filters on sRGB-encoded
 //! values. They are meant to draw the same picture, and this states how close
 //! that is.
 use glassmere_render_cpu::CpuRenderer;

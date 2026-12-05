@@ -3002,6 +3002,7 @@ glassmere-win32 fn attach(window: isize) -> Option<Caption>
 glassmere-win32 fn attach_menu(window: isize, menu: Menu, dark: bool) -> Option<MenuBar> #[cfg(feature = "menu")]
 glassmere-win32 fn cursor_position(window: isize) -> Option<(i32, i32)>
 glassmere-win32 fn frame_shadow(window: isize)
+glassmere-win32 fn register_app_id(app_id: &str, name: &str) -> bool
 glassmere-win32 impl Drop for Caption
 glassmere-win32 impl Drop for MenuBar #[cfg(feature = "menu")]
 glassmere-win32 struct Caption (private fields)

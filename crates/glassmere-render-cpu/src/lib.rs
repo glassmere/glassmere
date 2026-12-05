@@ -973,7 +973,8 @@ impl CpuRenderer {
                 (rect.x - surface.origin[0]) * scale,
                 (rect.y - surface.origin[1]) * scale,
             );
-            let (right, bottom) = (left + rect.width * scale, top + rect.height * scale);
+            let (left, right) = tile(left, left + rect.width * scale);
+            let (top, bottom) = tile(top, top + rect.height * scale);
             let cover = |at: u32, from: f32, to: f32| {
                 ((to.min(at as f32 + 1.0) - from.max(at as f32)).clamp(0.0, 1.0) * 255.0).round()
                     as u32
@@ -1637,6 +1638,18 @@ impl CpuRenderer {
                 }
             }
         }
+    }
+}
+
+/// Where a square quad is covered along one axis. Square quads tile, like
+/// square images: each takes the pixels whose centre it holds, as on the GPU,
+/// so that rows which abut leave no seam. One thinner than a pixel keeps the
+/// part it covers, so that a hairline does not vanish.
+fn tile(from: f32, to: f32) -> (f32, f32) {
+    if to - from < 1.0 {
+        (from, to)
+    } else {
+        ((from - 0.5).ceil(), (to - 0.5).ceil())
     }
 }
 

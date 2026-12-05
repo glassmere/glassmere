@@ -162,12 +162,7 @@ impl Context {
 
     /// Opens the panel menu for a right-click on a dock tab strip.
     pub(super) fn open_strip_menu_at(&mut self, point: Point) -> Option<bool> {
-        let mut order = Vec::new();
-        self.order(self.root, &mut order);
-        let hit = order.into_iter().rev().find(|id| {
-            let node = &self.nodes[id];
-            matches!(node.kind, Kind::Tab | Kind::TabList) && node.clip.contains(point)
-        })?;
+        let hit = self.node_at(point, |node| matches!(node.kind, Kind::Tab | Kind::TabList))?;
         let menu = self.strip_menu(hit)?;
         // The menu acts on the active panel, so a right-clicked tab becomes active.
         if matches!(

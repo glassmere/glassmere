@@ -106,6 +106,10 @@ impl<'a, M: 'static> Ui<'a, M> {
             .padding(options.style.padding)
             .radius(options.style.radius);
         style.background = options.style.background;
+        // As the text area's: two lines tall rather than none.
+        if options.style.height == Length::Auto {
+            style.min_height = Length::Px(2.0 * (font_size * 1.4 + options.style.padding));
+        }
         self.push(Element {
             style,
             enabled: self.enabled,

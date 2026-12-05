@@ -1,7 +1,6 @@
 use super::*;
 use crate::{DragPayload, DropKind, drag::DragState};
 use alloc::boxed::Box;
-use alloc::vec::Vec;
 
 impl Context {
     pub(super) fn cancel_drag(&mut self) -> bool {
@@ -89,12 +88,8 @@ impl Context {
         }
     }
     fn drop_at(&self, point: Point, kind: DropKind) -> Option<NodeId> {
-        let mut order = Vec::new();
-        self.order(self.root, &mut order);
-        order.into_iter().rev().find(|id| {
-            let node = &self.nodes[id];
+        self.node_at(point, |node| {
             node.enabled
-                && node.clip.contains(point)
                 && matches!(node.control, Control::DropTarget { accepts, .. } if accepts == kind)
         })
     }
@@ -173,13 +168,9 @@ impl Context {
             }
             Event::PointerDown | Event::PointerDownWithShift => {
                 let point = self.pointer?;
-                let mut order = Vec::new();
-                self.order(self.root, &mut order);
-                if let Some(id) = order.into_iter().rev().find(|id| {
-                    self.nodes[id].kind == Kind::DragSource
-                        && self.nodes[id].enabled
-                        && self.nodes[id].clip.contains(point)
-                }) {
+                if let Some(id) =
+                    self.node_at(point, |node| node.kind == Kind::DragSource && node.enabled)
+                {
                     self.begin_drag(id, false);
                 }
             }

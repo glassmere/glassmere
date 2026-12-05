@@ -3,7 +3,7 @@ mod support;
 use glassmere_core::app::Action;
 use glassmere_core::{
     AreaBuilder, Button, Context, CustomWidget, Event, EventArea, Key, Label, Length, Role,
-    Semantics, Style, TextEdit, Ui, UiEvent, WidgetBuilder, WidgetInput,
+    Semantics, Style, TextEdit, TouchPhase, Ui, UiEvent, WidgetBuilder, WidgetInput,
 };
 use glassmere_scene::{Point, Primitive, Size};
 use std::time::Duration;
@@ -465,4 +465,34 @@ fn a_double_click_on_a_label_in_an_area_selects_the_word_and_the_area_hears_both
     assert_eq!(word.as_deref(), Some("4711"));
     assert_eq!(caret.as_deref(), Some(""));
     assert_eq!((clicks, slow_clicks), (0, 0));
+}
+
+#[test]
+fn an_area_sees_a_tap_of_a_finger() {
+    let mut driven = Driven::new(
+        ROOT,
+        Seen {
+            outer_area: EventArea::pointer(),
+            ..Seen::default()
+        },
+        page,
+    );
+    let button = centre(&driven.context, &["outer", "inner", "press"]);
+    for phase in [TouchPhase::Started, TouchPhase::Ended] {
+        driven.context.event(Event::Touch {
+            id: 1,
+            phase,
+            position: button,
+            force: None,
+            pen: None,
+        });
+    }
+    driven.frame();
+    assert_eq!(driven.state().clicks, 1);
+    assert!(
+        driven.state().outer.contains(&UiEvent::PointerDown(button))
+            && driven.state().outer.contains(&UiEvent::PointerUp(button)),
+        "{:?}",
+        driven.state().outer
+    );
 }

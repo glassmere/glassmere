@@ -387,3 +387,35 @@ fn a_dialog_and_the_window_may_bind_the_same_keys() {
     driven.frame();
     assert_eq!(driven.state().fired, ["dialog"]);
 }
+
+#[test]
+fn the_shortcut_of_the_palette_row_under_the_pointer_takes_the_text_colour() {
+    let state = Palette {
+        open: true,
+        ..Palette::default()
+    };
+    let mut driven = Driven::new(ROOT, state, palette_page);
+    driven.frame();
+    let hint = Shortcut::primary('s').describe();
+    let row = named(&driven.context, &format!("Save file, {hint}"));
+    let bounds = driven.context.node(row).unwrap().bounds;
+    driven
+        .context
+        .event(Event::PointerMoved(glassmere_scene::Point {
+            x: bounds.x + bounds.width / 2.0,
+            y: bounds.y + bounds.height / 2.0,
+        }));
+    driven.frame();
+    let ink = driven
+        .context
+        .scene()
+        .primitives
+        .iter()
+        .find_map(|primitive| match primitive {
+            glassmere_scene::Primitive::StyledText { text, color, .. } if *text == hint => {
+                Some(*color)
+            }
+            _ => None,
+        });
+    assert_eq!(ink, Some(driven.context.theme().text));
+}

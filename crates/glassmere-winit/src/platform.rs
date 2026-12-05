@@ -52,11 +52,22 @@ mod enabled {
 
     /// Posts under the application's id, so the notification server can find
     /// its `.desktop` file; notify-rust would use the executable's name.
-    pub(crate) fn notify(notification: &Notification, app_id: &str) {
+    /// `name` is there when the application chose the id itself.
+    pub(crate) fn notify(notification: &Notification, app_id: &str, name: Option<&str>) {
         let mut post = notify_rust::Notification::new();
         post.appname(app_id)
             .summary(&notification.title)
             .body(&notification.body);
+        // Windows labels a notification with the name registered for the id
+        // it is posted under, and without one posts it as PowerShell's.
+        #[cfg(windows)]
+        if let Some(name) = name
+            && glassmere_win32::register_app_id(app_id, name)
+        {
+            post.app_id(app_id);
+        }
+        #[cfg(not(windows))]
+        let _ = name;
         // macOS notifications have no urgency.
         #[cfg(not(target_os = "macos"))]
         if notification.urgent {
@@ -274,7 +285,7 @@ mod disabled {
         Vec::new()
     }
 
-    pub(crate) fn notify(_: &Notification, _: &str) {
+    pub(crate) fn notify(_: &Notification, _: &str, _: Option<&str>) {
         tracing::warn!("a notification was asked for without the `platform` feature");
     }
 

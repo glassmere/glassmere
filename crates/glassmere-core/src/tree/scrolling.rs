@@ -80,6 +80,14 @@ impl Context {
         self.set_scroll_x(id, node.scroll.offset_x + delta)
     }
 
+    /// Whether everything scrolled since the last call was plain scroll areas
+    /// whose offsets the view does not read.
+    pub(super) fn take_plain_scroll(&mut self) -> bool {
+        let plain = core::mem::take(&mut self.wheel_moved_plain);
+        let other = core::mem::take(&mut self.wheel_moved_other);
+        plain && !other && !self.view_reads_scroll
+    }
+
     /// After an offset changed: children move, and the pointer may be over
     /// something else now.
     pub(super) fn scrolled(&mut self, id: NodeId) {
@@ -101,14 +109,35 @@ impl Context {
         self.hovered = hovered;
     }
 
-    /// The topmost open popup panel at `point`. It covers what lies under it,
-    /// so a wheel turned there reaches nothing else.
-    fn popup_at(&self, point: Point) -> Option<NodeId> {
+    /// The topmost layer at `point` that [`covers`](Self::covers) what lies
+    /// under it, or the root. A wheel turned there scrolls inside it or
+    /// nothing.
+    pub(super) fn layer_at(&self, point: Point) -> NodeId {
+        let popovers = self.popovers();
         let panels = self.popup_panels();
+        let prune = self.can_prune_at();
         panels
-            .into_iter()
+            .iter()
             .rev()
-            .find(|panel| self.nodes[panel].clip.contains(point))
+            .chain(popovers.iter().rev())
+            .chain(core::iter::once(&self.root))
+            .find_map(|top| self.last_at(*top, point, prune, &mut |_, node| self.covers(node)))
+            .unwrap_or(self.root)
+    }
+
+    /// The node on top at `point` that `wanted` accepts: one in the layer
+    /// there, or else one around that layer. Nothing under a layer is found.
+    pub(super) fn node_at(&self, point: Point, wanted: impl Fn(&Node) -> bool) -> Option<NodeId> {
+        let layer = self.layer_at(point);
+        self.last_at(layer, point, self.can_prune_at(), &mut |_, node| {
+            wanted(node)
+        })
+        .or_else(|| {
+            self.path_to(layer).into_iter().rev().find(|id| {
+                let node = &self.nodes[id];
+                node.clip.contains(point) && wanted(node)
+            })
+        })
     }
 
     /// The innermost container under the pointer that can still move sideways.
@@ -116,11 +145,8 @@ impl Context {
         let Some(pointer) = self.pointer else {
             return false;
         };
-        if self.popup_at(pointer).is_some() {
-            return false;
-        }
         let mut order = Vec::new();
-        self.order(self.root, &mut order);
+        self.order(self.layer_at(pointer), &mut order);
         order.into_iter().rev().any(|id| {
             let node = &self.nodes[&id];
             matches!(
@@ -135,13 +161,11 @@ impl Context {
         let Some(pointer) = self.pointer else {
             return false;
         };
-        if let Some(panel) = self.popup_at(pointer) {
-            return self.set_scroll(panel, self.nodes[&panel].scroll.offset + delta);
-        }
         // Innermost first. Trying one changes nothing unless it moves, so
         // the candidates can be found before any is tried.
         let mut candidates = Vec::new();
-        self.last_at(self.root, pointer, self.can_prune_at(), &mut |id, node| {
+        let layer = self.layer_at(pointer);
+        self.last_at(layer, pointer, self.can_prune_at(), &mut |id, node| {
             if matches!(
                 node.kind,
                 Kind::Scroll | Kind::Popup | Kind::Collection | Kind::TextArea | Kind::RichEditor
@@ -213,10 +237,8 @@ impl Context {
         let Some(pointer) = self.pointer else {
             return false;
         };
-        if self.popup_at(pointer).is_some() {
-            return false;
-        }
-        let strip = self.last_at(self.root, pointer, self.can_prune_at(), &mut |_, node| {
+        let layer = self.layer_at(pointer);
+        let strip = self.last_at(layer, pointer, self.can_prune_at(), &mut |_, node| {
             node.kind == Kind::TabList && node.scroll.maximum_x > 0.0
         });
         strip.is_some_and(|strip| {

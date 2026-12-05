@@ -1053,6 +1053,23 @@ fn a_hovered_or_pressed_button_with_its_own_background_stays_readable() {
     }
 }
 
+/// Muted text is hints and placeholders, which are read: the window, a panel, a
+/// popup and a field are where they appear.
+#[test]
+fn muted_text_can_be_read_where_it_appears() {
+    for theme in [Theme::light(), Theme::dark()] {
+        for (place, fill) in [
+            ("window", theme.window),
+            ("surface", theme.surface),
+            ("popup", theme.popup),
+            ("field", theme.control),
+        ] {
+            let ratio = contrast(theme.text_muted, fill);
+            assert!(ratio >= 4.5, "{} {place}: {ratio:.2}", theme.name);
+        }
+    }
+}
+
 #[test]
 fn the_knob_of_a_switch_that_is_on_stands_out_from_its_track() {
     for theme in [Theme::light(), Theme::dark()] {

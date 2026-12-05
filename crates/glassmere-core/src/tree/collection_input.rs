@@ -216,6 +216,21 @@ impl Context {
         self.collection_queue(rows, CollectionInput::ScrollX(delta))
     }
 
+    /// A press on a grid row also says which cell it landed on.
+    fn grid_press(&mut self, row: NodeId, point: Point) {
+        let node = &self.nodes[&row];
+        if let Control::CollectionRow {
+            item,
+            kind: CollectionKind::Grid,
+            ..
+        } = node.control
+            && let Some(owner) = node.parent
+            && let Some(position) = self.grid_cell_at(row, point)
+        {
+            self.collection_queue(owner, CollectionInput::Cell { item, position });
+        }
+    }
+
     /// Display position of the grid cell of `row` under `point`.
     fn grid_cell_at(&self, row: NodeId, point: Point) -> Option<usize> {
         let mut pending = self.nodes.get(&row)?.children.clone();
@@ -291,15 +306,10 @@ impl Context {
                 let node = &self.nodes[&id];
                 if node.kind == Kind::CollectionRow && node.enabled {
                     let owner = node.parent.unwrap();
-                    // In a grid the press also says which cell it landed on.
-                    if let Control::CollectionRow {
-                        item,
-                        kind: CollectionKind::Grid,
-                        ..
-                    } = node.control
-                        && let Some(position) = self.grid_cell_at(id, point)
-                    {
-                        self.collection_queue(owner, CollectionInput::Cell { item, position });
+                    // The cell comes into view when chosen, which a finger
+                    // that may be starting a pan must not do yet.
+                    if !self.touching {
+                        self.grid_press(id, point);
                     }
                     self.focus_in_place(owner);
                     self.captured = Some(id);
@@ -323,6 +333,13 @@ impl Context {
             }
             Event::PointerUp => {
                 let id = self.captured?;
+                // A contact that lifts where it landed was a tap.
+                if self.touching
+                    && self.hovered == Some(id)
+                    && let Some(point) = self.pointer
+                {
+                    self.grid_press(id, point);
+                }
                 let node = &self.nodes[&id];
                 if let Control::CollectionRow {
                     item,

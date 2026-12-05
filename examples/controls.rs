@@ -42,7 +42,9 @@ fn pill(ui: &mut Ui<'_, Msg>, label: &str, on: bool, send: fn(bool) -> Msg) {
         };
         let edge = if on { 22.0 } else { 2.0 };
         CustomWidget {
-            size: Size::new(44.0, 24.0),
+            // The pill is 44 by 24, with the room the built-in switch has around
+            // it, which keeps the focus ring clear of the knob.
+            size: Size::new(68.0, 48.0),
             semantics: Semantics {
                 role: Role::Checkbox,
                 label,
@@ -53,8 +55,8 @@ fn pill(ui: &mut Ui<'_, Msg>, label: &str, on: bool, send: fn(bool) -> Msg) {
             primitives: vec![
                 Primitive::Quad {
                     rect: Rect {
-                        x: 0.0,
-                        y: 0.0,
+                        x: 12.0,
+                        y: 12.0,
                         width: 44.0,
                         height: 24.0,
                     },
@@ -63,8 +65,8 @@ fn pill(ui: &mut Ui<'_, Msg>, label: &str, on: bool, send: fn(bool) -> Msg) {
                 },
                 Primitive::Quad {
                     rect: Rect {
-                        x: edge,
-                        y: 2.0,
+                        x: 12.0 + edge,
+                        y: 14.0,
                         width: 20.0,
                         height: 20.0,
                     },
@@ -76,8 +78,8 @@ fn pill(ui: &mut Ui<'_, Msg>, label: &str, on: bool, send: fn(bool) -> Msg) {
         }
     })
     .on_click(send(!on));
-    // The radius shapes the focus ring like the pill.
-    let style = Style::default().radius(12.0).cursor(Cursor::Pointer);
+    // The radius is the focus ring's.
+    let style = Style::default().radius(8.0).cursor(Cursor::Pointer);
     ui.widget(style, widget);
 }
 

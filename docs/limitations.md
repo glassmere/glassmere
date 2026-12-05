@@ -24,7 +24,7 @@ What does not work, is partial, or has not been tried. Grouped by area.
 - A password field reads as bullets and has no runs, selection or word boundaries. The platform cannot read or move through it by character.
 - Combo boxes, menu buttons, autocomplete fields and tree rows that have children report expanded or collapsed and take expand and collapse.
 - AccessKit's Windows adapter (`accesskit_windows` 0.35) does implement the UI Automation ExpandCollapse pattern and routes it to those actions. The Linux adapter (`accesskit_atspi_common` 0.21, under `accesskit_unix`) and the macOS adapter (`accesskit_macos` 0.27) have no handling of the expanded state at all, so there it is not reported. Both send `SetTextSelection`, but nobody has run them.
-- IME routing and preedit geometry are covered by model-level tests. Real candidate windows for Japanese, Chinese and Korean, and dead-key input, have not been tried.
+- IME routing and preedit geometry are covered by model-level tests. Real candidate windows for Japanese, Chinese and Korean have not been tried. Slovak dead keys were tried on Windows and work, with one exception that comes from winit: when a dead key is the very first key the application gets in a keyboard layout it has not typed with yet, the accent is lost.
 - Accessibility checks cover names, not contrast, focus order or target size.
 - `Role` has no variants of its own for a switch, a link, a progress bar or a spinner. A switch is a `Checkbox` with `Semantics::switch` set, which the desktop host reports to AccessKit as a switch; a link is a `Button`; a progress bar is a `Status` whose value is its percentage, and a spinner is a `Status` with no value.
 
@@ -86,7 +86,7 @@ What does not work, is partial, or has not been tried. Grouped by area.
 - Windows share one graphics policy. A drag carries its payload, `Item` payloads included, to another window of the same application only where the platform reports where windows are on the screen, which Wayland does not. That path is covered by tests that drive two windows; nobody has dragged between two real windows by hand. A dock tab does not cross windows.
 - Outgoing OS drags work for files on Windows and macOS, always as a copy, with a fixed icon. Linux has none; the drag crate needs a GTK window. The system drag itself has not been exercised with a real pointer.
 - A file dialog blocks all windows. Notifications report nothing back. A tray icon without an image can be invisible.
-- On Windows the backend does not use `AppOptions::app_id`, so notifications are labelled "Windows PowerShell" rather than the application's name. Linux posts them under `app_id`.
+- On Windows a notification is labelled "Windows PowerShell" unless `AppOptions::app_id` is set.
 - The menu is the application's menu bar on macOS. On Windows it is the window's own menu bar only in a window with the system's frame whose view does not draw the menu itself; otherwise `Ui::app_bar` or `Ui::menu_bar` draws it, and that is all Linux has. An app bar has no icon and no system menu, and a window that is not resizable still gets its maximize button and edges. Linux has not been run with an app bar.
 - Touch has been tested with injected input only, not on a touch screen or pen. There is no overscroll bounce, scroll chaining or inertia for a gesture-area pan.
 - `AppOptions::decorations` is read when the window opens; a view that places an app bar turns the system's frame off after that.

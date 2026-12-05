@@ -336,7 +336,9 @@ pub struct CodeEditorOptions<'a> {
     /// height, margins and so on, with no padding, radius or background and a gap
     /// of 6) on the frame around the text area and the find bar; a text area
     /// declared with [`Ui::text_area`](crate::Ui::text_area) has no frame, so it
-    /// ignores the rest: it is full width and has a flex grow and shrink of 1. A `height` in pixels is also
+    /// ignores the rest: it is full width, has a flex grow and shrink of 1 and is
+    /// never lower than two lines, as a code editor with an automatic height is
+    /// not either. A `height` in pixels is also
     /// the viewport height the view assumes until the editor has been laid out,
     /// and 800 logical pixels are assumed for any other `height`. The default is
     /// full width, 320 logical pixels high, padding 8 and radius 8.

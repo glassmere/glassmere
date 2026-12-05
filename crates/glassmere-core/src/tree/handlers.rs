@@ -463,7 +463,7 @@ impl Context {
     pub(crate) fn prepare_batch(&mut self) {
         self.update_toasts();
         self.start_grid_timers();
-        self.update_long_presses();
+        self.update_touches();
         self.update_track_hold();
         self.update_menu_dwell();
     }

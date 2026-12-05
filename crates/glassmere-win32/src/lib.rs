@@ -9,8 +9,10 @@
 //! This is the one crate in the workspace that uses unsafe code, and this is
 //! all of it: one procedure, a shared rectangle it reads, and a list of what
 //! it saw. Everything it learns is handed back as ordinary events for the
-//! framework to deal with in its usual way. With the `menu` feature it also
-//! puts a menu in a window's menu bar, which takes a raw window handle.
+//! framework to deal with in its usual way. It also registers the name
+//! Windows shows beside an application's notifications, and with the `menu`
+//! feature it puts a menu in a window's menu bar, which takes a raw window
+//! handle.
 #![cfg(windows)]
 #![warn(missing_docs)]
 
@@ -19,10 +21,12 @@ mod menu;
 #[cfg(feature = "menu")]
 pub use menu::{MenuBar, attach_menu};
 
+use std::ptr::null_mut;
 use std::sync::{Arc, Mutex};
 use windows_sys::Win32::{
-    Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM},
+    Foundation::{ERROR_SUCCESS, HWND, LPARAM, LRESULT, POINT, WPARAM},
     Graphics::{Dwm::DwmExtendFrameIntoClientArea, Gdi::ScreenToClient},
+    System::Registry::{HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ, RegGetValueW, RegSetKeyValueW},
     UI::Controls::MARGINS,
     UI::{
         Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
@@ -146,6 +150,41 @@ pub fn cursor_position(window: isize) -> Option<(i32, i32)> {
     // SAFETY: `point` is a live local that Windows writes.
     let read = unsafe { GetCursorPos(&raw mut point) } != 0;
     read.then(|| to_client(window as HWND, point)).flatten()
+}
+
+/// Registers `app_id` for the current user with the name Windows shows beside
+/// the notifications posted under it, unless a name is registered already, so
+/// that an installer's stands. `false` when there is no such id to post under.
+pub fn register_app_id(app_id: &str, name: &str) -> bool {
+    // A backslash would make a key under a key, and nothing the registry's own.
+    if app_id.is_empty() || app_id.contains(std::path::MAIN_SEPARATOR) {
+        return false;
+    }
+    let wide = |text: &str| -> Vec<u16> { text.encode_utf16().chain([0]).collect() };
+    let key = wide(&format!(r"Software\Classes\AppUserModelId\{app_id}"));
+    let value = wide("DisplayName");
+    let name = wide(name);
+    // SAFETY: `key` and `value` are NUL-terminated and outlive the calls, which
+    // write nothing back, and the size given is that of `name` in bytes.
+    unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            key.as_ptr(),
+            value.as_ptr(),
+            RRF_RT_REG_SZ,
+            null_mut(),
+            null_mut(),
+            null_mut(),
+        ) == ERROR_SUCCESS
+            || RegSetKeyValueW(
+                HKEY_CURRENT_USER,
+                key.as_ptr(),
+                value.as_ptr(),
+                REG_SZ,
+                name.as_ptr().cast(),
+                size_of_val(name.as_slice()) as u32,
+            ) == ERROR_SUCCESS
+    }
 }
 
 /// Which subclass this is, among whatever else has subclassed the window.
@@ -293,4 +332,31 @@ fn to_client(window: HWND, mut point: POINT) -> Option<(i32, i32)> {
 /// Whether a hit-test code a message carries is one of the caption buttons.
 fn is_button(wparam: WPARAM) -> bool {
     HITS.iter().any(|&hit| wparam == hit as WPARAM)
+}
+
+#[cfg(test)]
+mod app_id_tests {
+    use std::process::Command;
+
+    #[test]
+    fn an_app_id_is_registered_once_and_a_name_that_is_there_stands() {
+        let id = format!("glassmere.test.{}", std::process::id());
+        let key = format!(r"HKCU\Software\Classes\AppUserModelId\{id}");
+        let reg = |args: &[&str]| {
+            let output = Command::new("reg").args(args).output().unwrap();
+            String::from_utf8_lossy(&output.stdout).into_owned()
+        };
+        let first = super::register_app_id(&id, "First name");
+        let written = reg(&["query", &key, "/v", "DisplayName"]);
+        let second = super::register_app_id(&id, "Second name");
+        let kept = reg(&["query", &key, "/v", "DisplayName"]);
+        reg(&["delete", &key, "/f"]);
+        assert!(first && second);
+        assert!(written.contains("First name"), "{written}");
+        assert!(kept.contains("First name"), "{kept}");
+        // Neither names a key of its own.
+        assert!(!super::register_app_id("", "x"));
+        let nested = ["a", "b"].join(std::path::MAIN_SEPARATOR_STR);
+        assert!(!super::register_app_id(&nested, "x"));
+    }
 }

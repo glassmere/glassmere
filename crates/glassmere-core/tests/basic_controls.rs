@@ -2489,3 +2489,66 @@ fn selectable_text_in_right_to_left_text_selects_from_its_start_edge() {
         "{cells:?} is at the right of the text {text:?}"
     );
 }
+
+/// A fill shorter than its round end is that much of the track's round end: a
+/// squared-off sliver would stick out of the track.
+#[test]
+fn a_fill_narrower_than_its_round_end_is_cut_from_it() {
+    for direction in [Direction::Ltr, Direction::Rtl] {
+        let mut context = Context::new();
+        context.run(ROOT, &mut MonospaceMeasurer, |ui| {
+            ui.keyed("page", |ui| {
+                ui.container(Style::default().direction(direction), |ui| {
+                    ui.keyed("upload", |ui| {
+                        let style = Style::default()
+                            .width(Length::Px(200.0))
+                            .height(Length::Px(8.0))
+                            .radius(4.0);
+                        ui.progress(Progress::new("upload").style(style), Some(0.01));
+                    });
+                });
+            });
+        });
+        let track = bounds(&context, &["page", "upload"]);
+        let accent = context.theme().accent;
+        let primitives = &context.scene().primitives;
+        let at = primitives
+            .iter()
+            .position(|p| matches!(p, Primitive::Quad { color, .. } if *color == accent))
+            .expect("a fill");
+        let Primitive::Quad { rect, radius, .. } = &primitives[at] else {
+            unreachable!()
+        };
+        // The whole round end, cut to the two pixels that are filled.
+        assert_eq!((rect.width, *radius), (8.0, 4.0));
+        let Primitive::PushClip(clip) = &primitives[at - 1] else {
+            panic!("a clip, got {:?}", primitives[at - 1]);
+        };
+        assert_eq!(clip.width, 2.0);
+        let start = |part: &Rect| match direction {
+            Direction::Rtl => part.x + part.width,
+            _ => part.x,
+        };
+        assert_eq!(start(clip), start(&track));
+        assert_eq!(start(rect), start(&track));
+        assert!(matches!(primitives[at + 1], Primitive::PopClip));
+    }
+}
+
+/// The segment of an unknown bar is cut from the track's round ends as it comes
+/// in and goes out, never drawn past them for the node's square clip to cut.
+#[test]
+fn an_unknown_progress_bar_draws_nothing_past_its_track() {
+    let mut context = Context::new();
+    let view = |ui: &mut Ui<'_>| bar(ui, "busy", None);
+    for milliseconds in (0..1400).step_by(25) {
+        frame_at(&mut context, milliseconds, view);
+        let track = bounds(&context, &["busy"]);
+        for fill in quads(&context, context.theme().accent) {
+            assert!(
+                fill.x >= track.x - 0.01 && fill.x + fill.width <= track.x + track.width + 0.01,
+                "at {milliseconds} ms: {fill:?} outside {track:?}"
+            );
+        }
+    }
+}

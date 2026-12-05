@@ -81,6 +81,13 @@ pub(super) struct RichEditorState {
 }
 
 impl RichEditorState {
+    /// Forgets the text being composed; whether there was any.
+    pub(super) fn drop_preedit(&mut self) -> bool {
+        self.preedit.take().is_some()
+    }
+}
+
+impl RichEditorState {
     /// The cursor a visual move starts from, with its affinity: where the
     /// queued moves lead, or else the one the last frame shaped.
     fn origin(&self, shaped: RichPosition) -> (RichPosition, Affinity) {
@@ -515,16 +522,6 @@ impl Context {
                 };
                 self.rich_op(id, op);
                 Some(true)
-            }
-            Event::FocusLost => {
-                if let Some(state) = self
-                    .focused_rich()
-                    .and_then(|id| self.nodes.get_mut(&id))
-                    .and_then(|node| node.rich_editor.as_mut())
-                {
-                    state.preedit = None;
-                }
-                None
             }
             _ => None,
         }

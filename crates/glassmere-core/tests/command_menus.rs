@@ -923,3 +923,57 @@ fn a_right_to_left_command_menu_opens_a_hovered_submenu_on_the_left() {
         panel.bounds
     );
 }
+
+/// The WCAG 2 contrast of two opaque colours.
+fn contrast(a: glassmere_scene::Color, b: glassmere_scene::Color) -> f32 {
+    let luminance = |color: glassmere_scene::Color| {
+        let linear = |channel: u8| {
+            let channel = f32::from(channel) / 255.0;
+            if channel <= 0.04045 {
+                channel / 12.92
+            } else {
+                ((channel + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * linear(color.0) + 0.7152 * linear(color.1) + 0.0722 * linear(color.2)
+    };
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+#[test]
+fn the_shortcut_of_the_item_under_the_pointer_can_be_read() {
+    for theme in [
+        glassmere_core::Theme::dark(),
+        glassmere_core::Theme::light(),
+    ] {
+        let mut driven = Driven::new(WIDE, Page::default(), button_page);
+        driven.context.set_theme(theme.clone());
+        open_button(&mut driven);
+        let row = node(&driven.context, &at(&BUTTON, &["$popup", "0"])).bounds;
+        driven.context.event(Event::PointerMoved(point(row)));
+        driven.frame();
+        let primitives = &driven.context.scene().primitives;
+        let fill = primitives
+            .iter()
+            .find_map(|primitive| match primitive {
+                glassmere_scene::Primitive::Quad { rect, color, .. } if *rect == row => {
+                    Some(*color)
+                }
+                _ => None,
+            })
+            .expect("the item under the pointer is filled");
+        let hint = Shortcut::primary('o').describe();
+        let ink = primitives
+            .iter()
+            .find_map(|primitive| match primitive {
+                glassmere_scene::Primitive::StyledText { text, color, .. } if *text == hint => {
+                    Some(*color)
+                }
+                _ => None,
+            })
+            .expect("its shortcut");
+        let ratio = contrast(ink, fill);
+        assert!(ratio >= 4.5, "{}: {ratio:.2}", theme.name);
+    }
+}

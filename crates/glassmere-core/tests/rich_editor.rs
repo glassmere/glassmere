@@ -612,3 +612,38 @@ fn renumbering_a_list_does_not_reshape_its_items() {
     assert_eq!(notes.document.blocks().len(), 51);
     assert!(shaped(&mut driver, &mut notes, &mut context, &mut measurer) <= 2);
 }
+
+#[test]
+fn a_rich_editor_that_loses_the_keyboard_or_turns_read_only_drops_its_composition() {
+    let drawn = |context: &Context| {
+        context.scene().primitives.iter().any(|primitive| {
+            matches!(primitive, Primitive::RichText { spans, .. }
+                if spans.iter().any(|span| span.text.contains("にほ")))
+        })
+    };
+    let compose = |app: &mut Driven<State>| {
+        click(&mut app.context, cell(0, 1));
+        app.frame();
+        app.context.event(Event::Text(TextEdit::Preedit {
+            text: "にほ".into(),
+            selection: Some((6, 6)),
+        }));
+        app.frame();
+        assert!(drawn(&app.context));
+    };
+    let document = || RichDocument::from_blocks(vec![Block::new(BlockKind::Paragraph, "ab")]);
+
+    let mut app = started(document());
+    compose(&mut app);
+    click(&mut app.context, Point { x: 630.0, y: 470.0 });
+    app.frame();
+    assert_eq!(app.context.focused(), None);
+    assert!(!drawn(&app.context));
+
+    let mut app = started(document());
+    compose(&mut app);
+    app.state_mut().read_only = true;
+    app.frame();
+    assert!(!app.context.composing_text());
+    assert!(!drawn(&app.context));
+}

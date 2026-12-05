@@ -1,12 +1,13 @@
 //! A label bound to a signal or memo follows it, and a view that says what
 //! it reads is not run again for a message that changes nothing it reads.
 use glassmere_core::{
-    Action, App, AppDriver, Button, Context, Effects, Event, FrameStats, Key, Memo,
-    MonospaceMeasurer, Signal, Store, TextEdit, Ui,
+    Action, App, AppDriver, Button, Context, Effects, Event, FrameStats, Key, Length, Memo,
+    MonospaceMeasurer, Signal, Store, Style, TextEdit, TouchPhase, Ui,
 };
 use glassmere_scene::{Point, Size};
 use std::cell::Cell;
 use std::rc::Rc;
+use std::time::Duration;
 
 const SIZE: Size = Size::new(400.0, 300.0);
 
@@ -81,6 +82,15 @@ impl App for Counter {
         ui.keyed("add", |ui| ui.button(Button::new("Add").on_click(Msg::Add)));
         ui.keyed("rename", |ui| {
             ui.button(Button::new("Rename").on_click(Msg::Rename))
+        });
+        ui.keyed("rows", |ui| {
+            ui.scroll(Style::default().height(Length::Px(80.0)), |ui| {
+                for row in 0..20 {
+                    ui.keyed(row.to_string(), |ui| {
+                        ui.button(Button::new("Row").on_click(Msg::Add))
+                    });
+                }
+            })
         });
     }
 
@@ -259,4 +269,78 @@ fn a_click_and_a_key_press_leave_a_covered_view_alone() {
         );
     }
     assert_eq!(rig.text("caption"), "Count 3");
+}
+
+#[test]
+fn a_tap_leaves_a_covered_view_alone() {
+    let _turn = turn();
+    let mut rig = Rig::new(Declares::Constant);
+    let before = rig.app.views.get();
+    let id = rig.context.find(&["add"]).unwrap();
+    let bounds = rig.context.node(id).unwrap().bounds;
+    let position = Point {
+        x: bounds.x + bounds.width / 2.0,
+        y: bounds.y + bounds.height / 2.0,
+    };
+    for phase in [TouchPhase::Started, TouchPhase::Ended] {
+        rig.context.event(Event::Touch {
+            id: 1,
+            phase,
+            position,
+            force: None,
+            pen: None,
+        });
+        rig.frame();
+        assert_eq!(
+            rig.app.views.get(),
+            before,
+            "the view ran on a touch {phase:?}"
+        );
+    }
+    assert_eq!(rig.text("caption"), "Count 1");
+}
+
+#[test]
+fn a_touch_pan_and_its_fling_over_a_scroll_area_leave_a_covered_view_alone() {
+    let _turn = turn();
+    let mut rig = Rig::new(Declares::Constant);
+    let before = rig.app.views.get();
+    let id = rig.context.find(&["rows", "0"]).unwrap();
+    let bounds = rig.context.node(id).unwrap().bounds;
+    let x = bounds.x + bounds.width / 2.0;
+    let y = bounds.y + bounds.height / 2.0;
+    let offset = |rig: &Rig| {
+        let id = rig.context.find(&["rows"]).unwrap();
+        rig.context.node(id).unwrap().scroll.unwrap().offset
+    };
+    let mut time = 0;
+    for (phase, travelled) in [
+        (TouchPhase::Started, 0.0),
+        (TouchPhase::Moved, 20.0),
+        (TouchPhase::Moved, 40.0),
+        (TouchPhase::Ended, 40.0),
+    ] {
+        time += 10;
+        rig.context.set_now(Duration::from_millis(time));
+        rig.context.event(Event::Touch {
+            id: 1,
+            phase,
+            position: Point {
+                x,
+                y: y - travelled,
+            },
+            force: None,
+            pen: None,
+        });
+        rig.frame();
+        assert_eq!(rig.app.views.get(), before, "the view ran on {phase:?}");
+    }
+    let panned = offset(&rig);
+    for _ in 0..5 {
+        time += 16;
+        rig.context.set_now(Duration::from_millis(time));
+        rig.frame();
+    }
+    assert!(offset(&rig) > panned, "it flung");
+    assert_eq!(rig.app.views.get(), before, "the view ran during the fling");
 }

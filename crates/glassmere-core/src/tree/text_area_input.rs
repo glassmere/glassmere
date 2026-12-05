@@ -48,6 +48,13 @@ pub(super) struct AreaState {
     pending: Option<(usize, usize)>,
 }
 
+impl AreaState {
+    /// Forgets the text being composed; whether there was any.
+    pub(super) fn drop_preedit(&mut self) -> bool {
+        self.preedit.take().is_some()
+    }
+}
+
 /// What a declaration needs to know about the previous frame.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(feature = "std"), allow(dead_code))]
@@ -428,16 +435,6 @@ impl Context {
             Event::KeyDown { key, shift, .. } => {
                 let id = self.focused_area()?;
                 self.area_key(id, *key, *shift)
-            }
-            Event::FocusLost => {
-                if let Some(area) = self
-                    .focused_area()
-                    .and_then(|id| self.nodes.get_mut(&id))
-                    .and_then(|node| node.area.as_mut())
-                {
-                    area.preedit = None;
-                }
-                None
             }
             _ => None,
         }

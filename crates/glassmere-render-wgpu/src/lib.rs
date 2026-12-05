@@ -267,8 +267,16 @@ struct Recording {
 }
 
 impl Recording {
-    fn quad(&mut self, clip: Rect, rect: Rect, color: Color, radius: f32) {
+    fn quad(&mut self, clip: Rect, mut rect: Rect, color: Color, mut radius: f32) {
         let surface = &mut self.surfaces[self.current];
+        let mut color = color.linear();
+        let [x, y] = surface.origin;
+        let across = hairline(&mut rect.x, &mut rect.width, x, surface.scale);
+        let down = hairline(&mut rect.y, &mut rect.height, y, surface.scale);
+        if across < 1.0 || down < 1.0 {
+            color[3] *= across * down;
+            radius = 0.0;
+        }
         let scissor = scissor(clip.intersect(rect), surface);
         if scissor[2] == 0 || scissor[3] == 0 {
             return;
@@ -283,7 +291,7 @@ impl Recording {
                 ],
                 local: [x * rect.width, y * rect.height],
                 size: [rect.width, rect.height],
-                color: color.linear(),
+                color,
                 radius,
             });
         }
@@ -1930,6 +1938,20 @@ fn upload(
         }));
     }
     queue.write_buffer(buffer.as_ref().unwrap(), 0, bytes);
+}
+
+/// A side of a quad thinner than a device pixel can fall between pixel
+/// centres and draw nothing: it takes the whole pixel its middle is in instead.
+/// Returns the part of that pixel it covers, for the alpha.
+fn hairline(from: &mut f32, extent: &mut f32, origin: f32, scale: f32) -> f32 {
+    let device = *extent * scale;
+    if !(device > 0.0 && device < 1.0) {
+        return 1.0;
+    }
+    let middle = (*from + *extent / 2.0 - origin) * scale;
+    *from = origin + middle.floor() / scale;
+    *extent = 1.0 / scale;
+    device
 }
 
 /// `rect` in the surface's own physical pixels, rounded outward and clamped.
