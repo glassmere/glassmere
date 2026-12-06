@@ -1,8 +1,8 @@
 use glassmere::syntax::SyntectHighlighter;
 use glassmere::{
     App, AppOptions, CodeEditorOptions, Command, Diagnostic, EditorCommand, Effects, FindState,
-    Highlighter, Icon, Length, RichRun, RichText, Severity, Size, Style, TextDocument, TextInput,
-    TextOp, TextWrap, Ui, run,
+    Highlighter, Icon, Length, RichRun, RichText, Severity, Shortcut, Size, Style, TextDocument,
+    TextInput, TextOp, TextWrap, Ui, run,
 };
 use std::cell::RefCell;
 
@@ -106,7 +106,10 @@ impl App for Editor {
             .gap(12.0);
         ui.column(window, |ui| {
             ui.toolbar(|ui| {
-                let find = Command::with_id("find", "Find", None).icon(self.find_icon.clone());
+                // The editor takes Ctrl+F itself while it has the keyboard; the
+                // shortcut here shows in the tooltip and works from elsewhere.
+                let find = Command::with_id("find", "Find", Some(Shortcut::primary('f')))
+                    .icon(self.find_icon.clone());
                 ui.tool_button(&find, Msg::Edit(TextOp::Command(EditorCommand::Find)));
                 ui.tool_separator();
                 let numbers = Command::with_id("line-numbers", "Line numbers", None)

@@ -4,7 +4,7 @@
 mod support;
 
 use glassmere_core::app::Action as Msg;
-use glassmere_core::{Command, Event, Icon, Key, Label, Role, Shortcut, Ui};
+use glassmere_core::{Command, Event, FocusScope, Icon, Key, Label, Role, Shortcut, Style, Ui};
 use glassmere_scene::{Image, Primitive, Size};
 use support::{Driven, act};
 
@@ -17,8 +17,13 @@ struct State {
     wrap: bool,
 }
 
+thread_local! {
+    /// Made once: an image equals only itself.
+    static ICON: Icon = Icon::new(Image::from_rgba8(2, 2, [255, 0, 0, 255].repeat(4)).unwrap());
+}
+
 fn icon() -> Icon {
-    Icon::new(Image::from_rgba8(2, 2, [255, 0, 0, 255].repeat(4)).unwrap())
+    ICON.with(Clone::clone)
 }
 
 fn view(state: &State, ui: &mut Ui<'_, Msg<State>>) {
@@ -123,4 +128,35 @@ fn arrow_keys_move_along_the_toolbar() {
     assert_eq!(app.context.focused(), Some(wrap));
     key(&mut app, Key::ArrowLeft);
     assert_eq!(app.context.focused(), Some(save));
+}
+
+/// A command in a toolbar belongs to what holds the toolbar: a scoped one
+/// fires while the focus is anywhere in its panel, and the same shortcut
+/// twice in one panel is still reported.
+fn panel(_: &State, ui: &mut Ui<'_, Msg<State>>) {
+    ui.keyed("panel", |ui| {
+        ui.focus_scope(FocusScope::default(), Style::default(), |ui| {
+            ui.keyed("tools", |ui| {
+                ui.toolbar(|ui| {
+                    let save = Command {
+                        scoped: true,
+                        ..Command::with_id("save", "Save", Some(Shortcut::primary('s')))
+                    };
+                    ui.tool_button(&save, act(|s: &mut State| s.saved += 1));
+                })
+            });
+            ui.keyed("other", |ui| ui.button("Other"));
+        })
+    });
+}
+
+#[test]
+fn a_toolbar_command_belongs_to_the_panel_around_it() {
+    let mut app = Driven::new(ROOT, State::default(), panel);
+    let other = app.context.find(&["panel", "other"]).unwrap();
+    assert!(app.context.action(other, glassmere_core::Action::Focus));
+    app.frame();
+    assert!(app.context.event(Event::Shortcut(Shortcut::primary('s'))));
+    app.frame();
+    assert_eq!(app.state().saved, 1);
 }
