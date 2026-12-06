@@ -197,7 +197,7 @@ impl Default for Context {
             wheel_moved_other: false,
             dock: core::cell::Cell::new(None),
             panels: HashMap::new(),
-            calendar_views: HashMap::new(),
+            widget_states: HashMap::new(),
         }
     }
 }

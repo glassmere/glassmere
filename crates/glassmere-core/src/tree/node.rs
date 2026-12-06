@@ -148,10 +148,8 @@ impl Node {
                 self.control,
                 Control::Stepper
                     | Control::StripScroll { .. }
-                    | Control::CalendarStep { .. }
-                    | Control::CalendarDay { .. }
-                    | Control::CalendarGrid { popup: true, .. }
             )
+            && !matches!(&self.control, Control::Widget(widget) if !widget.takes_focus())
             // Pointer-only helpers: a column sizer, whose keyboard path is its
             // header's menu, and drag sources or drop targets without a name.
             && !matches!(
@@ -318,11 +316,10 @@ impl Node {
                     crate::collection::CollectionKind::Tree => Role::TreeItem,
                     crate::collection::CollectionKind::Grid => Role::Row,
                 },
-                Control::Grid { .. } | Control::CalendarGrid { .. } => Role::Grid,
-                Control::CalendarRow { .. } => Role::Row,
-                Control::CalendarWeekday { .. } => Role::ColumnHeader,
-                Control::CalendarDay { .. } => Role::Cell,
-                Control::CalendarPopup { .. } => Role::Dialog,
+                Control::Widget(widget) if widget.role().is_some() => {
+                    widget.role().unwrap_or_default()
+                }
+                Control::Grid { .. } => Role::Grid,
                 Control::GridCell { header: true, .. } => Role::ColumnHeader,
                 Control::GridCell { .. } => Role::Cell,
                 Control::TabList => Role::TabList,
@@ -382,12 +379,7 @@ impl Node {
                 | Control::RichEditor { label, .. }
                 | Control::Grid { label, .. }
                 | Control::DatePicker { label, .. }
-                | Control::ColorPicker { label }
-                | Control::CalendarPopup { label }
-                | Control::CalendarGrid { label, .. } => label.clone(),
-                Control::CalendarWeekday { name, .. } | Control::CalendarDay { name, .. } => {
-                    name.clone()
-                }
+                | Control::ColorPicker { label } => label.clone(),
                 Control::DragSource { label, .. } | Control::DropTarget { label, .. } => {
                     label.clone()
                 }

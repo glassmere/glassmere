@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::calendar::{Month, WEEKS};
+use crate::widgets::calendar as widgets;
 use crate::{
     Align, Calendar, Date, DatePicker, DateStyle, Justify, Length, MessageArg, Paint, StateStyles,
     Weekday, app::Handler,
@@ -166,9 +167,7 @@ impl<'a, M: 'static> Ui<'a, M> {
             },
             |ui| ui.calendar_body(&picker.label, &month, None),
         );
-        child.elements[0].control = Control::CalendarPopup {
-            label: picker.label.clone(),
-        };
+        child.elements[0].control = widgets::popup(picker.label.clone());
         child.elements
     }
 
@@ -184,7 +183,8 @@ impl<'a, M: 'static> Ui<'a, M> {
                 self.context
                     .child(Some(container), &WidgetKey::named("$grid"), Kind::Calendar)
             })
-            .and_then(|grid| self.context.calendar_view(grid));
+            .and_then(|grid| self.context.node_ref(grid))
+            .and_then(widgets::view);
         Month::new(
             grid,
             selected.map(Date::normalized),
@@ -266,7 +266,7 @@ impl<'a, M: 'static> Ui<'a, M> {
                         },
                         enabled: month.can_step(months),
                         tooltip: Some(Box::new(crate::Tooltip::new(context.tr(name, &[])))),
-                        control: Control::CalendarStep { months },
+                        control: widgets::step(months),
                         ..Element::new(WidgetKey::named(key), Kind::Button)
                     });
                 }
@@ -292,16 +292,16 @@ impl<'a, M: 'static> Ui<'a, M> {
                             font_size: Some(13.0),
                             ..cell(WEEKDAY_HEIGHT)
                         },
-                        control: Control::CalendarWeekday {
-                            name: context.tr(&format!("glassmere-weekday-{weekday}"), &[]),
+                        control: widgets::weekday(
+                            context.tr(&format!("glassmere-weekday-{weekday}"), &[]),
                             column,
-                        },
+                        ),
                         ..Element::new(WidgetKey::named(format!("c{column}")), Kind::Label)
                     });
                 }
             },
         );
-        grid.set_control(Control::CalendarRow { index: 0 });
+        grid.set_control(widgets::row(0));
         for row in 0..WEEKS {
             grid.group(
                 WidgetKey::named(format!("w{row}")),
@@ -344,19 +344,19 @@ impl<'a, M: 'static> Ui<'a, M> {
                                 ..cell(CELL_HEIGHT)
                             },
                             enabled: month.enabled(date),
-                            control: Control::CalendarDay {
+                            control: widgets::day(
                                 date,
-                                name: context.format_date(date, DateStyle::Long),
+                                context.format_date(date, DateStyle::Long),
                                 row,
                                 column,
                                 selected,
-                            },
+                            ),
                             ..Element::new(WidgetKey::named(format!("d{column}")), Kind::Button)
                         });
                     }
                 },
             );
-            grid.set_control(Control::CalendarRow { index: row + 1 });
+            grid.set_control(widgets::row(row + 1));
         }
         let children = grid.elements;
         self.push(Element {
@@ -366,11 +366,7 @@ impl<'a, M: 'static> Ui<'a, M> {
                 ..Style::default()
             },
             children,
-            control: Control::CalendarGrid {
-                label: label.into(),
-                month: month.clone(),
-                popup: on_pick.is_none(),
-            },
+            control: widgets::grid(label.into(), month.clone(), on_pick.is_none()),
             ..Element::new(WidgetKey::named("$grid"), Kind::Calendar)
         });
         if let Some(on_pick) = on_pick {

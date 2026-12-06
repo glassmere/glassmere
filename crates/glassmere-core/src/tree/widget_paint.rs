@@ -23,6 +23,11 @@ impl<'a> PaintCx<'a> {
         }
     }
 
+    /// The node being painted, to read it and the nodes around it.
+    pub(crate) fn this(&self) -> NodeRef<'a> {
+        NodeRef::new(self.context, self.id).expect("the painted node is in the tree")
+    }
+
     /// The node's box, in window coordinates.
     pub(crate) fn bounds(&self) -> Rect {
         self.node.bounds

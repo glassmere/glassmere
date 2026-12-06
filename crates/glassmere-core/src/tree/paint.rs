@@ -641,8 +641,7 @@ impl Context {
         if focused {
             self.paint_focus_ring(node, radius, &mut scene);
         }
-        self.paint_calendar_today(id, &mut scene);
-        self.paint_calendar_cursor(id, &mut scene);
+        self.paint_widget_over(id, shown, &mut scene);
         scene.primitives.push(Primitive::PopClip);
         if layer.is_some() {
             scene.primitives.push(Primitive::PopLayer);

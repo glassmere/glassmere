@@ -725,6 +725,11 @@ impl Context {
         if let Some(handled) = self.collection_action(id, &Action::Activate) {
             return handled;
         }
+        if self.nodes.get(&id).is_some_and(Node::activatable)
+            && let Some(handled) = self.widget_activate(id)
+        {
+            return handled;
+        }
         let Some(node) = self.nodes.get(&id).filter(|node| node.activatable()) else {
             return false;
         };
@@ -751,12 +756,6 @@ impl Context {
                 self.choose(owner, index)
             }
             Control::Tab { .. } => self.select_tab(id),
-            Control::CalendarDay { date, .. } => self
-                .calendar_grid_of(id)
-                .is_some_and(|grid| self.calendar_pick(grid, date)),
-            Control::CalendarStep { months } => self
-                .calendar_grid_of(id)
-                .is_some_and(|grid| self.calendar_step(grid, months)),
             Control::StripScroll { end } => {
                 let Some(strip) = node.parent else {
                     return false;
@@ -1031,7 +1030,7 @@ impl Context {
                 }
             }
             Kind::Calendar => {
-                if let Some(handled) = self.calendar_key(id, key) {
+                if let Some(handled) = self.widget_key(id, key) {
                     return Some(handled);
                 }
             }

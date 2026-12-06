@@ -18,7 +18,8 @@ use core::any::Any;
 use core::fmt::Debug;
 use glassmere_scene::Scene;
 
-pub(crate) use crate::tree::PaintCx;
+pub(crate) use crate::tree::{InputCx, NodeRef, PaintCx};
+use crate::{CollectionInfo, Key, NodeId, Role};
 
 /// What a built-in widget tells the kernel about itself. The value is what
 /// the widget's last declaration said, and is replaced by the next one.
@@ -77,6 +78,51 @@ pub(crate) trait WidgetKind: WidgetValue + Any + Debug + Send + Sync {
     fn knob(&self) -> f32 {
         0.0
     }
+
+    /// What it is to assistive technology, when its node's kind does not say.
+    fn role(&self) -> Option<Role> {
+        None
+    }
+
+    /// Where it sits in a list, a tree or a grid, for assistive technology.
+    fn collection_info(&self) -> Option<CollectionInfo> {
+        None
+    }
+
+    /// Whether a press may give it the keyboard. A day of a calendar does
+    /// not: the calendar keeps it, see [`keyboard_owner`](Self::keyboard_owner).
+    fn takes_focus(&self) -> bool {
+        true
+    }
+
+    /// The node that takes the keyboard when this one, or a node inside it,
+    /// is pressed, for a widget that is part of one that has it. The nearest
+    /// widget that answers decides.
+    fn keyboard_owner(&self, _this: NodeRef<'_>) -> Option<NodeId> {
+        None
+    }
+
+    /// The node the keys act on while this one has the keyboard, which
+    /// assistive technology follows, such as a calendar's day.
+    fn active_descendant(&self, _this: NodeRef<'_>) -> Option<NodeId> {
+        None
+    }
+
+    /// Answers a click, Enter or Space; `None` leaves the node's handler to
+    /// send its message, as for a button.
+    fn activate(&self, _cx: &mut InputCx<'_>) -> Option<bool> {
+        None
+    }
+
+    /// Answers a key pressed while it has the keyboard; `None` for a key
+    /// that is not its own.
+    fn key(&self, _cx: &mut InputCx<'_>, _key: Key) -> Option<bool> {
+        None
+    }
+
+    /// Paints over the node and its children, such as the marks a calendar
+    /// puts on its days.
+    fn paint_over(&self, _cx: &PaintCx<'_>, _scene: &mut Scene) {}
 
     /// Paints what the widget draws over its node's box: the box itself,
     /// its background, border and text, is painted before this.
