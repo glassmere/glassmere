@@ -69,6 +69,8 @@ Over a widget that takes a press the pointer is a hand, over a text field or sel
 
 `Theme::token` and `Theme::set_token` read and write them by name. `Effects::set_theme` changes the theme at run time. `AppOptions::theme` is `ThemeChoice::System` (follows the OS light or dark setting) or `ThemeChoice::Fixed(theme)`.
 
+`Theme::contrast_issues()` lists the token pairs whose contrast is under the WCAG 2 AA minimum (see [accessibility](accessibility.md#contrast)), so a test can check a custom theme or stylesheet.
+
 A theme carries colours and the base font. Spacing, radii and control sizes are per-style values. Quads and custom widgets that hard-code `Color::rgb` do not follow a theme switch; read `ui.theme()` instead.
 
 ## Stylesheets

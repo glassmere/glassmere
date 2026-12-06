@@ -25,7 +25,7 @@ What does not work, is partial, or has not been tried. Grouped by area.
 - Combo boxes, menu buttons, autocomplete fields and tree rows that have children report expanded or collapsed and take expand and collapse.
 - AccessKit's Windows adapter (`accesskit_windows` 0.35) does implement the UI Automation ExpandCollapse pattern and routes it to those actions. The Linux adapter (`accesskit_atspi_common` 0.21, under `accesskit_unix`) and the macOS adapter (`accesskit_macos` 0.27) have no handling of the expanded state at all, so there it is not reported. Both send `SetTextSelection`, but nobody has run them.
 - IME routing and preedit geometry are covered by model-level tests. Real candidate windows for Japanese, Chinese and Korean have not been tried. Slovak dead keys were tried on Windows and work, with one exception that comes from winit: when a dead key is the very first key the application gets in a keyboard layout it has not typed with yet, the accent is lost.
-- Accessibility checks cover names, not contrast, focus order or target size.
+- Accessibility checks cover names, and the contrast of the theme's token pairs (`Theme::contrast_issues`), not the colours a style or a custom widget sets, focus order or target size.
 - `Role` has no variants of its own for a switch, a link, a progress bar or a spinner. A switch is a `Checkbox` with `Semantics::switch` set, which the desktop host reports to AccessKit as a switch; a link is a `Button`; a progress bar is a `Status` whose value is its percentage, and a spinner is a `Status` with no value.
 
 ## Rendering
