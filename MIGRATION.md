@@ -26,7 +26,7 @@ Then `cargo check` and look the compiler's message up in this table.
 | `unresolved import ... LineCap` / `no method named dashed`, `with_cap`; `mismatched types`, expected `Fill`, found `Color` | [5](#5-strokes-say-how-they-are-drawn) |
 | `no method named rope` / `state_mut`, or `no field changed` on `RichEditorResponse` | [6](#6-removed) |
 | `unresolved import glassmere::syntax` or `glassmere::fluent`, or `could not find syntax in glassmere`, with a note that the item is gated behind a feature | [9](#9-three-features-are-no-longer-on-by-default) |
-| `no method named switch` (or `radio`, `progress`, `spinner`, `collapsible`, `checkbox`, `slider`, `range_slider`, `color_picker`, `color_button`) `found for mutable reference &mut Ui`, with a note that `UiWidgets` is implemented but not in scope | [10](#10-widgets-are-methods-of-uiwidgets) |
+| `no method named switch` (or `radio`, `progress`, `spinner`, `collapsible`, `checkbox`, `slider`, `range_slider`, `color_picker`, `color_button`, `calendar`, `date_picker`, `date_input`, `time_input`) `found for mutable reference &mut Ui`, with a note that `UiWidgets` is implemented but not in scope | [10](#10-widgets-are-methods-of-uiwidgets) |
 | Nothing: a test or a screenshot differs | [7](#7-behaviour-that-changed-without-an-error) |
 
 ## 1. `match` on an enum needs a `_` arm

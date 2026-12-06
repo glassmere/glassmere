@@ -338,7 +338,7 @@ pub struct EditorCharacter {
 /// Where a node sits in a list, tree, grid, calendar or tab strip. Which
 /// fields are set depends on what the node is: a collection, one of its rows,
 /// a grid, a cell, a calendar day or a tab.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct CollectionInfo {
     /// The application's identity for the item the row shows. `None` for

@@ -10,7 +10,6 @@ extern crate std;
 
 mod animation;
 pub mod app;
-mod calendar;
 mod clipboard;
 mod clock;
 mod collection;
@@ -125,10 +124,9 @@ pub use tree::{
     SwipeDirection, TouchPhase,
 };
 pub use ui::{
-    AppBar, AreaBuilder, Autocomplete, Button, Calendar, ComboBox, CommandPalette, DatePicker,
-    DockOptions, DockPanel, DragSourceBuilder, DropTargetBuilder, FormField, GestureBuilder, Label,
-    Link, PropertyGrid, Response, SplitOptions, Tab, TabStyle, TextInput, TimeInput, Ui,
-    WindowButtons, suggest,
+    AppBar, AreaBuilder, Autocomplete, Button, ComboBox, CommandPalette, DockOptions, DockPanel,
+    DragSourceBuilder, DropTargetBuilder, FormField, GestureBuilder, Label, Link, PropertyGrid,
+    Response, SplitOptions, Tab, TabStyle, TextInput, Ui, WindowButtons, suggest,
 };
 pub use widget::{CustomWidget, GpuView, WidgetBuilder, WidgetInput};
 #[cfg(feature = "std")]

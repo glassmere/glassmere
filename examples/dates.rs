@@ -1,6 +1,7 @@
 //! Dates: a calendar and date pickers over a range of days, with the names of
 //! months and weekdays following the language. Run it with `--features icu`
 //! and the dates follow the language as well, and with `--rtl` to mirror it.
+use glassmere::UiWidgets;
 use glassmere::fluent::FluentMessages;
 use glassmere::{
     App, AppOptions, Button, Calendar, Date, DatePicker, DateStyle, DirectionChoice, Effects,

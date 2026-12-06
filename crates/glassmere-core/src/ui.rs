@@ -27,8 +27,7 @@ pub use crate::widgets::{
     tabs::{Tab, TabStyle},
 };
 pub(crate) use builders::from_text;
-pub use builders::{AppBar, Button, Calendar, ComboBox, DatePicker, Label, Link, TextInput};
-mod calendar;
+pub use builders::{AppBar, Button, ComboBox, Label, Link, TextInput};
 mod controls;
 #[doc(hidden)]
 pub use controls::FieldExtra;
@@ -43,10 +42,8 @@ mod areas;
 mod bars;
 pub(crate) mod color;
 mod form;
-mod time;
 pub(crate) use form::FieldNote;
 pub use form::FormField;
-pub use time::TimeInput;
 mod basic;
 pub use areas::{AreaBuilder, DragSourceBuilder, DropTargetBuilder, GestureBuilder};
 mod collections;
@@ -565,7 +562,8 @@ impl Response<'_> {
 
     /// The same response, held for as long as `context` is: for one
     /// declared in a nested scope and returned from the outer one.
-    pub(crate) fn rebind(self, context: &Context) -> Response<'_> {
+    #[doc(hidden)]
+    pub fn rebind(self, context: &Context) -> Response<'_> {
         Response {
             hovered: self.hovered,
             pressed: self.pressed,
@@ -1122,6 +1120,25 @@ impl<'a, M: 'static> Ui<'a, M> {
             parent = Some(self.context.child(parent, key, *kind)?);
         }
         parent
+    }
+
+    /// Whether the popup of the node `owner` is open.
+    #[doc(hidden)]
+    pub fn popup_open(&self, owner: NodeId) -> bool {
+        self.context.popup_of(owner).is_some()
+    }
+
+    /// The node `id` as a widget reads it, with the state it kept.
+    #[doc(hidden)]
+    pub fn node_ref(&self, id: NodeId) -> Option<crate::widget_kind::NodeRef<'_>> {
+        self.context.node_ref(id)
+    }
+
+    /// The text field `id`: its text, whether that is the user's typing,
+    /// and whether it has focus.
+    #[doc(hidden)]
+    pub fn field_state(&self, id: NodeId) -> Option<crate::tree::FieldState> {
+        self.context.field_state(id)
     }
 
     /// Where the slider `id` has its thumb: the value it was declared with,

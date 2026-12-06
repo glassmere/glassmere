@@ -14,7 +14,9 @@ use alloc::vec::Vec;
 use glassmere_scene::Affinity;
 
 /// What a text field holds between declarations.
-pub(crate) struct FieldState {
+#[doc(hidden)]
+#[derive(Clone, Debug)]
+pub struct FieldState {
     pub text: String,
     /// The text is the user's typing rather than what the field wrote itself.
     pub draft: bool,

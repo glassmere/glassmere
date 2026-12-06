@@ -9,6 +9,7 @@
 pub use crate::animation::lerp_color;
 pub use crate::app::handler::Handler;
 pub use crate::controls::{Control, ControlUpdate, slider_track, slider_value, step_decimals};
+pub use crate::tree::FieldState;
 pub use crate::ui::color::parse_hex;
 pub use crate::ui::{Element, FieldExtra, Kind, MARK, SWITCH_TRACK, WidgetKey};
 pub use crate::widget_kind::{InputCx, NodeRef, PaintCx, WidgetKind, WidgetValue};

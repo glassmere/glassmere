@@ -728,12 +728,6 @@ glassmere-core   fn Button::enabled(mut self, enabled: bool) -> Self [impl<M> Bu
 glassmere-core   fn Button::new(text: impl Into<String>) -> Self [impl<M> Button<M>]
 glassmere-core   fn Button::on_click(mut self, message: M) -> Self [impl<M> Button<M>]
 glassmere-core   fn Button::style(mut self, style: Style) -> Self [impl<M> Button<M>]
-glassmere-core   fn Calendar::first_weekday(mut self, weekday: Weekday) -> Self
-glassmere-core   fn Calendar::max(mut self, max: Date) -> Self
-glassmere-core   fn Calendar::min(mut self, min: Date) -> Self
-glassmere-core   fn Calendar::new(label: impl Into<String>) -> Self
-glassmere-core   fn Calendar::style(mut self, style: Style) -> Self
-glassmere-core   fn Calendar::today(mut self, today: Date) -> Self
 glassmere-core   fn Cancel::cancel(&self) #[cfg(feature = "std")]
 glassmere-core   fn Cancel::cancelled(&self) -> bool #[cfg(feature = "std")]
 glassmere-core   fn Cancel::new() -> Self #[cfg(feature = "std")]
@@ -862,16 +856,13 @@ glassmere-core   fn Context::watched_known(&self, path: &std::path::Path) -> boo
 glassmere-core   fn Context::watched_paths(&self) -> &[std::path::PathBuf] #[cfg(feature = "std")]
 glassmere-core   fn Context::withdraw_drag(&mut self) -> Option<DragPayload>
 glassmere-core   fn Context::zoom(&self) -> f32
+glassmere-core   fn Date::days_from(self, earlier: Date) -> i64 #[doc(hidden)]
+glassmere-core   fn Date::first_of_month(self) -> Date #[doc(hidden)]
 glassmere-core   fn Date::new(year: i32, month: u8, day: u8) -> Option<Date>
+glassmere-core   fn Date::normalized(self) -> Date #[doc(hidden)]
+glassmere-core   fn Date::plus_days(self, delta: i64) -> Date #[doc(hidden)]
+glassmere-core   fn Date::plus_months(self, delta: i32) -> Date #[doc(hidden)]
 glassmere-core   fn Date::weekday(&self) -> Weekday
-glassmere-core   fn DatePicker::date_style(mut self, style: DateStyle) -> Self
-glassmere-core   fn DatePicker::first_weekday(mut self, weekday: Weekday) -> Self
-glassmere-core   fn DatePicker::max(mut self, max: Date) -> Self
-glassmere-core   fn DatePicker::min(mut self, min: Date) -> Self
-glassmere-core   fn DatePicker::new(label: impl Into<String>) -> Self
-glassmere-core   fn DatePicker::placeholder(mut self, placeholder: impl Into<String>) -> Self
-glassmere-core   fn DatePicker::style(mut self, style: Style) -> Self
-glassmere-core   fn DatePicker::today(mut self, today: Date) -> Self
 glassmere-core   fn DialogOptions::dismissible(mut self, dismissible: bool) -> Self
 glassmere-core   fn DialogOptions::modal(mut self, modal: bool) -> Self
 glassmere-core   fn DialogOptions::new(title: impl Into<String>) -> Self
@@ -1132,6 +1123,7 @@ glassmere-core   fn ResolvedText::text_style(&self, wrap: TextWrap) -> TextStyle
 glassmere-core   fn Response::focused(&self) -> bool
 glassmere-core   fn Response::hovered(&self) -> bool
 glassmere-core   fn Response::pressed(&self) -> bool
+glassmere-core   fn Response::rebind(self, context: &Context) -> Response<'_> #[doc(hidden)]
 glassmere-core   fn RichDocument::anchor(&self) -> RichPosition
 glassmere-core   fn RichDocument::apply(&mut self, op: RichOp)
 glassmere-core   fn RichDocument::apply_with<M: 'static>(&mut self, op: RichOp, effects: &mut crate::Effects<'_, M>)
@@ -1376,11 +1368,6 @@ glassmere-core   fn Theme::light() -> Self
 glassmere-core   fn Theme::set_token(&mut self, name: &str, color: Color) -> bool
 glassmere-core   fn Theme::token(&self, name: &str) -> Option<Color>
 glassmere-core   fn Time::new(hour: u8, minute: u8, second: u8) -> Option<Time>
-glassmere-core   fn TimeInput::new(label: impl Into<String>) -> Self
-glassmere-core   fn TimeInput::placeholder(mut self, placeholder: impl Into<String>) -> Self
-glassmere-core   fn TimeInput::seconds(mut self, seconds: bool) -> Self
-glassmere-core   fn TimeInput::step(mut self, minutes: u16) -> Self
-glassmere-core   fn TimeInput::style(mut self, style: Style) -> Self
 glassmere-core   fn Toast::action(mut self, label: impl Into<String>) -> Self
 glassmere-core   fn Toast::duration(mut self, duration: Duration) -> Self
 glassmere-core   fn Toast::error(text: impl Into<String>) -> Self
@@ -1419,7 +1406,6 @@ glassmere-core   fn Ui::autocomplete<S: AsRef<str>>(&mut self, label: impl Into<
 glassmere-core   fn Ui::autocomplete_with<S: AsRef<str>>(&mut self, label: impl Into<String>, value: &str, suggestions: &[S], on_change: impl Fn(String) -> M + 'static, extra: Autocomplete<M>) -> Response<'a> #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::bound_label<S: crate::TextSource + Clone + 'static>(&mut self, source: &S) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::button(&mut self, button: impl Into<Button<M>>) -> Response<'a> #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
-glassmere-core   fn Ui::calendar(&mut self, calendar: impl Into<Calendar>, selected: Option<Date>, on_pick: impl Fn(Date) -> M + 'static) -> Response<'a> #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::checkbox_shown(&mut self, label: impl Into<String>, shown: &str, checked: bool, style: Option<Style>) -> Response<'a> #[track_caller] #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::class(&mut self, name: &str) -> Style #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::code_editor(&mut self, document: &TextDocument, options: CodeEditorOptions<'_>, on: impl Fn(TextOp) -> M + 'static) #[cfg(feature = "std")] #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
@@ -1432,13 +1418,11 @@ glassmere-core   fn Ui::command_menu(&mut self, label: impl Into<String>, menu: 
 glassmere-core   fn Ui::command_palette(&mut self, open: bool, query: &str, commands: &[crate::Command], palette: CommandPalette<M>) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::component<C: Component>(&mut self, style: Style, component: &C, f: impl Fn(C::Message) -> M + 'static) #[track_caller] [impl<M: 'static> Ui<'_, M>]
 glassmere-core   fn Ui::container(&mut self, style: Style, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
-glassmere-core   fn Ui::context(&self) -> &crate::Context [impl<'a, M: 'static> Ui<'a, M>]
+glassmere-core   fn Ui::context(&self) -> &'a crate::Context [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::context_menu(&mut self, items: &[MenuItem], style: Style, on_pick: impl Fn(usize) -> M + 'static, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::control(&mut self, key: WidgetKey, kind: Kind, text: String, style: Style, control: Control) -> Response<'a> #[track_caller] #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::custom(&mut self, style: Style, widget: CustomWidget, on_click: M) -> Response<'a> #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::data_grid(&mut self, model: &impl GridModel, state: &GridState, options: VirtualListOptions, on: impl Fn(GridMsg) -> Msg + 'static) #[track_caller] [impl<'a, Msg: 'static> Ui<'a, Msg>]
-glassmere-core   fn Ui::date_input(&mut self, picker: impl Into<DatePicker>, value: Option<Date>, on_change: impl Fn(Option<Date>) -> M + 'static) -> Response<'a> #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
-glassmere-core   fn Ui::date_picker(&mut self, picker: impl Into<DatePicker>, value: Option<Date>, on_change: impl Fn(Date) -> M + 'static) -> Response<'a> #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::declare_with(&mut self, mut element: Element, content: impl FnOnce(&mut Ui<'_, M>)) -> Response<'a> #[track_caller] #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::dialog(&mut self, key: impl Into<String>, open: bool, options: crate::DialogOptions, on_open: impl Fn(bool) -> M + 'static, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::dock(&mut self, layout: &DockLayout, panels: &[DockPanel], options: DockOptions, on: impl Fn(DockAction) -> M + 'static, content: impl FnMut(&mut Ui<'_, M>, &str)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
@@ -1448,6 +1432,7 @@ glassmere-core   fn Ui::drop_target(&mut self, style: Style, target: DropTargetB
 glassmere-core   fn Ui::enabled(&mut self, enabled: bool, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::event_area(&mut self, style: Style, area: AreaBuilder<M>, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::field_draft(&self, id: NodeId) -> Option<String> #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
+glassmere-core   fn Ui::field_state(&self, id: NodeId) -> Option<crate::tree::FieldState> #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::field_style() -> Style #[track_caller] #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::focus_scope(&mut self, scope: crate::FocusScope, style: Style, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::form_field(&mut self, field: impl Into<FormField>, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
@@ -1472,11 +1457,14 @@ glassmere-core   fn Ui::menu(&mut self, label: impl Into<String>, items: &[MenuI
 glassmere-core   fn Ui::menu_bar(&mut self, menu: &crate::Menu) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::misuse(&mut self, message: String) #[track_caller] #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::next_key(&mut self) -> WidgetKey #[track_caller] #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
+glassmere-core   fn Ui::node_ref(&self, id: NodeId) -> Option<crate::widget_kind::NodeRef<'_>> #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::node_under(&self, path: &[(&WidgetKey, Kind)]) -> Option<NodeId> #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::number_input(&mut self, label: impl Into<String>, value: f64, options: NumberOptions, on: impl Fn(f64) -> M + 'static) -> Response<'a> #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::observe(&mut self, store: &crate::Store) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::opened_files(&self) -> &[std::path::PathBuf] #[cfg(feature = "std")] #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::popover(&mut self, open: bool, options: PopoverOptions, on_open: impl Fn(bool) -> M + 'static, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
+glassmere-core   fn Ui::popup_children(&mut self, key: &WidgetKey, kind: Kind, items: &[MenuItem], selected: usize, menu: bool, width: Length) -> Vec<Element> #[track_caller] #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
+glassmere-core   fn Ui::popup_open(&self, owner: NodeId) -> bool #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::property_grid(&mut self, state: &PropertyGridState, options: PropertyGridOptions, on: impl Fn(PropertyMsg) -> M + 'static, content: impl FnOnce(&mut PropertyGrid<'_, '_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::push(&mut self, element: Element) -> Response<'a> #[track_caller] #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::request_redraw(&mut self) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
@@ -1502,7 +1490,6 @@ glassmere-core   fn Ui::text_field(&mut self, key: WidgetKey, label: String, val
 glassmere-core   fn Ui::text_input(&mut self, input: impl Into<TextInput<M>>, value: &str, on_change: impl Fn(String) -> M + 'static) -> Response<'a> #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::text_style(&self) -> glassmere_scene::TextStyle [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::theme(&self) -> &crate::Theme #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
-glassmere-core   fn Ui::time_input(&mut self, input: impl Into<TimeInput>, value: Option<Time>, on_change: impl Fn(Option<Time>) -> M + 'static) -> Response<'a> #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::title_bar(&mut self, style: Style, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::toast_sender(&self) -> ToastSender #[cfg(feature = "std")] #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::tool_button(&mut self, command: &crate::Command, message: M) -> Response<'a> #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
@@ -1525,6 +1512,7 @@ glassmere-core   fn Ui::window_buttons_with(&mut self, buttons: WindowButtons, o
 glassmere-core   fn Ui::window_size(&self) -> glassmere_scene::Size #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::zoom(&self) -> f32 [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn VirtualListOptions::filling(mut self) -> Self
+glassmere-core   fn Weekday::index(self) -> usize #[doc(hidden)]
 glassmere-core   fn WidgetBuilder::new(build: F) -> Self where F: FnOnce(&WidgetInput) -> CustomWidget [impl<F, M> WidgetBuilder<F, M>]
 glassmere-core   fn WidgetBuilder::on_click(mut self, message: M) -> Self [impl<F, M> WidgetBuilder<F, M>]
 glassmere-core   fn WidgetBuilder::on_event(mut self, on_event: impl Fn(crate::UiEvent) -> Option<M> + 'static) -> Self [impl<F, M> WidgetBuilder<F, M>]
@@ -2056,42 +2044,29 @@ glassmere-core impl Default for RichEditorOptions
 glassmere-core impl Default for SplitOptions
 glassmere-core impl Default for Style
 glassmere-core impl Default for TextDocument #[cfg(feature = "std")]
-glassmere-core impl Default for TimeInput
 glassmere-core impl Default for Toast
 glassmere-core impl Default for Transform
 glassmere-core impl Default for VirtualListOptions
 glassmere-core impl Default for WindowButtons
-glassmere-core impl From<&String> for Calendar
 glassmere-core impl From<&String> for ComboBox
-glassmere-core impl From<&String> for DatePicker
 glassmere-core impl From<&String> for FormField
 glassmere-core impl From<&String> for Label
 glassmere-core impl From<&String> for MessageArg
-glassmere-core impl From<&String> for TimeInput
 glassmere-core impl From<&String> for Tooltip
-glassmere-core impl From<&str> for Calendar
 glassmere-core impl From<&str> for ComboBox
-glassmere-core impl From<&str> for DatePicker
 glassmere-core impl From<&str> for FormField
 glassmere-core impl From<&str> for Label
 glassmere-core impl From<&str> for MessageArg
-glassmere-core impl From<&str> for TimeInput
 glassmere-core impl From<&str> for Tooltip
 glassmere-core impl From<Cow<'_, str>> for Tooltip
-glassmere-core impl From<String> for Calendar
 glassmere-core impl From<String> for ComboBox
-glassmere-core impl From<String> for DatePicker
 glassmere-core impl From<String> for FormField
 glassmere-core impl From<String> for Label
 glassmere-core impl From<String> for MessageArg
-glassmere-core impl From<String> for TimeInput
 glassmere-core impl From<String> for Tooltip
-glassmere-core impl From<alloc::borrow::Cow<'_, str>> for Calendar
 glassmere-core impl From<alloc::borrow::Cow<'_, str>> for ComboBox
-glassmere-core impl From<alloc::borrow::Cow<'_, str>> for DatePicker
 glassmere-core impl From<alloc::borrow::Cow<'_, str>> for FormField
 glassmere-core impl From<alloc::borrow::Cow<'_, str>> for Label
-glassmere-core impl From<alloc::borrow::Cow<'_, str>> for TimeInput
 glassmere-core impl From<f32> for MessageArg
 glassmere-core impl From<f64> for MessageArg
 glassmere-core impl From<i16> for MessageArg
@@ -2164,11 +2139,10 @@ glassmere-core struct Autocomplete<M = ()> (private fields)
 glassmere-core struct BackgroundImage #[derive(Clone, Debug, PartialEq)]
 glassmere-core struct Block #[derive(Clone, Debug, Default, Eq, PartialEq)]
 glassmere-core struct Button<M = ()> #[derive(Clone, Debug)] (private fields)
-glassmere-core struct Calendar #[derive(Clone, Debug, Default)] (private fields)
 glassmere-core struct Cancel #[cfg(feature = "std")] #[derive(Clone, Debug, Default)] (private fields)
 glassmere-core struct Clip #[derive(Clone, Debug, Default, PartialEq)]
 glassmere-core struct CodeEditorOptions<'a> #[cfg(feature = "std")]
-glassmere-core struct CollectionInfo #[derive(Clone, Copy, Debug, Eq, PartialEq)] #[non_exhaustive]
+glassmere-core struct CollectionInfo #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)] #[non_exhaustive]
 glassmere-core struct ComboBox #[derive(Clone, Debug, Default)] (private fields)
 glassmere-core struct Command #[derive(Clone, Debug, PartialEq)]
 glassmere-core struct CommandPalette<M = ()> (private fields)
@@ -2176,7 +2150,6 @@ glassmere-core struct Context (private fields)
 glassmere-core struct ContrastIssue #[derive(Clone, Debug, PartialEq)] #[non_exhaustive]
 glassmere-core struct CustomWidget #[derive(Clone, Debug, Default, PartialEq)]
 glassmere-core struct Date #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-glassmere-core struct DatePicker #[derive(Clone, Debug, Default)] (private fields)
 glassmere-core struct Diagnostic #[derive(Clone, Debug, PartialEq)]
 glassmere-core struct DialogOptions #[derive(Clone, Debug, PartialEq)]
 glassmere-core struct Dirty #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)] (private fields)
@@ -2279,7 +2252,6 @@ glassmere-core struct TextInput<M = ()> #[derive(Clone, Debug)] (private fields)
 glassmere-core struct TextSelection #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 glassmere-core struct Theme #[derive(Clone, Debug, PartialEq)]
 glassmere-core struct Time #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-glassmere-core struct TimeInput #[derive(Clone, Debug, PartialEq)] (private fields)
 glassmere-core struct Toast #[derive(Clone, Debug, PartialEq)]
 glassmere-core struct ToastAction #[derive(Clone, Debug, Eq, PartialEq)]
 glassmere-core struct ToastId #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)] (private fields)
@@ -2324,7 +2296,6 @@ glassmere-core use BackgroundImage = image::BackgroundImage
 glassmere-core use Block = rich_document::Block
 glassmere-core use BlockKind = rich_document::BlockKind
 glassmere-core use Button = ui::Button
-glassmere-core use Calendar = ui::Calendar
 glassmere-core use Cancel = task::Cancel #[cfg(feature = "std")]
 glassmere-core use CaretMovement = editor::CaretMovement
 glassmere-core use CellEditor = collection::CellEditor
@@ -2341,7 +2312,6 @@ glassmere-core use ContrastIssue = contrast::ContrastIssue
 glassmere-core use Cursor = style::Cursor
 glassmere-core use CustomWidget = widget::CustomWidget
 glassmere-core use Date = locale_format::Date
-glassmere-core use DatePicker = ui::DatePicker
 glassmere-core use DateStyle = locale_format::DateStyle
 glassmere-core use Diagnostic = text_area::Diagnostic
 glassmere-core use DiagnosticKind = tree::diagnostics::DiagnosticKind
@@ -2519,7 +2489,6 @@ glassmere-core use TextStyle = glassmere_scene::TextStyle
 glassmere-core use TextWrap = glassmere_scene::TextWrap
 glassmere-core use Theme = theme::Theme
 glassmere-core use Time = locale_format::Time
-glassmere-core use TimeInput = ui::TimeInput
 glassmere-core use Toast = toast::Toast
 glassmere-core use ToastAction = toast::ToastAction
 glassmere-core use ToastId = toast::ToastId
@@ -2552,6 +2521,12 @@ glassmere-core use message_channel = mailbox::message_channel #[cfg(feature = "s
 glassmere-core use suggest = ui::suggest
 glassmere-core use text_matches = collection::text_matches
 glassmere-core use zoom_step = window::zoom_step
+glassmere-widgets   fn Calendar::first_weekday(mut self, weekday: Weekday) -> Self
+glassmere-widgets   fn Calendar::max(mut self, max: Date) -> Self
+glassmere-widgets   fn Calendar::min(mut self, min: Date) -> Self
+glassmere-widgets   fn Calendar::new(label: impl Into<String>) -> Self
+glassmere-widgets   fn Calendar::style(mut self, style: Style) -> Self
+glassmere-widgets   fn Calendar::today(mut self, today: Date) -> Self
 glassmere-widgets   fn Checkbox::new(label: impl Into<String>) -> Self
 glassmere-widgets   fn Checkbox::style(mut self, style: Style) -> Self
 glassmere-widgets   fn Collapsible::new(label: impl Into<String>) -> Self
@@ -2559,6 +2534,14 @@ glassmere-widgets   fn Collapsible::style(mut self, style: Style) -> Self
 glassmere-widgets   fn ColorPicker::alpha(mut self, alpha: bool) -> Self
 glassmere-widgets   fn ColorPicker::new(label: impl Into<String>) -> Self
 glassmere-widgets   fn ColorPicker::swatches(mut self, swatches: impl IntoIterator<Item = Color>) -> Self
+glassmere-widgets   fn DatePicker::date_style(mut self, style: DateStyle) -> Self
+glassmere-widgets   fn DatePicker::first_weekday(mut self, weekday: Weekday) -> Self
+glassmere-widgets   fn DatePicker::max(mut self, max: Date) -> Self
+glassmere-widgets   fn DatePicker::min(mut self, min: Date) -> Self
+glassmere-widgets   fn DatePicker::new(label: impl Into<String>) -> Self
+glassmere-widgets   fn DatePicker::placeholder(mut self, placeholder: impl Into<String>) -> Self
+glassmere-widgets   fn DatePicker::style(mut self, style: Style) -> Self
+glassmere-widgets   fn DatePicker::today(mut self, today: Date) -> Self
 glassmere-widgets   fn Progress::new(label: impl Into<String>) -> Self
 glassmere-widgets   fn Progress::style(mut self, style: Style) -> Self
 glassmere-widgets   fn Radio::new(label: impl Into<String>) -> Self
@@ -2569,11 +2552,19 @@ glassmere-widgets   fn Spinner::new(label: impl Into<String>) -> Self
 glassmere-widgets   fn Spinner::style(mut self, style: Style) -> Self
 glassmere-widgets   fn Switch::new(label: impl Into<String>) -> Self
 glassmere-widgets   fn Switch::style(mut self, style: Style) -> Self
+glassmere-widgets   fn TimeInput::new(label: impl Into<String>) -> Self
+glassmere-widgets   fn TimeInput::placeholder(mut self, placeholder: impl Into<String>) -> Self
+glassmere-widgets   fn TimeInput::seconds(mut self, seconds: bool) -> Self
+glassmere-widgets   fn TimeInput::step(mut self, minutes: u16) -> Self
+glassmere-widgets   fn TimeInput::style(mut self, style: Style) -> Self
+glassmere-widgets   fn UiWidgets::calendar(&mut self, calendar: impl Into<Calendar>, selected: Option<Date>, on_pick: impl Fn(Date) -> M + 'static) -> Response<'a> #[track_caller]
 glassmere-widgets   fn UiWidgets::checkbox(&mut self, label: impl Into<String>, checked: bool, on_toggle: impl Fn(bool) -> M) -> Response<'a> #[track_caller]
 glassmere-widgets   fn UiWidgets::checkbox_with(&mut self, checkbox: impl Into<crate::Checkbox>, checked: bool, on_toggle: impl Fn(bool) -> M) -> Response<'a> #[track_caller]
 glassmere-widgets   fn UiWidgets::collapsible(&mut self, section: impl Into<Collapsible>, open: bool, on_toggle: impl Fn(bool) -> M + 'static, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller]
 glassmere-widgets   fn UiWidgets::color_button(&mut self, picker: impl Into<ColorPicker>, color: Color, open: bool, on_open: impl Fn(bool) -> M + 'static, on_change: impl Fn(Color) -> M + 'static) -> Response<'a> #[track_caller]
 glassmere-widgets   fn UiWidgets::color_picker(&mut self, picker: impl Into<ColorPicker>, color: Color, on_change: impl Fn(Color) -> M + 'static) #[track_caller]
+glassmere-widgets   fn UiWidgets::date_input(&mut self, picker: impl Into<DatePicker>, value: Option<Date>, on_change: impl Fn(Option<Date>) -> M + 'static) -> Response<'a> #[track_caller]
+glassmere-widgets   fn UiWidgets::date_picker(&mut self, picker: impl Into<DatePicker>, value: Option<Date>, on_change: impl Fn(Date) -> M + 'static) -> Response<'a> #[track_caller]
 glassmere-widgets   fn UiWidgets::progress(&mut self, progress: impl Into<Progress>, value: Option<f64>) #[track_caller]
 glassmere-widgets   fn UiWidgets::radio(&mut self, label: impl Into<String>, selected: usize, option: usize, on_select: impl Fn(usize) -> M) -> Response<'a> #[track_caller]
 glassmere-widgets   fn UiWidgets::radio_with(&mut self, radio: impl Into<crate::Radio>, selected: usize, option: usize, on_select: impl Fn(usize) -> M) -> Response<'a> #[track_caller]
@@ -2581,59 +2572,79 @@ glassmere-widgets   fn UiWidgets::range_slider(&mut self, slider: impl Into<Rang
 glassmere-widgets   fn UiWidgets::slider(&mut self, label: impl Into<String>, value: f64, range: RangeInclusive<f64>, step: f64, on_change: impl Fn(f64) -> M + 'static) -> Response<'a> #[track_caller]
 glassmere-widgets   fn UiWidgets::spinner(&mut self, spinner: impl Into<Spinner>) #[track_caller]
 glassmere-widgets   fn UiWidgets::switch(&mut self, switch: impl Into<Switch>, on: bool, on_toggle: impl Fn(bool) -> M) -> Response<'a> #[track_caller]
+glassmere-widgets   fn UiWidgets::time_input(&mut self, input: impl Into<TimeInput>, value: Option<Time>, on_change: impl Fn(Option<Time>) -> M + 'static) -> Response<'a> #[track_caller]
 glassmere-widgets const DEFAULT_SWATCHES: [Color; 12]
 glassmere-widgets impl Default for ColorPicker
+glassmere-widgets impl Default for TimeInput
+glassmere-widgets impl From<&alloc::string::String> for Calendar
 glassmere-widgets impl From<&alloc::string::String> for Checkbox
 glassmere-widgets impl From<&alloc::string::String> for Collapsible
 glassmere-widgets impl From<&alloc::string::String> for ColorPicker
+glassmere-widgets impl From<&alloc::string::String> for DatePicker
 glassmere-widgets impl From<&alloc::string::String> for Progress
 glassmere-widgets impl From<&alloc::string::String> for Radio
 glassmere-widgets impl From<&alloc::string::String> for RangeSlider
 glassmere-widgets impl From<&alloc::string::String> for Spinner
 glassmere-widgets impl From<&alloc::string::String> for Switch
+glassmere-widgets impl From<&alloc::string::String> for TimeInput
+glassmere-widgets impl From<&str> for Calendar
 glassmere-widgets impl From<&str> for Checkbox
 glassmere-widgets impl From<&str> for Collapsible
 glassmere-widgets impl From<&str> for ColorPicker
+glassmere-widgets impl From<&str> for DatePicker
 glassmere-widgets impl From<&str> for Progress
 glassmere-widgets impl From<&str> for Radio
 glassmere-widgets impl From<&str> for RangeSlider
 glassmere-widgets impl From<&str> for Spinner
 glassmere-widgets impl From<&str> for Switch
+glassmere-widgets impl From<&str> for TimeInput
+glassmere-widgets impl From<alloc::borrow::Cow<'_, str>> for Calendar
 glassmere-widgets impl From<alloc::borrow::Cow<'_, str>> for Checkbox
 glassmere-widgets impl From<alloc::borrow::Cow<'_, str>> for Collapsible
 glassmere-widgets impl From<alloc::borrow::Cow<'_, str>> for ColorPicker
+glassmere-widgets impl From<alloc::borrow::Cow<'_, str>> for DatePicker
 glassmere-widgets impl From<alloc::borrow::Cow<'_, str>> for Progress
 glassmere-widgets impl From<alloc::borrow::Cow<'_, str>> for Radio
 glassmere-widgets impl From<alloc::borrow::Cow<'_, str>> for RangeSlider
 glassmere-widgets impl From<alloc::borrow::Cow<'_, str>> for Spinner
 glassmere-widgets impl From<alloc::borrow::Cow<'_, str>> for Switch
+glassmere-widgets impl From<alloc::borrow::Cow<'_, str>> for TimeInput
+glassmere-widgets impl From<alloc::string::String> for Calendar
 glassmere-widgets impl From<alloc::string::String> for Checkbox
 glassmere-widgets impl From<alloc::string::String> for Collapsible
 glassmere-widgets impl From<alloc::string::String> for ColorPicker
+glassmere-widgets impl From<alloc::string::String> for DatePicker
 glassmere-widgets impl From<alloc::string::String> for Progress
 glassmere-widgets impl From<alloc::string::String> for Radio
 glassmere-widgets impl From<alloc::string::String> for RangeSlider
 glassmere-widgets impl From<alloc::string::String> for Spinner
 glassmere-widgets impl From<alloc::string::String> for Switch
+glassmere-widgets impl From<alloc::string::String> for TimeInput
 glassmere-widgets impl<'a, M: 'static> UiWidgets<'a, M> for Ui<'a, M>
+glassmere-widgets struct Calendar #[derive(Clone, Debug, Default)] (private fields)
 glassmere-widgets struct Checkbox #[derive(Clone, Debug, Default)] (private fields)
 glassmere-widgets struct Collapsible #[derive(Clone, Debug, Default)] (private fields)
 glassmere-widgets struct ColorPicker #[derive(Clone, Debug, PartialEq)] (private fields)
+glassmere-widgets struct DatePicker #[derive(Clone, Debug, Default)] (private fields)
 glassmere-widgets struct Progress #[derive(Clone, Debug, Default)] (private fields)
 glassmere-widgets struct Radio #[derive(Clone, Debug, Default)] (private fields)
 glassmere-widgets struct RangeSlider #[derive(Clone, Debug, Default)] (private fields)
 glassmere-widgets struct Spinner #[derive(Clone, Debug, Default)] (private fields)
 glassmere-widgets struct Switch #[derive(Clone, Debug, Default)] (private fields)
+glassmere-widgets struct TimeInput #[derive(Clone, Debug, PartialEq)] (private fields)
 glassmere-widgets trait UiWidgets<'a, M>
+glassmere-widgets use Calendar = calendar::Calendar
 glassmere-widgets use Checkbox = checkbox::Checkbox
 glassmere-widgets use Collapsible = collapsible::Collapsible
 glassmere-widgets use ColorPicker = color::ColorPicker
 glassmere-widgets use DEFAULT_SWATCHES = color::DEFAULT_SWATCHES
+glassmere-widgets use DatePicker = calendar::DatePicker
 glassmere-widgets use Progress = progress::Progress
 glassmere-widgets use Radio = radio::Radio
 glassmere-widgets use RangeSlider = slider::RangeSlider
 glassmere-widgets use Spinner = spinner::Spinner
 glassmere-widgets use Switch = switch::Switch
+glassmere-widgets use TimeInput = time::TimeInput
 glassmere-scene   const Affine::IDENTITY: Self
 glassmere-scene   const Color::TRANSPARENT: Self
 glassmere-scene   const Color::WHITE: Self

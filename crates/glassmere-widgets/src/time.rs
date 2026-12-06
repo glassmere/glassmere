@@ -1,16 +1,19 @@
 //! Typed times and dates: a time field that offers the times of the day as
 //! the user types, as GTK's and the web's time inputs and Outlook's time
 //! boxes do, and a date field that takes a typed date beside the calendar of
-//! [`Ui::date_picker`].
+//! [`UiWidgets::date_picker`](crate::UiWidgets::date_picker).
 
-use super::controls::FieldExtra;
-use super::*;
-use crate::app::Handler;
-use crate::{Date, DatePicker, DateStyle, Length, MenuItem, Time};
+use crate::DatePicker;
+use alloc::boxed::Box;
 use alloc::format;
+use alloc::string::String;
 use alloc::vec::Vec;
+use glassmere_core::kernel::{ControlUpdate, FieldExtra, Handler, Kind, WidgetKey};
+use glassmere_core::{
+    Context, Date, DateStyle, Length, MenuItem, Response, Style, TextAlign, Time, Ui,
+};
 
-/// What a [`Ui::time_input`] offers. `ui.time_input("Start", ..)` is the
+/// What a [`UiWidgets::time_input`](crate::UiWidgets::time_input) offers. `ui.time_input("Start", ..)` is the
 /// short form of `TimeInput::new("Start")`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TimeInput {
@@ -166,7 +169,7 @@ impl DateOrder {
 
 /// The order a locale writes its short dates in, found by writing one whose
 /// numbers differ; ISO when the format writes no three ASCII numbers.
-fn date_order(context: &crate::Context) -> DateOrder {
+fn date_order(context: &Context) -> DateOrder {
     let probe = context.format_date(
         Date {
             year: 2033,
@@ -243,243 +246,241 @@ pub(crate) fn parse_date(text: &str, order: DateOrder, today: Option<Date>) -> O
     Date::new(year, month?, day?)
 }
 
-impl<'a, M: 'static> Ui<'a, M> {
-    /// A field for a time of day showing `value`, written as the context's
-    /// locale writes times. While it has focus it lists the times of the day
-    /// a [`TimeInput::step`] apart, those that start with what is typed once
-    /// something is; a click or Enter on one takes it. Typing sends
-    /// `on_change(Some(time))` as soon as the text reads as a time
-    /// (`14:05`, `1405`, `2pm`, `2:05 pm`), and clearing the field sends
-    /// `on_change(None)`. What was typed stays while the field has focus;
-    /// leaving the field shows the time again, so text that never read as a
-    /// time reverts.
-    #[track_caller]
-    pub fn time_input(
-        &mut self,
-        input: impl Into<TimeInput>,
-        value: Option<Time>,
-        on_change: impl Fn(Option<Time>) -> M + 'static,
-    ) -> Response<'a> {
-        let input = input.into();
-        let key = self.next_key();
-        let id = self.context.child(self.parent, &key, Kind::TextInput);
-        let state = id.and_then(|id| self.context.field_state(id));
-        let written = value.map(|time| self.context.format_time(time, input.seconds));
-        // What was typed stays while it is not a time yet, or is the time
-        // the application answered with; an answer of another time shows.
-        let (text, drafting) = match &state {
+/// A field for a time of day showing `value`, written as the context's
+/// locale writes times. While it has focus it lists the times of the day
+/// a [`TimeInput::step`] apart, those that start with what is typed once
+/// something is; a click or Enter on one takes it. Typing sends
+/// `on_change(Some(time))` as soon as the text reads as a time
+/// (`14:05`, `1405`, `2pm`, `2:05 pm`), and clearing the field sends
+/// `on_change(None)`. What was typed stays while the field has focus;
+/// leaving the field shows the time again, so text that never read as a
+/// time reverts.
+#[track_caller]
+pub(crate) fn time_input<'a, M: 'static>(
+    ui: &mut Ui<'a, M>,
+    input: impl Into<TimeInput>,
+    value: Option<Time>,
+    on_change: impl Fn(Option<Time>) -> M + 'static,
+) -> Response<'a> {
+    let input = input.into();
+    let key = ui.next_key();
+    let id = ui.node_under(&[(&key, Kind::TextInput)]);
+    let state = id.and_then(|id| ui.field_state(id));
+    let written = value.map(|time| ui.format_time(time, input.seconds));
+    // What was typed stays while it is not a time yet, or is the time
+    // the application answered with; an answer of another time shows.
+    let (text, drafting) = match &state {
+        Some(state)
+            if state.focused
+                && state.draft
+                && typed_matches(&state.text, value, |text| parse_time(text, input.seconds)) =>
+        {
+            (state.text.clone(), true)
+        }
+        _ => (written.clone().unwrap_or_default(), false),
+    };
+    // The times of the day, those that start with what was typed.
+    let mut labels = Vec::new();
+    if state.as_ref().is_some_and(|state| state.focused) && input.step > 0 {
+        let typed = if drafting {
+            loose(&text)
+        } else {
+            String::new()
+        };
+        let mut minutes = 0u16;
+        while minutes < 24 * 60 {
+            let time = Time {
+                hour: (minutes / 60) as u8,
+                minute: (minutes % 60) as u8,
+                second: 0,
+            };
+            let label = ui.format_time(time, input.seconds);
+            let label_loose = loose(&label);
+            let starts = label_loose.starts_with(&typed)
+                || label_loose.trim_start_matches('0').starts_with(&typed);
+            if starts {
+                labels.push(label);
+            }
+            minutes += input.step;
+        }
+    }
+    let entries: Vec<MenuItem> = labels
+        .iter()
+        .map(|label| MenuItem::new(label.as_str()))
+        .collect();
+    let children = if entries.is_empty() {
+        Vec::new()
+    } else {
+        // The time shown is the one highlighted when the list opens.
+        let current = written
+            .as_ref()
+            .and_then(|written| labels.iter().position(|label| label == written))
+            .unwrap_or(usize::MAX);
+        ui.popup_children(
+            &key,
+            Kind::TextInput,
+            &entries,
+            current,
+            false,
+            Length::Percent(1.0),
+        )
+    };
+    let style = input.style.unwrap_or_else(|| Style {
+        width: Length::Px(160.0),
+        ..Ui::<M>::field_style()
+    });
+    let response = ui.text_field(
+        key,
+        input.label,
+        &text,
+        &input.placeholder,
+        style,
+        FieldExtra {
+            suggestions: Some(entries),
+            children,
+            draft: drafting,
+            ..FieldExtra::default()
+        },
+    );
+    let seconds = input.seconds;
+    ui.set_handler(Handler::Autocomplete {
+        change: Box::new(move |update, out| {
+            let text = match update {
+                ControlUpdate::Text(text) => text,
+                ControlUpdate::Choice(index) => match labels.get(index) {
+                    Some(label) => label.clone(),
+                    None => return,
+                },
+                _ => return,
+            };
+            if text.trim().is_empty() {
+                if value.is_some() {
+                    out.push(on_change(None));
+                }
+            } else if let Some(time) = parse_time(&text, seconds)
+                && Some(time) != value
+            {
+                out.push(on_change(Some(time)));
+            }
+        }),
+        submit: None,
+    });
+    response
+}
+
+/// A field for a date that is typed or picked: a text field showing
+/// `value` in the locale's short form, beside a button that opens the
+/// calendar of [`date_picker`](crate::UiWidgets::date_picker) with the same
+/// `DatePicker` settings. Typing sends `on_change(Some(date))` as soon
+/// as the text reads as a date that can be picked: three numbers in the
+/// order the locale writes its short dates (`9/21/2026` in en-US,
+/// `21. 9. 2026` in cs-CZ), or year, month and day when the first has
+/// four digits (`2026-09-21`). A year has four digits, or two where the
+/// locale writes two, which is then the one nearest
+/// [`DatePicker::today`]. Clearing the field sends
+/// `on_change(None)`, and a pick from the calendar sends the day picked.
+/// What was typed stays while the field has focus, unless the
+/// application answers with another date; leaving the field shows the
+/// date again.
+#[track_caller]
+pub(crate) fn date_input<'a, M: 'static>(
+    ui: &mut Ui<'a, M>,
+    picker: impl Into<DatePicker>,
+    value: Option<Date>,
+    on_change: impl Fn(Option<Date>) -> M + 'static,
+) -> Response<'a> {
+    let picker = picker.into();
+    let key = ui.next_key();
+    let order = date_order(ui.context());
+    let value = value.map(Date::normalized);
+    let on: alloc::rc::Rc<dyn Fn(Option<Date>) -> M> = alloc::rc::Rc::new(on_change);
+    let mut row = picker.style.clone().unwrap_or_else(Ui::<M>::field_style);
+    row.height = Length::Auto;
+    row.padding = 0.0;
+    row.gap = 4.0;
+    row.background = None;
+    row.radius = 0.0;
+    let field_style = Style {
+        width: Length::Auto,
+        grow: 1.0,
+        ..picker.style.clone().unwrap_or_else(Ui::<M>::field_style)
+    };
+    let mut response = Response::default();
+    let context = ui.context();
+    let (min, max, today) = (
+        picker.min.map(Date::normalized),
+        picker.max.map(Date::normalized),
+        picker.today,
+    );
+    ui.group(key, Kind::Row, row, |ui| {
+        let state = ui
+            .node_under(&[(&WidgetKey::named("$field"), Kind::TextInput)])
+            .and_then(|id| ui.field_state(id));
+        let written = value.map(|date| ui.format_date(date, DateStyle::Short));
+        let (text, drafting) = match state {
             Some(state)
                 if state.focused
                     && state.draft
                     && typed_matches(&state.text, value, |text| {
-                        parse_time(text, input.seconds)
+                        pick(text, order, today, (min, max))
                     }) =>
             {
-                (state.text.clone(), true)
+                (state.text, true)
             }
-            _ => (written.clone().unwrap_or_default(), false),
+            _ => (written.unwrap_or_default(), false),
         };
-        // The times of the day, those that start with what was typed.
-        let mut labels = Vec::new();
-        if state.as_ref().is_some_and(|state| state.focused) && input.step > 0 {
-            let typed = if drafting {
-                loose(&text)
-            } else {
-                String::new()
-            };
-            let mut minutes = 0u16;
-            while minutes < 24 * 60 {
-                let time = Time {
-                    hour: (minutes / 60) as u8,
-                    minute: (minutes % 60) as u8,
-                    second: 0,
-                };
-                let label = self.context.format_time(time, input.seconds);
-                let label_loose = loose(&label);
-                let starts = label_loose.starts_with(&typed)
-                    || label_loose.trim_start_matches('0').starts_with(&typed);
-                if starts {
-                    labels.push(label);
-                }
-                minutes += input.step;
-            }
-        }
-        let entries: Vec<MenuItem> = labels
-            .iter()
-            .map(|label| MenuItem::new(label.as_str()))
-            .collect();
-        let children = if entries.is_empty() {
-            Vec::new()
-        } else {
-            // The time shown is the one highlighted when the list opens.
-            let current = written
-                .as_ref()
-                .and_then(|written| labels.iter().position(|label| label == written))
-                .unwrap_or(usize::MAX);
-            self.popup_children(
-                &key,
-                Kind::TextInput,
-                &entries,
-                current,
-                false,
-                Length::Percent(1.0),
+        response = ui
+            .text_field(
+                WidgetKey::named("$field"),
+                picker.label.clone(),
+                &text,
+                &picker.placeholder,
+                field_style,
+                FieldExtra {
+                    draft: drafting,
+                    ..FieldExtra::default()
+                },
             )
-        };
-        let style = input.style.unwrap_or_else(|| Style {
-            width: Length::Px(160.0),
-            ..Self::field_style()
-        });
-        let response = self.text_field(
-            key,
-            input.label,
-            &text,
-            &input.placeholder,
-            style,
-            FieldExtra {
-                suggestions: Some(entries),
-                children,
-                draft: drafting,
-                ..FieldExtra::default()
-            },
-        );
-        let seconds = input.seconds;
-        self.set_handler(Handler::Autocomplete {
-            change: Box::new(move |update, out| {
-                let text = match update {
-                    ControlUpdate::Text(text) => text,
-                    ControlUpdate::Choice(index) => match labels.get(index) {
-                        Some(label) => label.clone(),
-                        None => return,
-                    },
-                    _ => return,
+            .rebind(context);
+        let typed = on.clone();
+        ui.set_handler(Handler::Field {
+            change: Some(Box::new(move |update| {
+                let ControlUpdate::Text(text) = update else {
+                    return None;
                 };
                 if text.trim().is_empty() {
-                    if value.is_some() {
-                        out.push(on_change(None));
-                    }
-                } else if let Some(time) = parse_time(&text, seconds)
-                    && Some(time) != value
-                {
-                    out.push(on_change(Some(time)));
+                    return value.is_some().then(|| typed(None));
                 }
-            }),
+                let date = pick(&text, order, today, (min, max))?;
+                (Some(date) != value).then(|| typed(Some(date)))
+            })),
             submit: None,
         });
-        response
-    }
-
-    /// A field for a date that is typed or picked: a text field showing
-    /// `value` in the locale's short form, beside a button that opens the
-    /// calendar of [`date_picker`](Self::date_picker) with the same
-    /// `DatePicker` settings. Typing sends `on_change(Some(date))` as soon
-    /// as the text reads as a date that can be picked: three numbers in the
-    /// order the locale writes its short dates (`9/21/2026` in en-US,
-    /// `21. 9. 2026` in cs-CZ), or year, month and day when the first has
-    /// four digits (`2026-09-21`). A year has four digits, or two where the
-    /// locale writes two, which is then the one nearest
-    /// [`DatePicker::today`]. Clearing the field sends
-    /// `on_change(None)`, and a pick from the calendar sends the day picked.
-    /// What was typed stays while the field has focus, unless the
-    /// application answers with another date; leaving the field shows the
-    /// date again.
-    #[track_caller]
-    pub fn date_input(
-        &mut self,
-        picker: impl Into<DatePicker>,
-        value: Option<Date>,
-        on_change: impl Fn(Option<Date>) -> M + 'static,
-    ) -> Response<'a> {
-        let picker = picker.into();
-        let key = self.next_key();
-        let order = date_order(self.context);
-        let value = value.map(Date::normalized);
-        let on: alloc::rc::Rc<dyn Fn(Option<Date>) -> M> = alloc::rc::Rc::new(on_change);
-        let mut row = picker.style.clone().unwrap_or_else(Self::field_style);
-        row.height = Length::Auto;
-        row.padding = 0.0;
-        row.gap = 4.0;
-        row.background = None;
-        row.radius = 0.0;
-        let field_style = Style {
-            width: Length::Auto,
-            grow: 1.0,
-            ..picker.style.clone().unwrap_or_else(Self::field_style)
+        let name = ui.tr("glassmere-date-calendar");
+        let button = DatePicker {
+            label: if picker.label.is_empty() {
+                name
+            } else {
+                format!("{}, {name}", picker.label)
+            },
+            style: Some(Style {
+                width: Length::Px(44.0),
+                height: Length::Px(44.0),
+                padding: 10.0,
+                text_align: Some(TextAlign::Center),
+                ..Style::button()
+            }),
+            placeholder: String::new(),
+            ..picker
         };
-        let mut response = Response::default();
-        let context = self.context;
-        let (min, max, today) = (
-            picker.min.map(Date::normalized),
-            picker.max.map(Date::normalized),
-            picker.today,
-        );
-        self.group(key, Kind::Row, row, |ui| {
-            let state = ui
-                .context
-                .child(ui.parent, &WidgetKey::named("$field"), Kind::TextInput)
-                .and_then(|id| ui.context.field_state(id));
-            let written = value.map(|date| ui.context.format_date(date, DateStyle::Short));
-            let (text, drafting) = match state {
-                Some(state)
-                    if state.focused
-                        && state.draft
-                        && typed_matches(&state.text, value, |text| {
-                            pick(text, order, today, (min, max))
-                        }) =>
-                {
-                    (state.text, true)
-                }
-                _ => (written.unwrap_or_default(), false),
-            };
-            response = ui
-                .text_field(
-                    WidgetKey::named("$field"),
-                    picker.label.clone(),
-                    &text,
-                    &picker.placeholder,
-                    field_style,
-                    FieldExtra {
-                        draft: drafting,
-                        ..FieldExtra::default()
-                    },
-                )
-                .rebind(context);
-            let typed = on.clone();
-            ui.set_handler(Handler::Field {
-                change: Some(Box::new(move |update| {
-                    let ControlUpdate::Text(text) = update else {
-                        return None;
-                    };
-                    if text.trim().is_empty() {
-                        return value.is_some().then(|| typed(None));
-                    }
-                    let date = pick(&text, order, today, (min, max))?;
-                    (Some(date) != value).then(|| typed(Some(date)))
-                })),
-                submit: None,
+        let picked = on.clone();
+        ui.keyed("$calendar", |ui| {
+            crate::calendar::date_picker_shown(ui, button, value, "▾", move |date| {
+                picked(Some(date))
             });
-            let name = ui.context.tr("glassmere-date-calendar", &[]);
-            let button = DatePicker {
-                label: if picker.label.is_empty() {
-                    name
-                } else {
-                    format!("{}, {name}", picker.label)
-                },
-                style: Some(Style {
-                    width: Length::Px(44.0),
-                    height: Length::Px(44.0),
-                    padding: 10.0,
-                    text_align: Some(crate::TextAlign::Center),
-                    ..Style::button()
-                }),
-                placeholder: String::new(),
-                ..picker
-            };
-            let picked = on.clone();
-            ui.at("$calendar")
-                .date_picker_shown(button, value, "▾", move |date| picked(Some(date)));
         });
-        response
-    }
+    });
+    response
 }
 
 /// A typed date that can be picked: one that reads as a date within `min`

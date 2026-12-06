@@ -367,7 +367,8 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// The popup of the combo box or menu declared under `key`: a panel
     /// with one row per item, or nothing while the popup is closed.
     #[track_caller]
-    pub(super) fn popup_children(
+    #[doc(hidden)]
+    pub fn popup_children(
         &mut self,
         key: &WidgetKey,
         kind: Kind,
