@@ -481,6 +481,7 @@ impl<'a, M: 'static> Ui<'a, M> {
             let Color(r, g, b, _) = self.context.theme().text;
             Color(r, g, b, 48)
         };
+        let lead = crate::MenuItem::lead(items);
         let mut child = self.scope(owner);
         child.group(
             WidgetKey::named("$popup"),
@@ -541,6 +542,7 @@ impl<'a, M: 'static> Ui<'a, M> {
                             let control = Control::Submenu {
                                 items: inner,
                                 hint: "\u{25b8}".into(),
+                                lead,
                             };
                             (children, control)
                         }
@@ -548,6 +550,9 @@ impl<'a, M: 'static> Ui<'a, M> {
                             Vec::new(),
                             Control::Choice {
                                 hint: item.hint.clone(),
+                                icon: item.icon.clone(),
+                                checked: item.checked,
+                                lead,
                                 index,
                                 selected: false,
                                 menu: true,

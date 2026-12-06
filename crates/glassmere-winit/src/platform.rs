@@ -199,12 +199,30 @@ mod enabled {
             .iter()
             .filter_map(|entry| -> Option<Box<dyn muda::IsMenuItem>> {
                 Some(match entry {
-                    MenuEntry::Command(command) => Box::new(muda::MenuItem::with_id(
-                        command.id.clone(),
-                        label(command),
-                        command.enabled,
-                        None,
-                    )),
+                    // A toggle is a check item, and an icon goes on the item
+                    // when it has pixels: a vector icon has none to give.
+                    MenuEntry::Command(command) => match (command.checked, native_icon(command)) {
+                        (Some(checked), _) => Box::new(muda::CheckMenuItem::with_id(
+                            command.id.clone(),
+                            label(command),
+                            command.enabled,
+                            checked,
+                            None,
+                        )),
+                        (None, Some(icon)) => Box::new(muda::IconMenuItem::with_id(
+                            command.id.clone(),
+                            label(command),
+                            command.enabled,
+                            Some(icon),
+                            None,
+                        )),
+                        (None, None) => Box::new(muda::MenuItem::with_id(
+                            command.id.clone(),
+                            label(command),
+                            command.enabled,
+                            None,
+                        )),
+                    },
                     MenuEntry::Separator => Box::new(muda::PredefinedMenuItem::separator()),
                     MenuEntry::Submenu { label, entries } => {
                         let inside = items(entries);
@@ -219,6 +237,20 @@ mod enabled {
                 })
             })
             .collect()
+    }
+
+    /// A command's icon as a native menu takes it: straight-alpha pixels.
+    /// Only an icon in its own colours goes there: the host does not know
+    /// the colour of a native menu's text to tint one with.
+    fn native_icon(command: &Command) -> Option<muda::Icon> {
+        let icon = command
+            .icon
+            .as_ref()
+            .filter(|icon| icon.tint_mode() == glassmere_core::ImageTint::None)?;
+        let (width, height, pixels) = icon.image().pixels()?;
+        muda::Icon::from_rgba(crate::input::straight_rgba(pixels), width, height)
+            .inspect_err(|error| tracing::warn!("menu icon not used: {error}"))
+            .ok()
     }
 
     /// The shortcut goes in the label, because the framework dispatches its
@@ -311,5 +343,38 @@ mod disabled {
 
     pub(crate) fn chosen_commands() -> Vec<String> {
         Vec::new()
+    }
+}
+
+/// Whether the command `id` is a check item somewhere in these entries.
+pub(crate) fn is_check_item(entries: &[glassmere_core::MenuEntry], id: &str) -> bool {
+    entries.iter().any(|entry| match entry {
+        glassmere_core::MenuEntry::Command(command) => {
+            command.id == id && command.checked.is_some()
+        }
+        glassmere_core::MenuEntry::Submenu { entries, .. } => is_check_item(entries, id),
+        _ => false,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_check_item;
+    use glassmere_core::{Command, MenuEntry};
+
+    #[test]
+    fn a_check_item_is_found_in_a_submenu_and_an_ordinary_command_is_not_one() {
+        let entries = [
+            MenuEntry::Command(Command::with_id("open", "Open", None)),
+            MenuEntry::submenu(
+                "View",
+                [MenuEntry::Command(
+                    Command::with_id("wrap", "Word wrap", None).checked(false),
+                )],
+            ),
+        ];
+        assert!(is_check_item(&entries, "wrap"));
+        assert!(!is_check_item(&entries, "open"));
+        assert!(!is_check_item(&entries, "missing"));
     }
 }

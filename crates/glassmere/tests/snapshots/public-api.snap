@@ -105,7 +105,9 @@ glassmere-core   field CollectionInfo::item: Option<crate::ItemId>
 glassmere-core   field CollectionInfo::level: usize
 glassmere-core   field CollectionInfo::sort: Option<crate::SortDirection>
 glassmere-core   field CollectionInfo::total: usize
+glassmere-core   field Command::checked: Option<bool>
 glassmere-core   field Command::enabled: bool
+glassmere-core   field Command::icon: Option<crate::Icon>
 glassmere-core   field Command::id: String
 glassmere-core   field Command::label: String
 glassmere-core   field Command::scoped: bool
@@ -300,8 +302,10 @@ glassmere-core   field MemoryReport::scene_bytes: usize
 glassmere-core   field MemoryReport::scene_primitives: usize
 glassmere-core   field MemoryReport::text_bytes: usize
 glassmere-core   field Menu::entries: Vec<MenuEntry>
+glassmere-core   field MenuItem::checked: Option<bool>
 glassmere-core   field MenuItem::enabled: bool
 glassmere-core   field MenuItem::hint: String
+glassmere-core   field MenuItem::icon: Option<crate::Icon>
 glassmere-core   field MenuItem::label: String
 glassmere-core   field NodeDetails::changed: Dirty
 glassmere-core   field NodeDetails::explicit: bool
@@ -507,6 +511,7 @@ glassmere-core   field StyleSheetError::message: String
 glassmere-core   field Swipe::direction: SwipeDirection
 glassmere-core   field Swipe::speed: f32
 glassmere-core   field Tab::closable: bool
+glassmere-core   field Tab::icon: Option<crate::Icon>
 glassmere-core   field Tab::label: String
 glassmere-core   field TabStyle::active: Style
 glassmere-core   field TabStyle::tab: Style
@@ -559,6 +564,7 @@ glassmere-core   field Transition::easing: Easing
 glassmere-core   field Tray::icon: Option<Image>
 glassmere-core   field Tray::menu: Menu
 glassmere-core   field Tray::tooltip: String
+glassmere-core   field TreeItem::icon: Option<crate::Icon>
 glassmere-core   field TreeItem::id: ItemId
 glassmere-core   field TreeItem::label: String
 glassmere-core   field TreeItem::parent: Option<ItemId>
@@ -648,6 +654,8 @@ glassmere-core   fn Collapsible::new(label: impl Into<String>) -> Self
 glassmere-core   fn Collapsible::style(mut self, style: Style) -> Self
 glassmere-core   fn ComboBox::new(label: impl Into<String>) -> Self
 glassmere-core   fn ComboBox::style(mut self, style: Style) -> Self
+glassmere-core   fn Command::checked(mut self, checked: bool) -> Self
+glassmere-core   fn Command::icon(mut self, icon: crate::Icon) -> Self
 glassmere-core   fn Command::new(label: impl Into<String>, shortcut: Option<Shortcut>) -> Self
 glassmere-core   fn Command::scoped(mut self) -> Self
 glassmere-core   fn Command::with_id(id: impl Into<String>, label: impl Into<String>, shortcut: Option<Shortcut>) -> Self
@@ -909,6 +917,10 @@ glassmere-core   fn Highlighter::begin(&mut self, _document: &TextDocument) (pro
 glassmere-core   fn Highlighter::highlight(&mut self, document: &TextDocument, line: usize) -> Vec<HighlightSpan>
 glassmere-core   fn Highlighter::pending(&self) -> bool (provided)
 glassmere-core   fn Highlighter::strings_and_comments(&mut self, _document: &TextDocument, _line: usize) -> Vec<Range<usize>> (provided)
+glassmere-core   fn Icon::image(&self) -> &Image
+glassmere-core   fn Icon::new(image: Image) -> Self
+glassmere-core   fn Icon::tint(mut self, tint: ImageTint) -> Self
+glassmere-core   fn Icon::tint_mode(&self) -> ImageTint
 glassmere-core   fn ImageOptions::fit(mut self, fit: ImageFit) -> Self
 glassmere-core   fn ImageOptions::new(alt: impl Into<String>) -> Self
 glassmere-core   fn ImageOptions::style(mut self, style: Style) -> Self
@@ -930,6 +942,7 @@ glassmere-core   fn Link::on_click(mut self, message: M) -> Self [impl<M> Link<M
 glassmere-core   fn Link::style(mut self, style: Style) -> Self [impl<M> Link<M>]
 glassmere-core   fn ListModel::depth(&self, _index: usize) -> usize (provided)
 glassmere-core   fn ListModel::expanded(&self, _index: usize) -> Option<bool> (provided)
+glassmere-core   fn ListModel::icon(&self, _index: usize) -> Option<crate::Icon> (provided)
 glassmere-core   fn ListModel::index_of(&self, id: ItemId) -> Option<usize>
 glassmere-core   fn ListModel::is_empty(&self) -> bool (provided)
 glassmere-core   fn ListModel::item_id(&self, index: usize) -> ItemId
@@ -956,8 +969,10 @@ glassmere-core   fn Memo::with<R>(&self, read: impl FnOnce(&T) -> R) -> R [impl<
 glassmere-core   fn Menu::is_empty(&self) -> bool
 glassmere-core   fn Menu::new(entries: impl IntoIterator<Item = MenuEntry>) -> Self
 glassmere-core   fn MenuEntry::submenu(label: impl Into<String>, entries: impl IntoIterator<Item = MenuEntry>) -> Self
+glassmere-core   fn MenuItem::checked(mut self, checked: bool) -> Self
 glassmere-core   fn MenuItem::command(command: &crate::Command) -> Self
 glassmere-core   fn MenuItem::disabled(label: impl Into<String>) -> Self
+glassmere-core   fn MenuItem::icon(mut self, icon: crate::Icon) -> Self
 glassmere-core   fn MenuItem::new(label: impl Into<String>) -> Self
 glassmere-core   fn MenuItem::separator() -> Self
 glassmere-core   fn MessageSender::send_blocking(&self, message: T) -> Result<(), SendError<T>> #[cfg(feature = "std")] [impl<T> MessageSender<T>]
@@ -1194,6 +1209,7 @@ glassmere-core   fn StyleSheet::rebase(&mut self, directory: &std::path::Path) #
 glassmere-core   fn Switch::new(label: impl Into<String>) -> Self
 glassmere-core   fn Switch::style(mut self, style: Style) -> Self
 glassmere-core   fn Tab::closable(label: impl Into<String>) -> Self
+glassmere-core   fn Tab::icon(mut self, icon: crate::Icon) -> Self
 glassmere-core   fn Tab::new(label: impl Into<String>) -> Self
 glassmere-core   fn TabStyle::new(tab: Style, active: Style) -> Self
 glassmere-core   fn TaskSender::cancelled(&self) -> bool #[cfg(feature = "std")] [impl<K: Clone, T> TaskSender<K, T>]
@@ -1295,6 +1311,7 @@ glassmere-core   fn Transition::new(milliseconds: u64) -> Self
 glassmere-core   fn Tray::new(tooltip: impl Into<String>) -> Self
 glassmere-core   fn Tray::with_icon(mut self, icon: Image) -> Self
 glassmere-core   fn Tray::with_menu(mut self, menu: Menu) -> Self
+glassmere-core   fn TreeItem::icon(mut self, icon: crate::Icon) -> Self
 glassmere-core   fn TreeItem::new(id: ItemId, label: impl Into<String>) -> Self
 glassmere-core   fn TreeItem::parent(mut self, parent: ItemId) -> Self
 glassmere-core   fn TreeModel::item(&self, id: ItemId) -> Option<&TreeItem>
@@ -2104,6 +2121,7 @@ glassmere-core struct GridColumn #[derive(Clone, Debug)]
 glassmere-core struct GridColumns #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, Default, PartialEq)]
 glassmere-core struct GridState #[derive(Clone, Debug, Default)] (private fields)
 glassmere-core struct HighlightSpan #[derive(Clone, Debug, PartialEq)]
+glassmere-core struct Icon #[derive(Clone, Debug, Eq, PartialEq)] (private fields)
 glassmere-core struct ImageOptions #[derive(Clone, Debug, Default, PartialEq)]
 glassmere-core struct Indentation #[derive(Clone, Debug, Eq, PartialEq)]
 glassmere-core struct InlineRun #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -2297,6 +2315,7 @@ glassmere-core use GridState = collection::GridState
 glassmere-core use HUGE_CHILDREN = tree::diagnostics::HUGE_CHILDREN
 glassmere-core use HighlightSpan = text_area::HighlightSpan
 glassmere-core use Highlighter = text_area::Highlighter #[cfg(feature = "std")]
+glassmere-core use Icon = image::Icon
 glassmere-core use ImageFit = image::ImageFit
 glassmere-core use ImageOptions = image::ImageOptions
 glassmere-core use ImageSource = image::ImageSource
@@ -2640,6 +2659,7 @@ glassmere-scene impl Default for Affine
 glassmere-scene impl Default for Fill
 glassmere-scene impl Default for Stroke
 glassmere-scene impl Default for TextStyle
+glassmere-scene impl Eq for Image
 glassmere-scene impl From<Color> for Fill
 glassmere-scene impl PartialEq for Image
 glassmere-scene impl TextMeasurer for MonospaceMeasurer

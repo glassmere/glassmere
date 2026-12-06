@@ -29,6 +29,13 @@ pub struct MenuItem {
     pub enabled: bool,
     /// Written along the end edge of the item, such as `Ctrl+S`.
     pub hint: String,
+    /// A picture at the start of the item. `None` unless set.
+    pub icon: Option<crate::Icon>,
+    /// Whether the item is a check item, and whether it is checked: a check
+    /// mark at its start when `Some(true)`, nothing when `Some(false)`, and
+    /// assistive technology is told either way. `None`, the default, is an
+    /// ordinary item. A checked item shows the mark in place of its icon.
+    pub checked: Option<bool>,
 }
 
 impl Default for MenuItem {
@@ -45,6 +52,8 @@ impl MenuItem {
             label: label.into(),
             enabled: true,
             hint: String::new(),
+            icon: None,
+            checked: None,
         }
     }
     /// A disabled item with the given label and no hint.
@@ -62,10 +71,39 @@ impl MenuItem {
     /// Whether this is [`MenuItem::separator`]: an empty label and nothing
     /// that could be chosen.
     pub(crate) fn is_separator(&self) -> bool {
-        !self.enabled && self.label.is_empty() && self.hint.is_empty()
+        !self.enabled
+            && self.label.is_empty()
+            && self.hint.is_empty()
+            && self.icon.is_none()
+            && self.checked.is_none()
     }
-    /// A menu item for a command: its label, whether it is enabled, and its
-    /// shortcut as the hint. Pass `Ui::command(&command)` to honour a binding
+
+    /// Sets the picture at the start of the item.
+    pub fn icon(mut self, icon: crate::Icon) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    /// Makes this a check item, checked or not; see [`MenuItem::checked`].
+    pub fn checked(mut self, checked: bool) -> Self {
+        self.checked = Some(checked);
+        self
+    }
+
+    /// Room at the start of every item of a menu for an icon or a check
+    /// mark, when any of them has one, so that their labels line up.
+    pub(crate) fn lead(items: &[Self]) -> f32 {
+        if items
+            .iter()
+            .any(|item| item.icon.is_some() || item.checked.is_some())
+        {
+            crate::ui::ICON_LEAD
+        } else {
+            0.0
+        }
+    }
+    /// A menu item for a command: its label, whether it is enabled, its
+    /// shortcut as the hint, and its icon and check state. Pass `Ui::command(&command)` to honour a binding
     /// the user changed.
     pub fn command(command: &crate::Command) -> Self {
         Self {
@@ -75,6 +113,8 @@ impl MenuItem {
                 .shortcut
                 .as_ref()
                 .map_or_else(String::new, crate::Shortcut::describe),
+            icon: command.icon.clone(),
+            checked: command.checked,
         }
     }
 }
@@ -321,6 +361,8 @@ pub(crate) enum Control {
         items: Vec<MenuItem>,
         /// The mark at its end edge that says it opens.
         hint: String,
+        /// Room at the start, as for the other items of its menu.
+        lead: f32,
     },
     /// A button the keyboard skips because the field beside it has the keys.
     Stepper,
@@ -456,6 +498,8 @@ pub(crate) enum Control {
         index: usize,
         selected: bool,
         closable: bool,
+        /// Drawn before the label, in room the tab keeps for it.
+        icon: Option<crate::Icon>,
     },
     TabPanel,
     Split {
@@ -548,6 +592,13 @@ pub(crate) enum Control {
     Choice {
         /// Written along the end edge, such as a shortcut.
         hint: String,
+        /// Drawn at the start, in the room `lead` keeps.
+        icon: Option<crate::Icon>,
+        /// A check item, and whether it is checked.
+        checked: Option<bool>,
+        /// Room at the start for an icon or a check mark, the same for every
+        /// item of the menu so that their labels line up.
+        lead: f32,
         index: usize,
         selected: bool,
         menu: bool,
@@ -602,6 +653,18 @@ pub(crate) enum Control {
 /// What input did to a control since it was last declared. The tree queues
 /// one per node, and the control's next declaration takes it and turns it
 /// into the application's message.
+impl Control {
+    /// The room at the start of a menu row or a tab for an icon or a check
+    /// mark, which the text comes after.
+    pub(crate) fn lead(&self) -> f32 {
+        match self {
+            Self::Choice { lead, .. } | Self::Submenu { lead, .. } => *lead,
+            Self::Tab { icon: Some(_), .. } => crate::ui::ICON_LEAD,
+            _ => 0.0,
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub(crate) enum ControlUpdate {
     Text(String),

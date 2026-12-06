@@ -229,6 +229,12 @@ impl Node {
                 .is_some_and(|widget| widget.semantics.role.is_pressed()))
     }
 
+    /// The room at the start of a menu row or a tab for an icon or a check
+    /// mark.
+    pub(super) fn lead(&self) -> f32 {
+        self.control.lead()
+    }
+
     pub(super) fn semantics(&self) -> Semantics {
         if let Some(widget) = &self.custom {
             let mut semantics = widget.semantics.clone();

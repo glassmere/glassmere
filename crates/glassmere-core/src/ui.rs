@@ -380,6 +380,11 @@ pub(crate) enum Kind {
 pub(crate) const SWITCH_TRACK: (f32, f32) = (40.0, 22.0);
 /// The side of a checkbox's box and of a radio button's ring.
 pub(crate) const MARK: f32 = 18.0;
+/// The side of an [`Icon`](crate::Icon) in a menu item, a tab or a tree row.
+pub(crate) const ICON: f32 = 16.0;
+/// The room an icon or a check mark takes at the start of a row: the icon
+/// and the gap after it.
+pub(crate) const ICON_LEAD: f32 = ICON + 8.0;
 
 impl Kind {
     /// Whether the node only holds others, so its box is laid out by its

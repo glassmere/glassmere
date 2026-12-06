@@ -266,6 +266,7 @@ fn explorer(files: &[ProjectFile]) -> TreeModel {
                     id: ItemId(index as u64),
                     parent,
                     label: (*part).into(),
+                    ..TreeItem::default()
                 });
                 break;
             }
@@ -282,6 +283,7 @@ fn explorer(files: &[ProjectFile]) -> TreeModel {
                         id: ItemId(DIRECTORY + directories.len() as u64 - 1),
                         parent,
                         label: (*part).into(),
+                        ..TreeItem::default()
                     });
                     directories.len() - 1
                 });

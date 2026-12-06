@@ -94,6 +94,7 @@ impl Context {
             checked: match node.control {
                 Control::Checkbox { checked, .. } => Some(checked),
                 Control::Switch { on, .. } => Some(on),
+                Control::Choice { checked, .. } => checked,
                 _ => node.custom.as_ref().and_then(|widget| widget.semantics.checked),
             },
             selected: match node.control {

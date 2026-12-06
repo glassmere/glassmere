@@ -180,7 +180,7 @@ impl Measurement {
         measurer: &mut impl TextMeasurer,
     ) -> Self {
         let mut measured = Self::text_only(element, text_style, measurer);
-        measured.size.width += element.kind.indicator_width();
+        measured.size.width += element.kind.indicator_width() + element.control.lead();
         measured
     }
 

@@ -460,6 +460,7 @@ fn tree_heights_follow_their_items_as_the_tree_expands() {
         id: ItemId(id),
         parent: parent.map(ItemId),
         label: format!("Item {id}"),
+        ..TreeItem::default()
     };
     let mut model = TreeModel::new(vec![
         item(1, None),

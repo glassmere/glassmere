@@ -541,6 +541,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         id: ItemId(id),
         parent: parent.map(ItemId),
         label: label.into(),
+        ..TreeItem::default()
     };
     let tree = TreeModel::new(vec![
         node(1, None, "Backlog"),

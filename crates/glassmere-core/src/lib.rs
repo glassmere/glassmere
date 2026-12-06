@@ -76,7 +76,7 @@ pub use events::{EventArea, UiEvent};
 pub use focus::{DialogOptions, FocusScope};
 pub use glassmere_scene::{FontFamily, TextAlign, TextSpan, TextStyle, TextWrap};
 pub use glassmere_scene::{MonospaceMeasurer, TextMeasurer};
-pub use image::{BackgroundImage, ImageFit, ImageOptions, ImageSource, ImageTint};
+pub use image::{BackgroundImage, Icon, ImageFit, ImageOptions, ImageSource, ImageTint};
 pub use locale_format::{Date, DateStyle, LocaleFormat, Time, Weekday};
 #[cfg(feature = "std")]
 pub use mailbox::{Mailbox, MessageSender, message_channel};

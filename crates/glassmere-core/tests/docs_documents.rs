@@ -330,6 +330,7 @@ fn tree_models_reject_what_the_error_docs_say() {
         id: ItemId(id),
         parent: parent.map(ItemId),
         label: format!("item {id}"),
+        ..TreeItem::default()
     };
     assert_eq!(
         TreeModel::new(vec![item(1, None), item(1, None)]).err(),

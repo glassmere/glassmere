@@ -608,6 +608,7 @@ fn outline() -> Harness<Outline> {
         id: ItemId(id),
         parent: parent.map(ItemId),
         label: label.into(),
+        ..TreeItem::default()
     };
     Harness::app(
         Size::new(640.0, 480.0),

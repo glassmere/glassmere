@@ -297,6 +297,7 @@ fn list_and_tree_rows_are_numbered_from_zero_and_nested_from_one() {
         id: ItemId(id),
         parent: parent.map(ItemId),
         label: format!("Node {id}"),
+        ..TreeItem::default()
     };
     let tree = TreeModel::new(vec![item(1, None), item(2, Some(1)), item(4, None)]).unwrap();
     let driven = Driven::new(

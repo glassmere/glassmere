@@ -113,6 +113,8 @@ pub struct Tab {
     /// Delete on the focused tab, is reported to the handler given to
     /// `Ui::tabs_close`; the tab is not removed by the framework.
     pub closable: bool,
+    /// A picture before the label. `None` unless set.
+    pub icon: Option<crate::Icon>,
 }
 
 impl Tab {
@@ -120,7 +122,7 @@ impl Tab {
     pub fn new(label: impl Into<String>) -> Self {
         Self {
             label: label.into(),
-            closable: false,
+            ..Self::default()
         }
     }
     /// A tab with `label` and a close button.
@@ -128,7 +130,14 @@ impl Tab {
         Self {
             label: label.into(),
             closable: true,
+            ..Self::default()
         }
+    }
+
+    /// Sets the picture before the label.
+    pub fn icon(mut self, icon: crate::Icon) -> Self {
+        self.icon = Some(icon);
+        self
     }
 }
 

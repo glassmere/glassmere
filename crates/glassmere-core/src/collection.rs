@@ -115,6 +115,12 @@ pub trait ListModel {
     fn row_heights(&self) -> Option<&RowHeights> {
         None
     }
+    /// The picture `Ui::tree_view` draws before the text of row `index`, or
+    /// `None`, the default, for none. A [`TreeModel`] gives each row the
+    /// [`TreeItem::icon`] it was made with.
+    fn icon(&self, _index: usize) -> Option<crate::Icon> {
+        None
+    }
 }
 
 /// Heights of the rows that are not [`VirtualListOptions::row_height`],
@@ -497,6 +503,9 @@ pub struct TreeItem {
     pub parent: Option<ItemId>,
     /// The text shown for the row.
     pub label: String,
+    /// The picture before the text, such as a file's or a folder's.
+    /// `None` unless set.
+    pub icon: Option<crate::Icon>,
 }
 
 impl TreeItem {
@@ -506,7 +515,14 @@ impl TreeItem {
             id,
             parent: None,
             label: label.into(),
+            icon: None,
         }
+    }
+
+    /// Sets the picture before the row's text.
+    pub fn icon(mut self, icon: crate::Icon) -> Self {
+        self.icon = Some(icon);
+        self
     }
 
     /// Nests the row under `parent`, which must be an item of the same tree.
@@ -668,6 +684,9 @@ impl ListModel for TreeModel {
     }
     fn label(&self, index: usize) -> String {
         self.items[&self.item_id(index)].label.clone()
+    }
+    fn icon(&self, index: usize) -> Option<crate::Icon> {
+        self.items[&self.item_id(index)].icon.clone()
     }
     fn depth(&self, index: usize) -> usize {
         self.depths[index]

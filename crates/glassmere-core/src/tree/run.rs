@@ -768,7 +768,9 @@ impl Context {
         let text_changed = !text_same
             || !text_style_same
             // Bold, italic and code runs change advances without changing the text.
-            || (element.kind == Kind::RichText && !control_same);
+            || (element.kind == Kind::RichText && !control_same)
+            // Room for an icon is measured with the text.
+            || (!control_same && node.control.lead() != element.control.lead());
         let mut changed = Dirty::empty();
         if paint_changed {
             changed |= Dirty::PAINT;

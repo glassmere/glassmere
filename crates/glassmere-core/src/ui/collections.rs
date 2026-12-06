@@ -94,13 +94,57 @@ impl<'a, Msg: 'static> Ui<'a, Msg> {
                 Some(false) => "▸",
                 None => " ",
             };
-            ui.label_at(
-                "label",
-                format!("{prefix}  {}", model.label(index)),
+            let Some(icon) = model.icon(index) else {
+                ui.label_at(
+                    "label",
+                    format!("{prefix}  {}", model.label(index)),
+                    Style {
+                        width: Length::Percent(1.0),
+                        padding: 6.0,
+                        ..Style::default()
+                    },
+                );
+                return;
+            };
+            // The mark, the picture, then the text, which still names the
+            // row: the picture is left out of the accessibility tree.
+            ui.row_at(
+                "$icon-row",
                 Style {
                     width: Length::Percent(1.0),
-                    padding: 6.0,
+                    gap: 0.0,
+                    align_items: crate::Align::Center,
                     ..Style::default()
+                },
+                |ui| {
+                    ui.label_at(
+                        "mark",
+                        format!("{prefix}  "),
+                        Style {
+                            padding: 6.0,
+                            ..Style::default()
+                        },
+                    );
+                    ui.image(
+                        icon.image(),
+                        crate::ImageOptions::default()
+                            .tint(icon.tint_mode())
+                            .style(Style {
+                                width: Length::Px(crate::ui::ICON),
+                                height: Length::Px(crate::ui::ICON),
+                                shrink: 0.0,
+                                ..Style::default()
+                            }),
+                    );
+                    ui.label_at(
+                        "label",
+                        model.label(index),
+                        Style {
+                            grow: 1.0,
+                            padding: 6.0,
+                            ..Style::default()
+                        },
+                    );
                 },
             );
         });
