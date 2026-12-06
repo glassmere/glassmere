@@ -2,7 +2,9 @@
 //! application owns: the view declares what the document shows, and every
 //! edit is sent to the application as a `RichOp`.
 
-use super::*;
+use crate::controls::{Control, ControlUpdate};
+use crate::ui::*;
+use crate::Style;
 use crate::app::Handler;
 use crate::rich_editor::{RichOp, views};
 use crate::{

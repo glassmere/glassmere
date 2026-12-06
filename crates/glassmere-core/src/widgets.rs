@@ -12,8 +12,11 @@ pub(crate) mod dock;
 pub(crate) mod mark;
 pub(crate) mod progress;
 pub(crate) mod radio;
+pub(crate) mod rich_editor;
 pub(crate) mod slider;
 pub(crate) mod spinner;
 pub(crate) mod split;
 pub(crate) mod switch;
 pub(crate) mod tabs;
+#[cfg(feature = "std")]
+pub(crate) mod text_area;
