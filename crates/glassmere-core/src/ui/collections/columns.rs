@@ -134,7 +134,7 @@ impl ColumnPlan {
         // Filled like the rows, so that the bar is the grid's last line
         // rather than a thumb adrift under it.
         ui.row_at("$hbar", line.clone().background(fill), |ui| {
-            ui.label_at("$frozen", "", line.clone().width(Length::Px(frozen)));
+            ui.spacer_at("$frozen", line.clone().width(Length::Px(frozen)));
             ui.container_at("$track", line.clone().width(Length::Px(self.view)), |ui| {
                 let thumb = Style::default()
                     .offset(x, 1.0)

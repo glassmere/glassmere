@@ -65,7 +65,9 @@ Over a widget that takes a press the pointer is a hand, over a text field or sel
 
 `Theme::dark()` and `Theme::light()` are the two built in. Every colour is a named token:
 
-`window`, `surface`, `popup`, `control`, `control-hover`, `control-pressed`, `control-disabled`, `text`, `text-muted`, `text-disabled`, `accent`, `focus`, `selection`, `highlight`, `selection-inactive`, `row`, `row-alternate`, `track`, `thumb`, `scrollbar`, `scrim`.
+`window`, `surface`, `popup`, `control`, `control-hover`, `control-pressed`, `control-disabled`, `text`, `text-muted`, `text-disabled`, `accent`, `focus`, `selection`, `highlight`, `selection-inactive`, `row`, `row-alternate`, `track`, `thumb`, `scrollbar`, `scrim`, `success`, `warning`, `danger`.
+
+`success`, `warning` and `danger` mark toasts of those kinds (`accent` marks an informational one), and are there for an application's own status colours too, so that `token danger #c0392b` in a stylesheet changes them everywhere.
 
 `Theme::token` and `Theme::set_token` read and write them by name. `Effects::set_theme` changes the theme at run time. `AppOptions::theme` is `ThemeChoice::System` (follows the OS light or dark setting) or `ThemeChoice::Fixed(theme)`.
 
@@ -198,6 +200,8 @@ A container is transparent to the pointer: only widgets that take a press, a key
 ## Sharing space: grow, shrink and basis
 
 `grow` and `shrink` start from the size a child has along the row (or column): its `width`, or its content. Two children with `grow(1.0)` share what is left after their own sizes, so a child with more in it ends up wider. For equal shares whatever the content, as `flex: 1` gives on the web, use `Style::flex(1.0)` (stylesheet `flex: 1`): it grows by that factor, shrinks, and starts from a `basis` of 0. `Style::basis(Length::Px(120.0))` (stylesheet `basis: 120`) is the size to start from when you want one of your own, and it wins over `width`. Children of `Style::flex(1.0)` and `Style::flex(2.0)` split a row one to two.
+
+`ui.spacer(Style::default().grow(1.0))` between two children of a row pushes the second to the far end, as a toolbar's last buttons are; `ui.spacer(Style::default().width(Length::Px(8.0)))` is a fixed gap. A spacer draws nothing, takes no input and is not reported to assistive technology, which is why it is better than an empty label.
 
 ## Coming from CSS
 

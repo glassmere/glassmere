@@ -513,6 +513,7 @@ glassmere-core   field Theme::control: Color
 glassmere-core   field Theme::control_disabled: Color
 glassmere-core   field Theme::control_hover: Color
 glassmere-core   field Theme::control_pressed: Color
+glassmere-core   field Theme::danger: Color
 glassmere-core   field Theme::focus: Color
 glassmere-core   field Theme::font_family: FontFamily
 glassmere-core   field Theme::font_size: f32
@@ -525,12 +526,14 @@ glassmere-core   field Theme::scrim: Color
 glassmere-core   field Theme::scrollbar: Color
 glassmere-core   field Theme::selection: Color
 glassmere-core   field Theme::selection_inactive: Color
+glassmere-core   field Theme::success: Color
 glassmere-core   field Theme::surface: Color
 glassmere-core   field Theme::text: Color
 glassmere-core   field Theme::text_disabled: Color
 glassmere-core   field Theme::text_muted: Color
 glassmere-core   field Theme::thumb: Color
 glassmere-core   field Theme::track: Color
+glassmere-core   field Theme::warning: Color
 glassmere-core   field Theme::window: Color
 glassmere-core   field Time::hour: u8
 glassmere-core   field Time::minute: u8
@@ -1359,6 +1362,7 @@ glassmere-core   fn Ui::scroll(&mut self, style: Style, content: impl FnOnce(&mu
 glassmere-core   fn Ui::set_menu(&mut self, menu: crate::Menu) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::set_tray(&mut self, tray: Option<crate::Tray>) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::slider(&mut self, label: impl Into<String>, value: f64, range: RangeInclusive<f64>, step: f64, on_change: impl Fn(f64) -> M + 'static) -> Response<'a> #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
+glassmere-core   fn Ui::spacer(&mut self, style: Style) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::spinner(&mut self, spinner: impl Into<Spinner>) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::split(&mut self, ratio: f32, axis: Axis, options: SplitOptions, on: impl Fn(f32) -> M + 'static, first: impl FnOnce(&mut Ui<'_, M>), second: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::switch(&mut self, switch: impl Into<Switch>, on: bool, on_toggle: impl Fn(bool) -> M) -> Response<'a> #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
@@ -1804,7 +1808,7 @@ glassmere-core const LAYER_AREA: f32
 glassmere-core const RELAYOUT_FRAMES: u32
 glassmere-core const REPAINT_FRAMES: u32
 glassmere-core const REPAINT_MIN_NODES: usize
-glassmere-core const TOKENS: [&str; 21]
+glassmere-core const TOKENS: [&str; 24]
 glassmere-core const TOOLTIP_DELAY: Duration
 glassmere-core const UNSTABLE_ID_FRAMES: u8
 glassmere-core enum Action #[derive(Clone, Debug)] #[non_exhaustive]

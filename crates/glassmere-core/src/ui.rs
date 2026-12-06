@@ -1176,6 +1176,17 @@ impl<'a, M: 'static> Ui<'a, M> {
         self.group(key, Kind::Container, style, content);
     }
 
+    /// An empty box that only takes room: a fixed gap when `style` gives it a
+    /// width or a height, or with `grow(1.0)` the space that pushes what
+    /// follows to the far end of a row. It draws nothing, takes no input and
+    /// is left out of the accessibility tree (its style is made `hidden`), so
+    /// a screen reader does not meet an empty node where an empty label would
+    /// have been.
+    #[track_caller]
+    pub fn spacer(&mut self, style: Style) {
+        self.container(style.hidden(true), |_| {});
+    }
+
     /// A vertical scroll viewport. Give it a constrained height. Positive wheel
     /// deltas move toward the end; offsets survive keyed reconciliation.
     #[track_caller]
