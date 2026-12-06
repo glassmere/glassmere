@@ -344,6 +344,13 @@ impl App for Controls {
                 });
                 ui.column(choice_column, |ui| {
                     ui.label(Label::new("02 / Choices & actions").style(bold));
+                    // The readout sits above the controls so it stays in view, and in the
+                    // accessibility tree, on a short screen: the desktop scripts read it.
+                    ui.label(format!(
+                        "State: {} / {} / {:.0} / {}",
+                        self.notifications, self.mode, self.volume, self.theme
+                    ));
+                    ui.label(format!("Fields: {} kg / {}", self.quantity, self.city));
                     ui.checkbox("Notifications", self.notifications, Msg::Notify);
                     ui.switch("Airplane mode", self.airplane, Msg::Airplane);
                     pill(ui, "Notify on mention", self.notifications, Msg::Notify);
@@ -375,11 +382,6 @@ impl App for Controls {
                     ui.autocomplete("City", &self.city, &matches, Msg::City);
                     ui.menu("Actions", &actions(), Msg::Action);
                     ui.label(format!("Last action: {}", self.action));
-                    ui.label(format!(
-                        "State: {} / {} / {:.0} / {}",
-                        self.notifications, self.mode, self.volume, self.theme
-                    ));
-                    ui.label(format!("Fields: {} kg / {}", self.quantity, self.city));
                 });
             });
             ui.label(
