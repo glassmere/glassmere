@@ -199,7 +199,7 @@ impl Application {
                         self.options.reduced_motion,
                     );
                     // Windows is asked on the spot; the next frame applies it.
-                    let (seen, text) = super::system_text(self.options.follow_system_text_size);
+                    let (seen, text) = super::system_text(self.text_follows);
                     self.text_seen = seen;
                     if self.system_text != text {
                         self.system_text = text;

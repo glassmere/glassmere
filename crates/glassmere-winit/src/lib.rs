@@ -319,7 +319,9 @@ pub struct AppOptions {
     /// factor. As in Chromium and Electron, the whole view grows with it,
     /// text and the boxes around it alike, so a layout made for 100% still
     /// fits. On by default; `false` draws at the screen's scale and the
-    /// application's zoom alone. macOS has no such setting.
+    /// application's zoom alone. On X11 GNOME already counts the setting
+    /// into the screen's scale, so it is not applied again, and macOS has no
+    /// such setting. A change is taken when a window gains focus.
     pub follow_system_text_size: bool,
 }
 

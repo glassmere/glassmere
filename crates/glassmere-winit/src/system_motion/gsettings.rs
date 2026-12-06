@@ -218,7 +218,7 @@ impl<T: Copy + PartialEq + Send + 'static> Probe<T> {
         // either.
         let running = Running(self);
         thread::Builder::new()
-            .name("glassmere-motion".into())
+            .name("glassmere-gsettings".into())
             .spawn(move || {
                 let _running = running;
                 if self.store(read()) {
