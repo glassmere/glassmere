@@ -199,6 +199,26 @@ impl App for Theming {
                     }));
                 });
             });
+            // What the tokens look like to someone who has to read them:
+            // `Theme::contrast_issues` checks the pairs the controls draw one
+            // on the other. Set `token text-muted #3a4250` in the stylesheet
+            // and watch it show up here.
+            ui.container(panel.clone(), |ui| {
+                ui.label(Label::new("Contrast").style(bold.clone()));
+                let issues = theme.contrast_issues();
+                if issues.is_empty() {
+                    ui.label(
+                        Label::new("Every token pair the controls use meets WCAG AA.")
+                            .style(muted.clone()),
+                    );
+                }
+                for issue in issues {
+                    ui.label(format!(
+                        "{} on {}: {:.1}:1, needs {:.1}:1",
+                        issue.foreground, issue.background, issue.ratio, issue.minimum
+                    ));
+                }
+            });
             ui.container(panel, |ui| {
                 ui.label(Label::new("Typed classes and state overrides in Rust").style(bold));
                 ui.row(Style::default().gap(12.0), |ui| {
