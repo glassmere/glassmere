@@ -638,6 +638,7 @@ impl<'a, M: 'static> Ui<'a, M> {
             children: child.elements,
             custom: None,
             tooltip: None,
+            field: None,
             control: Control::Popover,
         };
         if let Some(anchor) = self.declared() {

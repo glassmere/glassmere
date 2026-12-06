@@ -787,6 +787,10 @@ impl Context {
         if node.enabled != element.enabled || !control_same || node.tooltip != element.tooltip {
             changed |= Dirty::ACCESSIBILITY;
         }
+        // The error outline is painted from it.
+        if node.field != element.field {
+            changed |= Dirty::ACCESSIBILITY | Dirty::PAINT;
+        }
         if node.tooltip != element.tooltip {
             self.pending |= Dirty::ACCESSIBILITY;
             // The bubble on show is drawn from it.
@@ -882,6 +886,9 @@ impl Context {
         node.style = core::mem::take(&mut element.style);
         node.resolved = resolved;
         node.tooltip = element.tooltip.take();
+        if node.field.is_some() || element.field.is_some() {
+            node.field = element.field.take();
+        }
         node.enabled = element.enabled;
         if node.custom.is_some() || element.custom.is_some() {
             node.custom = element.custom.take();
@@ -1054,6 +1061,7 @@ impl Context {
                 )
                 .then(|| Box::new(ScopeState::default())),
                 tooltip: element.tooltip,
+                field: element.field,
             },
         );
         // Popovers and autofocus scopes take focus when they appear.

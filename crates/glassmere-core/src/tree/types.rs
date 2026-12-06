@@ -247,8 +247,15 @@ pub struct NodeSnapshot {
     pub is_popup: bool,
     /// A modal dialog layer; assistive technology treats it as modal.
     pub modal: bool,
-    /// Tooltip text, exposed as the accessible description.
+    /// The accessible description: the error or help of the form field the
+    /// node is the control of, else its tooltip text.
     pub description: Option<String>,
+    /// The node is the control of a form field with an error; see
+    /// [`FormField::error`](crate::FormField::error).
+    pub invalid: bool,
+    /// The node is the control of a form field that must be filled in; see
+    /// [`FormField::required`](crate::FormField::required).
+    pub required: bool,
     /// Splitter dividers report the axis their panes are laid out along, and
     /// a data grid column sizer reports `Horizontal`.
     pub orientation: Option<crate::Axis>,

@@ -626,6 +626,16 @@ impl Context {
         }
         self.paint_scrollbars(id, &mut scene);
         self.paint_strip_edges(id, &mut scene);
+        // A form field's control is outlined while its value is invalid,
+        // and the focus ring takes its place while it shows.
+        if !self.ring_shown(id)
+            && node
+                .field
+                .as_ref()
+                .is_some_and(|field| field.error.is_some())
+        {
+            stroke_inside(node.bounds, radius, 1.5, self.theme.danger, 0.0, &mut scene);
+        }
         // After the node and its children, so that neither hides it; what a
         // calendar marks its days with stays on top.
         if focused {
