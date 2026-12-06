@@ -125,7 +125,13 @@ impl<'a, M: 'static> Ui<'a, M> {
         }
         let children = inner.elements;
         self.push(Element {
-            text: format!("{}: {low:.2} \u{2013} {high:.2}", slider.label),
+            text: {
+                let decimals = crate::controls::step_decimals(step);
+                format!(
+                    "{}: {low:.decimals$} \u{2013} {high:.decimals$}",
+                    slider.label
+                )
+            },
             style: slider.style.unwrap_or(Style {
                 width: Length::Px(280.0),
                 max_width: Length::Percent(1.0),

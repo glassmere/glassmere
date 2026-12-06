@@ -114,15 +114,22 @@ fn both_scrollbars_show_only_where_there_is_somewhere_to_go() {
     let bars = thumbs(&context);
     assert_eq!(bars.len(), 2);
     let across = bars.iter().find(|bar| bar.height == 4.0).unwrap();
-    // A third of the content is in view, so the thumb is a third of the track.
-    assert_eq!((across.x, across.y, across.width), (0.0, 196.0, 100.0));
+    // A third of the content is in view, so the thumb is a third of the
+    // track. The track keeps 2 px from the edges and stops short of the
+    // corner the vertical bar runs into: 300 - 2 * 2 - 10.
+    let track = 286.0;
+    assert_eq!((across.x, across.y), (2.0, 194.0));
+    assert!((across.width - track / 3.0).abs() < 0.01, "{across:?}");
     context.action(find(&context, &["view"]), Action::ScrollToX(600.0));
     frame(&mut context, wide);
     let across = thumbs(&context)
         .into_iter()
         .find(|bar| bar.height == 4.0)
         .unwrap();
-    assert_eq!(across.x, 200.0);
+    assert!(
+        (across.x - (2.0 + track * 2.0 / 3.0)).abs() < 0.01,
+        "{across:?}"
+    );
 
     // Wrapped text and full-width children do not overflow: no sideways bar.
     let mut context = Context::new();
@@ -252,7 +259,10 @@ fn right_to_left_views_overflow_and_scroll_from_the_right() {
         .into_iter()
         .find(|bar| bar.height == 4.0)
         .unwrap();
-    assert_eq!(across.x + across.width, view_bounds.x + view_bounds.width);
+    assert_eq!(
+        across.x + across.width,
+        view_bounds.x + view_bounds.width - 2.0
+    );
 
     // Scrolling physically left goes toward the end of the content.
     context.action(view, Action::ScrollByX(-250.0));
@@ -304,7 +314,8 @@ fn a_scrollbar_thumb_drags_and_its_track_pages() {
         .into_iter()
         .find(|bar| bar.x > 280.0)
         .unwrap();
-    assert_eq!((down.x, down.width), (292.0, 8.0));
+    // Clear of the edge by 2 px.
+    assert_eq!((down.x, down.width), (290.0, 8.0));
 
     // Taken in the middle, the thumb follows the pointer and stops at the end.
     press(
@@ -329,12 +340,16 @@ fn a_scrollbar_thumb_drags_and_its_track_pages() {
     context.event(Event::PointerUp);
     assert_eq!(offsets(&context), (0.0, maximum - 200.0));
 
-    // Sideways: a third of the track is the thumb, so dragging it 100 px is a
-    // third of the way along the content.
+    // Sideways: dragging the thumb half the room it has to travel is half
+    // the way along the content.
+    let travel = 286.0 * 2.0 / 3.0;
     press(&mut context, Point { x: 50.0, y: 198.0 });
-    context.event(Event::PointerMoved(Point { x: 150.0, y: 150.0 }));
+    context.event(Event::PointerMoved(Point {
+        x: 50.0 + travel / 2.0,
+        y: 150.0,
+    }));
     context.event(Event::PointerUp);
-    assert_eq!(offsets(&context).0, 300.0);
+    assert!((offsets(&context).0 - 300.0).abs() < 0.01);
     press(&mut context, Point { x: 280.0, y: 198.0 });
     context.event(Event::PointerUp);
     assert_eq!(offsets(&context).0, 600.0);
@@ -356,11 +371,11 @@ fn a_right_to_left_scrollbar_drags_toward_the_start() {
         },
     );
     context.event(Event::PointerMoved(Point {
-        x: right - 150.0,
+        x: right - 50.0 - 286.0 / 3.0,
         y: 198.0,
     }));
     context.event(Event::PointerUp);
-    assert_eq!(offsets(&context).0, 300.0);
+    assert!((offsets(&context).0 - 300.0).abs() < 0.01);
     // The vertical bar is on the left edge.
     press(
         &mut context,
@@ -371,4 +386,38 @@ fn a_right_to_left_scrollbar_drags_toward_the_start() {
     );
     context.event(Event::PointerUp);
     assert_eq!(offsets(&context).1, 200.0);
+}
+
+/// What a bordered view scrolls is cut inside its border, so that it never
+/// slides over the border, and its bar keeps clear of the border too.
+#[test]
+fn a_bordered_view_cuts_its_content_inside_the_border() {
+    let mut context = Context::new();
+    let view = |ui: &mut Ui<'_>| {
+        ui.keyed("view", |ui| {
+            ui.scroll(sized(300.0, 200.0).border(3.0), |ui| {
+                ui.label(Label::new("").style(sized(10.0, 900.0)));
+            })
+        });
+    };
+    frame(&mut context, view);
+    let inside = Rect {
+        x: 3.0,
+        y: 3.0,
+        width: 294.0,
+        height: 194.0,
+    };
+    assert!(
+        context
+            .scene()
+            .primitives
+            .iter()
+            .any(|primitive| *primitive == Primitive::PushClip(inside)),
+        "no clip inside the border"
+    );
+    let down = thumbs(&context)[0];
+    assert_eq!(
+        (down.x + down.width, down.y),
+        (300.0 - 3.0 - 2.0, 3.0 + 2.0)
+    );
 }

@@ -1358,7 +1358,10 @@ fn shadow(value: &str) -> Result<crate::Shadow, String> {
     Ok(crate::Shadow {
         color: color(hex)?,
         offset: (number(words[0])?, number(words[1])?),
-        blur: number(words[2])?,
+        // As in CSS's `box-shadow`, the blur radius is twice the standard
+        // deviation, which is what `Shadow::blur` holds; so a value copied
+        // from CSS looks the same.
+        blur: number(words[2])? / 2.0,
         spread: words
             .get(3)
             .map(|spread| number(spread))

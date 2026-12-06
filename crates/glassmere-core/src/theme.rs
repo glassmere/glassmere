@@ -60,12 +60,21 @@ pub struct Theme {
     /// colour of its own.
     pub track: Color,
     /// What moves in a track: the knob of a slider, and of a switch that is
-    /// off. A switch that is on draws its knob in `window`.
+    /// off unless `thumb` is the accent, where an off knob would read as on
+    /// and takes `window` instead. A switch that is on draws its knob in
+    /// `window`.
     pub thumb: Color,
     /// Scroll bar thumbs.
     pub scrollbar: Color,
     /// Translucent cover behind modal dialogs.
     pub scrim: Color,
+    /// The edge of what floats over the window: drop-down lists, menus,
+    /// popovers, tooltips and dialogs, so that they stand apart from what
+    /// they cover even where `popup` is close to it.
+    pub popup_border: Color,
+    /// The colour of the shadow those cast. Its alpha is how dark the
+    /// shadow is where it is darkest.
+    pub shadow: Color,
     /// Something that went well: the mark of a success toast.
     pub success: Color,
     /// Something that needs attention: the mark of a warning toast.
@@ -105,6 +114,8 @@ impl Theme {
             thumb: Color::WHITE,
             scrollbar: Color::rgb(100, 116, 139),
             scrim: Color(2, 6, 23, 150),
+            popup_border: Color::rgb(61, 79, 99),
+            shadow: Color(0, 0, 0, 120),
             success: Color::rgb(52, 199, 123),
             warning: Color::rgb(245, 166, 35),
             danger: Color::rgb(235, 87, 87),
@@ -139,12 +150,31 @@ impl Theme {
             thumb: Color::rgb(15, 118, 110),
             scrollbar: Color::rgb(148, 163, 184),
             scrim: Color(15, 23, 42, 90),
+            popup_border: Color::rgb(203, 213, 225),
+            shadow: Color(15, 23, 42, 46),
             success: Color::rgb(22, 163, 74),
             warning: Color::rgb(217, 119, 6),
             danger: Color::rgb(220, 38, 38),
             font_family: FontFamily::SansSerif,
             font_size: 16.0,
         }
+    }
+}
+
+impl Theme {
+    /// The shadow under a drop-down list, a menu or a popover.
+    pub(crate) fn popup_shadow(&self) -> crate::Shadow {
+        crate::Shadow::lift(self.shadow, 8.0, 4.0)
+    }
+
+    /// The shadow under a dialog, which floats highest.
+    pub(crate) fn dialog_shadow(&self) -> crate::Shadow {
+        crate::Shadow::lift(self.shadow, 16.0, 8.0)
+    }
+
+    /// The shadow under a tooltip, which floats just off what it describes.
+    pub(crate) fn tooltip_shadow(&self) -> crate::Shadow {
+        crate::Shadow::lift(self.shadow, 4.0, 2.0)
     }
 }
 
@@ -182,7 +212,7 @@ macro_rules! tokens {
 }
 
 tokens! {
-    24;
+    26;
     "window" => window,
     "surface" => surface,
     "popup" => popup,
@@ -204,6 +234,8 @@ tokens! {
     "thumb" => thumb,
     "scrollbar" => scrollbar,
     "scrim" => scrim,
+    "popup-border" => popup_border,
+    "shadow" => shadow,
     "success" => success,
     "warning" => warning,
     "danger" => danger,

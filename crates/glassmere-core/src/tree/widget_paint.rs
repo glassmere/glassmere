@@ -55,6 +55,17 @@ impl<'a> PaintCx<'a> {
         self.context.ring_shown(self.id)
     }
 
+    /// Whether the pointer is over the node.
+    pub(crate) fn hovered(&self) -> bool {
+        self.context.pointer.hovered == Some(self.id)
+    }
+
+    /// Whether the node holds the pointer: a press on it is still down,
+    /// wherever the pointer has gone since.
+    pub(crate) fn captured(&self) -> bool {
+        self.context.pointer.captured == Some(self.id)
+    }
+
     /// The window's theme.
     pub(crate) fn theme(&self) -> &crate::Theme {
         &self.context.theme

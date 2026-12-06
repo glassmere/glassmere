@@ -386,7 +386,46 @@ impl Context {
             }
             None => place_tooltip(tooltip.placement, rtl, anchor, size, window),
         };
-        self.painted_overlay(rect);
+        let shadow = custom
+            .and_then(|style| style.shadow.as_deref().copied())
+            .unwrap_or_else(|| self.theme.tooltip_shadow());
+        self.painted_overlay(super::paint::grown(
+            rect,
+            super::paint::shadow_reach(&shadow),
+        ));
+        if !shadow.inset && shadow.color.3 > 0 {
+            scene.primitives.push(Primitive::Shadow {
+                rect,
+                radius,
+                color: shadow.color,
+                blur: shadow.blur,
+                spread: shadow.spread,
+                offset: Point {
+                    x: shadow.offset.0,
+                    y: shadow.offset.1,
+                },
+                inset: false,
+            });
+        }
+        // An edge, so that a tooltip reads apart from a surface of its
+        // colour: a rim just outside the bubble, which stays the quad drawn
+        // right under the text.
+        let border = custom.map_or(0.0, |style| style.border);
+        let (width, edge) = if border > 0.0 {
+            (
+                border,
+                custom
+                    .and_then(|style| style.border_color)
+                    .unwrap_or(self.theme.track),
+            )
+        } else {
+            (1.0, self.theme.popup_border)
+        };
+        scene.primitives.push(Primitive::Quad {
+            rect: super::paint::grown(rect, width),
+            color: edge,
+            radius: radius + width,
+        });
         scene.primitives.push(Primitive::Quad {
             rect,
             color: custom

@@ -1181,7 +1181,7 @@ fn a_range_slider_is_two_sliders_named_after_the_label_with_their_own_values() {
     assert_eq!(group.semantics.role, Role::Group);
     assert_eq!(group.semantics.label, "Price");
     assert!(!group.semantics.focusable);
-    assert!(support::shows(&app.context, "Price: 20.00 \u{2013} 80.00"));
+    assert!(support::shows(&app.context, "Price: 20 \u{2013} 80"));
 }
 
 #[test]
@@ -2551,4 +2551,75 @@ fn an_unknown_progress_bar_draws_nothing_past_its_track() {
             );
         }
     }
+}
+
+/// The caption shows as many decimals as the step has.
+#[test]
+fn a_slider_caption_shows_the_steps_decimals() {
+    let mut context = Context::new();
+    frame_at(&mut context, 0, |ui| {
+        ui.slider("Whole", 50.0, 0.0..=100.0, 1.0, |_| ());
+        ui.slider("Half", 2.5, 0.0..=10.0, 0.5, |_| ());
+        ui.slider("Fine", 0.35, 0.0..=1.0, 0.05, |_| ());
+    });
+    assert!(support::shows(&context, "Whole: 50"));
+    assert!(!support::shows(&context, "Whole: 50."));
+    assert!(support::shows(&context, "Half: 2.5"));
+    assert!(support::shows(&context, "Fine: 0.35"));
+}
+
+/// The thumb grows a halo in the accent under the pointer and a stronger one
+/// while dragged; a disabled slider fills its track in the disabled colour.
+#[test]
+fn a_slider_answers_the_pointer_and_mutes_when_disabled() {
+    let mut context = Context::new();
+    let view = |ui: &mut Ui<'_>| {
+        ui.keyed("on", |ui| {
+            ui.slider("On", 50.0, 0.0..=100.0, 1.0, |_| ());
+        });
+        ui.keyed("off", |ui| {
+            ui.enabled(false, |ui| {
+                ui.slider("Off", 50.0, 0.0..=100.0, 1.0, |_| ());
+            });
+        });
+    };
+    frame_at(&mut context, 0, view);
+    let accent = context.theme().accent;
+    let halo =
+        |context: &Context, alpha| quads(context, Color(accent.0, accent.1, accent.2, alpha)).len();
+    assert_eq!(halo(&context, 0x33), 0);
+    let disabled = context.theme().text_disabled;
+    assert_eq!(quads(&context, disabled).len(), 1, "the disabled fill");
+    // The accent fills only the enabled slider's track.
+    assert_eq!(quads(&context, accent).len(), 1);
+    let slider = support::labelled(&context, Role::Slider, "On");
+    let thumb = Point {
+        x: slider.x + slider.width / 2.0,
+        y: slider.y + slider.height - 15.0,
+    };
+    context.event(Event::PointerMoved(thumb));
+    frame_at(&mut context, 16, view);
+    assert_eq!(halo(&context, 0x33), 1, "hovered");
+    context.event(Event::PointerDown);
+    frame_at(&mut context, 32, view);
+    assert_eq!(halo(&context, 0x59), 1, "dragged");
+    context.event(Event::PointerUp);
+    context.event(Event::PointerLeft);
+    frame_at(&mut context, 48, view);
+    assert_eq!(halo(&context, 0x33) + halo(&context, 0x59), 0);
+}
+
+/// In the light theme `thumb` is the accent, so an off switch's knob takes
+/// the window's colour rather than reading as on.
+#[test]
+fn a_light_switch_that_is_off_has_no_accent_knob() {
+    let mut context = Context::new();
+    context.set_theme(glassmere_core::Theme::light());
+    frame_at(&mut context, 0, |ui| {
+        ui.switch("Wi-Fi", false, |_| ());
+    });
+    let theme = context.theme().clone();
+    assert_eq!(theme.thumb, theme.accent);
+    assert!(quads(&context, theme.accent).is_empty());
+    assert_eq!(quads(&context, theme.window).len(), 1);
 }

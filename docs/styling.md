@@ -65,7 +65,7 @@ Over a widget that takes a press the pointer is a hand, over a text field or sel
 
 `Theme::dark()` and `Theme::light()` are the two built in. Every colour is a named token:
 
-`window`, `surface`, `popup`, `control`, `control-hover`, `control-pressed`, `control-disabled`, `text`, `text-muted`, `text-disabled`, `accent`, `focus`, `selection`, `highlight`, `selection-inactive`, `row`, `row-alternate`, `track`, `thumb`, `scrollbar`, `scrim`, `success`, `warning`, `danger`.
+`window`, `surface`, `popup`, `control`, `control-hover`, `control-pressed`, `control-disabled`, `text`, `text-muted`, `text-disabled`, `accent`, `focus`, `selection`, `highlight`, `selection-inactive`, `row`, `row-alternate`, `track`, `thumb`, `scrollbar`, `scrim`, `popup-border`, `shadow`, `success`, `warning`, `danger`.
 
 `success`, `warning` and `danger` mark toasts of those kinds (`accent` marks an informational one), and are there for an application's own status colours too, so that `token danger #c0392b` in a stylesheet changes them everywhere.
 
@@ -141,7 +141,7 @@ A nested rule that does not start with `&:` or `&.` is an error. A class is a na
 | Spacing and shape | `padding`, `gap`, `radius`, `opacity` |
 | Alignment | `align-items`, `align-self`, `justify-self` (`start`, `center`, `end`, `stretch`, `baseline`), `justify-content` (also `space-between`, `space-around`, `space-evenly`) |
 | Grid | `columns`, `rows`, `auto-columns`, `auto-rows` (`120 50% 1fr auto minmax(100, 1fr) repeat(3, 1fr) repeat(auto-fill, minmax(120, 1fr))`), `row-gap`, `column-gap` (`gap` sets both), `auto-flow` (`row`, `column`, `row dense`, `column dense`), `areas` (`"head head" "side body"`, `.` for an empty cell), `area` (`column row [colspan rowspan]`, `auto` for a line left to auto-flow, or an area name such as `body`) |
-| Colour | `background`, `foreground`, `shadow` (`x y blur [spread] colour [inset]`, or `none`), `gradient` (`x1 y1 x2 y2 colour colour ...`, two or more colours spread evenly, or `radial x y x2 y2 colour colour ...`, or `none`) |
+| Colour | `background`, `foreground`, `shadow` (`x y blur [spread] colour [inset]`, or `none`; as in CSS's `box-shadow`, `blur` is the blur radius, twice the standard deviation that `Shadow::blur` takes, so `shadow: 0 4 12 #0008` is `Shadow::lift(.., 6.0, 4.0)`), `gradient` (`x1 y1 x2 y2 colour colour ...`, two or more colours spread evenly, or `radial x y x2 y2 colour colour ...`, or `none`) |
 | Text | `font-size`, `font-weight`, `font-family` (`sans`, `serif`, `monospace`, `"Name"`), `italic`, `wrap` (`word`, `none`), `direction` (`ltr`, `rtl`) |
 | Image | `background-image` (`url(panel.png)`, relative to the sheet's folder when the sheet is loaded through `AppOptions::stylesheet` or after `StyleSheet::rebase`, or `none`), `background-fit` (`cover`, `contain`, `fill`, `none`), `background-slice` (nine-slice insets in image pixels: one, two or four numbers, or `none`), `background-tint` (`foreground`, a colour, `none`) |
 | Motion | `translate` (`x y`), `scale` (`factor` or `x y`), `rotate` (clockwise degrees), `transition` and `layout-transition` (`150ms ease-out [delay]`), and `enter-` / `exit-` prefixed `opacity`, `translate`, `scale`, `rotate`, `transition` |

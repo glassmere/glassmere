@@ -3,7 +3,7 @@
 //! slider are sliders too, each with the whole track as its span.
 
 use crate::app::Handler;
-use crate::controls::{Control, ControlUpdate, slider_value};
+use crate::controls::{Control, ControlUpdate, slider_value, step_decimals};
 use crate::ui::{Kind, Response, Ui};
 use crate::widget_kind::{PaintCx, WidgetKind};
 use crate::{Length, NumericValue, Style};
@@ -37,7 +37,7 @@ impl<'a, M: 'static> Ui<'a, M> {
         let response = self.control(
             key,
             Kind::Slider,
-            format!("{label}: {value:.2}"),
+            format!("{label}: {value:.0$}", step_decimals(step)),
             Style {
                 width: Length::Px(280.0),
                 // A narrower box takes the track with it, rather than
@@ -147,6 +147,13 @@ impl WidgetKind for SliderWidget {
         let fraction = ((value - low) / (high - low)) as f32;
         let rtl = cx.rtl();
         let thumb = if rtl { 1.0 - fraction } else { fraction };
+        let enabled = cx.enabled();
+        // A disabled slider is muted as a whole, its filled part included.
+        let fill = if enabled {
+            theme.accent
+        } else {
+            theme.text_disabled
+        };
         // The thumbs of a range slider sit on the track that the control
         // holding them draws.
         if span.is_none() {
@@ -165,7 +172,7 @@ impl WidgetKind for SliderWidget {
                     width: track.width * fraction,
                     ..track
                 },
-                color: theme.accent,
+                color: fill,
                 radius: 2.0,
             });
         } else if cx.focus_ring_shown() {
@@ -180,19 +187,47 @@ impl WidgetKind for SliderWidget {
                 radius: 9.0,
             });
         }
+        let centre = (track.x + track.width * thumb, track.y + track.height / 2.0);
+        // Under the pointer the thumb grows a halo in the accent, and a
+        // stronger one while it is dragged, as native sliders answer the
+        // pointer. The halo stays inside the box the track is inset in.
+        let dragged = enabled && cx.captured();
+        let hovered = enabled && cx.hovered();
+        if dragged || hovered {
+            let halo = 12.0;
+            scene.primitives.push(Primitive::Quad {
+                rect: Rect {
+                    x: centre.0 - halo,
+                    y: centre.1 - halo,
+                    width: halo * 2.0,
+                    height: halo * 2.0,
+                },
+                color: {
+                    let accent = theme.accent;
+                    glassmere_scene::Color(
+                        accent.0,
+                        accent.1,
+                        accent.2,
+                        if dragged { 0x59 } else { 0x33 },
+                    )
+                },
+                radius: halo,
+            });
+        }
+        let size = if dragged || hovered { 8.0 } else { 7.0 };
         scene.primitives.push(Primitive::Quad {
             rect: Rect {
-                x: track.x + track.width * thumb - 7.0,
-                y: track.y - 5.0,
-                width: 14.0,
-                height: 14.0,
+                x: centre.0 - size,
+                y: centre.1 - size,
+                width: size * 2.0,
+                height: size * 2.0,
             },
-            color: if cx.enabled() {
+            color: if enabled {
                 theme.thumb
             } else {
                 theme.text_muted
             },
-            radius: 7.0,
+            radius: size,
         });
     }
 }

@@ -202,7 +202,10 @@ impl Context {
             self.diagnostic.bounds_changed = true;
         }
         if old_bounds != node.bounds || old_clip != node.clip || old_scroll != node.scroll {
-            self.add_damage(old_clip);
+            let reach = self
+                .shadow_of(&self.nodes[&id])
+                .map_or(0.0, |shadow| super::shadow_reach(&shadow));
+            self.add_damage(super::grown(old_clip, reach));
             self.invalidate_paint(id);
         }
         self.note_layout_change(id, old_layout_rect, layout_rect);

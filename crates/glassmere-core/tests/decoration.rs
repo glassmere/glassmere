@@ -162,7 +162,8 @@ fn a_stylesheet_carries_shadows_and_gradients() {
     let shadow = card.shadow.as_ref().expect("a shadow");
     assert_eq!(
         (shadow.offset, shadow.blur, shadow.spread, shadow.inset),
-        ((0.0, 4.0), 12.0, 2.0, false)
+        ((0.0, 4.0), 6.0, 2.0, false),
+        "the blur is CSS's radius, twice the standard deviation"
     );
     assert_eq!(shadow.color, Color(0, 0, 0, 128));
     let gradient = card.gradient.as_ref().expect("a gradient");
