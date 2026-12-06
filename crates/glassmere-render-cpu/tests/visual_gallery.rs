@@ -200,8 +200,10 @@ fn snapshot(name: &str, pixels: &[u8]) {
     expected.truncate(info.buffer_size());
     assert_eq!((info.width, info.height), (width, height), "{name}: size");
     let off = expected
-        .chunks_exact(4)
-        .zip(pixels.chunks_exact(4))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(pixels.as_chunks::<4>().0)
         .filter(|(a, b)| a.iter().zip(*b).any(|(a, b)| a.abs_diff(*b) > 24))
         .count();
     // Up to 0.2% of the pixels, a few edges' worth.
