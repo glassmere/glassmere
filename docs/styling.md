@@ -65,7 +65,9 @@ Over a widget that takes a press the pointer is a hand, over a text field or sel
 
 `Theme::dark()` and `Theme::light()` are the two built in. Every colour is a named token:
 
-`window`, `surface`, `popup`, `control`, `control-hover`, `control-pressed`, `control-disabled`, `text`, `text-muted`, `text-disabled`, `accent`, `focus`, `selection`, `highlight`, `selection-inactive`, `row`, `row-alternate`, `track`, `thumb`, `scrollbar`, `scrim`.
+`window`, `surface`, `popup`, `control`, `control-hover`, `control-pressed`, `control-disabled`, `text`, `text-muted`, `text-disabled`, `accent`, `focus`, `selection`, `highlight`, `selection-inactive`, `row`, `row-alternate`, `track`, `thumb`, `scrollbar`, `scrim`, `success`, `warning`, `danger`.
+
+`success`, `warning` and `danger` mark toasts of those kinds (`accent` marks an informational one), and are there for an application's own status colours too, so that `token danger #c0392b` in a stylesheet changes them everywhere.
 
 `Theme::token` and `Theme::set_token` read and write them by name. `Effects::set_theme` changes the theme at run time. `AppOptions::theme` is `ThemeChoice::System` (follows the OS light or dark setting) or `ThemeChoice::Fixed(theme)`.
 

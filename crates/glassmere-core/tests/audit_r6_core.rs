@@ -151,7 +151,7 @@ fn a_builtin_message_inserts_text_as_it_is_and_writes_numbers_plainly() {
 
 #[test]
 fn tokens_are_hyphenated_and_each_names_one_colour() {
-    assert_eq!(glassmere_core::TOKENS.len(), 21);
+    assert_eq!(glassmere_core::TOKENS.len(), 24);
     let theme = Theme::dark();
     for name in glassmere_core::TOKENS {
         assert!(theme.token(name).is_some(), "{name}");

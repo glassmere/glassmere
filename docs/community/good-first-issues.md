@@ -18,8 +18,7 @@ When a first pull request lands, thank them in the review thread, and ask what w
 
 ### Styling tokens
 
-- **Toast kinds are not theme tokens.** `crates/glassmere-core/src/ui/toasts.rs:21-23` colours success, warning and error toasts with fixed RGB values, so they do not follow a custom theme or a stylesheet's `token`. Add `success`, `warning` and `danger` tokens to `Theme` (see how `accent` is defined and read in `theme.rs`, including `Theme::token` and `set_token`), use them there, document them in `docs/styling.md`, and add a test that a stylesheet can override one.
-- **The window close button's hover and pressed colours are constants** (`CLOSE_HOVER` and `CLOSE_PRESSED`, `crates/glassmere-core/src/window.rs:160-161`), which the source calls the one colour every desktop agrees on for closing. Decide with a maintainer whether they should be tokens; if so, do the same as above.
+- **The window close button's hover and pressed colours are constants** (`CLOSE_HOVER` and `CLOSE_PRESSED`, `crates/glassmere-core/src/window.rs:160-161`), which the source calls the one colour every desktop agrees on for closing. Decide with a maintainer whether they should be tokens; if so, add them the way `success`, `warning` and `danger` were added (one line in the `tokens!` table in `theme.rs`, a value in each built-in theme, the docs in `docs/styling.md`, and a test that a stylesheet can override one).
 
 ### Examples and tests
 
