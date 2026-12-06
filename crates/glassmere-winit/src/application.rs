@@ -50,6 +50,10 @@ pub(crate) struct Application {
     pub(crate) clipboard: Rc<RefCell<input::HostClipboard>>,
     restore_focus: Option<glassmere_core::NodeId>,
     pub(crate) close_requested: bool,
+    /// Where the window last was while it was neither maximized nor
+    /// minimized, for `AppOptions::window_state`: what it returns to when it
+    /// leaves the maximized state.
+    normal_window: Option<crate::window_memory::Remembered>,
     pointer: Point,
     /// Whether the pointer is in this window: set when winit reports a
     /// position inside it, cleared when winit says the pointer left. The
@@ -135,6 +139,7 @@ impl Application {
             clipboard,
             restore_focus: None,
             close_requested: false,
+            normal_window: None,
             pointer: Point::default(),
             pointer_inside: false,
             logical_size: Size::default(),
@@ -245,40 +250,69 @@ impl Application {
         }
     }
 
-    /// Declares once more so the view can hand over its state, then writes it
-    /// with the window's geometry for the next start.
+    /// Notes where the window is while it is neither maximized nor
+    /// minimized, as it moves and is resized, so that a window closed while
+    /// maximized or minimized saves the size and place it returns to.
+    pub(crate) fn track_window(&mut self) {
+        if self.options.window_state.is_none() {
+            return;
+        }
+        let Some(state) = &self.state else {
+            return;
+        };
+        let window = &state.window;
+        if window.is_maximized() || window.is_minimized() == Some(true) {
+            return;
+        }
+        if let Some(normal) = Self::geometry(window) {
+            self.normal_window = Some(normal);
+        }
+    }
+
+    /// The window's place and size as they are now, or `None` while it has
+    /// no size, as a minimized window on Windows has none.
+    fn geometry(window: &winit::window::Window) -> Option<crate::window_memory::Remembered> {
+        let size = window.inner_size();
+        if size.width == 0 || size.height == 0 {
+            return None;
+        }
+        let scale = window.scale_factor() as f32;
+        Some(crate::window_memory::Remembered {
+            position: window
+                .outer_position()
+                .ok()
+                .map(|corner| (corner.x, corner.y)),
+            width: size.width as f32 / scale,
+            height: size.height as f32 / scale,
+            maximized: false,
+        })
+    }
+
     /// Saves where the window is to `AppOptions::window_state`, if it names a
-    /// file, as the window closes. A maximized window keeps the size and
-    /// place it had before, so that it is restored to them when the user
-    /// leaves the maximized state the next time.
+    /// file, as the window closes or the application ends. A window that is
+    /// maximized or minimized saves the size and place it returns to: the
+    /// last ones it had in this run, else the ones it opened with from the
+    /// file, else `AppOptions::size` with no position.
     pub(crate) fn remember_window(&self) {
         let (Some(path), Some(state)) = (&self.options.window_state, &self.state) else {
             return;
         };
         let window = &state.window;
-        let size = window.inner_size();
-        if size.width == 0 || size.height == 0 {
-            return;
-        }
-        let scale = window.scale_factor() as f32;
         let maximized = window.is_maximized();
-        let previous = crate::window_memory::load(path);
-        let current = crate::window_memory::Remembered {
-            position: window
-                .outer_position()
-                .ok()
-                .map(|corner| (corner.x, corner.y))
-                .or(previous.and_then(|previous| previous.position)),
-            width: size.width as f32 / scale,
-            height: size.height as f32 / scale,
+        let minimized = window.is_minimized() == Some(true);
+        let now = Self::geometry(window).filter(|_| !maximized && !minimized);
+        let normal = now
+            .or(self.normal_window)
+            .or_else(|| crate::window_memory::load(path))
+            .unwrap_or(crate::window_memory::Remembered {
+                position: None,
+                width: self.options.size.width,
+                height: self.options.size.height,
+                maximized: false,
+            });
+        let remembered = crate::window_memory::Remembered {
             maximized,
-        };
-        let remembered = match previous {
-            Some(previous) if maximized => crate::window_memory::Remembered {
-                maximized: true,
-                ..previous
-            },
-            _ => current,
+            ..normal
         };
         if let Err(error) = crate::window_memory::save(path, &remembered) {
             eprintln!(
@@ -288,6 +322,8 @@ impl Application {
         }
     }
 
+    /// Declares once more so the view can hand over its state, then writes it
+    /// with the window's geometry for the next start.
     fn hot_save(&mut self) {
         let Some(state) = &self.state else {
             return;

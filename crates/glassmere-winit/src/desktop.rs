@@ -713,6 +713,9 @@ impl Desktop {
         } else if let Some(remembered) = options
             .window_state
             .as_deref()
+            // The first time only: a window made again after a suspend
+            // keeps where it was in this run.
+            .filter(|_| owner.is_none() && !self.opened)
             .and_then(crate::window_memory::load)
         {
             // Where the user left it the last time, if that is still on a
@@ -720,6 +723,11 @@ impl Desktop {
             attributes = attributes
                 .with_inner_size(LogicalSize::new(remembered.width, remembered.height))
                 .with_maximized(remembered.maximized);
+            // A maximized window is not centred: moving it would take it off
+            // the screen's work area.
+            if remembered.maximized {
+                screen = None;
+            }
             if let Some((x, y)) = remembered.position {
                 let screens = event_loop.available_monitors().map(|screen| {
                     let (corner, size) = (screen.position(), screen.size());
@@ -1319,6 +1327,11 @@ impl ApplicationHandler<UserEvent> for Desktop {
     }
 
     fn exiting(&mut self, _: &ActiveEventLoop) {
+        // A window still open when the application ends some other way than
+        // by closing it, such as an error in another window.
+        for app in self.windows.values() {
+            app.remember_window();
+        }
         self.wake.close();
     }
 }

@@ -149,6 +149,8 @@ impl Application {
     }
 
     pub(crate) fn suspended(&mut self) {
+        // The window goes with the state, so where it was is saved now.
+        self.remember_window();
         self.context.event(Event::FocusLost);
         self.state = None;
     }
@@ -169,7 +171,9 @@ impl Application {
                 self.accessibility_requested = true;
                 state.resize();
                 state.window.request_redraw();
+                self.track_window();
             }
+            WindowEvent::Moved(_) => self.track_window(),
             WindowEvent::RedrawRequested => {
                 if let Err(error) = self.redraw(event_loop) {
                     self.fail(event_loop, error);

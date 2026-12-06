@@ -82,7 +82,9 @@ pub(crate) fn save(path: &Path, remembered: &Remembered) -> std::io::Result<()> 
         std::fs::create_dir_all(directory)?;
     }
     let mut temporary = path.as_os_str().to_owned();
-    temporary.push(".tmp");
+    // One per process, so that two instances closing at once do not write
+    // the same temporary file.
+    temporary.push(format!(".{}.tmp", std::process::id()));
     std::fs::write(&temporary, remembered.format())?;
     std::fs::rename(&temporary, path)
 }
