@@ -308,6 +308,12 @@ pub struct AppOptions {
     /// where its window is, so there only the size and the maximized state
     /// are kept.
     pub window_state: Option<PathBuf>,
+    /// Lets Ctrl (Command on macOS) with `=` or `+`, `-` and `0` zoom the
+    /// window's view in, out and back to 100%, through the steps of
+    /// `ZOOM_STEPS`, as a browser does. The application's own shortcuts on
+    /// those keys come first. `false`, the default, leaves the keys to the
+    /// application; `Effects::set_zoom` works either way.
+    pub zoom_keys: bool,
 }
 
 impl AppOptions {
@@ -352,6 +358,7 @@ impl Default for AppOptions {
             icon: None,
             fonts: Vec::new(),
             window_state: None,
+            zoom_keys: false,
         }
     }
 }

@@ -331,6 +331,11 @@ pub struct Context {
     /// How many theme, messages and format requests of the app this context
     /// has applied.
     pub(crate) settings: (u64, u64, u64),
+    /// How much bigger than the system's scale the host draws the window;
+    /// see `Context::zoom`.
+    zoom: f32,
+    /// How many zoom requests of the app this context has applied.
+    zoom_applied: u64,
     hot_state: Option<String>,
     diagnostic: diagnostics::DiagnosticState,
     toast: toasts::ToastState,

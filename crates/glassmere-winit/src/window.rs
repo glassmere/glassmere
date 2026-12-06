@@ -30,6 +30,18 @@ pub(crate) struct WindowState {
     pub(crate) window: Arc<Window>,
     pub(crate) ime_target: Option<glassmere_core::NodeId>,
     pub(crate) ime_enabled: bool,
+    /// `Context::zoom`, as the host last applied it.
+    pub(crate) zoom: f64,
+}
+
+impl WindowState {
+    /// Physical pixels per logical pixel of the view: the system's scale for
+    /// the screen the window is on, times the zoom. Everything the view lays
+    /// out, and every position it is given, goes through this; the window's
+    /// own size and place as the system keeps them do not.
+    pub(crate) fn scale(&self) -> f64 {
+        self.window.scale_factor() * self.zoom
+    }
 }
 
 /// The display's software presentation, shared by its windows.
@@ -181,6 +193,7 @@ impl WindowState {
             window,
             ime_target: None,
             ime_enabled: false,
+            zoom: 1.0,
         })
     }
 
@@ -262,6 +275,7 @@ impl WindowState {
             window,
             ime_target: None,
             ime_enabled: false,
+            zoom: 1.0,
         })
     }
 
@@ -349,7 +363,7 @@ impl WindowState {
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
         let size = self.window.inner_size();
-        let scale = self.window.scale_factor() as f32;
+        let scale = self.scale() as f32;
         let started = Instant::now();
         {
             let _render_span = tracing::trace_span!("glassmere.render").entered();
@@ -386,7 +400,7 @@ impl WindowState {
         frame: Frame<'_>,
     ) -> Result<Presented> {
         let physical = self.window.inner_size();
-        let scale = self.window.scale_factor() as f32;
+        let scale = self.scale() as f32;
         let (Some(width), Some(height)) = (
             NonZeroU32::new(physical.width),
             NonZeroU32::new(physical.height),

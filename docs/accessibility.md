@@ -37,6 +37,10 @@ Tab and Escape are never consumed by an event area or a widget of the applicatio
 
 Shortcuts belong to commands, which are also what a menu item and a tray entry activate, so one declaration serves all three.
 
+## Zoom
+
+A person with low vision often zooms instead of changing the system's scale. `Effects::set_zoom` and `AppOptions::zoom_keys` (Ctrl or Command with `+`, `-` and `0`) make the whole window bigger, text and targets together, and the accessibility tree reports bounds at the zoomed size, so a screen magnifier follows the focus to the right place. See "Windows" in [platform](platform.md).
+
 ## Typing
 
 IME preedit is shown inline and committed as one undo step; the host tells the platform where the caret is so the candidate window follows it. Bidirectional text has a caret with affinity, and `CaretMovement` chooses whether Left and Right move on screen or in reading order.

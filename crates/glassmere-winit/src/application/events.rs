@@ -22,7 +22,7 @@ impl Application {
     pub(crate) fn screen_pointer(&self) -> Option<(f64, f64)> {
         let state = self.state.as_ref()?;
         let origin = state.window.inner_position().ok()?;
-        let scale = state.window.scale_factor();
+        let scale = state.scale();
         Some((
             f64::from(origin.x) + f64::from(self.pointer.x) * scale,
             f64::from(origin.y) + f64::from(self.pointer.y) * scale,
@@ -33,7 +33,7 @@ impl Application {
     pub(crate) fn local_pointer(&self, (x, y): (f64, f64)) -> Option<Point> {
         let state = self.state.as_ref()?;
         let origin = state.window.inner_position().ok()?;
-        let scale = state.window.scale_factor();
+        let scale = state.scale();
         Some(Point {
             x: ((x - f64::from(origin.x)) / scale) as f32,
             y: ((y - f64::from(origin.y)) / scale) as f32,
@@ -105,7 +105,7 @@ impl Application {
             }
             accesskit_winit::WindowEvent::ActionRequested(request) => {
                 let focus_window = request.action == accesskit::Action::Focus;
-                if accessibility::action(&mut self.context, request, state.window.scale_factor()) {
+                if accessibility::action(&mut self.context, request, state.scale()) {
                     if focus_window {
                         state.window.focus_window();
                     }
@@ -204,15 +204,12 @@ impl Application {
                 }
             }
             WindowEvent::CursorMoved { position, .. } => {
-                let position = position.to_logical::<f32>(state.window.scale_factor());
+                let position = position.to_logical::<f32>(state.scale());
                 self.pointer = Point {
                     x: position.x,
                     y: position.y,
                 };
-                let size = state
-                    .window
-                    .inner_size()
-                    .to_logical::<f32>(state.window.scale_factor());
+                let size = state.window.inner_size().to_logical::<f32>(state.scale());
                 let outside = position.x < 0.0
                     || position.y < 0.0
                     || position.x >= size.width
@@ -242,7 +239,8 @@ impl Application {
             // CursorMoved during an OLE drag, so Windows is asked where the
             // cursor is. Elsewhere this uses the last known pointer.
             WindowEvent::DroppedFile(path) => {
-                let position = cursor_position(&state.window).unwrap_or(self.pointer);
+                let position =
+                    cursor_position(&state.window, state.scale()).unwrap_or(self.pointer);
                 self.input(Event::DropAt {
                     position,
                     payload: DragPayload::Files(vec![path]),
@@ -263,9 +261,7 @@ impl Application {
             // Fingers and pens. Windows does not repeat them as mouse events
             // once winit has taken the pointer messages.
             WindowEvent::Touch(touch) => {
-                let position = touch
-                    .location
-                    .to_logical::<f32>(state.window.scale_factor());
+                let position = touch.location.to_logical::<f32>(state.scale());
                 self.input(Event::Touch {
                     id: touch.id,
                     phase: match touch.phase {
@@ -289,7 +285,7 @@ impl Application {
                 let (mut delta_x, mut delta_y) = match delta {
                     MouseScrollDelta::LineDelta(x, y) => (-x * 40.0, -y * 40.0),
                     MouseScrollDelta::PixelDelta(position) => {
-                        let scale = state.window.scale_factor();
+                        let scale = state.scale();
                         (-(position.x / scale) as f32, -(position.y / scale) as f32)
                     }
                 };
@@ -363,14 +359,14 @@ impl Application {
 /// Where the cursor is in a window's logical coordinates, where the platform
 /// can be asked.
 #[cfg(windows)]
-fn cursor_position(window: &winit::window::Window) -> Option<Point> {
+fn cursor_position(window: &winit::window::Window, scale: f64) -> Option<Point> {
     use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
     let Ok(RawWindowHandle::Win32(handle)) = window.window_handle().map(|handle| handle.as_raw())
     else {
         return None;
     };
     let (x, y) = glassmere_win32::cursor_position(isize::from(handle.hwnd))?;
-    let scale = window.scale_factor() as f32;
+    let scale = scale as f32;
     Some(Point {
         x: x as f32 / scale,
         y: y as f32 / scale,
@@ -378,6 +374,6 @@ fn cursor_position(window: &winit::window::Window) -> Option<Point> {
 }
 
 #[cfg(not(windows))]
-fn cursor_position(_: &winit::window::Window) -> Option<Point> {
+fn cursor_position(_: &winit::window::Window, _: f64) -> Option<Point> {
     None
 }

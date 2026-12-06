@@ -75,6 +75,34 @@ pub enum WindowCommand {
     Close,
 }
 
+/// The smallest zoom a window takes: half the system's scale.
+pub const MIN_ZOOM: f32 = 0.5;
+/// The largest zoom a window takes: three times the system's scale.
+pub const MAX_ZOOM: f32 = 3.0;
+/// The steps the zoom keys go through, as a browser's do.
+pub const ZOOM_STEPS: [f32; 13] = [
+    0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0,
+];
+
+/// The zoom one step in from `zoom`, bigger when `bigger`: the next of
+/// [`ZOOM_STEPS`], or the last one at either end. A zoom that is not a
+/// finite number steps from 1.0, as `Context::set_zoom` takes it to be.
+pub fn zoom_step(zoom: f32, bigger: bool) -> f32 {
+    let zoom = if zoom.is_finite() { zoom } else { 1.0 };
+    if bigger {
+        ZOOM_STEPS
+            .into_iter()
+            .find(|step| *step > zoom + 0.001)
+            .unwrap_or(MAX_ZOOM)
+    } else {
+        ZOOM_STEPS
+            .into_iter()
+            .rev()
+            .find(|step| *step < zoom - 0.001)
+            .unwrap_or(MIN_ZOOM)
+    }
+}
+
 /// A window `Effects::open_window` opened, for `App::view_window`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct WindowId(pub u64);

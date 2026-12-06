@@ -395,6 +395,7 @@ pub(crate) struct Requests {
     /// the number of times it was asked: every window's context applies it
     /// once, whichever window's batch ran the `update`.
     pub theme: (u64, Option<Theme>),
+    pub zoom: (u64, f32),
     pub messages: (u64, Option<Rc<dyn Messages>>),
     pub format: (u64, Option<Rc<dyn LocaleFormat>>),
     pub bindings: Vec<(String, Option<Shortcut>)>,
@@ -624,6 +625,16 @@ impl<M: 'static> Effects<'_, M> {
     pub fn set_theme(&mut self, theme: Theme) {
         let requests = self.requests();
         requests.theme = (requests.theme.0 + 1, Some(theme));
+    }
+
+    /// Zooms every window of the application: 1.0 is the system's scale,
+    /// 1.25 draws everything a quarter bigger, as a browser's zoom does. It is
+    /// held between [`MIN_ZOOM`](crate::MIN_ZOOM) and
+    /// [`MAX_ZOOM`](crate::MAX_ZOOM). The view reads it with `Ui::zoom`, to
+    /// show it or to keep it with the application's settings.
+    pub fn set_zoom(&mut self, zoom: f32) {
+        let requests = self.requests();
+        requests.zoom = (requests.zoom.0 + 1, zoom);
     }
 
     /// Installs the source of localized text, or removes it with `None`.
@@ -868,6 +879,7 @@ impl<M: Clone + 'static> AppDriver<M> {
             effects: EffectState {
                 requests: Requests {
                     theme: (0, None),
+                    zoom: (0, 1.0),
                     messages: (0, None),
                     format: (0, None),
                     bindings: Vec::new(),

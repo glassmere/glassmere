@@ -142,6 +142,8 @@ impl Default for Context {
             watch_requests: Vec::new(),
             hot_save: false,
             settings: (0, 0, 0),
+            zoom: 1.0,
+            zoom_applied: 0,
             hot_state: None,
             diagnostic: diagnostics::DiagnosticState::new(),
             toast: toasts::ToastState::default(),
@@ -204,6 +206,32 @@ impl Context {
     pub fn new() -> Self {
         Self::default()
     }
+    /// How much bigger than the system's scale the host draws this window:
+    /// 1.0 unless the application or the user's zoom keys changed it. A zoom
+    /// of 1.25 lays the window out at four fifths of its logical size and
+    /// draws everything a quarter bigger, as a browser's zoom does.
+    pub fn zoom(&self) -> f32 {
+        self.zoom
+    }
+
+    /// Sets the zoom, held between [`MIN_ZOOM`](crate::MIN_ZOOM) and
+    /// [`MAX_ZOOM`](crate::MAX_ZOOM); a value that is not finite is 1.0.
+    /// Returns whether it changed. The host lays the window out again at the
+    /// new size; an application sets it for every window with
+    /// `Effects::set_zoom`.
+    pub fn set_zoom(&mut self, zoom: f32) -> bool {
+        let zoom = if zoom.is_finite() {
+            zoom.clamp(crate::MIN_ZOOM, crate::MAX_ZOOM)
+        } else {
+            1.0
+        };
+        if self.zoom == zoom {
+            return false;
+        }
+        self.zoom = zoom;
+        true
+    }
+
     /// The design tokens in use, after any installed style sheet has been
     /// applied to them. See [`Context::set_theme`].
     pub fn theme(&self) -> &Theme {

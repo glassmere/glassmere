@@ -615,6 +615,11 @@ impl<'a, M: 'static> Ui<'a, M> {
         self.context.theme()
     }
 
+    /// The window's zoom, 1.0 at the system's scale; see `Effects::set_zoom`.
+    pub fn zoom(&self) -> f32 {
+        self.context.zoom()
+    }
+
     /// How big `text` is in `style`, on one line, as the layout will measure
     /// it: the same font system the host draws with, so a control you paint
     /// yourself can size itself to its label with no table of glyph widths.
