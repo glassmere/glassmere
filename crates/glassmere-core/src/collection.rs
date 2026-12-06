@@ -73,7 +73,7 @@ pub enum GridMsg {
 }
 
 /// Application identity. Independent of a realized widget's short-lived NodeId.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ItemId(pub u64);
 
 /// Random access to application-owned data. These methods should be O(1).
@@ -485,7 +485,11 @@ impl VirtualListOptions {
 }
 
 /// One row of a [`TreeModel`]: its identity, the row it hangs under and the text it shows.
-#[derive(Clone, Debug)]
+///
+/// Build one with [`TreeItem::new`] and [`TreeItem::parent`], or as a literal
+/// that ends with `..TreeItem::default()`, so that a later release can add a
+/// field without breaking it.
+#[derive(Clone, Debug, Default)]
 pub struct TreeItem {
     /// The identity of the row. It must be unique in the tree.
     pub id: ItemId,
@@ -493,6 +497,34 @@ pub struct TreeItem {
     pub parent: Option<ItemId>,
     /// The text shown for the row.
     pub label: String,
+}
+
+impl TreeItem {
+    /// A top-level row with the identity `id` and the text `label`.
+    pub fn new(id: ItemId, label: impl Into<String>) -> Self {
+        Self {
+            id,
+            parent: None,
+            label: label.into(),
+        }
+    }
+
+    /// Nests the row under `parent`, which must be an item of the same tree.
+    ///
+    /// ```
+    /// use glassmere_core::{ItemId, TreeItem, TreeModel};
+    ///
+    /// let tree = TreeModel::new(vec![
+    ///     TreeItem::new(ItemId(1), "src"),
+    ///     TreeItem::new(ItemId(2), "main.rs").parent(ItemId(1)),
+    /// ])
+    /// .unwrap();
+    /// assert_eq!(tree.item(ItemId(2)).unwrap().parent, Some(ItemId(1)));
+    /// ```
+    pub fn parent(mut self, parent: ItemId) -> Self {
+        self.parent = Some(parent);
+        self
+    }
 }
 
 /// Indexed forest. Structural input is validated once; expansion rebuilds only

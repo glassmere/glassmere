@@ -36,8 +36,8 @@ Whether an addition breaks an application depends on how the application uses th
 
 - An enum marked `#[non_exhaustive]` can gain a variant in any release. A `match` on it needs a `_` arm. Closed sets stay exhaustive and gain a variant only in a minor version: `Axis`, `Direction`, `SortDirection`, `SwipeDirection`, `ResizeEdge`, `Live`, `Affinity`, and `MessageArg`, which every message catalog has to format in full.
 - A struct marked `#[non_exhaustive]` is one the framework fills in and the application reads: `FrameStats`, `NodeSnapshot`, `RenderStats`, `GestureResponse`, the error types and the like. It can gain a field in any release, and it cannot be built outside its crate.
-- A struct with public fields that implements `Default` is built with `..Default::default()`, or with `..` from another value of the same type: `Style`, `AppOptions`, the `*Options` structs, `Semantics`, `Stroke`. It can gain a field in any release. A literal that names every field and has no `..` is not covered.
-- Any other struct with public fields, such as `Command`, `MenuItem`, `Tab`, `TreeItem`, `Toast`, `Shadow` or `Gradient`, is a record written out in full. A new field in one is a breaking change and waits for a minor version.
+- A struct with public fields that implements `Default` is built with `..Default::default()`, or with `..` from another value of the same type: `Style`, `AppOptions`, the `*Options` structs, `Semantics`, `Stroke`, and the items the controls take, `Command`, `MenuItem`, `Tab`, `TreeItem` and `Toast`. It can gain a field in any release. A literal that names every field and has no `..` is not covered.
+- Any other struct with public fields, such as `Shadow` or `Gradient`, is a record written out in full. A new field in one is a breaking change and waits for a minor version.
 
 ## Deprecation
 
