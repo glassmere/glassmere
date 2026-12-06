@@ -110,33 +110,6 @@ pub enum Axis {
     Vertical,
 }
 
-/// Sizes and style of a `Ui::split`. [`Default`] gives 80 px minimum panes, a
-/// 6 px divider and a container that fills its parent.
-#[derive(Clone, Debug, PartialEq)]
-pub struct SplitOptions {
-    /// Minimum size of the first pane along the split, in logical pixels.
-    pub min_first: f32,
-    /// Minimum size of the second pane along the split, in logical pixels.
-    pub min_second: f32,
-    /// Divider thickness in logical pixels.
-    pub divider: f32,
-    /// Style of the split container; give it a size.
-    pub style: Style,
-}
-
-impl Default for SplitOptions {
-    fn default() -> Self {
-        Self {
-            min_first: 80.0,
-            min_second: 80.0,
-            divider: 6.0,
-            style: Style::default()
-                .width(Length::Percent(1.0))
-                .height(Length::Percent(1.0)),
-        }
-    }
-}
-
 /// Presentation of a `Ui::popover`. [`Default`] gives a 280 px wide panel with
 /// the default panel style.
 #[derive(Clone, Debug, PartialEq)]

@@ -89,6 +89,35 @@ pub(crate) trait WidgetKind: WidgetValue + Any + Debug + Send + Sync {
         None
     }
 
+    /// The message that names its kind for assistive technology in place of
+    /// its role's name, such as "splitter".
+    fn role_description(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// The direction it runs in, for a widget that has one.
+    fn orientation(&self) -> Option<crate::Axis> {
+        None
+    }
+
+    /// The pointer shape over it, when its style does not choose one.
+    fn cursor(&self) -> Option<crate::Cursor> {
+        None
+    }
+
+    /// Answers assistive technology setting its number, for a widget whose
+    /// range depends on the layout; [`set_number`](Self::set_number) covers
+    /// the rest. `None` leaves it to `set_number`.
+    fn take_number(&self, _cx: &mut InputCx<'_>, _number: f64) -> Option<bool> {
+        None
+    }
+
+    /// Follows the pointer that a press on it captured, for a widget that is
+    /// dragged, such as a split's divider. `None` when it is not.
+    fn drag(&self, _cx: &mut InputCx<'_>, _position: glassmere_scene::Point) -> Option<bool> {
+        None
+    }
+
     /// Whether it is a stop of the Tab order whatever its node's kind, such
     /// as the selected tab of a strip.
     fn focus_stop(&self) -> bool {

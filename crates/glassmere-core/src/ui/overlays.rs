@@ -1,8 +1,8 @@
 //! Widgets that sit over or around other content: tooltips, context menus,
-//! popovers and the command palette. Split panes are declared here too.
+//! popovers and the command palette.
 
 use super::*;
-use crate::{Axis, Length, MenuItem, PopoverOptions, SplitOptions, TextInput, Tooltip};
+use crate::{Length, MenuItem, PopoverOptions, TextInput, Tooltip};
 use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
 use alloc::format;
@@ -64,99 +64,6 @@ impl<'a, M: 'static> Ui<'a, M> {
         if let Some(element) = self.declared() {
             element.tooltip = Some(Box::new(tooltip.into()));
         }
-    }
-
-    /// Two panes separated by a draggable divider. `ratio` is the first
-    /// pane's share of the space along `axis`, between 0.0 and 1.0; pixel
-    /// minimums clamp both sides. Dragging the divider sends `on` of the new
-    /// share. The divider is focusable and moves with the arrow keys, Home
-    /// and End.
-    #[track_caller]
-    pub fn split(
-        &mut self,
-        ratio: f32,
-        axis: Axis,
-        options: SplitOptions,
-        on: impl Fn(f32) -> M + 'static,
-        first: impl FnOnce(&mut Ui<'_, M>),
-        second: impl FnOnce(&mut Ui<'_, M>),
-    ) {
-        let key = self.next_key();
-        let kind = match axis {
-            Axis::Horizontal => Kind::SplitRow,
-            Axis::Vertical => Kind::Split,
-        };
-        let share = if ratio.is_finite() {
-            ratio.clamp(0.0, 1.0)
-        } else {
-            0.5
-        };
-        let mut style = options.style.clone();
-        style.gap = 0.0;
-        let first_style = match axis {
-            Axis::Horizontal => Style::default()
-                .width(Length::Percent(share))
-                .min_width(Length::Px(options.min_first))
-                .height(Length::Percent(1.0)),
-            Axis::Vertical => Style::default()
-                .height(Length::Percent(share))
-                .min_height(Length::Px(options.min_first))
-                .width(Length::Percent(1.0)),
-        }
-        .gap(0.0);
-        let divider_style = match axis {
-            Axis::Horizontal => Style::default()
-                .width(Length::Px(options.divider))
-                .height(Length::Percent(1.0)),
-            Axis::Vertical => Style::default()
-                .height(Length::Px(options.divider))
-                .width(Length::Percent(1.0)),
-        };
-        let second_style = match axis {
-            Axis::Horizontal => Style::default()
-                .min_width(Length::Px(options.min_second))
-                .height(Length::Percent(1.0)),
-            Axis::Vertical => Style::default()
-                .min_height(Length::Px(options.min_second))
-                .width(Length::Percent(1.0)),
-        }
-        .grow(1.0)
-        .shrink(1.0)
-        .gap(0.0);
-        self.group(key, kind, style, |ui| {
-            ui.group(
-                WidgetKey::named("$first"),
-                Kind::Container,
-                first_style,
-                first,
-            );
-            ui.push(Element {
-                style: divider_style,
-                enabled: ui.enabled,
-                control: Control::Divider {
-                    axis,
-                    fraction: share,
-                    min_first: options.min_first,
-                    min_second: options.min_second,
-                },
-                ..Element::new(WidgetKey::Named("$divider".into()), Kind::Divider)
-            });
-            ui.group(
-                WidgetKey::named("$second"),
-                Kind::Container,
-                second_style,
-                second,
-            );
-        });
-        self.set_control(Control::Split { axis });
-        self.set_handler(crate::app::Handler::Map(Box::new(
-            move |update| match update {
-                ControlUpdate::Number(number) if number.is_finite() => {
-                    Some(on((number as f32).clamp(0.0, 1.0)))
-                }
-                _ => None,
-            },
-        )));
     }
 
     /// Everything the window can do, filtered by what is typed. The

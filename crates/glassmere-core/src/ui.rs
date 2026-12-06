@@ -28,6 +28,7 @@ pub use crate::widgets::{
     progress::Progress,
     radio::Radio,
     spinner::Spinner,
+    split::SplitOptions,
     switch::Switch,
     tabs::{Tab, TabStyle},
 };

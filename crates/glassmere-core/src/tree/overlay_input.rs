@@ -4,7 +4,7 @@
 //! and input for tabs, split dividers and sizers.
 
 use super::*;
-use crate::{Axis, Length, Tooltip, TooltipPlacement, panes::TOOLTIP_DELAY};
+use crate::{Length, Tooltip, TooltipPlacement, panes::TOOLTIP_DELAY};
 use alloc::borrow::Cow;
 use alloc::vec::Vec;
 
@@ -422,58 +422,6 @@ impl Context {
         order
     }
 
-    /// Sets a split's fraction from its divider, clamped by the pane minimums.
-    pub(super) fn set_fraction(&mut self, divider: NodeId, fraction: f32) -> bool {
-        let Some(node) = self.nodes.get(&divider).filter(|node| node.enabled) else {
-            return false;
-        };
-        let Control::Divider {
-            axis,
-            fraction: current,
-            min_first,
-            min_second,
-        } = node.control
-        else {
-            return false;
-        };
-        let Some(owner) = node.parent else {
-            return false;
-        };
-        let split = self.nodes[&owner].bounds;
-        let extent = match axis {
-            Axis::Horizontal => split.width,
-            Axis::Vertical => split.height,
-        } - node.bounds.width.min(node.bounds.height);
-        let (low, high) = if extent > 0.0 {
-            (
-                (min_first / extent).min(1.0),
-                (1.0 - min_second / extent).max(0.0),
-            )
-        } else {
-            (0.0, 1.0)
-        };
-        let fraction = if fraction.is_finite() {
-            fraction
-        } else {
-            current
-        };
-        let next = if low <= high {
-            fraction.clamp(low, high)
-        } else {
-            0.5
-        };
-        if (next - current).abs() < f32::EPSILON {
-            return false;
-        }
-        if let Control::Divider { fraction, .. } = &mut live_mut(&mut self.nodes, divider).control {
-            *fraction = next;
-        }
-        self.queue_update(owner, ControlUpdate::Number(f64::from(next)));
-        self.pending |= Dirty::ACCESSIBILITY;
-        self.invalidate_paint(divider);
-        true
-    }
-
     /// Asks the declaration for a new size; the widget that owns the sizer applies it.
     pub(super) fn set_size(&mut self, sizer: NodeId, size: f32) -> bool {
         let Some(node) = self.nodes.get(&sizer).filter(|node| node.enabled) else {
@@ -496,64 +444,17 @@ impl Context {
         true
     }
 
-    pub(super) fn divider_pointer(&mut self, divider: NodeId, position: Point) -> bool {
-        let node = &self.nodes[&divider];
-        if let Control::Sizer { size, .. } = node.control {
-            // The handle sits on the edge it moves, so the distance from its
-            // middle to the pointer is how much the size is off.
-            let off = position.x - (node.bounds.x + node.bounds.width / 2.0);
-            let off = if node.resolved.rtl() { -off } else { off };
-            return self.set_size(divider, size + off);
-        }
-        let Control::Divider { axis, .. } = node.control else {
+    /// Follows the pointer that a press on a column sizer captured.
+    pub(super) fn sizer_pointer(&mut self, sizer: NodeId, position: Point) -> bool {
+        let node = &self.nodes[&sizer];
+        let Control::Sizer { size, .. } = node.control else {
             return false;
         };
-        let Some(owner) = node.parent else {
-            return false;
-        };
-        let split = self.nodes[&owner].bounds;
-        let thickness = node.bounds.width.min(node.bounds.height);
-        let (offset, extent) = match axis {
-            // The first pane of a right-to-left split is on the right.
-            Axis::Horizontal if node.resolved.rtl() => {
-                (split.x + split.width - position.x, split.width)
-            }
-            Axis::Horizontal => (position.x - split.x, split.width),
-            Axis::Vertical => (position.y - split.y, split.height),
-        };
-        let usable = (extent - thickness).max(1.0);
-        self.set_fraction(divider, (offset - thickness / 2.0) / usable)
-    }
-
-    pub(super) fn divider_key(&mut self, divider: NodeId, key: Key) -> Option<bool> {
-        let node = &self.nodes[&divider];
-        let Control::Divider { axis, fraction, .. } = node.control else {
-            return None;
-        };
-        let owner = node.parent?;
-        let split = self.nodes[&owner].bounds;
-        let extent = match axis {
-            Axis::Horizontal => split.width,
-            Axis::Vertical => split.height,
-        }
-        .max(1.0);
-        let step = 10.0 / extent;
-        // Arrows move the divider the way they point.
-        let step = if axis == Axis::Horizontal && node.resolved.rtl() {
-            -step
-        } else {
-            step
-        };
-        let next = match (axis, key) {
-            (Axis::Horizontal, Key::ArrowLeft) | (Axis::Vertical, Key::ArrowUp) => fraction - step,
-            (Axis::Horizontal, Key::ArrowRight) | (Axis::Vertical, Key::ArrowDown) => {
-                fraction + step
-            }
-            (_, Key::Home) => 0.0,
-            (_, Key::End) => 1.0,
-            _ => return None,
-        };
-        Some(self.set_fraction(divider, next))
+        // The handle sits on the edge it moves, so the distance from its
+        // middle to the pointer is how much the size is off.
+        let off = position.x - (node.bounds.x + node.bounds.width / 2.0);
+        let off = if node.resolved.rtl() { -off } else { off };
+        self.set_size(sizer, size + off)
     }
 
     /// Opens the context menu of the deepest enabled area containing `point`.

@@ -330,7 +330,7 @@ impl Node {
                 Control::GridCell { .. } => Role::Cell,
                 Control::FocusScope { toolbar: true, .. } => Role::Toolbar,
                 Control::StatusBar => Role::StatusBar,
-                Control::Divider { .. } | Control::Sizer { .. } => Role::Splitter,
+                Control::Sizer { .. } => Role::Splitter,
                 Control::TextInput { password: true, .. } => Role::PasswordInput,
                 Control::Submenu { .. } => Role::MenuItem,
                 Control::TextInput {
@@ -391,7 +391,6 @@ impl Node {
                 Control::Dialog { title, .. } => title.clone(),
                 Control::Command { label, .. } => label.clone(),
                 Control::Toast { label, .. } => label.clone(),
-                Control::Divider { .. } => "Splitter".into(),
                 Control::Sizer { label, .. } => label.clone(),
                 Control::Reveal { name, .. } => name.clone(),
                 Control::DockFloat => "Floating panel".into(),
