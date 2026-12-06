@@ -90,6 +90,23 @@ impl Context {
             .flatten()
     }
 
+    /// Asks the widget that owns the open free popup about a key; see
+    /// [`WidgetKind::popup_key`].
+    pub(super) fn widget_popup_key(&mut self, id: NodeId, key: Key) -> Option<bool> {
+        self.with_widget(id, |widget, cx| widget.popup_key(cx, key))
+            .flatten()
+    }
+
+    /// Offers a shortcut no command took to the widget with the keyboard; see
+    /// [`WidgetKind::shortcut`].
+    pub(super) fn widget_shortcut(&mut self, shortcut: &crate::Shortcut) -> bool {
+        let Some(id) = self.focus.current else {
+            return false;
+        };
+        self.with_widget(id, |widget, cx| widget.shortcut(cx, shortcut))
+            .unwrap_or(false)
+    }
+
     /// Asks the widget of `id` to answer a click; see [`WidgetKind::activate`].
     pub(super) fn widget_activate(&mut self, id: NodeId) -> Option<bool> {
         self.with_widget(id, |widget, cx| widget.activate(cx))
@@ -191,6 +208,16 @@ impl InputCx<'_> {
     /// Paints `id` again on the next frame.
     pub(crate) fn repaint(&mut self, id: NodeId) {
         self.context.invalidate_paint(id);
+    }
+
+    /// Opens the popup that `id` owns.
+    pub(crate) fn open_popup(&mut self, id: NodeId) -> bool {
+        self.context.open_popup_at(id, None)
+    }
+
+    /// Passes `key` to the widget of `id`, as if it had the keyboard.
+    pub(crate) fn forward_key(&mut self, id: NodeId, key: Key) -> Option<bool> {
+        self.context.widget_key(id, key)
     }
 
     /// Closes the innermost open popup.

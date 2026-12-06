@@ -67,7 +67,7 @@ A built-in widget is spread over those layers, so a change to one usually touche
 | Range slider | `ui/basic.rs` (its thumbs are sliders) | `tree/control_input.rs` | `tree/control_paint.rs` (the track) | none |
 | Text input, combo box | `ui/controls.rs`, `ui/fields.rs` | `tree/control_input.rs` | `tree/control_paint.rs` | `editor.rs` |
 | Calendar | `ui/calendar.rs` | `widgets/calendar.rs` | `widgets/calendar.rs` (today and the cursor) | `calendar.rs` |
-| Date picker | `ui/calendar.rs` | `tree/calendar_input.rs` (forwards keys to its calendar) | the field's own style | `calendar.rs` |
+| Date picker | `ui/calendar.rs` | `widgets/calendar.rs` (forwards keys to its calendar) | the field's own style | `calendar.rs` |
 | List, tree, data grid | `ui/collections.rs`, `ui/collections/` | `tree/collection_input.rs` | built from ordinary nodes | `collection.rs` |
 | Docking | `ui/dock.rs` | `tree/dock_input.rs` | built from ordinary nodes | `dock.rs` |
 | Text area, code editor | `ui/text_area.rs` | `tree/text_area_input.rs` | `tree/text_area_input.rs` (`paint_text_area`) | `text_area.rs`, `document.rs` |

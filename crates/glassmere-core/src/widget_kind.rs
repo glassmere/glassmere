@@ -19,7 +19,7 @@ use core::fmt::Debug;
 use glassmere_scene::Scene;
 
 pub(crate) use crate::tree::{InputCx, NodeRef, PaintCx};
-use crate::{CollectionInfo, Key, NodeId, Role};
+use crate::{CollectionInfo, Key, NodeId, Role, Shortcut};
 
 /// What a built-in widget tells the kernel about itself. The value is what
 /// the widget's last declaration said, and is replaced by the next one.
@@ -112,6 +112,31 @@ pub(crate) trait WidgetKind: WidgetValue + Any + Debug + Send + Sync {
     /// send its message, as for a button.
     fn activate(&self, _cx: &mut InputCx<'_>) -> Option<bool> {
         None
+    }
+
+    /// Whether the popup it owns is a panel of its own, such as a calendar,
+    /// rather than rows for the kernel to highlight. The keys go to
+    /// [`popup_key`](Self::popup_key) while it is open, and the arrows do not
+    /// open it.
+    fn free_popup(&self) -> bool {
+        false
+    }
+
+    /// Answers a key pressed while its free popup is open; `None` for a key
+    /// that is not the popup's.
+    fn popup_key(&self, _cx: &mut InputCx<'_>, _key: Key) -> Option<bool> {
+        None
+    }
+
+    /// Answers a shortcut that no command takes while it has the keyboard.
+    fn shortcut(&self, _cx: &mut InputCx<'_>, _shortcut: &Shortcut) -> bool {
+        false
+    }
+
+    /// Whether its text is a placeholder for a value it does not have, which
+    /// is drawn muted.
+    fn shows_placeholder(&self) -> bool {
+        false
     }
 
     /// Answers a key pressed while it has the keyboard; `None` for a key

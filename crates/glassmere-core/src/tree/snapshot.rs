@@ -82,7 +82,6 @@ impl Context {
                     items, selected, ..
                 } => items.get(*selected).map(|item| item.label.clone()),
                 Control::Widget(widget) => widget.value(),
-                Control::DatePicker { value, .. } => value.clone(),
                 // A widget of the application's own says what it holds.
                 _ => node
                     .custom
@@ -144,7 +143,7 @@ impl Context {
                 .popup
                 .filter(|_| {
                     self.popup_levels().next().is_some_and(|outer| outer.owner == id)
-                        && !matches!(node.control, Control::DatePicker { .. })
+                        && !node.free_popup()
                 })
                 .and_then(|popup| {
                     self.nodes[&popup.owner]
@@ -153,7 +152,7 @@ impl Context {
                         .find(|child| self.nodes[*child].kind == Kind::Popup)
                         .and_then(|panel| self.nodes[panel].children.get(popup.highlighted))
                         .copied()
-                }).or_else(|| self.widget_active_descendant(id)).or_else(|| if matches!(node.control, Control::DatePicker { .. }) { self.date_picker_cursor(id) } else { None }).or_else(|| if let Control::Collection { selected: Some(selected), .. } = node.control {
+                }).or_else(|| self.widget_active_descendant(id)).or_else(|| if let Control::Collection { selected: Some(selected), .. } = node.control {
                     node.children.iter().find(|id| matches!(self.nodes[*id].control, Control::CollectionRow { item, .. } if item == selected)).copied()
                 } else { None }),
             text_selection: node.editor.as_ref().map(|editor| editor.selection),

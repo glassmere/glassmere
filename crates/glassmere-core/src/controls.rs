@@ -392,12 +392,6 @@ pub(crate) enum Control {
         selected: usize,
         items: Vec<MenuItem>,
     },
-    /// A field showing a date, which opens a calendar to pick another.
-    DatePicker {
-        label: String,
-        /// The date as the field writes it, when there is one.
-        value: Option<String>,
-    },
     Menu {
         items: Vec<MenuItem>,
     },

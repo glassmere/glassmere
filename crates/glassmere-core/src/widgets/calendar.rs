@@ -1,6 +1,6 @@
 //! The parts of a calendar, which `Ui::calendar` and `Ui::date_picker`
 //! declare: the grid of days with its rows, weekday names and days, the
-//! buttons that step the month, and the popup of a date picker. What the
+//! buttons that step the month, and a date picker's field and popup. What the
 //! keys, the buttons and the days do is here too; the month on show is kept
 //! on the grid's node between declarations, because a declaration is made
 //! again from the application's state and the calendar's own is not in it.
@@ -8,7 +8,7 @@
 use crate::calendar::{Month, View, WEEKS};
 use crate::controls::{Control, ControlUpdate};
 use crate::widget_kind::{InputCx, NodeRef, PaintCx, WidgetKind};
-use crate::{CollectionInfo, Date, Key, NodeId, Role};
+use crate::{CollectionInfo, Date, Key, NodeId, Role, Shortcut, ShortcutKey};
 use alloc::boxed::Box;
 use alloc::string::String;
 use glassmere_scene::{Path, Point, Primitive, Rect, Scene, Stroke};
@@ -51,6 +51,11 @@ pub(crate) fn day(date: Date, name: String, row: usize, column: usize, selected:
 /// The control of a button that shows the month `months` away.
 pub(crate) fn step(months: i32) -> Control {
     Control::Widget(Box::new(CalendarStep { months }))
+}
+
+/// The control of a date picker's field, showing the date as `written`.
+pub(crate) fn date_picker(label: String, written: Option<String>) -> Control {
+    Control::Widget(Box::new(DatePickerField { label, written }))
 }
 
 /// The control of a date picker's popup.
@@ -406,6 +411,81 @@ impl WidgetKind for CalendarPopup {
     /// A press anywhere in the popup leaves the keyboard with the field.
     fn keyboard_owner(&self, this: NodeRef<'_>) -> Option<NodeId> {
         Some(this.parent()?.id())
+    }
+}
+
+/// A field showing a date, which opens a calendar in a popup to pick
+/// another. The keyboard stays with the field: while the popup is open, its
+/// keys go to the calendar.
+#[derive(Clone, Debug, PartialEq)]
+struct DatePickerField {
+    label: String,
+    /// The date as the field writes it, when there is one.
+    written: Option<String>,
+}
+
+impl DatePickerField {
+    /// The calendar in the popup, while it is open.
+    fn grid<'a>(&self, field: NodeRef<'a>) -> Option<NodeRef<'a>> {
+        field
+            .popup_open()
+            .then(|| field.child("$popup")?.child("$grid"))
+            .flatten()
+    }
+}
+
+impl WidgetKind for DatePickerField {
+    fn label(&self) -> Option<&str> {
+        Some(&self.label)
+    }
+
+    fn value(&self) -> Option<String> {
+        self.written.clone()
+    }
+
+    fn shows_placeholder(&self) -> bool {
+        self.written.is_none()
+    }
+
+    /// A calendar has no rows to highlight: its own cursor is the one.
+    fn free_popup(&self) -> bool {
+        true
+    }
+
+    /// The day the keys act on, while the popup is open.
+    fn active_descendant(&self, this: NodeRef<'_>) -> Option<NodeId> {
+        let grid = self.grid(this)?;
+        grid.widget::<CalendarGrid>()?.active_descendant(grid)
+    }
+
+    /// Escape closes the popup, Tab closes it and moves on, and the rest
+    /// are the calendar's.
+    fn popup_key(&self, cx: &mut InputCx<'_>, key: Key) -> Option<bool> {
+        match key {
+            Key::Escape => Some(cx.close_popup()),
+            Key::Tab => {
+                cx.close_popup();
+                None
+            }
+            _ => {
+                let grid = self.grid(cx.this())?.id();
+                cx.forward_key(grid, key)
+            }
+        }
+    }
+
+    /// Alt+Down opens the calendar.
+    fn shortcut(&self, cx: &mut InputCx<'_>, shortcut: &Shortcut) -> bool {
+        let alt_down = Shortcut {
+            key: ShortcutKey::Named(Key::ArrowDown),
+            control: false,
+            alt: true,
+            shift: false,
+            super_key: false,
+        };
+        let field = cx.this();
+        let (id, open) = (field.id(), field.popup_open());
+        *shortcut == alt_down && !open && cx.open_popup(id)
     }
 }
 
