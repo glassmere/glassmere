@@ -1875,6 +1875,7 @@ dependencies = [
  "glassmere-render-wgpu",
  "glassmere-scene",
  "glassmere-text",
+ "png",
  "pollster",
  "tiny-skia 0.12.0",
  "wgpu",
