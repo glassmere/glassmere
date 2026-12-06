@@ -532,6 +532,7 @@ impl<'a, M: 'static> Ui<'a, M> {
                         height: crate::Length::Px(32.0),
                         padding: 5.0,
                         background: (index == popup.highlighted).then_some(selection),
+                        radius: 4.0,
                         ..Style::default()
                     };
                     let (children, control) = match entry {

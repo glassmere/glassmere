@@ -622,12 +622,14 @@ glassmere-core   field Theme::font_size: f32
 glassmere-core   field Theme::highlight: Color
 glassmere-core   field Theme::name: String
 glassmere-core   field Theme::popup: Color
+glassmere-core   field Theme::popup_border: Color
 glassmere-core   field Theme::row: Color
 glassmere-core   field Theme::row_alternate: Color
 glassmere-core   field Theme::scrim: Color
 glassmere-core   field Theme::scrollbar: Color
 glassmere-core   field Theme::selection: Color
 glassmere-core   field Theme::selection_inactive: Color
+glassmere-core   field Theme::shadow: Color
 glassmere-core   field Theme::success: Color
 glassmere-core   field Theme::surface: Color
 glassmere-core   field Theme::text: Color
@@ -1952,7 +1954,7 @@ glassmere-core const MIN_ZOOM: f32
 glassmere-core const RELAYOUT_FRAMES: u32
 glassmere-core const REPAINT_FRAMES: u32
 glassmere-core const REPAINT_MIN_NODES: usize
-glassmere-core const TOKENS: [&str; 24]
+glassmere-core const TOKENS: [&str; 26]
 glassmere-core const TOOLTIP_DELAY: Duration
 glassmere-core const UNSTABLE_ID_FRAMES: u8
 glassmere-core const ZOOM_STEPS: [f32; 13]

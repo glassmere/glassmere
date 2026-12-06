@@ -515,7 +515,7 @@ fn declare_every_builder(ui: &mut Ui<'_>) {
         seen,
         (Kind::Slider, 0, true),
         |want| {
-            want.text = "Volume: 5.00".into();
+            want.text = "Volume: 5".into();
             want.style = Style {
                 width: Length::Px(280.0),
                 max_width: Length::Percent(1.0),

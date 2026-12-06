@@ -1164,7 +1164,7 @@ impl Context {
         {
             self.focus.pending_restore = Some(target);
         }
-        self.add_damage(node.clip);
+        self.add_damage(self.painted_area(&node));
         for child in node.children {
             self.remove(child);
         }

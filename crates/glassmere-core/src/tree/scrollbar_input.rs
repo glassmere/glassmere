@@ -8,6 +8,11 @@ const GRIP: f32 = 12.0;
 const THIN: f32 = 4.0;
 /// While hovered or held, so it is seen to be what the pointer has.
 const WIDE: f32 = 8.0;
+/// How far a bar keeps from the border and from the ends of its track.
+const MARGIN: f32 = 2.0;
+/// The shortest a thumb gets, however long the content, so that it stays
+/// something a pointer can take.
+const MIN_THUMB: f32 = 24.0;
 /// How long a press on the track rests before it pages again, and then how
 /// often it does.
 const REPEAT_DELAY: Duration = Duration::from_millis(400);
@@ -70,14 +75,30 @@ impl Context {
     pub(super) fn bars(&self, id: NodeId, width: f32) -> [Option<Bar>; 2] {
         let node = &self.nodes[&id];
         let bounds = node.bounds;
+        // The bars run inside the border, a little clear of it and of the
+        // ends, as native overlay scrollbars do.
+        let border = node.border_edges();
+        let inner = Rect {
+            x: bounds.x + border.left,
+            y: bounds.y + border.top,
+            width: (bounds.width - border.left - border.right).max(0.0),
+            height: (bounds.height - border.top - border.bottom).max(0.0),
+        };
         let rtl = node.resolved.rtl();
-        let mut bars = [None, None];
         // A tab strip scrolls without a bar: there is no room for one.
-        if node.scroll.maximum_x > 0.0 && node.kind != Kind::TabList {
-            let track = bounds.width;
-            let length = (track * track / (track + node.scroll.maximum_x))
-                .max(12.0)
-                .min(track);
+        let across = node.scroll.maximum_x > 0.0 && node.kind != Kind::TabList;
+        let down = node.scroll.maximum > 0.0;
+        // With both bars, each stops short of the corner the other runs into.
+        let corner = |other: bool| if other { WIDE + MARGIN } else { 0.0 };
+        // The thumb is the part of the track that the view is of the content.
+        let thumb_length = |track: f32, view: f32, maximum: f32| {
+            (track * view / (view + maximum)).max(MIN_THUMB).min(track)
+        };
+        let mut bars = [None, None];
+        if across {
+            let start = inner.x + MARGIN + if rtl { corner(down) } else { 0.0 };
+            let track = (inner.width - 2.0 * MARGIN - corner(down)).max(0.0);
+            let length = thumb_length(track, bounds.width, node.scroll.maximum_x);
             let travelled = (track - length) * node.scroll.offset_x / node.scroll.maximum_x;
             bars[0] = Some(Bar {
                 vertical: false,
@@ -86,30 +107,29 @@ impl Context {
                     height: GRIP,
                     ..bounds
                 },
-                track: (bounds.x, track),
+                track: (start, track),
                 thumb: Rect {
                     // The thumb starts at the start side, like the content.
                     x: if node.scrolls_x_from_end() {
-                        bounds.x + track - length - travelled
+                        start + track - length - travelled
                     } else {
-                        bounds.x + travelled
+                        start + travelled
                     },
-                    y: bounds.y + bounds.height - width,
+                    y: inner.y + inner.height - MARGIN - width,
                     width: length,
                     height: width,
                 },
             });
         }
-        if node.scroll.maximum > 0.0 {
-            let track = bounds.height;
-            let length = (track * track / (track + node.scroll.maximum))
-                .max(12.0)
-                .min(track);
-            let x = |thick: f32| {
+        if down {
+            let start = inner.y + MARGIN;
+            let track = (inner.height - 2.0 * MARGIN - corner(across)).max(0.0);
+            let length = thumb_length(track, bounds.height, node.scroll.maximum);
+            let x = |thick: f32, margin: f32| {
                 if rtl {
-                    bounds.x
+                    inner.x + margin
                 } else {
-                    bounds.x + bounds.width - thick
+                    inner.x + inner.width - margin - thick
                 }
             };
             // The corner belongs to the vertical bar.
@@ -122,14 +142,18 @@ impl Context {
             bars[1] = Some(Bar {
                 vertical: true,
                 grip: Rect {
-                    x: x(GRIP),
+                    x: if rtl {
+                        bounds.x
+                    } else {
+                        bounds.x + bounds.width - GRIP
+                    },
                     width: GRIP,
                     ..bounds
                 },
-                track: (bounds.y, track),
+                track: (start, track),
                 thumb: Rect {
-                    x: x(width),
-                    y: bounds.y + (track - length) * node.scroll.offset / node.scroll.maximum,
+                    x: x(width, MARGIN),
+                    y: start + (track - length) * node.scroll.offset / node.scroll.maximum,
                     width,
                     height: length,
                 },

@@ -229,7 +229,11 @@ impl Context {
             self.diagnostic.bounds_changed = true;
         }
         if changed {
-            self.add_damage(old_clip);
+            // Where its shadow fell before is repainted too.
+            let reach = self
+                .shadow_of(&self.nodes[&id])
+                .map_or(0.0, |shadow| shadow_reach(&shadow));
+            self.add_damage(grown(old_clip, reach));
             self.invalidate_paint(id);
         }
         self.note_layout_change(id, old_layout_rect, layout_rect);
@@ -299,6 +303,23 @@ impl Context {
         self.painted_overlays.push(rect);
     }
 
+    /// The drop shadow a node casts: its style's, or, for a drop-down list,
+    /// a menu or a popover that sets none, the theme's popup shadow.
+    pub(super) fn shadow_of(&self, node: &Node) -> Option<crate::Shadow> {
+        node.style.shadow.as_deref().copied().or_else(|| {
+            matches!(node.kind, Kind::Popup | Kind::Popover).then(|| self.theme.popup_shadow())
+        })
+    }
+
+    /// What repainting `node` can change: its clip, and as far past it as
+    /// its shadow reaches.
+    pub(super) fn painted_area(&self, node: &Node) -> Rect {
+        match self.shadow_of(node) {
+            Some(shadow) => grown(node.clip, shadow_reach(&shadow)),
+            None => node.clip,
+        }
+    }
+
     /// Records `rect` as changed.
     pub(super) fn add_damage(&mut self, rect: Rect) {
         glassmere_scene::add_damage(&mut self.pending_damage, rect);
@@ -318,7 +339,7 @@ impl Context {
         let Some(node) = self.nodes.get(&id) else {
             return;
         };
-        self.add_damage(node.clip);
+        self.add_damage(self.painted_area(node));
         let mut next = Some(id);
         while let Some(id) = next {
             let node = live_mut(&mut self.nodes, id);
@@ -363,6 +384,10 @@ impl Context {
         });
         let mut foreground = node.resolved.foreground;
         let mut radius = node.style.radius;
+        // A drop-down list or menu is rounded unless its style says.
+        if node.kind == Kind::Popup && radius == 0.0 {
+            radius = 6.0;
+        }
         let mut opacity = node.style.opacity;
         let mut transform = node.style.transform;
         if node.kind == Kind::Button {
@@ -480,7 +505,7 @@ impl Context {
                 && !matches!(node.kind, Kind::Popup | Kind::Popover)
                 && node.anim.is_none()
                 && node.style.transform == crate::animation::Transform::IDENTITY
-                && node.style.shadow.is_none()
+                && self.shadow_of(node).is_none()
                 && node.style.opacity >= 1.0
                 // What is inside an unclipped node can hang over its box into view.
                 && !node.unclipped()
@@ -542,7 +567,13 @@ impl Context {
         }
         // A shadow is behind the node, so it is drawn before the clip that
         // bounds the node's own painting.
-        paint_shadow(node, radius, false, &mut scene);
+        paint_shadow(
+            node,
+            self.shadow_of(node).as_ref(),
+            radius,
+            false,
+            &mut scene,
+        );
         scene.primitives.push(Primitive::PushClip(node.bounds));
         // A range slider's thumb rings itself: its box is the whole slider.
         let focused = self.ring_shown(id) && node.range_thumb().is_none();
@@ -574,7 +605,7 @@ impl Context {
         let fill = background.filter(|fill| fill.3 > 0);
         self.paint_hint(node, fill.map(|_| foreground), &mut scene);
         self.paint_lead(node, foreground, &mut scene);
-        paint_shadow(node, radius, true, &mut scene);
+        paint_shadow(node, node.style.shadow.as_deref(), radius, true, &mut scene);
         if let Some(widget) = &node.custom {
             let offset = Point {
                 x: node.bounds.x,
@@ -620,7 +651,26 @@ impl Context {
         if unclipped {
             scene.primitives.push(Primitive::PopClip);
         }
+        // What a scrolling node scrolls is cut at the inside of its border,
+        // as CSS cuts overflow at the padding box, so that it does not slide
+        // over the border.
+        let inside_border = (!unclipped
+            && (node.scroll.maximum > 0.0 || node.scroll.maximum_x > 0.0))
+            .then(|| node.border_edges())
+            .filter(|edges| edges.top + edges.right + edges.bottom + edges.left > 0.0);
+        if let Some(edges) = inside_border {
+            let bounds = node.bounds;
+            scene.primitives.push(Primitive::PushClip(Rect {
+                x: bounds.x + edges.left,
+                y: bounds.y + edges.top,
+                width: (bounds.width - edges.left - edges.right).max(0.0),
+                height: (bounds.height - edges.top - edges.bottom).max(0.0),
+            }));
+        }
         let split = scene.primitives.len();
+        if inside_border.is_some() {
+            scene.primitives.push(Primitive::PopClip);
+        }
         if unclipped {
             scene.primitives.push(Primitive::PushClip(node.bounds));
         }
@@ -703,6 +753,18 @@ impl Context {
             self.paint_border_sides(node, scene);
         } else if node.style.border > 0.0 {
             self.paint_border(node, radius, scene);
+        } else if matches!(node.kind, Kind::Popup | Kind::Popover)
+            && node.style.border_color.is_none()
+        {
+            // Drawn over the edge of the padding, so it takes no room.
+            stroke_inside(
+                node.bounds,
+                radius,
+                1.0,
+                self.theme.popup_border,
+                0.0,
+                scene,
+            );
         }
     }
 
@@ -1195,7 +1257,6 @@ fn within_box(top: f32, y: f32, extent: f32, height: f32) -> f32 {
     top.min(highest).max(y)
 }
 
-/// A drop shadow behind the node, or an inset one inside it.
 /// A stroke `width` thick along the rounded edge of `bounds`, `inset` in from
 /// it and inside it. Square corners are drawn as four bars, which land exactly
 /// on pixels; round ones as a stroked path.
@@ -1274,8 +1335,15 @@ fn stroke_inside(
     });
 }
 
-fn paint_shadow(node: &Node, radius: f32, inset: bool, scene: &mut Scene) {
-    if let Some(shadow) = &node.style.shadow
+/// A drop shadow behind the node, or an inset one inside it.
+fn paint_shadow(
+    node: &Node,
+    shadow: Option<&crate::Shadow>,
+    radius: f32,
+    inset: bool,
+    scene: &mut Scene,
+) {
+    if let Some(shadow) = shadow
         && shadow.inset == inset
         && shadow.color.3 > 0
     {
@@ -1291,6 +1359,28 @@ fn paint_shadow(node: &Node, radius: f32, inset: bool, scene: &mut Scene) {
             },
             inset,
         });
+    }
+}
+
+/// How far past a node's box its drop shadow reaches, on any side: three
+/// standard deviations of the blur, where it fades out, and the spread and
+/// offset.
+pub(super) fn shadow_reach(shadow: &crate::Shadow) -> f32 {
+    if shadow.inset || shadow.color.3 == 0 {
+        return 0.0;
+    }
+    3.0 * shadow.blur.max(0.0)
+        + shadow.spread.max(0.0)
+        + shadow.offset.0.abs().max(shadow.offset.1.abs())
+}
+
+/// `rect` grown by `by` on every side.
+pub(super) fn grown(rect: Rect, by: f32) -> Rect {
+    Rect {
+        x: rect.x - by,
+        y: rect.y - by,
+        width: rect.width + 2.0 * by,
+        height: rect.height + 2.0 * by,
     }
 }
 
