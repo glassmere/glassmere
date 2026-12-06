@@ -2,6 +2,7 @@
 //! and `view`, what identifies a widget, what `Effects::spawn` delivers, and
 //! what a stylesheet and a message catalog do. Each test names the chapter
 //! sentence it stands behind.
+use glassmere::UiWidgets;
 use glassmere::fluent::{FluentError, FluentMessages};
 use glassmere::{
     App, Button, Context, CustomWidget, Effects, Event, EventArea, Key, Length, Messages, Point,

@@ -683,7 +683,9 @@ pub(crate) struct PopupState {
     pub return_focus: Option<crate::NodeId>,
 }
 
-pub(crate) fn slider_value(value: f64, min: f64, max: f64, step: f64) -> f64 {
+/// `value` clamped to `min..=max` and snapped to the nearest `step` from
+/// `min`; a value that is not finite is `min`.
+pub fn slider_value(value: f64, min: f64, max: f64, step: f64) -> f64 {
     let value = if value.is_finite() { value } else { min };
     if value <= min {
         return min;
@@ -696,7 +698,7 @@ pub(crate) fn slider_value(value: f64, min: f64, max: f64, step: f64) -> f64 {
 
 /// How many decimals a slider's caption shows: as many as `step` has, so a
 /// step of 1 shows whole numbers and a step of 0.05 shows two, up to six.
-pub(crate) fn step_decimals(step: f64) -> usize {
+pub fn step_decimals(step: f64) -> usize {
     let mut scaled = step;
     for decimals in 0..6 {
         if (scaled - scaled.round()).abs() < 1e-6 * scaled.abs().max(1.0) {
@@ -705,4 +707,16 @@ pub(crate) fn step_decimals(step: f64) -> usize {
         scaled *= 10.0;
     }
     6
+}
+
+/// Where a slider's track runs: along the bottom of its box, inset to leave
+/// room for the thumb at either end. The kernel maps a press on it to a
+/// value, and the slider paints on it.
+pub fn slider_track(bounds: glassmere_scene::Rect) -> glassmere_scene::Rect {
+    glassmere_scene::Rect {
+        x: bounds.x + 12.0,
+        y: bounds.y + bounds.height - 17.0,
+        width: (bounds.width - 24.0).max(1.0),
+        height: 4.0,
+    }
 }

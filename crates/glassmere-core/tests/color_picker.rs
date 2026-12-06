@@ -4,8 +4,9 @@
 mod support;
 
 use glassmere_core::app::Action as Msg;
-use glassmere_core::{Action, ColorPicker, Event, Role, TextEdit, Ui};
+use glassmere_core::{Action, Event, Role, TextEdit, Ui};
 use glassmere_scene::{Color, Size};
+use glassmere_widgets::{ColorPicker, UiWidgets};
 use support::{Driven, center, click, on};
 
 const ROOT: Size = Size::new(600.0, 900.0);

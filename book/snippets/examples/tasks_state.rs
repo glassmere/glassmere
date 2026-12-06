@@ -1,4 +1,5 @@
 //! Chapter 2: a task list. State, messages and widget identity.
+use glassmere::UiWidgets;
 use glassmere::{App, AppOptions, Button, Effects, Style, TextInput, Ui, run};
 
 // ANCHOR: model

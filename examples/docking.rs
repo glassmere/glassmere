@@ -1,3 +1,4 @@
+use glassmere::UiWidgets;
 use glassmere::{
     App, AppOptions, Button, DockAction, DockLayout, DockNode, DockOptions, DockPanel, DockTarget,
     DockWindowId, Effects, Label, Length, Size, Style, TextInput, TextWrap, Ui, WindowId,

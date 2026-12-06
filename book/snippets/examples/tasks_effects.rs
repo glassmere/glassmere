@@ -1,4 +1,5 @@
 //! Chapter 5: work on another thread, answered with a message.
+use glassmere::UiWidgets;
 use glassmere::{App, AppOptions, Button, Effects, Length, Size, Style, TextInput, Toast, Ui, run};
 use std::{path::PathBuf, time::Duration};
 

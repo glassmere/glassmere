@@ -1,4 +1,5 @@
 //! Chapter 4: a component with a state and messages of its own.
+use glassmere::UiWidgets;
 use glassmere::{
     App, AppOptions, Button, Component, Effects, Length, Size, Style, TextInput, Ui, run,
 };

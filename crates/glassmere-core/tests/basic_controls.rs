@@ -1471,6 +1471,15 @@ fn a_range_slider_over_an_empty_range_is_misuse() {
     });
 }
 
+#[test]
+#[should_panic(expected = "slider requires")]
+fn a_slider_over_an_empty_range_is_misuse() {
+    let mut context = Context::new();
+    frame_at(&mut context, 0, |ui| {
+        ui.slider("Volume", 0.0, 1.0..=1.0, 0.1, |_| ());
+    });
+}
+
 const ORDER: &str = "Order 4711 shipped";
 const LONG: &str = "alpha beta gamma delta epsilon";
 

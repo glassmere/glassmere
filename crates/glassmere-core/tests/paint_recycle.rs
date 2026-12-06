@@ -9,6 +9,7 @@ use glassmere_core::{
     Transition, Ui,
 };
 use glassmere_scene::{Color, Point, Primitive, Size};
+use glassmere_widgets::UiWidgets;
 use std::time::Duration;
 
 const WINDOW: Size = Size::new(480.0, 360.0);

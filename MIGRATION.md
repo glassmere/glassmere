@@ -26,7 +26,7 @@ Then `cargo check` and look the compiler's message up in this table.
 | `unresolved import ... LineCap` / `no method named dashed`, `with_cap`; `mismatched types`, expected `Fill`, found `Color` | [5](#5-strokes-say-how-they-are-drawn) |
 | `no method named rope` / `state_mut`, or `no field changed` on `RichEditorResponse` | [6](#6-removed) |
 | `unresolved import glassmere::syntax` or `glassmere::fluent`, or `could not find syntax in glassmere`, with a note that the item is gated behind a feature | [9](#9-three-features-are-no-longer-on-by-default) |
-| `no method named switch` (or `radio`, `progress`, `spinner`, `collapsible`) `found for mutable reference &mut Ui`, with a note that `UiWidgets` is implemented but not in scope | [10](#10-widgets-are-methods-of-uiwidgets) |
+| `no method named switch` (or `radio`, `progress`, `spinner`, `collapsible`, `checkbox`, `slider`, `range_slider`, `color_picker`, `color_button`) `found for mutable reference &mut Ui`, with a note that `UiWidgets` is implemented but not in scope | [10](#10-widgets-are-methods-of-uiwidgets) |
 | Nothing: a test or a screenshot differs | [7](#7-behaviour-that-changed-without-an-error) |
 
 ## 1. `match` on an enum needs a `_` arm
@@ -240,7 +240,7 @@ The built-in widgets are moving into their own crate, `glassmere-widgets`, where
 use glassmere::UiWidgets;
 ```
 
-`use glassmere::*;` brings it in too. The builders keep their paths through the facade (`glassmere::Switch`, `glassmere::Progress`). Code that depends on `glassmere-core` without the facade, such as firmware, adds `glassmere-widgets` beside it and imports `glassmere_widgets::UiWidgets`.
+`use glassmere::*;` brings it in too. The builders keep their paths through the facade (`glassmere::Switch`, `glassmere::Checkbox`, `glassmere::ColorPicker`). Code that depends on `glassmere-core` without the facade, such as firmware, adds `glassmere-widgets` beside it and imports `glassmere_widgets::UiWidgets`.
 
 ## What 0.2 left alone
 

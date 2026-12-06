@@ -1744,6 +1744,7 @@ version = "0.2.0"
 dependencies = [
  "glassmere-core",
  "glassmere-scene",
+ "glassmere-widgets",
 ]
 
 [[package]]
@@ -1755,6 +1756,7 @@ dependencies = [
  "glassmere-render-cpu",
  "glassmere-scene",
  "glassmere-text",
+ "glassmere-widgets",
 ]
 
 [[package]]
@@ -1811,6 +1813,7 @@ version = "0.2.0"
 dependencies = [
  "glassmere-core",
  "glassmere-scene",
+ "glassmere-widgets",
 ]
 
 [[package]]

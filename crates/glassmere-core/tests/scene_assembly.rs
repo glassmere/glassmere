@@ -10,6 +10,7 @@ use glassmere_core::{
 use glassmere_scene::{
     Color, Point, Primitive, Rect, Scene, Size, TextGeometry, TextMeasurer, TextStyle,
 };
+use glassmere_widgets::UiWidgets;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::time::Duration;
 

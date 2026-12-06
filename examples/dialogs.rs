@@ -1,3 +1,4 @@
+use glassmere::UiWidgets;
 use glassmere::{
     App, AppOptions, Button, DialogOptions, Effects, FocusScope, Label, Length, Size, Style,
     TextWrap, Ui, WindowId, WindowRequest, run,

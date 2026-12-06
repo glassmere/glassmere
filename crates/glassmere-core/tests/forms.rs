@@ -5,6 +5,7 @@ mod support;
 use glassmere_core::app::Action as Msg;
 use glassmere_core::{Event, FormField, Role, Style, TextEdit, Ui};
 use glassmere_scene::{Primitive, Size};
+use glassmere_widgets::UiWidgets;
 use support::{Driven, center, click, on, shows};
 
 const ROOT: Size = Size::new(600.0, 400.0);

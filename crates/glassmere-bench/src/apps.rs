@@ -8,6 +8,7 @@ use glassmere_core::{
     TextOp, Transition, TreeItem, TreeModel, Ui, VirtualListOptions,
 };
 use glassmere_scene::{Color, Rect, TextWrap};
+use glassmere_widgets::UiWidgets;
 
 /// What a frame of the form changes.
 #[derive(Clone, Copy, PartialEq, Eq)]

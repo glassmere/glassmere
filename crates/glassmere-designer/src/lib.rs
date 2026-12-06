@@ -8,6 +8,7 @@
 #![warn(missing_docs)]
 pub mod edit;
 
+use glassmere::UiWidgets;
 use glassmere::markup::{
     Element, Markup, MarkupError, MarkupEvent, Node, ShowOptions, Value, Values,
 };

@@ -23,16 +23,15 @@ use core::panic::Location;
 use glassmere_scene::Color;
 mod builders;
 pub use crate::widgets::{
-    checkbox::Checkbox,
     split::SplitOptions,
     tabs::{Tab, TabStyle},
 };
 pub(crate) use builders::from_text;
-pub use builders::{
-    AppBar, Button, Calendar, ComboBox, DatePicker, Label, Link, RangeSlider, TextInput,
-};
+pub use builders::{AppBar, Button, Calendar, ComboBox, DatePicker, Label, Link, TextInput};
 mod calendar;
 mod controls;
+#[doc(hidden)]
+pub use controls::FieldExtra;
 mod fields;
 pub use fields::{Autocomplete, suggest};
 mod image;
@@ -42,8 +41,7 @@ mod property_grid;
 pub use property_grid::PropertyGrid;
 mod areas;
 mod bars;
-mod color;
-pub use color::{ColorPicker, DEFAULT_SWATCHES};
+pub(crate) mod color;
 mod form;
 mod time;
 pub(crate) use form::FieldNote;
@@ -833,7 +831,8 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// with `message`; a release build leaves out what was being declared
     /// and reports a [`crate::DiagnosticKind::Misuse`] diagnostic instead.
     #[track_caller]
-    pub(crate) fn misuse(&mut self, message: String) {
+    #[doc(hidden)]
+    pub fn misuse(&mut self, message: String) {
         assert!(!self.context.misuse_panics(), "{message}");
         self.declared = None;
         self.host.misuse.push((self.parent, message));
@@ -1096,11 +1095,7 @@ impl<'a, M: 'static> Ui<'a, M> {
         style: Style,
         content: impl FnOnce(&mut Ui<'_, M>),
     ) {
-        let parent = self.context.child(self.parent, &key, kind);
-        let mut child = self.scope(parent);
-        content(&mut child);
-        let children = child.elements;
-        self.push(Element {
+        let element = Element {
             handler: None,
             seq: 0,
             key,
@@ -1108,12 +1103,56 @@ impl<'a, M: 'static> Ui<'a, M> {
             text: String::new(),
             style,
             enabled: true,
-            children,
+            children: Vec::new(),
             custom: None,
             tooltip: None,
             field: None,
             control: Control::None,
-        });
+        };
+        self.declare_with(element, content);
+    }
+
+    /// The node that `path` leads to from where this `Ui` declares, each
+    /// step a key and the kind declared under it last frame; none before
+    /// the first frame that declared it.
+    #[doc(hidden)]
+    pub fn node_under(&self, path: &[(&WidgetKey, Kind)]) -> Option<NodeId> {
+        let mut parent = self.parent;
+        for (key, kind) in path {
+            parent = Some(self.context.child(parent, key, *kind)?);
+        }
+        parent
+    }
+
+    /// Where the slider `id` has its thumb: the value it was declared with,
+    /// or the one the user moved it to since.
+    #[doc(hidden)]
+    pub fn slider_number(&self, id: NodeId) -> Option<f64> {
+        self.context.slider_number(id)
+    }
+
+    /// What the user is typing into the text field `id` while it has focus,
+    /// when that is not what the field was declared with.
+    #[doc(hidden)]
+    pub fn field_draft(&self, id: NodeId) -> Option<String> {
+        let state = self.context.field_state(id)?;
+        (state.focused && state.draft).then_some(state.text)
+    }
+
+    /// Declares `element` with what `content` declares as its children,
+    /// which are keyed under it as under any parent.
+    #[track_caller]
+    #[doc(hidden)]
+    pub fn declare_with(
+        &mut self,
+        mut element: Element,
+        content: impl FnOnce(&mut Ui<'_, M>),
+    ) -> Response<'a> {
+        let parent = self.context.child(self.parent, &element.key, element.kind);
+        let mut child = self.scope(parent);
+        content(&mut child);
+        element.children = child.elements;
+        self.push(element)
     }
 
     /// A column whose content is declared again only when `state` differs from

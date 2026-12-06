@@ -115,6 +115,7 @@ pub type Action<S> = Rc<dyn Fn(&mut S)>;
 /// ```
 /// # use glassmere_core::app::{Action, bind};
 /// # use glassmere_core::{App, Effects, Ui};
+/// # use glassmere_widgets::UiWidgets;
 /// #[derive(Clone)]
 /// enum Msg {
 ///     Set(Action<Form>),
