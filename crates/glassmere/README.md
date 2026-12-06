@@ -61,3 +61,5 @@ Features: `desktop` (the winit host and the GPU renderer), `derive` and `images`
 ## License
 
 [Apache License, Version 2.0](https://github.com/glassmere/glassmere/blob/main/LICENSE).
+
+The icons in `icons/` (`glassmere::icons`) are from [Lucide](https://lucide.dev), under the ISC License; see [`icons/LICENSE-Lucide.txt`](https://github.com/glassmere/glassmere/blob/main/crates/glassmere/icons/LICENSE-Lucide.txt).
