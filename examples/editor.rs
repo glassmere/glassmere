@@ -1,7 +1,7 @@
 use glassmere::syntax::SyntectHighlighter;
 use glassmere::{
     App, AppOptions, CodeEditorOptions, Command, Diagnostic, EditorCommand, Effects, FindState,
-    Highlighter, Icon, Length, RichRun, RichText, Severity, Shortcut, Size, Style, TextDocument,
+    Highlighter, Length, RichRun, RichText, Severity, Shortcut, Size, Style, TextDocument,
     TextInput, TextOp, TextWrap, Ui, run,
 };
 use std::cell::RefCell;
@@ -68,8 +68,6 @@ struct Editor {
     followed: String,
     mixed: String,
     line_numbers: bool,
-    /// Made once: an icon equals only itself.
-    find_icon: Icon,
 }
 
 impl App for Editor {
@@ -109,7 +107,7 @@ impl App for Editor {
                 // The editor takes Ctrl+F itself while it has the keyboard; the
                 // shortcut here shows in the tooltip and works from elsewhere.
                 let find = Command::with_id("find", "Find", Some(Shortcut::primary('f')))
-                    .icon(self.find_icon.clone());
+                    .icon(glassmere::icons::search());
                 ui.tool_button(&find, Msg::Edit(TextOp::Command(EditorCommand::Find)));
                 ui.tool_separator();
                 let numbers = Command::with_id("line-numbers", "Line numbers", None)
@@ -216,8 +214,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             light: RefCell::new(SyntectHighlighter::new("rs", false)),
             followed: String::from("none"),
             line_numbers: true,
-            // One of the built-in icons.
-            find_icon: glassmere::icons::search(),
             mixed: String::from(
                 "name: \u{5e9}\u{5dc}\u{5d5}\u{5dd} \u{5e2}\u{5d5}\u{5dc}\u{5dd} (\u{633}\u{644}\u{627}\u{645}) ok",
             ),

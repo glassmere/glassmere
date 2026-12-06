@@ -5,15 +5,26 @@
 //! The icons are single-colour line drawings on a 24 by 24 grid, drawn in the
 //! text colour like any [`Icon::new`].
 //!
-//! ```ignore
+//! ```no_run
+//! # use glassmere::{Command, Shortcut, icons};
 //! let save = Command::with_id("save", "Save", Some(Shortcut::primary('s'))).icon(icons::save());
 //! ```
 //!
 //! [`ALL`] lists every icon by name, for a gallery or for an icon chosen at
 //! run time.
+//!
+//! The icons are built into the application that uses them, and their
+//! licences (Lucide's ISC licence, and the MIT licence of Feather, which some
+//! of them come from) ask that their notice go with every copy. [`LICENSE`]
+//! is that notice, to show beside the application's own, such as in an About
+//! box or a file of notices that ships with it.
 
 use crate::{Icon, Image};
 use std::sync::OnceLock;
+
+/// The licence notice of the icons, which an application that uses them
+/// ships with it.
+pub const LICENSE: &str = include_str!("../icons/LICENSE-Lucide.txt");
 
 /// The icon of `svg`, decoded on the first call and kept in `image`. The
 /// set is tested to decode, so a failure is a bug in the crate.

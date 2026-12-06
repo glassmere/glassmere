@@ -41,3 +41,11 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+---
+
+Note from Glassmere: Lucide has renamed some of the Feather-derived icons
+listed above. Glassmere bundles these under their newer names:
+circle-alert (alert-circle), triangle-alert (alert-triangle), circle-help
+(help-circle), circle-x (x-circle), ellipsis (more-horizontal),
+ellipsis-vertical (more-vertical) and panel-left (sidebar).

@@ -1,4 +1,5 @@
 glassmere const icons::ALL: &[(&str, fn() -> Icon)] #[cfg(feature = "images")]
+glassmere const icons::LICENSE: &str #[cfg(feature = "images")]
 glassmere fn icons::add() -> Icon #[cfg(feature = "images")]
 glassmere fn icons::alert() -> Icon #[cfg(feature = "images")]
 glassmere fn icons::align_center() -> Icon #[cfg(feature = "images")]
