@@ -32,11 +32,12 @@ fn files_are_the_arguments_that_exist_made_absolute() {
             OsString::from("Cargo.toml"),
             OsString::from("--flag"),
             OsString::from("no-such-file.txt"),
+            OsString::new(),
         ],
         directory.clone(),
     );
     assert_eq!(launch.files, vec![directory.join("Cargo.toml")]);
-    assert_eq!(launch.args.len(), 3);
+    assert_eq!(launch.args.len(), 4);
 }
 
 #[test]

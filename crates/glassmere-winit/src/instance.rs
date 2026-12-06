@@ -1,19 +1,21 @@
 //! One running instance per application, for `AppOptions::single_instance`.
 //!
-//! The first start takes an exclusive lock on a file in a directory of the
-//! user's own, and listens on a loopback port it writes, with a random token,
-//! to a second file beside it. A later start that finds the lock taken reads
-//! the port, sends the token, its working directory and its arguments, and
-//! ends once the first start has answered. The lock goes with the process
+//! The first start takes an exclusive lock on a file in a directory only the
+//! user can enter, and listens on a loopback port it writes, with a random
+//! token, to a second file beside it that only the user can read. A later
+//! start that finds the lock taken reads the port, sends the token, its
+//! working directory and its arguments, and ends once the first start has
+//! answered that the application has them. The lock goes with the process
 //! that holds it, however it ends, so a crash leaves nothing to clean up.
-//! The token keeps other programs of the same user from posing as a start;
-//! the files are the user's own, so only the user's programs can read it.
+//! Any local program can reach a loopback port, so nothing is read from a
+//! connection before its token checks out, and nothing it sends can make the
+//! application allocate more than `MAX_MESSAGE`.
 
 use std::{
     ffi::OsString,
     fs::{self, File, TryLockError},
     hash::{BuildHasher, Hasher, RandomState},
-    io::{self, BufReader, Read, Write},
+    io::{self, Read, Write},
     net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream},
     path::{Path, PathBuf},
     thread,
@@ -23,11 +25,13 @@ use std::{
 /// How long a second start keeps trying to reach the first, which may still
 /// be starting, before it gives up and runs on its own.
 const REACH_TIMEOUT: Duration = Duration::from_secs(3);
-/// How long one connection may take to send its message or to be answered.
+/// How long one connection may take, from its first byte to the answer.
 const IO_TIMEOUT: Duration = Duration::from_secs(2);
 /// No message is longer: a command line is far shorter.
-const MAX_MESSAGE: u64 = 1 << 20;
-/// The first byte of the file of the port and token, so that a damaged or
+const MAX_MESSAGE: usize = 1 << 20;
+/// No token is longer; the ones made here are 32 characters.
+const MAX_TOKEN: usize = 64;
+/// The first line of the file of the port and token, so that a damaged or
 /// foreign file is not taken for one.
 const HEADER: &str = "glassmere-instance v1";
 
@@ -40,9 +44,9 @@ pub(crate) enum Claim {
 }
 
 /// The lock and the listener of the first start. The lock is held as long as
-/// this lives, which is the life of the application.
+/// this lives, which is as long as the application takes later starts.
 pub(crate) struct Instance {
-    _lock: File,
+    lock: File,
     listener: TcpListener,
     token: String,
 }
@@ -53,20 +57,59 @@ pub(crate) struct Arrival {
     pub(crate) directory: PathBuf,
 }
 
-/// The directory where the files of `app_id` are kept: the runtime
-/// directory where there is one, which only the user can enter, otherwise
-/// the temporary directory, which is the user's own on Windows and macOS.
-fn directory() -> PathBuf {
-    std::env::var_os("XDG_RUNTIME_DIR")
+/// The directory where the files are kept: the runtime directory where
+/// there is one, which only the user can enter. Otherwise a directory of the
+/// user's own in the temporary directory, which on Linux is shared by every
+/// user; `None` when that cannot be made private, and then there is no
+/// single instance.
+fn directory() -> Option<PathBuf> {
+    if let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
         .filter(|dir| dir.is_dir())
-        .unwrap_or_else(std::env::temp_dir)
+    {
+        return Some(runtime);
+    }
+    private_directory(&std::env::temp_dir())
 }
 
-/// A file name made only of what any file system takes, from `app_id`.
-fn file_stem(app_id: &str) -> String {
-    let safe: String = app_id
-        .chars()
+/// `glassmere-<user>` in `parent`, made with access for the user alone, or
+/// taken as it is when it already is such a directory of the user's own.
+#[cfg(unix)]
+fn private_directory(parent: &Path) -> Option<PathBuf> {
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
+    let user = std::env::var("USER")
+        .or_else(|_| std::env::var("LOGNAME"))
+        .unwrap_or_else(|_| "user".into());
+    let dir = parent.join(format!("glassmere-{}", file_safe(&user)));
+    let _ = fs::DirBuilder::new().mode(0o700).create(&dir);
+    let meta = fs::symlink_metadata(&dir).ok()?;
+    if !meta.is_dir() || meta.mode() & 0o077 != 0 {
+        return None;
+    }
+    // A file this process makes is the user's own: the directory must be too.
+    let probe = dir.join(format!(".owner-{}", std::process::id()));
+    let mine = File::options()
+        .create(true)
+        .truncate(true)
+        .write(true)
+        .mode(0o600)
+        .open(&probe)
+        .and_then(|file| file.metadata())
+        .ok()
+        .map(|file| file.uid());
+    let _ = fs::remove_file(&probe);
+    (mine == Some(meta.uid())).then_some(dir)
+}
+
+/// The temporary directory is the user's own on Windows.
+#[cfg(not(unix))]
+fn private_directory(parent: &Path) -> Option<PathBuf> {
+    Some(parent.to_path_buf())
+}
+
+/// `text` with whatever a file name cannot hold replaced.
+fn file_safe(text: &str) -> String {
+    text.chars()
         .map(|c| {
             if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') {
                 c
@@ -74,8 +117,20 @@ fn file_stem(app_id: &str) -> String {
                 '_'
             }
         })
-        .collect();
-    format!("glassmere-{safe}")
+        .collect()
+}
+
+/// The name of the files of `app_id`: readable, and with a hash of the exact
+/// id so that ids that differ only where `file_safe` replaced something, or
+/// only in case, do not share them. FNV-1a, which is the same in every
+/// build, so a new version of the application finds an old one running.
+fn file_stem(app_id: &str) -> String {
+    let hash = app_id
+        .bytes()
+        .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+        });
+    format!("glassmere-{}-{:08x}", file_safe(app_id), hash as u32)
 }
 
 /// Claims the instance of `app_id` in `dir`, handing `args` and
@@ -99,17 +154,24 @@ pub(crate) fn claim_in(
         .ok()?;
     match lock.try_lock() {
         Ok(()) => {
+            // A crashed run's file could send a start to whatever has its
+            // port now.
+            let _ = fs::remove_file(&port_path);
             let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).ok()?;
             let port = listener.local_addr().ok()?.port();
             let token = new_token();
-            write_atomically(&port_path, &format!("{HEADER}\n{port}\n{token}\n")).ok()?;
+            write_private(&port_path, &format!("{HEADER}\n{port}\n{token}\n")).ok()?;
             Some(Claim::First(Instance {
-                _lock: lock,
+                lock,
                 listener,
                 token,
             }))
         }
         Err(TryLockError::WouldBlock) => {
+            // Windows lets only the process in front bring a window forward;
+            // this start is it, and it hands that on to the running one.
+            #[cfg(windows)]
+            glassmere_win32::allow_foreground();
             hand_over(&port_path, args, directory).then_some(Claim::Handed)
         }
         Err(TryLockError::Error(_)) => None,
@@ -118,13 +180,9 @@ pub(crate) fn claim_in(
 
 /// Claims the instance of `app_id` for this process.
 pub(crate) fn claim(app_id: &str) -> Option<Claim> {
-    // Windows lets only the process in front bring a window forward; this
-    // start may be it, and it hands that on to the running one.
-    #[cfg(windows)]
-    glassmere_win32::allow_foreground();
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     let directory = std::env::current_dir().unwrap_or_default();
-    claim_in(&self::directory(), app_id, &args, &directory)
+    claim_in(&self::directory()?, app_id, &args, &directory)
 }
 
 /// 128 random bits as hexadecimal, from the standard library's randomly
@@ -132,17 +190,21 @@ pub(crate) fn claim(app_id: &str) -> Option<Claim> {
 fn new_token() -> String {
     let half = || {
         let mut hasher = RandomState::new().build_hasher();
-        hasher.write_u128(Instant::now().elapsed().as_nanos() ^ u128::from(std::process::id()));
+        hasher.write_u32(std::process::id());
         hasher.finish()
     };
     format!("{:016x}{:016x}", half(), half())
 }
 
-/// Writes `text` to a file beside `path` and renames it over `path`, so that
-/// a reader never sees half of it.
-fn write_atomically(path: &Path, text: &str) -> io::Result<()> {
+/// Writes `text` to a file beside `path`, readable by the user alone, and
+/// renames it over `path`, so that a reader never sees half of it.
+fn write_private(path: &Path, text: &str) -> io::Result<()> {
     let partial = path.with_extension(format!("{}.tmp", std::process::id()));
-    fs::write(&partial, text)?;
+    let mut options = File::options();
+    options.create(true).truncate(true).write(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(&partial)?.write_all(text.as_bytes())?;
     fs::rename(&partial, path).inspect_err(|_| {
         let _ = fs::remove_file(&partial);
     })
@@ -156,50 +218,80 @@ fn parse_port_file(text: &str) -> Option<(u16, String)> {
     }
     let port = lines.next()?.parse().ok()?;
     let token = lines.next()?.to_owned();
-    (!token.is_empty()).then_some((port, token))
+    (!token.is_empty() && token.len() <= MAX_TOKEN).then_some((port, token))
+}
+
+/// How a try to hand over went.
+#[derive(Debug, PartialEq, Eq)]
+enum Sent {
+    /// The running start answered that the application has it.
+    Taken,
+    /// Nothing was delivered: no file yet, nothing listening, or a listener
+    /// that closed without an answer. Worth another try.
+    NotDelivered,
+    /// All of it was written but no answer came in time: a busy listener
+    /// may still deliver it, so it is not sent again.
+    Unanswered,
 }
 
 /// Sends `args` and `directory` to the start whose port file is
 /// `port_path`, trying until `REACH_TIMEOUT`: it may hold the lock and not
-/// have written the file yet, or the file may still be a crashed run's.
-/// Whether the running start answered that it took them.
+/// have written the file yet. Whether this start should end. A message that
+/// was written whole is never sent again, so the application never gets one
+/// start twice; when it was not answered, this start ends all the same,
+/// since the running one most likely has it.
 fn hand_over(port_path: &Path, args: &[OsString], directory: &Path) -> bool {
     let started = Instant::now();
     while started.elapsed() < REACH_TIMEOUT {
-        if let Some((port, token)) = fs::read_to_string(port_path)
+        let sent = fs::read_to_string(port_path)
             .ok()
             .and_then(|text| parse_port_file(&text))
-            && send(port, &token, args, directory).is_ok()
-        {
-            return true;
+            .map_or(Sent::NotDelivered, |(port, token)| {
+                send(port, &token, args, directory)
+            });
+        match sent {
+            Sent::Taken | Sent::Unanswered => return true,
+            Sent::NotDelivered => thread::sleep(Duration::from_millis(50)),
         }
-        thread::sleep(Duration::from_millis(50));
     }
     false
 }
 
-fn send(port: u16, token: &str, args: &[OsString], directory: &Path) -> io::Result<()> {
+fn send(port: u16, token: &str, args: &[OsString], directory: &Path) -> Sent {
     let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
-    let mut stream = TcpStream::connect_timeout(&address, IO_TIMEOUT)?;
-    stream.set_write_timeout(Some(IO_TIMEOUT))?;
-    stream.set_read_timeout(Some(IO_TIMEOUT))?;
-    stream.write_all(&encode(token, args, directory))?;
+    let Ok(mut stream) = TcpStream::connect_timeout(&address, IO_TIMEOUT) else {
+        return Sent::NotDelivered;
+    };
+    let timeouts = stream
+        .set_write_timeout(Some(IO_TIMEOUT))
+        .and_then(|()| stream.set_read_timeout(Some(IO_TIMEOUT)));
+    if timeouts.is_err() || stream.write_all(&encode(token, args, directory)).is_err() {
+        return Sent::NotDelivered;
+    }
+    // The end of the message: the listener reads parts until it sees it.
+    let _ = stream.shutdown(std::net::Shutdown::Write);
     let mut answer = [0];
-    stream.read_exact(&mut answer)?;
-    if answer[0] == 1 {
-        Ok(())
-    } else {
-        Err(io::ErrorKind::PermissionDenied.into())
+    match stream.read_exact(&mut answer) {
+        Ok(()) if answer[0] == 1 => Sent::Taken,
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+            ) =>
+        {
+            Sent::Unanswered
+        }
+        _ => Sent::NotDelivered,
     }
 }
 
 /// The message: the token, the directory and each argument, each as a
-/// length and its bytes, after their number.
+/// length and its bytes, the token first so that it is checked before the
+/// rest is read. The sender closes its side after the last part.
 fn encode(token: &str, args: &[OsString], directory: &Path) -> Vec<u8> {
     let mut parts: Vec<Vec<u8>> = vec![token.as_bytes().to_vec(), os_bytes(directory.as_os_str())];
     parts.extend(args.iter().map(|arg| os_bytes(arg)));
     let mut out = Vec::new();
-    out.extend((parts.len() as u32).to_le_bytes());
     for part in parts {
         out.extend((part.len() as u32).to_le_bytes());
         out.extend(part);
@@ -207,29 +299,47 @@ fn encode(token: &str, args: &[OsString], directory: &Path) -> Vec<u8> {
     out
 }
 
-fn decode(mut input: impl Read) -> io::Result<(String, Arrival)> {
-    let read_u32 = |input: &mut dyn Read| -> io::Result<u32> {
-        let mut bytes = [0; 4];
-        input.read_exact(&mut bytes)?;
-        Ok(u32::from_le_bytes(bytes))
-    };
-    let count = read_u32(&mut input)?;
-    if count < 2 {
+/// One part of a message, no longer than `limit`. `None` at the clean end
+/// of the message, before a part begins.
+fn read_part(input: &mut impl Read, limit: usize) -> io::Result<Option<Vec<u8>>> {
+    let mut bytes = [0; 4];
+    let first = input.read(&mut bytes[..1])?;
+    if first == 0 {
+        return Ok(None);
+    }
+    input.read_exact(&mut bytes[1..])?;
+    let len = u32::from_le_bytes(bytes) as usize;
+    if len > limit {
         return Err(io::ErrorKind::InvalidData.into());
     }
-    let mut parts = Vec::new();
-    for _ in 0..count {
-        let len = read_u32(&mut input)? as usize;
-        let mut part = vec![0; len];
-        input.read_exact(&mut part)?;
-        parts.push(part);
+    let mut part = vec![0; len];
+    input.read_exact(&mut part)?;
+    Ok(Some(part))
+}
+
+/// A part that must be there.
+fn required_part(input: &mut impl Read, limit: usize) -> io::Result<Vec<u8>> {
+    read_part(input, limit)?.ok_or_else(|| io::ErrorKind::UnexpectedEof.into())
+}
+
+/// The start a message hands over, when it begins with `token`. Nothing
+/// after the token is read unless it matches, and the whole message is at
+/// most `MAX_MESSAGE`.
+fn decode(mut input: impl Read, token: &str) -> io::Result<Arrival> {
+    if required_part(&mut input, MAX_TOKEN)? != token.as_bytes() {
+        return Err(io::ErrorKind::PermissionDenied.into());
     }
-    let mut parts = parts.into_iter();
-    let token = String::from_utf8(parts.next().unwrap_or_default())
-        .map_err(|_| io::Error::from(io::ErrorKind::InvalidData))?;
-    let directory = PathBuf::from(from_os_bytes(parts.next().unwrap_or_default()));
-    let args = parts.map(from_os_bytes).collect();
-    Ok((token, Arrival { args, directory }))
+    let directory = required_part(&mut input, MAX_MESSAGE)?;
+    let mut left = MAX_MESSAGE - directory.len();
+    let mut args = Vec::new();
+    while let Some(arg) = read_part(&mut input, left)? {
+        left -= arg.len();
+        args.push(from_os_bytes(arg));
+    }
+    Ok(Arrival {
+        args,
+        directory: PathBuf::from(from_os_bytes(directory)),
+    })
 }
 
 #[cfg(unix)]
@@ -256,47 +366,90 @@ fn from_os_bytes(bytes: Vec<u8>) -> OsString {
     String::from_utf8_lossy(&bytes).into_owned().into()
 }
 
+/// What the listener shares with the thread of each connection: the token
+/// and what hands a start to the application.
+type Taker = (String, Box<dyn Fn(Arrival) -> bool + Send + Sync>);
+
 impl Instance {
-    /// Listens on a thread of its own for the rest of the application's life
-    /// and calls `arrived` with each start handed over. A connection that
-    /// does not bring the token is closed unanswered.
-    pub(crate) fn serve(self, arrived: impl Fn(Arrival) + Send + 'static) {
+    /// Listens on a thread of its own and hands each start to `arrived`,
+    /// which says whether the application took it; only then is the start
+    /// answered. Once the application takes no more (its event loop ended),
+    /// the listening stops and the lock goes, so a later start runs on its
+    /// own. Each connection is read on a thread of its own, so a slow one
+    /// holds up no other.
+    pub(crate) fn serve(self, arrived: impl Fn(Arrival) -> bool + Send + Sync + 'static) {
         let Instance {
-            _lock,
+            lock,
             listener,
             token,
         } = self;
+        let shared: std::sync::Arc<Taker> = std::sync::Arc::new((token, Box::new(arrived)));
         let _ = thread::Builder::new()
             .name("glassmere-instance".into())
             .spawn(move || {
-                // The lock lives as long as the thread, which is as long as
-                // the process.
-                let _lock = _lock;
+                let (closed_tx, closed_rx) = std::sync::mpsc::channel::<()>();
                 for stream in listener.incoming().flatten() {
-                    if let Some(arrival) = receive(stream, &token) {
-                        arrived(arrival);
+                    if closed_rx.try_recv().is_ok() {
+                        break;
                     }
+                    let shared = shared.clone();
+                    let closed = closed_tx.clone();
+                    let _ = thread::Builder::new()
+                        .name("glassmere-instance-read".into())
+                        .spawn(move || {
+                            let (token, arrived) = &*shared;
+                            if receive(stream, token, arrived.as_ref()) == Some(false) {
+                                let _ = closed.send(());
+                            }
+                        });
                 }
+                drop(lock);
             });
     }
 
     #[cfg(test)]
     fn accept_one(&self) -> Option<Arrival> {
         let (stream, _) = self.listener.accept().ok()?;
-        receive(stream, &self.token)
+        let taken = std::sync::Mutex::new(None);
+        receive(stream, &self.token, &|arrival| {
+            *taken.lock().unwrap() = Some(arrival);
+            true
+        })?;
+        taken.into_inner().unwrap()
     }
 }
 
-/// The start one connection hands over, answered, when it brings `token`.
-fn receive(mut stream: TcpStream, token: &str) -> Option<Arrival> {
-    stream.set_read_timeout(Some(IO_TIMEOUT)).ok()?;
-    stream.set_write_timeout(Some(IO_TIMEOUT)).ok()?;
-    let (sent, arrival) = decode(BufReader::new((&stream).take(MAX_MESSAGE))).ok()?;
-    if sent != token {
-        return None;
+/// Reads one connection and answers it when `arrived` takes its start.
+/// `None` when it was not a start, else whether the application took it.
+fn receive(stream: TcpStream, token: &str, arrived: &dyn Fn(Arrival) -> bool) -> Option<bool> {
+    let mut reader = Deadline {
+        stream: &stream,
+        deadline: Instant::now() + IO_TIMEOUT,
+    };
+    let arrival = decode(&mut reader, token).ok()?;
+    if !arrived(arrival) {
+        return Some(false);
     }
-    stream.write_all(&[1]).ok()?;
-    Some(arrival)
+    stream.set_write_timeout(Some(IO_TIMEOUT)).ok()?;
+    (&stream).write_all(&[1]).ok()?;
+    Some(true)
+}
+
+/// A stream that is read until `deadline` in all, however it trickles in.
+struct Deadline<'a> {
+    stream: &'a TcpStream,
+    deadline: Instant,
+}
+
+impl Read for Deadline<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let left = self.deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        self.stream.set_read_timeout(Some(left))?;
+        self.stream.read(buf)
+    }
 }
 
 #[cfg(test)]
@@ -334,6 +487,21 @@ mod tests {
     }
 
     #[test]
+    fn a_start_the_application_cannot_take_is_not_answered() {
+        let dir = temp_dir("closed");
+        let Some(Claim::First(first)) = claim_in(&dir, "app", &[], &dir) else {
+            panic!("claimed");
+        };
+        let port = first.listener.local_addr().unwrap().port();
+        let token = first.token.clone();
+        let sender = thread::spawn(move || send(port, &token, &[], Path::new("/")));
+        let (stream, _) = first.listener.accept().unwrap();
+        assert_eq!(receive(stream, &first.token, &|_| false), Some(false));
+        assert_eq!(sender.join().unwrap(), Sent::NotDelivered);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn the_lock_goes_with_the_first_start() {
         let dir = temp_dir("release");
         let first = claim_in(&dir, "app", &[], &dir);
@@ -355,37 +523,64 @@ mod tests {
         let port = first.listener.local_addr().unwrap().port();
         let sender = thread::spawn(move || send(port, "not-the-token", &[], Path::new("/")));
         assert!(first.accept_one().is_none());
-        assert!(sender.join().unwrap().is_err());
+        assert_eq!(sender.join().unwrap(), Sent::NotDelivered);
         let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn messages_and_port_files_round_trip_and_reject_damage() {
+    fn messages_round_trip_and_damage_or_huge_lengths_are_refused() {
         let args = vec![OsString::from("a b"), OsString::from("ü")];
         let bytes = encode("t0k", &args, Path::new("/home/x"));
-        let (token, arrival) = decode(&bytes[..]).unwrap();
-        assert_eq!(token, "t0k");
+        let arrival = decode(&bytes[..], "t0k").unwrap();
         assert_eq!(arrival.args, args);
         assert_eq!(arrival.directory, PathBuf::from("/home/x"));
-        assert!(decode(&bytes[..bytes.len() - 1]).is_err(), "cut short");
-        assert!(decode(&[1, 0, 0, 0][..]).is_err(), "no directory");
+        assert!(decode(&bytes[..], "other").is_err(), "wrong token");
+        assert!(
+            decode(&bytes[..bytes.len() - 1], "t0k").is_err(),
+            "cut short"
+        );
+        assert!(decode(&bytes[..7], "t0k").is_err(), "no directory");
+        // A length far past the limit is refused before anything is
+        // allocated for it, the token's above all.
+        assert!(decode(&u32::MAX.to_le_bytes()[..], "t0k").is_err());
+        let mut huge = encode("t0k", &[], Path::new("/"));
+        huge.extend(u32::MAX.to_le_bytes());
+        assert!(decode(&huge[..], "t0k").is_err());
+    }
 
+    #[test]
+    fn port_files_and_names() {
         assert_eq!(
             parse_port_file(&format!("{HEADER}\n4242\nabc\n")),
             Some((4242, "abc".into()))
         );
+        let long = "x".repeat(MAX_TOKEN + 1);
         for text in [
             "",
             "4242\nabc",
             &format!("{HEADER}\nport\nabc"),
             &format!("{HEADER}\n1\n"),
+            &format!("{HEADER}\n1\n{long}\n"),
         ] {
             assert_eq!(parse_port_file(text), None, "{text:?}");
         }
-        assert_eq!(
-            file_stem("com.example/App 1"),
-            "glassmere-com.example_App_1"
-        );
+        assert!(file_stem("com.example/App 1").starts_with("glassmere-com.example_App_1-"));
+        assert_ne!(file_stem("a/b"), file_stem("a_b"));
+        assert_ne!(file_stem("App"), file_stem("app"));
+        assert_eq!(file_stem("App"), file_stem("App"), "the same in every run");
         assert_ne!(new_token(), new_token());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_fallback_directory_is_the_users_alone() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let parent = temp_dir("private");
+        let dir = private_directory(&parent).expect("made");
+        assert_eq!(fs::metadata(&dir).unwrap().mode() & 0o777, 0o700);
+        assert_eq!(private_directory(&parent), Some(dir.clone()), "taken again");
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o777)).unwrap();
+        assert_eq!(private_directory(&parent), None, "open to others");
+        let _ = fs::remove_dir_all(&parent);
     }
 }

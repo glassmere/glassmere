@@ -214,6 +214,8 @@ impl Launch {
     pub fn new(args: alloc::vec::Vec<std::ffi::OsString>, directory: std::path::PathBuf) -> Self {
         let files = args
             .iter()
+            // `directory.join("")` is the directory itself.
+            .filter(|arg| !arg.is_empty())
             .map(|arg| directory.join(arg))
             .filter(|path| path.exists())
             .collect();

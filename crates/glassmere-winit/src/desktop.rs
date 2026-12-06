@@ -65,9 +65,8 @@ pub(crate) fn run_single(
     let proxy = event_loop.create_proxy();
     if let Some(instance) = instance {
         let proxy = proxy.clone();
-        instance.serve(move |arrival| {
-            let _ = proxy.send_event(UserEvent::Launched(arrival));
-        });
+        // Once the loop has ended the start is not taken, and not answered.
+        instance.serve(move |arrival| proxy.send_event(UserEvent::Launched(arrival)).is_ok());
     }
     let wake = WakeHandle::new(proxy.clone());
     // Linux: ask the desktop in the background while the adapter is
