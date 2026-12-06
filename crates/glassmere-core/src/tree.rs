@@ -85,9 +85,11 @@ mod text_area_input;
 mod toasts;
 mod touch_input;
 mod types;
+mod widget_cx;
 mod widget_paint;
 use crate::clock::Instant;
 use crate::collections::{HashMap, HashSet};
+use crate::widget_kind::WidgetKind;
 use alloc::rc::Rc;
 #[cfg(feature = "std")]
 use alloc::sync::Arc;
@@ -100,6 +102,7 @@ use node::*;
 use paint_chunk::*;
 pub use touch_input::{GestureResponse, Pen, Swipe, SwipeDirection, TouchPhase};
 pub use types::*;
+pub(crate) use widget_cx::{InputCx, NodeRef};
 pub(crate) use widget_paint::PaintCx;
 
 /// Why a call to Taffy on a node of this tree cannot fail: every node's
@@ -441,7 +444,9 @@ pub struct Context {
     /// have no parent and the tree does not reach them.
     panels: HashMap<NodeId, HashMap<String, NodeId>>,
     /// Where the cursor of each calendar is, which the view does not hold.
-    calendar_views: HashMap<NodeId, crate::calendar::View>,
+    /// What widgets keep on their nodes between declarations, see
+    /// [`InputCx::set_state`].
+    widget_states: HashMap<NodeId, Box<dyn core::any::Any>>,
 }
 
 /// What reached a node, in the order of `Context::queued`.

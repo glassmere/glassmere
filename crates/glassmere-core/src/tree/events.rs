@@ -514,7 +514,7 @@ impl Context {
                     // its password field, so typing goes on.
                     .map(|id| {
                         self.reveal_field(id)
-                            .or_else(|| self.calendar_focus_of(id))
+                            .or_else(|| self.widget_keyboard_owner(id))
                             .unwrap_or(id)
                     })
                     .filter(|id| self.nodes[id].focusable());

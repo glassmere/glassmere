@@ -1,0 +1,200 @@
+//! What a [`WidgetKind`](crate::widget_kind::WidgetKind) sees of the tree
+//! around it and may do in answer to input: [`NodeRef`] reads a node, and
+//! [`InputCx`] sends updates, opens and closes popups, repaints and keeps a
+//! widget's state between declarations. Neither hands out `Context`.
+
+use super::*;
+use core::any::Any;
+
+/// A node of the tree as a widget may read it: its place, its box and the
+/// widget it holds.
+#[derive(Clone, Copy)]
+pub(crate) struct NodeRef<'a> {
+    context: &'a Context,
+    id: NodeId,
+    node: &'a Node,
+}
+
+impl<'a> NodeRef<'a> {
+    pub(super) fn new(context: &'a Context, id: NodeId) -> Option<Self> {
+        let node = context.nodes.get(&id)?;
+        Some(Self { context, id, node })
+    }
+
+    pub(crate) fn id(&self) -> NodeId {
+        self.id
+    }
+
+    pub(crate) fn parent(&self) -> Option<NodeRef<'a>> {
+        Self::new(self.context, self.node.parent?)
+    }
+
+    /// The child declared under the key `name`, such as `"$grid"`.
+    pub(crate) fn child(&self, name: &str) -> Option<NodeRef<'a>> {
+        let id = *self.node.children_by_key.get(&WidgetKey::named(name))?;
+        Self::new(self.context, id)
+    }
+
+    /// The child at `index`, in declaration order.
+    pub(crate) fn nth_child(&self, index: usize) -> Option<NodeRef<'a>> {
+        Self::new(self.context, *self.node.children.get(index)?)
+    }
+
+    pub(crate) fn bounds(&self) -> Rect {
+        self.node.bounds
+    }
+
+    /// The corner radius its style gives it.
+    pub(crate) fn radius(&self) -> f32 {
+        self.node.style.radius
+    }
+
+    pub(crate) fn rtl(&self) -> bool {
+        self.node.resolved.rtl()
+    }
+
+    /// The widget the node holds, when it is a `T`.
+    pub(crate) fn widget<T: 'static>(&self) -> Option<&'a T> {
+        match &self.node.control {
+            Control::Widget(widget) => (widget.as_ref() as &dyn Any).downcast_ref::<T>(),
+            _ => None,
+        }
+    }
+
+    /// What a widget kept on the node with [`InputCx::set_state`].
+    pub(crate) fn state<T: 'static>(&self) -> Option<&'a T> {
+        self.context.widget_state(self.id)
+    }
+
+    /// Whether the popup the node owns is open.
+    pub(crate) fn popup_open(&self) -> bool {
+        self.context.popup_of(self.id).is_some()
+    }
+
+    /// Whether the focus came to the node quietly, from a press that shows
+    /// no ring, rather than from the keyboard.
+    pub(crate) fn quiet(&self) -> bool {
+        self.context.focus.quiet == Some(self.id)
+    }
+
+    /// Whether the node holds the focus.
+    pub(crate) fn focused(&self) -> bool {
+        self.context.focus.current == Some(self.id)
+    }
+}
+
+impl Context {
+    /// Asks the widget of `id` about a key; see [`WidgetKind::key`].
+    pub(super) fn widget_key(&mut self, id: NodeId, key: Key) -> Option<bool> {
+        self.with_widget(id, |widget, cx| widget.key(cx, key))
+            .flatten()
+    }
+
+    /// Asks the widget of `id` to answer a click; see [`WidgetKind::activate`].
+    pub(super) fn widget_activate(&mut self, id: NodeId) -> Option<bool> {
+        self.with_widget(id, |widget, cx| widget.activate(cx))
+            .flatten()
+    }
+
+    /// See [`WidgetKind::active_descendant`].
+    pub(super) fn widget_active_descendant(&self, id: NodeId) -> Option<NodeId> {
+        let Control::Widget(widget) = &self.nodes.get(&id)?.control else {
+            return None;
+        };
+        widget.active_descendant(NodeRef::new(self, id)?)
+    }
+
+    /// Where a press on `id` leaves the keyboard: what the nearest widget at
+    /// or above it answers, see [`WidgetKind::keyboard_owner`].
+    pub(super) fn widget_keyboard_owner(&self, id: NodeId) -> Option<NodeId> {
+        let mut at = Some(id);
+        while let Some(id) = at {
+            let node = self.nodes.get(&id)?;
+            if let Control::Widget(widget) = &node.control
+                && let Some(owner) = widget.keyboard_owner(NodeRef::new(self, id)?)
+            {
+                return Some(owner);
+            }
+            at = node.parent;
+        }
+        None
+    }
+
+    /// See [`WidgetKind::paint_over`].
+    pub(super) fn paint_widget_over(
+        &self,
+        id: NodeId,
+        shown: crate::animation::Shown,
+        scene: &mut Scene,
+    ) {
+        if let Some(Control::Widget(widget)) = self.nodes.get(&id).map(|node| &node.control) {
+            widget.paint_over(&PaintCx::new(self, id, shown), scene);
+        }
+    }
+
+    /// The node `id` as a widget reads it.
+    pub(crate) fn node_ref(&self, id: NodeId) -> Option<NodeRef<'_>> {
+        NodeRef::new(self, id)
+    }
+
+    /// What a widget kept on `id` with [`InputCx::set_state`].
+    pub(crate) fn widget_state<T: 'static>(&self, id: NodeId) -> Option<&T> {
+        self.widget_states.get(&id)?.downcast_ref()
+    }
+
+    /// Runs `hook` with the widget of `id` and an [`InputCx`] for it. The
+    /// widget is a copy of the one the node holds, so that it can be asked
+    /// while the context it changes is lent to it. `None` when the node holds
+    /// no widget.
+    pub(super) fn with_widget<R>(
+        &mut self,
+        id: NodeId,
+        hook: impl FnOnce(&dyn WidgetKind, &mut InputCx<'_>) -> R,
+    ) -> Option<R> {
+        let Control::Widget(widget) = &self.nodes.get(&id)?.control else {
+            return None;
+        };
+        let widget = widget.clone();
+        Some(hook(widget.as_ref(), &mut InputCx { context: self, id }))
+    }
+}
+
+/// What a widget may do in answer to input on its node.
+pub(crate) struct InputCx<'a> {
+    context: &'a mut Context,
+    id: NodeId,
+}
+
+impl InputCx<'_> {
+    /// The node whose widget is answering.
+    pub(crate) fn this(&self) -> NodeRef<'_> {
+        self.node(self.id)
+            .expect("the widget's node is in the tree")
+    }
+
+    pub(crate) fn node(&self, id: NodeId) -> Option<NodeRef<'_>> {
+        NodeRef::new(self.context, id)
+    }
+
+    /// Keeps `value` on `id` until the node is removed. A declaration builds
+    /// a widget again from the application's state; this is what the widget
+    /// keeps of its own, such as the month a calendar shows.
+    pub(crate) fn set_state<T: 'static>(&mut self, id: NodeId, value: T) {
+        self.context.widget_states.insert(id, Box::new(value));
+    }
+
+    /// Tells the application, through the handler of `id`, what input did.
+    pub(crate) fn update(&mut self, id: NodeId, update: ControlUpdate) {
+        self.context.queue_update(id, update);
+    }
+
+    /// Paints `id` again on the next frame.
+    pub(crate) fn repaint(&mut self, id: NodeId) {
+        self.context.invalidate_paint(id);
+    }
+
+    /// Closes the innermost open popup.
+    pub(crate) fn close_popup(&mut self) -> bool {
+        self.context.close_popup()
+    }
+}
