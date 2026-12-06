@@ -3,7 +3,10 @@
 //! where it is needed, and only when `std` is off.
 
 /// The `f32` methods the crate calls.
-#[allow(dead_code)]
+#[allow(
+    dead_code,
+    reason = "unused on compilers whose `core` has these float methods; the MSRV needs it"
+)]
 pub(crate) trait FloatExt: Sized {
     fn floor(self) -> Self;
     fn ceil(self) -> Self;
@@ -60,7 +63,10 @@ impl FloatExt for f32 {
 }
 
 /// The `f64` methods the crate calls.
-#[allow(dead_code)]
+#[allow(
+    dead_code,
+    reason = "unused on compilers whose `core` has these float methods; the MSRV needs it"
+)]
 pub(crate) trait DoubleExt: Sized {
     fn round(self) -> Self;
     fn powi(self, exponent: i32) -> Self;

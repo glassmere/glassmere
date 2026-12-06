@@ -496,7 +496,10 @@ impl<P: Pixel> Painter<'_, '_, P> {
         self.fill_shape(&shape, &mut ramp);
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the fields of `Primitive::Shadow`"
+    )]
     fn shadow(
         &mut self,
         rect: Rect,
@@ -748,7 +751,10 @@ fn missing(face: &FontFace, row: i32, column: i32) -> bool {
 /// Draws the glyph of `ch` with its cell's top left pixel at `at`, inside
 /// `clip`. Spaces, other control characters and the marks that join a
 /// character draw nothing; a character the font lacks draws a box.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a hot loop that draws one glyph; a struct would be built per character"
+)]
 fn glyph<P: Pixel>(
     target: &mut Framebuffer<'_, P>,
     clip: IRect,

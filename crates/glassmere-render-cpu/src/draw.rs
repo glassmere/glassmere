@@ -132,7 +132,10 @@ impl CpuRenderer {
 
     /// Fills `shape` with a ramp of colours laid out over `rect`, mixed in
     /// linear light as the GPU mixes them.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the fields of a gradient brush, and where to draw it"
+    )]
     pub(crate) fn gradient(
         &self,
         surface: &mut Surface,

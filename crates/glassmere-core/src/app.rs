@@ -1072,7 +1072,10 @@ impl<M: Clone + 'static> AppDriver<M> {
     /// if it is due, and lays out and paints either way. `window` is `None`
     /// for the main window, which declares with `App::view`; any other
     /// declares with `App::view_window`. `messages` is what `batch` returned.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "each argument belongs to a different part of the host, which keeps them apart"
+    )]
     pub fn declare<A: App<Message = M>>(
         &mut self,
         app: &A,

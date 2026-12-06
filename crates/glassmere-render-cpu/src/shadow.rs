@@ -60,7 +60,10 @@ impl CpuRenderer {
     /// The blurred shape is `rect` grown by `spread` on every side and moved by
     /// `offset`. An outer shadow is that shape; an inset one is what the shape
     /// does not cover, inside the unmoved `rect`.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the fields of `Primitive::Shadow`, and where to draw them"
+    )]
     pub(crate) fn shadow(
         &self,
         surface: &mut Surface,

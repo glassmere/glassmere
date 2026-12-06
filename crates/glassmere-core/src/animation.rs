@@ -2,7 +2,10 @@
 //! effects and keyframes. The retained engine lives in `tree::animation_state`.
 // Needed where `core` lacks the method (the MSRV); unused where `core` has it.
 #[cfg(not(feature = "std"))]
-#[allow(unused_imports)]
+#[allow(
+    unused_imports,
+    reason = "newer compilers have these float methods in `core`; older ones, down to the MSRV, need the trait"
+)]
 use crate::float::FloatExt as _;
 use alloc::vec;
 use alloc::vec::Vec;

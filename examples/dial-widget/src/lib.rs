@@ -124,7 +124,10 @@ impl Dial {
 
     /// What it looks like and what it is. Paint is in the widget's own
     /// coordinates, so nothing here knows where on the screen it sits.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the colours come from the theme, and are read once per declaration"
+    )]
     fn paint(
         &self,
         input: &WidgetInput,
