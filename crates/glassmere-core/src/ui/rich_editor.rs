@@ -149,7 +149,7 @@ impl<'a, M: 'static> Ui<'a, M> {
                 ui.set_handler(Handler::Refocus(on(RichOp::Toggle(mark))));
                 ui.tooltip(tip);
             }
-            ui.label_at("$gap", "", Style::default().width(Length::Px(8.0)));
+            ui.spacer_at("$gap", Style::default().width(Length::Px(8.0)));
             for (label, tip, block) in BLOCKS {
                 ui.button_at(
                     format!("$block-{tip}"),
