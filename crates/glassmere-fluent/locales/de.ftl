@@ -48,6 +48,7 @@ glassmere-color-saturation = Sättigung
 glassmere-color-brightness = Helligkeit
 glassmere-color-opacity = Deckkraft
 glassmere-color-hex = Hex-Code
+glassmere-date-calendar = Kalender
 glassmere-calendar-title = { $month } { $year }
 glassmere-calendar-previous = Vorheriger Monat
 glassmere-calendar-next = Nächster Monat

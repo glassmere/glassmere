@@ -184,6 +184,18 @@ pub struct Time {
     pub second: u8,
 }
 
+impl Time {
+    /// The time, or `None` for an hour past 23 or a minute or second past
+    /// 59.
+    pub fn new(hour: u8, minute: u8, second: u8) -> Option<Time> {
+        (hour < 24 && minute < 60 && second < 60).then_some(Time {
+            hour,
+            minute,
+            second,
+        })
+    }
+}
+
 /// How much of a date [`LocaleFormat::date`] writes out. The default is
 /// `Medium`. What each style looks like is up to the installed format and the
 /// locale: with `glassmere-icu`, 21 September 2026 is `9/21/26`,

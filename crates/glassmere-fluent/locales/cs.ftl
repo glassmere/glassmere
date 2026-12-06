@@ -48,6 +48,7 @@ glassmere-color-saturation = Sytost
 glassmere-color-brightness = Jas
 glassmere-color-opacity = Krytí
 glassmere-color-hex = Hexadecimální kód
+glassmere-date-calendar = Kalendář
 glassmere-calendar-title = { $month } { $year }
 glassmere-calendar-previous = Předchozí měsíc
 glassmere-calendar-next = Další měsíc
