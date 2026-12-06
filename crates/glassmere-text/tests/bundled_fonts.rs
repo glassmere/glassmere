@@ -1,0 +1,49 @@
+//! A font the application ships is shaped with like an installed one.
+use glassmere_scene::{FontFamily, TextMeasurer, TextStyle};
+use glassmere_text::cosmic_text::{FontSystem, fontdb::Database};
+use glassmere_text::{Font, TextSystem};
+use std::collections::HashMap;
+
+static FIRA: &[u8] = include_bytes!("../../glassmere-render-wgpu/fonts/FiraMono-Regular.ttf");
+
+/// A text system with no fonts at all, so whatever it finds came from `add_font`.
+fn empty() -> TextSystem {
+    TextSystem {
+        fonts: FontSystem::new_with_locale_and_db("en-US".into(), Database::new()),
+        buffers: HashMap::new(),
+    }
+}
+
+#[test]
+fn an_added_font_is_found_and_shapes_text() {
+    let mut system = empty();
+    assert!(!system.has_family("Fira Mono"));
+    assert_eq!(system.add_font(&Font::from_static(FIRA)), 1);
+    assert!(system.has_family("Fira Mono"));
+    let style = TextStyle {
+        font_size: 20.0,
+        family: FontFamily::Named("Fira Mono".into()),
+        ..TextStyle::default()
+    };
+    // A cell of Fira Mono at 20 px is 12 wide.
+    let width = system.measure_styled("abcd", &style, None).width;
+    assert!((width - 48.0).abs() < 0.5, "{width}");
+}
+
+#[test]
+fn bytes_that_are_not_a_font_add_no_face() {
+    let mut system = empty();
+    assert_eq!(
+        system.add_font(&Font::from_bytes(b"not a font".to_vec())),
+        0
+    );
+    assert!(!system.has_family("not a font"));
+}
+
+#[test]
+fn clones_share_their_bytes() {
+    let font = Font::from_static(FIRA);
+    assert_eq!(font, font.clone());
+    assert_ne!(font, Font::from_static(FIRA));
+    assert_eq!(format!("{font:?}"), format!("Font({} bytes)", FIRA.len()));
+}

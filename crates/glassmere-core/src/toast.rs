@@ -29,6 +29,10 @@ pub enum ToastKind {
 /// A short message in the bottom corner of the window at the end of the
 /// reading direction. It leaves when its `duration` is up, or stays until it is
 /// dismissed when that is `None`.
+///
+/// Build one with [`Toast::new`] and its relatives, or as a literal that ends
+/// with `..Toast::default()`, so that a later release can add a field without
+/// breaking it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Toast {
     /// What the toast says.
@@ -43,6 +47,14 @@ pub struct Toast {
     pub tag: String,
     /// How long it stays once visible; `None` stays until dismissed.
     pub duration: Option<Duration>,
+}
+
+impl Default for Toast {
+    /// An informational toast with no text that stays for five seconds, as
+    /// [`Toast::new`] makes.
+    fn default() -> Self {
+        Self::new("")
+    }
 }
 
 impl Toast {

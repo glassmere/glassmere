@@ -11,6 +11,7 @@ glassmere use Dash = glassmere_scene::Dash
 glassmere use DirectionChoice = glassmere_winit::DirectionChoice #[cfg(feature = "desktop")]
 glassmere use Fill = glassmere_scene::Fill
 glassmere use FillRule = glassmere_scene::FillRule
+glassmere use Font = glassmere_winit::Font #[cfg(feature = "desktop")]
 glassmere use GpuMemoryPolicy = glassmere_winit::GpuMemoryPolicy #[cfg(feature = "desktop")]
 glassmere use GpuSetup = glassmere_winit::GpuSetup #[cfg(feature = "desktop")]
 glassmere use GraphicsBackend = glassmere_winit::GraphicsBackend #[cfg(feature = "desktop")]
@@ -1294,6 +1295,8 @@ glassmere-core   fn Transition::new(milliseconds: u64) -> Self
 glassmere-core   fn Tray::new(tooltip: impl Into<String>) -> Self
 glassmere-core   fn Tray::with_icon(mut self, icon: Image) -> Self
 glassmere-core   fn Tray::with_menu(mut self, menu: Menu) -> Self
+glassmere-core   fn TreeItem::new(id: ItemId, label: impl Into<String>) -> Self
+glassmere-core   fn TreeItem::parent(mut self, parent: ItemId) -> Self
 glassmere-core   fn TreeModel::item(&self, id: ItemId) -> Option<&TreeItem>
 glassmere-core   fn TreeModel::new(items: Vec<TreeItem>) -> Result<Self, ModelError>
 glassmere-core   fn TreeModel::set_row_height(&mut self, id: ItemId, height: Option<f32>)
@@ -1905,11 +1908,13 @@ glassmere-core impl ::core::ops::Not for Dirty
 glassmere-core impl ::core::ops::Sub for Dirty
 glassmere-core impl ::core::ops::SubAssign for Dirty
 glassmere-core impl Default for CodeEditorOptions<'_> #[cfg(feature = "std")]
+glassmere-core impl Default for Command
 glassmere-core impl Default for Context
 glassmere-core impl Default for DialogOptions
 glassmere-core impl Default for DockOptions
 glassmere-core impl Default for GestureResponse
 glassmere-core impl Default for Indentation
+glassmere-core impl Default for MenuItem
 glassmere-core impl Default for NumberOptions
 glassmere-core impl Default for PopoverOptions
 glassmere-core impl Default for PropertyGridOptions
@@ -1919,6 +1924,7 @@ glassmere-core impl Default for RichEditorOptions
 glassmere-core impl Default for SplitOptions
 glassmere-core impl Default for Style
 glassmere-core impl Default for TextDocument #[cfg(feature = "std")]
+glassmere-core impl Default for Toast
 glassmere-core impl Default for Transform
 glassmere-core impl Default for VirtualListOptions
 glassmere-core impl Default for WindowButtons
@@ -2101,7 +2107,7 @@ glassmere-core struct HighlightSpan #[derive(Clone, Debug, PartialEq)]
 glassmere-core struct ImageOptions #[derive(Clone, Debug, Default, PartialEq)]
 glassmere-core struct Indentation #[derive(Clone, Debug, Eq, PartialEq)]
 glassmere-core struct InlineRun #[derive(Clone, Debug, Default, Eq, PartialEq)]
-glassmere-core struct ItemId #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+glassmere-core struct ItemId #[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
 glassmere-core struct ItemOrder #[derive(Clone, Debug, Default)] (private fields)
 glassmere-core struct Keyframe #[derive(Clone, Copy, Debug, Default, PartialEq)]
 glassmere-core struct Label #[derive(Clone, Debug, Default)] (private fields)
@@ -2154,7 +2160,7 @@ glassmere-core struct StyleSheet #[derive(Clone, Debug, Default, PartialEq)] (pr
 glassmere-core struct StyleSheetError #[derive(Clone, Debug, Eq, PartialEq)] #[non_exhaustive]
 glassmere-core struct Swipe #[derive(Clone, Copy, Debug, PartialEq)] #[non_exhaustive]
 glassmere-core struct Switch #[derive(Clone, Debug, Default)] (private fields)
-glassmere-core struct Tab #[derive(Clone, Debug, Eq, PartialEq)]
+glassmere-core struct Tab #[derive(Clone, Debug, Default, Eq, PartialEq)]
 glassmere-core struct TabStyle #[derive(Clone, Debug, Default)]
 glassmere-core struct TaskSender<K, T> #[cfg(feature = "std")] (private fields)
 glassmere-core struct Tasks<K, T> #[cfg(feature = "std")] (private fields)
@@ -2171,7 +2177,7 @@ glassmere-core struct Tooltip #[derive(Clone, Debug, Default, PartialEq)] (priva
 glassmere-core struct Transform #[derive(Clone, Copy, Debug, PartialEq)]
 glassmere-core struct Transition #[derive(Clone, Copy, Debug, PartialEq)]
 glassmere-core struct Tray #[derive(Clone, Debug, Default, PartialEq)]
-glassmere-core struct TreeItem #[derive(Clone, Debug)]
+glassmere-core struct TreeItem #[derive(Clone, Debug, Default)]
 glassmere-core struct TreeModel (private fields)
 glassmere-core struct Ui<'a, M: 'static = ()> (private fields)
 glassmere-core struct VirtualListOptions #[derive(Clone, Debug)]
@@ -2693,6 +2699,10 @@ glassmere-scene use TextWrap = text::TextWrap
 glassmere-scene use VectorImage = image::VectorImage
 glassmere-text   field TextSystem::buffers: HashMap<TextKey, Buffer>
 glassmere-text   field TextSystem::fonts: FontSystem
+glassmere-text   fn Font::bytes(&self) -> &[u8]
+glassmere-text   fn Font::from_bytes(bytes: Vec<u8>) -> Self
+glassmere-text   fn Font::from_static(bytes: &'static [u8]) -> Self
+glassmere-text   fn TextSystem::add_font(&mut self, font: &Font) -> usize
 glassmere-text   fn TextSystem::ensure(&mut self, text: &str, font_size: f32) -> TextKey
 glassmere-text   fn TextSystem::ensure_rich(&mut self, spans: &[TextSpan], style: &TextStyle, width: Option<f32>) -> TextKey
 glassmere-text   fn TextSystem::ensure_styled(&mut self, text: &str, style: &TextStyle, width: Option<f32>) -> TextKey
@@ -2700,7 +2710,10 @@ glassmere-text   fn TextSystem::has_family(&self, name: &str) -> bool
 glassmere-text   fn TextSystem::retain(&mut self, active: &HashSet<TextKey>)
 glassmere-text   fn TextSystem::with_fonts(fonts: impl IntoIterator<Item = Vec<u8>>) -> Self
 glassmere-text impl Default for TextSystem
+glassmere-text impl PartialEq for Font
 glassmere-text impl TextMeasurer for TextSystem
+glassmere-text impl fmt::Debug for Font
+glassmere-text struct Font #[derive(Clone)] (private fields)
 glassmere-text struct TextKey #[derive(Clone, Debug, Eq, Hash, PartialEq)] (private fields)
 glassmere-text struct TextSystem
 glassmere-text use cosmic_text = cosmic_text
@@ -2776,6 +2789,7 @@ glassmere-render-wgpu struct Renderer (private fields)
 glassmere-render-wgpu type CustomDrawFn = Box<dyn FnMut(CustomDraw<'_>)>
 glassmere-render-wgpu type RenderResult<T> = Result<T, Box<dyn Error>>
 glassmere-render-wgpu use DriverMemory = profile::DriverMemory
+glassmere-render-wgpu use Font = glassmere_text::Font
 glassmere-render-wgpu use GpuPassTime = profile::GpuPassTime
 glassmere-render-wgpu use GpuProfile = profile::GpuProfile
 glassmere-render-wgpu use MAX_TIMED_PASSES = profile::MAX_TIMED_PASSES
@@ -2803,6 +2817,7 @@ glassmere-winit   field AppOptions::caret_movement: glassmere_core::CaretMovemen
 glassmere-winit   field AppOptions::decorations: bool
 glassmere-winit   field AppOptions::devtools: bool
 glassmere-winit   field AppOptions::direction: DirectionChoice
+glassmere-winit   field AppOptions::fonts: Vec<Font>
 glassmere-winit   field AppOptions::frame_limit: Option<u64>
 glassmere-winit   field AppOptions::gpu: Option<GpuSetup>
 glassmere-winit   field AppOptions::graphics: GraphicsOptions
@@ -2817,6 +2832,7 @@ glassmere-winit   field AppOptions::size: Size
 glassmere-winit   field AppOptions::stylesheet: Option<PathBuf>
 glassmere-winit   field AppOptions::theme: ThemeChoice
 glassmere-winit   field AppOptions::title: String
+glassmere-winit   field AppOptions::window_state: Option<PathBuf>
 glassmere-winit   field GraphicsOptions::backend: GraphicsBackend
 glassmere-winit   field GraphicsOptions::max_resource_bindings: u32
 glassmere-winit   field GraphicsOptions::maximum_frame_latency: u32
@@ -2865,6 +2881,7 @@ glassmere-winit struct AppOptions #[derive(Clone, Debug)]
 glassmere-winit struct GpuSetup #[derive(Clone)] (private fields)
 glassmere-winit struct GraphicsOptions #[derive(Clone, Debug)]
 glassmere-winit struct hot::SavedWindow #[derive(Clone, Copy, Debug, PartialEq)]
+glassmere-winit use Font = glassmere_render_wgpu::Font
 glassmere-winit use GpuMemoryPolicy = graphics::GpuMemoryPolicy
 glassmere-winit use GraphicsBackend = graphics::GraphicsBackend
 glassmere-winit use GraphicsOptions = graphics::GraphicsOptions

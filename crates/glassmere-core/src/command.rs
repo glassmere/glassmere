@@ -81,6 +81,10 @@ impl Shortcut {
 /// shortcut, and that a command palette lists. Declare it with
 /// `Ui::command_button`: its shortcut and a menu pick of it activate that
 /// button, and a palette reports the index of the command picked.
+///
+/// Build one with [`Command::new`] or [`Command::with_id`], or as a literal
+/// that ends with `..Command::default()`, so that a later release can add a
+/// field without breaking it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Command {
     /// Identity for binding overrides (`Effects::set_binding`) and for
@@ -102,6 +106,15 @@ pub struct Command {
     /// that declares it. A command without one is the window's.
     pub scoped: bool,
 }
+impl Default for Command {
+    /// An enabled command with an empty id and label and no shortcut, not
+    /// scoped and not intercepting shortcuts while a text field is focused.
+    /// Give it an `id` and a `label` before declaring it.
+    fn default() -> Self {
+        Self::with_id("", "", None)
+    }
+}
+
 impl Command {
     /// The label is the identity as well; use `with_id` where labels are
     /// translated or where two commands share a label.

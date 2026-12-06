@@ -103,6 +103,8 @@ fn window_options(main: &AppOptions, request: glassmere_core::WindowRequest) -> 
         title: request.title.clone(),
         size: request.size.unwrap_or(AppOptions::default().size),
         placement: requested_placement(&request),
+        // One file holds one window: the main one.
+        window_state: None,
         ..main.clone()
     }
 }
@@ -699,7 +701,7 @@ impl Desktop {
         }
         // Where the window opens, when the application asked for something
         // other than what the system would do.
-        let screen = self.screen_for(event_loop, owner, &options.placement);
+        let mut screen = self.screen_for(event_loop, owner, &options.placement);
         // A development restart puts the first window back where it was.
         if owner.is_none()
             && self.windows.is_empty()
@@ -708,6 +710,39 @@ impl Desktop {
             attributes = attributes
                 .with_inner_size(LogicalSize::new(saved.width, saved.height))
                 .with_position(winit::dpi::PhysicalPosition::new(saved.x, saved.y));
+        } else if let Some(remembered) = options
+            .window_state
+            .as_deref()
+            // The first time only: a window made again after a suspend
+            // keeps where it was in this run.
+            .filter(|_| owner.is_none() && !self.opened)
+            .and_then(crate::window_memory::load)
+        {
+            // Where the user left it the last time, if that is still on a
+            // screen; the system places it otherwise.
+            attributes = attributes
+                .with_inner_size(LogicalSize::new(remembered.width, remembered.height))
+                .with_maximized(remembered.maximized);
+            // A maximized window is not centred: moving it would take it off
+            // the screen's work area.
+            if remembered.maximized {
+                screen = None;
+            }
+            if let Some((x, y)) = remembered.position {
+                let screens = event_loop.available_monitors().map(|screen| {
+                    let (corner, size) = (screen.position(), screen.size());
+                    crate::window_memory::Screen {
+                        x: corner.x,
+                        y: corner.y,
+                        width: size.width,
+                        height: size.height,
+                    }
+                });
+                if crate::window_memory::on_a_screen(x, y, screens) {
+                    attributes = attributes.with_position(winit::dpi::PhysicalPosition::new(x, y));
+                    screen = None;
+                }
+            }
         }
         #[cfg(target_os = "windows")]
         if let Some(owner) = owner.and_then(|key| self.windows.get(&key)?.state.as_ref()) {
@@ -743,12 +778,25 @@ impl Desktop {
             window.set_outer_position(winit::dpi::PhysicalPosition::new(x, y));
         }
         diagnostics::checkpoint("native_window", None);
-        let mut state =
-            if let Some(source) = self.windows.values().find_map(|app| app.state.as_ref()) {
-                WindowState::sharing(window, source)?
-            } else {
-                pollster::block_on(WindowState::new(window, event_loop, &self.graphics))?
-            };
+        let mut state = if let Some(source) =
+            self.windows.values().find_map(|app| app.state.as_ref())
+        {
+            WindowState::sharing(window, source)?
+        } else {
+            let state = pollster::block_on(WindowState::new(window, event_loop, &self.graphics))?;
+            // The application's own fonts, once, for every window that
+            // shares this renderer.
+            let mut shared = state.renderer.borrow_mut();
+            for font in &options.fonts {
+                if shared.renderer.text_system().add_font(font) == 0 {
+                    eprintln!(
+                        "glassmere: a font in AppOptions::fonts is not a font file that can be read"
+                    );
+                }
+            }
+            drop(shared);
+            state
+        };
         // What the application draws itself, now that there is a renderer to
         // register it with. A window without an adapter has none.
         if let Some(setup) = &options.gpu
@@ -830,6 +878,9 @@ impl Desktop {
                 self.error = Some(error);
                 event_loop.exit();
             }
+        }
+        for app in self.windows.values().filter(|app| app.close_requested) {
+            app.remember_window();
         }
         self.windows.retain(|_, app| !app.close_requested);
         // A closed owner takes its native dialogs with it; a closed dialog
@@ -1276,6 +1327,11 @@ impl ApplicationHandler<UserEvent> for Desktop {
     }
 
     fn exiting(&mut self, _: &ActiveEventLoop) {
+        // A window still open when the application ends some other way than
+        // by closing it, such as an error in another window.
+        for app in self.windows.values() {
+            app.remember_window();
+        }
         self.wake.close();
     }
 }

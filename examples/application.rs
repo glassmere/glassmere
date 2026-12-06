@@ -560,6 +560,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             // `scripts/test-inspector.ps1` drives the inspector of a release
             // build of this example, and by default only a debug build has one.
             devtools: true,
+            // Opens where it was closed the last time. An application keeps
+            // this in its configuration directory; the example uses the
+            // temporary one so as to leave nothing behind elsewhere.
+            window_state: Some(std::env::temp_dir().join("glassmere-application-window")),
             ..AppOptions::default()
         },
         Application {

@@ -11,7 +11,7 @@ What does not work, is partial, or has not been tried. Grouped by area.
 - The `platform` feature (file dialogs, notifications, tray, menus) has not been exercised on macOS. On Linux it has been tried on KDE Plasma (Wayland and X11) only.
 - Windows 10 lacks the snap layout flyout on the maximize button; only Windows 11 has it. There is no equivalent for other platforms.
 - There is no browser host. The kernel, text shaping, both renderers, the test harness and the facade without its default features compile for `wasm32-unknown-unknown`, and CI checks that, but nothing has been run there. The desktop host does not compile for it: the clipboard crate (`arboard`) has no web backend and stops the build. Past that, the host passes `std::time::Instant` to winit, whose web build takes `web_time::Instant`, a job started with `Effects::spawn` is an OS thread, and fonts come from the system.
-- Fonts come from the system. The check for a missing family knows whether it is installed, not whether it has the glyphs a text needs.
+- Fonts come from the system and from `AppOptions::fonts`. The check for a missing family knows whether it is installed or shipped, not whether it has the glyphs a text needs. The headless test harness measures with its own monospace measurer and does not load them.
 
 ## Accessibility
 

@@ -15,6 +15,10 @@ use alloc::vec::Vec;
 
 /// One row of a popup menu such as the one `Ui::menu` opens: a label, whether
 /// it can be chosen, and a shortcut hint.
+///
+/// Build one with [`MenuItem::new`] and its relatives, or as a literal that
+/// ends with `..MenuItem::default()`, so that a later release can add a field
+/// without breaking it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MenuItem {
     /// The text of the item. A disabled item with an empty label and no hint is
@@ -25,6 +29,13 @@ pub struct MenuItem {
     pub enabled: bool,
     /// Written along the end edge of the item, such as `Ctrl+S`.
     pub hint: String,
+}
+
+impl Default for MenuItem {
+    /// An enabled item with an empty label and no hint.
+    fn default() -> Self {
+        Self::new("")
+    }
 }
 
 impl MenuItem {

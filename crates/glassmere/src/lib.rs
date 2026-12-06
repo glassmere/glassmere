@@ -145,6 +145,6 @@ pub use glassmere_syntax as syntax;
 pub use glassmere_winit::hot;
 #[cfg(feature = "desktop")]
 pub use glassmere_winit::{
-    AppOptions, DirectionChoice, GpuMemoryPolicy, GpuSetup, GraphicsBackend, GraphicsOptions,
+    AppOptions, DirectionChoice, Font, GpuMemoryPolicy, GpuSetup, GraphicsBackend, GraphicsOptions,
     Placement, ThemeChoice, follow_system_reduced_motion, run, run_with,
 };

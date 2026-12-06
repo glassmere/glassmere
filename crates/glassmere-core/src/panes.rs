@@ -101,7 +101,11 @@ impl From<Cow<'_, str>> for Tooltip {
 }
 
 /// One entry of a tab strip, as taken by `Ui::tabs` and its variants.
-#[derive(Clone, Debug, PartialEq, Eq)]
+///
+/// Build one with [`Tab::new`] or [`Tab::closable`], or as a literal that ends
+/// with `..Tab::default()`, so that a later release can add a field without
+/// breaking it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Tab {
     /// Text shown on the tab.
     pub label: String,
