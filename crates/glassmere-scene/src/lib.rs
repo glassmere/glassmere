@@ -203,6 +203,23 @@ impl Color {
             f32::from(self.3) / 255.0,
         ]
     }
+
+    /// How bright the colour looks, as WCAG 2 defines relative luminance:
+    /// `0.0` for black and `1.0` for white. Alpha is ignored.
+    pub fn relative_luminance(self) -> f32 {
+        let [r, g, b, _] = self.linear();
+        0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+
+    /// The WCAG 2 contrast ratio of two colours, in either order: from `1.0`
+    /// for the same colour to `21.0` for black on white. Text needs at least
+    /// 4.5 against its background (3.0 when large), and the parts of a control
+    /// that show its state need 3.0. Alpha is ignored, so blend a translucent
+    /// colour over what is under it first.
+    pub fn contrast_ratio(self, other: Color) -> f32 {
+        let (a, b) = (self.relative_luminance(), other.relative_luminance());
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
 }
 
 /// A 2×3 affine transform in absolute logical pixels:

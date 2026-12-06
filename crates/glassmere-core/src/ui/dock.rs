@@ -630,7 +630,7 @@ fn menu<M: 'static>(
             target,
         })
     };
-    ui.label_at("$gap", "", Style::default().grow(1.0));
+    ui.spacer_at("$gap", Style::default().grow(1.0));
     let style = Style {
         padding: 6.0,
         radius: 6.0,

@@ -16,6 +16,7 @@ mod clock;
 mod collection;
 mod collections;
 mod command;
+mod contrast;
 mod controls;
 mod dock;
 #[cfg(feature = "std")]
@@ -61,6 +62,7 @@ pub use command::{Command, Shortcut, ShortcutKey};
 pub use glassmere_scene::GradientStop;
 mod events;
 pub use app::{App, AppDriver, Component, Effects, Pacing};
+pub use contrast::{ContrastIssue, MIN_NON_TEXT_CONTRAST, MIN_TEXT_CONTRAST};
 pub use controls::{DockAction, MenuItem, NumberOptions};
 pub use dock::{
     DockArea, DockFloat, DockLayout, DockLayoutError, DockNode, DockPlace, DockTabs, DockTarget,

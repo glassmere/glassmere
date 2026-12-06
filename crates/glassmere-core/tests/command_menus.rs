@@ -926,19 +926,7 @@ fn a_right_to_left_command_menu_opens_a_hovered_submenu_on_the_left() {
 
 /// The WCAG 2 contrast of two opaque colours.
 fn contrast(a: glassmere_scene::Color, b: glassmere_scene::Color) -> f32 {
-    let luminance = |color: glassmere_scene::Color| {
-        let linear = |channel: u8| {
-            let channel = f32::from(channel) / 255.0;
-            if channel <= 0.04045 {
-                channel / 12.92
-            } else {
-                ((channel + 0.055) / 1.055).powf(2.4)
-            }
-        };
-        0.2126 * linear(color.0) + 0.7152 * linear(color.1) + 0.0722 * linear(color.2)
-    };
-    let (a, b) = (luminance(a), luminance(b));
-    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    a.contrast_ratio(b)
 }
 
 #[test]

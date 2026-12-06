@@ -183,9 +183,8 @@ impl<M: 'static> PropertyGrid<'_, '_, M> {
     fn flush(&mut self, key: &str) {
         if self.skipped > 0 {
             let height = self.skipped as f32 * (ROW_HEIGHT + ROW_GAP) - ROW_GAP;
-            self.ui.label_at(
+            self.ui.spacer_at(
                 key,
-                "",
                 Style {
                     height: Length::Px(height),
                     ..Style::default()
@@ -724,7 +723,7 @@ impl<'a, M: 'static> Ui<'a, M> {
                     };
                     // Clear of the divider, over the text of the fields.
                     ui.row_at("$cell", Style::default().gap(indent), |ui| {
-                        ui.label_at("$indent", "", Style::default());
+                        ui.spacer_at("$indent", Style::default());
                         ui.label_at("$title", text, title);
                     });
                 }

@@ -149,6 +149,7 @@ cargo run -p glassmere-examples --example platform --features platform
 | `workbench` | Scrolling, components, a custom control and updates from a worker thread. |
 | `layout` | Grid tracks and placement, alignment, aspect ratio. |
 | `bound` | A view that is skipped: `App::view_state` and bound labels, with a count of how often the view ran. |
+| `memo` | A subtree that is skipped: a 500-row list in `Ui::memo`, with a count of how often it was declared and a switch to compare. |
 | `paths` | Stroke joins, caps and dashes, both fill rules and gradient fills, drawn by a widget of your own. |
 | `theming` | Themes, OS appearance and a stylesheet edited while running (`examples/theming.style`). |
 | `dialogs` | Modal and non-modal dialogs, focus scopes, a native modal window. |

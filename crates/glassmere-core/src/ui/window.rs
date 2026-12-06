@@ -352,9 +352,7 @@ impl<'a, M: 'static> Ui<'a, M> {
                 ui.keyed("$menu", |ui| ui.draw_menu_bar(menu, Style::default()));
             }
             // Everything after this sits at the far end.
-            ui.keyed("$gap", |ui| {
-                ui.container(Style::default().grow(1.0), |_| {})
-            });
+            ui.spacer_at("$gap", Style::default().grow(1.0));
             ui.keyed("$buttons", |ui| {
                 ui.caption_buttons(WindowButtons::new(), crate::app::Handler::Window);
             });

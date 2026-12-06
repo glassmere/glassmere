@@ -110,6 +110,10 @@ glassmere-core   field Command::label: String
 glassmere-core   field Command::scoped: bool
 glassmere-core   field Command::shortcut: Option<Shortcut>
 glassmere-core   field Command::while_editing: bool
+glassmere-core   field ContrastIssue::background: &'static str
+glassmere-core   field ContrastIssue::foreground: &'static str
+glassmere-core   field ContrastIssue::minimum: f32
+glassmere-core   field ContrastIssue::ratio: f32
 glassmere-core   field CustomWidget::hole: Option<u64>
 glassmere-core   field CustomWidget::input: EventArea
 glassmere-core   field CustomWidget::primitives: Vec<Primitive>
@@ -513,6 +517,7 @@ glassmere-core   field Theme::control: Color
 glassmere-core   field Theme::control_disabled: Color
 glassmere-core   field Theme::control_hover: Color
 glassmere-core   field Theme::control_pressed: Color
+glassmere-core   field Theme::danger: Color
 glassmere-core   field Theme::focus: Color
 glassmere-core   field Theme::font_family: FontFamily
 glassmere-core   field Theme::font_size: f32
@@ -525,12 +530,14 @@ glassmere-core   field Theme::scrim: Color
 glassmere-core   field Theme::scrollbar: Color
 glassmere-core   field Theme::selection: Color
 glassmere-core   field Theme::selection_inactive: Color
+glassmere-core   field Theme::success: Color
 glassmere-core   field Theme::surface: Color
 glassmere-core   field Theme::text: Color
 glassmere-core   field Theme::text_disabled: Color
 glassmere-core   field Theme::text_muted: Color
 glassmere-core   field Theme::thumb: Color
 glassmere-core   field Theme::track: Color
+glassmere-core   field Theme::warning: Color
 glassmere-core   field Theme::window: Color
 glassmere-core   field Time::hour: u8
 glassmere-core   field Time::minute: u8
@@ -1255,6 +1262,7 @@ glassmere-core   fn TextInput::style(mut self, style: Style) -> Self [impl<M> Te
 glassmere-core   fn TextSelection::range(self) -> Range<usize>
 glassmere-core   fn TextSource::text(&self) -> String
 glassmere-core   fn TextSource::version(&self) -> u64
+glassmere-core   fn Theme::contrast_issues(&self) -> Vec<ContrastIssue>
 glassmere-core   fn Theme::dark() -> Self
 glassmere-core   fn Theme::light() -> Self
 glassmere-core   fn Theme::set_token(&mut self, name: &str, color: Color) -> bool
@@ -1359,6 +1367,7 @@ glassmere-core   fn Ui::scroll(&mut self, style: Style, content: impl FnOnce(&mu
 glassmere-core   fn Ui::set_menu(&mut self, menu: crate::Menu) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::set_tray(&mut self, tray: Option<crate::Tray>) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::slider(&mut self, label: impl Into<String>, value: f64, range: RangeInclusive<f64>, step: f64, on_change: impl Fn(f64) -> M + 'static) -> Response<'a> #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
+glassmere-core   fn Ui::spacer(&mut self, style: Style) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::spinner(&mut self, spinner: impl Into<Spinner>) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::split(&mut self, ratio: f32, axis: Axis, options: SplitOptions, on: impl Fn(f32) -> M + 'static, first: impl FnOnce(&mut Ui<'_, M>), second: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::switch(&mut self, switch: impl Into<Switch>, on: bool, on_toggle: impl Fn(bool) -> M) -> Response<'a> #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
@@ -1801,10 +1810,12 @@ glassmere-core const BUILTIN_MESSAGES: &[(&str, &str)]
 glassmere-core const FILTER_DELAY: core::time::Duration
 glassmere-core const HUGE_CHILDREN: usize
 glassmere-core const LAYER_AREA: f32
+glassmere-core const MIN_NON_TEXT_CONTRAST: f32
+glassmere-core const MIN_TEXT_CONTRAST: f32
 glassmere-core const RELAYOUT_FRAMES: u32
 glassmere-core const REPAINT_FRAMES: u32
 glassmere-core const REPAINT_MIN_NODES: usize
-glassmere-core const TOKENS: [&str; 21]
+glassmere-core const TOKENS: [&str; 24]
 glassmere-core const TOOLTIP_DELAY: Duration
 glassmere-core const UNSTABLE_ID_FRAMES: u8
 glassmere-core enum Action #[derive(Clone, Debug)] #[non_exhaustive]
@@ -2044,6 +2055,7 @@ glassmere-core struct ComboBox #[derive(Clone, Debug, Default)] (private fields)
 glassmere-core struct Command #[derive(Clone, Debug, PartialEq)]
 glassmere-core struct CommandPalette<M = ()> (private fields)
 glassmere-core struct Context (private fields)
+glassmere-core struct ContrastIssue #[derive(Clone, Debug, PartialEq)] #[non_exhaustive]
 glassmere-core struct CustomWidget #[derive(Clone, Debug, Default, PartialEq)]
 glassmere-core struct Date #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 glassmere-core struct DatePicker #[derive(Clone, Debug, Default)] (private fields)
@@ -2210,6 +2222,7 @@ glassmere-core use Command = command::Command
 glassmere-core use CommandPalette = ui::CommandPalette
 glassmere-core use Component = app::Component
 glassmere-core use Context = tree::Context
+glassmere-core use ContrastIssue = contrast::ContrastIssue
 glassmere-core use Cursor = style::Cursor
 glassmere-core use CustomWidget = widget::CustomWidget
 glassmere-core use Date = locale_format::Date
@@ -2297,6 +2310,8 @@ glassmere-core use ListModel = collection::ListModel
 glassmere-core use ListState = collection::ListState
 glassmere-core use Live = tree::Live
 glassmere-core use LocaleFormat = locale_format::LocaleFormat
+glassmere-core use MIN_NON_TEXT_CONTRAST = contrast::MIN_NON_TEXT_CONTRAST
+glassmere-core use MIN_TEXT_CONTRAST = contrast::MIN_TEXT_CONTRAST
 glassmere-core use Mailbox = mailbox::Mailbox #[cfg(feature = "std")]
 glassmere-core use Mark = rich_document::Mark
 glassmere-core use Marks = rich_document::Marks
@@ -2498,8 +2513,10 @@ glassmere-scene   fn Affine::rotate(degrees: f32) -> Self
 glassmere-scene   fn Affine::scale(x: f32, y: f32) -> Self
 glassmere-scene   fn Affine::then(self, next: Self) -> Self
 glassmere-scene   fn Affine::translate(x: f32, y: f32) -> Self
+glassmere-scene   fn Color::contrast_ratio(self, other: Color) -> f32
 glassmere-scene   fn Color::hex(self) -> String #[doc(hidden)]
 glassmere-scene   fn Color::linear(self) -> [f32; 4]
+glassmere-scene   fn Color::relative_luminance(self) -> f32
 glassmere-scene   fn Dash::new(lengths: impl Into<Vec<f32>>) -> Self
 glassmere-scene   fn Dash::pattern(&self) -> Option<Vec<f32>>
 glassmere-scene   fn Image::animated(frames: Vec<ImageFrame>, loops: Option<NonZeroU32>) -> Option<Self>

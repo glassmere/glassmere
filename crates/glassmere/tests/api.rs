@@ -294,6 +294,30 @@ impl Crate {
                 }
                 substitute(arms()[0].1.clone(), &bindings, None)
             }
+            // `tokens! { count; "name" => field, ... }`: the transcriber with
+            // the count, and its repetition once for each row.
+            "tokens" => {
+                let mut trees = args.into_iter();
+                let count: TokenStream = trees
+                    .by_ref()
+                    .take_while(|tree| !matches!(tree, TokenTree::Punct(p) if p.as_char() == ';'))
+                    .collect();
+                let (names, fields) = split_commas(trees.collect())
+                    .into_iter()
+                    .map(|row| {
+                        let mut row = row.into_iter();
+                        let name = row.next().expect("a token row starts with its name");
+                        let field = row.last().expect("a token row ends with its field");
+                        (quote!(#name), quote!(#field))
+                    })
+                    .unzip();
+                let bindings = HashMap::from([
+                    ("count".to_string(), Binding::One(count)),
+                    ("name".to_string(), Binding::Many(names)),
+                    ("field".to_string(), Binding::Many(fields)),
+                ]);
+                substitute(arms()[0].1.clone(), &bindings, None)
+            }
             _ => panic!(
                 "`{name}!` generates items, and tests/api.rs has no expander for it; add one"
             ),

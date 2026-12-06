@@ -1,10 +1,10 @@
 mod support;
 
 use glassmere_core::{
-    App, Context, DialogOptions, Effects, Event, Live, MonospaceMeasurer, NodeId, Role, Toast,
-    ToastAction, ToastKind, Ui,
+    App, Context, DialogOptions, Effects, Event, Live, MonospaceMeasurer, NodeId, Role, StyleSheet,
+    Toast, ToastAction, ToastKind, Ui,
 };
-use glassmere_scene::{Point, Size};
+use glassmere_scene::{Color, Point, Primitive, Size};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
@@ -117,6 +117,35 @@ fn toasts_stack_in_the_corner_announce_themselves_and_leave_on_time() {
     assert!(texts(&h.context).is_empty());
     assert!(h.context.find(&["$toasts"]).is_none());
     assert_eq!(h.context.next_wake(), None);
+}
+
+fn has_quad(context: &Context, wanted: Color) -> bool {
+    context
+        .scene()
+        .primitives
+        .iter()
+        .any(|primitive| matches!(primitive, Primitive::Quad { color, .. } if *color == wanted))
+}
+
+#[test]
+fn a_toast_is_marked_in_its_kind_s_theme_token_which_a_stylesheet_can_change() {
+    let mut h = Host::new(Toasts::default(), ROOT);
+    let theme = h.context.theme().clone();
+    h.send(Msg::Raise(Toast::success("Saved")));
+    h.send(Msg::Raise(Toast::warning("Low disk")));
+    h.at(0);
+    h.at(10);
+    assert!(has_quad(&h.context, theme.success));
+    assert!(has_quad(&h.context, theme.warning));
+    assert!(!has_quad(&h.context, theme.danger));
+
+    let brand = Color::rgb(255, 0, 255);
+    h.context
+        .set_stylesheet(StyleSheet::parse("token success #ff00ff").unwrap());
+    h.at(20);
+    assert_eq!(h.context.theme().success, brand);
+    assert!(has_quad(&h.context, brand));
+    assert!(!has_quad(&h.context, theme.success));
 }
 
 #[test]

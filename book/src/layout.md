@@ -11,6 +11,7 @@ So far the window is a column of widgets with no shape. Layout is flexbox and gr
 - `ui.column(style, |ui| ..)` stacks children, `ui.row(..)` puts them side by side.
 - `ui.scroll(..)` is a vertical viewport. Give it a constrained height, as here with `flex(1.0)`, and it scrolls when its content is longer.
 - `ui.grid(..)` places children in tracks, with named areas and spans, and `ui.container(..)` is a column with a background and a clip.
+- `ui.spacer(style)` only takes room: with `grow(1.0)` it pushes what follows in a row to the far end.
 
 A container takes a closure: the widgets declared inside it are its children, and the closure is how nesting is written. There is no builder to hold on to.
 
