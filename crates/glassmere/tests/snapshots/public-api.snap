@@ -883,7 +883,7 @@ glassmere-core   fn FindState::apply<M: 'static>(&mut self, document: &mut TextD
 glassmere-core   fn FindState::error(&self) -> Option<&str> #[cfg(feature = "std")]
 glassmere-core   fn FindState::matches(&self) -> &[Range<usize>] #[cfg(feature = "std")]
 glassmere-core   fn FindState::refresh(&mut self, document: &TextDocument) #[cfg(feature = "std")]
-glassmere-core   fn FormField::error(mut self, error: Option<impl Into<String>>) -> Self
+glassmere-core   fn FormField::error(mut self, error: impl Into<Option<String>>) -> Self
 glassmere-core   fn FormField::help(mut self, help: impl Into<String>) -> Self
 glassmere-core   fn FormField::new(label: impl Into<String>) -> Self
 glassmere-core   fn FormField::required(mut self, required: bool) -> Self

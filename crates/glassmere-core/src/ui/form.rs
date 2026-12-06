@@ -5,6 +5,7 @@
 
 use super::*;
 use alloc::format;
+use alloc::vec::Vec;
 
 /// What a [`Ui::form_field`] says around its control: the label over it,
 /// help under it, an error in place of the help, and whether it must be
@@ -13,6 +14,7 @@ use alloc::format;
 ///
 /// ```ignore
 /// let error = (!state.email.contains('@')).then(|| "Enter an email address".to_owned());
+/// // `.error(None)` while it is valid, and `.error("message".to_owned())` works too.
 /// ui.form_field(
 ///     FormField::new("Email").required(true).help("Used to sign in").error(error),
 ///     |ui| { ui.text_input("", &state.email, Msg::Email); },
@@ -52,10 +54,8 @@ impl FormField {
     /// Glassmere does not decide when a value is wrong: the application
     /// checks it, usually when the field loses focus or the form is
     /// submitted, and passes the result here.
-    pub fn error(mut self, error: Option<impl Into<String>>) -> Self {
-        self.error = error
-            .map(Into::into)
-            .filter(|error: &String| !error.is_empty());
+    pub fn error(mut self, error: impl Into<Option<String>>) -> Self {
+        self.error = error.into().filter(|error| !error.is_empty());
         self
     }
 
@@ -113,7 +113,7 @@ impl<'a, M: 'static> Ui<'a, M> {
             gap: 4.0,
             ..Style::default()
         };
-        let label = if field.required {
+        let label = if field.required && !field.label.is_empty() {
             format!("{} *", field.label)
         } else {
             field.label.clone()
@@ -130,7 +130,7 @@ impl<'a, M: 'static> Ui<'a, M> {
             if let Some((text, color)) = note {
                 let style = Style {
                     foreground: Some(color),
-                    font_size: Some(13.0),
+                    font_size: Some(theme.font_size * 0.85),
                     ..Style::default()
                 };
                 ui.keyed("$note", |ui| {
@@ -147,21 +147,30 @@ impl<'a, M: 'static> Ui<'a, M> {
             error: field.error,
             required: field.required,
         };
-        if let Some(control) = element.children.iter_mut().find_map(field_control) {
-            control.field = Some(Box::new(note));
+        for control in element
+            .children
+            .iter_mut()
+            .find_map(field_control)
+            .into_iter()
+            .flat_map(focusable_parts)
+        {
+            control.field = Some(Box::new(note.clone()));
         }
     }
 }
 
 /// The first control at or under `element` that takes a value, in the order
-/// it was declared. A control's own parts, such as a combo box's popup, are
-/// not searched.
+/// it was declared, and that no form field inside this one has taken. A
+/// control's own parts, such as a combo box's popup, are not searched, and
+/// neither are popups and popovers.
 fn field_control(element: &mut Element) -> Option<&mut Element> {
+    if element.field.is_some() || matches!(element.kind, Kind::Popup | Kind::Popover) {
+        return None;
+    }
     let takes_value = matches!(
         element.kind,
         Kind::TextInput
             | Kind::TextArea
-            | Kind::CodeEditor
             | Kind::RichEditor
             | Kind::ComboBox
             | Kind::Checkbox
@@ -175,5 +184,27 @@ fn field_control(element: &mut Element) -> Option<&mut Element> {
     if takes_value {
         return Some(element);
     }
+    // A code or rich editor is a group around its find bar or toolbar and
+    // the editor itself, which is what the field is about.
+    if element.kind == Kind::CodeEditor {
+        return element
+            .children
+            .iter_mut()
+            .find(|child| matches!(child.kind, Kind::TextArea | Kind::RichEditor));
+    }
     element.children.iter_mut().find_map(field_control)
+}
+
+/// The parts of `control` that take focus, which carry the note: both thumbs
+/// of a range slider, and the control itself otherwise.
+fn focusable_parts(control: &mut Element) -> Vec<&mut Element> {
+    if control.kind == Kind::RangeSlider {
+        control
+            .children
+            .iter_mut()
+            .filter(|child| child.kind == Kind::Slider)
+            .collect()
+    } else {
+        alloc::vec![control]
+    }
 }

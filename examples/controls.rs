@@ -281,7 +281,7 @@ impl App for Controls {
                     ui.label(Label::new("01 / Text editing").style(bold.clone()));
                     // A required field: its error shows once a submit found it empty.
                     let missing = (self.submissions > 0 && self.name.trim().is_empty())
-                        .then_some("Enter a name");
+                        .then(|| "Enter a name".to_owned());
                     let name = FormField::new("Name")
                         .required(true)
                         .help("Enter submits it")

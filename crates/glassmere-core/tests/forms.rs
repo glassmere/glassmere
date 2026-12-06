@@ -16,8 +16,8 @@ struct State {
 }
 
 fn view(state: &State, ui: &mut Ui<'_, Msg<State>>) {
-    let error =
-        (!state.email.is_empty() && !state.email.contains('@')).then_some("Enter an email address");
+    let error = (!state.email.is_empty() && !state.email.contains('@'))
+        .then(|| "Enter an email address".to_owned());
     ui.keyed("email", |ui| {
         ui.form_field(
             FormField::new("Email")
@@ -94,7 +94,8 @@ fn an_error_replaces_the_help_outlines_the_control_and_marks_it_invalid() {
     assert!(!shows(&app.context, "Used to sign in"));
     // The field kept the keyboard while the error came.
     assert!(input.focused);
-    // The focus ring covers the outline while the field has focus.
+    // The focus ring takes the outline's place while the field has focus.
+    assert!(!outlined(&app));
     app.context
         .event(Event::PointerMoved(glassmere_scene::Point {
             x: 590.0,
@@ -122,4 +123,43 @@ fn a_control_with_a_name_of_its_own_keeps_it_and_is_found_inside_rows() {
     assert!(!check.required);
     assert!(!check.invalid);
     assert!(shows(&app.context, "Terms"));
+}
+
+#[test]
+fn an_inner_field_keeps_its_control_and_a_valid_field_takes_none() {
+    let view = |_: &State, ui: &mut Ui<'_, Msg<State>>| {
+        ui.keyed("address", |ui| {
+            ui.form_field(FormField::new("Address").required(true), |ui| {
+                ui.keyed("street", |ui| {
+                    ui.form_field(
+                        FormField::new("Street").error("Enter a street".to_owned()),
+                        |ui| {
+                            ui.keyed("input", |ui| {
+                                ui.text_input("", "", on(|_: &mut State, _: String| {}))
+                            });
+                        },
+                    )
+                });
+                ui.keyed("city", |ui| {
+                    ui.form_field(FormField::new("").required(true).error(None), |ui| {
+                        ui.keyed("input", |ui| {
+                            ui.text_input("City", "", on(|_: &mut State, _: String| {}))
+                        });
+                    })
+                });
+            })
+        });
+    };
+    let app = Driven::new(ROOT, State::default(), view);
+    let street = node(&app, &["address", "street", "input"]);
+    assert_eq!(street.semantics.label, "Street");
+    assert!(street.invalid);
+    assert!(!street.required);
+    let city = node(&app, &["address", "city", "input"]);
+    assert_eq!(city.semantics.label, "City");
+    assert!(city.required);
+    assert!(!city.invalid);
+    // A field with no label draws no lone mark.
+    assert!(!shows(&app.context, " *"));
+    assert!(!shows(&app.context, "*"));
 }
