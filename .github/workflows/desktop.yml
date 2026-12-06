@@ -1,0 +1,77 @@
+name: Desktop
+
+# The examples driven as a user would drive them, on a real Windows desktop:
+# UI Automation finds controls by their accessible names, and the scripts in
+# `scripts/` send keys, pointer and touch input and read back what changed.
+# This covers what the headless tests cannot: the host's input translation,
+# the accessibility tree the operating system sees, and the window frame.
+
+on:
+  push:
+    branches: [main, 'release/**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      # The runner has no GPU; the CPU renderer draws what the scripts look at.
+      GLASSMERE_RENDERER: cpu
+      # The runner's Windows has animations switched off, which the examples
+      # would follow by skipping touch inertia, and the touch script checks it.
+      GLASSMERE_SYSTEM_MOTION: 'off'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      # The runner's desktop starts at 1024x768, which cuts off the lower
+      # part of the controls example and leaves no room to drag the title
+      # bar example's corner. Controls outside the window are not in the
+      # accessibility tree, so the scripts would not find them.
+      - name: Enlarge the desktop
+        shell: pwsh
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          Add-Type -AssemblyName System.Windows.Forms
+          [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+
+      - name: Build the examples
+        run: cargo build -p glassmere-examples --examples --locked
+
+      - name: Controls
+        shell: pwsh
+        run: ./scripts/test-controls.ps1 -Executable target/debug/examples/controls.exe
+      - name: Theming
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: ./scripts/test-theming.ps1 -Executable target/debug/examples/theming.exe
+      - name: Title bar
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: ./scripts/test-titlebar.ps1 -Executable target/debug/examples/titlebar.exe
+      - name: Inspector
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: ./scripts/test-inspector.ps1 -Executable target/debug/examples/application.exe
+      - name: Drag between windows
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: ./scripts/test-cross-window-drag.ps1 -Executable target/debug/examples/application.exe
+      - name: Desktop workbench
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: ./scripts/test-desktop.ps1 -Executable target/debug/examples/workbench.exe
+      - name: Touch
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: ./scripts/test-touch.ps1 -Executable target/debug/examples/controls.exe -Gestures target/debug/examples/gestures.exe
