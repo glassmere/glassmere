@@ -659,6 +659,9 @@ glassmere-core   fn Clip::with_image(mut self, image: Image) -> Self
 glassmere-core   fn Clip::with_text(mut self, text: impl Into<String>) -> Self
 glassmere-core   fn Collapsible::new(label: impl Into<String>) -> Self
 glassmere-core   fn Collapsible::style(mut self, style: Style) -> Self
+glassmere-core   fn ColorPicker::alpha(mut self, alpha: bool) -> Self
+glassmere-core   fn ColorPicker::new(label: impl Into<String>) -> Self
+glassmere-core   fn ColorPicker::swatches(mut self, swatches: impl IntoIterator<Item = Color>) -> Self
 glassmere-core   fn ComboBox::new(label: impl Into<String>) -> Self
 glassmere-core   fn ComboBox::style(mut self, style: Style) -> Self
 glassmere-core   fn Command::checked(mut self, checked: bool) -> Self
@@ -1343,6 +1346,8 @@ glassmere-core   fn Ui::checkbox_with(&mut self, checkbox: impl Into<crate::Chec
 glassmere-core   fn Ui::class(&mut self, name: &str) -> Style #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::code_editor(&mut self, document: &TextDocument, options: CodeEditorOptions<'_>, on: impl Fn(TextOp) -> M + 'static) #[cfg(feature = "std")] #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::collapsible(&mut self, section: impl Into<Collapsible>, open: bool, on_toggle: impl Fn(bool) -> M + 'static, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
+glassmere-core   fn Ui::color_button(&mut self, picker: impl Into<ColorPicker>, color: Color, open: bool, on_open: impl Fn(bool) -> M + 'static, on_change: impl Fn(Color) -> M + 'static) -> Response<'a> #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
+glassmere-core   fn Ui::color_picker(&mut self, picker: impl Into<ColorPicker>, color: Color, on_change: impl Fn(Color) -> M + 'static) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::column(&mut self, style: Style, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::combo_box(&mut self, combo: impl Into<ComboBox>, selected: usize, items: &[&str], on_choose: impl Fn(usize) -> M + 'static) -> Response<'a> #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::command(&self, command: &crate::Command) -> crate::Command #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
@@ -1850,6 +1855,7 @@ glassmere-core alias app::Component = Component
 glassmere-core alias app::Effects = Effects
 glassmere-core alias app::Pacing = Pacing
 glassmere-core const BUILTIN_MESSAGES: &[(&str, &str)]
+glassmere-core const DEFAULT_SWATCHES: [Color; 12]
 glassmere-core const FILTER_DELAY: core::time::Duration
 glassmere-core const HUGE_CHILDREN: usize
 glassmere-core const LAYER_AREA: f32
@@ -1952,6 +1958,7 @@ glassmere-core impl ::core::ops::Not for Dirty
 glassmere-core impl ::core::ops::Sub for Dirty
 glassmere-core impl ::core::ops::SubAssign for Dirty
 glassmere-core impl Default for CodeEditorOptions<'_> #[cfg(feature = "std")]
+glassmere-core impl Default for ColorPicker
 glassmere-core impl Default for Command
 glassmere-core impl Default for Context
 glassmere-core impl Default for DialogOptions
@@ -1975,6 +1982,7 @@ glassmere-core impl Default for WindowButtons
 glassmere-core impl From<&String> for Calendar
 glassmere-core impl From<&String> for Checkbox
 glassmere-core impl From<&String> for Collapsible
+glassmere-core impl From<&String> for ColorPicker
 glassmere-core impl From<&String> for ComboBox
 glassmere-core impl From<&String> for DatePicker
 glassmere-core impl From<&String> for FormField
@@ -1989,6 +1997,7 @@ glassmere-core impl From<&String> for Tooltip
 glassmere-core impl From<&str> for Calendar
 glassmere-core impl From<&str> for Checkbox
 glassmere-core impl From<&str> for Collapsible
+glassmere-core impl From<&str> for ColorPicker
 glassmere-core impl From<&str> for ComboBox
 glassmere-core impl From<&str> for DatePicker
 glassmere-core impl From<&str> for FormField
@@ -2004,6 +2013,7 @@ glassmere-core impl From<Cow<'_, str>> for Tooltip
 glassmere-core impl From<String> for Calendar
 glassmere-core impl From<String> for Checkbox
 glassmere-core impl From<String> for Collapsible
+glassmere-core impl From<String> for ColorPicker
 glassmere-core impl From<String> for ComboBox
 glassmere-core impl From<String> for DatePicker
 glassmere-core impl From<String> for FormField
@@ -2018,6 +2028,7 @@ glassmere-core impl From<String> for Tooltip
 glassmere-core impl From<alloc::borrow::Cow<'_, str>> for Calendar
 glassmere-core impl From<alloc::borrow::Cow<'_, str>> for Checkbox
 glassmere-core impl From<alloc::borrow::Cow<'_, str>> for Collapsible
+glassmere-core impl From<alloc::borrow::Cow<'_, str>> for ColorPicker
 glassmere-core impl From<alloc::borrow::Cow<'_, str>> for ComboBox
 glassmere-core impl From<alloc::borrow::Cow<'_, str>> for DatePicker
 glassmere-core impl From<alloc::borrow::Cow<'_, str>> for FormField
@@ -2105,6 +2116,7 @@ glassmere-core struct Clip #[derive(Clone, Debug, Default, PartialEq)]
 glassmere-core struct CodeEditorOptions<'a> #[cfg(feature = "std")]
 glassmere-core struct Collapsible #[derive(Clone, Debug, Default)] (private fields)
 glassmere-core struct CollectionInfo #[derive(Clone, Copy, Debug, Eq, PartialEq)] #[non_exhaustive]
+glassmere-core struct ColorPicker #[derive(Clone, Debug, PartialEq)] (private fields)
 glassmere-core struct ComboBox #[derive(Clone, Debug, Default)] (private fields)
 glassmere-core struct Command #[derive(Clone, Debug, PartialEq)]
 glassmere-core struct CommandPalette<M = ()> (private fields)
@@ -2274,6 +2286,7 @@ glassmere-core use Clip = clipboard::Clip
 glassmere-core use CodeEditorOptions = text_area::CodeEditorOptions #[cfg(feature = "std")]
 glassmere-core use Collapsible = ui::Collapsible
 glassmere-core use CollectionInfo = tree::CollectionInfo
+glassmere-core use ColorPicker = ui::ColorPicker
 glassmere-core use ComboBox = ui::ComboBox
 glassmere-core use Command = command::Command
 glassmere-core use CommandPalette = ui::CommandPalette
@@ -2282,6 +2295,7 @@ glassmere-core use Context = tree::Context
 glassmere-core use ContrastIssue = contrast::ContrastIssue
 glassmere-core use Cursor = style::Cursor
 glassmere-core use CustomWidget = widget::CustomWidget
+glassmere-core use DEFAULT_SWATCHES = ui::DEFAULT_SWATCHES
 glassmere-core use Date = locale_format::Date
 glassmere-core use DatePicker = ui::DatePicker
 glassmere-core use DateStyle = locale_format::DateStyle

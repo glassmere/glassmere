@@ -445,6 +445,10 @@ pub(crate) enum Control {
     },
     /// The strip of `Ui::status_bar`.
     StatusBar,
+    /// The panel of `Ui::color_picker`, named by its label.
+    ColorPicker {
+        label: String,
+    },
     Dialog {
         title: String,
         modal: bool,
