@@ -26,6 +26,9 @@ jobs:
     env:
       # The runner has no GPU; the CPU renderer draws what the scripts look at.
       GLASSMERE_RENDERER: cpu
+      # The runner's Windows has animations switched off, which the examples
+      # would follow by skipping touch inertia, and the touch script checks it.
+      GLASSMERE_SYSTEM_MOTION: 'off'
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable

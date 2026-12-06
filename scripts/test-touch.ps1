@@ -166,11 +166,6 @@ try {
     if ($volume -lt 80) { throw "The slider did not follow the finger: $after" }
     Write-Output "PASS: a slider follows the finger ($after)"
 
-    # On a tall screen the whole page nearly fits and stops after a few
-    # pixels, before the inertia can show; a shorter window leaves room.
-    $bounds = $window.Current.BoundingRectangle
-    $null = [TouchNative]::SetWindowPos($handle, [IntPtr]::Zero, 0, 0, [int]$bounds.Width, 560, 0x0016)
-    Start-Sleep -Milliseconds 800
     $x, $y, $rect = Center $check
     $top = $rect.Y
     $sx = [int]($window.Current.BoundingRectangle.X + $window.Current.BoundingRectangle.Width / 2)
