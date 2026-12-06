@@ -8,6 +8,7 @@ use glassmere_core::{
     VirtualListOptions,
 };
 use glassmere_scene::Size;
+use glassmere_widgets::UiWidgets;
 use std::{cell::RefCell, rc::Rc};
 
 fn node_in(update: &TreeUpdate, id: NodeId) -> &Node {

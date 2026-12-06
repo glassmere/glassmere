@@ -6,6 +6,7 @@ use glassmere_core::{
 };
 use glassmere_core::{Button, Label};
 use glassmere_scene::{Color, Point, Primitive, Size};
+use glassmere_widgets::UiWidgets;
 use support::Driven;
 
 fn frame(context: &mut Context, view: impl FnOnce(&mut Ui<'_>)) -> FrameStats {

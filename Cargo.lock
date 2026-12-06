@@ -1157,6 +1157,7 @@ version = "0.0.0"
 dependencies = [
  "glassmere-core",
  "glassmere-embedded",
+ "glassmere-widgets",
 ]
 
 [[package]]
@@ -1730,6 +1731,7 @@ dependencies = [
  "glassmere-scene",
  "glassmere-syntax",
  "glassmere-testing",
+ "glassmere-widgets",
  "glassmere-winit",
  "proc-macro2",
  "quote",
@@ -1769,6 +1771,7 @@ version = "0.2.0"
 dependencies = [
  "bitflags 2.13.2",
  "glassmere-scene",
+ "glassmere-widgets",
  "hashbrown 0.17.2",
  "libm",
  "regex",
@@ -1817,6 +1820,7 @@ dependencies = [
  "glassmere-core",
  "glassmere-render-cpu",
  "glassmere-scene",
+ "glassmere-widgets",
  "libm",
 ]
 
@@ -1865,6 +1869,7 @@ dependencies = [
  "glassmere-core",
  "glassmere-scene",
  "glassmere-testing",
+ "glassmere-widgets",
 ]
 
 [[package]]
@@ -1875,6 +1880,7 @@ dependencies = [
  "glassmere-render-wgpu",
  "glassmere-scene",
  "glassmere-text",
+ "glassmere-widgets",
  "pollster",
  "tiny-skia 0.12.0",
  "wgpu",
@@ -1916,6 +1922,7 @@ version = "0.2.0"
 dependencies = [
  "glassmere-core",
  "glassmere-scene",
+ "glassmere-widgets",
 ]
 
 [[package]]
@@ -1925,6 +1932,15 @@ dependencies = [
  "cosmic-text",
  "glassmere-scene",
  "unicode-segmentation",
+]
+
+[[package]]
+name = "glassmere-widgets"
+version = "0.2.0"
+dependencies = [
+ "glassmere-core",
+ "glassmere-scene",
+ "libm",
 ]
 
 [[package]]
@@ -1949,6 +1965,7 @@ dependencies = [
  "glassmere-render-cpu",
  "glassmere-render-wgpu",
  "glassmere-scene",
+ "glassmere-widgets",
  "glassmere-win32",
  "muda",
  "notify-rust",

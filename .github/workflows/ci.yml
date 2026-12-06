@@ -50,7 +50,7 @@ jobs:
       - name: Each crate without its default features
         if: runner.os == 'Linux'
         run: |
-          for crate in glassmere glassmere-core glassmere-scene glassmere-embedded; do
+          for crate in glassmere glassmere-core glassmere-widgets glassmere-scene glassmere-embedded; do
             cargo clippy -p "$crate" --no-default-features --all-targets --locked -- -D warnings
             cargo test -p "$crate" --no-default-features --no-fail-fast --locked
           done
@@ -61,6 +61,7 @@ jobs:
           rustup target add thumbv7em-none-eabihf
           cargo check -p glassmere-scene --no-default-features --target thumbv7em-none-eabihf --locked
           cargo check -p glassmere-core --no-default-features --target thumbv7em-none-eabihf --locked
+          cargo check -p glassmere-widgets --no-default-features --target thumbv7em-none-eabihf --locked
           cargo check -p glassmere-embedded --lib --target thumbv7em-none-eabihf --locked
           cargo check --manifest-path examples/embedded-firmware/Cargo.toml --target thumbv7em-none-eabihf --locked
 
@@ -71,7 +72,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           rustup target add wasm32-unknown-unknown
-          cargo check -p glassmere-scene -p glassmere-core -p glassmere-text -p glassmere-render-cpu -p glassmere-render-wgpu -p glassmere-testing --target wasm32-unknown-unknown --locked
+          cargo check -p glassmere-scene -p glassmere-core -p glassmere-widgets -p glassmere-text -p glassmere-render-cpu -p glassmere-render-wgpu -p glassmere-testing --target wasm32-unknown-unknown --locked
           cargo check -p glassmere --no-default-features --target wasm32-unknown-unknown --locked
 
       # A real window on every platform, not only a build of one. Linux has

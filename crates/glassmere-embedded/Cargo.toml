@@ -23,6 +23,7 @@ glassmere-scene.workspace = true
 libm.workspace = true
 
 [dev-dependencies]
+glassmere-widgets = { workspace = true }
 glassmere-core.workspace = true
 glassmere-render-cpu.workspace = true
 

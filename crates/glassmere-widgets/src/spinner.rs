@@ -1,7 +1,7 @@
 //! A busy indicator for work that cannot say how far it is: dots that turn
 //! while the work goes on, still when motion is reduced.
 
-use crate::controls::Control;
+use glassmere_core::kernel::Control;
 // Needed where `core` lacks the method (the MSRV); unused where `core` has it.
 #[cfg(not(feature = "std"))]
 #[allow(
@@ -9,12 +9,13 @@ use crate::controls::Control;
     reason = "newer compilers have these float methods in `core`; older ones, down to the MSRV, need the trait"
 )]
 use crate::float::FloatExt as _;
-use crate::ui::{Element, Kind, Ui, from_text};
-use crate::widget_kind::{PaintCx, WidgetKind};
-use crate::{Length, Style};
 use alloc::boxed::Box;
 use alloc::string::String;
 use core::time::Duration;
+use glassmere_core::Ui;
+use glassmere_core::kernel::{Element, Kind};
+use glassmere_core::kernel::{PaintCx, WidgetKind};
+use glassmere_core::{Length, Style};
 use glassmere_scene::{Color, Primitive, Rect, Scene};
 
 /// A busy indicator for work that cannot say how far it is, drawn as dots
@@ -47,26 +48,24 @@ impl Spinner {
 
 from_text!(Spinner);
 
-impl<'a, M: 'static> Ui<'a, M> {
-    /// A busy indicator: dots that turn while the work goes on, still when
-    /// motion is reduced. It is read as a progress bar without a value.
-    #[track_caller]
-    pub fn spinner(&mut self, spinner: impl Into<Spinner>) {
-        let spinner = spinner.into();
-        let key = self.next_key();
-        self.push(Element {
-            style: spinner.style.unwrap_or(Style {
-                width: Length::Px(24.0),
-                height: Length::Px(24.0),
-                ..Style::default()
-            }),
-            enabled: self.enabled,
-            control: Control::Widget(Box::new(SpinnerWidget {
-                label: spinner.label,
-            })),
-            ..Element::new(key, Kind::Spinner)
-        });
-    }
+/// A busy indicator: dots that turn while the work goes on, still when
+/// motion is reduced. It is read as a progress bar without a value.
+#[track_caller]
+pub(crate) fn spinner<'a, M: 'static>(ui: &mut Ui<'a, M>, spinner: impl Into<Spinner>) {
+    let spinner = spinner.into();
+    let key = ui.next_key();
+    ui.push(Element {
+        style: spinner.style.unwrap_or(Style {
+            width: Length::Px(24.0),
+            height: Length::Px(24.0),
+            ..Style::default()
+        }),
+        enabled: ui.enabled,
+        control: Control::Widget(Box::new(SpinnerWidget {
+            label: spinner.label,
+        })),
+        ..Element::new(key, Kind::Spinner)
+    });
 }
 
 /// What a declared spinner holds between declarations.

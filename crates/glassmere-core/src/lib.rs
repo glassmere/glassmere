@@ -27,6 +27,8 @@ mod editor;
 mod float;
 mod focus;
 mod image;
+#[doc(hidden)]
+pub mod kernel;
 mod locale_format;
 #[cfg(feature = "std")]
 mod mailbox;
@@ -123,11 +125,10 @@ pub use tree::{
     SwipeDirection, TouchPhase,
 };
 pub use ui::{
-    AppBar, AreaBuilder, Autocomplete, Button, Calendar, Checkbox, Collapsible, ColorPicker,
-    ComboBox, CommandPalette, DEFAULT_SWATCHES, DatePicker, DockOptions, DockPanel,
-    DragSourceBuilder, DropTargetBuilder, FormField, GestureBuilder, Label, Link, Progress,
-    PropertyGrid, Radio, RangeSlider, Response, Spinner, SplitOptions, Switch, Tab, TabStyle,
-    TextInput, TimeInput, Ui, WindowButtons, suggest,
+    AppBar, AreaBuilder, Autocomplete, Button, Calendar, Checkbox, ColorPicker, ComboBox,
+    CommandPalette, DEFAULT_SWATCHES, DatePicker, DockOptions, DockPanel, DragSourceBuilder,
+    DropTargetBuilder, FormField, GestureBuilder, Label, Link, PropertyGrid, RangeSlider, Response,
+    SplitOptions, Tab, TabStyle, TextInput, TimeInput, Ui, WindowButtons, suggest,
 };
 pub use widget::{CustomWidget, GpuView, WidgetBuilder, WidgetInput};
 #[cfg(feature = "std")]

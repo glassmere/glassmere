@@ -9,6 +9,7 @@
 //! discount and it moves. Turn the memo off to see every click declare all
 //! of it. The inspector's Frames tab (F12 in a debug build) shows the
 //! difference as declare time.
+use glassmere::UiWidgets;
 use glassmere::{App, AppOptions, Button, Effects, Label, Length, Size, Style, Ui, run};
 use std::cell::Cell;
 

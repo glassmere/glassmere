@@ -5,6 +5,7 @@
 use glassmere_core::{App, Command, Effects, Event, MenuItem, Ui, WindowCommand};
 use glassmere_scene::Size;
 use glassmere_testing::Harness;
+use glassmere_widgets::UiWidgets;
 
 mod support;
 use support::find_keyed;

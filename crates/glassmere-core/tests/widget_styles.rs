@@ -4,9 +4,10 @@ mod support;
 
 use glassmere_core::app::Action;
 use glassmere_core::{
-    Checkbox, Context, Event, Length, MonospaceMeasurer, Radio, Style, Tab, TabStyle, Ui,
+    Checkbox, Context, Event, Length, MonospaceMeasurer, Style, Tab, TabStyle, Ui,
 };
 use glassmere_scene::Size;
+use glassmere_widgets::{Radio, UiWidgets};
 use support::{Driven, act, center};
 
 const ROOT: Size = Size::new(500.0, 300.0);

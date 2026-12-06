@@ -5,6 +5,7 @@ exclude = ["examples/embedded-firmware"]
 members = [
     "crates/glassmere",
     "crates/glassmere-core",
+    "crates/glassmere-widgets",
     "crates/glassmere-scene",
     "crates/glassmere-text",
     "crates/glassmere-render-wgpu",
@@ -44,6 +45,7 @@ homepage = "https://github.com/glassmere/glassmere"
 # `default-features = false` lets the two kernel crates build without `std`; each member asks for it.
 glassmere = { path = "crates/glassmere", version = "0.2.0", default-features = false }
 glassmere-core = { path = "crates/glassmere-core", version = "0.2.0", default-features = false }
+glassmere-widgets = { path = "crates/glassmere-widgets", version = "0.2.0", default-features = false }
 glassmere-scene = { path = "crates/glassmere-scene", version = "0.2.0", default-features = false }
 glassmere-text = { path = "crates/glassmere-text", version = "0.2.0" }
 glassmere-render-cpu = { path = "crates/glassmere-render-cpu", version = "0.2.0" }

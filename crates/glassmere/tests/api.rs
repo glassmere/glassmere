@@ -20,6 +20,7 @@
 //!   module is inherited by the items in it);
 //! - the public methods and associated constants of inherent `impl` blocks,
 //!   with the generics of the block when it has any;
+//! - a `#[doc(hidden)]` module by its name only, without what is in it;
 //! - the trait `impl` blocks that mention a public item, as their headers;
 //! - the items the crates' own macros generate (`setter!`, `from_text!`,
 //!   `number_arg!`, `bitflags!`), expanded by the small expanders below, one
@@ -45,9 +46,10 @@ use syn::{
 const SNAPSHOTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/snapshots");
 
 /// The crates an application writes against, in the order it meets them.
-const CRATES: [&str; 15] = [
+const CRATES: [&str; 16] = [
     "glassmere",
     "glassmere-core",
+    "glassmere-widgets",
     "glassmere-scene",
     "glassmere-text",
     "glassmere-render-wgpu",
@@ -661,6 +663,12 @@ impl Crate {
                     surface
                         .lines
                         .push(format!("mod {path}{}", attributes(&declared.attrs, gates)));
+                    // A hidden module, such as the kernel interface the
+                    // widgets crate is built on, is not part of the contract:
+                    // it is recorded, and what is in it is not.
+                    if hidden(&declared.attrs) {
+                        continue;
+                    }
                     let child = self.modules[module].children[&name];
                     self.expose(child, &path, surface);
                 }
@@ -1327,4 +1335,15 @@ fn one_line(tokens: &impl ToTokens) -> String {
         }
     }
     out
+}
+
+/// Whether the attributes hide the item from the documentation.
+fn hidden(attrs: &[Attribute]) -> bool {
+    attrs.iter().any(|attribute| {
+        attribute.path().is_ident("doc")
+            && attribute
+                .meta
+                .require_list()
+                .is_ok_and(|list| list.tokens.to_string() == "hidden")
+    })
 }

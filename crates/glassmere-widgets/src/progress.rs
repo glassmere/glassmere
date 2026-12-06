@@ -1,14 +1,15 @@
 //! A progress bar: how far some work is, or a segment that keeps moving
 //! while the work cannot say.
 
-use crate::controls::Control;
-use crate::ui::{Element, Kind, Ui, from_text};
-use crate::widget_kind::{PaintCx, WidgetKind};
-use crate::{Length, NumericValue, Style};
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
 use core::time::Duration;
+use glassmere_core::Ui;
+use glassmere_core::kernel::Control;
+use glassmere_core::kernel::{Element, Kind};
+use glassmere_core::kernel::{PaintCx, WidgetKind};
+use glassmere_core::{Length, NumericValue, Style};
 use glassmere_scene::{Primitive, Rect, Scene};
 
 /// A progress bar. `ui.progress("Upload", Some(0.4))` is the short form of
@@ -41,37 +42,39 @@ impl Progress {
 
 from_text!(Progress);
 
-impl<'a, M: 'static> Ui<'a, M> {
-    /// A progress bar: `Some(fraction)` fills that share of it, clamped to
-    /// `0.0..=1.0`, and `None` shows a segment that keeps moving, for work
-    /// that cannot say how far it is. It is read as a progress bar with a
-    /// percentage in the first case and without a value in the second.
-    #[track_caller]
-    pub fn progress(&mut self, progress: impl Into<Progress>, value: Option<f64>) {
-        let progress = progress.into();
-        let key = self.next_key();
-        let value = value.map(|fraction| {
-            if fraction.is_nan() {
-                0.0
-            } else {
-                fraction.clamp(0.0, 1.0)
-            }
-        });
-        self.push(Element {
-            style: progress.style.unwrap_or(Style {
-                width: Length::Px(280.0),
-                height: Length::Px(8.0),
-                radius: 4.0,
-                ..Style::default()
-            }),
-            enabled: self.enabled,
-            control: Control::Widget(Box::new(ProgressWidget {
-                label: progress.label,
-                value,
-            })),
-            ..Element::new(key, Kind::Progress)
-        });
-    }
+/// A progress bar: `Some(fraction)` fills that share of it, clamped to
+/// `0.0..=1.0`, and `None` shows a segment that keeps moving, for work
+/// that cannot say how far it is. It is read as a progress bar with a
+/// percentage in the first case and without a value in the second.
+#[track_caller]
+pub(crate) fn progress<'a, M: 'static>(
+    ui: &mut Ui<'a, M>,
+    progress: impl Into<Progress>,
+    value: Option<f64>,
+) {
+    let progress = progress.into();
+    let key = ui.next_key();
+    let value = value.map(|fraction| {
+        if fraction.is_nan() {
+            0.0
+        } else {
+            fraction.clamp(0.0, 1.0)
+        }
+    });
+    ui.push(Element {
+        style: progress.style.unwrap_or(Style {
+            width: Length::Px(280.0),
+            height: Length::Px(8.0),
+            radius: 4.0,
+            ..Style::default()
+        }),
+        enabled: ui.enabled,
+        control: Control::Widget(Box::new(ProgressWidget {
+            label: progress.label,
+            value,
+        })),
+        ..Element::new(key, Kind::Progress)
+    });
 }
 
 /// What a declared progress bar holds between declarations: the fraction

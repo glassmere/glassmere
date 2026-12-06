@@ -101,8 +101,8 @@ use node::*;
 use paint_chunk::*;
 pub use touch_input::{GestureResponse, Pen, Swipe, SwipeDirection, TouchPhase};
 pub use types::*;
-pub(crate) use widget_cx::{InputCx, NodeRef};
-pub(crate) use widget_paint::PaintCx;
+pub use widget_cx::{InputCx, NodeRef};
+pub use widget_paint::PaintCx;
 
 /// Why a call to Taffy on a node of this tree cannot fail: every node's
 /// `layout_id` is in the Taffy tree from the node's creation to its removal.

@@ -19,6 +19,7 @@ glassmere-text.workspace = true
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
 
 [dev-dependencies]
+glassmere-widgets = { workspace = true, features = ["std"] }
 glassmere-core = { workspace = true, features = ["std"] }
 glassmere-render-wgpu.workspace = true
 wgpu.workspace = true

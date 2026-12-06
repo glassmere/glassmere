@@ -4,7 +4,7 @@ There are three ways to add something to the framework, and the first one that f
 
 ## The built-in controls
 
-All of them are methods of `Ui`, listed with their signatures in the API snapshot. The ones that send something take the message, or a function that builds it, beside the value they show.
+All of them are methods of `Ui`, listed with their signatures in the API snapshot. Most are declared by the `UiWidgets` trait from `glassmere-widgets`, so a view that calls them has `use glassmere::UiWidgets;` (or `use glassmere::*;`). The ones that send something take the message, or a function that builds it, beside the value they show.
 
 | Kind | Methods |
 | --- | --- |

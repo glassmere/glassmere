@@ -2,10 +2,11 @@ mod support;
 
 use glassmere_core::app::Action as Msg;
 use glassmere_core::{
-    Action, Button, Collapsible, Context, Direction, Dirty, Event, Key, Label, Length, Link,
-    MonospaceMeasurer, Progress, Role, Spinner, Style, Switch, TextEdit, TextWrap, Transition, Ui,
+    Action, Button, Context, Direction, Dirty, Event, Key, Label, Length, Link, MonospaceMeasurer,
+    Role, Style, TextEdit, TextWrap, Transition, Ui,
 };
 use glassmere_scene::{Color, Point, Primitive, Rect, Segment, Size};
+use glassmere_widgets::{Collapsible, Progress, Spinner, Switch, UiWidgets};
 use std::ops::RangeInclusive;
 use std::time::Duration;
 use support::{Driven, act, center, click, on};

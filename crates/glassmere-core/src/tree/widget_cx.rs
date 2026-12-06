@@ -9,39 +9,43 @@ use core::any::Any;
 /// A node of the tree as a widget may read it: its place, its box and the
 /// widget it holds.
 #[derive(Clone, Copy)]
-pub(crate) struct NodeRef<'a> {
+pub struct NodeRef<'a> {
     context: &'a Context,
     id: NodeId,
     node: &'a Node,
 }
 
+#[allow(
+    missing_docs,
+    reason = "named only by the widgets crate, through `kernel`"
+)]
 impl<'a> NodeRef<'a> {
     pub(super) fn new(context: &'a Context, id: NodeId) -> Option<Self> {
         let node = context.nodes.get(&id)?;
         Some(Self { context, id, node })
     }
 
-    pub(crate) fn id(&self) -> NodeId {
+    pub fn id(&self) -> NodeId {
         self.id
     }
 
-    pub(crate) fn parent(&self) -> Option<NodeRef<'a>> {
+    pub fn parent(&self) -> Option<NodeRef<'a>> {
         Self::new(self.context, self.node.parent?)
     }
 
     /// The child declared under the key `name`, such as `"$grid"`.
-    pub(crate) fn child(&self, name: &str) -> Option<NodeRef<'a>> {
+    pub fn child(&self, name: &str) -> Option<NodeRef<'a>> {
         let id = *self.node.children_by_key.get(&WidgetKey::named(name))?;
         Self::new(self.context, id)
     }
 
     /// The child at `index`, in declaration order.
-    pub(crate) fn nth_child(&self, index: usize) -> Option<NodeRef<'a>> {
+    pub fn nth_child(&self, index: usize) -> Option<NodeRef<'a>> {
         Self::new(self.context, *self.node.children.get(index)?)
     }
 
     /// Its children, in declaration order.
-    pub(crate) fn children(&self) -> impl Iterator<Item = NodeRef<'a>> + 'a {
+    pub fn children(&self) -> impl Iterator<Item = NodeRef<'a>> + 'a {
         let context = self.context;
         self.node
             .children
@@ -49,29 +53,29 @@ impl<'a> NodeRef<'a> {
             .filter_map(move |id| Self::new(context, *id))
     }
 
-    pub(crate) fn kind(&self) -> Kind {
+    pub fn kind(&self) -> Kind {
         self.node.kind
     }
 
-    pub(crate) fn enabled(&self) -> bool {
+    pub fn enabled(&self) -> bool {
         self.node.enabled
     }
 
-    pub(crate) fn bounds(&self) -> Rect {
+    pub fn bounds(&self) -> Rect {
         self.node.bounds
     }
 
     /// The corner radius its style gives it.
-    pub(crate) fn radius(&self) -> f32 {
+    pub fn radius(&self) -> f32 {
         self.node.style.radius
     }
 
-    pub(crate) fn rtl(&self) -> bool {
+    pub fn rtl(&self) -> bool {
         self.node.resolved.rtl()
     }
 
     /// The widget the node holds, when it is a `T`.
-    pub(crate) fn widget<T: 'static>(&self) -> Option<&'a T> {
+    pub fn widget<T: 'static>(&self) -> Option<&'a T> {
         match &self.node.control {
             Control::Widget(widget) => (widget.as_ref() as &dyn Any).downcast_ref::<T>(),
             _ => None,
@@ -79,23 +83,23 @@ impl<'a> NodeRef<'a> {
     }
 
     /// What a widget kept on the node with [`InputCx::set_state`].
-    pub(crate) fn state<T: 'static>(&self) -> Option<&'a T> {
+    pub fn state<T: 'static>(&self) -> Option<&'a T> {
         self.context.widget_state(self.id)
     }
 
     /// Whether the popup the node owns is open.
-    pub(crate) fn popup_open(&self) -> bool {
+    pub fn popup_open(&self) -> bool {
         self.context.popup_of(self.id).is_some()
     }
 
     /// Whether the focus came to the node quietly, from a press that shows
     /// no ring, rather than from the keyboard.
-    pub(crate) fn quiet(&self) -> bool {
+    pub fn quiet(&self) -> bool {
         self.context.focus.quiet == Some(self.id)
     }
 
     /// Whether the node holds the focus.
-    pub(crate) fn focused(&self) -> bool {
+    pub fn focused(&self) -> bool {
         self.context.focus.current == Some(self.id)
     }
 }
@@ -212,43 +216,47 @@ impl Context {
 }
 
 /// What a widget may do in answer to input on its node.
-pub(crate) struct InputCx<'a> {
+pub struct InputCx<'a> {
     context: &'a mut Context,
     id: NodeId,
 }
 
+#[allow(
+    missing_docs,
+    reason = "named only by the widgets crate, through `kernel`"
+)]
 impl InputCx<'_> {
     /// The node whose widget is answering.
-    pub(crate) fn this(&self) -> NodeRef<'_> {
+    pub fn this(&self) -> NodeRef<'_> {
         self.node(self.id)
             .expect("the widget's node is in the tree")
     }
 
-    pub(crate) fn node(&self, id: NodeId) -> Option<NodeRef<'_>> {
+    pub fn node(&self, id: NodeId) -> Option<NodeRef<'_>> {
         NodeRef::new(self.context, id)
     }
 
     /// Keeps `value` on `id` until the node is removed. A declaration builds
     /// a widget again from the application's state; this is what the widget
     /// keeps of its own, such as the month a calendar shows.
-    pub(crate) fn set_state<T: 'static>(&mut self, id: NodeId, value: T) {
+    pub fn set_state<T: 'static>(&mut self, id: NodeId, value: T) {
         self.context.widget_states.insert(id, Box::new(value));
     }
 
     /// Tells the application, through the handler of `id`, what input did.
-    pub(crate) fn update(&mut self, id: NodeId, update: ControlUpdate) {
+    pub fn update(&mut self, id: NodeId, update: ControlUpdate) {
         self.context.queue_update(id, update);
     }
 
     /// Paints `id` again on the next frame.
-    pub(crate) fn repaint(&mut self, id: NodeId) {
+    pub fn repaint(&mut self, id: NodeId) {
         self.context.invalidate_paint(id);
     }
 
     /// The widget of `id`, when it is a `T`, to change until the node is
     /// declared again, such as a divider moved before the application has
     /// answered. It is painted and reported again.
-    pub(crate) fn widget_mut<T: 'static>(&mut self, id: NodeId) -> Option<&mut T> {
+    pub fn widget_mut<T: 'static>(&mut self, id: NodeId) -> Option<&mut T> {
         self.context.nodes.get(&id)?;
         self.context.pending |= Dirty::ACCESSIBILITY;
         self.context.invalidate_paint(id);
@@ -259,29 +267,29 @@ impl InputCx<'_> {
     }
 
     /// Gives `id` the keyboard.
-    pub(crate) fn focus(&mut self, id: NodeId) {
+    pub fn focus(&mut self, id: NodeId) {
         self.context.focus_control(id);
         self.context.pending |= Dirty::ACCESSIBILITY;
     }
 
     /// Presses `id`, as a click on it would.
-    pub(crate) fn click(&mut self, id: NodeId) {
+    pub fn click(&mut self, id: NodeId) {
         self.context.queue_click(id);
         self.context.invalidate_paint(id);
     }
 
     /// Opens the popup that `id` owns.
-    pub(crate) fn open_popup(&mut self, id: NodeId) -> bool {
+    pub fn open_popup(&mut self, id: NodeId) -> bool {
         self.context.open_popup_at(id, None)
     }
 
     /// Passes `key` to the widget of `id`, as if it had the keyboard.
-    pub(crate) fn forward_key(&mut self, id: NodeId, key: Key) -> Option<bool> {
+    pub fn forward_key(&mut self, id: NodeId, key: Key) -> Option<bool> {
         self.context.widget_key(id, key)
     }
 
     /// Closes the innermost open popup.
-    pub(crate) fn close_popup(&mut self) -> bool {
+    pub fn close_popup(&mut self) -> bool {
         self.context.close_popup()
     }
 }

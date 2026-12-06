@@ -18,12 +18,12 @@ use core::any::Any;
 use core::fmt::Debug;
 use glassmere_scene::Scene;
 
-pub(crate) use crate::tree::{InputCx, NodeRef, PaintCx};
+pub use crate::tree::{InputCx, NodeRef, PaintCx};
 use crate::{CollectionInfo, Key, NodeId, Role, Shortcut};
 
 /// What a built-in widget tells the kernel about itself. The value is what
 /// the widget's last declaration said, and is replaced by the next one.
-pub(crate) trait WidgetKind: WidgetValue + Any + Debug + Send + Sync {
+pub trait WidgetKind: WidgetValue + Any + Debug + Send + Sync {
     /// The name assistive technology reads, when it is not the node's text.
     fn label(&self) -> Option<&str> {
         None
@@ -205,8 +205,10 @@ pub(crate) trait WidgetKind: WidgetValue + Any + Debug + Send + Sync {
 /// Cloning and comparing a widget behind `dyn WidgetKind`, which `Control`
 /// needs for its own `Clone` and `PartialEq`. Every widget gets it from its
 /// `Clone` and `PartialEq`; there is nothing to implement.
-pub(crate) trait WidgetValue {
+pub trait WidgetValue {
+    /// A copy of the widget, boxed.
     fn clone_box(&self) -> Box<dyn WidgetKind>;
+    /// Whether `other` is a widget of the same type with the same value.
     fn eq_dyn(&self, other: &dyn WidgetKind) -> bool;
 }
 

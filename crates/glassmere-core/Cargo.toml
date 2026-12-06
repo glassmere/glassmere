@@ -134,5 +134,8 @@ required-features = ["std"]
 name = "toasts"
 required-features = ["std"]
 
+[dev-dependencies]
+glassmere-widgets = { workspace = true }
+
 [lints]
 workspace = true

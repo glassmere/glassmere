@@ -7,6 +7,7 @@ use glassmere_core::{
     MonospaceMeasurer, Style, TextEdit, TextInput, TextMove, TextWrap, Ui,
 };
 use glassmere_scene::{Point, Primitive, Size};
+use glassmere_widgets::UiWidgets;
 use support::{Driven, act, on};
 
 const ROOT: Size = Size::new(500.0, 500.0);

@@ -3,9 +3,10 @@ use crate::ast::{Component, Element, Node, PropertyKind};
 use crate::eval::Scope;
 use crate::{Markup, MarkupEvent, ShowOptions, Value};
 use glassmere_core::{
-    Button, Checkbox, Collapsible, ComboBox, ImageFit, ImageOptions, Label, Length, Link,
-    NumberOptions, Progress, Radio, Shadow, Spinner, Style, Switch, Tab, TextInput, Ui,
+    Button, Checkbox, ComboBox, ImageFit, ImageOptions, Label, Length, Link, NumberOptions, Shadow,
+    Style, Tab, TextInput, Ui,
 };
+use glassmere_widgets::{Collapsible, Progress, Radio, Spinner, Switch, UiWidgets};
 use std::rc::Rc;
 
 /// How deep components may use each other before one is taken to use itself.

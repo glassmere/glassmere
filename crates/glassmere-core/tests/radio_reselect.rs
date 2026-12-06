@@ -3,6 +3,7 @@ mod support;
 
 use glassmere_core::{Action, Event, Key};
 use glassmere_scene::Size;
+use glassmere_widgets::UiWidgets;
 use support::{Driven, act, center, click};
 
 #[derive(Default)]
