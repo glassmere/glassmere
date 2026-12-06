@@ -2,13 +2,13 @@
 //! document the application owns: the view declares the lines near the
 //! viewport, and every edit is sent to the application as a `TextOp`.
 
-use crate::controls::{Control, ControlUpdate};
-use crate::ui::*;
 use crate::Style;
 use crate::app::Handler;
+use crate::controls::{Control, ControlUpdate};
 use crate::text_area::{
     AreaLine, AreaMark, AreaSelection, FindEdit, MarkKind, TextOp, line_spans, marks_for,
 };
+use crate::ui::*;
 use crate::{
     Align, Button, CodeEditorOptions, EditorCommand, FindState, FocusScope, Length, Severity,
     TextDocument, TextInput,
