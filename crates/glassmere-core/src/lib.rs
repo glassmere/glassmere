@@ -125,10 +125,10 @@ pub use tree::{
     SwipeDirection, TouchPhase,
 };
 pub use ui::{
-    AppBar, AreaBuilder, Autocomplete, Button, Calendar, Checkbox, ColorPicker, ComboBox,
-    CommandPalette, DEFAULT_SWATCHES, DatePicker, DockOptions, DockPanel, DragSourceBuilder,
-    DropTargetBuilder, FormField, GestureBuilder, Label, Link, PropertyGrid, RangeSlider, Response,
-    SplitOptions, Tab, TabStyle, TextInput, TimeInput, Ui, WindowButtons, suggest,
+    AppBar, AreaBuilder, Autocomplete, Button, Calendar, ComboBox, CommandPalette, DatePicker,
+    DockOptions, DockPanel, DragSourceBuilder, DropTargetBuilder, FormField, GestureBuilder, Label,
+    Link, PropertyGrid, Response, SplitOptions, Tab, TabStyle, TextInput, TimeInput, Ui,
+    WindowButtons, suggest,
 };
 pub use widget::{CustomWidget, GpuView, WidgetBuilder, WidgetInput};
 #[cfg(feature = "std")]

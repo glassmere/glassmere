@@ -1,4 +1,5 @@
 //! Chapter 3: the task list, laid out. Rows, columns, growth and scrolling.
+use glassmere::UiWidgets;
 use glassmere::{App, AppOptions, Button, Effects, Label, Length, Size, Style, TextInput, Ui, run};
 
 struct Task {

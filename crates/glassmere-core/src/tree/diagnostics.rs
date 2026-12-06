@@ -811,15 +811,4 @@ mod tests {
         assert_eq!(labels(&context), ["after"]);
         assert!(misuses(&context)[0].contains("popover needs a preceding anchor"));
     }
-
-    #[test]
-    fn a_slider_over_an_empty_range_is_left_out() {
-        let mut context = release();
-        frame(&mut context, |ui| {
-            ui.slider("volume", 0.0, 1.0..=1.0, 0.1, |_| ());
-            ui.label("after");
-        });
-        assert_eq!(labels(&context), ["after"]);
-        assert!(misuses(&context)[0].contains("slider requires"));
-    }
 }

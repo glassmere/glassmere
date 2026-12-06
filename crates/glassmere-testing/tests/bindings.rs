@@ -4,6 +4,7 @@ use glassmere_core::app::{Action, bind, change};
 use glassmere_core::{App, Button, Component, Effects, NumberOptions, Style, Ui};
 use glassmere_scene::Size;
 use glassmere_testing::Harness;
+use glassmere_widgets::UiWidgets;
 
 #[derive(Clone)]
 enum Msg {

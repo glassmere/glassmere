@@ -11,6 +11,7 @@ use glassmere_core::{
     MenuItem, MonospaceMeasurer, Style, TextEdit, TouchPhase, Ui, VirtualListOptions,
 };
 use glassmere_scene::{Point, Primitive, Rect, Size};
+use glassmere_widgets::UiWidgets;
 use std::time::Duration;
 use support::{Driven, act, center, on};
 

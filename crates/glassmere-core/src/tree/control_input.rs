@@ -5,8 +5,8 @@
 
 use super::*;
 use crate::TextMove;
+use crate::controls::slider_track;
 use crate::editor::{paragraph_around, word_around};
-use crate::widgets::slider::slider_track;
 use alloc::string::String;
 use alloc::string::ToString;
 use alloc::vec;

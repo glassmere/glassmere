@@ -8,6 +8,7 @@ use glassmere_core::{
     Shadow, Style, TextEdit, Transition, Ui,
 };
 use glassmere_scene::{Color, Point, Size};
+use glassmere_widgets::UiWidgets;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::time::Duration;

@@ -20,6 +20,7 @@ bench = false
 [dependencies]
 glassmere-core = { workspace = true, features = ["std"] }
 glassmere-scene = { workspace = true, features = ["std"] }
+glassmere-widgets = { workspace = true, features = ["std"] }
 glassmere-text.workspace = true
 glassmere-render-cpu.workspace = true
 

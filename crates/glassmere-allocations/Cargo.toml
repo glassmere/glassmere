@@ -9,6 +9,7 @@ license.workspace = true
 
 [dev-dependencies]
 glassmere-core = { workspace = true, features = ["std"] }
+glassmere-widgets = { workspace = true, features = ["std"] }
 glassmere-scene = { workspace = true, features = ["std"] }
 
 # Deliberately not `workspace = true`: a counting global allocator needs the

@@ -5,6 +5,7 @@
 //! they differ shows "Mixed", and an edit sets it on all of them. An enum
 //! field is a drop-down of its variants, and an `Option` field has a box that
 //! sets it.
+use glassmere::UiWidgets;
 use glassmere::{
     Align, App, AppOptions, Button, Color, Effects, FontFamily, Justify, Length, Properties,
     PropertyChoice, PropertyGridOptions, PropertyGridState, PropertyMsg, Size, Style, Ui, run,

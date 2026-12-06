@@ -1,0 +1,62 @@
+//! A check box: a box with a tick while it is checked, and its label beside
+//! it. The control itself is the kernel's, which the text area's find bar
+//! also declares.
+
+use alloc::string::String;
+use glassmere_core::kernel::Handler;
+use glassmere_core::{Response, Style, Ui};
+
+/// A check box. `ui.checkbox("Notify me", on, Msg::Notify)` is the short form
+/// of [`UiWidgets::checkbox_with`](crate::UiWidgets::checkbox_with) with
+/// `Checkbox::new("Notify me")`; the label is written beside the box and is
+/// its accessible name.
+#[derive(Clone, Debug, Default)]
+pub struct Checkbox {
+    label: String,
+    style: Option<Style>,
+}
+
+impl Checkbox {
+    /// A check box. The label is written beside the box and is its accessible
+    /// name.
+    pub fn new(label: impl Into<String>) -> Self {
+        Self {
+            label: label.into(),
+            style: None,
+        }
+    }
+
+    /// Replaces the default style, which is a button's padding: 12 on every
+    /// side, so a box with a short label is tall. Give it less to sit in a
+    /// toolbar or a table row.
+    pub fn style(mut self, style: Style) -> Self {
+        self.style = Some(style);
+        self
+    }
+}
+
+from_text!(Checkbox);
+
+#[track_caller]
+pub(crate) fn checkbox<'a, M: 'static>(
+    ui: &mut Ui<'a, M>,
+    label: impl Into<String>,
+    checked: bool,
+    on_toggle: impl Fn(bool) -> M,
+) -> Response<'a> {
+    checkbox_with(ui, Checkbox::new(label), checked, on_toggle)
+}
+
+#[track_caller]
+pub(crate) fn checkbox_with<'a, M: 'static>(
+    ui: &mut Ui<'a, M>,
+    checkbox: impl Into<Checkbox>,
+    checked: bool,
+    on_toggle: impl Fn(bool) -> M,
+) -> Response<'a> {
+    let checkbox = checkbox.into();
+    let shown = checkbox.label.clone();
+    let response = ui.checkbox_shown(checkbox.label, &shown, checked, checkbox.style);
+    ui.set_handler(Handler::Message(on_toggle(!checked)));
+    response
+}

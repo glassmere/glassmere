@@ -18,7 +18,8 @@ use alloc::vec::Vec;
 
 /// What makes a text field a number or autocomplete field.
 #[derive(Default)]
-pub(super) struct FieldExtra {
+#[doc(hidden)]
+pub struct FieldExtra {
     pub number: Option<crate::NumericValue>,
     pub suggestions: Option<Vec<MenuItem>>,
     /// The suggestion popup while it is open.
@@ -176,7 +177,8 @@ impl<'a, M: 'static> Ui<'a, M> {
 
     /// The look of a default text field.
     #[track_caller]
-    pub(super) fn field_style() -> Style {
+    #[doc(hidden)]
+    pub fn field_style() -> Style {
         Style {
             width: Length::Px(280.0),
             height: Length::Px(44.0),
@@ -187,7 +189,8 @@ impl<'a, M: 'static> Ui<'a, M> {
 
     /// Every single-line field: plain, number and autocomplete.
     #[track_caller]
-    pub(super) fn text_field(
+    #[doc(hidden)]
+    pub fn text_field(
         &mut self,
         key: WidgetKey,
         label: String,

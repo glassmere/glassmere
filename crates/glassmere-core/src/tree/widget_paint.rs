@@ -56,13 +56,13 @@ impl<'a> PaintCx<'a> {
     }
 
     /// Whether the pointer is over the node.
-    pub(crate) fn hovered(&self) -> bool {
+    pub fn hovered(&self) -> bool {
         self.context.pointer.hovered == Some(self.id)
     }
 
     /// Whether the node holds the pointer: a press on it is still down,
     /// wherever the pointer has gone since.
-    pub(crate) fn captured(&self) -> bool {
+    pub fn captured(&self) -> bool {
         self.context.pointer.captured == Some(self.id)
     }
 

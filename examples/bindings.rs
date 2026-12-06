@@ -1,6 +1,7 @@
 //! A form whose fields are bound to the state: no message variant per
 //! field and no arm in `update` for it. Only what has consequences beyond
 //! the field, here Submit, is a message with a name.
+use glassmere::UiWidgets;
 use glassmere::app::{Action, bind, change};
 use glassmere::{App, AppOptions, Button, Effects, Label, NumberOptions, Style, Ui, run};
 

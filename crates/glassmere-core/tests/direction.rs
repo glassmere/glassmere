@@ -7,6 +7,7 @@ use glassmere_core::{
     Role, SplitOptions, Style, StyleSheet, Tab, TextDocument, TextOp, TextWrap, Track, Ui,
 };
 use glassmere_scene::{Point, Primitive, Rect, Size};
+use glassmere_widgets::UiWidgets;
 use support::{Driven, labelled, on};
 
 const ROOT: Size = Size::new(600.0, 400.0);

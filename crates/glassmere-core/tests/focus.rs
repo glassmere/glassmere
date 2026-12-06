@@ -6,6 +6,7 @@ use glassmere_core::{
     VirtualListOptions, WidgetBuilder, WidgetInput,
 };
 use glassmere_scene::{Color, Point, Primitive, Rect, Size};
+use glassmere_widgets::UiWidgets;
 use support::{Driven, act, center, click, on};
 
 const ROOT: Size = Size::new(600.0, 400.0);

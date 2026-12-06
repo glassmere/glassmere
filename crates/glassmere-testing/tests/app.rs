@@ -4,6 +4,7 @@ use glassmere_core::{
 };
 use glassmere_scene::Size;
 use glassmere_testing::Harness;
+use glassmere_widgets::UiWidgets;
 use std::cell::Cell;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};

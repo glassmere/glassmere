@@ -65,8 +65,6 @@ A built-in widget is spread over those layers, so a change to one usually touche
 
 | Widget | Builder | Input | Paint | Model |
 | --- | --- | --- | --- | --- |
-| Slider | `widgets/slider.rs` | `tree/control_input.rs` (drag, keys and actions, through `WidgetKind::set_number`) | `widgets/slider.rs` | none |
-| Range slider | `ui/basic.rs` (its thumbs are sliders) | `tree/control_input.rs` | `tree/control_paint.rs` (the track) | none |
 | Text input, combo box | `ui/controls.rs`, `ui/fields.rs` | `tree/control_input.rs` | `tree/control_paint.rs` | `editor.rs` |
 | Calendar | `ui/calendar.rs` | `widgets/calendar.rs` | `widgets/calendar.rs` (today and the cursor) | `calendar.rs` |
 | Date picker | `ui/calendar.rs` | `widgets/calendar.rs` (forwards keys to its calendar) | the field's own style | `calendar.rs` |
@@ -78,12 +76,14 @@ A built-in widget is spread over those layers, so a change to one usually touche
 | Toasts | `ui/toasts.rs` | `tree/toasts.rs` | built from ordinary nodes | `toast.rs` |
 | Tabs | `widgets/tabs.rs` | `widgets/tabs.rs`; the strip's scrolling and its edge buttons in `tree/scrolling.rs` and `tree/scrollbar_input.rs`, shared with the dock | built from ordinary nodes; a tab's icon in `tree/paint.rs` (`paint_lead`) | `widgets/tabs.rs` |
 | Split panes | `widgets/split.rs` | `widgets/split.rs` (the divider's drag, keys and the number assistive technology sets) | built from ordinary nodes; the divider's hover in `tree/paint.rs` | `widgets/split.rs` |
-| Checkbox | `widgets/checkbox.rs` | presses and keys through the node's handler | `widgets/checkbox.rs` | none |
+| Checkbox | `glassmere-widgets/src/checkbox.rs`; the control, which the text area's find bar declares too, in `widgets/checkbox.rs` | presses and keys through the node's handler | `widgets/checkbox.rs` | none |
+| Slider, range slider | `glassmere-widgets/src/slider.rs` | the press and drag on the track in `tree/control_input.rs` (`slider_pointer`), which sets the number the slider snaps | `glassmere-widgets/src/slider.rs`; a range slider's track in `tree/control_paint.rs` | none |
+| Colour picker, colour button | `glassmere-widgets/src/color.rs` | the sliders, buttons and text field it is built from | built from ordinary nodes | none |
 | Radio, switch, progress, spinner, collapsible section | `glassmere-widgets/src/<name>.rs` | presses and keys through the node's handler; a radio set's Tab stop in `tree/focus_input.rs` | `glassmere-widgets/src/<name>.rs` | none |
 
 Built-in widgets are declared through `WidgetKind` (`src/widget_kind.rs`), a trait the kernel calls to paint a widget, describe it and let it answer input. A widget is declared as `Control::Widget(Box<dyn WidgetKind>)` and keeps its builder, its declaration and its paint in one file; it sees the kernel only through the context each hook is given: `PaintCx` to paint, `InputCx` to answer input (send an update, repaint, close a popup, keep state on its node between declarations) and `NodeRef` to read its own nodes.
 
-The widgets are moving, a family at a time, into the `glassmere-widgets` crate, where they are methods of the `UiWidgets` trait on `Ui` (a crate cannot add inherent methods to another crate's type). That crate reaches the kernel only through `glassmere_core::kernel`, a hidden module that re-exports the element and control types, the `WidgetKind` hooks and the few `Ui` methods a widget declares itself with. It is not a stable interface and is not in the API snapshot. The radio button, switch, progress bar, spinner and collapsible section have moved; the rest of `src/widgets/` (checkbox, slider, calendar, tabs, split panes, the dock) follows, with the builders in `ui/` that use them (the date picker, colour picker and property grid).
+The widgets are moving, a family at a time, into the `glassmere-widgets` crate, where they are methods of the `UiWidgets` trait on `Ui` (a crate cannot add inherent methods to another crate's type). That crate reaches the kernel only through `glassmere_core::kernel`, a hidden module that re-exports the element and control types, the `WidgetKind` hooks and the few `Ui` methods a widget declares itself with. It is not a stable interface and is not in the API snapshot. The radio button, switch, progress bar, spinner, collapsible section, check box, sliders and colour picker have moved; the rest of `src/widgets/` (calendar, tabs, split panes, the dock) follows, with the builders in `ui/` that use them (the date picker and property grid).
 
 What stays in the kernel are the engines: dragging a dock panel between groups, which like drag and drop is a window-wide interaction that paints over everything; the collection engine (virtual rows, selection, type-ahead, the grid's filters and timers), whose state lives on `Context`; and the editing engines of the text area, code editor and rich editor, with the caret, selection, input method and undo they keep on the node. The builders over those engines stay in `ui/`.
 

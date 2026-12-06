@@ -9,6 +9,7 @@ use glassmere_core::{
     MenuEntry, RichText, Shortcut, Style, TextDocument, TextInput, TextOp, TouchPhase, Ui,
 };
 use glassmere_scene::{Point, Rect, Size};
+use glassmere_widgets::UiWidgets;
 use std::time::Duration;
 use support::{Driven, act, on};
 

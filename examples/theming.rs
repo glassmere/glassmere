@@ -1,3 +1,4 @@
+use glassmere::UiWidgets;
 use glassmere::{
     App, AppOptions, Button, Color, Effects, FocusRing, Font, FontFamily, Gradient, Label, Length,
     Paint, Shadow, Size, Style, TextWrap, Theme, Ui, run, zoom_step,

@@ -7,7 +7,7 @@
 
 use super::rich_text::selection_boxes;
 use super::*;
-use crate::widgets::slider::slider_track;
+use crate::controls::slider_track;
 use alloc::vec::Vec;
 
 /// A small flag at the top of a caret in mixed-direction text, pointing the

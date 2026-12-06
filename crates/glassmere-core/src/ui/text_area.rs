@@ -32,6 +32,18 @@ fn compact() -> Style {
 
 /// The find bar: query, options, match count and, optionally, replacement.
 /// Every change is sent as a `TextOp` that `FindState::apply` handles.
+/// A check box of the find bar: `on_toggle(!checked)` on a click.
+#[track_caller]
+fn find_option<M: 'static>(
+    ui: &mut Ui<'_, M>,
+    label: &str,
+    checked: bool,
+    on_toggle: impl Fn(bool) -> M,
+) {
+    ui.checkbox_shown(label, label, checked, None);
+    ui.set_handler(Handler::Message(on_toggle(!checked)));
+}
+
 fn find_bar<M: 'static>(
     ui: &mut Ui<'_, M>,
     find: &FindState,
@@ -76,20 +88,17 @@ fn find_bar<M: 'static>(
                         .style(compact())
                         .on_click(command(EditorCommand::FindNext)),
                 );
-                ui.at("$case")
-                    .checkbox("Match case", find.case_sensitive, |on| {
-                        edit(FindEdit::CaseSensitive(on))
-                    });
-                ui.enabled(!find.regex, |ui| {
-                    ui.at("$word")
-                        .checkbox("Whole word", find.whole_word, |on| {
-                            edit(FindEdit::WholeWord(on))
-                        });
+                find_option(ui.at("$case"), "Match case", find.case_sensitive, |on| {
+                    edit(FindEdit::CaseSensitive(on))
                 });
-                ui.at("$regex")
-                    .checkbox("Regular expression", find.regex, |on| {
-                        edit(FindEdit::Regex(on))
+                ui.enabled(!find.regex, |ui| {
+                    find_option(ui.at("$word"), "Whole word", find.whole_word, |on| {
+                        edit(FindEdit::WholeWord(on))
                     });
+                });
+                find_option(ui.at("$regex"), "Regular expression", find.regex, |on| {
+                    edit(FindEdit::Regex(on))
+                });
                 let (matches, error) = find.found(document);
                 let current = document.primary().range();
                 let position = matches.iter().position(|range| *range == current);

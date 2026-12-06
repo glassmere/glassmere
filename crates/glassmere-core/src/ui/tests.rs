@@ -483,19 +483,6 @@ fn declare_every_builder(ui: &mut Ui<'_>) {
             ui.link(Link::new("Gone").style(own.clone()).enabled(false));
         },
     );
-    declared_as(
-        ui,
-        seen,
-        (Kind::Checkbox, 0, true),
-        |want| {
-            want.text = "Agree".into();
-            want.style = Style::button();
-            want.control = crate::widgets::checkbox::control("Agree".into(), true);
-        },
-        |ui| {
-            ui.checkbox("Agree", true, |_| ());
-        },
-    );
     // The checkbox of a property grid shows no text and has no handler.
     declared_as(
         ui,
@@ -508,26 +495,6 @@ fn declare_every_builder(ui: &mut Ui<'_>) {
         },
         |ui| {
             ui.checkbox_shown("Named", "shown", false, None);
-        },
-    );
-    declared_as(
-        ui,
-        seen,
-        (Kind::Slider, 0, true),
-        |want| {
-            want.text = "Volume: 5".into();
-            want.style = Style {
-                width: Length::Px(280.0),
-                max_width: Length::Percent(1.0),
-                height: Length::Px(64.0),
-                padding: 10.0,
-                ..Style::button()
-            };
-            want.control =
-                crate::widgets::slider::control("Volume".into(), 5.0, (0.0, 10.0), 1.0, None);
-        },
-        |ui| {
-            ui.slider("Volume", 5.0, 0.0..=10.0, 1.0, |_| ());
         },
     );
     declared_as(

@@ -2,6 +2,7 @@
 //! application; a store earns its place when a value is derived from
 //! several others and read in several places. Press F12 and open the State
 //! tab to see what each derived value read and which one moved last.
+use glassmere::UiWidgets;
 use glassmere::{
     App, AppOptions, Color, Effects, Label, Length, Memo, Signal, Size, Store, Style, TextWrap, Ui,
     run,

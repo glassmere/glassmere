@@ -6,6 +6,7 @@ use crate::model::{InspectorModel, Tab};
 use glassmere_core::{Button, Label};
 use glassmere_core::{FontFamily, GridMsg, ItemId, Length, ListState, NodeId, Style, TextWrap, Ui};
 use glassmere_scene::{Color, Primitive, Rect};
+use glassmere_widgets::UiWidgets;
 use std::collections::HashSet;
 use tabs::{diagnostics_tab, gpu_tab, scene_tab, state_tab};
 

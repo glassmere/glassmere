@@ -3,6 +3,7 @@
 use glassmere_core::{Action, App, Button, Effects, Style, Ui};
 use glassmere_scene::Size;
 use glassmere_testing::Harness;
+use glassmere_widgets::UiWidgets;
 
 #[derive(Default)]
 struct Mixer {
