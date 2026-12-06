@@ -120,6 +120,11 @@ pub enum Role {
     /// A toast that is an assertive live region, which is how an error toast
     /// is reported.
     Alert,
+    /// A row of tool buttons: `Ui::toolbar`. Arrow keys move between them.
+    Toolbar,
+    /// The strip along the bottom of a window that tells what the
+    /// application is doing: `Ui::status_bar`.
+    StatusBar,
 }
 
 impl Role {

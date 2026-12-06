@@ -91,7 +91,7 @@ impl Context {
             },
             checked: match node.control {
                 Control::Widget(ref widget) => widget.checked(),
-                Control::Choice { checked, .. } => checked,
+                Control::Choice { checked, .. } | Control::Command { checked, .. } => checked,
                 _ => node.custom.as_ref().and_then(|widget| widget.semantics.checked),
             },
             selected: match node.control {

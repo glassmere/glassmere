@@ -1399,6 +1399,7 @@ glassmere-core   fn Ui::slider(&mut self, label: impl Into<String>, value: f64, 
 glassmere-core   fn Ui::spacer(&mut self, style: Style) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::spinner(&mut self, spinner: impl Into<Spinner>) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::split(&mut self, ratio: f32, axis: Axis, options: SplitOptions, on: impl Fn(f32) -> M + 'static, first: impl FnOnce(&mut Ui<'_, M>), second: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
+glassmere-core   fn Ui::status_bar(&mut self, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::switch(&mut self, switch: impl Into<Switch>, on: bool, on_toggle: impl Fn(bool) -> M) -> Response<'a> #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::tabs(&mut self, selected: usize, tabs: &[Tab], on_select: impl Fn(usize) -> M + 'static, content: impl FnOnce(&mut Ui<'_, M>, usize)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::tabs_close(&mut self, selected: usize, tabs: &[Tab], on_select: impl Fn(usize) -> M + 'static, on_close: impl Fn(usize) -> M, content: impl FnOnce(&mut Ui<'_, M>, usize)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
@@ -1409,6 +1410,9 @@ glassmere-core   fn Ui::text_style(&self) -> glassmere_scene::TextStyle [impl<'a
 glassmere-core   fn Ui::theme(&self) -> &crate::Theme #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::title_bar(&mut self, style: Style, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::toast_sender(&self) -> ToastSender #[cfg(feature = "std")] #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
+glassmere-core   fn Ui::tool_button(&mut self, command: &crate::Command, message: M) -> Response<'a> #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
+glassmere-core   fn Ui::tool_separator(&mut self) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
+glassmere-core   fn Ui::toolbar(&mut self, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::tooltip(&mut self, text: impl Into<String>) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::tooltip_with(&mut self, tooltip: impl Into<Tooltip>) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::tr(&self, key: &str) -> String [impl<'a, M: 'static> crate::Ui<'a, M>]
@@ -1728,10 +1732,12 @@ glassmere-core   variant Role::Slider
 glassmere-core   variant Role::SpinButton
 glassmere-core   variant Role::Splitter
 glassmere-core   variant Role::Status
+glassmere-core   variant Role::StatusBar
 glassmere-core   variant Role::Tab
 glassmere-core   variant Role::TabList
 glassmere-core   variant Role::TabPanel
 glassmere-core   variant Role::TextInput
+glassmere-core   variant Role::Toolbar
 glassmere-core   variant Role::Tree
 glassmere-core   variant Role::TreeItem
 glassmere-core   variant Severity::Error

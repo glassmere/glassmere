@@ -281,6 +281,8 @@ impl Node {
                 Control::GridCell { header: true, .. } => Role::ColumnHeader,
                 Control::GridCell { .. } => Role::Cell,
                 Control::TabList => Role::TabList,
+                Control::FocusScope { toolbar: true, .. } => Role::Toolbar,
+                Control::StatusBar => Role::StatusBar,
                 Control::Tab { .. } => Role::Tab,
                 Control::TabPanel => Role::TabPanel,
                 Control::Divider { .. } | Control::Sizer { .. } => Role::Splitter,
@@ -349,6 +351,7 @@ impl Node {
                     .label()
                     .map_or_else(|| self.text.clone(), ToOwned::to_owned),
                 Control::Dialog { title, .. } => title.clone(),
+                Control::Command { label, .. } => label.clone(),
                 Control::Toast { label, .. } => label.clone(),
                 Control::Divider { .. } => "Splitter".into(),
                 Control::Sizer { label, .. } => label.clone(),

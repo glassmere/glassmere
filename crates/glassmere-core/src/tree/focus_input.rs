@@ -38,14 +38,21 @@ impl Context {
         scopes
     }
 
-    /// The innermost focus scope, dialog or popover holding `id`.
+    /// The innermost focus scope, dialog or popover holding `id`, which is
+    /// the scope its commands belong to. A toolbar is a scope only for the
+    /// arrow keys: a command in it belongs to what holds the toolbar.
     pub(super) fn scope_of(&self, id: NodeId) -> Option<NodeId> {
-        self.scopes_of(id).first().copied()
+        self.scopes_of(id).into_iter().find(|scope| {
+            !matches!(
+                self.nodes[scope].control,
+                Control::FocusScope { toolbar: true, .. }
+            )
+        })
     }
 
     fn traps(&self, scope: NodeId) -> bool {
         match &self.nodes[&scope].control {
-            Control::FocusScope { scope } => scope.trap,
+            Control::FocusScope { scope, .. } => scope.trap,
             Control::Dialog { modal, .. } => *modal,
             _ => false,
         }
@@ -259,7 +266,8 @@ impl Context {
             matches!(
                 self.nodes[scope].control,
                 Control::FocusScope {
-                    scope: crate::FocusScope { arrows: true, .. }
+                    scope: crate::FocusScope { arrows: true, .. },
+                    ..
                 }
             )
         })?;

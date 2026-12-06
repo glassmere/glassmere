@@ -1064,7 +1064,8 @@ impl Context {
                     scope: crate::FocusScope {
                         autofocus: true,
                         ..
-                    }
+                    },
+                    ..
                 }
             )
         {
@@ -1147,7 +1148,8 @@ impl Context {
                 Control::Dialog { .. }
                     | Control::Popover
                     | Control::FocusScope {
-                        scope: crate::FocusScope { restore: true, .. }
+                        scope: crate::FocusScope { restore: true, .. },
+                        ..
                     }
             )
             && self.focus.pending_restore.is_none()

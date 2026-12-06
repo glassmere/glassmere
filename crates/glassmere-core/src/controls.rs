@@ -457,7 +457,11 @@ pub(crate) enum Control {
     },
     FocusScope {
         scope: crate::FocusScope,
+        /// The scope is a toolbar, reported as one.
+        toolbar: bool,
     },
+    /// The strip of `Ui::status_bar`.
+    StatusBar,
     Dialog {
         title: String,
         modal: bool,
@@ -620,6 +624,15 @@ pub(crate) enum Control {
         shortcut: Option<crate::Shortcut>,
         while_editing: bool,
         scoped: bool,
+        /// The accessible name: the command's label, also when a tool button
+        /// shows only its icon.
+        label: String,
+        /// The picture a tool button shows before its text, or alone.
+        icon: Option<crate::Icon>,
+        /// A toggle's state, reported as the button's pressed state.
+        checked: Option<bool>,
+        /// The room the icon takes before the text.
+        lead: f32,
     },
     DragSource {
         label: String,
@@ -641,6 +654,7 @@ impl Control {
         match self {
             Self::Choice { lead, .. } | Self::Submenu { lead, .. } => *lead,
             Self::Tab { icon: Some(_), .. } => crate::ui::ICON_LEAD,
+            Self::Command { lead, .. } => *lead,
             _ => 0.0,
         }
     }
