@@ -17,7 +17,6 @@
 //! there is no hover once the finger lifts, and the keyboard and the caret move
 //! only then, so a pan leaves them alone.
 use super::*;
-use alloc::boxed::Box;
 use alloc::collections::VecDeque;
 use alloc::vec::Vec;
 
@@ -176,15 +175,7 @@ impl GestureResponse {
 
 pub(super) struct Touch {
     // The pointer state widgets read, swapped in while this contact's events run.
-    pointer: Option<Point>,
-    hovered: Option<NodeId>,
-    captured: Option<NodeId>,
-    drag: Option<Box<crate::drag::DragState>>,
-    dock_drag: Option<Box<dock_input::DockDrag>>,
-    dock_grab: Option<dock_input::DockGrab>,
-    scrollbar_grab: Option<super::scrollbar_input::ScrollbarGrab>,
-    track_hold: Option<super::scrollbar_input::TrackHold>,
-    pressed_on: Option<NodeId>,
+    pointer: super::pointer::PointerState,
 
     mode: Mode,
     start: Point,
@@ -218,14 +209,6 @@ impl Context {
     /// pairs around whatever should see the contact as the pointer.
     fn swap_touch(&mut self, touch: &mut Touch) {
         core::mem::swap(&mut self.pointer, &mut touch.pointer);
-        core::mem::swap(&mut self.hovered, &mut touch.hovered);
-        core::mem::swap(&mut self.captured, &mut touch.captured);
-        core::mem::swap(&mut self.drag, &mut touch.drag);
-        core::mem::swap(&mut self.dock_drag, &mut touch.dock_drag);
-        core::mem::swap(&mut self.dock_grab, &mut touch.dock_grab);
-        core::mem::swap(&mut self.scrollbar_grab, &mut touch.scrollbar_grab);
-        core::mem::swap(&mut self.track_hold, &mut touch.track_hold);
-        core::mem::swap(&mut self.pressed_on, &mut touch.pressed_on);
     }
 
     /// Runs `events` with the contact as the pointer.
@@ -233,14 +216,15 @@ impl Context {
         // A declaration may have removed what the contact held since its last event.
         let nodes = &self.nodes;
         let alive = |id: &NodeId| nodes.get(id).is_some_and(Node::takes_pointer);
-        touch.hovered = touch.hovered.filter(alive);
-        touch.captured = touch.captured.filter(alive);
+        touch.pointer.hovered = touch.pointer.hovered.filter(alive);
+        touch.pointer.captured = touch.pointer.captured.filter(alive);
         if touch
+            .pointer
             .drag
             .as_ref()
             .is_some_and(|drag| !nodes.contains_key(&drag.source))
         {
-            touch.drag = None;
+            touch.pointer.drag = None;
         }
         self.swap_touch(touch);
         self.touching = true;
@@ -252,14 +236,14 @@ impl Context {
 
     /// Lets go without activating anything. Runs as the contact.
     fn release_press(&mut self) -> bool {
-        let held = [self.captured.take(), self.hovered.take()];
+        let held = [self.pointer.captured.take(), self.pointer.hovered.take()];
         for id in held.into_iter().flatten() {
             self.invalidate_paint(id);
         }
-        self.dock_grab = None;
-        self.dock_drag = None;
-        self.scrollbar_grab = None;
-        self.track_hold = None;
+        self.pointer.dock_grab = None;
+        self.pointer.dock_drag = None;
+        self.pointer.scrollbar_grab = None;
+        self.pointer.track_hold = None;
         self.cancel_drag() | held.iter().any(Option::is_some)
     }
 
@@ -267,7 +251,7 @@ impl Context {
     pub(super) fn touch_pressed(&self, id: NodeId) -> bool {
         self.touches
             .values()
-            .any(|touch| touch.captured == Some(id) && touch.hovered == Some(id))
+            .any(|touch| touch.pointer.captured == Some(id) && touch.pointer.hovered == Some(id))
     }
 
     pub(super) fn touch_wake(&self) -> Option<Duration> {
@@ -363,15 +347,7 @@ impl Context {
             self.take_away(&mut stale);
         }
         let mut touch = Touch {
-            pointer: None,
-            hovered: None,
-            captured: None,
-            drag: None,
-            dock_drag: None,
-            dock_grab: None,
-            scrollbar_grab: None,
-            track_hold: None,
-            pressed_on: None,
+            pointer: super::pointer::PointerState::default(),
             mode: Mode::Pressing,
             start: position,
             last: position,
@@ -400,14 +376,18 @@ impl Context {
         let taken = match driven {
             // Not by the capture, which what scrolls around the widget holds.
             Some(widget) => {
-                self.pressed_on
+                self.pointer
+                    .pressed_on
                     .is_some_and(|on| self.path_to(on).contains(&widget))
                     || self.touches.values().any(|other| other.drives == driven)
             }
             None => {
                 target.is_some()
-                    && (self.captured == target
-                        || self.touches.values().any(|other| other.captured == target))
+                    && (self.pointer.captured == target
+                        || self
+                            .touches
+                            .values()
+                            .any(|other| other.pointer.captured == target))
             }
         };
         if taken {
@@ -431,10 +411,10 @@ impl Context {
             context.may_pan = true;
             context.finger_event(drives, Event::PointerDown);
             context.may_pan = false;
-            follows |= context.dock_grab.is_some()
-                || context.scrollbar_grab.is_some()
-                || context.track_hold.is_some()
-                || context.captured.is_some_and(|id| {
+            follows |= context.pointer.dock_grab.is_some()
+                || context.pointer.scrollbar_grab.is_some()
+                || context.pointer.track_hold.is_some()
+                || context.pointer.captured.is_some_and(|id| {
                     let node = &context.nodes[&id];
                     matches!(node.kind, Kind::Slider | Kind::Divider | Kind::DockHandle)
                         || matches!(node.control, Control::GridScrollbar { .. })
@@ -514,7 +494,7 @@ impl Context {
                 // What the finger started on moves, wherever it has got to.
                 let start = touch.start;
                 self.as_touch(&mut touch, |context| {
-                    context.pointer = Some(start);
+                    context.pointer.position = Some(start);
                     let vertical = y != 0.0 && context.scroll_at_pointer(y);
                     let horizontal = x != 0.0 && context.scroll_x_at_pointer(x);
                     vertical || horizontal
@@ -655,10 +635,10 @@ impl Context {
             self.as_touch(&mut touch, |context| {
                 // Resting on something draggable picks it up; anywhere else
                 // it asks for the context menu, as a right click would.
-                if let Some(drag) = &mut context.drag {
+                if let Some(drag) = &mut context.pointer.drag {
                     drag.active = true;
                     let source = drag.source;
-                    context.captured = None;
+                    context.pointer.captured = None;
                     context.invalidate_paint(source);
                     context.pending |= Dirty::ACCESSIBILITY;
                     return true;
@@ -666,7 +646,7 @@ impl Context {
                 context.release_press();
                 context.handle_event(Event::ContextMenu(at))
             });
-            if touch.drag.is_some() {
+            if touch.pointer.drag.is_some() {
                 touch.mode = Mode::Dragging;
             } else {
                 // A context menu, if one opened, is declared by the view.
@@ -694,12 +674,12 @@ impl Context {
         fling.velocity.x *= decay;
         fling.velocity.y *= decay;
         // Scrolling goes by the pointer, so the mouse's place is borrowed.
-        let mouse = self.pointer.replace(fling.at);
+        let mouse = self.pointer.position.replace(fling.at);
         self.take_plain_scroll();
         let vertical = y != 0.0 && self.scroll_at_pointer(y);
         let horizontal = x != 0.0 && self.scroll_x_at_pointer(x);
-        self.pointer = mouse;
-        self.hovered = mouse.and_then(|position| self.hit_test(position));
+        self.pointer.position = mouse;
+        self.pointer.hovered = mouse.and_then(|position| self.hit_test(position));
         // A list declares its rows by its offset: without a declaration a
         // fling would run past the rows there are.
         if !self.take_plain_scroll() && (vertical || horizontal) {
@@ -721,7 +701,10 @@ impl Context {
     /// What contact `id` holds while it may still be a tap.
     pub(super) fn pressed_by(&self, id: u64) -> Option<NodeId> {
         let touch = self.touches.get(&id)?;
-        touch.captured.filter(|_| touch.mode == Mode::Pressing)
+        touch
+            .pointer
+            .captured
+            .filter(|_| touch.mode == Mode::Pressing)
     }
 
     /// Contacts that are down: their id, position, pressure from 0 to 1 where
@@ -874,7 +857,7 @@ impl Context {
     /// A pinch or a turn from a trackpad, or Ctrl with the wheel: applied to
     /// the gesture area under the mouse pointer, if there is one.
     pub(super) fn pointer_gesture(&mut self, factor: f32, radians: f32) -> bool {
-        let Some(position) = self.pointer else {
+        let Some(position) = self.pointer.position else {
             return false;
         };
         let Some(area) = self.gesture_area_at(position, self.hit_test(position)) else {

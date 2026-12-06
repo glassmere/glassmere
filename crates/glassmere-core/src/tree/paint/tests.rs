@@ -400,7 +400,7 @@ impl Twins {
             sorted(reference.spare_chunks.keys().copied()),
             "spare chunks"
         );
-        assert_eq!(walked.hovered, reference.hovered);
+        assert_eq!(walked.pointer.hovered, reference.pointer.hovered);
         assert_eq!(walked.pending, reference.pending);
         assert_eq!(walked.geometry_dirty, reference.geometry_dirty);
         assert_eq!(walked.clips_valid, reference.clips_valid);
@@ -627,7 +627,7 @@ fn gallery(direction: Direction) {
     // A context menu, taller than a small window, anchored at the pointer.
     twins.pointer_at(&["area"]);
     twins.each(|context| {
-        let at = context.pointer.unwrap();
+        let at = context.pointer.position.unwrap();
         context.event(Event::ContextMenu(at))
     });
     twins.frame(BIG, &page);

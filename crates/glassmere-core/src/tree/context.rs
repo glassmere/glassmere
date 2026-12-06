@@ -59,14 +59,11 @@ impl Default for Context {
             frame: 0,
             layout_run: 0,
             next_id: 2,
-            hovered: None,
             focused: None,
-            captured: None,
             taken_range: None,
             keyboard_pressed: None,
             quiet_focus: None,
             keyboard_modality: true,
-            pointer: None,
             clicks: HashSet::new(),
             pointer_clicks: HashSet::new(),
             pending: Dirty::all(),
@@ -93,7 +90,6 @@ impl Default for Context {
             bindings: HashMap::new(),
             areas: HashMap::new(),
             pending_area_events: core::cell::RefCell::new(HashMap::new()),
-            pressed_on: None,
             awaiting: HashSet::new(),
             skipped: core::cell::Cell::new(0),
             declared: core::cell::Cell::new(0),
@@ -105,12 +101,8 @@ impl Default for Context {
             popup: None,
             popup_parents: Vec::new(),
             menu_dwell: None,
-            drag: None,
+            pointer: pointer::PointerState::default(),
             exported_drag: None,
-            dock_drag: None,
-            dock_grab: None,
-            scrollbar_grab: None,
-            track_hold: None,
             touching: false,
             may_pan: false,
             bar_hovered: None,
@@ -385,7 +377,7 @@ impl Context {
 
     /// Whether the node is being held down, by pointer, touch or keyboard.
     pub fn pressed(&self, id: NodeId) -> bool {
-        (self.captured == Some(id) && self.hovered == Some(id))
+        (self.pointer.captured == Some(id) && self.pointer.hovered == Some(id))
             || self.touch_pressed(id)
             || self
                 .keyboard_pressed
@@ -396,14 +388,14 @@ impl Context {
     /// It follows pointer events, and is worked out again after a frame's layout
     /// and after scrolling. Cleared when the pointer leaves the window.
     pub fn hovered(&self) -> Option<NodeId> {
-        self.hovered
+        self.pointer.hovered
     }
     /// The node that took the pointer press that is still held, if any. A
     /// slider, a divider or a text selection goes on following the pointer
     /// outside the node's bounds; a button is activated only if the release is
     /// over it. Cleared by the release and by the window losing focus.
     pub fn captured(&self) -> Option<NodeId> {
-        self.captured
+        self.pointer.captured
     }
     /// The ordered primitives of the last painted frame, in painter order, for a
     /// renderer to draw.

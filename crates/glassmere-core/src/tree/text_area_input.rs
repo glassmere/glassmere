@@ -147,7 +147,7 @@ impl Context {
         let Control::TextArea { marks, .. } = &node.control else {
             return None;
         };
-        let (line, byte) = self.area_position(id, self.pointer?)?;
+        let (line, byte) = self.area_position(id, self.pointer.position?)?;
         marks.iter().find_map(|mark| match &mark.kind {
             MarkKind::Diagnostic(_, message)
                 if mark.line == line && mark.from <= byte && byte < mark.to.max(mark.from + 1) =>
@@ -344,7 +344,7 @@ impl Context {
                 if self.text_area_count == 0 {
                     return None;
                 }
-                let point = self.pointer?;
+                let point = self.pointer.position?;
                 let id = self.hit_test(point)?;
                 let node = self.nodes.get(&id)?;
                 if node.kind != Kind::TextArea || !node.enabled {
@@ -367,7 +367,7 @@ impl Context {
                 area.last_click = Some((now, point, count));
                 area.tab_escape = false;
                 self.focus_in_place(id);
-                self.captured = Some(id);
+                self.pointer.captured = Some(id);
                 self.area_op(
                     id,
                     TextOp::Pointer {
@@ -385,11 +385,11 @@ impl Context {
                 Some(true)
             }
             Event::PointerMoved(point) => {
-                let id = self.captured?;
+                let id = self.pointer.captured?;
                 if self.nodes.get(&id)?.kind != Kind::TextArea {
                     return None;
                 }
-                self.pointer = Some(*point);
+                self.pointer.position = Some(*point);
                 self.area_drag(id, *point)
             }
             Event::Text(edit) => {

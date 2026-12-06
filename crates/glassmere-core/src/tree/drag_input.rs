@@ -9,7 +9,7 @@ use alloc::boxed::Box;
 
 impl Context {
     pub(super) fn cancel_drag(&mut self) -> bool {
-        let Some(drag) = self.drag.take() else {
+        let Some(drag) = self.pointer.drag.take() else {
             return false;
         };
         self.invalidate_paint(drag.source);
@@ -22,7 +22,8 @@ impl Context {
     /// The payload of the drag in progress, for a host that can hand it to the
     /// operating system once the pointer leaves the window.
     pub fn dragging(&self) -> Option<&DragPayload> {
-        self.drag
+        self.pointer
+            .drag
             .as_ref()
             .filter(|drag| drag.active)
             .map(|drag| &drag.payload)
@@ -31,10 +32,10 @@ impl Context {
     /// in-app drag, and the pointer is free again because the system swallows
     /// the button release. Follow with `finish_exported_drag`.
     pub fn export_drag(&mut self) -> Option<DragPayload> {
-        let drag = self.drag.as_ref().filter(|drag| drag.active)?;
+        let drag = self.pointer.drag.as_ref().filter(|drag| drag.active)?;
         let (source, payload) = (drag.source, drag.payload.clone());
         self.cancel_drag();
-        self.captured = None;
+        self.pointer.captured = None;
         self.exported_drag = Some(source);
         Some(payload)
     }
@@ -42,12 +43,12 @@ impl Context {
     /// application. Nothing here is its source, so no node shows as the one
     /// being dragged, but drop targets light up and a release drops it.
     pub fn adopt_drag(&mut self, payload: DragPayload, at: Point) -> bool {
-        if self.drag.is_some() {
+        if self.pointer.drag.is_some() {
             return false;
         }
-        self.pointer = Some(at);
+        self.pointer.position = Some(at);
         let over = self.drop_at(at, payload.kind());
-        self.drag = Some(Box::new(DragState {
+        self.pointer.drag = Some(Box::new(DragState {
             source: self.root,
             payload,
             start: at,
@@ -67,6 +68,7 @@ impl Context {
     /// window it started in still owns its source.
     pub fn withdraw_drag(&mut self) -> Option<DragPayload> {
         let payload = self
+            .pointer
             .drag
             .as_ref()
             .filter(|drag| drag.active)?
@@ -130,10 +132,10 @@ impl Context {
         };
         let payload = payload.clone();
         self.cancel_drag();
-        self.drag = Some(Box::new(DragState {
+        self.pointer.drag = Some(Box::new(DragState {
             source: target,
             payload,
-            start: self.pointer.unwrap_or_default(),
+            start: self.pointer.position.unwrap_or_default(),
             active,
             over: None,
         }));
@@ -146,6 +148,7 @@ impl Context {
             Action::StartDrag => Some(self.begin_drag(target, true)),
             Action::Drop => {
                 let payload = self
+                    .pointer
                     .drag
                     .as_ref()
                     .filter(|drag| drag.active)
@@ -166,13 +169,13 @@ impl Context {
             }
             Event::KeyDown {
                 key: Key::Escape, ..
-            } if self.drag.is_some() => {
-                self.captured = None;
+            } if self.pointer.drag.is_some() => {
+                self.pointer.captured = None;
                 self.keyboard_pressed = None;
                 return Some(self.cancel_drag());
             }
             Event::PointerDown | Event::PointerDownWithShift => {
-                let point = self.pointer?;
+                let point = self.pointer.position?;
                 if let Some(id) =
                     self.node_at(point, |node| node.kind == Kind::DragSource && node.enabled)
                 {
@@ -180,7 +183,7 @@ impl Context {
                 }
             }
             Event::PointerMoved(point) => {
-                let drag = self.drag.as_ref()?;
+                let drag = self.pointer.drag.as_ref()?;
                 let dx = point.x - drag.start.x;
                 let dy = point.y - drag.start.y;
                 if !drag.active && dx * dx + dy * dy < 36.0 {
@@ -189,11 +192,11 @@ impl Context {
                 let target = self.drop_at(*point, drag.payload.kind());
                 let source = drag.source;
                 let old = drag.over;
-                let drag = self.drag.as_mut().unwrap();
+                let drag = self.pointer.drag.as_mut().unwrap();
                 drag.active = true;
                 drag.over = target;
-                self.pointer = Some(*point);
-                self.captured = None;
+                self.pointer.position = Some(*point);
+                self.pointer.captured = None;
                 self.keyboard_pressed = None;
                 for id in [Some(source), old, target].into_iter().flatten() {
                     self.invalidate_paint(id);
@@ -202,14 +205,14 @@ impl Context {
                 return Some(true);
             }
             Event::PointerUp => {
-                let drag = self.drag.take()?;
+                let drag = self.pointer.drag.take()?;
                 self.invalidate_paint(drag.source);
                 self.pending |= Dirty::ACCESSIBILITY;
                 if let Some(target) = drag.over {
                     self.invalidate_paint(target);
                 }
                 if drag.active {
-                    self.captured = None;
+                    self.pointer.captured = None;
                     if let Some(target) = drag.over {
                         self.deliver_drop(target, drag.payload);
                     }
@@ -220,7 +223,7 @@ impl Context {
                 key: Key::Space,
                 repeat: false,
                 ..
-            } if self.drag.is_none() => {
+            } if self.pointer.drag.is_none() => {
                 let id = self.focused?;
                 if self.nodes[&id].kind == Kind::DragSource {
                     return Some(self.begin_drag(id, true));
@@ -230,7 +233,7 @@ impl Context {
                 key: Key::Enter,
                 repeat: false,
                 ..
-            } if self.drag.as_ref().is_some_and(|drag| drag.active) => {
+            } if self.pointer.drag.as_ref().is_some_and(|drag| drag.active) => {
                 return self.drag_action(self.focused?, &Action::Drop);
             }
             Event::DropAt { position, payload } => {

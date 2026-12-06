@@ -441,12 +441,12 @@ impl Context {
 
     /// Follows the pointer to whatever is under it after layout moved things.
     pub(super) fn update_hover(&mut self) {
-        let hover = self.pointer.and_then(|p| self.hit_test(p));
-        if hover != self.hovered {
-            for id in [self.hovered, hover].into_iter().flatten() {
+        let hover = self.pointer.position.and_then(|p| self.hit_test(p));
+        if hover != self.pointer.hovered {
+            for id in [self.pointer.hovered, hover].into_iter().flatten() {
                 self.invalidate_paint(id);
             }
-            self.hovered = hover;
+            self.pointer.hovered = hover;
             self.pending |= Dirty::PAINT;
         }
     }
@@ -1195,10 +1195,10 @@ impl Context {
             self.focused = restored;
             self.pending |= Dirty::PAINT | Dirty::ACCESSIBILITY;
         }
-        if self.captured.is_some_and(|id| {
+        if self.pointer.captured.is_some_and(|id| {
             !self.attached(id) || !self.nodes.get(&id).is_some_and(Node::takes_pointer)
         }) {
-            self.captured = None;
+            self.pointer.captured = None;
             self.taken_range = None;
             self.pending |= Dirty::PAINT;
         }
@@ -1213,7 +1213,7 @@ impl Context {
             self.invalidate_paint(target);
         }
         self.cancel_compositions_except(self.focused);
-        if self.drag.as_ref().is_some_and(|drag| {
+        if self.pointer.drag.as_ref().is_some_and(|drag| {
             !self.attached(drag.source)
                 || !self
                     .nodes

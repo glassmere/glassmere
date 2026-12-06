@@ -500,9 +500,12 @@ impl Context {
 
     pub(crate) fn interaction(&self) -> Interaction {
         Interaction {
-            hovered: self.hovered,
+            hovered: self.pointer.hovered,
             focused: self.focused,
-            pressed: self.captured.filter(|id| self.hovered == Some(*id)),
+            pressed: self
+                .pointer
+                .captured
+                .filter(|id| self.pointer.hovered == Some(*id)),
             keyboard: self.keyboard_pressed.map(|(id, _)| id),
         }
     }
