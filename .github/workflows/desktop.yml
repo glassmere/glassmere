@@ -31,6 +31,17 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
 
+      # The runner's desktop starts at 1024x768, which cuts off the lower
+      # part of the controls example and leaves no room to drag the title
+      # bar example's corner. Controls outside the window are not in the
+      # accessibility tree, so the scripts would not find them.
+      - name: Enlarge the desktop
+        shell: pwsh
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          Add-Type -AssemblyName System.Windows.Forms
+          [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+
       - name: Build the examples
         run: cargo build -p glassmere-examples --examples --locked
 
