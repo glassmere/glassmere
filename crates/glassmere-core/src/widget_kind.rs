@@ -1,0 +1,70 @@
+//! The interface between the kernel and a built-in widget.
+//!
+//! The tree keeps one [`Control`](crate::controls::Control) per node and
+//! matches on it to paint the node, take its input and describe it to
+//! assistive technology. A widget that implements [`WidgetKind`] sits in
+//! `Control::Widget` instead of having a variant of its own, and the kernel
+//! asks it through these hooks. It sees the kernel only through the context
+//! each hook is given, such as [`PaintCx`], never through `Context`'s fields,
+//! so its code can live with its builder in `widgets/`.
+//!
+//! The trait grows as widgets move onto it: a hook is added when the first
+//! widget that needs it moves, not before.
+
+use alloc::boxed::Box;
+use core::any::Any;
+use core::fmt::Debug;
+use glassmere_scene::Scene;
+
+pub(crate) use crate::tree::PaintCx;
+
+/// What a built-in widget tells the kernel about itself. The value is what
+/// the widget's last declaration said, and is replaced by the next one.
+pub(crate) trait WidgetKind: WidgetValue + Any + Debug + Send + Sync {
+    /// The name assistive technology reads, when it is not the node's text.
+    fn label(&self) -> Option<&str> {
+        None
+    }
+
+    /// Whether it draws something that keeps moving while it is on screen,
+    /// so the window keeps redrawing.
+    fn busy(&self) -> bool {
+        false
+    }
+
+    /// Paints what the widget draws over its node's box: the box itself,
+    /// its background, border and text, is painted before this.
+    fn paint(&self, _cx: &PaintCx<'_>, _scene: &mut Scene) {}
+}
+
+/// Cloning and comparing a widget behind `dyn WidgetKind`, which `Control`
+/// needs for its own `Clone` and `PartialEq`. Every widget gets it from its
+/// `Clone` and `PartialEq`; there is nothing to implement.
+pub(crate) trait WidgetValue {
+    fn clone_box(&self) -> Box<dyn WidgetKind>;
+    fn eq_dyn(&self, other: &dyn WidgetKind) -> bool;
+}
+
+impl<T: WidgetKind + Clone + PartialEq> WidgetValue for T {
+    fn clone_box(&self) -> Box<dyn WidgetKind> {
+        Box::new(self.clone())
+    }
+
+    fn eq_dyn(&self, other: &dyn WidgetKind) -> bool {
+        (other as &dyn Any)
+            .downcast_ref::<T>()
+            .is_some_and(|other| other == self)
+    }
+}
+
+impl Clone for Box<dyn WidgetKind> {
+    fn clone(&self) -> Self {
+        self.clone_box()
+    }
+}
+
+impl PartialEq for dyn WidgetKind {
+    fn eq(&self, other: &Self) -> bool {
+        self.eq_dyn(other)
+    }
+}

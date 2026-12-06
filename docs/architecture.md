@@ -73,6 +73,9 @@ A built-in widget is spread over those layers, so a change to one usually touche
 | Rich text editor | `ui/rich_editor.rs` | `tree/rich_editor.rs` | `tree/rich_editor.rs` (`paint_rich_editor`) | `rich_editor.rs`, `rich_document.rs` |
 | Property grid | `ui/property_grid.rs` | the controls it is built from | built from ordinary nodes | `property_grid.rs` |
 | Toasts | `ui/toasts.rs` | `tree/toasts.rs` | built from ordinary nodes | `toast.rs` |
+| Spinner | `widgets/spinner.rs` | none | `widgets/spinner.rs` | none |
+
+Built-in widgets are moving, one family at a time, onto `WidgetKind` (`src/widget_kind.rs`), a private trait the kernel calls to paint a widget and describe it. A widget on the trait is declared as `Control::Widget(Box<dyn WidgetKind>)` and keeps its builder, its `Ui` method and its paint in one file under `src/widgets/`; it sees the kernel only through the context each hook is given, such as `PaintCx`. The spinner is the first. The trait gains a hook when the first widget that needs it moves, so a widget with input or popups waits until the trait has those. Once every widget has moved, `widgets/` becomes a crate of its own (planned for 0.3).
 
 To add a built-in widget, add each of those pieces, a test in `crates/glassmere-core/tests/` that drives it through `Context` or `glassmere-testing`'s `Harness`, and an example. A widget that needs none of the kernel's private state is better written the way a third party would, with `Ui::widget` and `CustomWidget`; `examples/dial-widget` is one.
 

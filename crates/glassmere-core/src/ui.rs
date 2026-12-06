@@ -22,9 +22,11 @@ use alloc::vec::Vec;
 use core::panic::Location;
 use glassmere_scene::Color;
 mod builders;
+pub use crate::widgets::spinner::Spinner;
+pub(crate) use builders::from_text;
 pub use builders::{
     AppBar, Button, Calendar, Checkbox, Collapsible, ComboBox, DatePicker, Label, Link, Progress,
-    Radio, RangeSlider, Spinner, Switch, TabStyle, TextInput,
+    Radio, RangeSlider, Switch, TabStyle, TextInput,
 };
 mod calendar;
 mod collections;
@@ -734,7 +736,7 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// its key among the siblings (a duplicate is a misuse and is left
     /// out), and answers with the state of the node it matches, if any.
     #[track_caller]
-    fn push(&mut self, element: Element) -> Response<'a> {
+    pub(crate) fn push(&mut self, element: Element) -> Response<'a> {
         // The element goes into its place before anything borrows, reads or
         // changes it, and is finished there: an argument that is touched
         // first is copied once more on its way. It is in the list from here

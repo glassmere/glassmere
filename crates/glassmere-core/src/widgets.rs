@@ -1,0 +1,7 @@
+//! Built-in widgets that use the kernel only through
+//! [`WidgetKind`](crate::widget_kind::WidgetKind): each file holds a
+//! widget's builder, its declaration on `Ui` and how it paints, together.
+//! The other built-in widgets are still variants of `Control`, with their
+//! code in `ui/` and `tree/`; they move here one family at a time.
+
+pub(crate) mod spinner;

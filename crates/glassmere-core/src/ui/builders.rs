@@ -315,34 +315,6 @@ impl Progress {
     }
 }
 
-/// A busy indicator for work that cannot say how far it is, drawn as dots
-/// that turn. `ui.spinner("Loading")` is the short form of
-/// `Spinner::new("Loading")`; the label is what a screen reader announces,
-/// and is not drawn.
-#[derive(Clone, Debug, Default)]
-pub struct Spinner {
-    pub(crate) label: String,
-    pub(crate) style: Option<Style>,
-}
-
-impl Spinner {
-    /// A spinner. The label is what a screen reader announces, and is not
-    /// drawn.
-    pub fn new(label: impl Into<String>) -> Self {
-        Self {
-            label: label.into(),
-            style: None,
-        }
-    }
-
-    /// Replaces the default style, which is 24 square. The smaller side is
-    /// the diameter, and the foreground colors the dots.
-    pub fn style(mut self, style: Style) -> Self {
-        self.style = Some(style);
-        self
-    }
-}
-
 /// An on/off switch. `ui.switch("Wi-Fi", on, Msg::Wifi)` is the short form of
 /// `Switch::new("Wi-Fi")`; the label is written beside the switch and is its
 /// accessible name.
@@ -628,12 +600,13 @@ macro_rules! from_text {
     };
 }
 
+pub(crate) use from_text;
+
 from_text!(Label);
 from_text!(Button<M>);
 from_text!(TextInput<M>);
 from_text!(ComboBox);
 from_text!(Progress);
-from_text!(Spinner);
 from_text!(Switch);
 from_text!(Checkbox);
 from_text!(Radio);
