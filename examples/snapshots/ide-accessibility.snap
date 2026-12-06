@@ -13,56 +13,42 @@ Group ""
           Group ""
             TabList ""
               Tab "Explorer" selected=true
-              Label ""
               MenuButton "Panel options" expanded=false
             TabPanel ""
               Tree "Project files"
-                Label ""
                 TreeItem "docs" selected=false expanded=true
                   Group ""
-                    Label ""
                     Label "▾  docs"
                 TreeItem "design.md" selected=false
                   Group ""
-                    Label ""
                     Label "   design.md"
                 TreeItem "src" selected=false expanded=true
                   Group ""
-                    Label ""
                     Label "▾  src"
                 TreeItem "config.rs" selected=false
                   Group ""
-                    Label ""
                     Label "   config.rs"
                 TreeItem "lib.rs" selected=false
                   Group ""
-                    Label ""
                     Label "   lib.rs"
                 TreeItem "main.rs" selected=true
                   Group ""
-                    Label ""
                     Label "   main.rs"
                 TreeItem "tokenizer.rs" selected=false
                   Group ""
-                    Label ""
                     Label "   tokenizer.rs"
                 TreeItem "tests" selected=false expanded=true
                   Group ""
-                    Label ""
                     Label "▾  tests"
                 TreeItem "count.rs" selected=false
                   Group ""
-                    Label ""
                     Label "   count.rs"
                 TreeItem "Cargo.toml" selected=false
                   Group ""
-                    Label ""
                     Label "   Cargo.toml"
                 TreeItem "README.md" selected=false
                   Group ""
-                    Label ""
                     Label "   README.md"
-                Label ""
       Splitter "Splitter" number=20.0
       Group ""
         Group ""
@@ -73,7 +59,6 @@ Group ""
                   Tab "Welcome" selected=false
                   Tab "main.rs" selected=true
                   Button "Close main.rs"
-                  Label ""
                   MenuButton "Panel options" expanded=false
                   TabPanel ""
                     Group ""
@@ -85,7 +70,6 @@ Group ""
                 TabList ""
                   Tab "Problems" selected=true
                   Tab "Outline" selected=false
-                  Label ""
                   MenuButton "Panel options" expanded=false
                 TabPanel ""
                   ScrollView ""
