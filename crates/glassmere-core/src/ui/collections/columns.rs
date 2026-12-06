@@ -4,9 +4,6 @@
 use super::*;
 // Needed where `core` lacks the method (the MSRV); unused where `core` has it.
 use crate::Length;
-#[cfg(not(feature = "std"))]
-#[allow(unused_imports)]
-use crate::float::FloatExt as _;
 use alloc::vec::Vec;
 
 /// Where a moved column goes in the display order `arranged`: toward the end

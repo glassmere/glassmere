@@ -103,7 +103,10 @@ impl Renderer {
     /// scene geometry remains in logical pixels. A zero side in `physical_size`,
     /// or a `scale` that is not positive and finite, draws nothing and returns
     /// `Ok(())`. `target` has to have the format given to `new`.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the wgpu objects a host owns, and what to draw with them"
+    )]
     pub fn render(
         &mut self,
         device: &wgpu::Device,
@@ -136,7 +139,10 @@ impl Renderer {
     /// redraws them alone, as at most eight regions (rectangles that overlap
     /// or nearly touch are one), and takes the rest of the frame from an
     /// offscreen canvas, so a host may only name damage that is the truth.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the wgpu objects a host owns, and what to draw with them"
+    )]
     pub fn render_cached(
         &mut self,
         device: &wgpu::Device,

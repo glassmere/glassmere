@@ -5,9 +5,6 @@
 use super::*;
 use super::{DragSourceBuilder, DropTargetBuilder};
 // Needed where `core` lacks the method (the MSRV); unused where `core` has it.
-#[cfg(not(feature = "std"))]
-#[allow(unused_imports)]
-use crate::float::FloatExt as _;
 use crate::{
     GridModel, GridMsg, GridState, Length, SortDirection, VirtualListOptions,
     collection::{After, CollectionInput, CollectionKind, FilterNote},

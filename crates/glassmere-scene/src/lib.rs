@@ -8,14 +8,13 @@ extern crate std;
 #[cfg(feature = "std")]
 #[doc(hidden)]
 pub mod filter;
-#[cfg(not(feature = "std"))]
+#[cfg(not(any(feature = "std", test)))]
 mod float;
 mod image;
 mod path;
 mod text;
 // Needed where `core` lacks the method (the MSRV); unused where `core` has it.
-#[cfg(not(feature = "std"))]
-#[allow(unused_imports)]
+#[cfg(not(any(feature = "std", test)))]
 use float::FloatExt as _;
 
 use alloc::format;

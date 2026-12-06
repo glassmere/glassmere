@@ -3,8 +3,7 @@
 //! ([`MenuItem`], [`NumberOptions`], [`DockAction`]), the `Control` data a node
 //! carries, and the `ControlUpdate` its input leaves for the next declaration.
 // Needed where `core` lacks the method (the MSRV); unused where `core` has it.
-#[cfg(not(feature = "std"))]
-#[allow(unused_imports)]
+#[cfg(not(any(feature = "std", test)))]
 use crate::float::DoubleExt as _;
 use alloc::format;
 use alloc::string::String;

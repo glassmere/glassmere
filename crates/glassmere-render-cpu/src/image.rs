@@ -13,7 +13,10 @@ impl CpuRenderer {
     /// pixels, which are already clipped. Sampled in linear light, as the
     /// GPU's sRGB textures are, so that scaling a translucent image gives the
     /// same colours.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the fields of `Primitive::Image`, and where to draw them"
+    )]
     pub(crate) fn image(
         &mut self,
         surface: &mut Surface,

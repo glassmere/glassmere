@@ -22,7 +22,7 @@ mod dock;
 mod document;
 mod drag;
 mod editor;
-#[cfg(not(feature = "std"))]
+#[cfg(not(any(feature = "std", test)))]
 mod float;
 mod focus;
 mod image;

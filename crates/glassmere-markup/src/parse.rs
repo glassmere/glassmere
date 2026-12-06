@@ -123,6 +123,14 @@ type Use = (String, usize, Vec<(String, usize)>);
 
 type Res<T> = Result<T, MarkupError>;
 
+/// A `name: value` line of a body: the name, where it starts, and the span of
+/// its value.
+type RawProperty<'s> = (&'s str, usize, Range<usize>);
+
+/// What a body holds: its elements, its property lines, and its span between
+/// the braces.
+type Body<'s> = (Vec<Node>, Vec<RawProperty<'s>>, Range<usize>);
+
 pub(crate) fn parse(src: &str) -> Res<Parsed> {
     let mut parser = Parser {
         src,
@@ -619,8 +627,7 @@ impl<'s> Parser<'s> {
     }
 
     /// Elements and `name: value` lines up to the closing `}`.
-    #[allow(clippy::type_complexity)]
-    fn body(&mut self) -> Res<(Vec<Node>, Vec<(&'s str, usize, Range<usize>)>, Range<usize>)> {
+    fn body(&mut self) -> Res<Body<'s>> {
         let open = self.pos;
         let mut nodes = Vec::new();
         let mut properties = Vec::new();

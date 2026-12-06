@@ -1,6 +1,5 @@
 //! The float functions `core` lacks, so that scene math reads the same with and without `std`.
 
-#[allow(dead_code)]
 pub(crate) trait FloatExt {
     fn floor(self) -> Self;
     fn powf(self, exponent: Self) -> Self;

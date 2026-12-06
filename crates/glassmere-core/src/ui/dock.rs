@@ -230,7 +230,10 @@ impl<'a, M: 'static> Ui<'a, M> {
     }
 
     /// Declares the dock of `area` as `layout` shows it.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "every dock area is declared through this one function, with its own part of the layout"
+    )]
     fn declare_dock(
         &mut self,
         key: WidgetKey,

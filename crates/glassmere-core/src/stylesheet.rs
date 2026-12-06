@@ -60,8 +60,7 @@
 use crate::animation::{Easing, Effect, Transform, Transition};
 use crate::collections::HashMap;
 // Needed where `core` lacks the method (the MSRV); unused where `core` has it.
-#[cfg(not(feature = "std"))]
-#[allow(unused_imports)]
+#[cfg(not(any(feature = "std", test)))]
 use crate::float::FloatExt as _;
 use crate::style::template_areas;
 use crate::{
