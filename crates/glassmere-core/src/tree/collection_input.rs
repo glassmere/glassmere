@@ -290,7 +290,7 @@ impl Context {
             Action::Activate | Action::Focus => {
                 // A click has focused the list in place already, and focusing
                 // it again would scroll the page right after the release.
-                if self.focused != Some(owner) || matches!(action, Action::Focus) {
+                if self.focus.current != Some(owner) || matches!(action, Action::Focus) {
                     self.focus_control(owner);
                 }
                 Some(self.collection_queue(owner, CollectionInput::Select(item)))
@@ -385,12 +385,13 @@ impl Context {
                 if matches!(key, Key::Enter | Key::Tab | Key::Escape)
                     && self.popup.is_none()
                     && self
-                        .focused
+                        .focus
+                        .current
                         .is_some_and(|id| self.grid_of_editor(id).is_some()) =>
             {
                 // An editor inside a grid cell: these keys end the edit, and
                 // the grid decides where the cursor goes next.
-                let owner = self.grid_of_editor(self.focused?)?;
+                let owner = self.grid_of_editor(self.focus.current?)?;
                 return Some(self.collection_queue(
                     owner,
                     CollectionInput::EditKey {
@@ -400,7 +401,7 @@ impl Context {
                 ));
             }
             Event::Text(crate::TextEdit::Insert(text)) if self.popup.is_none() => {
-                let id = self.focused?;
+                let id = self.focus.current?;
                 let typed = matches!(
                     self.nodes.get(&id)?.control,
                     Control::Collection {
@@ -412,7 +413,7 @@ impl Context {
                     .then(|| self.collection_queue(id, CollectionInput::Type(text.clone())));
             }
             Event::KeyDown { key, repeat, .. } => {
-                let id = self.focused?;
+                let id = self.focus.current?;
                 let node = &self.nodes[&id];
                 let Control::Collection {
                     kind,

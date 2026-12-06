@@ -341,7 +341,7 @@ impl Context {
         let pressed = self.pressed(id)
             || (node.kind == Kind::MenuButton && self.popup.is_some_and(|popup| popup.owner == id));
         let hovered = self.pointer.hovered == Some(id);
-        let focused = self.focused == Some(id);
+        let focused = self.focus.current == Some(id);
         let mut background = node.style.background.or(match node.kind {
             Kind::Button
             | Kind::TextInput
@@ -703,9 +703,9 @@ impl Context {
     /// keyboard or the widget takes typed text, which shows focus whatever
     /// moved it there.
     pub(super) fn ring_shown(&self, id: NodeId) -> bool {
-        self.focused == Some(id)
-            && self.quiet_focus != Some(id)
-            && (self.keyboard_modality || self.accepts_text())
+        self.focus.current == Some(id)
+            && self.focus.quiet != Some(id)
+            && (self.focus.keyboard_modality || self.accepts_text())
     }
 
     /// The node's focus ring: a stroke along its rounded edge, inside its
@@ -789,7 +789,7 @@ impl Context {
             return;
         };
         let text = self.text_place(node).0;
-        let color = if self.focused == Some(id) {
+        let color = if self.focus.current == Some(id) {
             self.theme.highlight
         } else {
             self.theme.selection_inactive

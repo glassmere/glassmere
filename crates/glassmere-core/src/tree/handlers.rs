@@ -501,7 +501,7 @@ impl Context {
     pub(crate) fn interaction(&self) -> Interaction {
         Interaction {
             hovered: self.pointer.hovered,
-            focused: self.focused,
+            focused: self.focus.current,
             pressed: self
                 .pointer
                 .captured

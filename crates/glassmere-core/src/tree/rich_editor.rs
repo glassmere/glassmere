@@ -144,7 +144,7 @@ fn block_style(base: &TextStyle, kind: BlockKind, font_size: f32) -> TextStyle {
 
 impl Context {
     pub(super) fn focused_rich(&self) -> Option<NodeId> {
-        self.focused.filter(|id| {
+        self.focus.current.filter(|id| {
             self.nodes
                 .get(id)
                 .is_some_and(|node| node.kind == Kind::RichEditor && node.enabled)
@@ -793,7 +793,7 @@ impl Context {
             return;
         };
         let theme = &self.theme;
-        let focused = self.focused == Some(id);
+        let focused = self.focus.current == Some(id);
         let area = node.content_box();
         let base = editor_style(node);
         let (start, end) = (*anchor.min(cursor), *anchor.max(cursor));

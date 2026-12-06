@@ -59,11 +59,9 @@ impl Default for Context {
             frame: 0,
             layout_run: 0,
             next_id: 2,
-            focused: None,
+            focus: focus_state::FocusState::default(),
             taken_range: None,
             keyboard_pressed: None,
-            quiet_focus: None,
-            keyboard_modality: true,
             clicks: HashSet::new(),
             pointer_clicks: HashSet::new(),
             pending: Dirty::all(),
@@ -160,11 +158,8 @@ impl Default for Context {
             stylesheet: StyleSheet::default(),
             style_warnings: Vec::new(),
             state_graph: Vec::new(),
-            noted_focus: None,
-            pending_restore: None,
             now: Duration::ZERO,
             hover_since: None,
-            focus_since: None,
             tooltip: None,
             tooltip_left: None,
             new_popovers: Vec::new(),
@@ -372,7 +367,7 @@ impl Context {
     }
     /// The node that has keyboard focus, if any.
     pub fn focused(&self) -> Option<NodeId> {
-        self.focused
+        self.focus.current
     }
 
     /// Whether the node is being held down, by pointer, touch or keyboard.

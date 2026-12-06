@@ -224,7 +224,7 @@ impl Context {
                 repeat: false,
                 ..
             } if self.pointer.drag.is_none() => {
-                let id = self.focused?;
+                let id = self.focus.current?;
                 if self.nodes[&id].kind == Kind::DragSource {
                     return Some(self.begin_drag(id, true));
                 }
@@ -234,7 +234,7 @@ impl Context {
                 repeat: false,
                 ..
             } if self.pointer.drag.as_ref().is_some_and(|drag| drag.active) => {
-                return self.drag_action(self.focused?, &Action::Drop);
+                return self.drag_action(self.focus.current?, &Action::Drop);
             }
             Event::DropAt { position, payload } => {
                 return Some(

@@ -41,10 +41,10 @@ impl Context {
         };
         match action {
             Action::Focus if node.focusable() => {
-                if let Some(old) = self.focused {
+                if let Some(old) = self.focus.current {
                     self.invalidate_paint(old);
                 }
-                self.focused = Some(target);
+                self.focus.current = Some(target);
                 self.invalidate_paint(target);
                 self.keyboard_pressed = None;
                 self.scroll_into_view(target);

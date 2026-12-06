@@ -170,7 +170,8 @@ impl Context {
         }
         // Reading or reaching for a toast keeps all of them; afterwards each
         // gets a moment more, however long the pointer rested.
-        let paused = self.within_toast(self.pointer.hovered) || self.within_toast(self.focused);
+        let paused =
+            self.within_toast(self.pointer.hovered) || self.within_toast(self.focus.current);
         let resumed = self.toast.paused && !paused;
         self.toast.paused = paused;
         let now = self.now;

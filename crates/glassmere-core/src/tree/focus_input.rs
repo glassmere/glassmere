@@ -67,7 +67,7 @@ impl Context {
     /// Innermost trapping scope around the focus, or the top modal when nothing
     /// (or something outside it) is focused.
     fn traversal_root(&self) -> NodeId {
-        if let Some(focused) = self.focused {
+        if let Some(focused) = self.focus.current {
             for scope in self.scopes_of(focused) {
                 if self.traps(scope) {
                     return scope;
@@ -112,7 +112,7 @@ impl Context {
     fn tab(&mut self, shift: bool) {
         let root = self.traversal_root();
         let order = self.tab_candidates(root);
-        let current = order.iter().position(|id| Some(*id) == self.focused);
+        let current = order.iter().position(|id| Some(*id) == self.focus.current);
         let Some(mut next) = (!order.is_empty()).then(|| {
             let index = match (current, shift) {
                 (Some(index), true) => (index + order.len() - 1) % order.len(),
@@ -122,7 +122,7 @@ impl Context {
             };
             order[index]
         }) else {
-            self.focused = None;
+            self.focus.current = None;
             self.keyboard_pressed = None;
             return;
         };
@@ -132,7 +132,8 @@ impl Context {
             .into_iter()
             .filter(|scope| {
                 !self
-                    .focused
+                    .focus
+                    .current
                     .is_some_and(|focused| self.within(focused, *scope))
             })
             .collect();
@@ -149,18 +150,18 @@ impl Context {
                 break;
             }
         }
-        self.focused = Some(next);
+        self.focus.current = Some(next);
         self.keyboard_pressed = None;
     }
 
     /// Records focus movement into scopes: what to restore and what to remember.
     pub(super) fn note_focus(&mut self) {
-        let focused = self.focused;
-        if focused == self.noted_focus {
+        let focused = self.focus.current;
+        if focused == self.focus.noted {
             return;
         }
-        let previous = self.noted_focus;
-        self.noted_focus = focused;
+        let previous = self.focus.noted;
+        self.focus.noted = focused;
         self.blur_tooltip();
         if let Some(old) = previous.filter(|old| Some(*old) != focused) {
             self.queue_blur(old);
@@ -184,7 +185,7 @@ impl Context {
         let Some(top) = self.top_modal() else {
             return;
         };
-        if self.focused.is_some_and(|id| self.within(id, top)) {
+        if self.focus.current.is_some_and(|id| self.within(id, top)) {
             return;
         }
         let remembered = self.nodes[&top]
@@ -196,7 +197,7 @@ impl Context {
         match target {
             Some(id) => self.focus_control(id),
             None => {
-                if let Some(old) = self.focused.take() {
+                if let Some(old) = self.focus.current.take() {
                     self.invalidate_paint(old);
                 }
                 self.pending |= Dirty::PAINT | Dirty::ACCESSIBILITY;
@@ -223,7 +224,8 @@ impl Context {
     /// The dialog that should receive Escape: the innermost one around the
     /// focus, else the topmost modal.
     fn escape_target(&self) -> Option<NodeId> {
-        self.focused
+        self.focus
+            .current
             .and_then(|focused| {
                 self.scopes_of(focused)
                     .into_iter()
@@ -257,7 +259,7 @@ impl Context {
     /// double. `None` when the focused widget uses the arrows itself or is
     /// in no such scope.
     fn arrow_navigate(&mut self, key: Key) -> Option<bool> {
-        let focused = self.focused?;
+        let focused = self.focus.current?;
         if self.consumes_arrows(focused) {
             return None;
         }
@@ -306,12 +308,12 @@ impl Context {
                 shift,
                 ..
             } => {
-                let before = self.focused;
+                let before = self.focus.current;
                 self.tab(*shift);
-                for id in [before, self.focused].into_iter().flatten() {
+                for id in [before, self.focus.current].into_iter().flatten() {
                     self.invalidate_paint(id);
                 }
-                if let Some(id) = self.focused {
+                if let Some(id) = self.focus.current {
                     self.scroll_into_view(id);
                 }
                 self.pending |= Dirty::PAINT | Dirty::ACCESSIBILITY;

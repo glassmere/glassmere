@@ -327,10 +327,10 @@ impl Context {
     /// scrolling it into view would move it from under the pointer before the
     /// release, which loses the click.
     pub(super) fn focus_in_place(&mut self, id: NodeId) {
-        if let Some(old) = self.focused {
+        if let Some(old) = self.focus.current {
             self.invalidate_paint(old);
         }
-        self.focused = Some(id);
+        self.focus.current = Some(id);
         self.keyboard_pressed = None;
         self.cancel_compositions_except(Some(id));
         self.pending |= Dirty::ACCESSIBILITY;
@@ -549,7 +549,7 @@ impl Context {
             self.view_stale = true;
             return true;
         }
-        let return_focus = self.focused;
+        let return_focus = self.focus.current;
         self.close_popup();
         self.popup = Some(PopupState {
             owner,
@@ -672,7 +672,7 @@ impl Context {
             draft: *draft || text != *value,
             text,
             number: *number,
-            focused: self.focused == Some(id),
+            focused: self.focus.current == Some(id),
         })
     }
 
@@ -898,7 +898,11 @@ impl Context {
                 self.cancel_compositions_except(None);
             }
             Event::Text(edit) => {
-                return Some(self.focused.is_some_and(|id| self.edit(id, edit.clone())));
+                return Some(
+                    self.focus
+                        .current
+                        .is_some_and(|id| self.edit(id, edit.clone())),
+                );
             }
             Event::ContextMenu(point) => {
                 self.pointer.position = Some(*point);
@@ -1009,7 +1013,7 @@ impl Context {
         if key == Key::ContextMenu {
             return Some(self.open_context_menu_for_focus());
         }
-        let id = self.focused?;
+        let id = self.focus.current?;
         let node = &self.nodes[&id];
         if !node.enabled {
             return Some(false);
@@ -1283,7 +1287,7 @@ mod tests {
         let mut context = Context::new();
         declare(&mut context);
         let [a, b, c, d] = ["a", "b", "c", "d"].map(|key| context.find(&[key]).unwrap());
-        context.focused = Some(b);
+        context.focus.current = Some(b);
         declare(&mut context);
         for id in [a, b, c, d] {
             assert!(painted(&context, id));
@@ -1333,7 +1337,7 @@ mod tests {
         preedit(editor(&mut context, a));
 
         assert!(context.event(Event::PointerDown));
-        assert_eq!(context.focused, None);
+        assert_eq!(context.focus.current, None);
         assert!(!editor(&mut context, a).composing());
     }
 
@@ -1343,7 +1347,7 @@ mod tests {
         declare(&mut context);
         let [a, b] = ["a", "b"].map(|key| context.find(&[key]).unwrap());
         // No field has the focus, so nothing moves it away.
-        context.focused = None;
+        context.focus.current = None;
         preedit(editor(&mut context, a));
         preedit(editor(&mut context, b));
 

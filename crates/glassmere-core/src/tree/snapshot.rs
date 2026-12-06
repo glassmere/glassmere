@@ -47,7 +47,7 @@ impl Context {
                 }
                 semantics
             },
-            focused: self.focused == Some(id),
+            focused: self.focus.current == Some(id),
             clip: node.clip,
             scroll: matches!(node.kind, Kind::Scroll | Kind::Popup | Kind::Collection).then_some(node.scroll),
             value: match &node.control {

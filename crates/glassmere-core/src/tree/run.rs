@@ -1148,9 +1148,9 @@ impl Context {
                         scope: crate::FocusScope { restore: true, .. }
                     }
             )
-            && self.pending_restore.is_none()
+            && self.focus.pending_restore.is_none()
         {
-            self.pending_restore = Some(target);
+            self.focus.pending_restore = Some(target);
         }
         self.add_damage(node.clip);
         for child in node.children {
@@ -1185,16 +1185,17 @@ impl Context {
         let valid = |this: &Self, id: NodeId| {
             this.attached(id) && this.nodes.get(&id).is_some_and(Node::focusable)
         };
-        if self.focused.is_some_and(|id| !valid(self, id)) {
-            self.focused = None;
+        if self.focus.current.is_some_and(|id| !valid(self, id)) {
+            self.focus.current = None;
             self.pending |= Dirty::PAINT | Dirty::ACCESSIBILITY;
         }
         let restored = self
+            .focus
             .pending_restore
             .take()
-            .filter(|target| self.focused.is_none() && valid(self, *target));
+            .filter(|target| self.focus.current.is_none() && valid(self, *target));
         if restored.is_some() {
-            self.focused = restored;
+            self.focus.current = restored;
             self.pending |= Dirty::PAINT | Dirty::ACCESSIBILITY;
         }
         if self.pointer.captured.is_some_and(|id| {
@@ -1214,7 +1215,7 @@ impl Context {
         if let Some(target) = restored {
             self.invalidate_paint(target);
         }
-        self.cancel_compositions_except(self.focused);
+        self.cancel_compositions_except(self.focus.current);
         if self.pointer.drag.as_ref().is_some_and(|drag| {
             !self.attached(drag.source)
                 || !self

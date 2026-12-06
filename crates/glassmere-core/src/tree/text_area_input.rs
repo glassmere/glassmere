@@ -109,7 +109,7 @@ impl Context {
     }
 
     pub(super) fn focused_area(&self) -> Option<NodeId> {
-        self.focused.filter(|id| {
+        self.focus.current.filter(|id| {
             self.nodes
                 .get(id)
                 .is_some_and(|node| node.kind == Kind::TextArea && node.enabled)
@@ -122,7 +122,7 @@ impl Context {
         if let Some(id) = self.focused_area().or_else(|| self.focused_rich()) {
             return Some(id);
         }
-        let mut next = self.focused;
+        let mut next = self.focus.current;
         while let Some(id) = next {
             let node = self.nodes.get(&id)?;
             if node.kind == Kind::CodeEditor {
@@ -770,7 +770,7 @@ impl Context {
             return;
         };
         let theme = &self.theme;
-        let focused = self.focused == Some(id);
+        let focused = self.focus.current == Some(id);
         let content = node.content_box();
         let text_x = content.x + area.gutter;
         let view = AreaPainter {
