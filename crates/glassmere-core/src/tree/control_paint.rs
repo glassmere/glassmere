@@ -7,6 +7,7 @@
 
 use super::rich_text::selection_boxes;
 use super::*;
+use crate::widgets::slider::slider_track;
 use alloc::vec::Vec;
 
 /// A small flag at the top of a caret in mixed-direction text, pointing the
@@ -395,73 +396,12 @@ impl Context {
             scene.primitives.push(Primitive::PopClip);
         }
         match node.control {
-            Control::Widget(ref widget) => widget.paint(&PaintCx::new(self, node, shown), scene),
+            Control::Widget(ref widget) => widget.paint(&PaintCx::new(self, id, shown), scene),
             Control::RangeSlider { .. } => self.paint_range_track(node, scene),
             Control::Disclosure { open, .. } => {
                 self.paint_chevron(node, open, shown.foreground, scene)
             }
             _ => {}
-        }
-        if let Control::Slider {
-            value,
-            min,
-            max,
-            span,
-            ..
-        } = node.control
-        {
-            let (low, high) = span.unwrap_or((min, max));
-            let track = slider_track(node.bounds);
-            let fraction = ((value - low) / (high - low)) as f32;
-            let rtl = node.resolved.rtl();
-            let thumb = if rtl { 1.0 - fraction } else { fraction };
-            // The thumbs of a range slider sit on the track that the control
-            // holding them draws.
-            if span.is_none() {
-                scene.primitives.push(Primitive::Quad {
-                    rect: track,
-                    color: self.theme.track,
-                    radius: 2.0,
-                });
-                scene.primitives.push(Primitive::Quad {
-                    rect: Rect {
-                        x: if rtl {
-                            track.x + track.width * thumb
-                        } else {
-                            track.x
-                        },
-                        width: track.width * fraction,
-                        ..track
-                    },
-                    color: self.theme.accent,
-                    radius: 2.0,
-                });
-            } else if self.ring_shown(id) {
-                scene.primitives.push(Primitive::Quad {
-                    rect: Rect {
-                        x: track.x + track.width * thumb - 9.0,
-                        y: track.y - 7.0,
-                        width: 18.0,
-                        height: 18.0,
-                    },
-                    color: self.theme.focus,
-                    radius: 9.0,
-                });
-            }
-            scene.primitives.push(Primitive::Quad {
-                rect: Rect {
-                    x: track.x + track.width * thumb - 7.0,
-                    y: track.y - 5.0,
-                    width: 14.0,
-                    height: 14.0,
-                },
-                color: if node.enabled {
-                    self.theme.thumb
-                } else {
-                    self.theme.text_muted
-                },
-                radius: 7.0,
-            });
         }
     }
 
@@ -471,14 +411,7 @@ impl Context {
         let thumbs: Vec<(f64, (f64, f64))> = node
             .children
             .iter()
-            .filter_map(|child| match self.nodes[child].control {
-                Control::Slider {
-                    value,
-                    span: Some(span),
-                    ..
-                } => Some((value, span)),
-                _ => None,
-            })
+            .filter_map(|child| self.nodes[child].range_thumb())
             .collect();
         let [(low, span), (high, _)] = thumbs[..] else {
             return;
@@ -614,17 +547,6 @@ impl Context {
             .editor
             .as_ref()
             .and_then(|editor| editor.selected_text())
-    }
-}
-
-/// Where a slider's track runs: along the bottom of its box, inset to leave
-/// room for the thumb at either end.
-pub(super) fn slider_track(bounds: Rect) -> Rect {
-    Rect {
-        x: bounds.x + 12.0,
-        y: bounds.y + bounds.height - 17.0,
-        width: (bounds.width - 24.0).max(1.0),
-        height: 4.0,
     }
 }
 

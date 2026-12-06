@@ -54,6 +54,18 @@ pub(crate) trait WidgetKind: WidgetValue + Any + Debug + Send + Sync {
         None
     }
 
+    /// For a thumb that sits on a track wider than its own range, such as
+    /// one of a range slider's, the range of the whole track.
+    fn track_span(&self) -> Option<(f64, f64)> {
+        None
+    }
+
+    /// Takes a number that input asks for, snapped and clamped as the widget
+    /// does, and answers it when that changes what the widget holds.
+    fn set_number(&mut self, _number: f64) -> Option<f64> {
+        None
+    }
+
     /// Where an animated thumb is heading, from 0 to 1: the kernel eases
     /// the painted thumb toward it with the style's transition, and paints
     /// with how far it has got, [`PaintCx::knob`].

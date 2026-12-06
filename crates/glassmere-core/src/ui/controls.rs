@@ -7,17 +7,14 @@ use super::*;
 use crate::{
     Length, MenuItem,
     app::Handler,
-    controls::slider_value,
     editor::{single_line, single_line_owned},
 };
-use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
 use alloc::string::ToString;
 use alloc::vec;
 use alloc::vec::Vec;
-use core::ops::RangeInclusive;
 
 /// What makes a text field a number or autocomplete field.
 #[derive(Default)]
@@ -219,54 +216,6 @@ impl<'a, M: 'static> Ui<'a, M> {
                 password: extra.password,
             },
         })
-    }
-
-    /// A slider showing `value` over `range`: a drag sends `on_change` of
-    /// the value it reaches, snapped to `step`.
-    #[track_caller]
-    pub fn slider(
-        &mut self,
-        label: impl Into<String>,
-        value: f64,
-        range: RangeInclusive<f64>,
-        step: f64,
-        on_change: impl Fn(f64) -> M + 'static,
-    ) -> Response<'a> {
-        let (min, max) = (*range.start(), *range.end());
-        if !(min.is_finite() && max.is_finite() && min < max && step.is_finite() && step > 0.0) {
-            self.misuse("slider requires finite ordered bounds and a positive step".to_owned());
-            return Response::default();
-        }
-        let key = self.next_key();
-        let label = label.into();
-        let value = slider_value(value, min, max, step);
-        let response = self.control(
-            key,
-            Kind::Slider,
-            format!("{label}: {value:.2}"),
-            Style {
-                width: Length::Px(280.0),
-                // A narrower box takes the track with it, rather than
-                // cutting off its end and the thumb there.
-                max_width: Length::Percent(1.0),
-                height: Length::Px(64.0),
-                padding: 10.0,
-                ..Style::button()
-            },
-            Control::Slider {
-                label,
-                value,
-                min,
-                max,
-                step,
-                span: None,
-            },
-        );
-        self.set_handler(Handler::Map(Box::new(move |update| match update {
-            ControlUpdate::Number(number) => Some(on_change(slider_value(number, min, max, step))),
-            _ => None,
-        })));
-        response
     }
 
     /// A drop-down showing `selected` over `items`; a choice sends

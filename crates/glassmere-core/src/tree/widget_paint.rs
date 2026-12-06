@@ -8,19 +8,17 @@ use super::*;
 /// from.
 pub(crate) struct PaintCx<'a> {
     context: &'a Context,
+    id: NodeId,
     node: &'a Node,
     shown: crate::animation::Shown,
 }
 
 impl<'a> PaintCx<'a> {
-    pub(super) fn new(
-        context: &'a Context,
-        node: &'a Node,
-        shown: crate::animation::Shown,
-    ) -> Self {
+    pub(super) fn new(context: &'a Context, id: NodeId, shown: crate::animation::Shown) -> Self {
         Self {
             context,
-            node,
+            id,
+            node: &context.nodes[&id],
             shown,
         }
     }
@@ -44,6 +42,12 @@ impl<'a> PaintCx<'a> {
     /// Whether the node takes input; a disabled widget is drawn muted.
     pub(crate) fn enabled(&self) -> bool {
         self.node.enabled
+    }
+
+    /// Whether the node shows the focus ring: it has the focus, and the
+    /// keyboard brought it there.
+    pub(crate) fn focus_ring_shown(&self) -> bool {
+        self.context.ring_shown(self.id)
     }
 
     /// The window's theme.

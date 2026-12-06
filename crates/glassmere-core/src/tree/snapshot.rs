@@ -107,18 +107,6 @@ impl Context {
                 _ => node.custom.as_ref().and_then(|widget| widget.semantics.selected),
             },
             numeric: match node.control {
-                Control::Slider {
-                    value,
-                    min,
-                    max,
-                    step,
-                    ..
-                } => Some(NumericValue {
-                    value,
-                    min,
-                    max,
-                    step,
-                }),
                 Control::TextInput { number, .. } => number,
                 Control::Widget(ref widget) => widget.numeric(),
                 Control::Sizer { size, min, max, .. } => Some(NumericValue {
