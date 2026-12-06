@@ -160,7 +160,7 @@ impl Context {
                     rtl: row.resolved.rtl(),
                 })
             });
-        let node = self.nodes.live_mut(id);
+        let node = live_mut(&mut self.nodes, id);
         let layout = self.layout.layout(node.layout_id).expect(TAFFY_NODE);
         node.bounds = Rect {
             x: origin.x + layout.location.x,
@@ -410,7 +410,7 @@ impl Context {
         self.add_damage(node.clip);
         let mut next = Some(id);
         while let Some(id) = next {
-            let node = self.nodes.live_mut(id);
+            let node = live_mut(&mut self.nodes, id);
             next = node.parent;
             match node.paint_cache.take() {
                 Some(chunk) => {
@@ -542,7 +542,7 @@ impl Context {
             return chunk.clone();
         }
         self.stats.paint_nodes += 1;
-        self.nodes.live_mut(id).painted_frame = self.frame;
+        live_mut(&mut self.nodes, id).painted_frame = self.frame;
         // What the chunk of this node was before its paint was invalidated.
         // The new chunk is written over it when nothing else holds it, which
         // saves the allocations of the chunk, its primitives and its text.
@@ -580,7 +580,7 @@ impl Context {
             || strip_clip.is_some_and(|clip| clip.width <= 0.0 || clip.height <= 0.0)
         {
             let chunk = PaintChunk::new(Vec::new(), 0, Vec::new()).put_in(spare);
-            self.nodes.live_mut(id).paint_cache = Some(chunk.clone());
+            live_mut(&mut self.nodes, id).paint_cache = Some(chunk.clone());
             return chunk;
         }
         let target = self.appearance(id, &self.nodes[&id]);
@@ -746,7 +746,7 @@ impl Context {
             scene.primitives.shrink_to(room);
         }
         let chunk = PaintChunk::new(scene.primitives, split, children).put_in(spare);
-        self.nodes.live_mut(id).paint_cache = Some(chunk.clone());
+        live_mut(&mut self.nodes, id).paint_cache = Some(chunk.clone());
         chunk
     }
 

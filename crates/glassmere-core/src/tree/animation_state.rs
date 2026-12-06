@@ -165,7 +165,7 @@ impl Context {
     pub(super) fn displayed(&mut self, id: NodeId, target: Shown) -> Displayed {
         let now = self.now;
         let reduced = self.reduced_motion;
-        let node = self.nodes.live_mut(id);
+        let node = live_mut(&mut self.nodes, id);
         let bounds = node.bounds;
         let animated = node.style.transition.is_some() || node.style.animation.is_some();
         if node.anim.is_none() && !animated {
@@ -301,7 +301,7 @@ impl Context {
             return;
         }
         let now = self.now;
-        let node = self.nodes.live_mut(id);
+        let node = live_mut(&mut self.nodes, id);
         let Some(transition) = node.style.layout_transition.as_deref().copied() else {
             return;
         };

@@ -57,7 +57,7 @@ impl Context {
                     rtl: row.resolved.rtl(),
                 })
             });
-        let node = self.nodes.live_mut(id);
+        let node = live_mut(&mut self.nodes, id);
         let layout = self.layout.layout(node.layout_id).unwrap();
         node.bounds = Rect {
             x: origin.x + layout.location.x,
@@ -197,7 +197,7 @@ impl Context {
                 ..bounds
             }
         });
-        let node = self.nodes.live_mut(id);
+        let node = live_mut(&mut self.nodes, id);
         if old_bounds != node.bounds {
             self.diagnostic.bounds_changed = true;
         }
@@ -691,7 +691,7 @@ fn gallery(direction: Direction) {
     for path in [&["outer"][..], &["list"], &["tabs", "$strip"]] {
         twins.each(|context| {
             let id = context.find(path).unwrap();
-            let scroll = &mut context.nodes.live_mut(id).scroll;
+            let scroll = &mut live_mut(&mut context.nodes, id).scroll;
             scroll.maximum = 99.0;
             scroll.maximum_x = 99.0;
             context.refresh_bounds(context.size);
@@ -704,7 +704,7 @@ fn gallery(direction: Direction) {
     twins.each(|context| {
         for index in 0..12 {
             let id = context.find(&["boxes", &format!("box{index}")]).unwrap();
-            let node = context.nodes.live_mut(id);
+            let node = live_mut(&mut context.nodes, id);
             node.clip.x += 20.0;
             node.layout_rect.x += 5.0;
         }

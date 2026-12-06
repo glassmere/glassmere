@@ -85,7 +85,7 @@ impl Context {
         let frame = self.frame;
         let accent = self.theme.accent;
         for id in ids.iter().copied() {
-            let node = self.nodes.live_mut(id);
+            let node = live_mut(&mut self.nodes, id);
             let Control::RichText { runs, links } = &node.control else {
                 continue;
             };

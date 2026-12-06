@@ -68,7 +68,7 @@ impl Context {
         self.declared.set(0);
         self.declared_bytes.set(0);
         self.families.borrow_mut().clear();
-        self.nodes.live_mut(self.root).resolved = self.root_text();
+        live_mut(&mut self.nodes, self.root).resolved = self.root_text();
         let panics = self.misuse_panics();
         // The view measures through the same measurer the layout will use. It
         // is lent for the view alone: reconcile takes it back afterwards.
@@ -238,7 +238,7 @@ impl Context {
         if self.scene.size == size {
             return;
         }
-        let root = self.nodes.live_mut(self.root);
+        let root = live_mut(&mut self.nodes, self.root);
         root.style.width = Length::Px(size.width);
         root.style.height = Length::Px(size.height);
         let direction = self.direction;
@@ -683,7 +683,7 @@ impl Context {
             .get(&dock)
             .is_some_and(|panels| panels.get(panel) == Some(&id));
         if kept {
-            let node = self.nodes.live_mut(id);
+            let node = live_mut(&mut self.nodes, id);
             node.parent = None;
             let clip = node.clip;
             self.add_damage(clip);
@@ -745,7 +745,7 @@ impl Context {
     ) -> Vec<Element> {
         let frame = self.frame;
         self.attach_bound(id, element.seq);
-        let node = self.nodes.live_mut(id);
+        let node = live_mut(&mut self.nodes, id);
         // Declared again: observed now is what this declaration read.
         node.observed.set(node.observing.take());
         // Most nodes are declared as they were. Each of these comparisons
@@ -1086,7 +1086,7 @@ impl Context {
             .iter()
             .map(|id| (self.nodes[id].key.clone(), *id))
             .collect();
-        let node = self.nodes.live_mut(parent);
+        let node = live_mut(&mut self.nodes, parent);
         node.children = children;
         node.children_by_key = children_by_key;
         self.invalidate_paint(parent);
