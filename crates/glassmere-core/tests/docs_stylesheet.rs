@@ -14,7 +14,8 @@ fn a_shadow_is_offset_blur_then_an_optional_spread_then_the_colour_then_an_optio
         .shadow
         .unwrap();
     assert_eq!(shadow.offset, (1.0, 2.0));
-    assert_eq!((shadow.blur, shadow.spread, shadow.inset), (3.0, 4.0, true));
+    // The blur is CSS's radius, twice the standard deviation `blur` holds.
+    assert_eq!((shadow.blur, shadow.spread, shadow.inset), (1.5, 4.0, true));
     assert_eq!(shadow.color, Color(0, 0, 0, 128));
     let plain = *set("shadow", "0 4 12 #000000").unwrap().shadow.unwrap();
     assert_eq!((plain.spread, plain.inset), (0.0, false));

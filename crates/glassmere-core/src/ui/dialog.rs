@@ -58,6 +58,14 @@ impl<'a, M: 'static> Ui<'a, M> {
         if panel.padding == 0.0 {
             panel.padding = 20.0;
         }
+        // It floats over the window: a shadow and an edge set it apart.
+        if panel.shadow.is_none() {
+            panel.shadow = Some(alloc::boxed::Box::new(self.context.theme().dialog_shadow()));
+        }
+        if panel.border == 0.0 && panel.border_color.is_none() {
+            panel.border = 1.0;
+            panel.border_color = Some(self.context.theme().popup_border);
+        }
         let index = self.layers.len();
         let enabled = self.enabled;
         let mut child = self.scope(layer);

@@ -861,3 +861,93 @@ fn a_right_to_left_strip_mirrors_its_buttons_and_arrows() {
     let first = bounds(&driven.context, &["tabs", "$strip", "0"]);
     assert!((first.x + first.width - (strip.x + strip.width)).abs() < 0.5);
 }
+
+/// The theme's popup shadow and edge under an open drop-down list, which is
+/// rounded; and the theme's dialog shadow and edge on a dialog's panel.
+#[test]
+fn floating_panels_cast_the_themes_shadow_and_have_an_edge() {
+    let mut context = Context::new();
+    let view = |ui: &mut Ui<'_>| {
+        ui.keyed("pick", |ui| {
+            ui.combo_box("Theme", 0, &["Dark", "Light"], |_| ());
+        });
+    };
+    frame(&mut context, view);
+    click_at(&mut context, &["pick"]);
+    frame(&mut context, view);
+    let theme = context.theme().clone();
+    let shadows: Vec<_> = context
+        .scene()
+        .primitives
+        .iter()
+        .filter_map(|primitive| match primitive {
+            Primitive::Shadow {
+                color,
+                blur,
+                radius,
+                ..
+            } => Some((*color, *blur, *radius)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(shadows, [(theme.shadow, 8.0, 6.0)]);
+    assert!(context.scene().primitives.iter().any(|primitive| matches!(
+        primitive,
+        Primitive::Path { stroke: Some(stroke), .. } if stroke.color == theme.popup_border
+    )));
+
+    let mut context = Context::new();
+    frame(&mut context, |ui| {
+        ui.dialog(
+            "ask",
+            true,
+            glassmere_core::DialogOptions::new("Delete?"),
+            |_| (),
+            |ui| ui.label("Gone for good."),
+        );
+    });
+    assert!(context.scene().primitives.iter().any(|primitive| matches!(
+        primitive,
+        Primitive::Shadow { color, blur, .. } if *color == theme.shadow && *blur == 16.0
+    )));
+}
+
+/// A change to a node that casts a shadow repaints as far as the shadow
+/// reaches, not only its box.
+#[test]
+fn repainting_a_node_with_a_shadow_damages_where_the_shadow_falls() {
+    let mut context = Context::new();
+    let card = |on: bool| {
+        move |ui: &mut Ui<'_>| {
+            ui.keyed("card", |ui| {
+                ui.column(
+                    Style::default()
+                        .width(Length::Px(100.0))
+                        .height(Length::Px(60.0))
+                        .margin(100.0)
+                        .background(if on {
+                            glassmere_scene::Color::rgb(200, 0, 0)
+                        } else {
+                            glassmere_scene::Color::rgb(0, 0, 200)
+                        })
+                        .shadow(glassmere_core::Shadow::lift(
+                            glassmere_scene::Color(0, 0, 0, 100),
+                            10.0,
+                            0.0,
+                        )),
+                    |_| {},
+                );
+            });
+        }
+    };
+    frame(&mut context, card(false));
+    frame(&mut context, card(true));
+    let card = bounds(&context, &["card"]);
+    let damaged = context.damage_regions();
+    assert!(
+        damaged.iter().any(|rect| rect.x <= card.x - 30.0
+            && rect.y <= card.y - 30.0
+            && rect.x + rect.width >= card.x + card.width + 30.0),
+        "{damaged:?} does not reach 30 px past {card:?}"
+    );
+}

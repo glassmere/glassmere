@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `Theme::popup_border` and `Theme::shadow`, with the tokens `popup-border` and `shadow`: the edge and the shadow colour of what floats over the window. A program that builds `Theme` without `..Theme::dark()` or another theme needs the new fields.
 - A built-in icon set. `glassmere::icons` has 83 icons from [Lucide](https://lucide.dev) (ISC licence, kept in `crates/glassmere/icons/LICENSE-Lucide.txt`) for files, editing, navigation, states, media, text formatting and the rest, each a function such as `icons::save()` that returns the same `Icon` every time it is called, so it can be called in the view; `icons::ALL` lists them by name. Needs the `images` feature, which is on by default. See the [widgets guide](docs/widgets.md).
 - Typed dates and a time field. `Ui::date_input` is a date field that can be typed in the locale's short form or as `2026-09-21`, beside a button that opens the calendar of `Ui::date_picker`; `Ui::time_input` and `TimeInput` take a time of day typed as `14:05`, `1405` or `2pm`, and list the day's times a step apart as the user types. Both send `Option`, so clearing the field sends `None`. `Time::new` builds a checked time. The calendar button's name is the built-in message `glassmere-date-calendar`. See the [widgets guide](docs/widgets.md) and `examples/dates.rs`.
 - A colour picker. `Ui::color_picker(ColorPicker::new("Accent"), color, on_change)` has swatches, hue, saturation and brightness sliders (and opacity with `ColorPicker::alpha`), a preview and a hex field that keeps half-typed text, as Qt's `QColorDialog` and GTK's colour chooser do; `Ui::color_button` is a swatch that opens it in a popover. Every part is keyboard-reachable and named for assistive technology, and the names are built-in messages (`glassmere-color-hue` and the like) with Czech and German translations. See the [widgets guide](docs/widgets.md) and `examples/theming.rs`.
@@ -75,6 +76,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- A stylesheet's `shadow: x y blur ...` reads `blur` as CSS's `box-shadow` does, as the blur radius, which is twice the standard deviation `Shadow::blur` holds. A value copied from CSS now looks as it does in a browser; one written for 0.1.9 draws twice as sharp, so double it to keep the old look.
 - A slider's and a range slider's caption shows as many decimals as the step has: "Volume: 50" for a step of 1 and "Opacity: 0.35" for 0.05, where it always showed two ("Volume: 50.00"). The accessible value is unchanged.
 - `Cargo.lock` takes `zbus_xml` 5.2.1, which drops the `quick-xml` 0.38 that two advisories (a quadratic-time attribute check, and unbounded namespace allocation) name. It reached the build through Linux accessibility. CI now runs `cargo deny` against `deny.toml` for advisories, licenses, duplicate-source and registry rules.
 - A newer `Effects::spawn` job under a key supersedes the older job under that key whatever types of value they send. Before, only jobs that sent the same type were superseded, although `cancel(key)` reached both. The docs of `spawn`, `cancel`, `running` and `channel` say that a result arrives in the next batch beside whatever else is waiting, not in a batch of its own.
@@ -124,6 +126,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Drop-down lists, menus, popovers, tooltips and dialogs cast a shadow and have a 1 px edge in `popup_border`, and drop-down lists and menus are rounded, with rounded highlights. They were flat, so a white menu or tooltip in the light theme had no visible edge, and a popover over a dialog blended into it. A style's own shadow or border replaces them.
+- Changing a node that casts a shadow repaints as far as the shadow reaches. Only its box was repainted, so a shadow that changed or moved could leave a stale edge behind.
 - What a scroll area with a border scrolls is cut inside the border, as CSS cuts overflow at the padding box. It was cut at the outside of the box, so rows slid over the border at the top and bottom.
 - Scrollbars keep 2 pixels from the border and from the ends of their track, the horizontal one stops short of the corner the vertical one runs into, and a thumb is at least 24 pixels long, where it was 12. Thumbs sat on the border and over the rounded corner, and the horizontal thumb could run under the vertical bar.
 - A slider's thumb answers the pointer: it grows a halo in the accent while the pointer is over it and a stronger one while it is dragged, as Chromium, Qt and GTK sliders do. It looked the same at rest, under the pointer and while dragged.
