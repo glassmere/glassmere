@@ -1,0 +1,295 @@
+//! One window of the application: its state, how it is made, and the files
+//! and timers it follows between frames. What it does with the platform, a
+//! frame and an event is in the submodules.
+
+mod events;
+mod redraw;
+mod requests;
+
+#[cfg(windows)]
+pub(crate) use requests::frame_shadow;
+
+use crate::{
+    AppOptions, ThemeChoice, desktop, hot, images, input, platform,
+    reduced_motion::{apply_system_motion, probe_system_motion},
+    wakeup::WakeHandle,
+    window::WindowState,
+};
+use glassmere_core::{Context, Theme};
+use glassmere_devtools::Recorder;
+use glassmere_scene::{Point, Primitive, Size};
+use std::{
+    cell::RefCell,
+    error::Error,
+    path::{Path, PathBuf},
+    rc::Rc,
+    time::{Duration, Instant},
+};
+use winit::keyboard::ModifiersState;
+
+pub(crate) struct Application {
+    pub(crate) options: AppOptions,
+    view: desktop::View,
+    pub(crate) context: Context,
+    /// The platform's menu, kept alive while it is shown. It comes before the
+    /// window, which drops after it, so that a menu bar is detached from a
+    /// window that is still there.
+    menu: Option<platform::NativeMenu>,
+    /// The menu the view declared with `Ui::set_menu`, and whether the
+    /// platform's menu bar was tried for it.
+    declared_menu: Option<glassmere_core::Menu>,
+    menu_attempted: bool,
+    /// The system's title bar was turned off because the view placed one of
+    /// its own.
+    frameless: bool,
+    pub(crate) state: Option<WindowState>,
+    pub(crate) modifiers: ModifiersState,
+    pub(crate) error: Option<Box<dyn Error>>,
+    frames: u64,
+    accessibility_requested: bool,
+    pub(crate) clipboard: Rc<RefCell<input::HostClipboard>>,
+    restore_focus: Option<glassmere_core::NodeId>,
+    pub(crate) close_requested: bool,
+    pointer: Point,
+    /// Whether the pointer is in this window: set when winit reports a
+    /// position inside it, cleared when winit says the pointer left. The
+    /// desktop reads it to say which screen the pointer is on.
+    pub(crate) pointer_inside: bool,
+    pub(crate) logical_size: Size,
+    pub(crate) recorder: Recorder,
+    pub(crate) inspector_requested: bool,
+    /// Inspector decorations painted after the scene, in logical coordinates.
+    overlay: Vec<Primitive>,
+    overlay_dirty: bool,
+    poller: hot::Poller,
+    images: images::ImageFiles,
+    schedule: hot::Schedule,
+    /// The development runner may ask this process to stop.
+    runner: bool,
+    /// The development runner asked this process to stop.
+    hot_stopping: bool,
+    retry_pending: bool,
+    /// Framework diagnostics already printed.
+    diagnostics_seen: usize,
+    /// A drag that was handed to the operating system and has not ended.
+    os_drag: Option<std::sync::mpsc::Receiver<glassmere_core::DragOutcome>>,
+    /// An in-app drag has left this window and the platform would not carry
+    /// it. The desktop decides whether another of its windows is under the
+    /// pointer.
+    pub(crate) drag_escaped: bool,
+    /// Font families already reported as missing, so each is said once.
+    families_seen: std::collections::HashSet<String>,
+    /// The system's answer this window last took, see `system_motion`.
+    motion_seen: usize,
+    /// The platform's tray icon, kept alive while it is shown.
+    tray: Option<platform::NativeTray>,
+    /// Where Windows is told the application's own maximize button is, so
+    /// that it offers its snap layouts over it.
+    #[cfg(windows)]
+    caption: Option<glassmere_win32::Caption>,
+    /// Some inspector is open, so the shared renderer profiles its frames.
+    pub(crate) profile_gpu: bool,
+    /// An inspector is looking at this window.
+    pub(crate) inspected: bool,
+    started: Instant,
+}
+
+impl Application {
+    pub(crate) fn new(
+        options: AppOptions,
+        view: desktop::View,
+        state: WindowState,
+        clipboard: Rc<RefCell<input::HostClipboard>>,
+        wake: WakeHandle,
+    ) -> Self {
+        let mut context = Context::new();
+        context.set_opened_files(opened_files());
+        let mut motion_seen = 0;
+        apply_system_motion(&mut context, &mut motion_seen, options.reduced_motion);
+        // A window that follows the system does not wait for its first focus
+        // when the probe at startup was skipped; the limit on probes keeps
+        // this from repeating.
+        probe_system_motion(&wake, options.reduced_motion);
+        context.set_caret_movement(options.caret_movement);
+        context.set_pressable_cursor(options.pressable_cursor);
+        context.set_direction(options.direction.resolve());
+        context.set_window_title(&options.title);
+        // `ToastSender::send` from any thread wakes the loop; the next frame shows the toast.
+        let toast_wake = wake.clone();
+        context.set_toast_wake(move || {
+            toast_wake.request_redraw();
+        });
+        Self {
+            options,
+            view,
+            context,
+            menu: None,
+            declared_menu: None,
+            menu_attempted: false,
+            frameless: false,
+            state: Some(state),
+            modifiers: ModifiersState::empty(),
+            error: None,
+            frames: 0,
+            accessibility_requested: false,
+            clipboard,
+            restore_focus: None,
+            close_requested: false,
+            pointer: Point::default(),
+            pointer_inside: false,
+            logical_size: Size::default(),
+            recorder: Recorder::new(256),
+            inspector_requested: false,
+            overlay: Vec::new(),
+            overlay_dirty: false,
+            poller: hot::Poller::default(),
+            images: images::ImageFiles::new(wake),
+            schedule: hot::Schedule::new(Instant::now()),
+            runner: hot::watching(),
+            hot_stopping: false,
+            retry_pending: false,
+            diagnostics_seen: 0,
+            os_drag: None,
+            drag_escaped: false,
+            families_seen: std::collections::HashSet::new(),
+            motion_seen,
+            tray: None,
+            #[cfg(windows)]
+            caption: None,
+            profile_gpu: false,
+            inspected: false,
+            started: Instant::now(),
+        }
+    }
+
+    pub(crate) fn sync_clock(&mut self) {
+        self.context.set_now(self.started.elapsed());
+    }
+
+    /// The earliest moment this window needs the loop to wake without input.
+    pub(crate) fn deadline(&self) -> Option<Instant> {
+        let now = Instant::now();
+        let wake = self.context.next_wake().map(|at| self.started + at);
+        let (files, rest) = self.follows();
+        let files = files.then(|| {
+            let settle = self.poller.settle_deadline(self.followed_paths());
+            self.schedule.files_next(now, settle)
+        });
+        let rest = rest.then(|| self.schedule.rest_next());
+        let retry = self.retry_pending.then(|| now + Duration::from_millis(100));
+        [wake, files, rest, retry].into_iter().flatten().min()
+    }
+
+    /// What this window has to look at: the stylesheet and watched files, and
+    /// image files and the runner's stop request.
+    fn follows(&self) -> (bool, bool) {
+        hot::tiers(
+            self.options.stylesheet.is_some(),
+            self.context.watched_paths().len(),
+            self.context.image_paths().len(),
+            self.runner,
+        )
+    }
+
+    /// The stylesheet and the files the view asked to watch.
+    fn followed_paths(&self) -> impl Iterator<Item = &Path> {
+        self.options
+            .stylesheet
+            .as_deref()
+            .into_iter()
+            .chain(self.context.watched_paths().iter().map(PathBuf::as_path))
+    }
+
+    /// Applies the OS preference when the window follows the system theme.
+    pub(crate) fn system_theme(&mut self, theme: Option<winit::window::Theme>) {
+        if self.options.theme == ThemeChoice::System {
+            self.context.set_theme(match theme {
+                Some(winit::window::Theme::Light) => Theme::light(),
+                _ => Theme::dark(),
+            });
+        }
+    }
+
+    /// Installs the configured stylesheet when it is new or changed on disk.
+    /// Returns whether a sheet was installed; parse errors keep the previous sheet.
+    pub(crate) fn load_stylesheet(&mut self) -> std::result::Result<bool, String> {
+        hot::install_stylesheet(
+            self.options.stylesheet.as_deref(),
+            &mut self.poller,
+            &mut self.context,
+            Instant::now(),
+        )
+    }
+
+    /// The tick for the stylesheet and watched files.
+    fn poll_followed(&mut self, now: Instant) {
+        let redraw = hot::follow(
+            self.options.stylesheet.as_deref(),
+            &mut self.poller,
+            &mut self.schedule,
+            &mut self.context,
+            now,
+        );
+        if redraw {
+            self.request_redraw();
+        }
+    }
+
+    /// The slow tick: image files and the development runner's stop request.
+    fn poll_rest(&mut self) {
+        self.images.request(&mut self.context, true);
+        if !self.hot_stopping && hot::stop_requested() {
+            self.hot_stopping = true;
+            self.hot_save();
+            self.close_requested = true;
+        }
+    }
+
+    /// Declares once more so the view can hand over its state, then writes it
+    /// with the window's geometry for the next start.
+    fn hot_save(&mut self) {
+        let Some(state) = &self.state else {
+            return;
+        };
+        if !self.view.saves_state() {
+            return;
+        }
+        self.context.set_now(self.started.elapsed());
+        let text = {
+            let shared = state.renderer.clone();
+            let mut shared = shared.borrow_mut();
+            self.view.hot_state(
+                &mut self.context,
+                self.logical_size,
+                shared.renderer.text_system(),
+            )
+        };
+        let scale = state.window.scale_factor() as f32;
+        let size = state.window.inner_size();
+        let window = state
+            .window
+            .outer_position()
+            .ok()
+            .filter(|_| size.width > 0 && size.height > 0)
+            .map(|position| hot::SavedWindow {
+                x: position.x,
+                y: position.y,
+                width: size.width as f32 / scale,
+                height: size.height as f32 / scale,
+            });
+        if let Err(error) = hot::save(window, &text) {
+            eprintln!("hot state not saved: {error}");
+        }
+    }
+}
+
+/// Files the operating system started the application with: the arguments
+/// that name something on disk. An association opens a file this way, and so
+/// does dragging one onto the executable.
+fn opened_files() -> Vec<PathBuf> {
+    std::env::args_os()
+        .skip(1)
+        .map(PathBuf::from)
+        .filter(|path| path.exists())
+        .collect()
+}

@@ -1,3 +1,5 @@
+//! Commands and their keyboard shortcuts: one action reachable from a button,
+//! a menu item, a shortcut and the command palette.
 use crate::Key;
 use alloc::format;
 use alloc::string::String;

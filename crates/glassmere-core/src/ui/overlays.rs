@@ -1,3 +1,7 @@
+//! Widgets that sit over or around other content: tooltips, context menus,
+//! popovers and the command palette. Tabs and split panes are declared
+//! here too.
+
 use super::*;
 use crate::{Align, Axis, Length, MenuItem, PopoverOptions, SplitOptions, Tab, TextInput, Tooltip};
 use alloc::borrow::ToOwned;

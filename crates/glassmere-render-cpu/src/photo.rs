@@ -97,7 +97,8 @@ pub(crate) fn retire(rasters: &mut HashMap<(u64, [u32; 2]), Raster>, frame: u64,
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{CpuRenderer, halved_side};
+    use crate::CpuRenderer;
+    use glassmere_scene::filter::halved_side;
     use glassmere_scene::{Color, Image, Primitive, Rect, Scene, Size};
     use glassmere_text::TextSystem;
 

@@ -1,6 +1,6 @@
 //! Image files for `Ui::image_file`: decoded on a background thread, watched
 //! for changes by modification time, delivered to the context on the UI thread.
-use crate::{WakeHandle, hot::Poller};
+use crate::{hot::Poller, wakeup::WakeHandle};
 use glassmere_core::Context;
 use std::collections::HashSet;
 use std::path::PathBuf;

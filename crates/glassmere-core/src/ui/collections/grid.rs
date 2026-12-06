@@ -1,0 +1,768 @@
+//! The data grid builder. It is one long declaration (header, filter row,
+//! body, footer, editor and column menu share its locals), so it has a file
+//! to itself.
+
+use super::*;
+use super::{DragSourceBuilder, DropTargetBuilder};
+// Needed where `core` lacks the method (the MSRV); unused where `core` has it.
+#[cfg(not(feature = "std"))]
+#[allow(unused_imports)]
+use crate::float::FloatExt as _;
+use crate::{
+    GridModel, GridMsg, GridState, Length, SortDirection, VirtualListOptions,
+    collection::{After, CollectionInput, CollectionKind, FilterNote},
+};
+use alloc::borrow::ToOwned;
+use alloc::boxed::Box;
+use alloc::format;
+use alloc::rc::Rc;
+use alloc::string::String;
+use alloc::string::ToString;
+use alloc::vec::Vec;
+
+impl<'a, Msg: 'static> Ui<'a, Msg> {
+    /// A virtual grid whose changes are sent as [`GridMsg`]s, shown from
+    /// `state`, which the view does not change. Dragging a header's end edge
+    /// sends `ResizeColumn`, a header clicked sends `Sort`, a header dropped
+    /// on another sends `MoveColumn`, the header menu sends `HideColumn`,
+    /// `ShowAllColumns`, `ResetColumns` or `FreezeColumns`, a
+    /// row chosen by pointer or keyboard sends `Select`, and typing in a
+    /// filter field sends `Filter`, which the grid turns into
+    /// `FiltersApplied` once typing pauses; filter text the application set
+    /// itself applies at once. Committing a cell edit sends `Edit`, and Enter
+    /// on a cell that cannot be edited sends `Activate`. The model's
+    /// [`footer`](GridModel::footer) rows are pinned under the body.
+    ///
+    /// The cell cursor, the sideways scroll and the cell being edited belong
+    /// to the grid's node, not to `state`. An edit stays open, showing its
+    /// draft, until the model's value for the cell differs from what it was
+    /// when the edit began, so a `set_cell` that refuses the value leaves the
+    /// editor open. Report the refusal with [`GridState::refuse_edit`] and the
+    /// editor shows it and accepts another commit; Escape cancels the edit.
+    /// Messages that follow a commit (the edit itself, the move to the next
+    /// row) are sent one batch later.
+    #[track_caller]
+    pub fn data_grid(
+        &mut self,
+        model: &impl GridModel,
+        state: &GridState,
+        options: VirtualListOptions,
+        on: impl Fn(GridMsg) -> Msg + 'static,
+    ) {
+        /// Width of the resize handle at the end of each header.
+        const SIZER: f32 = 5.0;
+        /// What one "Wider" or "Narrower" changes.
+        const WIDTH_STEP: f32 = 20.0;
+        let on: Rc<dyn Fn(GridMsg) -> Msg> = Rc::new(on);
+        let key = self.next_key();
+        let columns = model.columns().to_vec();
+        if columns.is_empty()
+            || !columns
+                .iter()
+                .all(|column| column.width.is_finite() && column.width > 0.0)
+        {
+            self.misuse("grid columns need finite positive widths".to_owned());
+            return;
+        }
+        // The same limits as a list or tree, checked before anything is
+        // declared. The rows' own check, made on the height that is left for
+        // them, then only has the extent of the model to add.
+        if let Err(message) = options.check(0.0) {
+            self.misuse(message.to_owned());
+            return;
+        }
+        let count = columns.len();
+        let visible = state.columns.visible(count);
+        let widths: Vec<f32> = visible
+            .iter()
+            .map(|column| state.columns.width(*column, columns[*column].width))
+            .collect();
+        let rtl = self.context.direction() == crate::Direction::Rtl;
+        // Menu entries name physical directions; the start is on the right in
+        // a right-to-left grid.
+        let (toward_start, toward_end) = if rtl {
+            ("glassmere-grid-move-right", "glassmere-grid-move-left")
+        } else {
+            ("glassmere-grid-move-left", "glassmere-grid-move-right")
+        };
+        let (toward_start, toward_end) = (
+            self.context.tr(toward_start, &[]),
+            self.context.tr(toward_end, &[]),
+        );
+        let invalid_number = self.context.tr("glassmere-number-invalid", &[]);
+        let domain = format!("grid-column:{}", key.describe());
+        let filterable = columns.iter().any(|column| column.filterable);
+        let rows = self
+            .context
+            .child(self.parent, &key, Kind::Column)
+            .and_then(|grid| {
+                self.context.child(
+                    Some(grid),
+                    &WidgetKey::Named("$rows".into()),
+                    Kind::Collection,
+                )
+            });
+
+        // The cursor, the sideways scroll and the open editor are the grid
+        // node's. What only a grid understands arrives in its inbox.
+        let mut grid = rows
+            .map(|rows| self.context.take_grid(rows))
+            .unwrap_or_default();
+        let selected = state.rows.selected();
+        // What the next batch is to send: the edits, and the row to go to.
+        let mut sends = Vec::new();
+        let mut inputs = core::mem::take(&mut grid.inbox);
+        if !self.enabled {
+            inputs.clear();
+        }
+        if !visible.contains(&grid.cursor) {
+            grid.cursor = visible[0];
+        }
+        let editable = columns
+            .get(grid.cursor)
+            .is_some_and(|column| column.editor.is_some());
+        let cursor_before = grid.cursor;
+        // Where the keyboard goes once this declaration is reconciled.
+        let (mut focus_editor, mut focus_rows) = (false, false);
+        for input in inputs {
+            let mut start = None;
+            match input {
+                // Enter opens an editable cell; elsewhere it activates the row.
+                CollectionInput::Activate if editable => start = Some(None),
+                CollectionInput::Activate => {
+                    if let Some(item) = selected
+                        && grid.edit.is_none()
+                    {
+                        sends.push(CollectionInput::Activated(item));
+                    }
+                }
+                CollectionInput::Cell { item, position } => {
+                    let Some(&column) = visible.get(position) else {
+                        continue;
+                    };
+                    // A second press on the current cell opens it.
+                    let again =
+                        grid.edit.is_none() && grid.cursor == column && grid.shown == Some(item);
+                    grid.cursor = column;
+                    start = again.then_some(None);
+                }
+                CollectionInput::Column(by) if grid.edit.is_none() => {
+                    let at = visible
+                        .iter()
+                        .position(|column| *column == grid.cursor)
+                        .unwrap_or(0);
+                    grid.cursor = visible[at.saturating_add_signed(by).min(visible.len() - 1)];
+                }
+                CollectionInput::ScrollX(delta) => {
+                    grid.scroll_x += if rtl { -delta } else { delta };
+                }
+                CollectionInput::Edit => start = Some(None),
+                CollectionInput::Type(text) => start = Some(Some(text)),
+                CollectionInput::EditKey { key, shift } => {
+                    let step = if shift { -1 } else { 1 };
+                    if key == crate::Key::Escape {
+                        grid.edit = None;
+                        focus_rows = true;
+                    } else {
+                        // Enter and Tab send the value first; a refused value
+                        // keeps the editor open and the cursor where it is.
+                        let after = if key == crate::Key::Enter {
+                            After::Row(step)
+                        } else {
+                            After::Column(step)
+                        };
+                        if commit_edit(
+                            model,
+                            &mut grid,
+                            &columns,
+                            &invalid_number,
+                            after,
+                            &mut sends,
+                            self.context,
+                        ) {
+                            finish_edit(after, &mut grid, &visible, &mut sends, &mut focus_rows);
+                        }
+                    }
+                }
+                _ => {}
+            }
+            if let Some(typed) = start
+                && grid.edit.is_none()
+            {
+                focus_editor |= begin_edit(
+                    self.context,
+                    model,
+                    &mut grid,
+                    &columns,
+                    selected,
+                    typed,
+                    &mut sends,
+                );
+            }
+        }
+        // A refusal the application reported answers the edit that waits for
+        // it: the editor stays, shows why, and can be committed again.
+        if state.refusals != grid.refusals_seen {
+            grid.refusals_seen = state.refusals;
+            if let (Some(edit), Some((item, column, message))) = (&mut grid.edit, &state.refusal)
+                && edit.waiting.is_some()
+                && edit.item == *item
+                && edit.column == *column
+            {
+                edit.error = Some(message.clone());
+                edit.waiting = None;
+            }
+        }
+        // An edit the model has taken is over.
+        if let Some(edit) = &grid.edit
+            && let Some(after) = edit.waiting
+            && model
+                .index_of(edit.item)
+                .is_none_or(|row| model.value(row, edit.column) != edit.original)
+        {
+            grid.edit = None;
+            finish_edit(after, &mut grid, &visible, &mut sends, &mut focus_rows);
+        }
+
+        // Filters: typing waits for a pause, which the kernel times; text the
+        // application set applies at once. The view reports what is pending.
+        let wanted = state.wanted_filters();
+        let pending = wanted.as_slice() != state.applied_filters();
+        let mut typed_filter = false;
+        // Which columns exist this frame. The first declaration does not know
+        // its width yet and shows everything; the next one knows.
+        let viewport = rows
+            .and_then(|rows| self.context.read_viewport(rows))
+            .map(|bounds| bounds.width);
+        if viewport.is_none() {
+            self.request_redraw();
+        }
+        let plan = ColumnPlan::new(
+            &visible,
+            &widths,
+            state.columns.frozen,
+            viewport.unwrap_or(f32::INFINITY),
+            &mut grid.scroll_x,
+            (grid.cursor != cursor_before).then_some(grid.cursor),
+            rtl,
+        );
+        let rows_focused = rows.is_some_and(|rows| self.context.focused() == Some(rows));
+        let theme = self.context.theme();
+        let (cursor_fill, error_fill, footer_fill) = (
+            theme.control_hover,
+            glassmere_scene::Color::rgb(120, 40, 48),
+            theme.control,
+        );
+        let footer = model.footer();
+        let layout = Rc::new(state.columns.clone());
+        let visible_shared = Rc::new(visible.clone());
+        // Set by the editor in its cell, applied after the rows are declared:
+        // a choice was picked, or the keyboard left the cell.
+        let (mut picked, mut left) = (false, false);
+        let sorted = state.sort;
+        self.group(
+            key,
+            Kind::Column,
+            {
+                let mut wrapper = Style {
+                    width: options.style.width,
+                    gap: 0.0,
+                    ..Style::default()
+                };
+                if options.fill {
+                    // The header and the footer take what they need and the
+                    // rows, which also grow, share the rest: the wrapper
+                    // has to be what the parent leaves, or they have none.
+                    wrapper.height = Length::Px(0.0);
+                    wrapper.min_height = Length::Px(0.0);
+                    wrapper.grow = 1.0;
+                    wrapper.shrink = 1.0;
+                }
+                wrapper
+            },
+            |ui| {
+                spread(
+                    ui,
+                    "$header",
+                    options.row_height,
+                    &plan,
+                    &mut |ui, position, column, width| {
+                        let descriptor = &columns[column];
+                        let direction = sorted
+                            .filter(|(selected, _)| *selected == column)
+                            .map(|(_, direction)| direction);
+                        let label = format!(
+                            "{}{}",
+                            descriptor.label,
+                            match direction {
+                                Some(SortDirection::Ascending) => " ↑",
+                                Some(SortDirection::Descending) => " ↓",
+                                None => "",
+                            }
+                        );
+                        let cell = Style {
+                            width: Length::Px(width),
+                            height: Length::Px(options.row_height),
+                            gap: 0.0,
+                            ..Style::default()
+                        };
+                        let text = |key: &str| ui.context.tr(key, &[]);
+                        let named = |key: &str| {
+                            ui.context
+                                .tr(key, &[("name", descriptor.label.as_str().into())])
+                        };
+                        let resize_label = named("glassmere-grid-resize");
+                        let item = |label: &str, enabled| crate::MenuItem {
+                            enabled,
+                            ..crate::MenuItem::new(label)
+                        };
+                        let flags = [
+                            position > 0,
+                            position + 1 < visible.len(),
+                            width < crate::GridColumns::MAX_WIDTH,
+                            width > crate::GridColumns::MIN_WIDTH,
+                            visible.len() > 1,
+                            visible.len() < count,
+                            true,
+                            state.columns.frozen != position + 1,
+                            state.columns.frozen > 0,
+                        ];
+                        let menu = [
+                            item(&toward_start, flags[0]),
+                            item(&toward_end, flags[1]),
+                            item(&text("glassmere-grid-wider"), flags[2]),
+                            item(&text("glassmere-grid-narrower"), flags[3]),
+                            item(&named("glassmere-grid-hide"), flags[4]),
+                            item(&text("glassmere-grid-show-all"), flags[5]),
+                            item(&text("glassmere-grid-reset"), flags[6]),
+                            item(&named("glassmere-grid-freeze"), flags[7]),
+                            item(&text("glassmere-grid-unfreeze"), flags[8]),
+                        ];
+                        // A pick sends what it does to the columns.
+                        let (on_pick, layout, visible_now) =
+                            (on.clone(), layout.clone(), visible_shared.clone());
+                        let default_width = descriptor.width;
+                        let pick = crate::app::Handler::Map(Box::new(move |update| {
+                            let ControlUpdate::Choice(index) = update else {
+                                return None;
+                            };
+                            if !flags.get(index).copied().unwrap_or(false) {
+                                return None;
+                            }
+                            let width = layout.width(column, default_width);
+                            let message = match index {
+                                0 | 1 => {
+                                    let mut next = (*layout).clone();
+                                    next.shift(count, column, if index == 0 { -1 } else { 1 });
+                                    GridMsg::MoveColumn(next.order)
+                                }
+                                2 => GridMsg::ResizeColumn(column, width + WIDTH_STEP),
+                                3 => GridMsg::ResizeColumn(column, width - WIDTH_STEP),
+                                4 => GridMsg::HideColumn(column),
+                                5 => GridMsg::ShowAllColumns,
+                                6 => GridMsg::ResetColumns,
+                                7 => {
+                                    let at = visible_now.iter().position(|other| *other == column);
+                                    GridMsg::FreezeColumns(at.map_or(0, |at| at + 1))
+                                }
+                                _ => GridMsg::FreezeColumns(0),
+                            };
+                            Some(on_pick(message))
+                        }));
+                        let domain = &domain;
+                        ui.at(column.to_string()).context_menu_with(
+                            &menu,
+                            cell.clone(),
+                            pick,
+                            |ui| {
+                                ui.row_at("$cell", cell.clone(), |ui| {
+                                    // Unnamed, so pointer-only: the menu is the keyboard path.
+                                    let payload = crate::DragPayload::Item {
+                                        domain: domain.clone(),
+                                        id: crate::ItemId(column as u64),
+                                    };
+                                    let grip = cell.clone().width(Length::Px(width - SIZER));
+                                    // The drop's handler follows: it takes only this
+                                    // grid's columns.
+                                    let target = DropTargetBuilder::new("", crate::DropKind::Item);
+                                    ui.at("$drop").drop_target(grip.clone(), target, |ui| {
+                                        let source = DragSourceBuilder::new("", payload);
+                                        ui.at("$drag").drag_source(grip, source, |ui| {
+                                            let sort = Style {
+                                                padding: 6.0,
+                                                radius: 0.0,
+                                                ..Style::button()
+                                            }
+                                            .width(Length::Px(width - SIZER))
+                                            .height(Length::Px(options.row_height));
+                                            ui.button_at("$sort", label, descriptor.sortable, sort);
+                                            if descriptor.sortable {
+                                                let next = if direction
+                                                    == Some(SortDirection::Ascending)
+                                                {
+                                                    SortDirection::Descending
+                                                } else {
+                                                    SortDirection::Ascending
+                                                };
+                                                ui.set_handler(crate::app::Handler::Message(on(
+                                                    GridMsg::Sort(column, next),
+                                                )));
+                                            }
+                                            ui.set_control(Control::GridCell {
+                                                row: 0,
+                                                column: position,
+                                                header: true,
+                                                sort: direction,
+                                            });
+                                        });
+                                    });
+                                    let arranged = state.columns.arranged(count);
+                                    let (drop_domain, visible_now, on_drop) =
+                                        (domain.clone(), visible.clone(), on.clone());
+                                    ui.set_handler(crate::app::Handler::Map(Box::new(
+                                        move |update| match update {
+                                            ControlUpdate::Drop(crate::DragPayload::Item {
+                                                domain: from,
+                                                id,
+                                            }) if from == drop_domain => {
+                                                Some(on_drop(GridMsg::MoveColumn(moved_order(
+                                                    &arranged,
+                                                    &visible_now,
+                                                    id.0 as usize,
+                                                    column,
+                                                ))))
+                                            }
+                                            _ => None,
+                                        },
+                                    )));
+                                    ui.push(Element {
+                                        style: Style::default()
+                                            .width(Length::Px(SIZER))
+                                            .height(Length::Px(options.row_height)),
+                                        enabled: ui.enabled,
+                                        control: Control::Sizer {
+                                            label: resize_label.clone(),
+                                            size: width,
+                                            min: crate::GridColumns::MIN_WIDTH,
+                                            max: crate::GridColumns::MAX_WIDTH,
+                                        },
+                                        ..Element::new(
+                                            WidgetKey::Named("$size".into()),
+                                            Kind::Divider,
+                                        )
+                                    });
+                                    let on_resize = on.clone();
+                                    ui.set_handler(crate::app::Handler::Map(Box::new(
+                                        move |update| match update {
+                                            ControlUpdate::Number(size) => Some(on_resize(
+                                                GridMsg::ResizeColumn(column, size as f32),
+                                            )),
+                                            _ => None,
+                                        },
+                                    )));
+                                });
+                            },
+                        );
+                    },
+                );
+                if filterable {
+                    spread(
+                        ui,
+                        "$filters",
+                        options.row_height,
+                        &plan,
+                        &mut |ui, _, column, width| {
+                            let descriptor = &columns[column];
+                            let field = Style {
+                                padding: 4.0,
+                                radius: 0.0,
+                                ..Style::button()
+                            }
+                            .width(Length::Px(width))
+                            .height(Length::Px(options.row_height));
+                            if descriptor.filterable {
+                                typed_filter |= ui
+                                    .context
+                                    .child(
+                                        ui.parent,
+                                        &WidgetKey::Named(column.to_string()),
+                                        Kind::TextInput,
+                                    )
+                                    .is_some_and(|id| ui.context.text_typed(id));
+                                let mut shown =
+                                    state.filters.get(&column).cloned().unwrap_or_default();
+                                ui.text_input_at(
+                                    column.to_string(),
+                                    ui.context.tr(
+                                        "glassmere-grid-filter",
+                                        &[("name", descriptor.label.as_str().into())],
+                                    ),
+                                    &mut shown,
+                                    &ui.context.tr("glassmere-filter-placeholder", &[]),
+                                    field,
+                                    None,
+                                );
+                                let on_filter = on.clone();
+                                ui.set_handler(crate::app::Handler::Field {
+                                    change: Some(Box::new(move |update| match update {
+                                        ControlUpdate::Text(text) => {
+                                            Some(on_filter(GridMsg::Filter { column, text }))
+                                        }
+                                        _ => None,
+                                    })),
+                                    submit: None,
+                                });
+                            } else {
+                                ui.label_at(
+                                    column.to_string(),
+                                    "",
+                                    field.background(glassmere_scene::Color::TRANSPARENT),
+                                );
+                            }
+                        },
+                    );
+                }
+                let header_rows = if filterable { 2.0 } else { 1.0 };
+                let nav = ui.rows(
+                    WidgetKey::named("$rows"),
+                    model,
+                    &state.rows,
+                    VirtualListOptions {
+                        height: (options.height
+                            - options.row_height * (header_rows + footer.len() as f32)
+                            - plan.bar_height())
+                        .max(1.0),
+                        ..options.clone()
+                    },
+                    CollectionKind::Grid,
+                    |ui, model, index, is_selected| {
+                        let item = model.item_id(index);
+                        spread(
+                            ui,
+                            "$cells",
+                            options.row_height,
+                            &plan,
+                            &mut |ui, position, column, width| {
+                                let cell = Style {
+                                    width: Length::Px(width),
+                                    height: Length::Px(options.row_height),
+                                    padding: 6.0,
+                                    ..Style::default()
+                                };
+                                let cursor = grid.cursor;
+                                if let Some(edit) = grid
+                                    .edit
+                                    .as_mut()
+                                    .filter(|edit| edit.item == item && edit.column == column)
+                                {
+                                    // The editor takes the cell's place.
+                                    let descriptor = &columns[column];
+                                    // A number cell is a number field: Up and Down,
+                                    // PageUp and PageDown, the wheel and assistive
+                                    // technology step its draft, which stays a draft
+                                    // until Enter or Tab stores it.
+                                    let number = if let Some(crate::CellEditor::Number(options)) =
+                                        &descriptor.editor
+                                    {
+                                        let from = match edit.original {
+                                            crate::CellValue::Number(number) => number,
+                                            _ => options.constrain(0.0),
+                                        };
+                                        let step = if options.step > 0.0 {
+                                            options.step
+                                        } else {
+                                            1.0
+                                        };
+                                        if let Some(steps) =
+                                            ui.take_steps(&WidgetKey::Named("$edit".into()))
+                                        {
+                                            let base = options
+                                                .parse_in(ui.context, &edit.text)
+                                                .unwrap_or(from);
+                                            let next = options.constrain(base + steps * step);
+                                            edit.text = options.bare_in(ui.context, next);
+                                            edit.error = None;
+                                        }
+                                        Some(crate::NumericValue {
+                                            value: options
+                                                .parse_in(ui.context, &edit.text)
+                                                .unwrap_or(from),
+                                            min: options.min,
+                                            max: options.max,
+                                            step,
+                                        })
+                                    } else {
+                                        None
+                                    };
+                                    let mut style = Style {
+                                        padding: 4.0,
+                                        radius: 0.0,
+                                        ..Style::button()
+                                    }
+                                    .width(Length::Px(width))
+                                    .height(Length::Px(options.row_height));
+                                    if edit.error.is_some() {
+                                        style.background = Some(error_fill);
+                                    }
+                                    let response = match &descriptor.editor {
+                                        Some(crate::CellEditor::Choice(choices)) => {
+                                            let choices: Vec<&str> =
+                                                choices.iter().map(String::as_str).collect();
+                                            let (response, changed) = ui.combo_box_at(
+                                                "$edit",
+                                                descriptor.label.clone(),
+                                                &mut edit.choice,
+                                                &choices,
+                                                style,
+                                            );
+                                            // Picking a choice is the whole edit.
+                                            picked |= changed;
+                                            response
+                                        }
+                                        _ => {
+                                            ui.text_input_at(
+                                                "$edit",
+                                                descriptor.label.clone(),
+                                                &mut edit.text,
+                                                "",
+                                                style,
+                                                number,
+                                            )
+                                            .0
+                                        }
+                                    };
+                                    if let Some(error) = &edit.error {
+                                        ui.tooltip(error.clone());
+                                    }
+                                    if focus_editor {
+                                        ui.request_focus("$edit");
+                                    }
+                                    // Leaving the cell any other way sends the value too.
+                                    left |= edit.focused && !response.focused;
+                                    edit.focused |= response.focused;
+                                    return;
+                                }
+                                let current = is_selected && column == cursor && rows_focused;
+                                ui.label_at(
+                                    column.to_string(),
+                                    model.cell(index, column),
+                                    Style {
+                                        background: current.then_some(cursor_fill),
+                                        ..cell
+                                    },
+                                );
+                                ui.set_control(Control::GridCell {
+                                    row: index,
+                                    column: position,
+                                    header: false,
+                                    sort: None,
+                                });
+                            },
+                        );
+                    },
+                );
+                ui.set_handler(rows_handler(on.clone(), nav));
+                if !footer.is_empty() {
+                    // Pinned under the body, in the same columns.
+                    ui.column_at("$footer", Style::default().gap(0.0), |ui| {
+                        for (index, texts) in footer.iter().enumerate() {
+                            spread(
+                                ui,
+                                &index.to_string(),
+                                options.row_height,
+                                &plan,
+                                &mut |ui, position, column, width| {
+                                    let text = texts.get(column).cloned().unwrap_or_default();
+                                    ui.label_at(
+                                        column.to_string(),
+                                        text,
+                                        Style {
+                                            width: Length::Px(width),
+                                            height: Length::Px(options.row_height),
+                                            padding: 6.0,
+                                            background: Some(footer_fill),
+                                            font_weight: Some(700),
+                                            ..Style::default()
+                                        },
+                                    );
+                                    ui.set_control(Control::GridCell {
+                                        row: model.len() + index,
+                                        column: position,
+                                        header: false,
+                                        sort: None,
+                                    });
+                                },
+                            );
+                        }
+                    });
+                }
+                plan.scrollbar(ui, rtl);
+                if focus_rows || core::mem::take(&mut grid.refocus) {
+                    ui.request_focus("$rows");
+                }
+            },
+        );
+        if picked || left {
+            let after = if picked {
+                After::Refocus
+            } else {
+                After::Nothing
+            };
+            if commit_edit(
+                model,
+                &mut grid,
+                &columns,
+                &invalid_number,
+                after,
+                &mut sends,
+                self.context,
+            ) {
+                // The combo box that had the keyboard is gone with the editor:
+                // the next declaration hands the keyboard back to the rows.
+                finish_edit(after, &mut grid, &visible, &mut sends, &mut focus_rows);
+                if picked {
+                    self.request_redraw();
+                }
+            }
+        }
+        let queued = !sends.is_empty();
+        // Filters this grid already sent and the application has not applied
+        // are not sent again, and do not keep frames coming.
+        let mut waiting = pending;
+        if let Some(rows) = rows {
+            if pending {
+                if typed_filter || self.context.grid_filters_waiting(rows) {
+                    self.context
+                        .note_grid_filters(rows, FilterNote::Waiting(wanted));
+                } else if self.context.grid_filters_sent(rows, &wanted) {
+                    self.context
+                        .note_grid_filters(rows, FilterNote::Sent(wanted));
+                    waiting = false;
+                } else {
+                    // Set from code: the model hears about it at once.
+                    self.context
+                        .queue_grid_input(rows, CollectionInput::FiltersDue);
+                    self.context
+                        .note_grid_filters(rows, FilterNote::Sent(wanted));
+                }
+            } else {
+                self.context.note_grid_filters(rows, FilterNote::Applied);
+            }
+            for input in sends.drain(..) {
+                self.context.queue_grid_input(rows, input);
+            }
+            grid.shown = selected;
+            self.context.put_grid(rows, grid);
+        }
+        // Frames until what was queued has been sent, and until the delay of
+        // typed filters is over.
+        if waiting || queued {
+            self.request_redraw();
+        }
+        self.set_control(Control::Grid {
+            label: options.label,
+            rows: model.len() + footer.len(),
+            columns: visible.len(),
+        });
+    }
+}

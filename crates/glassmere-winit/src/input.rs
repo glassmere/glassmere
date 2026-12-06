@@ -1,4 +1,8 @@
-use crate::Application;
+//! Keyboard and clipboard input of a window: winit key events become core
+//! events, text edits and editor commands, with the platform's shortcut
+//! modifier (Command on macOS, Ctrl elsewhere), and copy, cut and paste go
+//! through the system clipboard.
+use crate::application::Application;
 use glassmere_core::{
     Action, Clip, Context, EditorCommand, Event, Key, NodeId, Role, ShortcutKey, TextEdit, TextMove,
 };
@@ -10,6 +14,8 @@ use winit::{
     keyboard::{Key as WinitKey, ModifiersState, NamedKey},
 };
 
+/// What a key press comes to: an event for the window, or a clipboard
+/// operation the host carries out.
 enum Command {
     Input(Event),
     Copy,
@@ -17,6 +23,9 @@ enum Command {
     Paste,
 }
 
+/// The window lost or regained the keyboard. Losing it remembers the focused
+/// node in `restore` and tells the context; regaining it focuses that node
+/// again unless something else took focus meanwhile.
 pub(super) fn window_focus(
     context: &mut Context,
     restore: &mut Option<NodeId>,
@@ -103,6 +112,9 @@ fn editor_command(key: &WinitKey, modifiers: ModifiersState) -> Option<EditorCom
     }
 }
 
+/// What a pressed key means. `text` is what the key would type, `editing`
+/// whether a text field has the focus, and `composing` whether an input
+/// method is composing, which then owns all keys but Escape and Tab.
 fn pressed(
     key: &WinitKey,
     text: Option<&str>,

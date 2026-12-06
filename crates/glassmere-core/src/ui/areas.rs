@@ -1,3 +1,7 @@
+//! Widgets the application supplies the behaviour of: custom widgets and
+//! GPU views, drag sources and drop targets, gesture areas and event
+//! areas, with the builders that carry the messages they send.
+
 use super::*;
 use alloc::boxed::Box;
 use alloc::string::String;

@@ -1,3 +1,7 @@
+//! Images in the tree: the files a declaration asks for and the host
+//! decodes and delivers, the frame an animated image shows and when it next
+//! changes, and painting an image node or a style's background image.
+
 use super::*;
 use crate::{ImageSource, ImageTint};
 use alloc::vec::Vec;

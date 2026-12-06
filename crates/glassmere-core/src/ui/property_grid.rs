@@ -1,3 +1,8 @@
+//! The property grid: a two-column editor of named values with a filter,
+//! collapsible groups and one row per property, declared through the
+//! `PropertyGrid` builder. A grid with a height scrolls and declares only
+//! the rows in view, which is why its rows and headers are all one height.
+
 use super::collections::realized_rows;
 use super::controls::FieldExtra;
 use super::*;

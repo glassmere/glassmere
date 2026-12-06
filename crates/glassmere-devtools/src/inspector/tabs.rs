@@ -1,0 +1,606 @@
+//! The body of each inspector tab. The Tree, Events and Frames tabs read the
+//! inspector's list state and so are methods of `Inspector`; the others need
+//! only the model.
+
+use super::details::details;
+use super::rows::{EventRows, FrameRows, Rows};
+use super::{ACCENT, Inspector, InspectorMsg, MUTED};
+use crate::model::{InspectorModel, Tab};
+use crate::record::{FrameRecord, millis};
+use glassmere_core::{Button, Label};
+use glassmere_core::{Length, NodeId, StateKind, Style, TextWrap, Ui, VirtualListOptions};
+use glassmere_scene::{Affine, Color};
+use std::time::Duration;
+
+impl Inspector {
+    /// The Tree and Accessibility tabs: the node list and the selected node.
+    pub(super) fn nodes_tab(
+        &self,
+        ui: &mut Ui<'_, InspectorMsg>,
+        model: &InspectorModel,
+        width: f32,
+        list_height: f32,
+    ) {
+        let accessibility = self.tab == Tab::Accessibility;
+        let selected = self.tree.selected().map(|id| NodeId(id.0));
+        let tree_width = (width * 0.56).floor();
+        let options = VirtualListOptions {
+            label: "Nodes".into(),
+            height: list_height,
+            row_height: 24.0,
+            style: Style {
+                width: Length::Px(tree_width),
+                ..Style::default()
+            },
+            ..VirtualListOptions::default()
+        };
+        let hint = Label::new(
+            "Select a node. Arrows move, Right/Left expand and collapse. Orange rows changed in \
+             the last declaration; ▮ marks a repainted node.",
+        )
+        .style(Style {
+            font_size: Some(13.0),
+            foreground: Some(MUTED),
+            width: Length::Percent(1.0),
+            wrap: TextWrap::Word,
+            ..Style::default()
+        });
+        ui.keyed("body", |ui| {
+            let layout = Style::default().gap(12.0).width(Length::Percent(1.0));
+            ui.row(layout, |ui| {
+                let rows = Rows::new(model, &self.collapsed, accessibility);
+                ui.keyed("tree", |ui| {
+                    ui.tree_view_with(
+                        &rows,
+                        &self.tree,
+                        options,
+                        InspectorMsg::Tree,
+                        |ui, rows, index, _| {
+                            let node = rows.node(index);
+                            let changed = !node.details.changed.is_empty();
+                            ui.keyed("label", |ui| {
+                                ui.label(Label::new(rows.text(index)).style(Style {
+                                    width: Length::Percent(1.0),
+                                    padding: 4.0,
+                                    font_size: Some(13.0),
+                                    foreground: changed.then_some(Color::rgb(255, 196, 96)),
+                                    ..Style::default()
+                                }))
+                            });
+                        },
+                    )
+                });
+                let side = Style::default()
+                    .gap(4.0)
+                    .width(Length::Px(width - tree_width - 12.0));
+                ui.keyed("details", |ui| {
+                    ui.column(side, |ui| match selected.and_then(|id| model.node(id)) {
+                        Some(node) => details(ui, model, node),
+                        None => ui.keyed("hint", |ui| ui.label(hint)),
+                    })
+                });
+            });
+        });
+    }
+
+    pub(super) fn events_tab(
+        &self,
+        ui: &mut Ui<'_, InspectorMsg>,
+        model: &InspectorModel,
+        mono: &Style,
+        list_height: f32,
+    ) {
+        let rows = EventRows(&model.events);
+        let options = VirtualListOptions {
+            label: "Events".into(),
+            height: list_height,
+            row_height: 22.0,
+            ..VirtualListOptions::default()
+        };
+        ui.keyed("events", |ui| {
+            ui.virtual_list_with(
+                &rows,
+                &self.events,
+                options,
+                InspectorMsg::Events,
+                |ui, rows, index, _| {
+                    let event = &rows.0[index];
+                    let shade = if event.handled { Color::WHITE } else { MUTED };
+                    let text = format!(
+                        "f{:<6} {} {}",
+                        event.frame,
+                        if event.handled { "●" } else { "○" },
+                        event.description
+                    );
+                    ui.keyed("label", |ui| {
+                        ui.label(Label::new(text).style(Style {
+                            foreground: Some(shade),
+                            ..mono.clone()
+                        }))
+                    });
+                },
+            )
+        });
+    }
+
+    pub(super) fn frames_tab(
+        &self,
+        ui: &mut Ui<'_, InspectorMsg>,
+        model: &InspectorModel,
+        mono: &Style,
+        list_height: f32,
+    ) {
+        let count = model.frames.len().max(1) as f64;
+        let average = |pick: fn(&FrameRecord) -> Duration| {
+            model
+                .frames
+                .iter()
+                .map(pick)
+                .sum::<Duration>()
+                .as_secs_f64()
+                * 1000.0
+                / count
+        };
+        let summary = format!(
+            "{} frames recorded  ·  average declare {:.2} ms  ·  layout {:.2}  ·  paint {:.2}  ·  \
+             shaping {:.2}  ·  render {:.2}  ·  total {:.2}",
+            model.frames.len(),
+            average(|frame| frame.stats.declare),
+            average(|frame| frame.stats.layout),
+            average(|frame| frame.stats.paint),
+            average(|frame| frame.stats.shaping),
+            average(|frame| frame.render),
+            average(|frame| frame.total)
+        );
+        ui.keyed("summary", |ui| ui.label(summary));
+        ui.keyed("actions", |ui| {
+            ui.row(Style::default().gap(8.0), |ui| {
+                ui.keyed("export", |ui| {
+                    ui.button(Button::new("Export CSV").on_click(InspectorMsg::ExportCsv))
+                });
+                if let Some(path) = &model.export_path {
+                    ui.keyed("path", |ui| {
+                        let text = match path.strip_prefix("failed: ") {
+                            Some(error) => format!("Export failed: {error}"),
+                            None => format!("Written to {path}"),
+                        };
+                        ui.label(Label::new(text).style(Style {
+                            font_size: Some(13.0),
+                            foreground: Some(MUTED),
+                            ..Style::default()
+                        }))
+                    });
+                }
+            })
+        });
+        ui.keyed("columns", |ui| {
+            ui.label(Label::new(FrameRecord::SUMMARY_HEADER).style(Style {
+                foreground: Some(MUTED),
+                ..mono.clone()
+            }))
+        });
+        let rows = FrameRows(&model.frames);
+        let options = VirtualListOptions {
+            label: "Frames".into(),
+            height: (list_height - 96.0).max(120.0),
+            row_height: 22.0,
+            ..VirtualListOptions::default()
+        };
+        ui.keyed("frames", |ui| {
+            ui.virtual_list_with(
+                &rows,
+                &self.frames,
+                options,
+                InspectorMsg::Frames,
+                |ui, rows, index, _| {
+                    ui.keyed("label", |ui| {
+                        ui.label(Label::new(rows.0[index].summary()).style(mono.clone()))
+                    });
+                },
+            )
+        });
+    }
+}
+
+pub(super) fn diagnostics_tab(
+    ui: &mut Ui<'_, InspectorMsg>,
+    model: &InspectorModel,
+    mono: &Style,
+    list_height: f32,
+) {
+    if model.diagnostics.is_empty() {
+        ui.keyed("none", |ui| {
+            ui.label(
+                Label::new("No framework diagnostics. Checks run in debug builds.").style(Style {
+                    foreground: Some(MUTED),
+                    ..mono.clone()
+                }),
+            )
+        });
+    }
+    let list = Style {
+        width: Length::Percent(1.0),
+        height: Length::Px(list_height),
+        gap: 6.0,
+        ..Style::default()
+    };
+    ui.keyed("diagnostics", |ui| {
+        ui.scroll(list, |ui| {
+            for (index, entry) in model.diagnostics.iter().enumerate() {
+                // Selecting an entry shows its node in the tree.
+                let title = format!(
+                    "{:?}  ·  {}  ·  ×{}",
+                    entry.kind,
+                    if entry.path.is_empty() {
+                        "(window)"
+                    } else {
+                        entry.path.as_str()
+                    },
+                    entry.count
+                );
+                let entry_style = Style {
+                    width: Length::Percent(1.0),
+                    padding: 6.0,
+                    ..Style::button()
+                };
+                let button = Button::new(title)
+                    .enabled(entry.node.is_some())
+                    .style(entry_style);
+                let button = match entry.node {
+                    Some(node) => button.on_click(InspectorMsg::ShowNode(node)),
+                    None => button,
+                };
+                ui.keyed(format!("entry-{index}"), |ui| ui.button(button));
+                let message = Label::new(entry.message.clone()).style(Style {
+                    font_size: Some(12.0),
+                    foreground: Some(MUTED),
+                    width: Length::Percent(1.0),
+                    wrap: TextWrap::Word,
+                    ..Style::default()
+                });
+                ui.keyed(format!("message-{index}"), |ui| ui.label(message));
+            }
+        })
+    });
+}
+
+/// What the window holds on the CPU, and the layers of its last scene.
+pub(super) fn scene_tab(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, mono: &Style) {
+    let memory = &model.memory;
+    let kb = |bytes: usize| format!("{:.1} kB", bytes as f64 / 1024.0);
+    for (index, line) in [
+        format!(
+            "{} nodes  ·  {} flat  ·  {} of text and keys",
+            memory.nodes,
+            kb(memory.node_bytes),
+            kb(memory.text_bytes)
+        ),
+        format!(
+            "{} primitives in the scene  ·  {}",
+            memory.scene_primitives,
+            kb(memory.scene_bytes)
+        ),
+        format!(
+            "{} paint caches holding {} primitives",
+            memory.cached_nodes, memory.cached_primitives
+        ),
+        format!(
+            "{} images decoded  ·  {}",
+            memory.images,
+            kb(memory.image_bytes)
+        ),
+        "The layout engine's own arena, the allocator's overhead and the glyph atlas are not \
+         counted here; the atlas lives on the GPU."
+            .to_owned(),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        ui.keyed(format!("memory-{index}"), |ui| {
+            ui.label(Label::new(line).style(Style {
+                foreground: Some(if index == 4 { MUTED } else { ACCENT }),
+                width: Length::Percent(1.0),
+                wrap: TextWrap::Word,
+                ..mono.clone()
+            }))
+        });
+    }
+    if model.layers.is_empty() {
+        ui.keyed("no-layers", |ui| {
+            ui.label(
+                Label::new(
+                    "No layers in the last scene. One is made by an opacity or a transform.",
+                )
+                .style(Style {
+                    foreground: Some(MUTED),
+                    ..mono.clone()
+                }),
+            )
+        });
+        return;
+    }
+    ui.keyed("layers", |ui| {
+        ui.scroll(
+            Style {
+                width: Length::Percent(1.0),
+                height: Length::Px((model.viewport.height - 260.0).max(120.0)),
+                gap: 2.0,
+                ..Style::default()
+            },
+            |ui| {
+                for (index, layer) in model.layers.iter().enumerate() {
+                    let moved = layer.transform != Affine::IDENTITY;
+                    ui.keyed(format!("layer-{index}"), |ui| {
+                        ui.label(Label::new(format!(
+                        "{}{:.0}x{:.0} at {:.0},{:.0}  ·  {} primitives  ·  opacity {:.2}{}",
+                        "  ".repeat(layer.depth),
+                        layer.bounds.width,
+                        layer.bounds.height,
+                        layer.bounds.x,
+                        layer.bounds.y,
+                        layer.primitives,
+                        layer.opacity,
+                        if moved { "  ·  transformed" } else { "" }
+                    )).style(mono.clone()))
+                    });
+                }
+            },
+        )
+    });
+}
+
+/// The reactive store: what it holds, what each derived value read, and what
+/// moved last. Empty until the window calls `Ui::observe`.
+pub(super) fn state_tab(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, mono: &Style) {
+    if model.state.is_empty() {
+        ui.keyed("none", |ui| {
+            ui.label(
+                Label::new(
+                    "No reactive store observed. Call Ui::observe(&store) in the window's view.",
+                )
+                .style(Style {
+                    foreground: Some(MUTED),
+                    ..mono.clone()
+                }),
+            )
+        });
+        return;
+    }
+    let newest = model
+        .state
+        .iter()
+        .map(|node| node.changed_at)
+        .max()
+        .unwrap_or_default();
+    let width = model
+        .state
+        .iter()
+        .map(|node| node.name.len())
+        .max()
+        .unwrap_or(1);
+    ui.keyed("state", |ui| {
+        ui.scroll(
+            Style {
+                width: Length::Percent(1.0),
+                height: Length::Px((model.viewport.height - 132.0).max(120.0)),
+                gap: 2.0,
+                ..Style::default()
+            },
+            |ui| {
+                for (index, node) in model.state.iter().enumerate() {
+                    let inputs: Vec<&str> = node
+                        .inputs
+                        .iter()
+                        .filter_map(|input| model.state.get(*input))
+                        .map(|input| input.name.as_str())
+                        .collect();
+                    let kind = match node.kind {
+                        StateKind::Signal => "signal",
+                        StateKind::Memo => "memo  ",
+                        _ => "state ",
+                    };
+                    let mut row = format!(
+                        "{kind}  {:width$}  v{}",
+                        node.name,
+                        node.version,
+                        width = width
+                    );
+                    if node.dirty {
+                        row.push_str("  out of date");
+                    }
+                    if !inputs.is_empty() {
+                        row.push_str(&format!("  <- {}", inputs.join(", ")));
+                    }
+                    // What moved on the last change stands out, which is the
+                    // question the graph is usually opened to answer.
+                    let changed = node.changed_at == newest && newest > 0;
+                    ui.keyed(format!("state-{index}"), |ui| {
+                        ui.label(Label::new(row).style(Style {
+                            foreground: Some(if changed { ACCENT } else { MUTED }),
+                            ..mono.clone()
+                        }))
+                    });
+                }
+            },
+        )
+    });
+}
+
+fn mebibytes(bytes: u64) -> String {
+    if bytes < 1 << 20 {
+        // A few vertex buffers would otherwise read as nothing at all.
+        return format!("{:.1} KiB", bytes as f64 / 1024.0);
+    }
+    format!("{:.1} MiB", bytes as f64 / (1024.0 * 1024.0))
+}
+
+/// A label, a value and a bar whose length is `share` of the track beside them.
+fn bar_row(
+    ui: &mut Ui<'_, InspectorMsg>,
+    key: &str,
+    label: &str,
+    value: String,
+    share: f32,
+    mono: &Style,
+) {
+    ui.keyed(key, |ui| {
+        ui.row(
+            Style {
+                gap: 10.0,
+                width: Length::Percent(1.0),
+                align_items: glassmere_core::Align::Center,
+                ..Style::default()
+            },
+            |ui| {
+                ui.keyed("label", |ui| {
+                    ui.label(Label::new(label).style(mono.clone().width(Length::Px(190.0))))
+                });
+                ui.keyed("value", |ui| {
+                    ui.label(Label::new(value).style(mono.clone().width(Length::Px(110.0))))
+                });
+                ui.keyed("track", |ui| {
+                    ui.container(Style::default().grow(1.0).height(Length::Px(8.0)), |ui| {
+                        let accent = ui.theme().accent;
+                        ui.keyed("bar", |ui| {
+                            ui.container(
+                                Style::default()
+                                    .width(Length::Percent(share.clamp(0.0, 1.0)))
+                                    .height(Length::Px(8.0))
+                                    .radius(3.0)
+                                    .background(accent),
+                                |_| {},
+                            )
+                        });
+                    })
+                });
+            },
+        )
+    });
+}
+
+pub(super) fn gpu_tab(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, mono: &Style) {
+    let muted = Style {
+        font_size: Some(13.0),
+        foreground: Some(MUTED),
+        ..Style::default()
+    };
+    let Some(gpu) = &model.gpu else {
+        ui.keyed("none", |ui| {
+            ui.label(Label::new("This host does not report GPU statistics.").style(muted))
+        });
+        return;
+    };
+    ui.keyed("adapter", |ui| ui.label(gpu.adapter.clone()));
+    if gpu.software {
+        ui.keyed("software", |ui| {
+            ui.label(
+                Label::new(
+                    "This window is painted by the CPU renderer, so there is nothing on a GPU to \
+             measure. The render column of the Frames tab is the time that took.",
+                )
+                .style(Style {
+                    wrap: glassmere_core::TextWrap::Word,
+                    width: Length::Percent(1.0),
+                    ..muted
+                }),
+            )
+        });
+        return;
+    }
+    let timed: Vec<Duration> = model.frames.iter().filter_map(|frame| frame.gpu).collect();
+    if gpu.timestamps {
+        let average =
+            timed.iter().sum::<Duration>().as_secs_f64() * 1000.0 / timed.len().max(1) as f64;
+        ui.keyed("time", |ui| {
+            ui.label(format!(
+                "GPU frame time  ·  last {}  ·  average {average:.2} ms over {} frames",
+                timed
+                    .last()
+                    .map_or_else(|| "-".to_owned(), |last| format!("{:.2} ms", millis(*last))),
+                timed.len()
+            ))
+        });
+    } else {
+        let note = Label::new(
+            "This adapter has no timestamp queries, so GPU time is unknown. The render column of \
+             the Frames tab is CPU time: it measures the driver's queue, not the GPU.",
+        )
+        .style(Style {
+            wrap: glassmere_core::TextWrap::Word,
+            width: Length::Percent(1.0),
+            ..muted.clone()
+        });
+        ui.keyed("time", |ui| ui.label(note));
+    }
+    ui.keyed("counters", |ui| {
+        ui.label(format!(
+            "{} draw calls  ·  {} quads  ·  {} text batches  ·  {} render passes",
+            gpu.draw_calls, gpu.quads, gpu.text_batches, gpu.render_passes
+        ))
+    });
+    if !gpu.passes.is_empty() {
+        ui.keyed("passes-title", |ui| {
+            ui.label(Label::new("Passes of the last timed frame").style(muted.clone()))
+        });
+        let longest = gpu
+            .passes
+            .iter()
+            .map(|(_, time)| time.as_secs_f32())
+            .fold(f32::MIN_POSITIVE, f32::max);
+        ui.keyed("passes", |ui| {
+            ui.column(
+                Style::default().gap(4.0).width(Length::Percent(1.0)),
+                |ui| {
+                    for (index, (label, time)) in gpu.passes.iter().enumerate() {
+                        bar_row(
+                            ui,
+                            &format!("pass-{index}"),
+                            label,
+                            format!("{:.3} ms", millis(*time)),
+                            time.as_secs_f32() / longest,
+                            mono,
+                        );
+                    }
+                },
+            )
+        });
+    }
+    let total = gpu.memory_total();
+    ui.keyed("memory-title", |ui| {
+        ui.label(
+            Label::new(format!(
+                "GPU memory allocated by the renderer  ·  {}  ·  peak {}",
+                mebibytes(total),
+                mebibytes(gpu.memory_peak)
+            ))
+            .style(muted.clone()),
+        )
+    });
+    ui.keyed("memory", |ui| {
+        ui.column(
+            Style::default().gap(4.0).width(Length::Percent(1.0)),
+            |ui| {
+                for (index, (category, bytes)) in gpu.memory.iter().enumerate() {
+                    bar_row(
+                        ui,
+                        &format!("memory-{index}"),
+                        category,
+                        mebibytes(*bytes),
+                        *bytes as f32 / total.max(1) as f32,
+                        mono,
+                    );
+                }
+            },
+        )
+    });
+    ui.keyed("driver", |ui| {
+        ui.label(Label::new(match gpu.driver {
+            Some((allocated, reserved)) => format!(
+                "The driver's allocator reports {} allocated and {} reserved for the whole device.",
+                mebibytes(allocated),
+                mebibytes(reserved)
+            ),
+            None => "This backend does not report the driver's allocator.".to_owned(),
+        }).style(muted))
+    });
+}

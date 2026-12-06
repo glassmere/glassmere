@@ -1,3 +1,7 @@
+//! Declares the toast stack. The context declares it after the
+//! application's view; what the toast buttons did goes back in a
+//! `ToastOutbox`, which the context applies after the declaration.
+
 use super::*;
 #[cfg(feature = "std")]
 use crate::ToastSender;

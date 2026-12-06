@@ -1,3 +1,6 @@
+//! A bounded channel from worker threads to the UI thread. Sending wakes the
+//! window, and the application drains the [`Mailbox`] before it declares its
+//! view. Only built with the `std` feature.
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 use std::sync::{
@@ -6,6 +9,8 @@ use std::sync::{
     mpsc::{self, Receiver, SendError, SyncSender, TrySendError},
 };
 
+/// What both ends hold: the count of messages sent and not yet drained, and
+/// the callback that asks for a UI turn.
 struct Shared {
     pending: AtomicUsize,
     wake: Box<dyn Fn() -> bool + Send + Sync>,

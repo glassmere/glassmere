@@ -1,3 +1,6 @@
+//! Toasts: short messages a window shows over its content, their ids and
+//! action clicks, and (with the `std` feature) a sender that raises them from
+//! other threads.
 use alloc::string::String;
 use core::time::Duration;
 #[cfg(feature = "std")]

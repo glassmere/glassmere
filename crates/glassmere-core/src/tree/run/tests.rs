@@ -1,0 +1,243 @@
+//! Unit tests for the parent module, kept in their own file so the module itself stays short.
+
+use super::*;
+use crate::collections::FastSet;
+use crate::{CustomWidget, Effect, Label, MonospaceMeasurer};
+use alloc::vec;
+use glassmere_scene::Primitive;
+
+const SIZE: Size = Size::new(400.0, 4000.0);
+
+fn next_random(state: &mut u64) -> u64 {
+    *state ^= *state << 13;
+    *state ^= *state >> 7;
+    *state ^= *state << 17;
+    *state
+}
+
+/// A random number below `below`.
+fn below(state: &mut u64, below: usize) -> usize {
+    (next_random(state) >> 16) as usize % below
+}
+
+/// What a view declares: the key of each child, and whether it is a
+/// button and not a label.
+type Declared = Vec<(String, bool)>;
+
+fn declare(context: &mut Context, declared: &Declared, style: &Style) -> FrameStats {
+    context.run(SIZE, &mut MonospaceMeasurer, |ui| {
+        for (key, button) in declared {
+            ui.keyed(key.clone(), |ui| {
+                if *button {
+                    ui.button(key.as_str());
+                } else {
+                    ui.label(Label::new(key.clone()).style(style.clone()));
+                }
+            });
+        }
+    })
+}
+
+fn root_children(context: &Context) -> Vec<NodeId> {
+    context.nodes[&context.root].children.clone()
+}
+
+/// `declared` after a few random edits: children added, dropped, moved
+/// and turned from labels into buttons or back.
+fn edited(declared: &Declared, state: &mut u64) -> Declared {
+    let mut next = declared.clone();
+    if below(state, 4) == 0 {
+        return next;
+    }
+    for _ in 0..1 + below(state, 4) {
+        match below(state, 7) {
+            0 | 1 if next.len() < 40 => {
+                let key = format!("k{}", below(state, 60));
+                if next.iter().all(|(other, _)| *other != key) {
+                    let at = below(state, next.len() + 1);
+                    next.insert(at, (key, below(state, 2) == 0));
+                }
+            }
+            2 if !next.is_empty() => {
+                let at = below(state, next.len());
+                next.remove(at);
+            }
+            3 if next.len() > 1 => {
+                let (one, other) = (below(state, next.len()), below(state, next.len()));
+                next.swap(one, other);
+            }
+            4 if !next.is_empty() => {
+                let from = below(state, next.len());
+                let child = next.remove(from);
+                let to = below(state, next.len() + 1);
+                next.insert(to, child);
+            }
+            5 if !next.is_empty() => {
+                let at = below(state, next.len());
+                next[at].1 = !next[at].1;
+            }
+            6 if !next.is_empty() => next.truncate(below(state, next.len())),
+            _ => {}
+        }
+    }
+    next
+}
+
+// A child is the node it was when its key and kind are still declared,
+// and a new one otherwise; whatever is not declared again is gone. This
+// is worked out here from the lists, a child at a time.
+#[test]
+fn children_are_kept_removed_and_created_as_a_list_of_keys_says() {
+    let mut state = 0x9e37_79b9_7f4a_7c15;
+    let mut context = Context::new();
+    let style = Style::default();
+    let mut declared = Declared::new();
+    let mut ids: Vec<NodeId> = Vec::new();
+    let mut seen: FastSet<NodeId> = FastSet::default();
+    let mut moved = 0;
+    for round in 0..600 {
+        let next = edited(&declared, &mut state);
+        let stats = declare(&mut context, &next, &style);
+        let now = root_children(&context);
+        assert_eq!(now.len(), next.len(), "round {round}");
+        let (mut created, mut reused) = (0, 0);
+        for (at, (key, button)) in next.iter().enumerate() {
+            let node = &context.nodes[&now[at]];
+            assert_eq!(node.key, WidgetKey::Named(key.clone()), "round {round}");
+            assert_eq!(
+                node.kind,
+                if *button { Kind::Button } else { Kind::Label },
+                "round {round}"
+            );
+            assert_eq!(
+                context.nodes[&context.root].children_by_key[&node.key],
+                now[at]
+            );
+            match declared.iter().position(|old| old == &next[at]) {
+                Some(old) => {
+                    assert_eq!(now[at], ids[old], "{key} was made again in round {round}");
+                    reused += 1;
+                }
+                None => {
+                    assert!(seen.insert(now[at]), "{key} was not made in round {round}");
+                    created += 1;
+                }
+            }
+        }
+        let gone: Vec<NodeId> = ids.iter().filter(|id| !now.contains(id)).copied().collect();
+        assert!(gone.iter().all(|id| !context.nodes.contains_key(id)));
+        assert_eq!(
+            (stats.created, stats.reused, stats.removed),
+            (created, reused, gone.len()),
+            "round {round}"
+        );
+        // The list of children is written again exactly when it differs.
+        // A new context starts with everything to be done.
+        if round > 0 {
+            assert_eq!(
+                stats.dirty.contains(Dirty::TREE),
+                now != ids,
+                "round {round}: {declared:?} then {next:?}"
+            );
+            moved += usize::from(now != ids);
+        }
+        seen.extend(now.iter().copied());
+        (declared, ids) = (next, now);
+    }
+    assert!(moved > 200 && moved < 599, "{moved}");
+}
+
+/// Which of the children with these `bounds` the ghosts the last frame
+/// painted are of, in the order they are painted.
+fn ghosts_painted(context: &Context, bounds: &[Rect]) -> Vec<usize> {
+    context
+        .scene()
+        .primitives
+        .iter()
+        .filter_map(|primitive| match primitive {
+            Primitive::PushLayer { bounds: layer, .. } => {
+                bounds.iter().position(|rect| rect == layer)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+// The children a frame no longer declares are removed in the order they
+// had among the old children, and each leaves a ghost, so that order is
+// in the scene.
+#[test]
+fn removed_children_leave_ghosts_in_the_order_they_had() {
+    let mut state = 0x2545_f491_4f6c_dd1d;
+    let style = Style::default().exit(Effect::fade(100));
+    for case in 0..600 {
+        let count = 4 + below(&mut state, 37);
+        let names: Vec<String> = (0..count)
+            .map(|at| format!("{}-{at}", next_random(&mut state) % 10_000))
+            .collect();
+        let declared: Declared = names.iter().map(|name| (name.clone(), false)).collect();
+        let mut context = Context::new();
+        declare(&mut context, &declared, &style);
+        let bounds: Vec<Rect> = root_children(&context)
+            .iter()
+            .map(|id| context.nodes[id].bounds)
+            .collect();
+        assert!(bounds.windows(2).all(|pair| pair[0].y < pair[1].y));
+        // A prefix stays, and from there some are dropped from among
+        // those that stay after them.
+        let from = below(&mut state, count - 3);
+        let dropped = 3 + below(&mut state, count - from - 2);
+        let after = from + dropped;
+        let mut remaining = declared.clone();
+        remaining.drain(from..after);
+        declare(&mut context, &remaining, &style);
+        let expected: Vec<usize> = (from..after).collect();
+        assert_eq!(
+            ghosts_painted(&context, &bounds),
+            expected,
+            "case {case}: {count} children, from {from}, {dropped} dropped"
+        );
+    }
+}
+
+// No builder gives a column a custom widget or a control, so these
+// elements are made here. Declared again with any other pair, or with
+// the same, the node holds the pair it was last declared with.
+#[test]
+fn a_node_declared_again_holds_the_custom_widget_and_the_control_it_was_given() {
+    let widget = |width: f32| CustomWidget {
+        size: Size::new(width, 10.0),
+        ..CustomWidget::default()
+    };
+    let checkbox = |checked: bool| Control::Checkbox {
+        label: "box".into(),
+        checked,
+    };
+    let pairs = [
+        (None, Control::None),
+        (Some(widget(10.0)), Control::None),
+        (None, checkbox(true)),
+        (Some(widget(10.0)), checkbox(true)),
+        (Some(widget(20.0)), checkbox(false)),
+        (None, Control::SelectableText),
+    ];
+    let declare = |context: &mut Context, (custom, control): &(Option<CustomWidget>, Control)| {
+        let mut element = Element::new(WidgetKey::named("node"), Kind::Column);
+        element.custom = custom.clone();
+        element.control = control.clone();
+        context.reconcile(context.root, vec![element], &mut MonospaceMeasurer);
+        let id = context.nodes[&context.root].children[0];
+        let node = &context.nodes[&id];
+        assert_eq!(node.custom, *custom);
+        assert_eq!(node.control, *control);
+    };
+    for first in &pairs {
+        for second in &pairs {
+            let mut context = Context::new();
+            declare(&mut context, first);
+            declare(&mut context, second);
+            declare(&mut context, second);
+            declare(&mut context, first);
+        }
+    }
+}
