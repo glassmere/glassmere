@@ -1,78 +1,16 @@
-//! Controls that show a state or a single choice and little else: progress,
-//! switches, disclosure sections, links and range sliders.
+//! Controls that show a state or a single choice and little else:
+//! disclosure sections, links and range sliders.
 
 use super::*;
 use crate::app::Handler;
 use crate::controls::slider_value;
-use crate::{Length, TextWrap, Transition};
+use crate::{Length, TextWrap};
 use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
 use alloc::format;
 use core::ops::RangeInclusive;
 
 impl<'a, M: 'static> Ui<'a, M> {
-    /// A progress bar: `Some(fraction)` fills that share of it, clamped to
-    /// `0.0..=1.0`, and `None` shows a segment that keeps moving, for work
-    /// that cannot say how far it is. It is read as a progress bar with a
-    /// percentage in the first case and without a value in the second.
-    #[track_caller]
-    pub fn progress(&mut self, progress: impl Into<Progress>, value: Option<f64>) {
-        let progress = progress.into();
-        let key = self.next_key();
-        let value = value.map(|fraction| {
-            if fraction.is_nan() {
-                0.0
-            } else {
-                fraction.clamp(0.0, 1.0)
-            }
-        });
-        self.push(Element {
-            style: progress.style.unwrap_or(Style {
-                width: Length::Px(280.0),
-                height: Length::Px(8.0),
-                radius: 4.0,
-                ..Style::default()
-            }),
-            enabled: self.enabled,
-            control: Control::Progress {
-                label: progress.label,
-                value,
-            },
-            ..Element::new(key, Kind::Progress)
-        });
-    }
-
-    /// An on/off switch showing `on`: a click, Space or Enter sends
-    /// `on_toggle(!on)`. The label is written beside it and names it.
-    #[track_caller]
-    pub fn switch(
-        &mut self,
-        switch: impl Into<Switch>,
-        on: bool,
-        on_toggle: impl Fn(bool) -> M,
-    ) -> Response<'a> {
-        let switch = switch.into();
-        let key = self.next_key();
-        let response = self.push(Element {
-            text: switch.label.clone(),
-            style: Style {
-                wrap: TextWrap::None,
-                ..switch.style.unwrap_or(Style {
-                    transition: Some(Box::new(Transition::new(120))),
-                    ..Style::button()
-                })
-            },
-            enabled: self.enabled,
-            control: Control::Switch {
-                label: switch.label,
-                on,
-            },
-            ..Element::new(key, Kind::Switch)
-        });
-        self.set_handler(Handler::Message(on_toggle(!on)));
-        response
-    }
-
     /// A section whose header, a chevron and the label, opens and closes it:
     /// a click, Enter, Space, or Right to open and Left to close, send
     /// `on_toggle` of the state they ask for. `content` is declared only

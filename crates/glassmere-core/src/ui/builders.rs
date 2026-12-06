@@ -287,89 +287,6 @@ impl ComboBox {
     }
 }
 
-/// A progress bar. `ui.progress("Upload", Some(0.4))` is the short form of
-/// `Progress::new("Upload")`; the label is what a screen reader announces, and
-/// is not drawn.
-#[derive(Clone, Debug, Default)]
-pub struct Progress {
-    pub(crate) label: String,
-    pub(crate) style: Option<Style>,
-}
-
-impl Progress {
-    /// A progress bar. The label is what a screen reader announces, and is not
-    /// drawn.
-    pub fn new(label: impl Into<String>) -> Self {
-        Self {
-            label: label.into(),
-            style: None,
-        }
-    }
-
-    /// Replaces the default style, which is a bar 280 wide and 8 high. The
-    /// style's background is the track, its foreground is the filled part,
-    /// and its radius rounds both ends.
-    pub fn style(mut self, style: Style) -> Self {
-        self.style = Some(style);
-        self
-    }
-}
-
-/// An on/off switch. `ui.switch("Wi-Fi", on, Msg::Wifi)` is the short form of
-/// `Switch::new("Wi-Fi")`; the label is written beside the switch and is its
-/// accessible name.
-#[derive(Clone, Debug, Default)]
-pub struct Switch {
-    pub(crate) label: String,
-    pub(crate) style: Option<Style>,
-}
-
-impl Switch {
-    /// A switch. The label is written beside it and is its accessible name.
-    pub fn new(label: impl Into<String>) -> Self {
-        Self {
-            label: label.into(),
-            style: None,
-        }
-    }
-
-    /// Replaces the default style, which is a button's padding with a short
-    /// transition that moves the thumb. The label stays on one line whatever
-    /// the style's wrapping says.
-    pub fn style(mut self, style: Style) -> Self {
-        self.style = Some(style);
-        self
-    }
-}
-
-/// A check box. `ui.checkbox("Notify me", on, Msg::Notify)` is the short form
-/// of [`Ui::checkbox_with`](crate::Ui::checkbox_with) with `Checkbox::new("Notify me")`; the label is
-/// written beside the box and is its accessible name.
-#[derive(Clone, Debug, Default)]
-pub struct Checkbox {
-    pub(crate) label: String,
-    pub(crate) style: Option<Style>,
-}
-
-impl Checkbox {
-    /// A check box. The label is written beside the box and is its accessible
-    /// name.
-    pub fn new(label: impl Into<String>) -> Self {
-        Self {
-            label: label.into(),
-            style: None,
-        }
-    }
-
-    /// Replaces the default style, which is a button's padding: 12 on every
-    /// side, so a box with a short label is tall. Give it less to sit in a
-    /// toolbar or a table row.
-    pub fn style(mut self, style: Style) -> Self {
-        self.style = Some(style);
-        self
-    }
-}
-
 /// One of a set of choices. `ui.radio("Quiet", mode, 0, Msg::Mode)` is the
 /// short form of [`Ui::radio_with`](crate::Ui::radio_with) with `Radio::new("Quiet")`.
 #[derive(Clone, Debug, Default)]
@@ -606,9 +523,6 @@ from_text!(Label);
 from_text!(Button<M>);
 from_text!(TextInput<M>);
 from_text!(ComboBox);
-from_text!(Progress);
-from_text!(Switch);
-from_text!(Checkbox);
 from_text!(Radio);
 from_text!(Collapsible);
 from_text!(RangeSlider);

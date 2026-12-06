@@ -395,13 +395,13 @@ impl Context {
             scene.primitives.push(Primitive::PopClip);
         }
         match node.control {
-            Control::Progress { value, .. } => {
-                self.paint_progress(node, value, shown.radius, scene)
-            }
-            Control::Widget(ref widget) => widget.paint(&PaintCx::new(self, node), scene),
-            Control::Switch { .. } => self.paint_switch(node, shown.knob, scene),
-            Control::Checkbox { checked, .. } => self.paint_mark(node, false, checked, scene),
-            Control::Radio { selected, .. } => self.paint_mark(node, true, selected, scene),
+            Control::Widget(ref widget) => widget.paint(&PaintCx::new(self, node, shown), scene),
+            Control::Radio { selected, .. } => crate::widgets::mark::paint_mark(
+                &PaintCx::new(self, node, shown),
+                true,
+                selected,
+                scene,
+            ),
             Control::RangeSlider { .. } => self.paint_range_track(node, scene),
             Control::Disclosure { open, .. } => {
                 self.paint_chevron(node, open, shown.foreground, scene)
@@ -514,198 +514,6 @@ impl Context {
 
     /// The part of a progress bar that is done, or the segment that sweeps
     /// along an indeterminate one. The bar's background is its track.
-    fn paint_progress(&self, node: &Node, value: Option<f64>, radius: f32, scene: &mut Scene) {
-        let bounds = node.bounds;
-        let (offset, width) = match value {
-            Some(fraction) => (0.0, bounds.width * fraction as f32),
-            None => {
-                let segment = bounds.width * 0.4;
-                // Out of the box at one end and in at the other, easing
-                // at both so that it does not look mechanical.
-                let phase = self.busy_phase(Duration::from_millis(1400));
-                let eased = if self.reduced_motion {
-                    0.5
-                } else {
-                    phase * phase * (3.0 - 2.0 * phase)
-                };
-                ((bounds.width + segment) * eased - segment, segment)
-            }
-        };
-        // Both measured from the start edge.
-        let (from, to) = (offset.max(0.0), (offset + width).min(bounds.width));
-        if to <= from {
-            return;
-        }
-        let rtl = node.resolved.rtl();
-        let span = |from: f32, width: f32| Rect {
-            x: if rtl {
-                bounds.x + bounds.width - from - width
-            } else {
-                bounds.x + from
-            },
-            width,
-            ..bounds
-        };
-        let radius = radius.min(bounds.height / 2.0).min(bounds.width / 2.0);
-        // A part shorter than its round ends is cut from a whole pill:
-        // squared off, it would stick out of the track's round end.
-        let whole = (to - from).max(radius * 2.0);
-        let at = if to < bounds.width { from } else { to - whole };
-        let cut = whole > to - from;
-        if cut {
-            scene
-                .primitives
-                .push(Primitive::PushClip(span(from, to - from)));
-        }
-        scene.primitives.push(Primitive::Quad {
-            rect: span(at, whole),
-            color: self.busy_color(node),
-            radius,
-        });
-        if cut {
-            scene.primitives.push(Primitive::PopClip);
-        }
-    }
-
-    /// A pill and a thumb at the start edge, the thumb moving to the other
-    /// end as `knob` goes from 0 to 1, in both directions of writing.
-    fn paint_switch(&self, node: &Node, knob: f32, scene: &mut Scene) {
-        let (width, height) = crate::ui::SWITCH_TRACK;
-        let content = node.content_box();
-        let rtl = node.resolved.rtl();
-        let track = Rect {
-            x: if rtl {
-                content.x + content.width - width
-            } else {
-                content.x
-            },
-            y: content.y + (content.height - height) / 2.0,
-            width,
-            height,
-        };
-        // On the accent the knob takes the window's colour, as the tick of a
-        // checkbox does: `thumb` may be the accent itself.
-        let (off, on, thumb, thumb_on) = if node.enabled {
-            (
-                self.theme.track,
-                self.theme.accent,
-                self.theme.thumb,
-                self.theme.window,
-            )
-        } else {
-            (
-                self.theme.control_disabled,
-                self.theme.text_disabled,
-                self.theme.text_muted,
-                self.theme.text_muted,
-            )
-        };
-        scene.primitives.push(Primitive::Quad {
-            rect: track,
-            color: crate::animation::lerp_color(off, on, knob),
-            radius: height / 2.0,
-        });
-        let inset = 3.0;
-        let diameter = height - 2.0 * inset;
-        let along = if rtl { 1.0 - knob } else { knob };
-        scene.primitives.push(Primitive::Quad {
-            rect: Rect {
-                x: track.x + inset + (width - height) * along,
-                y: track.y + inset,
-                width: diameter,
-                height: diameter,
-            },
-            color: crate::animation::lerp_color(thumb, thumb_on, knob),
-            radius: diameter / 2.0,
-        });
-    }
-
-    /// The box of a checkbox or the ring of a radio button at the start
-    /// edge, drawn rather than taken from a font, so that it is the same
-    /// size set and unset and the same on every platform and renderer.
-    fn paint_mark(&self, node: &Node, round: bool, set: bool, scene: &mut Scene) {
-        let side = crate::ui::MARK;
-        let content = node.content_box();
-        let rect = Rect {
-            x: if node.resolved.rtl() {
-                content.x + content.width - side
-            } else {
-                content.x
-            },
-            y: content.y + (content.height - side) / 2.0,
-            width: side,
-            height: side,
-        };
-        let (rim, fill, tick) = if node.enabled {
-            (self.theme.text_muted, self.theme.accent, self.theme.window)
-        } else {
-            (
-                self.theme.text_disabled,
-                self.theme.text_disabled,
-                self.theme.control_disabled,
-            )
-        };
-        let radius = if round { side / 2.0 } else { 4.0 };
-        if set && !round {
-            scene.primitives.push(Primitive::Quad {
-                rect,
-                color: fill,
-                radius,
-            });
-            let point = |dx: f32, dy: f32| glassmere_scene::Point {
-                x: rect.x + side * dx,
-                y: rect.y + side * dy,
-            };
-            let mut path = glassmere_scene::Path::new();
-            path.move_to(point(0.24, 0.52))
-                .line_to(point(0.43, 0.70))
-                .line_to(point(0.77, 0.31));
-            scene.primitives.push(Primitive::Path {
-                path,
-                fill: None,
-                stroke: Some(glassmere_scene::Stroke {
-                    width: 2.0,
-                    color: tick,
-                    ..glassmere_scene::Stroke::default()
-                }),
-            });
-            return;
-        }
-        // A rim of one and a half pixels: the shape, and the same shape
-        // inside it in whatever is behind the control.
-        let rim_width = 1.5;
-        scene.primitives.push(Primitive::Path {
-            path: rounded(
-                Rect {
-                    x: rect.x + rim_width / 2.0,
-                    y: rect.y + rim_width / 2.0,
-                    width: side - rim_width,
-                    height: side - rim_width,
-                },
-                radius - rim_width / 2.0,
-            ),
-            fill: None,
-            stroke: Some(glassmere_scene::Stroke {
-                width: rim_width,
-                color: if set { fill } else { rim },
-                ..glassmere_scene::Stroke::default()
-            }),
-        });
-        if set {
-            let dot = side * 0.5;
-            scene.primitives.push(Primitive::Quad {
-                rect: Rect {
-                    x: rect.x + (side - dot) / 2.0,
-                    y: rect.y + (side - dot) / 2.0,
-                    width: dot,
-                    height: dot,
-                },
-                color: fill,
-                radius: dot / 2.0,
-            });
-        }
-    }
-
     /// A chevron at the start edge: pointing along the line when the section
     /// is closed, which is toward its end, and down when it is open.
     fn paint_chevron(&self, node: &Node, open: bool, color: Color, scene: &mut Scene) {
@@ -824,46 +632,6 @@ pub(super) fn slider_track(bounds: Rect) -> Rect {
         width: (bounds.width - 24.0).max(1.0),
         height: 4.0,
     }
-}
-
-/// The outline of a rectangle with round corners; a circle when `radius` is
-/// half its side.
-fn rounded(rect: Rect, radius: f32) -> glassmere_scene::Path {
-    // How far a cubic's handles reach to follow a quarter circle.
-    const ARC: f32 = 0.552_284_8;
-    let r = radius.min(rect.width / 2.0).min(rect.height / 2.0);
-    let k = r * (1.0 - ARC);
-    let (left, top) = (rect.x, rect.y);
-    let (right, bottom) = (rect.x + rect.width, rect.y + rect.height);
-    let point = |x: f32, y: f32| glassmere_scene::Point { x, y };
-    let mut path = glassmere_scene::Path::new();
-    path.move_to(point(left + r, top))
-        .line_to(point(right - r, top))
-        .cubic_to(
-            point(right - k, top),
-            point(right, top + k),
-            point(right, top + r),
-        )
-        .line_to(point(right, bottom - r))
-        .cubic_to(
-            point(right, bottom - k),
-            point(right - k, bottom),
-            point(right - r, bottom),
-        )
-        .line_to(point(left + r, bottom))
-        .cubic_to(
-            point(left + k, bottom),
-            point(left, bottom - k),
-            point(left, bottom - r),
-        )
-        .line_to(point(left, top + r))
-        .cubic_to(
-            point(left, top + k),
-            point(left + k, top),
-            point(left + r, top),
-        )
-        .close();
-    path
 }
 
 /// The kept lists are only worth anything if a frame without a declaration

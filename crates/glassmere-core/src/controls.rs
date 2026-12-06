@@ -382,10 +382,6 @@ pub(crate) enum Control {
         /// Errors interrupt a screen reader; the rest wait their turn.
         assertive: bool,
     },
-    Checkbox {
-        label: String,
-        checked: bool,
-    },
     Radio {
         label: String,
         selected: bool,
@@ -407,20 +403,10 @@ pub(crate) enum Control {
     RangeSlider {
         label: String,
     },
-    /// A progress bar: how far it is, or `None` while it cannot tell.
-    Progress {
-        label: String,
-        value: Option<f64>,
-    },
     /// The header of a collapsible section.
     Disclosure {
         label: String,
         open: bool,
-    },
-    /// An on/off switch.
-    Switch {
-        label: String,
-        on: bool,
     },
     Combo {
         label: String,

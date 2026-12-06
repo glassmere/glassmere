@@ -81,9 +81,7 @@ impl Context {
                 Control::Combo {
                     items, selected, ..
                 } => items.get(*selected).map(|item| item.label.clone()),
-                Control::Progress {
-                    value: Some(value), ..
-                } => Some(format!("{:.0}%", value * 100.0)),
+                Control::Widget(widget) => widget.value(),
                 Control::DatePicker { value, .. } => value.clone(),
                 // A widget of the application's own says what it holds.
                 _ => node
@@ -92,8 +90,7 @@ impl Context {
                     .and_then(|widget| widget.semantics.value.clone()),
             },
             checked: match node.control {
-                Control::Checkbox { checked, .. } => Some(checked),
-                Control::Switch { on, .. } => Some(on),
+                Control::Widget(ref widget) => widget.checked(),
                 Control::Choice { checked, .. } => checked,
                 _ => node.custom.as_ref().and_then(|widget| widget.semantics.checked),
             },
@@ -123,14 +120,7 @@ impl Context {
                     step,
                 }),
                 Control::TextInput { number, .. } => number,
-                Control::Progress {
-                    value: Some(value), ..
-                } => Some(NumericValue {
-                    value: value * 100.0,
-                    min: 0.0,
-                    max: 100.0,
-                    step: 1.0,
-                }),
+                Control::Widget(ref widget) => widget.numeric(),
                 Control::Sizer { size, min, max, .. } => Some(NumericValue {
                     value: f64::from(size),
                     min: f64::from(min),

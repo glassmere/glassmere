@@ -22,11 +22,13 @@ use alloc::vec::Vec;
 use core::panic::Location;
 use glassmere_scene::Color;
 mod builders;
-pub use crate::widgets::spinner::Spinner;
+pub use crate::widgets::{
+    checkbox::Checkbox, progress::Progress, spinner::Spinner, switch::Switch,
+};
 pub(crate) use builders::from_text;
 pub use builders::{
-    AppBar, Button, Calendar, Checkbox, Collapsible, ComboBox, DatePicker, Label, Link, Progress,
-    Radio, RangeSlider, Switch, TabStyle, TextInput,
+    AppBar, Button, Calendar, Collapsible, ComboBox, DatePicker, Label, Link, Radio, RangeSlider,
+    TabStyle, TextInput,
 };
 mod calendar;
 mod collections;

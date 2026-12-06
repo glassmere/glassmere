@@ -9,16 +9,62 @@ use super::*;
 pub(crate) struct PaintCx<'a> {
     context: &'a Context,
     node: &'a Node,
+    shown: crate::animation::Shown,
 }
 
 impl<'a> PaintCx<'a> {
-    pub(super) fn new(context: &'a Context, node: &'a Node) -> Self {
-        Self { context, node }
+    pub(super) fn new(
+        context: &'a Context,
+        node: &'a Node,
+        shown: crate::animation::Shown,
+    ) -> Self {
+        Self {
+            context,
+            node,
+            shown,
+        }
     }
 
     /// The node's box, in window coordinates.
     pub(crate) fn bounds(&self) -> Rect {
         self.node.bounds
+    }
+
+    /// The node's box inside its padding.
+    pub(crate) fn content_box(&self) -> Rect {
+        self.node.content_box()
+    }
+
+    /// Whether the node is laid out right to left, so that what sits at its
+    /// start edge sits on the right.
+    pub(crate) fn rtl(&self) -> bool {
+        self.node.resolved.rtl()
+    }
+
+    /// Whether the node takes input; a disabled widget is drawn muted.
+    pub(crate) fn enabled(&self) -> bool {
+        self.node.enabled
+    }
+
+    /// The window's theme.
+    pub(crate) fn theme(&self) -> &crate::Theme {
+        &self.context.theme
+    }
+
+    /// Whether the window skips animations.
+    pub(crate) fn reduced_motion(&self) -> bool {
+        self.context.reduced_motion
+    }
+
+    /// The corner radius as it is shown, mid-transition included.
+    pub(crate) fn radius(&self) -> f32 {
+        self.shown.radius
+    }
+
+    /// How far an animated thumb has travelled toward
+    /// [`WidgetKind::knob`](crate::widget_kind::WidgetKind::knob), 0 to 1.
+    pub(crate) fn knob(&self) -> f32 {
+        self.shown.knob
     }
 
     /// What a busy indicator is drawn in: the style's foreground or the

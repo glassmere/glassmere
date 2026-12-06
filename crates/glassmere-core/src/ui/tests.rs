@@ -490,10 +490,7 @@ fn declare_every_builder(ui: &mut Ui<'_>) {
         |want| {
             want.text = "Agree".into();
             want.style = Style::button();
-            want.control = Control::Checkbox {
-                label: "Agree".into(),
-                checked: true,
-            };
+            want.control = crate::widgets::checkbox::control("Agree".into(), true);
         },
         |ui| {
             ui.checkbox("Agree", true, |_| ());
@@ -507,10 +504,7 @@ fn declare_every_builder(ui: &mut Ui<'_>) {
         |want| {
             want.text = "shown".into();
             want.style = Style::button();
-            want.control = Control::Checkbox {
-                label: "Named".into(),
-                checked: false,
-            };
+            want.control = crate::widgets::checkbox::control("Named".into(), false);
         },
         |ui| {
             ui.checkbox_shown("Named", "shown", false, None);

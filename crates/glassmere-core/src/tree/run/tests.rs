@@ -209,10 +209,7 @@ fn a_node_declared_again_holds_the_custom_widget_and_the_control_it_was_given() 
         size: Size::new(width, 10.0),
         ..CustomWidget::default()
     };
-    let checkbox = |checked: bool| Control::Checkbox {
-        label: "box".into(),
-        checked,
-    };
+    let checkbox = |checked: bool| crate::widgets::checkbox::control("box".into(), checked);
     let pairs = [
         (None, Control::None),
         (Some(widget(10.0)), Control::None),

@@ -439,10 +439,9 @@ impl Context {
             radius,
             opacity,
             transform,
-            knob: if matches!(node.control, Control::Switch { on: true, .. }) {
-                1.0
-            } else {
-                0.0
+            knob: match &node.control {
+                Control::Widget(widget) => widget.knob(),
+                _ => 0.0,
             },
         }
     }
