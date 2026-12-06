@@ -1,6 +1,6 @@
 use glassmere::{
-    App, AppOptions, Button, Color, Effects, FocusRing, FontFamily, Gradient, Label, Length, Paint,
-    Shadow, Size, Style, TextWrap, Theme, Ui, run,
+    App, AppOptions, Button, Color, Effects, FocusRing, Font, FontFamily, Gradient, Label, Length,
+    Paint, Shadow, Size, Style, TextWrap, Theme, Ui, run,
 };
 use std::path::PathBuf;
 
@@ -150,6 +150,23 @@ impl App for Theming {
                     ui.label("Nested rows inherit too.");
                 });
             });
+            // A font that is not installed: `main` ships it in
+            // `AppOptions::fonts`, and a style names it like any other.
+            ui.container(
+                Style {
+                    font_family: Some(FontFamily::Named("Fira Mono".into())),
+                    ..panel.clone()
+                },
+                |ui| {
+                    // The file has one weight, regular, so a bold label here
+                    // would be drawn from another family.
+                    ui.label(Label::new("A font the application ships").style(Style {
+                        font_size: Some(18.0),
+                        ..Style::default()
+                    }));
+                    ui.label("Fira Mono, from AppOptions::fonts, whatever this system has installed.");
+                },
+            );
             // A panel around them, as ancestors clip: its padding is the room
             // the shadow falls into.
             let swatches = Style {
@@ -252,6 +269,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             size: Size::new(860.0, 720.0),
             frame_limit: smoke.then_some(3),
             stylesheet: Some(stylesheet.clone()),
+            fonts: vec![Font::from_static(include_bytes!(
+                "../crates/glassmere-render-wgpu/fonts/FiraMono-Regular.ttf"
+            ))],
             ..AppOptions::default()
         },
         Theming {

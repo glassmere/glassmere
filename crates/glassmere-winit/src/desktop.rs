@@ -743,12 +743,25 @@ impl Desktop {
             window.set_outer_position(winit::dpi::PhysicalPosition::new(x, y));
         }
         diagnostics::checkpoint("native_window", None);
-        let mut state =
-            if let Some(source) = self.windows.values().find_map(|app| app.state.as_ref()) {
-                WindowState::sharing(window, source)?
-            } else {
-                pollster::block_on(WindowState::new(window, event_loop, &self.graphics))?
-            };
+        let mut state = if let Some(source) =
+            self.windows.values().find_map(|app| app.state.as_ref())
+        {
+            WindowState::sharing(window, source)?
+        } else {
+            let state = pollster::block_on(WindowState::new(window, event_loop, &self.graphics))?;
+            // The application's own fonts, once, for every window that
+            // shares this renderer.
+            let mut shared = state.renderer.borrow_mut();
+            for font in &options.fonts {
+                if shared.renderer.text_system().add_font(font) == 0 {
+                    eprintln!(
+                        "glassmere: a font in AppOptions::fonts is not a font file that can be read"
+                    );
+                }
+            }
+            drop(shared);
+            state
+        };
         // What the application draws itself, now that there is a renderer to
         // register it with. A window without an adapter has none.
         if let Some(setup) = &options.gpu

@@ -209,6 +209,19 @@ A container is transparent to the pointer: only widgets that take a press, a key
 
 glassmere's defaults are not CSS's: `Style::default()` has a `gap` of 12, children that do not shrink (`shrink` 0) and that keep their own size across the container (`align_items` start). `Style::web()` is a style with CSS's flex defaults instead: no gap, `shrink` 1 and `align_items` stretch. `ui.row(Style::web().width(Length::Px(200.0)), |ui| ..)` lays three children of `Style::web().width(Length::Px(100.0))` out 66.67 px each, touching, as a browser does. Give a child `Style::web()` or `.shrink(1.0)` for it to give way, since shrinking is a property of the child. `Style::default()` keeps its own values.
 
+## Fonts the application ships
+
+`font_family` names a family the system has installed, or one the application ships in `AppOptions::fonts`, which looks the same on every system:
+
+```rust
+AppOptions {
+    fonts: vec![Font::from_static(include_bytes!("../assets/Inter.ttf"))],
+    ..AppOptions::default()
+}
+```
+
+A style then names it like an installed family, with `Style::font_family(FontFamily::Named("Inter".into()))` or `font-family: "Inter"` in a stylesheet; on the root it sets the font for the whole window. The fonts are loaded once, when the first window opens, and every window shares them. Ship each weight and style you use: a file with only the regular weight leaves a bold label to another family. A `.ttc` collection adds every face in it, and bytes that are not a font file are reported on standard error and skipped. `examples/theming.rs` shows it.
+
 ## Text alignment
 
 `Style::text_align(TextAlign::Center)` (stylesheet `text-align: center`) sets where text sits in a box wider than it. For wrapped text the shaper aligns every line between the edges (`Start`, `Center`, `End`, or `Justify`, which stretches the spaces of every line but the last), so a selection and the caret follow the drawn text. A single line sits at the start, the middle or the end of its box, so a right-aligned number in a fixed-width cell is `text_align(TextAlign::End)`. It is inherited, like the font: set it on a column and every label in it takes it, and a label's own value wins. It follows the reading direction: `Start` is the left edge in a left-to-right window and the right edge in a right-to-left one, and `End` the other. Without it text is where it was, or where `justify_content` puts a single line.

@@ -19,6 +19,7 @@ mod wakeup;
 mod window;
 use glassmere_core::{App, Context, Effects, FrameStats, Theme, Ui, app::Action};
 pub use glassmere_core::{Mailbox, MessageSender};
+pub use glassmere_render_wgpu::Font;
 use glassmere_render_wgpu::{Renderer, TextSystem};
 use glassmere_scene::{Color, Size};
 pub use graphics::{GpuMemoryPolicy, GraphicsBackend, GraphicsOptions};
@@ -274,6 +275,24 @@ pub struct AppOptions {
     /// from the application bundle. A vector image is not used. Read when a
     /// window opens.
     pub icon: Option<glassmere_scene::Image>,
+    /// Fonts the application ships with itself, such as its brand typeface or
+    /// an icon font, so that text looks the same on every system whatever is
+    /// installed there. A style uses one by its family name with
+    /// `Style::font_family` (stylesheet `font-family: "Inter"`), as it would
+    /// an installed font, and setting it on the root sets it for the whole
+    /// window. Loaded once, when the first window opens, and shared by every
+    /// window after it.
+    ///
+    /// ```no_run
+    /// # use glassmere_winit::{AppOptions, Font};
+    /// # static INTER: &[u8] = &[];
+    /// let options = AppOptions {
+    ///     // fonts: vec![Font::from_static(include_bytes!("../assets/Inter.ttf"))],
+    ///     fonts: vec![Font::from_static(INTER)],
+    ///     ..AppOptions::default()
+    /// };
+    /// ```
+    pub fonts: Vec<Font>,
 }
 
 impl AppOptions {
@@ -316,6 +335,7 @@ impl Default for AppOptions {
             max_size: None,
             app_id: None,
             icon: None,
+            fonts: Vec::new(),
         }
     }
 }

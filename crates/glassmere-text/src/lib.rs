@@ -231,6 +231,51 @@ fn line_starts(text: &str) -> Vec<usize> {
     starts
 }
 
+/// A font file an application ships with itself, such as a brand typeface or
+/// an icon font, for `AppOptions::fonts` or [`TextSystem::add_font`]. Cloning
+/// one shares the bytes.
+///
+/// ```
+/// # use glassmere_text::Font;
+/// # static INTER: &[u8] = &[];
+/// // let font = Font::from_static(include_bytes!("../assets/Inter.ttf"));
+/// let font = Font::from_static(INTER);
+/// assert_eq!(font.bytes().len(), 0);
+/// ```
+#[derive(Clone)]
+pub struct Font(std::sync::Arc<dyn AsRef<[u8]> + Send + Sync>);
+
+impl Font {
+    /// A font compiled into the program, as `include_bytes!` gives it. The
+    /// bytes are not copied.
+    pub fn from_static(bytes: &'static [u8]) -> Self {
+        Self(std::sync::Arc::new(bytes))
+    }
+
+    /// A font read at run time, such as from a file next to the executable.
+    pub fn from_bytes(bytes: Vec<u8>) -> Self {
+        Self(std::sync::Arc::new(bytes))
+    }
+
+    /// The font file's bytes.
+    pub fn bytes(&self) -> &[u8] {
+        (*self.0).as_ref()
+    }
+}
+
+impl fmt::Debug for Font {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "Font({} bytes)", self.bytes().len())
+    }
+}
+
+impl PartialEq for Font {
+    /// Two fonts are equal when they share their bytes.
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
 /// System fonts and shared shaping buffers for measurement, painting and editing.
 pub struct TextSystem {
     /// The fonts available to shape with.
@@ -312,6 +357,20 @@ impl TextSystem {
             fonts: FontSystem::new_with_locale_and_db("en-US".into(), db),
             buffers: HashMap::new(),
         }
+    }
+
+    /// Adds a font the application ships to the ones text is shaped with, and
+    /// returns how many faces it held: 0 when the bytes are not a font file
+    /// that can be read, more than one for a collection (`.ttc`). A style
+    /// names its family with `Style::font_family`, as for an installed font.
+    /// Blocks shaped before are shaped again.
+    pub fn add_font(&mut self, font: &Font) -> usize {
+        let faces = self
+            .fonts
+            .db_mut()
+            .load_font_source(cosmic_text::fontdb::Source::Binary(font.0.clone()));
+        self.buffers.clear();
+        faces.len()
     }
 
     /// Whether a named family is installed. A style that asks for one that

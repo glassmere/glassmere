@@ -11,6 +11,7 @@ glassmere use Dash = glassmere_scene::Dash
 glassmere use DirectionChoice = glassmere_winit::DirectionChoice #[cfg(feature = "desktop")]
 glassmere use Fill = glassmere_scene::Fill
 glassmere use FillRule = glassmere_scene::FillRule
+glassmere use Font = glassmere_winit::Font #[cfg(feature = "desktop")]
 glassmere use GpuMemoryPolicy = glassmere_winit::GpuMemoryPolicy #[cfg(feature = "desktop")]
 glassmere use GpuSetup = glassmere_winit::GpuSetup #[cfg(feature = "desktop")]
 glassmere use GraphicsBackend = glassmere_winit::GraphicsBackend #[cfg(feature = "desktop")]
@@ -2698,6 +2699,10 @@ glassmere-scene use TextWrap = text::TextWrap
 glassmere-scene use VectorImage = image::VectorImage
 glassmere-text   field TextSystem::buffers: HashMap<TextKey, Buffer>
 glassmere-text   field TextSystem::fonts: FontSystem
+glassmere-text   fn Font::bytes(&self) -> &[u8]
+glassmere-text   fn Font::from_bytes(bytes: Vec<u8>) -> Self
+glassmere-text   fn Font::from_static(bytes: &'static [u8]) -> Self
+glassmere-text   fn TextSystem::add_font(&mut self, font: &Font) -> usize
 glassmere-text   fn TextSystem::ensure(&mut self, text: &str, font_size: f32) -> TextKey
 glassmere-text   fn TextSystem::ensure_rich(&mut self, spans: &[TextSpan], style: &TextStyle, width: Option<f32>) -> TextKey
 glassmere-text   fn TextSystem::ensure_styled(&mut self, text: &str, style: &TextStyle, width: Option<f32>) -> TextKey
@@ -2705,7 +2710,10 @@ glassmere-text   fn TextSystem::has_family(&self, name: &str) -> bool
 glassmere-text   fn TextSystem::retain(&mut self, active: &HashSet<TextKey>)
 glassmere-text   fn TextSystem::with_fonts(fonts: impl IntoIterator<Item = Vec<u8>>) -> Self
 glassmere-text impl Default for TextSystem
+glassmere-text impl PartialEq for Font
 glassmere-text impl TextMeasurer for TextSystem
+glassmere-text impl fmt::Debug for Font
+glassmere-text struct Font #[derive(Clone)] (private fields)
 glassmere-text struct TextKey #[derive(Clone, Debug, Eq, Hash, PartialEq)] (private fields)
 glassmere-text struct TextSystem
 glassmere-text use cosmic_text = cosmic_text
@@ -2781,6 +2789,7 @@ glassmere-render-wgpu struct Renderer (private fields)
 glassmere-render-wgpu type CustomDrawFn = Box<dyn FnMut(CustomDraw<'_>)>
 glassmere-render-wgpu type RenderResult<T> = Result<T, Box<dyn Error>>
 glassmere-render-wgpu use DriverMemory = profile::DriverMemory
+glassmere-render-wgpu use Font = glassmere_text::Font
 glassmere-render-wgpu use GpuPassTime = profile::GpuPassTime
 glassmere-render-wgpu use GpuProfile = profile::GpuProfile
 glassmere-render-wgpu use MAX_TIMED_PASSES = profile::MAX_TIMED_PASSES
@@ -2808,6 +2817,7 @@ glassmere-winit   field AppOptions::caret_movement: glassmere_core::CaretMovemen
 glassmere-winit   field AppOptions::decorations: bool
 glassmere-winit   field AppOptions::devtools: bool
 glassmere-winit   field AppOptions::direction: DirectionChoice
+glassmere-winit   field AppOptions::fonts: Vec<Font>
 glassmere-winit   field AppOptions::frame_limit: Option<u64>
 glassmere-winit   field AppOptions::gpu: Option<GpuSetup>
 glassmere-winit   field AppOptions::graphics: GraphicsOptions
@@ -2870,6 +2880,7 @@ glassmere-winit struct AppOptions #[derive(Clone, Debug)]
 glassmere-winit struct GpuSetup #[derive(Clone)] (private fields)
 glassmere-winit struct GraphicsOptions #[derive(Clone, Debug)]
 glassmere-winit struct hot::SavedWindow #[derive(Clone, Copy, Debug, PartialEq)]
+glassmere-winit use Font = glassmere_render_wgpu::Font
 glassmere-winit use GpuMemoryPolicy = graphics::GpuMemoryPolicy
 glassmere-winit use GraphicsBackend = graphics::GraphicsBackend
 glassmere-winit use GraphicsOptions = graphics::GraphicsOptions

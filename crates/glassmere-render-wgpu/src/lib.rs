@@ -6,7 +6,7 @@ mod profile;
 mod recording;
 mod renderer;
 mod vertex;
-pub use glassmere_text::TextSystem;
+pub use glassmere_text::{Font, TextSystem};
 pub use profile::{DriverMemory, GpuPassTime, GpuProfile, MAX_TIMED_PASSES, MemoryStats};
 pub use wgpu;
 
