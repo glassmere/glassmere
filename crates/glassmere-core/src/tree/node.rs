@@ -112,6 +112,15 @@ impl Node {
         Some((widget.numeric()?.value, widget.track_span()?))
     }
 
+    /// Whether a widget that opens something, such as a section header, has
+    /// it open; `None` for one that opens nothing.
+    pub(super) fn expanded(&self) -> Option<bool> {
+        match &self.control {
+            Control::Widget(widget) => widget.expanded(),
+            _ => None,
+        }
+    }
+
     /// Whether the node is the chosen one of a set, such as a selected
     /// radio button.
     pub(super) fn chosen(&self) -> bool {
@@ -365,7 +374,6 @@ impl Node {
             },
             label: match &self.control {
                 Control::TextInput { label, .. }
-                | Control::Disclosure { label, .. }
                 | Control::RangeSlider { label }
                 | Control::Combo { label, .. }
                 | Control::Collection { label, .. }

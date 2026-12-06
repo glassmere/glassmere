@@ -1,0 +1,148 @@
+//! A collapsible section: a header with a chevron and a label that opens
+//! and closes the content below it. The application owns whether it is
+//! open, as it does for tabs; the content is declared only while it is.
+
+use crate::app::Handler;
+use crate::controls::Control;
+use crate::ui::{Element, Kind, Ui, from_text};
+use crate::widget_kind::{PaintCx, WidgetKind};
+use crate::{Style, TextWrap};
+use alloc::boxed::Box;
+use alloc::string::String;
+use glassmere_scene::{Primitive, Scene};
+
+/// A section that its header opens and closes. `ui.collapsible("Advanced",
+/// open, Msg::Advanced, |ui| ..)` is the short form of
+/// `Collapsible::new("Advanced")`; the label is written in the header and is
+/// its accessible name.
+#[derive(Clone, Debug, Default)]
+pub struct Collapsible {
+    label: String,
+    style: Option<Style>,
+}
+
+impl Collapsible {
+    /// A collapsible section. The label is written in the header and is its
+    /// accessible name.
+    pub fn new(label: impl Into<String>) -> Self {
+        Self {
+            label: label.into(),
+            style: None,
+        }
+    }
+
+    /// Replaces the default style of the header, which is a padded row with
+    /// no background of its own. The header's label stays on one line
+    /// whatever the style's wrapping says; the content is styled by what the
+    /// application declares in it.
+    pub fn style(mut self, style: Style) -> Self {
+        self.style = Some(style);
+        self
+    }
+}
+
+from_text!(Collapsible);
+
+impl<'a, M: 'static> Ui<'a, M> {
+    /// A section whose header, a chevron and the label, opens and closes it:
+    /// a click, Enter, Space, or Right to open and Left to close, send
+    /// `on_toggle` of the state they ask for. `content` is declared only
+    /// while `open`, so the application owns the state as it does for
+    /// [`Ui::tabs`]. The header is a button that reports whether it is
+    /// expanded.
+    #[track_caller]
+    pub fn collapsible(
+        &mut self,
+        section: impl Into<Collapsible>,
+        open: bool,
+        on_toggle: impl Fn(bool) -> M + 'static,
+        content: impl FnOnce(&mut Ui<'_, M>),
+    ) {
+        let section = section.into();
+        let key = self.next_key();
+        let message = on_toggle(!open);
+        self.group(key, Kind::Column, Style::default().gap(4.0), |ui| {
+            ui.keyed("$header", |ui| {
+                let key = ui.next_key();
+                ui.push(Element {
+                    text: section.label.clone(),
+                    style: Style {
+                        wrap: TextWrap::None,
+                        ..section.style.unwrap_or(Style {
+                            padding: 8.0,
+                            radius: 6.0,
+                            ..Style::default()
+                        })
+                    },
+                    enabled: ui.enabled,
+                    control: Control::Widget(Box::new(DisclosureWidget {
+                        label: section.label,
+                        open,
+                    })),
+                    ..Element::new(key, Kind::Disclosure)
+                });
+                ui.set_handler(Handler::Message(message));
+            });
+            if open {
+                ui.keyed("$content", |ui| {
+                    ui.column(Style::default().padding(8.0).gap(8.0), content);
+                });
+            }
+        });
+    }
+}
+
+/// What a declared section header holds between declarations.
+#[derive(Clone, Debug, PartialEq)]
+struct DisclosureWidget {
+    label: String,
+    open: bool,
+}
+
+impl WidgetKind for DisclosureWidget {
+    fn label(&self) -> Option<&str> {
+        Some(&self.label)
+    }
+
+    fn expanded(&self) -> Option<bool> {
+        Some(self.open)
+    }
+
+    /// A chevron at the start edge: pointing along the line when the section
+    /// is closed, which is toward its end, and down when it is open.
+    fn paint(&self, cx: &PaintCx<'_>, scene: &mut Scene) {
+        let (open, color) = (self.open, cx.foreground());
+        let content = cx.content_box();
+        let rtl = cx.rtl();
+        let x = if rtl {
+            content.x + content.width - 6.0
+        } else {
+            content.x + 6.0
+        };
+        let y = content.y + content.height / 2.0;
+        let toward_end = if rtl { -1.0 } else { 1.0 };
+        let point = |dx: f32, dy: f32| glassmere_scene::Point {
+            x: x + dx,
+            y: y + dy,
+        };
+        let mut path = glassmere_scene::Path::new();
+        if open {
+            path.move_to(point(-4.5, -2.0))
+                .line_to(point(0.0, 2.5))
+                .line_to(point(4.5, -2.0));
+        } else {
+            path.move_to(point(-2.0 * toward_end, -4.5))
+                .line_to(point(2.5 * toward_end, 0.0))
+                .line_to(point(-2.0 * toward_end, 4.5));
+        }
+        scene.primitives.push(Primitive::Path {
+            path,
+            fill: None,
+            stroke: Some(glassmere_scene::Stroke {
+                width: 1.8,
+                color,
+                ..glassmere_scene::Stroke::default()
+            }),
+        });
+    }
+}
