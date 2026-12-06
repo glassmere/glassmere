@@ -4,7 +4,11 @@
 //! fonts are handled here; [`MonospaceMeasurer`] is a synthetic measurer for
 //! headless tests.
 // Needed where `core` lacks the method (the MSRV); unused where `core` has it.
-#[cfg(not(any(feature = "std", test)))]
+#[cfg(not(feature = "std"))]
+#[allow(
+    unused_imports,
+    reason = "newer compilers have these float methods in `core`; older ones, down to the MSRV, need the trait"
+)]
 use crate::float::FloatExt as _;
 use crate::{Point, Rect, Size};
 use alloc::string::String;
