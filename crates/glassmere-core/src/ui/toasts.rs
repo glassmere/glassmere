@@ -5,7 +5,7 @@
 use super::*;
 #[cfg(feature = "std")]
 use crate::ToastSender;
-use crate::{Align, Effect, Length, Toast, ToastId, ToastKind, Transition};
+use crate::{Align, Effect, Length, Theme, Toast, ToastId, ToastKind, Transition};
 use alloc::format;
 use alloc::vec::Vec;
 use glassmere_scene::{Color, TextWrap};
@@ -18,13 +18,13 @@ pub(crate) struct ToastOutbox {
     pub closed: Vec<(ToastId, bool)>,
 }
 
-// Fixed colours: the theme has no toast tokens.
-fn accent(kind: ToastKind, info: Color) -> Color {
+/// The colour of the mark beside a toast's text, from the theme's tokens.
+fn accent(kind: ToastKind, theme: &Theme) -> Color {
     match kind {
-        ToastKind::Info => info,
-        ToastKind::Success => Color::rgb(52, 199, 123),
-        ToastKind::Warning => Color::rgb(245, 166, 35),
-        ToastKind::Error => Color::rgb(235, 87, 87),
+        ToastKind::Info => theme.accent,
+        ToastKind::Success => theme.success,
+        ToastKind::Warning => theme.warning,
+        ToastKind::Error => theme.danger,
     }
 }
 
@@ -80,7 +80,7 @@ impl<'a, M: 'static> Ui<'a, M> {
                                 width: Length::Px(4.0),
                                 align_self: Some(Align::Stretch),
                                 radius: 2.0,
-                                background: Some(accent(toast.kind, theme.accent)),
+                                background: Some(accent(toast.kind, &theme)),
                                 ..Style::default()
                             },
                             |_| {},

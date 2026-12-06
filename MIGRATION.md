@@ -83,6 +83,7 @@ TextStyle {
 | `TextStyle` | `align`, `line_height`, `letter_spacing` |
 | `Style` | many, for margins, borders, wrapping, `z_index`, `hidden`, `cursor` and the like; see the changelog |
 | `CustomWidget` | `hole` |
+| `Theme` | `success`, `warning`, `danger` (end with `..Theme::dark()` or `..Theme::light()`) |
 | `Stroke` | `join`, `miter_limit`, `cap`, `dash` (see [5](#5-strokes-say-how-they-are-drawn)) |
 
 `Stroke` and `DialogOptions` now implement `Default`, so they can end this way too. `examples/dial-widget` shows a widget crate that does.

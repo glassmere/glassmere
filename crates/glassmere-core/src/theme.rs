@@ -66,36 +66,17 @@ pub struct Theme {
     pub scrollbar: Color,
     /// Translucent cover behind modal dialogs.
     pub scrim: Color,
+    /// Something that went well: the mark of a success toast.
+    pub success: Color,
+    /// Something that needs attention: the mark of a warning toast.
+    pub warning: Color,
+    /// Something that failed or destroys: the mark of an error toast.
+    pub danger: Color,
     /// The font family of text, unless a style names another.
     pub font_family: FontFamily,
     /// The size of text, in logical pixels, unless a style sets another.
     pub font_size: f32,
 }
-
-/// Token names accepted by stylesheets and `Theme::set_token`.
-pub const TOKENS: [&str; 21] = [
-    "window",
-    "surface",
-    "popup",
-    "control",
-    "control-hover",
-    "control-pressed",
-    "control-disabled",
-    "text",
-    "text-muted",
-    "text-disabled",
-    "accent",
-    "focus",
-    "selection",
-    "highlight",
-    "selection-inactive",
-    "row",
-    "row-alternate",
-    "track",
-    "thumb",
-    "scrollbar",
-    "scrim",
-];
 
 impl Theme {
     /// The dark theme, which `ThemeChoice::System` follows when the operating
@@ -124,6 +105,9 @@ impl Theme {
             thumb: Color::WHITE,
             scrollbar: Color::rgb(100, 116, 139),
             scrim: Color(2, 6, 23, 150),
+            success: Color::rgb(52, 199, 123),
+            warning: Color::rgb(245, 166, 35),
+            danger: Color::rgb(235, 87, 87),
             font_family: FontFamily::SansSerif,
             font_size: 16.0,
         }
@@ -155,75 +139,72 @@ impl Theme {
             thumb: Color::rgb(15, 118, 110),
             scrollbar: Color::rgb(148, 163, 184),
             scrim: Color(15, 23, 42, 90),
+            success: Color::rgb(22, 163, 74),
+            warning: Color::rgb(217, 119, 6),
+            danger: Color::rgb(220, 38, 38),
             font_family: FontFamily::SansSerif,
             font_size: 16.0,
         }
     }
+}
 
-    fn slot(&mut self, name: &str) -> Option<&mut Color> {
-        Some(match name {
-            "window" => &mut self.window,
-            "surface" => &mut self.surface,
-            "popup" => &mut self.popup,
-            "control" => &mut self.control,
-            "control-hover" => &mut self.control_hover,
-            "control-pressed" => &mut self.control_pressed,
-            "control-disabled" => &mut self.control_disabled,
-            "text" => &mut self.text,
-            "text-muted" => &mut self.text_muted,
-            "text-disabled" => &mut self.text_disabled,
-            "accent" => &mut self.accent,
-            "focus" => &mut self.focus,
-            "selection" => &mut self.selection,
-            "highlight" => &mut self.highlight,
-            "selection-inactive" => &mut self.selection_inactive,
-            "row" => &mut self.row,
-            "row-alternate" => &mut self.row_alternate,
-            "track" => &mut self.track,
-            "thumb" => &mut self.thumb,
-            "scrollbar" => &mut self.scrollbar,
-            "scrim" => &mut self.scrim,
-            _ => return None,
-        })
-    }
+/// Declares the token table once: [`TOKENS`], and the by-name accessors
+/// [`Theme::token`] and [`Theme::set_token`], so a token is added in one place.
+/// The count comes first so that `TOKENS` keeps a plain array type; a count
+/// that does not match the rows does not compile.
+macro_rules! tokens {
+    ($count:literal; $($name:literal => $field:ident,)*) => {
+        /// Token names accepted by stylesheets and `Theme::set_token`.
+        pub const TOKENS: [&str; $count] = [$($name),*];
 
-    /// The colour of the token called `name` (one of [`TOKENS`]), or `None`
-    /// for a name that is not a token.
-    pub fn token(&self, name: &str) -> Option<Color> {
-        Some(match name {
-            "window" => self.window,
-            "surface" => self.surface,
-            "popup" => self.popup,
-            "control" => self.control,
-            "control-hover" => self.control_hover,
-            "control-pressed" => self.control_pressed,
-            "control-disabled" => self.control_disabled,
-            "text" => self.text,
-            "text-muted" => self.text_muted,
-            "text-disabled" => self.text_disabled,
-            "accent" => self.accent,
-            "focus" => self.focus,
-            "selection" => self.selection,
-            "highlight" => self.highlight,
-            "selection-inactive" => self.selection_inactive,
-            "row" => self.row,
-            "row-alternate" => self.row_alternate,
-            "track" => self.track,
-            "thumb" => self.thumb,
-            "scrollbar" => self.scrollbar,
-            "scrim" => self.scrim,
-            _ => return None,
-        })
-    }
+        impl Theme {
+            /// The colour of the token called `name` (one of [`TOKENS`]), or
+            /// `None` for a name that is not a token.
+            pub fn token(&self, name: &str) -> Option<Color> {
+                match name {
+                    $($name => Some(self.$field),)*
+                    _ => None,
+                }
+            }
 
-    /// Returns false for an unknown token name.
-    pub fn set_token(&mut self, name: &str, color: Color) -> bool {
-        match self.slot(name) {
-            Some(slot) => {
+            /// Sets the token called `name` (one of [`TOKENS`]); returns false,
+            /// changing nothing, for a name that is not a token.
+            pub fn set_token(&mut self, name: &str, color: Color) -> bool {
+                let slot = match name {
+                    $($name => &mut self.$field,)*
+                    _ => return false,
+                };
                 *slot = color;
                 true
             }
-            None => false,
         }
-    }
+    };
+}
+
+tokens! {
+    24;
+    "window" => window,
+    "surface" => surface,
+    "popup" => popup,
+    "control" => control,
+    "control-hover" => control_hover,
+    "control-pressed" => control_pressed,
+    "control-disabled" => control_disabled,
+    "text" => text,
+    "text-muted" => text_muted,
+    "text-disabled" => text_disabled,
+    "accent" => accent,
+    "focus" => focus,
+    "selection" => selection,
+    "highlight" => highlight,
+    "selection-inactive" => selection_inactive,
+    "row" => row,
+    "row-alternate" => row_alternate,
+    "track" => track,
+    "thumb" => thumb,
+    "scrollbar" => scrollbar,
+    "scrim" => scrim,
+    "success" => success,
+    "warning" => warning,
+    "danger" => danger,
 }
