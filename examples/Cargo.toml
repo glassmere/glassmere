@@ -112,6 +112,10 @@ name = "markup"
 path = "markup.rs"
 
 [[example]]
+name = "memo"
+path = "memo.rs"
+
+[[example]]
 name = "panes"
 path = "panes.rs"
 
