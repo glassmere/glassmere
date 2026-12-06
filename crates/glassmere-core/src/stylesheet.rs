@@ -616,28 +616,58 @@ fn closing_paren(text: &str) -> Option<usize> {
     None
 }
 
+/// Sets the properties of one group if `key` is one of them, and says whether
+/// it was.
+type PropertyGroup = fn(&mut Style, &str, &str) -> Result<bool, String>;
+
+/// Sets one property of a style from a stylesheet line. Each group of
+/// properties has a function of its own; the first that knows `key` sets it.
 fn apply(style: &mut Style, key: &str, value: &str) -> Result<(), String> {
     if let Some((state, property)) = key.split_once('.') {
-        let states = style.states.get_or_insert_with(Default::default);
-        let paint: &mut Paint = match state {
-            "hover" => &mut states.hover,
-            "pressed" => &mut states.pressed,
-            "focused" => &mut states.focused,
-            "disabled" => &mut states.disabled,
-            _ => return Err(format!("unknown state `{state}`")),
-        };
-        match property {
-            "background" => paint.background = Some(color(value)?),
-            "foreground" => paint.foreground = Some(color(value)?),
-            "radius" => paint.radius = Some(number(value)?),
-            "opacity" => paint.opacity = Some(number(value)?),
-            "translate" | "scale" | "rotate" => {
-                transform(paint.transform.get_or_insert_default(), property, value)?;
-            }
-            _ => return Err(format!("state `{state}` cannot set `{property}`")),
-        }
-        return Ok(());
+        return apply_state(style, state, property, value);
     }
+    let groups: [PropertyGroup; 6] = [
+        apply_size,
+        apply_grid,
+        apply_motion,
+        apply_box,
+        apply_paint,
+        apply_text,
+    ];
+    for group in groups {
+        if group(style, key, value)? {
+            return Ok(());
+        }
+    }
+    Err(format!("unknown property `{key}`"))
+}
+
+/// A `state.property` line such as `hover.background`: the paint of one
+/// interaction state.
+fn apply_state(style: &mut Style, state: &str, property: &str, value: &str) -> Result<(), String> {
+    let states = style.states.get_or_insert_with(Default::default);
+    let paint: &mut Paint = match state {
+        "hover" => &mut states.hover,
+        "pressed" => &mut states.pressed,
+        "focused" => &mut states.focused,
+        "disabled" => &mut states.disabled,
+        _ => return Err(format!("unknown state `{state}`")),
+    };
+    match property {
+        "background" => paint.background = Some(color(value)?),
+        "foreground" => paint.foreground = Some(color(value)?),
+        "radius" => paint.radius = Some(number(value)?),
+        "opacity" => paint.opacity = Some(number(value)?),
+        "translate" | "scale" | "rotate" => {
+            transform(paint.transform.get_or_insert_default(), property, value)?;
+        }
+        _ => return Err(format!("state `{state}` cannot set `{property}`")),
+    }
+    Ok(())
+}
+
+/// Sizes, flex factors and alignment. Returns whether `key` is one of them.
+fn apply_size(style: &mut Style, key: &str, value: &str) -> Result<bool, String> {
     match key {
         "width" => style.width = length(value)?,
         "height" => style.height = length(value)?,
@@ -674,6 +704,14 @@ fn apply(style: &mut Style, key: &str, value: &str) -> Result<(), String> {
                 _ => return Err(format!("unknown align-content `{value}`")),
             })
         }
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+/// Grid tracks and placement, and the writing direction. Returns whether `key` is one of them.
+fn apply_grid(style: &mut Style, key: &str, value: &str) -> Result<bool, String> {
+    match key {
         "columns" => style.columns = tracks(value)?,
         "rows" => style.rows = tracks(value)?,
         "auto-columns" => style.auto_columns = tracks(value)?,
@@ -738,6 +776,14 @@ fn apply(style: &mut Style, key: &str, value: &str) -> Result<(), String> {
                 _ => return Err(format!("direction is `ltr` or `rtl`, got `{value}`")),
             });
         }
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+/// Opacity, transforms, transitions, enter and exit effects, and stacking. Returns whether `key` is one of them.
+fn apply_motion(style: &mut Style, key: &str, value: &str) -> Result<bool, String> {
+    match key {
         "opacity" => style.opacity = number(value)?,
         "translate" | "scale" | "rotate" => transform(&mut style.transform, key, value)?,
         "transition" => style.transition = Some(Box::new(transition(value)?)),
@@ -755,6 +801,14 @@ fn apply(style: &mut Style, key: &str, value: &str) -> Result<(), String> {
                 .parse::<i32>()
                 .map_err(|_| format!("z-index is a whole number, got `{value}`"))?;
         }
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+/// Padding, margins, borders, gaps and flex layout. Returns whether `key` is one of them.
+fn apply_box(style: &mut Style, key: &str, value: &str) -> Result<bool, String> {
+    match key {
         "padding" => {
             let sides = edges(value)?;
             if value.split_whitespace().count() == 1 {
@@ -843,6 +897,14 @@ fn apply(style: &mut Style, key: &str, value: &str) -> Result<(), String> {
             style.shrink = 1.0;
             style.basis = Length::Px(0.0);
         }
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+/// Corners, colours, shadows, gradients and background images. Returns whether `key` is one of them.
+fn apply_paint(style: &mut Style, key: &str, value: &str) -> Result<bool, String> {
+    match key {
         "radius" => style.radius = number(value)?,
         "background" => style.background = Some(color(value)?),
         "foreground" => style.foreground = Some(color(value)?),
@@ -939,6 +1001,14 @@ fn apply(style: &mut Style, key: &str, value: &str) -> Result<(), String> {
                 }
             }
         }
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+/// Fonts, text layout, overflow and visibility. Returns whether `key` is one of them.
+fn apply_text(style: &mut Style, key: &str, value: &str) -> Result<bool, String> {
+    match key {
         "font-size" => style.font_size = Some(number(value)?),
         "font-weight" => {
             let weight: u16 = value
@@ -1043,9 +1113,9 @@ fn apply(style: &mut Style, key: &str, value: &str) -> Result<(), String> {
                 _ => return Err(format!("wrap must be word or none, got `{value}`")),
             }
         }
-        _ => return Err(format!("unknown property `{key}`")),
+        _ => return Ok(false),
     }
-    Ok(())
+    Ok(true)
 }
 
 fn transform(target: &mut Transform, key: &str, value: &str) -> Result<(), String> {
