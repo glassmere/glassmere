@@ -1806,11 +1806,11 @@ glassmere-core const BUILTIN_MESSAGES: &[(&str, &str)]
 glassmere-core const FILTER_DELAY: core::time::Duration
 glassmere-core const HUGE_CHILDREN: usize
 glassmere-core const LAYER_AREA: f32
-glassmere-core const NON_TEXT_CONTRAST: f32
+glassmere-core const MIN_NON_TEXT_CONTRAST: f32
+glassmere-core const MIN_TEXT_CONTRAST: f32
 glassmere-core const RELAYOUT_FRAMES: u32
 glassmere-core const REPAINT_FRAMES: u32
 glassmere-core const REPAINT_MIN_NODES: usize
-glassmere-core const TEXT_CONTRAST: f32
 glassmere-core const TOKENS: [&str; 21]
 glassmere-core const TOOLTIP_DELAY: Duration
 glassmere-core const UNSTABLE_ID_FRAMES: u8
@@ -2306,6 +2306,8 @@ glassmere-core use ListModel = collection::ListModel
 glassmere-core use ListState = collection::ListState
 glassmere-core use Live = tree::Live
 glassmere-core use LocaleFormat = locale_format::LocaleFormat
+glassmere-core use MIN_NON_TEXT_CONTRAST = contrast::MIN_NON_TEXT_CONTRAST
+glassmere-core use MIN_TEXT_CONTRAST = contrast::MIN_TEXT_CONTRAST
 glassmere-core use Mailbox = mailbox::Mailbox #[cfg(feature = "std")]
 glassmere-core use Mark = rich_document::Mark
 glassmere-core use Marks = rich_document::Marks
@@ -2320,7 +2322,6 @@ glassmere-core use Messages = messages::Messages
 glassmere-core use ModelError = collection::ModelError
 glassmere-core use MonospaceMeasurer = glassmere_scene::MonospaceMeasurer
 glassmere-core use Motion = selection::Motion
-glassmere-core use NON_TEXT_CONTRAST = contrast::NON_TEXT_CONTRAST
 glassmere-core use NodeDetails = tree::NodeDetails
 glassmere-core use NodeId = tree::NodeId
 glassmere-core use NodeSnapshot = tree::NodeSnapshot
@@ -2377,7 +2378,6 @@ glassmere-core use StyleSheetError = stylesheet::StyleSheetError
 glassmere-core use Swipe = tree::Swipe
 glassmere-core use SwipeDirection = tree::SwipeDirection
 glassmere-core use Switch = ui::Switch
-glassmere-core use TEXT_CONTRAST = contrast::TEXT_CONTRAST
 glassmere-core use TOKENS = theme::TOKENS
 glassmere-core use TOOLTIP_DELAY = panes::TOOLTIP_DELAY
 glassmere-core use Tab = panes::Tab

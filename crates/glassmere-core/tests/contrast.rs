@@ -1,6 +1,6 @@
 //! `Color::contrast_ratio` and `Theme::contrast_issues`.
 
-use glassmere_core::{ContrastIssue, NON_TEXT_CONTRAST, StyleSheet, TEXT_CONTRAST, Theme};
+use glassmere_core::{ContrastIssue, MIN_NON_TEXT_CONTRAST, MIN_TEXT_CONTRAST, StyleSheet, Theme};
 use glassmere_scene::Color;
 
 /// Within the rounding of `f32` arithmetic.
@@ -52,9 +52,9 @@ fn a_token_too_close_to_its_background_is_reported() {
     {
         assert!(ratio < minimum);
         let expected = if *foreground == "focus" {
-            NON_TEXT_CONTRAST
+            MIN_NON_TEXT_CONTRAST
         } else {
-            TEXT_CONTRAST
+            MIN_TEXT_CONTRAST
         };
         assert_eq!(*minimum, expected);
     }

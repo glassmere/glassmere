@@ -6,38 +6,38 @@ use alloc::vec::Vec;
 
 /// The least contrast text needs against what it is drawn on: WCAG 2,
 /// success criterion 1.4.3, level AA.
-pub const TEXT_CONTRAST: f32 = 4.5;
+pub const MIN_TEXT_CONTRAST: f32 = 4.5;
 
 /// The least contrast the parts of a control that show its state need, such
 /// as the focus ring: WCAG 2, success criterion 1.4.11.
-pub const NON_TEXT_CONTRAST: f32 = 3.0;
+pub const MIN_NON_TEXT_CONTRAST: f32 = 3.0;
 
 /// The token pairs the built-in controls draw one on the other: the
 /// foreground token, the background token and the contrast it needs.
 const PAIRS: [(&str, &str, f32); 22] = [
-    ("text", "window", TEXT_CONTRAST),
-    ("text", "surface", TEXT_CONTRAST),
-    ("text", "popup", TEXT_CONTRAST),
-    ("text", "control", TEXT_CONTRAST),
-    ("text", "control-hover", TEXT_CONTRAST),
-    ("text", "control-pressed", TEXT_CONTRAST),
-    ("text", "selection", TEXT_CONTRAST),
-    ("text", "highlight", TEXT_CONTRAST),
-    ("text", "selection-inactive", TEXT_CONTRAST),
-    ("text", "row", TEXT_CONTRAST),
-    ("text", "row-alternate", TEXT_CONTRAST),
-    ("text-muted", "window", TEXT_CONTRAST),
-    ("text-muted", "surface", TEXT_CONTRAST),
-    ("text-muted", "popup", TEXT_CONTRAST),
-    ("text-muted", "row", TEXT_CONTRAST),
-    ("text-muted", "row-alternate", TEXT_CONTRAST),
+    ("text", "window", MIN_TEXT_CONTRAST),
+    ("text", "surface", MIN_TEXT_CONTRAST),
+    ("text", "popup", MIN_TEXT_CONTRAST),
+    ("text", "control", MIN_TEXT_CONTRAST),
+    ("text", "control-hover", MIN_TEXT_CONTRAST),
+    ("text", "control-pressed", MIN_TEXT_CONTRAST),
+    ("text", "selection", MIN_TEXT_CONTRAST),
+    ("text", "highlight", MIN_TEXT_CONTRAST),
+    ("text", "selection-inactive", MIN_TEXT_CONTRAST),
+    ("text", "row", MIN_TEXT_CONTRAST),
+    ("text", "row-alternate", MIN_TEXT_CONTRAST),
+    ("text-muted", "window", MIN_TEXT_CONTRAST),
+    ("text-muted", "surface", MIN_TEXT_CONTRAST),
+    ("text-muted", "popup", MIN_TEXT_CONTRAST),
+    ("text-muted", "row", MIN_TEXT_CONTRAST),
+    ("text-muted", "row-alternate", MIN_TEXT_CONTRAST),
     // A link's text.
-    ("accent", "window", TEXT_CONTRAST),
-    ("accent", "surface", TEXT_CONTRAST),
-    ("accent", "popup", TEXT_CONTRAST),
-    ("focus", "window", NON_TEXT_CONTRAST),
-    ("focus", "surface", NON_TEXT_CONTRAST),
-    ("focus", "control", NON_TEXT_CONTRAST),
+    ("accent", "window", MIN_TEXT_CONTRAST),
+    ("accent", "surface", MIN_TEXT_CONTRAST),
+    ("accent", "popup", MIN_TEXT_CONTRAST),
+    ("focus", "window", MIN_NON_TEXT_CONTRAST),
+    ("focus", "surface", MIN_NON_TEXT_CONTRAST),
+    ("focus", "control", MIN_NON_TEXT_CONTRAST),
 ];
 
 /// A pair of theme tokens whose colours are too alike for one to be read on
@@ -51,8 +51,8 @@ pub struct ContrastIssue {
     pub background: &'static str,
     /// Their contrast ratio, from 1 to 21.
     pub ratio: f32,
-    /// The ratio the pair needs: [`TEXT_CONTRAST`] for text,
-    /// [`NON_TEXT_CONTRAST`] for the focus ring.
+    /// The ratio the pair needs: [`MIN_TEXT_CONTRAST`] for text,
+    /// [`MIN_NON_TEXT_CONTRAST`] for the focus ring.
     pub minimum: f32,
 }
 
