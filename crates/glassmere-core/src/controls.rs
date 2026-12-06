@@ -450,12 +450,9 @@ pub(crate) enum Control {
     },
     /// The strip of `Ui::status_bar`.
     StatusBar,
-    /// The panel of `Ui::color_picker`, which keeps the hue and saturation
-    /// its colour cannot say once it is grey or black.
+    /// The panel of `Ui::color_picker`, named by its label.
     ColorPicker {
         label: String,
-        hue: f64,
-        saturation: f64,
     },
     Dialog {
         title: String,

@@ -637,14 +637,10 @@ impl Context {
         })
     }
 
-    /// The hue and saturation a colour picker last showed.
-    pub(crate) fn color_memory(&self, id: NodeId) -> Option<(f64, f64)> {
-        match self.nodes.get(&id)?.control {
-            Control::ColorPicker {
-                hue, saturation, ..
-            } => Some((hue, saturation)),
-            _ => None,
-        }
+    /// Where a slider's thumb is now: the value it was declared with, or
+    /// the one the user moved it to since.
+    pub(crate) fn slider_number(&self, id: NodeId) -> Option<f64> {
+        Some(self.nodes.get(&id)?.slider()?.0.value)
     }
 
     /// A text field's current text, its declared number and whether it has focus.

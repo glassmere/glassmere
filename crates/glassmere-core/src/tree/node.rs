@@ -374,7 +374,7 @@ impl Node {
                 | Control::RichEditor { label, .. }
                 | Control::Grid { label, .. }
                 | Control::DatePicker { label, .. }
-                | Control::ColorPicker { label, .. }
+                | Control::ColorPicker { label }
                 | Control::CalendarPopup { label }
                 | Control::CalendarGrid { label, .. } => label.clone(),
                 Control::CalendarWeekday { name, .. } | Control::CalendarDay { name, .. } => {

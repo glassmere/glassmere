@@ -256,3 +256,72 @@ fn a_swatch_in_the_popover_sends_its_colour() {
     assert_eq!(app.state().color, Color::rgb(0, 0, 255));
     assert!(app.state().open);
 }
+
+#[test]
+fn typing_survives_a_rebuild_for_another_reason() {
+    let mut app = Driven::new(ROOT, State::default(), view);
+    let point = center(&app.context, &["picker", "$code", "$hex"]);
+    click(&mut app.context, point);
+    app.frame();
+    app.context.event(Event::Text(TextEdit::SelectAll));
+    app.context
+        .event(Event::Text(TextEdit::Insert("#0".into())));
+    app.frame();
+    app.send(|s| s.open = !s.open);
+    app.frame();
+    let hex = node(&app, &["picker", "$code", "$hex"]);
+    assert_eq!(hex.value.as_deref(), Some("#0"));
+}
+
+#[test]
+fn the_hue_of_a_grey_can_be_moved_before_it_has_any_colour() {
+    let mut app = Driven::new(
+        ROOT,
+        State {
+            color: Color::rgb(128, 128, 128),
+            open: false,
+        },
+        view,
+    );
+    set(&mut app, &["picker", "$hue"], 200.0);
+    assert_eq!(
+        node(&app, &["picker", "$hue"]).numeric.unwrap().value,
+        200.0
+    );
+    set(&mut app, &["picker", "$saturation"], 60.0);
+    let (r, g, b) = (
+        app.state().color.0,
+        app.state().color.1,
+        app.state().color.2,
+    );
+    assert!(
+        b > g && g > r,
+        "hue 200 is a blue, not {:?}",
+        app.state().color
+    );
+}
+
+#[test]
+fn a_hex_code_without_alpha_keeps_the_opacity() {
+    let mut app = Driven::new(
+        ROOT,
+        State {
+            color: Color(255, 0, 0, 128),
+            open: false,
+        },
+        view,
+    );
+    let point = center(&app.context, &["picker", "$code", "$hex"]);
+    click(&mut app.context, point);
+    app.frame();
+    app.context.event(Event::Text(TextEdit::SelectAll));
+    app.context
+        .event(Event::Text(TextEdit::Insert("#00ff00".into())));
+    app.frame();
+    assert_eq!(app.state().color, Color(0, 255, 0, 128));
+    app.context.event(Event::Text(TextEdit::SelectAll));
+    app.context
+        .event(Event::Text(TextEdit::Insert("#0000ff40".into())));
+    app.frame();
+    assert_eq!(app.state().color, Color(0, 0, 255, 64));
+}

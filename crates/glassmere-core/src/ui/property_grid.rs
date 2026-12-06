@@ -37,20 +37,6 @@ fn contains(text: &str, filter: &str) -> bool {
     text.to_lowercase().contains(filter)
 }
 
-fn parse_hex(text: &str) -> Option<Color> {
-    let digits = text.trim().trim_start_matches('#');
-    if !(digits.len() == 6 || digits.len() == 8) || !digits.is_ascii() {
-        return None;
-    }
-    let channel = |index: usize| u8::from_str_radix(&digits[index..index + 2], 16).ok();
-    Some(Color(
-        channel(0)?,
-        channel(2)?,
-        channel(4)?,
-        if digits.len() == 8 { channel(6)? } else { 255 },
-    ))
-}
-
 /// Share of the width the content takes in a scrolling grid, which leaves the
 /// scrollbar a margin of its own instead of covering the editors' ends.
 /// A percentage because styles have no one-sided padding.
@@ -614,7 +600,9 @@ impl<M: 'static> PropertyGrid<'_, '_, M> {
                 );
                 hex_field.set_handler(Handler::Field {
                     change: Some(Box::new(move |update| match update {
-                        ControlUpdate::Text(text) => parse_hex(&text).map(|color| on(color)),
+                        ControlUpdate::Text(text) => {
+                            super::color::parse_hex(&text, true, 255).map(|color| on(color))
+                        }
                         _ => None,
                     })),
                     submit: None,

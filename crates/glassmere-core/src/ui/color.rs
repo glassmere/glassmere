@@ -4,9 +4,9 @@
 //! opens it in a popover.
 
 use super::controls::FieldExtra;
-// Needed where `core` lacks the method (the MSRV); unused where `core` has it.
 use super::*;
 use crate::app::Handler;
+// Needed where `core` lacks the method (the MSRV); unused where `core` has it.
 #[cfg(not(feature = "std"))]
 #[allow(
     unused_imports,
@@ -125,8 +125,8 @@ pub(crate) fn from_hsv(hue: f64, saturation: f64, value: f64, alpha: u8) -> Colo
 }
 
 /// `#rgb`, `#rrggbb` or, with `alpha`, `#rrggbbaa`, with or without the `#`
-/// and in either case.
-pub(crate) fn parse_hex(text: &str, alpha: bool) -> Option<Color> {
+/// and in either case. A colour written without its alpha takes `opacity`.
+pub(crate) fn parse_hex(text: &str, alpha: bool, opacity: u8) -> Option<Color> {
     let digits = text.trim();
     let digits = digits.strip_prefix('#').unwrap_or(digits);
     if !digits.chars().all(|c| c.is_ascii_hexdigit()) {
@@ -140,9 +140,9 @@ pub(crate) fn parse_hex(text: &str, alpha: bool) -> Option<Color> {
                     .ok()
                     .map(|c| c * 17)
             };
-            Some(Color(short(0)?, short(1)?, short(2)?, 255))
+            Some(Color(short(0)?, short(1)?, short(2)?, opacity))
         }
-        6 => Some(Color(byte(0)?, byte(2)?, byte(4)?, 255)),
+        6 => Some(Color(byte(0)?, byte(2)?, byte(4)?, opacity)),
         8 if alpha => Some(Color(byte(0)?, byte(2)?, byte(4)?, byte(6)?)),
         _ => None,
     }
@@ -152,9 +152,9 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// A colour chooser showing `color`: a row of swatches, sliders for hue,
     /// saturation and brightness (and opacity, with
     /// [`ColorPicker::alpha`]), and a hex field beside a preview. Every
-    /// change sends `on_change` with the new colour; a hex field sends only
-    /// text that reads as a colour, and keeps what is being typed until it
-    /// does. Each part is a control of its own, reached with Tab and named
+    /// change sends `on_change` with the new colour; the hex field sends
+    /// only text that reads as a colour, and keeps what is typed as typed
+    /// while it has focus. Each part is a control of its own, reached with Tab and named
     /// for assistive technology.
     ///
     /// The hue and saturation a grey or black colour has no trace of are
@@ -174,19 +174,21 @@ impl<'a, M: 'static> Ui<'a, M> {
             Color(color.0, color.1, color.2, 255)
         };
         let key = self.next_key();
-        // What the colour leaves undefined comes from the last declaration.
-        let kept = self
-            .context
-            .child(self.parent, &key, Kind::Column)
-            .and_then(|id| self.context.color_memory(id));
+        // What the colour leaves undefined (the hue of a grey, the hue and
+        // saturation of black) is where the user left those sliders.
+        let panel = self.context.child(self.parent, &key, Kind::Column);
+        let kept = |part: &str| {
+            let id = self
+                .context
+                .child(panel, &WidgetKey::named(part), Kind::Slider)?;
+            self.context.slider_number(id)
+        };
         let (mut hue, mut saturation, value) = to_hsv(color);
-        if let Some((kept_hue, kept_saturation)) = kept {
-            if saturation == 0.0 || value == 0.0 {
-                hue = kept_hue;
-            }
-            if value == 0.0 {
-                saturation = kept_saturation;
-            }
+        if saturation == 0.0 || value == 0.0 {
+            hue = kept("$hue").unwrap_or(hue);
+        }
+        if value == 0.0 {
+            saturation = kept("$saturation").unwrap_or(saturation);
         }
         let on: Rc<dyn Fn(Color) -> M> = Rc::new(on_change);
         let theme = self.theme().clone();
@@ -307,23 +309,15 @@ impl<'a, M: 'static> Ui<'a, M> {
                             |_| {},
                         )
                     });
-                    // Typing keeps its text while it does not read as a
-                    // colour, or reads as the one shown.
-                    let canonical = color.hex();
+                    // What was typed stays while the field has focus, whether
+                    // or not it is a colour yet; leaving the field drops it.
                     let field = ui
                         .context
                         .child(ui.parent, &WidgetKey::named("$hex"), Kind::TextInput)
                         .and_then(|id| ui.context.field_state(id));
-                    let text = match field {
-                        Some(state)
-                            if state.focused
-                                && state.draft
-                                && parse_hex(&state.text, picker.alpha)
-                                    .is_none_or(|typed| typed == color) =>
-                        {
-                            state.text
-                        }
-                        _ => canonical,
+                    let (text, drafting) = match field {
+                        Some(state) if state.focused && state.draft => (state.text, true),
+                        _ => (color.hex(), false),
                     };
                     let on = on.clone();
                     let alpha_allowed = picker.alpha;
@@ -339,13 +333,16 @@ impl<'a, M: 'static> Ui<'a, M> {
                         &text,
                         "",
                         style,
-                        FieldExtra::default(),
+                        FieldExtra {
+                            draft: drafting,
+                            ..FieldExtra::default()
+                        },
                     );
                     // Text that is not a colour yet sends nothing.
                     ui.set_handler(Handler::Field {
                         change: Some(Box::new(move |update| match update {
                             ControlUpdate::Text(text) => {
-                                parse_hex(&text, alpha_allowed).map(|typed| on(typed))
+                                parse_hex(&text, alpha_allowed, alpha).map(|typed| on(typed))
                             }
                             _ => None,
                         })),
@@ -354,11 +351,7 @@ impl<'a, M: 'static> Ui<'a, M> {
                 });
             });
         });
-        self.set_control(Control::ColorPicker {
-            label,
-            hue,
-            saturation,
-        });
+        self.set_control(Control::ColorPicker { label });
     }
 
     /// A swatch of `color` that opens a [`color_picker`](Self::color_picker)
