@@ -234,7 +234,7 @@ glassmere = { version = "0.2", features = ["syntax", "fluent", "regex"] }
 
 ## 10. Widgets are methods of `UiWidgets`
 
-The built-in widgets are moving into their own crate, `glassmere-widgets`, where they are methods of the `UiWidgets` trait on `Ui`. Bring the trait into scope where a view calls them:
+Most built-in widgets are now in their own crate, `glassmere-widgets`, where they are methods of the `UiWidgets` trait on `Ui`. Lists, the data grid, the text editors, tabs, split panes, the dock and the property grid stay methods of `Ui` itself and need no import. Bring the trait into scope where a view calls them:
 
 ```rust,ignore
 use glassmere::UiWidgets;
