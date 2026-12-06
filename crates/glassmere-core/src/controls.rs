@@ -387,11 +387,6 @@ pub(crate) enum Control {
     RangeSlider {
         label: String,
     },
-    /// The header of a collapsible section.
-    Disclosure {
-        label: String,
-        open: bool,
-    },
     Combo {
         label: String,
         selected: usize,

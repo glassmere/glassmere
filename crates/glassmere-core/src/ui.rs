@@ -23,12 +23,12 @@ use core::panic::Location;
 use glassmere_scene::Color;
 mod builders;
 pub use crate::widgets::{
-    checkbox::Checkbox, progress::Progress, radio::Radio, spinner::Spinner, switch::Switch,
+    checkbox::Checkbox, collapsible::Collapsible, progress::Progress, radio::Radio,
+    spinner::Spinner, switch::Switch,
 };
 pub(crate) use builders::from_text;
 pub use builders::{
-    AppBar, Button, Calendar, Collapsible, ComboBox, DatePicker, Label, Link, RangeSlider,
-    TabStyle, TextInput,
+    AppBar, Button, Calendar, ComboBox, DatePicker, Label, Link, RangeSlider, TabStyle, TextInput,
 };
 mod calendar;
 mod collections;
@@ -1054,7 +1054,7 @@ impl<'a, M: 'static> Ui<'a, M> {
     }
 
     #[track_caller]
-    fn group(
+    pub(crate) fn group(
         &mut self,
         key: WidgetKey,
         kind: Kind,

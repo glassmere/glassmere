@@ -65,6 +65,11 @@ impl<'a> PaintCx<'a> {
         self.shown.radius
     }
 
+    /// The text colour as it is shown, mid-transition included.
+    pub(crate) fn foreground(&self) -> Color {
+        self.shown.foreground
+    }
+
     /// How far an animated thumb has travelled toward
     /// [`WidgetKind::knob`](crate::widget_kind::WidgetKind::knob), 0 to 1.
     pub(crate) fn knob(&self) -> f32 {

@@ -130,7 +130,7 @@ impl Context {
                 Control::Toast { .. } => Some(Live::Polite),
                 _ => None,
             },
-            expanded: if let Some(expanded) = node.custom.as_ref().and_then(|widget| widget.semantics.expanded) { Some(expanded) } else if let Control::CollectionRow { expanded, .. } = node.control { expanded } else if let Control::Disclosure { open, .. } = node.control { Some(open) } else {
+            expanded: if let Some(expanded) = node.custom.as_ref().and_then(|widget| widget.semantics.expanded) { Some(expanded) } else if let Control::CollectionRow { expanded, .. } = node.control { expanded } else if let Some(open) = node.expanded() { Some(open) } else {
                 let suggests = matches!(node.control, Control::TextInput { suggestions: Some(_), .. });
                 // An autocomplete list is open only while it has rows to show.
                 let submenu = matches!(node.control, Control::Submenu { .. });
