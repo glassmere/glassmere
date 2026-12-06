@@ -24,7 +24,6 @@ When a first pull request lands, thank them in the review thread, and ask what w
 ### Examples and tests
 
 - **An example for `Ui::memo`.** `docs/state.md` describes it, but no example uses it. Add a short one that shows a large list's header declaring less, with the inspector's Frames tab (its declare time) as the way to see the difference.
-- **A snapshot test for the mini IDE and the dashboard** (`examples/ide.rs`, `examples/dashboard.rs`). Both already have `Harness` tests of behaviour in their `mod tests`, but neither calls `assert_snapshot`. Add one each, in the style of `crates/glassmere-testing/tests/harness.rs`.
 
 ### Platform edge cases
 

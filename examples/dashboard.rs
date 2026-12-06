@@ -998,7 +998,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 mod tests {
     use super::*;
     use glassmere::FILTER_DELAY;
-    use glassmere_testing::Harness;
+    use glassmere_testing::{Harness, assert_snapshot};
+
+    const SNAPSHOTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/snapshots");
 
     fn dashboard(worker: bool) -> Harness<Dashboard> {
         Harness::app(Size::new(1360.0, 860.0), Dashboard::new(worker))
@@ -1227,5 +1229,18 @@ mod tests {
         assert_eq!(date(0), "2026-01-01");
         assert_eq!(date(59), "2026-03-01");
         assert_eq!(date(364), "2026-12-31");
+    }
+
+    /// What a screen reader is given at startup: every control's role, label
+    /// and state. A change here is a change users of assistive technology
+    /// hear; accept it with `UPDATE_SNAPSHOTS=1` once it has been reviewed.
+    #[test]
+    fn the_window_s_accessibility_tree_is_what_was_recorded() {
+        let harness = dashboard(false);
+        assert_snapshot(
+            SNAPSHOTS,
+            "dashboard-accessibility",
+            &harness.snapshot_accessibility(),
+        );
     }
 }

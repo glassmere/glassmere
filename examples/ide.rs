@@ -1156,7 +1156,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 mod tests {
     use super::*;
     use glassmere::FindEdit;
-    use glassmere_testing::Harness;
+    use glassmere_testing::{Harness, assert_snapshot};
+
+    const SNAPSHOTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/snapshots");
 
     fn ide() -> Harness<Ide> {
         Harness::app(Size::new(1180.0, 760.0), Ide::new())
@@ -1375,6 +1377,19 @@ mod tests {
         assert_eq!(
             symbols(FileType::Toml, &cargo)[2],
             (10, "[features]".to_owned())
+        );
+    }
+
+    /// What a screen reader is given at startup: every control's role, label
+    /// and state. A change here is a change users of assistive technology
+    /// hear; accept it with `UPDATE_SNAPSHOTS=1` once it has been reviewed.
+    #[test]
+    fn the_window_s_accessibility_tree_is_what_was_recorded() {
+        let harness = ide();
+        assert_snapshot(
+            SNAPSHOTS,
+            "ide-accessibility",
+            &harness.snapshot_accessibility(),
         );
     }
 }
