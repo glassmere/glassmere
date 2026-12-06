@@ -244,12 +244,7 @@ impl Context {
         let mut pending = self.nodes.get(&row)?.children.clone();
         while let Some(id) = pending.pop() {
             let node = &self.nodes[&id];
-            if let Control::GridCell {
-                column,
-                header: false,
-                ..
-            } = node.control
-            {
+            if let Some(column) = node.control.grid_cell() {
                 // A cell scrolled under the frozen columns still has bounds
                 // there; what can be pressed is what shows.
                 if node.clip.contains(point) {

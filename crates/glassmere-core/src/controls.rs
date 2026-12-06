@@ -522,17 +522,6 @@ pub(crate) enum Control {
         depth: usize,
         expanded: Option<bool>,
     },
-    Grid {
-        label: String,
-        rows: usize,
-        columns: usize,
-    },
-    GridCell {
-        row: usize,
-        column: usize,
-        header: bool,
-        sort: Option<crate::SortDirection>,
-    },
     Command {
         id: String,
         shortcut: Option<crate::Shortcut>,
@@ -571,6 +560,17 @@ impl Control {
             Self::Command { lead, .. } => *lead,
             _ => 0.0,
         }
+    }
+
+    /// The display position of a data grid cell that is not a header.
+    pub(crate) fn grid_cell(&self) -> Option<usize> {
+        let Self::Widget(widget) = self else {
+            return None;
+        };
+        if widget.role() != Some(crate::Role::Cell) {
+            return None;
+        }
+        widget.collection_info()?.column
     }
 
     /// A tab's position in its strip, and whether it is the selected one.

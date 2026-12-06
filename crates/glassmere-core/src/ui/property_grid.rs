@@ -3,11 +3,11 @@
 //! `PropertyGrid` builder. A grid with a height scrolls and declares only
 //! the rows in view, which is why its rows and headers are all one height.
 
-use super::collections::realized_rows;
 use super::controls::FieldExtra;
 use super::*;
 use crate::app::Handler;
 use crate::controls::ControlUpdate;
+use crate::widgets::collections::realized_rows;
 use crate::{
     Align, Axis, Button, ComboBox, Length, NumberOptions, PropertyGridOptions, PropertyGridState,
     PropertyMsg, SplitOptions, TextInput, VirtualListOptions,

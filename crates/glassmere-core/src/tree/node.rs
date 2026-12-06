@@ -325,9 +325,6 @@ impl Node {
                 Control::Widget(widget) if widget.role().is_some() => {
                     widget.role().unwrap_or_default()
                 }
-                Control::Grid { .. } => Role::Grid,
-                Control::GridCell { header: true, .. } => Role::ColumnHeader,
-                Control::GridCell { .. } => Role::Cell,
                 Control::FocusScope { toolbar: true, .. } => Role::Toolbar,
                 Control::StatusBar => Role::StatusBar,
                 Control::Sizer { .. } => Role::Splitter,
@@ -380,7 +377,6 @@ impl Node {
                 | Control::CollectionRow { label, .. }
                 | Control::TextArea { label, .. }
                 | Control::RichEditor { label, .. }
-                | Control::Grid { label, .. }
                 | Control::ColorPicker { label } => label.clone(),
                 Control::DragSource { label, .. } | Control::DropTarget { label, .. } => {
                     label.clone()

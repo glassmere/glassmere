@@ -37,7 +37,6 @@ pub use builders::{
     AppBar, Button, Calendar, ComboBox, DatePicker, Label, Link, RangeSlider, TextInput,
 };
 mod calendar;
-mod collections;
 mod controls;
 mod fields;
 pub use fields::{Autocomplete, suggest};
@@ -510,7 +509,7 @@ impl Element {
 pub struct Response<'a> {
     hovered: bool,
     pressed: bool,
-    focused: bool,
+    pub(crate) focused: bool,
     observer: Option<(&'a Context, Observed)>,
 }
 

@@ -4,6 +4,8 @@
 
 use super::*;
 use super::{DragSourceBuilder, DropTargetBuilder};
+use crate::widget_kind::WidgetKind;
+use crate::{CollectionInfo, Role};
 // Needed where `core` lacks the method (the MSRV); unused where `core` has it.
 #[cfg(not(feature = "std"))]
 #[allow(
@@ -407,12 +409,12 @@ impl<'a, Msg: 'static> Ui<'a, Msg> {
                                         ..cell
                                     },
                                 );
-                                ui.set_control(Control::GridCell {
+                                ui.set_control(Control::Widget(Box::new(GridCell {
                                     row: index,
                                     column: position,
                                     header: false,
                                     sort: None,
-                                });
+                                })));
                             },
                         );
                     },
@@ -484,11 +486,11 @@ impl<'a, Msg: 'static> Ui<'a, Msg> {
         if waiting || queued {
             self.request_redraw();
         }
-        self.set_control(Control::Grid {
+        self.set_control(Control::Widget(Box::new(GridWidget {
             label: options.label,
             rows: model.len() + footer.len(),
             columns: visible.len(),
-        });
+        })));
     }
 }
 
@@ -656,12 +658,12 @@ fn grid_header<Msg: 'static>(
                                         GridMsg::Sort(column, next),
                                     )));
                                 }
-                                ui.set_control(Control::GridCell {
+                                ui.set_control(Control::Widget(Box::new(GridCell {
                                     row: 0,
                                     column: position,
                                     header: true,
                                     sort: direction,
-                                });
+                                })));
                             });
                         });
                         let arranged = state.columns.arranged(count);
@@ -802,14 +804,78 @@ fn grid_footer<Msg: 'static>(
                             ..Style::default()
                         },
                     );
-                    ui.set_control(Control::GridCell {
+                    ui.set_control(Control::Widget(Box::new(GridCell {
                         row: first_row + index,
                         column: position,
                         header: false,
                         sort: None,
-                    });
+                    })));
                 },
             );
         }
     });
+}
+
+/// The data grid, named by its label.
+#[derive(Clone, Debug, PartialEq)]
+struct GridWidget {
+    label: String,
+    /// Its rows, footer rows included and header rows not.
+    rows: usize,
+    /// The columns it shows.
+    columns: usize,
+}
+
+impl WidgetKind for GridWidget {
+    fn label(&self) -> Option<&str> {
+        Some(&self.label)
+    }
+
+    fn role(&self) -> Option<Role> {
+        Some(Role::Grid)
+    }
+
+    fn collection_info(&self) -> Option<CollectionInfo> {
+        Some(CollectionInfo {
+            item: None,
+            index: 0,
+            total: self.rows,
+            level: 0,
+            column: None,
+            columns: Some(self.columns),
+            sort: None,
+        })
+    }
+}
+
+/// A cell of the data grid, or a header, at its row in the model and its
+/// display position.
+#[derive(Clone, Debug, PartialEq)]
+struct GridCell {
+    row: usize,
+    column: usize,
+    header: bool,
+    sort: Option<SortDirection>,
+}
+
+impl WidgetKind for GridCell {
+    fn role(&self) -> Option<Role> {
+        Some(if self.header {
+            Role::ColumnHeader
+        } else {
+            Role::Cell
+        })
+    }
+
+    fn collection_info(&self) -> Option<CollectionInfo> {
+        Some(CollectionInfo {
+            item: None,
+            index: self.row,
+            total: 0,
+            level: 0,
+            column: Some(self.column),
+            columns: None,
+            sort: self.sort,
+        })
+    }
 }
