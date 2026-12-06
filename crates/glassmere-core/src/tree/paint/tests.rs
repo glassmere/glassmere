@@ -57,7 +57,7 @@ impl Context {
                     rtl: row.resolved.rtl(),
                 })
             });
-        let node = self.nodes.get_mut(&id).unwrap();
+        let node = live_mut(&mut self.nodes, id);
         let layout = self.layout.layout(node.layout_id).unwrap();
         node.bounds = Rect {
             x: origin.x + layout.location.x,
@@ -197,7 +197,7 @@ impl Context {
                 ..bounds
             }
         });
-        let node = self.nodes.get_mut(&id).unwrap();
+        let node = live_mut(&mut self.nodes, id);
         if old_bounds != node.bounds {
             self.diagnostic.bounds_changed = true;
         }
@@ -400,7 +400,7 @@ impl Twins {
             sorted(reference.spare_chunks.keys().copied()),
             "spare chunks"
         );
-        assert_eq!(walked.hovered, reference.hovered);
+        assert_eq!(walked.pointer.hovered, reference.pointer.hovered);
         assert_eq!(walked.pending, reference.pending);
         assert_eq!(walked.geometry_dirty, reference.geometry_dirty);
         assert_eq!(walked.clips_valid, reference.clips_valid);
@@ -627,7 +627,7 @@ fn gallery(direction: Direction) {
     // A context menu, taller than a small window, anchored at the pointer.
     twins.pointer_at(&["area"]);
     twins.each(|context| {
-        let at = context.pointer.unwrap();
+        let at = context.pointer.position.unwrap();
         context.event(Event::ContextMenu(at))
     });
     twins.frame(BIG, &page);
@@ -691,7 +691,7 @@ fn gallery(direction: Direction) {
     for path in [&["outer"][..], &["list"], &["tabs", "$strip"]] {
         twins.each(|context| {
             let id = context.find(path).unwrap();
-            let scroll = &mut context.nodes.get_mut(&id).unwrap().scroll;
+            let scroll = &mut live_mut(&mut context.nodes, id).scroll;
             scroll.maximum = 99.0;
             scroll.maximum_x = 99.0;
             context.refresh_bounds(context.size);
@@ -704,7 +704,7 @@ fn gallery(direction: Direction) {
     twins.each(|context| {
         for index in 0..12 {
             let id = context.find(&["boxes", &format!("box{index}")]).unwrap();
-            let node = context.nodes.get_mut(&id).unwrap();
+            let node = live_mut(&mut context.nodes, id);
             node.clip.x += 20.0;
             node.layout_rect.x += 5.0;
         }

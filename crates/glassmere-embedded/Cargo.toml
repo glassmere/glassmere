@@ -28,7 +28,7 @@ glassmere-render-cpu.workspace = true
 
 # It drives `EmbeddedUi`, which is there only with the `ui` feature.
 [[test]]
-name = "audit_w3_embedded"
+name = "docs_firmware_loop"
 required-features = ["ui"]
 
 [lints]

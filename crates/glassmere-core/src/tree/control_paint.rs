@@ -307,7 +307,7 @@ impl Context {
         if node.kind == Kind::RichEditor {
             self.paint_rich_editor(id, scene);
         }
-        if self.drag.as_ref().is_some_and(|drag| drag.active && (drag.over == Some(id) || (self.focused == Some(id) && matches!(node.control, Control::DropTarget { accepts, .. } if accepts == drag.payload.kind())))) {
+        if self.pointer.drag.as_ref().is_some_and(|drag| drag.active && (drag.over == Some(id) || (self.focused == Some(id) && matches!(node.control, Control::DropTarget { accepts, .. } if accepts == drag.payload.kind())))) {
             for rect in [Rect { height: 2.0, ..node.bounds }, Rect { y: node.bounds.y + node.bounds.height - 2.0, height: 2.0, ..node.bounds }] {
                 scene.primitives.push(Primitive::Quad { rect, color: self.theme.accent, radius: 0.0 });
             }

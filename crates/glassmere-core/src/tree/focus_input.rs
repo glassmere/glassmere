@@ -170,7 +170,7 @@ impl Context {
         };
         for scope in self.scopes_of(new) {
             let outside = previous.is_none_or(|old| !self.within(old, scope));
-            let state = self.nodes.get_mut(&scope).unwrap().scope.as_mut().unwrap();
+            let state = live_mut(&mut self.nodes, scope).scope.as_mut().unwrap();
             state.last_focused = Some(new);
             if outside && previous.is_some() {
                 state.restore_to = previous;
@@ -327,27 +327,27 @@ impl Context {
                 ..
             } => {
                 if let Some(popover) = self.focused_popover() {
-                    self.captured = None;
+                    self.pointer.captured = None;
                     self.keyboard_pressed = None;
                     return Some(self.dismiss_popover(popover));
                 }
                 let target = self.escape_target()?;
-                self.captured = None;
+                self.pointer.captured = None;
                 self.keyboard_pressed = None;
                 Some(self.dismiss(target))
             }
             Event::PointerDown | Event::PointerDownWithShift => {
-                self.dismiss_outside_popovers(self.hovered);
-                let id = self.hovered?;
+                self.dismiss_outside_popovers(self.pointer.hovered);
+                let id = self.pointer.hovered?;
                 if self.nodes[&id].kind != Kind::Dialog {
                     return None;
                 }
-                self.captured = Some(id);
+                self.pointer.captured = Some(id);
                 self.keyboard_pressed = None;
                 Some(true)
             }
             Event::PointerUp => {
-                let id = self.captured?;
+                let id = self.pointer.captured?;
                 if self
                     .nodes
                     .get(&id)
@@ -355,12 +355,12 @@ impl Context {
                 {
                     return None;
                 }
-                self.captured = None;
-                Some(self.hovered == Some(id) && self.dismiss(id))
+                self.pointer.captured = None;
+                Some(self.pointer.hovered == Some(id) && self.dismiss(id))
             }
             Event::Scroll { .. } => {
                 let top = self.top_modal()?;
-                let pointer = self.pointer?;
+                let pointer = self.pointer.position?;
                 let hit = self.hit_test(pointer)?;
                 (!self.within(hit, top) || hit == top).then_some(false)
             }

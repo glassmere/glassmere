@@ -6,4 +6,4 @@ What this changes and why.
 
 - [ ] Tests added or updated
 - [ ] Example added or updated for a new feature
-- [ ] `cargo fmt`, `cargo clippy --workspace --all-targets --all-features -- -D warnings` and `cargo test --workspace` pass
+- [ ] `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` and `cargo test --workspace --all-targets --all-features --locked` pass

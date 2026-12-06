@@ -14,12 +14,67 @@
                 |
          ordered Scene
                 |
-       wgpu + glyphon
+   renderer: wgpu + glyphon, CPU, or embedded
                 |
-          winit surface
+   host: winit window, test harness, or firmware loop
 ```
 
 The retained node is the shared identity for hierarchy, layout, hit testing, focus and semantics. Taffy's internal layout IDs are implementation details; public `NodeId`s are monotonically allocated within a `Context`. The application owns domain state in its `App`. The kernel retains interaction state, cached geometry and the message handlers the last declaration left on each node.
+
+## Where the code lives
+
+The crates form layers; each depends only on the ones below it. `glassmere` is the facade an application depends on, and re-exports the rest behind features.
+
+```text
+ glassmere (facade)                 glassmere-designer, glassmere-dev (tools)
+     |
+ hosts:      glassmere-winit (+ glassmere-win32 on Windows), glassmere-embedded, glassmere-testing
+     |
+ renderers:  glassmere-render-wgpu, glassmere-render-cpu     extras: glassmere-devtools, -markup,
+     |                                                               -derive, -fluent, -icu, -syntax, -image
+ text:       glassmere-text (shaping, on cosmic-text)
+     |
+ kernel:     glassmere-core (tree, layout, input, accessibility, styling, widgets)
+     |
+ scene:      glassmere-scene (geometry and paint primitives; no_std)
+```
+
+`glassmere-bench` and `glassmere-allocations` are benchmarks and an allocation test; neither is published.
+
+Inside `glassmere-core`, code is grouped by layer:
+
+| Folder | Holds |
+| --- | --- |
+| `src/*.rs` | Models and value types an application uses directly: `dock.rs`, `collection.rs`, `calendar.rs`, `rich_document.rs`, `style.rs`, `theme.rs`. |
+| `src/ui.rs`, `src/ui/` | `Ui`, the builder a view calls: one method per widget, which declares nodes. |
+| `src/controls.rs` | `Control`, the closed enum of built-in widget kinds a node can be, and `ControlUpdate`, what input sends back. |
+| `src/tree.rs`, `src/tree/` | `Context` and the retained tree: reconciliation (`run.rs`), events (`events.rs`), input per widget family (`*_input.rs`), paint (`paint.rs`, `control_paint.rs`), accessibility snapshots (`snapshot.rs`). |
+
+## Anatomy of a built-in widget
+
+A built-in widget is spread over those layers, so a change to one usually touches several files. Start from its `Ui` method and follow the `Control` variant it declares:
+
+1. **Builder**, in `src/ui/`: the `Ui` method, which declares a node with a `Control` variant and the handler that turns input into the application's message.
+2. **Kind**, in `src/controls.rs`: the `Control` variant and the state the node keeps between frames.
+3. **Input**, in `src/tree/`: `control_input.rs` for simple controls, or the widget family's own `*_input.rs`. Input is queued as a `ControlUpdate` on the node.
+4. **Paint**, in `src/tree/control_paint.rs`, or the widget's own file for large ones. Composite widgets such as the dock and the data grid paint nothing themselves: the builder declares ordinary styled nodes.
+5. **Accessibility**, in `src/tree/snapshot.rs`: the role, name, value and actions the node reports.
+6. **Model**, in `src/` (only stateful widgets): the type the application owns, such as `DockLayout` or `GridState`.
+
+| Widget | Builder | Input | Paint | Model |
+| --- | --- | --- | --- | --- |
+| Checkbox, switch, radio | `ui/controls.rs` | `tree/control_input.rs` | `tree/control_paint.rs` | none |
+| Slider, range slider | `ui/basic.rs`, `ui/controls.rs` | `tree/control_input.rs` | `tree/control_paint.rs`, `tree/paint.rs` | none |
+| Text input, combo box | `ui/controls.rs`, `ui/fields.rs` | `tree/control_input.rs` | `tree/control_paint.rs` | `editor.rs` |
+| Calendar, date picker | `ui/calendar.rs` | `tree/calendar_input.rs` | `tree/control_paint.rs` | `calendar.rs` |
+| List, tree, data grid | `ui/collections.rs`, `ui/collections/` | `tree/collection_input.rs` | built from ordinary nodes | `collection.rs` |
+| Docking | `ui/dock.rs` | `tree/dock_input.rs` | built from ordinary nodes | `dock.rs` |
+| Text area, code editor | `ui/text_area.rs` | `tree/text_area_input.rs` | `tree/text_area_input.rs` (`paint_text_area`) | `text_area.rs`, `document.rs` |
+| Rich text editor | `ui/rich_editor.rs` | `tree/rich_editor.rs` | `tree/rich_editor.rs` (`paint_rich_editor`) | `rich_editor.rs`, `rich_document.rs` |
+| Property grid | `ui/property_grid.rs` | the controls it is built from | built from ordinary nodes | `property_grid.rs` |
+| Toasts | `ui/toasts.rs` | `tree/toasts.rs` | built from ordinary nodes | `toast.rs` |
+
+To add a built-in widget, add each of those pieces, a test in `crates/glassmere-core/tests/` that drives it through `Context` or `glassmere-testing`'s `Harness`, and an example. A widget that needs none of the kernel's private state is better written the way a third party would, with `Ui::widget` and `CustomWidget`; `examples/dial-widget` is one.
 
 ## Messages and batches
 

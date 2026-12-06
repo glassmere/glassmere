@@ -102,11 +102,14 @@ impl Context {
         self.geometry_dirty = true;
         self.pending |= Dirty::PAINT | Dirty::ACCESSIBILITY;
         self.refresh_bounds(self.size);
-        let hovered = self.pointer.and_then(|position| self.hit_test(position));
-        for id in [self.hovered, hovered].into_iter().flatten() {
+        let hovered = self
+            .pointer
+            .position
+            .and_then(|position| self.hit_test(position));
+        for id in [self.pointer.hovered, hovered].into_iter().flatten() {
             self.invalidate_paint(id);
         }
-        self.hovered = hovered;
+        self.pointer.hovered = hovered;
     }
 
     /// The topmost layer at `point` that [`covers`](Self::covers) what lies
@@ -142,7 +145,7 @@ impl Context {
 
     /// The innermost container under the pointer that can still move sideways.
     pub(super) fn scroll_x_at_pointer(&mut self, delta: f32) -> bool {
-        let Some(pointer) = self.pointer else {
+        let Some(pointer) = self.pointer.position else {
             return false;
         };
         let mut order = Vec::new();
@@ -158,7 +161,7 @@ impl Context {
     }
 
     pub(super) fn scroll_at_pointer(&mut self, delta: f32) -> bool {
-        let Some(pointer) = self.pointer else {
+        let Some(pointer) = self.pointer.position else {
             return false;
         };
         // Innermost first. Trying one changes nothing unless it moves, so
@@ -234,7 +237,7 @@ impl Context {
     /// still move by `delta`: a wheel turned up or down over it moves it
     /// sideways.
     pub(super) fn scroll_strip_at_pointer(&mut self, delta: f32) -> bool {
-        let Some(pointer) = self.pointer else {
+        let Some(pointer) = self.pointer.position else {
             return false;
         };
         let layer = self.layer_at(pointer);

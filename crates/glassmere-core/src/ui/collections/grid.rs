@@ -1,6 +1,6 @@
-//! The data grid builder. It is one long declaration (header, filter row,
-//! body, footer, editor and column menu share its locals), so it has a file
-//! to itself.
+//! The data grid builder: `Ui::data_grid` declares the grid and handles its
+//! cell cursor and editor, and the header, filter row and footer are declared
+//! by the functions at the end of the file from what they share in `GridParts`.
 
 use super::*;
 use super::{DragSourceBuilder, DropTargetBuilder};
@@ -52,10 +52,6 @@ impl<'a, Msg: 'static> Ui<'a, Msg> {
         options: VirtualListOptions,
         on: impl Fn(GridMsg) -> Msg + 'static,
     ) {
-        /// Width of the resize handle at the end of each header.
-        const SIZER: f32 = 5.0;
-        /// What one "Wider" or "Narrower" changes.
-        const WIDTH_STEP: f32 = 20.0;
         let on: Rc<dyn Fn(GridMsg) -> Msg> = Rc::new(on);
         let key = self.next_key();
         let columns = model.columns().to_vec();
@@ -81,17 +77,6 @@ impl<'a, Msg: 'static> Ui<'a, Msg> {
             .map(|column| state.columns.width(*column, columns[*column].width))
             .collect();
         let rtl = self.context.direction() == crate::Direction::Rtl;
-        // Menu entries name physical directions; the start is on the right in
-        // a right-to-left grid.
-        let (toward_start, toward_end) = if rtl {
-            ("glassmere-grid-move-right", "glassmere-grid-move-left")
-        } else {
-            ("glassmere-grid-move-left", "glassmere-grid-move-right")
-        };
-        let (toward_start, toward_end) = (
-            self.context.tr(toward_start, &[]),
-            self.context.tr(toward_end, &[]),
-        );
         let invalid_number = self.context.tr("glassmere-number-invalid", &[]);
         let domain = format!("grid-column:{}", key.describe());
         let filterable = columns.iter().any(|column| column.filterable);
@@ -257,12 +242,9 @@ impl<'a, Msg: 'static> Ui<'a, Msg> {
             theme.control,
         );
         let footer = model.footer();
-        let layout = Rc::new(state.columns.clone());
-        let visible_shared = Rc::new(visible.clone());
         // Set by the editor in its cell, applied after the rows are declared:
         // a choice was picked, or the keyboard left the cell.
         let (mut picked, mut left) = (false, false);
-        let sorted = state.sort;
         self.group(
             key,
             Kind::Column,
@@ -284,246 +266,17 @@ impl<'a, Msg: 'static> Ui<'a, Msg> {
                 wrapper
             },
             |ui| {
-                spread(
-                    ui,
-                    "$header",
-                    options.row_height,
-                    &plan,
-                    &mut |ui, position, column, width| {
-                        let descriptor = &columns[column];
-                        let direction = sorted
-                            .filter(|(selected, _)| *selected == column)
-                            .map(|(_, direction)| direction);
-                        let label = format!(
-                            "{}{}",
-                            descriptor.label,
-                            match direction {
-                                Some(SortDirection::Ascending) => " ↑",
-                                Some(SortDirection::Descending) => " ↓",
-                                None => "",
-                            }
-                        );
-                        let cell = Style {
-                            width: Length::Px(width),
-                            height: Length::Px(options.row_height),
-                            gap: 0.0,
-                            ..Style::default()
-                        };
-                        let text = |key: &str| ui.context.tr(key, &[]);
-                        let named = |key: &str| {
-                            ui.context
-                                .tr(key, &[("name", descriptor.label.as_str().into())])
-                        };
-                        let resize_label = named("glassmere-grid-resize");
-                        let item = |label: &str, enabled| crate::MenuItem {
-                            enabled,
-                            ..crate::MenuItem::new(label)
-                        };
-                        let flags = [
-                            position > 0,
-                            position + 1 < visible.len(),
-                            width < crate::GridColumns::MAX_WIDTH,
-                            width > crate::GridColumns::MIN_WIDTH,
-                            visible.len() > 1,
-                            visible.len() < count,
-                            true,
-                            state.columns.frozen != position + 1,
-                            state.columns.frozen > 0,
-                        ];
-                        let menu = [
-                            item(&toward_start, flags[0]),
-                            item(&toward_end, flags[1]),
-                            item(&text("glassmere-grid-wider"), flags[2]),
-                            item(&text("glassmere-grid-narrower"), flags[3]),
-                            item(&named("glassmere-grid-hide"), flags[4]),
-                            item(&text("glassmere-grid-show-all"), flags[5]),
-                            item(&text("glassmere-grid-reset"), flags[6]),
-                            item(&named("glassmere-grid-freeze"), flags[7]),
-                            item(&text("glassmere-grid-unfreeze"), flags[8]),
-                        ];
-                        // A pick sends what it does to the columns.
-                        let (on_pick, layout, visible_now) =
-                            (on.clone(), layout.clone(), visible_shared.clone());
-                        let default_width = descriptor.width;
-                        let pick = crate::app::Handler::Map(Box::new(move |update| {
-                            let ControlUpdate::Choice(index) = update else {
-                                return None;
-                            };
-                            if !flags.get(index).copied().unwrap_or(false) {
-                                return None;
-                            }
-                            let width = layout.width(column, default_width);
-                            let message = match index {
-                                0 | 1 => {
-                                    let mut next = (*layout).clone();
-                                    next.shift(count, column, if index == 0 { -1 } else { 1 });
-                                    GridMsg::MoveColumn(next.order)
-                                }
-                                2 => GridMsg::ResizeColumn(column, width + WIDTH_STEP),
-                                3 => GridMsg::ResizeColumn(column, width - WIDTH_STEP),
-                                4 => GridMsg::HideColumn(column),
-                                5 => GridMsg::ShowAllColumns,
-                                6 => GridMsg::ResetColumns,
-                                7 => {
-                                    let at = visible_now.iter().position(|other| *other == column);
-                                    GridMsg::FreezeColumns(at.map_or(0, |at| at + 1))
-                                }
-                                _ => GridMsg::FreezeColumns(0),
-                            };
-                            Some(on_pick(message))
-                        }));
-                        let domain = &domain;
-                        ui.at(column.to_string()).context_menu_with(
-                            &menu,
-                            cell.clone(),
-                            pick,
-                            |ui| {
-                                ui.row_at("$cell", cell.clone(), |ui| {
-                                    // Unnamed, so pointer-only: the menu is the keyboard path.
-                                    let payload = crate::DragPayload::Item {
-                                        domain: domain.clone(),
-                                        id: crate::ItemId(column as u64),
-                                    };
-                                    let grip = cell.clone().width(Length::Px(width - SIZER));
-                                    // The drop's handler follows: it takes only this
-                                    // grid's columns.
-                                    let target = DropTargetBuilder::new("", crate::DropKind::Item);
-                                    ui.at("$drop").drop_target(grip.clone(), target, |ui| {
-                                        let source = DragSourceBuilder::new("", payload);
-                                        ui.at("$drag").drag_source(grip, source, |ui| {
-                                            let sort = Style {
-                                                padding: 6.0,
-                                                radius: 0.0,
-                                                ..Style::button()
-                                            }
-                                            .width(Length::Px(width - SIZER))
-                                            .height(Length::Px(options.row_height));
-                                            ui.button_at("$sort", label, descriptor.sortable, sort);
-                                            if descriptor.sortable {
-                                                let next = if direction
-                                                    == Some(SortDirection::Ascending)
-                                                {
-                                                    SortDirection::Descending
-                                                } else {
-                                                    SortDirection::Ascending
-                                                };
-                                                ui.set_handler(crate::app::Handler::Message(on(
-                                                    GridMsg::Sort(column, next),
-                                                )));
-                                            }
-                                            ui.set_control(Control::GridCell {
-                                                row: 0,
-                                                column: position,
-                                                header: true,
-                                                sort: direction,
-                                            });
-                                        });
-                                    });
-                                    let arranged = state.columns.arranged(count);
-                                    let (drop_domain, visible_now, on_drop) =
-                                        (domain.clone(), visible.clone(), on.clone());
-                                    ui.set_handler(crate::app::Handler::Map(Box::new(
-                                        move |update| match update {
-                                            ControlUpdate::Drop(crate::DragPayload::Item {
-                                                domain: from,
-                                                id,
-                                            }) if from == drop_domain => {
-                                                Some(on_drop(GridMsg::MoveColumn(moved_order(
-                                                    &arranged,
-                                                    &visible_now,
-                                                    id.0 as usize,
-                                                    column,
-                                                ))))
-                                            }
-                                            _ => None,
-                                        },
-                                    )));
-                                    ui.push(Element {
-                                        style: Style::default()
-                                            .width(Length::Px(SIZER))
-                                            .height(Length::Px(options.row_height)),
-                                        enabled: ui.enabled,
-                                        control: Control::Sizer {
-                                            label: resize_label.clone(),
-                                            size: width,
-                                            min: crate::GridColumns::MIN_WIDTH,
-                                            max: crate::GridColumns::MAX_WIDTH,
-                                        },
-                                        ..Element::new(
-                                            WidgetKey::Named("$size".into()),
-                                            Kind::Divider,
-                                        )
-                                    });
-                                    let on_resize = on.clone();
-                                    ui.set_handler(crate::app::Handler::Map(Box::new(
-                                        move |update| match update {
-                                            ControlUpdate::Number(size) => Some(on_resize(
-                                                GridMsg::ResizeColumn(column, size as f32),
-                                            )),
-                                            _ => None,
-                                        },
-                                    )));
-                                });
-                            },
-                        );
-                    },
-                );
+                let parts = GridParts {
+                    columns: &columns,
+                    state,
+                    plan: &plan,
+                    visible: &visible,
+                    on: &on,
+                    row_height: options.row_height,
+                };
+                grid_header(ui, &parts, &domain, rtl);
                 if filterable {
-                    spread(
-                        ui,
-                        "$filters",
-                        options.row_height,
-                        &plan,
-                        &mut |ui, _, column, width| {
-                            let descriptor = &columns[column];
-                            let field = Style {
-                                padding: 4.0,
-                                radius: 0.0,
-                                ..Style::button()
-                            }
-                            .width(Length::Px(width))
-                            .height(Length::Px(options.row_height));
-                            if descriptor.filterable {
-                                typed_filter |= ui
-                                    .context
-                                    .child(
-                                        ui.parent,
-                                        &WidgetKey::Named(column.to_string()),
-                                        Kind::TextInput,
-                                    )
-                                    .is_some_and(|id| ui.context.text_typed(id));
-                                let mut shown =
-                                    state.filters.get(&column).cloned().unwrap_or_default();
-                                ui.text_input_at(
-                                    column.to_string(),
-                                    ui.context.tr(
-                                        "glassmere-grid-filter",
-                                        &[("name", descriptor.label.as_str().into())],
-                                    ),
-                                    &mut shown,
-                                    &ui.context.tr("glassmere-filter-placeholder", &[]),
-                                    field,
-                                    None,
-                                );
-                                let on_filter = on.clone();
-                                ui.set_handler(crate::app::Handler::Field {
-                                    change: Some(Box::new(move |update| match update {
-                                        ControlUpdate::Text(text) => {
-                                            Some(on_filter(GridMsg::Filter { column, text }))
-                                        }
-                                        _ => None,
-                                    })),
-                                    submit: None,
-                                });
-                            } else {
-                                ui.label_at(
-                                    column.to_string(),
-                                    "",
-                                    field.background(glassmere_scene::Color::TRANSPARENT),
-                                );
-                            }
-                        },
-                    );
+                    typed_filter |= grid_filters(ui, &parts);
                 }
                 let header_rows = if filterable { 2.0 } else { 1.0 };
                 let nav = ui.rows(
@@ -666,38 +419,7 @@ impl<'a, Msg: 'static> Ui<'a, Msg> {
                 );
                 ui.set_handler(rows_handler(on.clone(), nav));
                 if !footer.is_empty() {
-                    // Pinned under the body, in the same columns.
-                    ui.column_at("$footer", Style::default().gap(0.0), |ui| {
-                        for (index, texts) in footer.iter().enumerate() {
-                            spread(
-                                ui,
-                                &index.to_string(),
-                                options.row_height,
-                                &plan,
-                                &mut |ui, position, column, width| {
-                                    let text = texts.get(column).cloned().unwrap_or_default();
-                                    ui.label_at(
-                                        column.to_string(),
-                                        text,
-                                        Style {
-                                            width: Length::Px(width),
-                                            height: Length::Px(options.row_height),
-                                            padding: 6.0,
-                                            background: Some(footer_fill),
-                                            font_weight: Some(700),
-                                            ..Style::default()
-                                        },
-                                    );
-                                    ui.set_control(Control::GridCell {
-                                        row: model.len() + index,
-                                        column: position,
-                                        header: false,
-                                        sort: None,
-                                    });
-                                },
-                            );
-                        }
-                    });
+                    grid_footer(ui, &parts, &footer, model.len(), footer_fill);
                 }
                 plan.scrollbar(ui, rtl);
                 if focus_rows || core::mem::take(&mut grid.refocus) {
@@ -768,4 +490,326 @@ impl<'a, Msg: 'static> Ui<'a, Msg> {
             columns: visible.len(),
         });
     }
+}
+
+/// The end edge of each header that a pointer drags to resize its column, in
+/// logical pixels.
+const SIZER: f32 = 5.0;
+/// What one "Wider" or "Narrower" of the column menu changes.
+const WIDTH_STEP: f32 = 20.0;
+
+/// What the header, the filter row and the footer of one grid read.
+struct GridParts<'g, Msg> {
+    columns: &'g [crate::GridColumn],
+    state: &'g GridState,
+    plan: &'g ColumnPlan,
+    /// The columns shown, in the order they are shown.
+    visible: &'g [usize],
+    on: &'g Rc<dyn Fn(GridMsg) -> Msg>,
+    row_height: f32,
+}
+
+/// The header row: for each column a sort button that is also a drag source
+/// and a drop target for reordering, a resize handle, and a context menu.
+fn grid_header<Msg: 'static>(
+    ui: &mut Ui<'_, Msg>,
+    parts: &GridParts<'_, Msg>,
+    domain: &str,
+    rtl: bool,
+) {
+    let (columns, state, on, visible) = (parts.columns, parts.state, parts.on, parts.visible);
+    let count = columns.len();
+    // Menu entries name physical directions; the start is on the right in a
+    // right-to-left grid.
+    let (toward_start, toward_end) = if rtl {
+        ("glassmere-grid-move-right", "glassmere-grid-move-left")
+    } else {
+        ("glassmere-grid-move-left", "glassmere-grid-move-right")
+    };
+    let (toward_start, toward_end) = (
+        ui.context.tr(toward_start, &[]),
+        ui.context.tr(toward_end, &[]),
+    );
+    let layout = Rc::new(state.columns.clone());
+    let visible_shared = Rc::new(visible.to_vec());
+    let domain = domain.to_owned();
+    spread(
+        ui,
+        "$header",
+        parts.row_height,
+        parts.plan,
+        &mut |ui, position, column, width| {
+            let descriptor = &columns[column];
+            let direction = state
+                .sort
+                .filter(|(selected, _)| *selected == column)
+                .map(|(_, direction)| direction);
+            let label = format!(
+                "{}{}",
+                descriptor.label,
+                match direction {
+                    Some(SortDirection::Ascending) => " ↑",
+                    Some(SortDirection::Descending) => " ↓",
+                    None => "",
+                }
+            );
+            let cell = Style {
+                width: Length::Px(width),
+                height: Length::Px(parts.row_height),
+                gap: 0.0,
+                ..Style::default()
+            };
+            let text = |key: &str| ui.context.tr(key, &[]);
+            let named = |key: &str| {
+                ui.context
+                    .tr(key, &[("name", descriptor.label.as_str().into())])
+            };
+            let resize_label = named("glassmere-grid-resize");
+            let item = |label: &str, enabled| crate::MenuItem {
+                enabled,
+                ..crate::MenuItem::new(label)
+            };
+            let flags = [
+                position > 0,
+                position + 1 < visible.len(),
+                width < crate::GridColumns::MAX_WIDTH,
+                width > crate::GridColumns::MIN_WIDTH,
+                visible.len() > 1,
+                visible.len() < count,
+                true,
+                state.columns.frozen != position + 1,
+                state.columns.frozen > 0,
+            ];
+            let menu = [
+                item(&toward_start, flags[0]),
+                item(&toward_end, flags[1]),
+                item(&text("glassmere-grid-wider"), flags[2]),
+                item(&text("glassmere-grid-narrower"), flags[3]),
+                item(&named("glassmere-grid-hide"), flags[4]),
+                item(&text("glassmere-grid-show-all"), flags[5]),
+                item(&text("glassmere-grid-reset"), flags[6]),
+                item(&named("glassmere-grid-freeze"), flags[7]),
+                item(&text("glassmere-grid-unfreeze"), flags[8]),
+            ];
+            // A pick sends what it does to the columns.
+            let (on_pick, layout, visible_now) =
+                (on.clone(), layout.clone(), visible_shared.clone());
+            let default_width = descriptor.width;
+            let pick = crate::app::Handler::Map(Box::new(move |update| {
+                let ControlUpdate::Choice(index) = update else {
+                    return None;
+                };
+                if !flags.get(index).copied().unwrap_or(false) {
+                    return None;
+                }
+                let width = layout.width(column, default_width);
+                let message = match index {
+                    0 | 1 => {
+                        let mut next = (*layout).clone();
+                        next.shift(count, column, if index == 0 { -1 } else { 1 });
+                        GridMsg::MoveColumn(next.order)
+                    }
+                    2 => GridMsg::ResizeColumn(column, width + WIDTH_STEP),
+                    3 => GridMsg::ResizeColumn(column, width - WIDTH_STEP),
+                    4 => GridMsg::HideColumn(column),
+                    5 => GridMsg::ShowAllColumns,
+                    6 => GridMsg::ResetColumns,
+                    7 => {
+                        let at = visible_now.iter().position(|other| *other == column);
+                        GridMsg::FreezeColumns(at.map_or(0, |at| at + 1))
+                    }
+                    _ => GridMsg::FreezeColumns(0),
+                };
+                Some(on_pick(message))
+            }));
+            let domain = &domain;
+            ui.at(column.to_string())
+                .context_menu_with(&menu, cell.clone(), pick, |ui| {
+                    ui.row_at("$cell", cell.clone(), |ui| {
+                        // Unnamed, so pointer-only: the menu is the keyboard path.
+                        let payload = crate::DragPayload::Item {
+                            domain: domain.clone(),
+                            id: crate::ItemId(column as u64),
+                        };
+                        let grip = cell.clone().width(Length::Px(width - SIZER));
+                        // The drop's handler follows: it takes only this
+                        // grid's columns.
+                        let target = DropTargetBuilder::new("", crate::DropKind::Item);
+                        ui.at("$drop").drop_target(grip.clone(), target, |ui| {
+                            let source = DragSourceBuilder::new("", payload);
+                            ui.at("$drag").drag_source(grip, source, |ui| {
+                                let sort = Style {
+                                    padding: 6.0,
+                                    radius: 0.0,
+                                    ..Style::button()
+                                }
+                                .width(Length::Px(width - SIZER))
+                                .height(Length::Px(parts.row_height));
+                                ui.button_at("$sort", label, descriptor.sortable, sort);
+                                if descriptor.sortable {
+                                    let next = if direction == Some(SortDirection::Ascending) {
+                                        SortDirection::Descending
+                                    } else {
+                                        SortDirection::Ascending
+                                    };
+                                    ui.set_handler(crate::app::Handler::Message(on(
+                                        GridMsg::Sort(column, next),
+                                    )));
+                                }
+                                ui.set_control(Control::GridCell {
+                                    row: 0,
+                                    column: position,
+                                    header: true,
+                                    sort: direction,
+                                });
+                            });
+                        });
+                        let arranged = state.columns.arranged(count);
+                        let (drop_domain, visible_now, on_drop) =
+                            (domain.clone(), visible.to_vec(), on.clone());
+                        ui.set_handler(crate::app::Handler::Map(Box::new(
+                            move |update| match update {
+                                ControlUpdate::Drop(crate::DragPayload::Item {
+                                    domain: from,
+                                    id,
+                                }) if from == drop_domain => Some(on_drop(GridMsg::MoveColumn(
+                                    moved_order(&arranged, &visible_now, id.0 as usize, column),
+                                ))),
+                                _ => None,
+                            },
+                        )));
+                        ui.push(Element {
+                            style: Style::default()
+                                .width(Length::Px(SIZER))
+                                .height(Length::Px(parts.row_height)),
+                            enabled: ui.enabled,
+                            control: Control::Sizer {
+                                label: resize_label.clone(),
+                                size: width,
+                                min: crate::GridColumns::MIN_WIDTH,
+                                max: crate::GridColumns::MAX_WIDTH,
+                            },
+                            ..Element::new(WidgetKey::Named("$size".into()), Kind::Divider)
+                        });
+                        let on_resize = on.clone();
+                        ui.set_handler(crate::app::Handler::Map(Box::new(
+                            move |update| match update {
+                                ControlUpdate::Number(size) => {
+                                    Some(on_resize(GridMsg::ResizeColumn(column, size as f32)))
+                                }
+                                _ => None,
+                            },
+                        )));
+                    });
+                });
+        },
+    );
+}
+
+/// The filter row under the header: a text field for each filterable column.
+/// Returns whether one of them was typed in since the last declaration.
+fn grid_filters<Msg: 'static>(ui: &mut Ui<'_, Msg>, parts: &GridParts<'_, Msg>) -> bool {
+    let mut typed = false;
+    spread(
+        ui,
+        "$filters",
+        parts.row_height,
+        parts.plan,
+        &mut |ui, _, column, width| {
+            let descriptor = &parts.columns[column];
+            let field = Style {
+                padding: 4.0,
+                radius: 0.0,
+                ..Style::button()
+            }
+            .width(Length::Px(width))
+            .height(Length::Px(parts.row_height));
+            if descriptor.filterable {
+                typed |= ui
+                    .context
+                    .child(
+                        ui.parent,
+                        &WidgetKey::Named(column.to_string()),
+                        Kind::TextInput,
+                    )
+                    .is_some_and(|id| ui.context.text_typed(id));
+                let mut shown = parts
+                    .state
+                    .filters
+                    .get(&column)
+                    .cloned()
+                    .unwrap_or_default();
+                ui.text_input_at(
+                    column.to_string(),
+                    ui.context.tr(
+                        "glassmere-grid-filter",
+                        &[("name", descriptor.label.as_str().into())],
+                    ),
+                    &mut shown,
+                    &ui.context.tr("glassmere-filter-placeholder", &[]),
+                    field,
+                    None,
+                );
+                let on_filter = parts.on.clone();
+                ui.set_handler(crate::app::Handler::Field {
+                    change: Some(Box::new(move |update| match update {
+                        ControlUpdate::Text(text) => {
+                            Some(on_filter(GridMsg::Filter { column, text }))
+                        }
+                        _ => None,
+                    })),
+                    submit: None,
+                });
+            } else {
+                ui.label_at(
+                    column.to_string(),
+                    "",
+                    field.background(glassmere_scene::Color::TRANSPARENT),
+                );
+            }
+        },
+    );
+    typed
+}
+
+/// The footer rows the model pins under the body, in the same columns.
+fn grid_footer<Msg: 'static>(
+    ui: &mut Ui<'_, Msg>,
+    parts: &GridParts<'_, Msg>,
+    footer: &[Vec<String>],
+    first_row: usize,
+    fill: glassmere_scene::Color,
+) {
+    // Pinned under the body, in the same columns.
+    ui.column_at("$footer", Style::default().gap(0.0), |ui| {
+        for (index, texts) in footer.iter().enumerate() {
+            spread(
+                ui,
+                &index.to_string(),
+                parts.row_height,
+                parts.plan,
+                &mut |ui, position, column, width| {
+                    let text = texts.get(column).cloned().unwrap_or_default();
+                    ui.label_at(
+                        column.to_string(),
+                        text,
+                        Style {
+                            width: Length::Px(width),
+                            height: Length::Px(parts.row_height),
+                            padding: 6.0,
+                            background: Some(fill),
+                            font_weight: Some(700),
+                            ..Style::default()
+                        },
+                    );
+                    ui.set_control(Control::GridCell {
+                        row: first_row + index,
+                        column: position,
+                        header: false,
+                        sort: None,
+                    });
+                },
+            );
+        }
+    });
 }

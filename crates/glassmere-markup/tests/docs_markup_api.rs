@@ -61,7 +61,7 @@ fn properties(source: &str) -> Vec<(String, String)> {
 /// parser meets them, `else if` is a single `If` in `otherwise`, and the lines
 /// and spans are those of the source.
 #[test]
-fn audit_r8_ids_lines_and_spans() {
+fn ids_lines_and_spans() {
     let source = "column {\n    if a { label \"x\" } else if b { label \"y\" }\n    for item, index in items { label \"z\" }\n    label \"w\"\n}\n";
     let view = Markup::parse(source).unwrap();
     let Node::Element(column) = &view.nodes()[0] else {
@@ -105,7 +105,7 @@ fn audit_r8_ids_lines_and_spans() {
 /// Components are numbered in file order with everything else, are found by
 /// `Markup::element`, and are not among `Markup::nodes`.
 #[test]
-fn audit_r8_components_are_numbered_and_found() {
+fn components_are_numbered_and_found() {
     let view = Markup::parse("component Card(a) { label \"{a}\" }\nrow\n").unwrap();
     assert_eq!(view.nodes().len(), 1);
     assert_eq!(view.element(0).unwrap().kind, "label");
@@ -116,7 +116,7 @@ fn audit_r8_components_are_numbered_and_found() {
 /// the closing `}`, and an open bracket carries it over lines. Each property
 /// carries its line, from 1, and the span of its value.
 #[test]
-fn audit_r8_property_ends() {
+fn property_ends() {
     let pair = |name: &str, value: &str| (name.to_owned(), value.to_owned());
     assert_eq!(
         properties("column { padding: 12 }"),
@@ -153,14 +153,14 @@ fn audit_r8_property_ends() {
 /// Style properties are read in the stylesheet's syntax, and a property that
 /// is neither known to the element nor a style property is an error.
 #[test]
-fn audit_r8_unknown_properties_are_style_properties() {
+fn unknown_properties_are_style_properties() {
     assert!(Markup::parse("column { hover.background: #22b0a0 }").is_ok());
     assert!(error("column { bogus: 1 }").contains("unknown property `bogus`"));
 }
 
 /// The documented behaviour of `Value` and `Values`.
 #[test]
-fn audit_r8_values() {
+fn values() {
     let mut values = Values::new();
     assert_eq!(values.get("a"), None);
     assert_eq!(values.iter().count(), 0);
@@ -191,7 +191,7 @@ fn audit_r8_values() {
 /// An event carries no name and no value for a widget that has neither a
 /// handler nor a value, and `bind` and the handler's name travel together.
 #[test]
-fn audit_r8_event_fields() {
+fn event_fields() {
     let source = r#"
         data { n: 1, on: false, text: "t" }
         column {
@@ -231,7 +231,7 @@ fn audit_r8_event_fields() {
 /// `ShowOptions::selected` gives the element a ring, which is a shadow in its
 /// style, and no other element gets one.
 #[test]
-fn audit_r8_selected_element_is_ringed() {
+fn selected_element_is_ringed() {
     let source = "column {\n    button \"One\"\n    button \"Two\"\n}\n";
     let harness = shown(source, ShowOptions::default().selected(Some(2)));
     let ringed = |label: &str| {
@@ -268,7 +268,7 @@ impl App for Live {
 /// A `LiveMarkup` reads nothing until the host delivers the file, keeps the
 /// last version that parsed when a later one does not, and says what is wrong.
 #[test]
-fn audit_r8_live_markup() {
+fn live_markup() {
     let path = Path::new("audit-r8-live.glass");
     let mut app = Live {
         view: LiveMarkup::new(path),
@@ -305,7 +305,7 @@ fn audit_r8_live_markup() {
 /// `enabled` and `tooltip` reach the node of every kind of element that
 /// takes them.
 #[test]
-fn audit_r8_enabled_and_tooltip_reach_every_kind() {
+fn enabled_and_tooltip_reach_every_kind() {
     let kinds = [
         "column",
         "row",

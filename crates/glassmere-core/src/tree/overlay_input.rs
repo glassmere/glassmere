@@ -207,17 +207,17 @@ impl Context {
             return;
         }
         // Inside an editor the text under the pointer changes as it moves.
-        let editor = self.hovered.is_some_and(|id| {
+        let editor = self.pointer.hovered.is_some_and(|id| {
             self.nodes
                 .get(&id)
                 .is_some_and(|node| node.kind == Kind::TextArea)
         });
-        if editor || self.hover_since.map(|(id, _)| id) != self.hovered {
-            self.hover_since = self.hovered.map(|id| (id, self.now));
+        if editor || self.hover_since.map(|(id, _)| id) != self.pointer.hovered {
+            self.hover_since = self.pointer.hovered.map(|id| (id, self.now));
             if editor
                 || self
                     .tooltip
-                    .is_some_and(|(owner, _)| Some(owner) != self.hovered)
+                    .is_some_and(|(owner, _)| Some(owner) != self.pointer.hovered)
             {
                 self.hide_pointer_tooltip(true);
             }
@@ -368,7 +368,7 @@ impl Context {
         );
         // Editor messages belong to a spot in the text, not to the whole
         // editor, unless a placement was asked for.
-        let pointer = self.pointer.filter(|_| {
+        let pointer = self.pointer.position.filter(|_| {
             by == Dwell::Pointer && in_editor && tooltip.placement == TooltipPlacement::Auto
         });
         let rect = match pointer {
@@ -537,9 +537,7 @@ impl Context {
         if (next - current).abs() < f32::EPSILON {
             return false;
         }
-        if let Control::Divider { fraction, .. } =
-            &mut self.nodes.get_mut(&divider).unwrap().control
-        {
+        if let Control::Divider { fraction, .. } = &mut live_mut(&mut self.nodes, divider).control {
             *fraction = next;
         }
         self.queue_update(owner, ControlUpdate::Number(f64::from(next)));

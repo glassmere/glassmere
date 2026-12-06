@@ -66,9 +66,9 @@ fn paths_use_explicit_keys_and_call_sites_and_find_follows_them() {
     let path = h.path(go);
     let parts: Vec<&str> = path.split('/').collect();
     assert_eq!(parts.len(), 3, "{path}");
-    assert!(parts[0].starts_with("audit_r10_harness.rs:"), "{path}");
+    assert!(parts[0].starts_with("docs_harness.rs:"), "{path}");
     assert_eq!(parts[1], "actions");
-    assert!(parts[2].starts_with("audit_r10_harness.rs:"), "{path}");
+    assert!(parts[2].starts_with("docs_harness.rs:"), "{path}");
     assert_eq!(h.find(&parts), go);
     assert_eq!(h.path(h.context().root()), "");
     assert_eq!(h.find(&[]), h.context().root());
@@ -100,7 +100,7 @@ fn finders_by_label_need_exactly_one_match() {
     assert!(
         message.contains("no node labelled")
             && message.contains("near matches")
-            && message.contains("Go\\\" at audit_r10_harness.rs:"),
+            && message.contains("Go\\\" at docs_harness.rs:"),
         "{message}"
     );
 }

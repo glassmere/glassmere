@@ -101,10 +101,7 @@ impl Window {
 
     fn state_mut(&mut self) -> &mut RichEditorState {
         let id = self.editor();
-        self.context
-            .nodes
-            .get_mut(&id)
-            .unwrap()
+        live_mut(&mut self.context.nodes, id)
             .rich_editor
             .as_mut()
             .unwrap()
@@ -114,7 +111,7 @@ impl Window {
     /// to differ from the ones that were shaped.
     fn declared(&mut self) -> &mut Vec<RichBlockView> {
         let id = self.editor();
-        match &mut self.context.nodes.get_mut(&id).unwrap().control {
+        match &mut live_mut(&mut self.context.nodes, id).control {
             Control::RichEditor { blocks, .. } => blocks,
             _ => panic!("a rich editor"),
         }

@@ -901,22 +901,22 @@ impl Context {
                 return Some(self.focused.is_some_and(|id| self.edit(id, edit.clone())));
             }
             Event::ContextMenu(point) => {
-                self.pointer = Some(*point);
+                self.pointer.position = Some(*point);
                 return Some(self.open_context_menu_at(*point));
             }
             Event::PointerMoved(position) => {
-                if let Some(id) = self.captured {
+                if let Some(id) = self.pointer.captured {
                     if self.nodes[&id].kind == Kind::Slider {
-                        self.pointer = Some(*position);
+                        self.pointer.position = Some(*position);
                         return Some(self.slider_pointer(id, *position));
                     }
                     if self.nodes[&id].kind == Kind::Divider {
-                        self.pointer = Some(*position);
+                        self.pointer.position = Some(*position);
                         self.divider_pointer(id, *position);
                         return Some(true);
                     }
                     if self.nodes[&id].editor.is_some() {
-                        self.pointer = Some(*position);
+                        self.pointer.position = Some(*position);
                         return Some(self.editor_pointer(id, *position, true));
                     }
                 }
@@ -941,7 +941,7 @@ impl Context {
             }
             Event::PointerDown | Event::PointerDownWithShift => {
                 self.taken_range = None;
-                let position = self.pointer?;
+                let position = self.pointer.position?;
                 let target = self
                     .hit_test(position)
                     .map(|id| self.range_thumb_at(id, position));
@@ -962,13 +962,13 @@ impl Context {
                         if !matches!(self.nodes[&id].control, Control::Sizer { .. }) {
                             self.focus_in_place(id);
                         }
-                        self.captured = Some(id);
+                        self.pointer.captured = Some(id);
                         return Some(true);
                     }
                     if matches!(kind, Kind::TextInput | Kind::Slider) || self.nodes[&id].read_only()
                     {
                         self.focus_in_place(id);
-                        self.captured = Some(id);
+                        self.pointer.captured = Some(id);
                         if kind == Kind::Slider {
                             self.slider_pointer(id, position);
                         } else if self.nodes[&id].editor.is_some()
@@ -1259,7 +1259,7 @@ mod tests {
     }
 
     fn editor(context: &mut Context, id: NodeId) -> &mut Editor {
-        context.nodes.get_mut(&id).unwrap().editor.as_mut().unwrap()
+        live_mut(&mut context.nodes, id).editor.as_mut().unwrap()
     }
 
     fn preedit(editor: &mut Editor) {

@@ -85,7 +85,7 @@ impl Context {
         let frame = self.frame;
         let accent = self.theme.accent;
         for id in ids.iter().copied() {
-            let node = self.nodes.get_mut(&id).unwrap();
+            let node = live_mut(&mut self.nodes, id);
             let Control::RichText { runs, links } = &node.control else {
                 continue;
             };
@@ -209,8 +209,8 @@ impl Context {
     pub(super) fn rich_text_event(&mut self, event: &Event) -> Option<bool> {
         match event {
             Event::PointerUp => {
-                let id = self.captured?;
-                let point = self.pointer?;
+                let id = self.pointer.captured?;
+                let point = self.pointer.position?;
                 let link = self.link_at(id, point)?;
                 self.follow_link(id, link);
                 // The generic release still runs and asks for the declaration.

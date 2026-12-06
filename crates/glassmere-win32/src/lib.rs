@@ -15,6 +15,8 @@
 //! handle.
 #![cfg(windows)]
 #![warn(missing_docs)]
+// Every `unsafe` block says why it is sound in a `// SAFETY:` comment.
+#![deny(clippy::undocumented_unsafe_blocks)]
 
 #[cfg(feature = "menu")]
 mod menu;

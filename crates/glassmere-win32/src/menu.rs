@@ -89,6 +89,8 @@ impl MenuBar {
         // took; a window that has been destroyed since is refused by
         // `IsWindow`.
         if unsafe { IsWindow(self.window as HWND) } != 0 {
+            // SAFETY: still a live window, the one this menu was attached to
+            // in `attach_menu`, on the thread that owns it.
             let _ = unsafe { self.menu.set_theme_for_hwnd(self.window, theme(dark)) };
             popups(dark);
         }
