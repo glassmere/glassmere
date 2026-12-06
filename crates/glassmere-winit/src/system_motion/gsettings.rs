@@ -1,5 +1,5 @@
-//! The reduced-motion preference of GNOME and the desktops that follow it,
-//! asked of `gsettings`. The tool takes tens of milliseconds and may hang, so
+//! The reduced-motion preference and the text scaling factor of GNOME and
+//! the desktops that follow it, asked of `gsettings`. The tool takes tens of milliseconds and may hang, so
 //! it runs on a thread of its own and the window only ever reads the answer
 //! that was kept. A tool that is still running when the application exits is
 //! left to end by itself.
@@ -28,6 +28,14 @@ const TOOL_POLL: Duration = Duration::from_millis(5);
 const MAX_OUTPUT: usize = 1024;
 
 static PROBE: Probe = Probe::new();
+static TEXT_PROBE: Probe<f32> = Probe::new();
+
+/// `text-scaling-factor`, a number such as `1.25`; 1.0 is the usual size.
+/// Nothing outside 0.5 to 3.0, which GNOME's own settings offer, is taken.
+fn text_scale_from(stdout: &str) -> Option<f32> {
+    let scale: f32 = stdout.trim().parse().ok()?;
+    (0.5..=3.0).contains(&scale).then_some(scale)
+}
 
 /// `enable-animations` is on or off; off is reduced motion.
 fn reduced_from_enable_animations(stdout: &str) -> Option<bool> {
@@ -128,8 +136,8 @@ fn forward(mut stdout: impl Read, sender: mpsc::Sender<Vec<u8>>) {
     let _ = io::copy(&mut stdout, &mut io::sink());
 }
 
-struct State {
-    answer: Option<bool>,
+struct State<T> {
+    answer: Option<T>,
     running: bool,
     last_start: Option<Instant>,
 }
@@ -138,12 +146,12 @@ struct State {
 /// The generation changes together with the answer under one lock, so the
 /// pair a `snapshot` returns is always one the probe stored. The atomic
 /// copy of it lets a frame ask whether anything changed without the lock.
-struct Probe {
+struct Probe<T = bool> {
     generation: AtomicUsize,
-    state: Mutex<State>,
+    state: Mutex<State<T>>,
 }
 
-impl Probe {
+impl<T: Copy + PartialEq + Send + 'static> Probe<T> {
     const fn new() -> Self {
         Self {
             generation: AtomicUsize::new(0),
@@ -157,7 +165,7 @@ impl Probe {
 
     /// Nothing that can panic runs under the lock; a poisoned one is still
     /// consistent.
-    fn lock(&self) -> MutexGuard<'_, State> {
+    fn lock(&self) -> MutexGuard<'_, State<T>> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -165,7 +173,7 @@ impl Probe {
         self.generation.load(Ordering::Acquire)
     }
 
-    fn snapshot(&self) -> (usize, Option<bool>) {
+    fn snapshot(&self) -> (usize, Option<T>) {
         let state = self.lock();
         (self.generation.load(Ordering::Acquire), state.answer)
     }
@@ -173,7 +181,7 @@ impl Probe {
     /// Keeps `answer` and says whether it differs from the one kept. No
     /// answer, a failed read, changes nothing: the setting did not change
     /// because it could not be read.
-    fn store(&self, answer: Option<bool>) -> bool {
+    fn store(&self, answer: Option<T>) -> bool {
         let Some(answer) = answer else {
             return false;
         };
@@ -193,7 +201,7 @@ impl Probe {
     fn refresh(
         &'static self,
         now: Instant,
-        read: impl FnOnce() -> Option<bool> + Send + 'static,
+        read: impl FnOnce() -> Option<T> + Send + 'static,
         changed: impl FnOnce() + Send + 'static,
     ) -> Option<JoinHandle<()>> {
         {
@@ -210,7 +218,7 @@ impl Probe {
         // either.
         let running = Running(self);
         thread::Builder::new()
-            .name("glassmere-motion".into())
+            .name("glassmere-gsettings".into())
             .spawn(move || {
                 let _running = running;
                 if self.store(read()) {
@@ -221,11 +229,15 @@ impl Probe {
     }
 }
 
-struct Running(&'static Probe);
+struct Running<T: 'static>(&'static Probe<T>);
 
-impl Drop for Running {
+impl<T> Drop for Running<T> {
     fn drop(&mut self) {
-        self.0.lock().running = false;
+        self.0
+            .state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .running = false;
     }
 }
 
@@ -242,12 +254,20 @@ pub(crate) fn generation() -> usize {
 /// What `gsettings` is asked: the value of `enable-animations`.
 const QUESTION: [&str; 3] = ["get", "org.gnome.desktop.interface", "enable-animations"];
 
+/// What `gsettings` is asked for the text size.
+const TEXT_QUESTION: [&str; 3] = ["get", "org.gnome.desktop.interface", "text-scaling-factor"];
+
 /// Whether the tool `command` (a program and the arguments that go before the
 /// question) says animations are off, and so asks for reduced motion.
 fn ask(command: &[&str]) -> Option<bool> {
+    ask_with(command, QUESTION, reduced_from_enable_animations)
+}
+
+/// What the tool `command` answers to `question`, read by `parse`.
+fn ask_with<T>(command: &[&str], question: [&str; 3], parse: fn(&str) -> Option<T>) -> Option<T> {
     let (program, before) = command.split_first()?;
-    let args: Vec<&str> = before.iter().copied().chain(QUESTION).collect();
-    read_stdout(program, &args, TOOL_TIMEOUT).and_then(|text| reduced_from_enable_animations(&text))
+    let args: Vec<&str> = before.iter().copied().chain(question).collect();
+    read_stdout(program, &args, TOOL_TIMEOUT).and_then(|text| parse(&text))
 }
 
 /// Whether the environment, read through `var`, has a session bus.
@@ -274,6 +294,32 @@ fn refresh_from(
         return None;
     }
     probe.refresh(now, move || ask(command), changed)
+}
+
+/// The text scaling factor kept and the generation it has, together.
+pub(crate) fn text_snapshot() -> (usize, Option<f32>) {
+    TEXT_PROBE.snapshot()
+}
+
+/// Differs from the generation of a `text_snapshot` once the factor changed.
+pub(crate) fn text_generation() -> usize {
+    TEXT_PROBE.generation()
+}
+
+/// Asks `gsettings` for the text scaling factor in the background, and wakes
+/// the event loop if it changed. Not without a session bus, as for motion.
+pub(crate) fn refresh_text(wake: &WakeHandle) {
+    if !session_bus_in(|name| std::env::var_os(name)) {
+        return;
+    }
+    let wake = wake.clone();
+    TEXT_PROBE.refresh(
+        Instant::now(),
+        || ask_with(&["gsettings"], TEXT_QUESTION, text_scale_from),
+        move || {
+            wake.request_redraw();
+        },
+    );
 }
 
 /// Asks `gsettings` in the background, and wakes the event loop if the answer
@@ -336,6 +382,28 @@ mod tests {
             .join()
             .expect("the probe thread did not panic");
         called.load(Ordering::SeqCst)
+    }
+
+    #[test]
+    fn text_scaling_factors_in_range_are_taken() {
+        assert_eq!(text_scale_from("1.0\n"), Some(1.0));
+        assert_eq!(text_scale_from("1.25"), Some(1.25));
+        assert_eq!(text_scale_from(" 2 \n"), Some(2.0));
+        for text in ["", "abc", "0.1", "4.0", "NaN", "inf", "1,25"] {
+            assert_eq!(text_scale_from(text), None, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_probe_keeps_a_text_scale_too() {
+        static TEXT: Probe<f32> = Probe::new();
+        let base = Instant::now();
+        let called = TEXT
+            .refresh(base, || Some(1.5), || {})
+            .expect("the probe was due")
+            .join();
+        assert!(called.is_ok());
+        assert_eq!(TEXT.snapshot(), (1, Some(1.5)));
     }
 
     #[test]

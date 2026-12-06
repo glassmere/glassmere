@@ -314,6 +314,15 @@ pub struct AppOptions {
     /// those keys come first. `false`, the default, leaves the keys to the
     /// application; `Effects::set_zoom` works either way.
     pub zoom_keys: bool,
+    /// Follows the size of text the user chose for the whole system: Text
+    /// size in Windows' accessibility settings, or GNOME's text scaling
+    /// factor. As in Chromium and Electron, the whole view grows with it,
+    /// text and the boxes around it alike, so a layout made for 100% still
+    /// fits. On by default; `false` draws at the screen's scale and the
+    /// application's zoom alone. On X11 GNOME already counts the setting
+    /// into the screen's scale, so it is not applied again, and macOS has no
+    /// such setting. A change is taken when a window gains focus.
+    pub follow_system_text_size: bool,
 }
 
 impl AppOptions {
@@ -359,6 +368,7 @@ impl Default for AppOptions {
             fonts: Vec::new(),
             window_state: None,
             zoom_keys: false,
+            follow_system_text_size: true,
         }
     }
 }

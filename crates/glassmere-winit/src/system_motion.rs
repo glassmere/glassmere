@@ -13,7 +13,9 @@ mod gsettings;
     unix,
     not(any(target_os = "macos", target_os = "ios", target_os = "android"))
 ))]
-pub(crate) use gsettings::{generation, refresh, snapshot};
+pub(crate) use gsettings::{
+    generation, refresh, refresh_text, snapshot, text_generation, text_snapshot,
+};
 
 #[cfg(not(all(
     unix,
@@ -39,6 +41,26 @@ mod elsewhere {
 
     pub(crate) fn refresh(_wake: &crate::wakeup::WakeHandle) {}
 
+    /// Windows' text size (Settings, Accessibility, Text size), read on the
+    /// spot: the host asks when a window opens and when one gains focus.
+    #[cfg(windows)]
+    pub(crate) fn text_snapshot() -> (usize, Option<f32>) {
+        (0, glassmere_win32::text_scale())
+    }
+
+    /// macOS has no setting for the size of all text.
+    #[cfg(not(windows))]
+    pub(crate) fn text_snapshot() -> (usize, Option<f32>) {
+        (0, None)
+    }
+
+    /// Read on the spot, so never newer.
+    pub(crate) fn text_generation() -> usize {
+        0
+    }
+
+    pub(crate) fn refresh_text(_wake: &crate::wakeup::WakeHandle) {}
+
     #[cfg(test)]
     mod tests {
         use super::{generation, snapshot};
@@ -56,4 +78,6 @@ mod elsewhere {
     unix,
     not(any(target_os = "macos", target_os = "ios", target_os = "android"))
 )))]
-pub(crate) use elsewhere::{generation, refresh, snapshot};
+pub(crate) use elsewhere::{
+    generation, refresh, refresh_text, snapshot, text_generation, text_snapshot,
+};
