@@ -240,7 +240,6 @@ impl Context {
         for id in held.into_iter().flatten() {
             self.invalidate_paint(id);
         }
-        self.pointer.dock_grab = None;
         self.pointer.dock_drag = None;
         self.pointer.scrollbar_grab = None;
         self.pointer.track_hold = None;
@@ -411,8 +410,7 @@ impl Context {
             context.may_pan = true;
             context.finger_event(drives, Event::PointerDown);
             context.may_pan = false;
-            follows |= context.pointer.dock_grab.is_some()
-                || context.pointer.scrollbar_grab.is_some()
+            follows |= context.pointer.scrollbar_grab.is_some()
                 || context.pointer.track_hold.is_some()
                 || context.pointer.captured.is_some_and(|id| {
                     let node = &context.nodes[&id];

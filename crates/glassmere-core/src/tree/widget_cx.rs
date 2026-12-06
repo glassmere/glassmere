@@ -49,6 +49,10 @@ impl<'a> NodeRef<'a> {
             .filter_map(move |id| Self::new(context, *id))
     }
 
+    pub(crate) fn kind(&self) -> Kind {
+        self.node.kind
+    }
+
     pub(crate) fn enabled(&self) -> bool {
         self.node.enabled
     }
@@ -123,6 +127,12 @@ impl Context {
     /// Asks the widget of `id` to answer a click; see [`WidgetKind::activate`].
     pub(super) fn widget_activate(&mut self, id: NodeId) -> Option<bool> {
         self.with_widget(id, |widget, cx| widget.activate(cx))
+            .flatten()
+    }
+
+    /// See [`WidgetKind::press`].
+    pub(super) fn widget_press(&mut self, id: NodeId, position: Point) -> Option<bool> {
+        self.with_widget(id, |widget, cx| widget.press(cx, position))
             .flatten()
     }
 

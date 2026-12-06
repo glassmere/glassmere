@@ -112,6 +112,14 @@ pub(crate) trait WidgetKind: WidgetValue + Any + Debug + Send + Sync {
         None
     }
 
+    /// Answers a press of the pointer at `position`; `Some` gives it the
+    /// keyboard, without a ring, and the pointer until the release, which
+    /// [`drag`](Self::drag) then follows. `None` leaves the press to the
+    /// kernel.
+    fn press(&self, _cx: &mut InputCx<'_>, _position: glassmere_scene::Point) -> Option<bool> {
+        None
+    }
+
     /// Follows the pointer that a press on it captured, for a widget that is
     /// dragged, such as a split's divider. `None` when it is not.
     fn drag(&self, _cx: &mut InputCx<'_>, _position: glassmere_scene::Point) -> Option<bool> {

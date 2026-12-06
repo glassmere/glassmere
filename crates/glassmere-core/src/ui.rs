@@ -39,7 +39,6 @@ pub use builders::{
 mod calendar;
 mod collections;
 mod controls;
-mod dock;
 mod fields;
 pub use fields::{Autocomplete, suggest};
 mod image;
@@ -68,7 +67,7 @@ mod window;
 pub(crate) use toasts::ToastOutbox;
 pub use window::WindowButtons;
 
-pub use dock::{DockOptions, DockPanel};
+pub use crate::widgets::dock::{DockOptions, DockPanel};
 
 /// What identifies a widget among its siblings from one declaration to
 /// the next.

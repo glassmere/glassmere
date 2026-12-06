@@ -3,13 +3,16 @@
 //! layout; drags, tab picks, closes and menu picks are sent to the
 //! application as `DockAction`s for it to apply.
 
-use super::*;
 use crate::app::Handler;
 use crate::controls::DockAction;
+use crate::controls::{Control, ControlUpdate};
+use crate::ui::*;
+use crate::widget_kind::{InputCx, WidgetKind};
 use crate::{
     DockArea, DockFloat, DockLayout, DockNode, DockTabs, DockTarget, DockWindowId, DockZone,
     Length, MenuItem, SplitOptions, Tab,
 };
+use crate::{Key, Style};
 use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
 use alloc::format;
@@ -18,6 +21,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::cell::RefCell;
 use glassmere_scene::Color;
+use glassmere_scene::{Point, Rect};
 
 /// A panel the app can show in a dock. Layout ids without a declared panel are
 /// skipped, and declared panels missing from the layout stay hidden until
@@ -289,13 +293,17 @@ impl<'a, M: 'static> Ui<'a, M> {
                 };
                 let (x, y) = float_origin(float, bounds);
                 let (width, height) = (float.width, float.height);
-                let handle = |resize| Control::DockHandle {
-                    float: first.clone(),
-                    resize,
-                    x,
-                    y,
-                    width,
-                    height,
+                let handle = |resize| {
+                    Control::Widget(Box::new(Handle {
+                        float: first.clone(),
+                        resize,
+                        rect: Rect {
+                            x,
+                            y,
+                            width,
+                            height,
+                        },
+                    }))
                 };
                 ui.group(
                     WidgetKey::named(format!("$float:{first}")),
@@ -331,7 +339,7 @@ impl<'a, M: 'static> Ui<'a, M> {
                         });
                     },
                 );
-                ui.set_control(Control::DockFloat);
+                ui.set_control(Control::Widget(Box::new(FloatFrame)));
             }
         });
         self.context.leave_dock(outer);
@@ -654,4 +662,132 @@ fn menu<M: 'static>(
         .collect();
     route_menu(ui, actions, sink);
     ui.tooltip("Panel options");
+}
+
+/// The smallest a floating group is made by its handles.
+const MIN_FLOAT: (f32, f32) = (160.0, 100.0);
+
+/// A floating group's frame.
+#[derive(Clone, Debug, PartialEq)]
+struct FloatFrame;
+
+impl WidgetKind for FloatFrame {
+    fn label(&self) -> Option<&str> {
+        Some("Floating panel")
+    }
+
+    fn role_description(&self) -> Option<&'static str> {
+        Some("glassmere-dock-floating")
+    }
+}
+
+/// A floating group's grip, which moves it, or its resize corner, with the
+/// rectangle the layout gives the group. Floats are named by their first
+/// panel.
+#[derive(Clone, Debug, PartialEq)]
+struct Handle {
+    float: String,
+    resize: bool,
+    rect: Rect,
+}
+
+/// Where a drag of a handle started, kept on the handle while it lasts.
+struct Grab {
+    start: Point,
+    origin: Rect,
+}
+
+impl Handle {
+    /// `rect` moved, or resized from its corner, by `dx` and `dy`.
+    fn shifted(&self, mut rect: Rect, dx: f32, dy: f32) -> Rect {
+        if self.resize {
+            rect.width += dx;
+            rect.height += dy;
+        } else {
+            rect.x += dx;
+            rect.y += dy;
+        }
+        rect
+    }
+
+    /// Asks the dock to give the floating group this rectangle, held to a
+    /// minimum size and to where it can still be reached.
+    fn send(&self, cx: &mut InputCx<'_>, rect: Rect) -> bool {
+        let mut dock = cx.this().parent();
+        while let Some(node) = dock.filter(|node| node.kind() != Kind::Dock) {
+            dock = node.parent();
+        }
+        let Some(dock) = dock else {
+            return false;
+        };
+        let (id, bounds) = (dock.id(), dock.bounds());
+        let width = rect.width.clamp(MIN_FLOAT.0, bounds.width.max(MIN_FLOAT.0));
+        let height = rect
+            .height
+            .clamp(MIN_FLOAT.1, bounds.height.max(MIN_FLOAT.1));
+        cx.update(
+            id,
+            ControlUpdate::Dock(DockAction::FloatRect {
+                float: self.float.clone(),
+                x: rect.x.clamp(0.0, (bounds.width - 60.0).max(0.0)),
+                y: rect.y.clamp(0.0, (bounds.height - 24.0).max(0.0)),
+                width,
+                height,
+            }),
+        );
+        true
+    }
+}
+
+impl WidgetKind for Handle {
+    fn label(&self) -> Option<&str> {
+        Some(if self.resize {
+            "Resize floating panel"
+        } else {
+            "Move floating panel"
+        })
+    }
+
+    fn role_description(&self) -> Option<&'static str> {
+        Some(if self.resize {
+            "glassmere-dock-resize"
+        } else {
+            "glassmere-dock-move"
+        })
+    }
+
+    fn press(&self, cx: &mut InputCx<'_>, position: Point) -> Option<bool> {
+        let id = cx.this().id();
+        cx.set_state(
+            id,
+            Grab {
+                start: position,
+                origin: self.rect,
+            },
+        );
+        Some(true)
+    }
+
+    fn drag(&self, cx: &mut InputCx<'_>, position: Point) -> Option<bool> {
+        let grab = cx.this().state::<Grab>()?;
+        let rect = self.shifted(
+            grab.origin,
+            position.x - grab.start.x,
+            position.y - grab.start.y,
+        );
+        self.send(cx, rect);
+        Some(true)
+    }
+
+    /// The arrows move the group from its grip, or resize it from its corner.
+    fn key(&self, cx: &mut InputCx<'_>, key: Key) -> Option<bool> {
+        let (dx, dy) = match key {
+            Key::ArrowLeft => (-10.0, 0.0),
+            Key::ArrowRight => (10.0, 0.0),
+            Key::ArrowUp => (0.0, -10.0),
+            Key::ArrowDown => (0.0, 10.0),
+            _ => return None,
+        };
+        Some(self.send(cx, self.shifted(self.rect, dx, dy)))
+    }
 }
