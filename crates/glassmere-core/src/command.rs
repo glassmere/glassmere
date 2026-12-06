@@ -105,6 +105,13 @@ pub struct Command {
     /// Fires only while the focus is inside the focus scope, dialog or popover
     /// that declares it. A command without one is the window's.
     pub scoped: bool,
+    /// The picture beside it in a menu and in a native menu, which takes
+    /// raster images only. `None` unless set.
+    pub icon: Option<crate::Icon>,
+    /// Whether it is a toggle, such as "Show sidebar", and whether it is on:
+    /// a menu shows a check mark for `Some(true)`, and a native menu makes
+    /// it a check item. `None`, the default, is an ordinary command.
+    pub checked: Option<bool>,
 }
 impl Default for Command {
     /// An enabled command with an empty id and label and no shortcut, not
@@ -138,12 +145,26 @@ impl Command {
             enabled: true,
             while_editing: false,
             scoped: false,
+            icon: None,
+            checked: None,
         }
     }
 
     /// Only while the focus is inside the scope that declares it.
     pub fn scoped(mut self) -> Self {
         self.scoped = true;
+        self
+    }
+
+    /// Sets the picture shown beside it in menus.
+    pub fn icon(mut self, icon: crate::Icon) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    /// Makes it a toggle that is on or off; see [`Command::checked`].
+    pub fn checked(mut self, checked: bool) -> Self {
+        self.checked = Some(checked);
         self
     }
 }

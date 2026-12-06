@@ -85,6 +85,46 @@ impl ImageOptions {
     }
 }
 
+/// A small picture beside the text of a menu item, a command, a tab or a
+/// tree row. It is drawn 16 logical pixels square at the start of the row.
+///
+/// [`Icon::new`] tints it with the text colour, which suits single-colour
+/// icons such as an SVG icon set and follows the theme and the disabled
+/// state; [`Icon::tint`] with [`ImageTint::None`] keeps the image's own
+/// colours, for a raster or full-colour one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Icon {
+    image: Image,
+    tint: ImageTint,
+}
+
+impl Icon {
+    /// The image, drawn in the text colour.
+    pub fn new(image: Image) -> Self {
+        Self {
+            image,
+            tint: ImageTint::Foreground,
+        }
+    }
+
+    /// Sets how the image is recoloured: [`ImageTint::Foreground`] by
+    /// default, [`ImageTint::None`] for its own colours.
+    pub fn tint(mut self, tint: ImageTint) -> Self {
+        self.tint = tint;
+        self
+    }
+
+    /// The image.
+    pub fn image(&self) -> &Image {
+        &self.image
+    }
+
+    /// How the image is recoloured.
+    pub fn tint_mode(&self) -> ImageTint {
+        self.tint
+    }
+}
+
 /// Where a background image comes from.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]

@@ -199,12 +199,30 @@ mod enabled {
             .iter()
             .filter_map(|entry| -> Option<Box<dyn muda::IsMenuItem>> {
                 Some(match entry {
-                    MenuEntry::Command(command) => Box::new(muda::MenuItem::with_id(
-                        command.id.clone(),
-                        label(command),
-                        command.enabled,
-                        None,
-                    )),
+                    // A toggle is a check item, and an icon goes on the item
+                    // when it has pixels: a vector icon has none to give.
+                    MenuEntry::Command(command) => match (command.checked, native_icon(command)) {
+                        (Some(checked), _) => Box::new(muda::CheckMenuItem::with_id(
+                            command.id.clone(),
+                            label(command),
+                            command.enabled,
+                            checked,
+                            None,
+                        )),
+                        (None, Some(icon)) => Box::new(muda::IconMenuItem::with_id(
+                            command.id.clone(),
+                            label(command),
+                            command.enabled,
+                            Some(icon),
+                            None,
+                        )),
+                        (None, None) => Box::new(muda::MenuItem::with_id(
+                            command.id.clone(),
+                            label(command),
+                            command.enabled,
+                            None,
+                        )),
+                    },
                     MenuEntry::Separator => Box::new(muda::PredefinedMenuItem::separator()),
                     MenuEntry::Submenu { label, entries } => {
                         let inside = items(entries);
@@ -219,6 +237,14 @@ mod enabled {
                 })
             })
             .collect()
+    }
+
+    /// A command's icon as a native menu takes it: straight-alpha pixels.
+    fn native_icon(command: &Command) -> Option<muda::Icon> {
+        let (width, height, pixels) = command.icon.as_ref()?.image().pixels()?;
+        muda::Icon::from_rgba(crate::input::straight_rgba(pixels), width, height)
+            .inspect_err(|error| tracing::warn!("menu icon not used: {error}"))
+            .ok()
     }
 
     /// The shortcut goes in the label, because the framework dispatches its

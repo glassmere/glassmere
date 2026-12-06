@@ -198,9 +198,8 @@ pub(crate) fn level_items(entries: &[MenuEntry]) -> Vec<crate::MenuItem> {
             MenuEntry::Command(command) => crate::MenuItem::command(command),
             MenuEntry::Separator => crate::MenuItem::separator(),
             MenuEntry::Submenu { label, entries } => crate::MenuItem {
-                label: label.clone(),
                 enabled: any_enabled(entries),
-                hint: String::new(),
+                ..crate::MenuItem::new(label.clone())
             },
         })
         .collect()

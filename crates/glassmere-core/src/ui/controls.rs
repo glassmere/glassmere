@@ -548,6 +548,7 @@ impl<'a, M: 'static> Ui<'a, M> {
         // A list is cut short and scrolls; a menu shows every row the window
         // has room for.
         let height = if menu { rows } else { rows.min(280.0) };
+        let lead = crate::MenuItem::lead(items);
         let mut child = self.scope(owner);
         child.group(
             WidgetKey::named("$popup"),
@@ -600,6 +601,9 @@ impl<'a, M: 'static> Ui<'a, M> {
                         enabled: item.enabled,
                         control: Control::Choice {
                             hint: item.hint.clone(),
+                            icon: item.icon.clone(),
+                            checked: item.checked,
+                            lead,
                             index,
                             selected: selected == index,
                             menu,

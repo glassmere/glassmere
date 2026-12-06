@@ -59,6 +59,7 @@ fn a_tree_s_indents_and_scroll_room_are_not_empty_labels() {
         id: ItemId(id),
         parent: parent.map(ItemId),
         label: format!("Node {id}"),
+        ..TreeItem::default()
     };
     let mut tree = TreeModel::new(vec![item(1, None), item(2, Some(1)), item(3, Some(2))]).unwrap();
     tree.set_expanded(ItemId(1), true);

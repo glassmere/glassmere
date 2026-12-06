@@ -227,6 +227,7 @@ impl<'a, M: 'static> Ui<'a, M> {
                                     index,
                                     selected: active,
                                     closable: tab.closable,
+                                    icon: tab.icon.clone(),
                                 },
                                 ..Element::new(WidgetKey::Named(index.to_string()), Kind::Tab)
                             });

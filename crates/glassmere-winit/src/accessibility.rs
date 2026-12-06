@@ -290,6 +290,8 @@ pub(crate) fn tree(context: &Context, title: &str, scale: f64) -> TreeUpdate {
                     CoreRole::Menu => Role::Menu,
                     CoreRole::ListBox => Role::ListBox,
                     CoreRole::Option => Role::ListBoxOption,
+                    // A check item is announced as one, with its state.
+                    CoreRole::MenuItem if snapshot.checked.is_some() => Role::MenuItemCheckBox,
                     CoreRole::MenuItem => Role::MenuItem,
                     CoreRole::Tree => Role::Tree,
                     CoreRole::TreeItem => Role::TreeItem,
@@ -501,6 +503,7 @@ pub(crate) fn tree(context: &Context, title: &str, scale: f64) -> TreeUpdate {
                         | Role::ComboBox
                         | Role::ListBoxOption
                         | Role::MenuItem
+                        | Role::MenuItemCheckBox
                         | Role::TreeItem
                         | Role::Row
                         | Role::ColumnHeader

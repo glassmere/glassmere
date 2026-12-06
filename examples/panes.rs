@@ -1,6 +1,7 @@
 use glassmere::{
-    Align, App, AppOptions, Axis, Button, Color, DirectionChoice, Effects, Label, Length, MenuItem,
-    PopoverOptions, Size, SplitOptions, Style, Tab, TextWrap, Tooltip, TooltipPlacement, Ui, run,
+    Align, App, AppOptions, Axis, Button, Color, DirectionChoice, Effects, Icon, Label, Length,
+    MenuItem, PopoverOptions, Size, SplitOptions, Style, Tab, TextWrap, Tooltip, TooltipPlacement,
+    Ui, run,
 };
 use std::time::Duration;
 
@@ -16,11 +17,19 @@ enum Msg {
     Menu(usize),
 }
 
-/// The editor's context menu, shared by the view and the `Menu` message.
-fn editor_menu() -> [MenuItem; 4] {
+/// One of the example's SVG icons, drawn in the text colour.
+fn icon(svg: &[u8]) -> Icon {
+    Icon::new(glassmere::image::decode(svg).expect("the example's icons decode"))
+}
+
+/// The editor's context menu, shared by the view and the `Menu` message: a
+/// row with an icon, a check item, and rows whose labels line up with them.
+fn editor_menu(wrap: bool) -> [MenuItem; 6] {
     [
+        MenuItem::new("Find").icon(icon(include_bytes!("assets/search.svg"))),
+        MenuItem::new("Word wrap").checked(wrap),
+        MenuItem::separator(),
         MenuItem::new("Copy"),
-        MenuItem::new("Paste"),
         MenuItem::disabled("Cut"),
         MenuItem::new("Delete"),
     ]
@@ -35,6 +44,7 @@ struct Panes {
     link: String,
     last_menu: String,
     closed: u32,
+    wrap: bool,
 }
 
 impl App for Panes {
@@ -55,7 +65,12 @@ impl App for Panes {
             Msg::ToggleShare => self.share = !self.share,
             Msg::Share(open) => self.share = open,
             Msg::Link(link) => self.link = link,
-            Msg::Menu(choice) => self.last_menu = editor_menu()[choice].label.clone(),
+            Msg::Menu(choice) => {
+                self.last_menu = editor_menu(self.wrap)[choice].label.clone();
+                if self.last_menu == "Word wrap" {
+                    self.wrap = !self.wrap;
+                }
+            }
         }
     }
 
@@ -179,7 +194,7 @@ impl App for Panes {
                                 Msg::EditorSplit,
                                 |ui| {
                                     ui.context_menu(
-                                        &editor_menu(),
+                                        &editor_menu(self.wrap),
                                         editor_area.clone(),
                                         Msg::Menu,
                                         |ui| {
@@ -252,7 +267,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Panes {
             tabs: vec![
-                Tab::new("Overview"),
+                Tab::new("Overview").icon(icon(include_bytes!("assets/sliders.svg"))),
                 Tab::closable("notes.md"),
                 Tab::closable("main.rs"),
             ],
@@ -263,6 +278,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             link: String::from("https://example.test/doc/42"),
             last_menu: String::from("none"),
             closed: 0,
+            wrap: true,
         },
     )
 }

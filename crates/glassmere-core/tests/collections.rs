@@ -266,6 +266,7 @@ fn tree_validation_and_expansion_preserve_logical_identity() {
         id: ItemId(id),
         parent: parent.map(ItemId),
         label: format!("Node {id}"),
+        ..TreeItem::default()
     };
     assert!(matches!(
         TreeModel::new(vec![item(1, Some(2))]),

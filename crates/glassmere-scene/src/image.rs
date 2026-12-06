@@ -58,6 +58,8 @@ impl PartialEq for Image {
     }
 }
 
+impl Eq for Image {}
+
 impl core::fmt::Debug for Image {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         let size = self.size();

@@ -252,6 +252,7 @@ impl Outline {
                 id: ItemId(index as u64),
                 parent: (index % branch != 0).then(|| ItemId((index / branch * branch) as u64)),
                 label: format!("Node {index}"),
+                ..TreeItem::default()
             })
             .collect();
         let mut model = TreeModel::new(items).expect("unique identities");

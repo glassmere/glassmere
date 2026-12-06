@@ -527,6 +527,7 @@ fn expanded_state_reaches_combo_boxes_and_tree_rows_with_children() {
         id: ItemId(id),
         parent: parent.map(ItemId),
         label: format!("Node {id}"),
+        ..TreeItem::default()
     };
     let mut model = TreeModel::new(vec![item(1, None), item(2, Some(1)), item(3, None)]).unwrap();
     let state = ListState::default();

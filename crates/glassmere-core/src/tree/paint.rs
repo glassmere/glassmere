@@ -575,6 +575,7 @@ impl Context {
         }
         let fill = background.filter(|fill| fill.3 > 0);
         self.paint_hint(node, fill.map(|_| foreground), &mut scene);
+        self.paint_lead(node, foreground, &mut scene);
         paint_shadow(node, radius, true, &mut scene);
         if let Some(widget) = &node.custom {
             let offset = Point {
@@ -825,11 +826,13 @@ impl Context {
             .map(|measured| measured.size);
         // What the control draws before its text takes the start edge.
         let indicator = node.kind.indicator_width();
-        rect.width = (rect.width - indicator).max(0.0);
+        // And the room a menu keeps for icons and check marks.
+        let lead = node.lead();
+        rect.width = (rect.width - indicator - lead).max(0.0);
         if !node.resolved.rtl() {
-            rect.x += indicator;
+            rect.x += indicator + lead;
         }
-        let width = measured.map_or(node.label_width, |size| size.width - indicator);
+        let width = measured.map_or(node.label_width, |size| size.width - indicator - lead);
         if width > 0.0 && node.style.wrap == TextWrap::None {
             let spare = (rect.width - width).max(0.0);
             let rtl = node.resolved.rtl();
@@ -944,6 +947,64 @@ impl Context {
                 text,
                 style: node.text_style(),
                 color: foreground,
+            });
+        }
+    }
+
+    /// A menu item's check mark or icon, or a tab's icon, in the room at the
+    /// start that `Node::lead` keeps.
+    fn paint_lead(&self, node: &Node, foreground: Color, scene: &mut Scene) {
+        let (icon, checked) = match &node.control {
+            Control::Choice { icon, checked, .. } => (icon.as_ref(), *checked),
+            Control::Tab { icon, .. } => (icon.as_ref(), None),
+            _ => return,
+        };
+        if node.lead() <= 0.0 {
+            return;
+        }
+        let side = crate::ui::ICON;
+        let content = node.content_box();
+        let rect = Rect {
+            x: if node.resolved.rtl() {
+                content.x + content.width - side
+            } else {
+                content.x
+            },
+            y: content.y + (content.height - side) / 2.0,
+            width: side,
+            height: side,
+        };
+        if checked == Some(true) {
+            let point = |dx: f32, dy: f32| glassmere_scene::Point {
+                x: rect.x + side * dx,
+                y: rect.y + side * dy,
+            };
+            let mut path = glassmere_scene::Path::new();
+            path.move_to(point(0.18, 0.52))
+                .line_to(point(0.40, 0.74))
+                .line_to(point(0.84, 0.28));
+            scene.primitives.push(Primitive::Path {
+                path,
+                fill: None,
+                stroke: Some(glassmere_scene::Stroke {
+                    width: 2.0,
+                    color: foreground,
+                    ..glassmere_scene::Stroke::default()
+                }),
+            });
+        } else if let Some(icon) = icon
+            && let Some((rect, source)) = crate::ImageFit::Contain.place(icon.image().size(), rect)
+        {
+            scene.primitives.push(Primitive::Image {
+                rect,
+                image: icon.image().clone(),
+                source,
+                tint: match icon.tint_mode() {
+                    crate::ImageTint::Foreground => Some(foreground),
+                    crate::ImageTint::Color(color) => Some(color),
+                    _ => None,
+                },
+                radius: 0.0,
             });
         }
     }
