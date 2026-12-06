@@ -76,7 +76,9 @@ fn typed_times_in_many_forms_read_as_times() {
         type_into(&mut app, &["time"], typed);
         assert_eq!(app.state().time, expected, "{typed}");
     }
-    for typed in ["25:00", "14:61", "13pm", "0am", "noon", "1:2:3:4"] {
+    for typed in [
+        "25:00", "14:61", "13pm", "0am", "noon", "1:2:3:4", "14:05:30", "14:05xyz", "é1", "1€",
+    ] {
         let mut app = Driven::new(ROOT, State::default(), view);
         type_into(&mut app, &["time"], typed);
         assert_eq!(app.state().time, None, "{typed}");
@@ -136,13 +138,23 @@ fn typed_dates_read_in_iso_order_without_a_locale_and_respect_min() {
     let mut app = Driven::new(ROOT, State::default(), view);
     type_into(&mut app, &["date", "$field"], "2026-09-21");
     assert_eq!(app.state().date, Date::new(2026, 9, 21));
-    // Two-digit years are the ones nearest today.
-    type_into(&mut app, &["date", "$field"], "27/3/4");
-    assert_eq!(app.state().date, Date::new(2027, 3, 4));
-    // Before `min`, impossible or not three numbers: nothing is sent.
-    for typed in ["2025-12-31", "2026-02-30", "2026-09", "Sep 21 2026"] {
+    // Before `min`, impossible, not three numbers, or a year still being
+    // typed (ISO years have four digits): nothing is sent, and the typing
+    // stays.
+    for typed in [
+        "2025-12-31",
+        "2026-02-30",
+        "2026-09",
+        "Sep 21 2026",
+        "202-1-1",
+        "27/3/4",
+    ] {
         type_into(&mut app, &["date", "$field"], typed);
-        assert_eq!(app.state().date, Date::new(2027, 3, 4), "{typed}");
+        assert_eq!(app.state().date, Date::new(2026, 9, 21), "{typed}");
+        assert_eq!(
+            node(&app, &["date", "$field"]).value.as_deref(),
+            Some(typed)
+        );
     }
     type_into(&mut app, &["date", "$field"], "");
     assert_eq!(app.state().date, None);
@@ -215,4 +227,24 @@ fn the_calendar_button_picks_a_day() {
         node(&app, &["date", "$field"]).value.as_deref(),
         Some("2026-09-23")
     );
+}
+
+#[test]
+fn an_answer_of_another_time_replaces_the_typing() {
+    // The application keeps times within office hours.
+    let view = |state: &State, ui: &mut Ui<'_, Msg<State>>| {
+        ui.keyed("time", |ui| {
+            ui.time_input(
+                "Start",
+                state.time,
+                on(|s: &mut State, time: Option<Time>| {
+                    s.time = time.map(|time| time.min(Time::new(17, 0, 0).unwrap()));
+                }),
+            )
+        });
+    };
+    let mut app = Driven::new(ROOT, State::default(), view);
+    type_into(&mut app, &["time"], "8pm");
+    assert_eq!(app.state().time, time(17, 0));
+    assert_eq!(node(&app, &["time"]).value.as_deref(), Some("17:00"));
 }

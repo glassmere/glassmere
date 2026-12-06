@@ -1367,7 +1367,7 @@ glassmere-core   fn Ui::context(&self) -> &crate::Context [impl<'a, M: 'static> 
 glassmere-core   fn Ui::context_menu(&mut self, items: &[MenuItem], style: Style, on_pick: impl Fn(usize) -> M + 'static, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::custom(&mut self, style: Style, widget: CustomWidget, on_click: M) -> Response<'a> #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::data_grid(&mut self, model: &impl GridModel, state: &GridState, options: VirtualListOptions, on: impl Fn(GridMsg) -> Msg + 'static) #[track_caller] [impl<'a, Msg: 'static> Ui<'a, Msg>]
-glassmere-core   fn Ui::date_input(&mut self, picker: impl Into<DatePicker>, value: Option<Date>, on_change: impl Fn(Option<Date>) -> M + 'static) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
+glassmere-core   fn Ui::date_input(&mut self, picker: impl Into<DatePicker>, value: Option<Date>, on_change: impl Fn(Option<Date>) -> M + 'static) -> Response<'a> #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::date_picker(&mut self, picker: impl Into<DatePicker>, value: Option<Date>, on_change: impl Fn(Date) -> M + 'static) -> Response<'a> #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::dialog(&mut self, key: impl Into<String>, open: bool, options: crate::DialogOptions, on_open: impl Fn(bool) -> M + 'static, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::dock(&mut self, layout: &DockLayout, panels: &[DockPanel], options: DockOptions, on: impl Fn(DockAction) -> M + 'static, content: impl FnMut(&mut Ui<'_, M>, &str)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
