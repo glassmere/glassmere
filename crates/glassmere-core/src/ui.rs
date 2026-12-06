@@ -57,10 +57,7 @@ pub use time::TimeInput;
 mod basic;
 pub use areas::{AreaBuilder, DragSourceBuilder, DropTargetBuilder, GestureBuilder};
 mod dialog;
-mod rich_editor;
 mod rich_text;
-#[cfg(feature = "std")]
-mod text_area;
 mod toasts;
 mod window;
 pub(crate) use toasts::ToastOutbox;
