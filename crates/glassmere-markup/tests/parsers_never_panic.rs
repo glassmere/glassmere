@@ -1,0 +1,229 @@
+//! The three text formats Glassmere reads at run time (stylesheets, markup and
+//! SVG path data) come from files an application's users can edit, so a parser
+//! must answer any text with a value or an error, never a panic.
+//!
+//! Each test starts from real inputs (the examples' files and documented
+//! snippets), damages them at random (cut, splice, repeat, swap in a token or a
+//! character from a dictionary of the format's own syntax and of awkward
+//! Unicode) and parses the result. The generator is seeded, so a failure
+//! prints an input that reproduces it; `GLASSMERE_FUZZ_ROUNDS` runs more
+//! rounds than CI does.
+use std::panic::{AssertUnwindSafe, catch_unwind};
+
+/// A xorshift generator: deterministic, and enough to pick mutations.
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        let mut x = self.0;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        self.0 = x;
+        x
+    }
+
+    fn below(&mut self, n: usize) -> usize {
+        (self.next() % n.max(1) as u64) as usize
+    }
+
+    fn pick<'a>(&mut self, items: &[&'a str]) -> &'a str {
+        items[self.below(items.len())]
+    }
+}
+
+/// Characters that tend to break hand-written parsers: multi-byte text at a
+/// byte boundary, controls, a byte order mark, digits and signs.
+const AWKWARD: &[&str] = &[
+    "é",
+    "ž",
+    "日本",
+    "🦀",
+    "\u{301}",
+    "\u{200f}",
+    "\u{feff}",
+    "\0",
+    "\t",
+    "\r\n",
+    "\n",
+    " ",
+    "-",
+    "+",
+    ".",
+    "e",
+    "E",
+    "1e309",
+    "-0",
+    "NaN",
+    "inf",
+    "9999999999999999999999",
+];
+
+/// Replaces, inserts or removes a few pieces of `text`, on character
+/// boundaries.
+fn mutate(rng: &mut Rng, text: &str, tokens: &[&str]) -> String {
+    let mut chars: Vec<char> = text.chars().collect();
+    for _ in 0..1 + rng.below(4) {
+        let at = rng.below(chars.len() + 1);
+        match rng.below(6) {
+            // Cut the rest off, as a save interrupted halfway does.
+            0 => chars.truncate(at),
+            // Drop a run.
+            1 => {
+                let end = (at + rng.below(8)).min(chars.len());
+                chars.drain(at..end);
+            }
+            // Repeat a run.
+            2 => {
+                let end = (at + rng.below(16)).min(chars.len());
+                let run: Vec<char> = chars[at..end].to_vec();
+                chars.splice(at..at, run);
+            }
+            // A token of the format, or an awkward character.
+            3 | 4 => {
+                let piece = if rng.below(2) == 0 {
+                    rng.pick(tokens)
+                } else {
+                    rng.pick(AWKWARD)
+                };
+                chars.splice(at..at, piece.chars());
+            }
+            // Replace one character.
+            _ => {
+                if at < chars.len() {
+                    chars[at] = rng.pick(AWKWARD).chars().next().unwrap_or('?');
+                }
+            }
+        }
+    }
+    chars.into_iter().collect()
+}
+
+fn rounds() -> usize {
+    std::env::var("GLASSMERE_FUZZ_ROUNDS")
+        .ok()
+        .and_then(|rounds| rounds.parse().ok())
+        .unwrap_or(3000)
+}
+
+/// Parses mutations of every seed and fails with the first input that
+/// panicked.
+fn never_panics(name: &str, seeds: &[&str], tokens: &[&str], parse: impl Fn(&str)) {
+    let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
+    // Each seed, whole and empty, first.
+    let mut inputs: Vec<String> = seeds.iter().map(|seed| (*seed).to_owned()).collect();
+    inputs.push(String::new());
+    for round in 0..rounds() {
+        let seed = seeds[round % seeds.len()];
+        inputs.push(mutate(&mut rng, seed, tokens));
+    }
+    let hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(|_| {}));
+    let failed = inputs
+        .iter()
+        .find(|input| catch_unwind(AssertUnwindSafe(|| parse(input))).is_err());
+    std::panic::set_hook(hook);
+    if let Some(input) = failed {
+        panic!("the {name} parser panicked on {input:?}");
+    }
+}
+
+#[test]
+fn the_stylesheet_parser_never_panics() {
+    let seeds = [
+        include_str!("../../../examples/theming.style"),
+        include_str!("../../../examples/images.style"),
+        "--accent: #22b0a0;\ntoken accent var(--accent)\n.card extends .panel {\n  padding: 12 8;\n  hover.background: #ffffff;\n  &:pressed { radius: 4; }\n  area: 1 2 3 4;\n  columns: 1fr 200 auto;\n  transition: 150ms ease-out;\n}\n",
+    ];
+    let tokens = [
+        "{",
+        "}",
+        ";",
+        ":",
+        ".",
+        "&:",
+        "&.",
+        "//",
+        "#",
+        "#fff",
+        "#ff00ff80",
+        "var(",
+        ")",
+        "--",
+        "extends",
+        "token",
+        "theme",
+        "px",
+        "%",
+        "fr",
+        "ms",
+        "rgb(",
+        "hover.",
+        "background",
+        "padding",
+        "area",
+        "columns",
+        "font-family",
+        "transition",
+        "shadow",
+        "gradient",
+    ];
+    never_panics("stylesheet", &seeds, &tokens, |text| {
+        let _ = glassmere_core::StyleSheet::parse(text);
+    });
+}
+
+#[test]
+fn the_markup_parser_never_panics() {
+    let seeds = [include_str!("../../../examples/markup.glass")];
+    let tokens = [
+        "<",
+        ">",
+        "</",
+        "/>",
+        "=",
+        "\"",
+        "'",
+        "{",
+        "}",
+        "{{",
+        "}}",
+        "<!--",
+        "-->",
+        "&amp;",
+        "&",
+        "for",
+        "if",
+        "in",
+        "else",
+        "on-click",
+        "id",
+        "style",
+        "column",
+        "row",
+        "button",
+        "label",
+        "component",
+    ];
+    never_panics("markup", &seeds, &tokens, |text| {
+        let _ = glassmere_markup::Markup::parse(text);
+    });
+}
+
+#[test]
+fn the_svg_path_parser_never_panics() {
+    let seeds = [
+        "M4 12l5 5L20 6",
+        "M10 10 20 10 l0 5,-5 0 z",
+        "m1 1h2v3H0V0",
+        "M0 0C0 4 4 4 4 0S8 -4 8 0Q10 4 12 0T16 0",
+        "M2 2a10 10 0 1 1 20 0A1 1 0 011 1z",
+    ];
+    let tokens = [
+        "M", "m", "L", "l", "H", "h", "V", "v", "C", "c", "S", "s", "Q", "q", "T", "t", "A", "a",
+        "Z", "z", ",", "0", "1", "-1", ".5", "1e3", "01", "1.2.3",
+    ];
+    never_panics("SVG path", &seeds, &tokens, |data| {
+        let _ = glassmere_scene::Path::from_svg_data(data);
+    });
+}
