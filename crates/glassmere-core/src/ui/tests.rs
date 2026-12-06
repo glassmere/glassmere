@@ -513,19 +513,6 @@ fn declare_every_builder(ui: &mut Ui<'_>) {
     declared_as(
         ui,
         seen,
-        (Kind::Radio, 0, true),
-        |want| {
-            want.text = "One".into();
-            want.style = Style::button();
-            want.control = crate::widgets::radio::control("One".into(), false);
-        },
-        |ui| {
-            ui.radio("One", 1, 0, |_| ());
-        },
-    );
-    declared_as(
-        ui,
-        seen,
         (Kind::Slider, 0, true),
         |want| {
             want.text = "Volume: 5".into();

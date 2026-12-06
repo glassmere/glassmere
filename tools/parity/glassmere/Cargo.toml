@@ -10,6 +10,7 @@ publish = false
 
 [dependencies]
 glassmere-core = { path = "../../../crates/glassmere-core" }
+glassmere-widgets = { path = "../../../crates/glassmere-widgets" }
 glassmere-scene = { path = "../../../crates/glassmere-scene" }
 glassmere-text = { path = "../../../crates/glassmere-text" }
 glassmere-render-cpu = { path = "../../../crates/glassmere-render-cpu" }

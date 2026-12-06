@@ -69,5 +69,8 @@ arboard = { workspace = true, features = ["wayland-data-control"] }
 [target.'cfg(windows)'.dependencies]
 glassmere-win32.workspace = true
 
+[dev-dependencies]
+glassmere-widgets = { workspace = true, features = ["std"] }
+
 [lints]
 workspace = true

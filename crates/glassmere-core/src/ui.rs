@@ -24,12 +24,7 @@ use glassmere_scene::Color;
 mod builders;
 pub use crate::widgets::{
     checkbox::Checkbox,
-    collapsible::Collapsible,
-    progress::Progress,
-    radio::Radio,
-    spinner::Spinner,
     split::SplitOptions,
-    switch::Switch,
     tabs::{Tab, TabStyle},
 };
 pub(crate) use builders::from_text;
@@ -56,8 +51,12 @@ pub use form::FormField;
 pub use time::TimeInput;
 mod basic;
 pub use areas::{AreaBuilder, DragSourceBuilder, DropTargetBuilder, GestureBuilder};
+mod collections;
 mod dialog;
+mod rich_editor;
 mod rich_text;
+#[cfg(feature = "std")]
+mod text_area;
 mod toasts;
 mod window;
 pub(crate) use toasts::ToastOutbox;
@@ -68,7 +67,11 @@ pub use crate::widgets::dock::{DockOptions, DockPanel};
 /// What identifies a widget among its siblings from one declaration to
 /// the next.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum WidgetKey {
+#[allow(
+    missing_docs,
+    reason = "named only by the widgets crate, through `kernel`"
+)]
+pub enum WidgetKey {
     Named(String),
     /// Where in the source the widget was declared, and how many siblings
     /// declared from the same place came before it.
@@ -117,7 +120,8 @@ impl core::hash::Hash for WidgetKey {
 }
 
 impl WidgetKey {
-    pub(crate) fn named(key: impl Into<String>) -> Self {
+    /// A key named by the application or a widget, such as `"$strip"`.
+    pub fn named(key: impl Into<String>) -> Self {
         Self::Named(key.into())
     }
 
@@ -329,7 +333,11 @@ pub(crate) struct HostOutbox {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Kind {
+#[allow(
+    missing_docs,
+    reason = "named only by the widgets crate, through `kernel`"
+)]
+pub enum Kind {
     Column,
     Row,
     Grid,
@@ -390,9 +398,9 @@ pub(crate) enum Kind {
 }
 
 /// Width and height of a switch's track.
-pub(crate) const SWITCH_TRACK: (f32, f32) = (40.0, 22.0);
+pub const SWITCH_TRACK: (f32, f32) = (40.0, 22.0);
 /// The side of a checkbox's box and of a radio button's ring.
-pub(crate) const MARK: f32 = 18.0;
+pub const MARK: f32 = 18.0;
 /// The side of an [`Icon`](crate::Icon) in a menu item, a tab or a tree row.
 pub(crate) const ICON: f32 = 16.0;
 /// The room an icon or a check mark takes at the start of a row: the icon
@@ -455,7 +463,15 @@ pub(crate) type MeasureFn<'a> =
 
 /// One declared widget with its children, as a view builds it; the tree
 /// reconciles its nodes against these after the declaration.
-pub(crate) struct Element {
+#[allow(
+    missing_docs,
+    reason = "named only by the widgets crate, through `kernel`"
+)]
+#[allow(
+    private_interfaces,
+    reason = "only the widgets crate names it, through `kernel`"
+)]
+pub struct Element {
     /// Where among the declaration's handlers this element's is.
     pub handler: Option<u32>,
     /// Which element of the declaration this is, from 1; 0 for one that did
@@ -480,7 +496,7 @@ impl Element {
     /// `control` and `text_field`) write every field themselves, so that no
     /// element is built only to have most of it replaced; they spell out
     /// these defaults and must be kept in step with them.
-    pub(crate) fn new(key: WidgetKey, kind: Kind) -> Self {
+    pub fn new(key: WidgetKey, kind: Kind) -> Self {
         Element {
             handler: None,
             seq: 0,
@@ -615,7 +631,8 @@ pub struct Ui<'a, M: 'static = ()> {
     pub(crate) host: &'a mut HostOutbox,
     /// Dialog layers, appended after normal content as root children.
     pub(crate) layers: &'a mut Vec<Element>,
-    pub(crate) enabled: bool,
+    #[doc(hidden)]
+    pub enabled: bool,
     /// What the widgets of this declaration send, in the order they were
     /// declared; an element names its own by index.
     pub(crate) handlers: &'a mut Vec<crate::app::Handler<M>>,
@@ -750,7 +767,8 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// its key among the siblings (a duplicate is a misuse and is left
     /// out), and answers with the state of the node it matches, if any.
     #[track_caller]
-    pub(crate) fn push(&mut self, element: Element) -> Response<'a> {
+    #[doc(hidden)]
+    pub fn push(&mut self, element: Element) -> Response<'a> {
         // The element goes into its place before anything borrows, reads or
         // changes it, and is finished there: an argument that is touched
         // first is copied once more on its way. It is in the list from here
@@ -841,7 +859,8 @@ impl<'a, M: 'static> Ui<'a, M> {
     }
 
     /// Gives the element just declared what it sends.
-    pub(crate) fn set_handler(&mut self, handler: crate::app::Handler<M>) {
+    #[doc(hidden)]
+    pub fn set_handler(&mut self, handler: crate::app::Handler<M>) {
         let index = self.handler_base + self.handlers.len() as u32;
         if let Some(element) = self.declared() {
             element.handler = Some(index);
@@ -851,7 +870,8 @@ impl<'a, M: 'static> Ui<'a, M> {
 
     /// Gives the element just declared the control that makes it what it is.
     #[track_caller]
-    pub(crate) fn set_control(&mut self, control: Control) {
+    #[doc(hidden)]
+    pub fn set_control(&mut self, control: Control) {
         if let Some(element) = self.declared() {
             element.control = control;
         }
@@ -885,7 +905,8 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// What the next element is identified by: the name [`Ui::keyed`] gave
     /// it, or failing that where it is being declared.
     #[track_caller]
-    pub(crate) fn next_key(&mut self) -> WidgetKey {
+    #[doc(hidden)]
+    pub fn next_key(&mut self) -> WidgetKey {
         if let Some(key) = self.pending_key.take() {
             return WidgetKey::Named(key);
         }
@@ -1067,7 +1088,8 @@ impl<'a, M: 'static> Ui<'a, M> {
     }
 
     #[track_caller]
-    pub(crate) fn group(
+    #[doc(hidden)]
+    pub fn group(
         &mut self,
         key: WidgetKey,
         kind: Kind,

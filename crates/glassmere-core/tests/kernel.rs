@@ -4,6 +4,7 @@ use glassmere_core::app::Action as Message;
 use glassmere_core::{Button, Label};
 use glassmere_core::{Context, Dirty, Event, Key, Length, MonospaceMeasurer, Style, Ui};
 use glassmere_scene::{Color, Point, Primitive, Size};
+use glassmere_widgets::UiWidgets;
 use support::{Driven, act, center};
 
 const ROOT: Size = Size::new(640.0, 480.0);

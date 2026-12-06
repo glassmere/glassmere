@@ -213,7 +213,8 @@ cargo run -p glassmere-designer -- examples/markup.glass
 | Crate | |
 | --- | --- |
 | `glassmere` | The facade; most apps depend only on this. |
-| `glassmere-core` | Retained tree, layout, input, widgets, collections and semantics. No platform code. |
+| `glassmere-core` | Retained tree, layout, input, collections, text editing and semantics. No platform code. |
+| `glassmere-widgets` | The built-in widgets, as methods on `Ui` through the `UiWidgets` trait. |
 | `glassmere-scene` | Geometry, colours and the display list. |
 | `glassmere-text` | Font loading and shaping on cosmic-text, shared by both renderers. |
 | `glassmere-render-wgpu` | The GPU renderer. |

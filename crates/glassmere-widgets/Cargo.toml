@@ -1,0 +1,30 @@
+[package]
+name = "glassmere-widgets"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/glassmere-widgets"
+readme = "README.md"
+description = "The built-in widgets of glassmere, as methods on its Ui through the UiWidgets trait."
+keywords = ["gui", "ui", "widgets"]
+categories = ["gui"]
+
+[package.metadata.docs.rs]
+all-features = true
+
+[features]
+default = ["std"]
+# Follows `glassmere-core/std`. Without it the crate builds for `no_std`
+# targets that have `alloc`.
+std = ["glassmere-core/std", "glassmere-scene/std"]
+
+[dependencies]
+glassmere-core = { workspace = true }
+glassmere-scene = { workspace = true }
+libm.workspace = true
+
+[lints]
+workspace = true

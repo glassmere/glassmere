@@ -14,6 +14,7 @@ use glassmere_core::{
 use glassmere_render_cpu::CpuRenderer;
 use glassmere_scene::{Color, Point, Primitive, Size};
 use glassmere_text::TextSystem;
+use glassmere_widgets::UiWidgets;
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::fs;

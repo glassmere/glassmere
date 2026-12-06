@@ -34,7 +34,9 @@ The crates form layers; each depends only on the ones below it. `glassmere` is t
      |                                                               -derive, -fluent, -icu, -syntax, -image
  text:       glassmere-text (shaping, on cosmic-text)
      |
- kernel:     glassmere-core (tree, layout, input, accessibility, styling, widgets)
+ widgets:    glassmere-widgets (the built-in widgets, as the UiWidgets trait on Ui)
+     |
+ kernel:     glassmere-core (tree, layout, input, accessibility, styling, the engines of lists and editors)
      |
  scene:      glassmere-scene (geometry and paint primitives; no_std)
 ```
@@ -68,19 +70,24 @@ A built-in widget is spread over those layers, so a change to one usually touche
 | Text input, combo box | `ui/controls.rs`, `ui/fields.rs` | `tree/control_input.rs` | `tree/control_paint.rs` | `editor.rs` |
 | Calendar | `ui/calendar.rs` | `widgets/calendar.rs` | `widgets/calendar.rs` (today and the cursor) | `calendar.rs` |
 | Date picker | `ui/calendar.rs` | `widgets/calendar.rs` (forwards keys to its calendar) | the field's own style | `calendar.rs` |
-| List, tree, data grid | `widgets/collections.rs`, `widgets/collections/` (the grid and its cells are widgets) | `tree/collection_input.rs`, which reads the `Collection` and `CollectionRow` controls; the grid's scrollbar in `tree/scrollbar_input.rs` | built from ordinary nodes | `collection.rs` |
+| List, tree, data grid | `ui/collections.rs`, `ui/collections/` (the grid and its cells are widgets) | `tree/collection_input.rs`, which reads the `Collection` and `CollectionRow` controls; the grid's scrollbar in `tree/scrollbar_input.rs` | built from ordinary nodes | `collection.rs` |
 | Docking | `widgets/dock.rs` | `widgets/dock.rs` (a float's grip and resize corner); dragging a tab to another group, the drop targets and floating windows in `tree/dock_input.rs`, which reads the `Dock` and `DockGroup` controls | built from ordinary nodes; the drop preview in `tree/dock_input.rs` | `dock.rs` |
-| Text area, code editor | `widgets/text_area.rs` | `tree/text_area_input.rs` | `tree/text_area_input.rs` (`paint_text_area`) | `text_area.rs`, `document.rs` |
-| Rich text editor | `widgets/rich_editor.rs` | `tree/rich_editor.rs` | `tree/rich_editor.rs` (`paint_rich_editor`) | `rich_editor.rs`, `rich_document.rs` |
+| Text area, code editor | `ui/text_area.rs` | `tree/text_area_input.rs` | `tree/text_area_input.rs` (`paint_text_area`) | `text_area.rs`, `document.rs` |
+| Rich text editor | `ui/rich_editor.rs` | `tree/rich_editor.rs` | `tree/rich_editor.rs` (`paint_rich_editor`) | `rich_editor.rs`, `rich_document.rs` |
 | Property grid | `ui/property_grid.rs` | the controls it is built from | built from ordinary nodes | `property_grid.rs` |
 | Toasts | `ui/toasts.rs` | `tree/toasts.rs` | built from ordinary nodes | `toast.rs` |
 | Tabs | `widgets/tabs.rs` | `widgets/tabs.rs`; the strip's scrolling and its edge buttons in `tree/scrolling.rs` and `tree/scrollbar_input.rs`, shared with the dock | built from ordinary nodes; a tab's icon in `tree/paint.rs` (`paint_lead`) | `widgets/tabs.rs` |
 | Split panes | `widgets/split.rs` | `widgets/split.rs` (the divider's drag, keys and the number assistive technology sets) | built from ordinary nodes; the divider's hover in `tree/paint.rs` | `widgets/split.rs` |
-| Checkbox, radio, switch, progress, spinner, collapsible section | `widgets/<name>.rs` | presses and keys through the node's handler; a radio set's Tab stop in `tree/focus_input.rs` | `widgets/<name>.rs` | none |
+| Checkbox | `widgets/checkbox.rs` | presses and keys through the node's handler | `widgets/checkbox.rs` | none |
+| Radio, switch, progress, spinner, collapsible section | `glassmere-widgets/src/<name>.rs` | presses and keys through the node's handler; a radio set's Tab stop in `tree/focus_input.rs` | `glassmere-widgets/src/<name>.rs` | none |
 
-Built-in widgets are moving, one family at a time, onto `WidgetKind` (`src/widget_kind.rs`), a private trait the kernel calls to paint a widget and describe it. A widget on the trait is declared as `Control::Widget(Box<dyn WidgetKind>)` and keeps its builder, its `Ui` method and its paint in one file under `src/widgets/`; it sees the kernel only through the context each hook is given: `PaintCx` to paint, `InputCx` to answer input (send an update, repaint, close a popup, keep state on its node between declarations) and `NodeRef` to read its own nodes. The spinner, progress bar, switch, checkbox, radio button, slider, collapsible section, calendar, date picker field, tabs, split panes, the dock's handles and the data grid's cells have moved. Dragging a panel between groups stays in the kernel: like drag and drop, it is a window-wide interaction that paints over everything. So does the collection engine (virtual rows, selection, type-ahead, the grid's filters and timers), whose state lives on `Context`; the builders over it live in `widgets/collections/`. The text area, code editor and rich editor work the same way: their builders are in `widgets/`, and their editing engines, with the caret, selection, input method and undo they keep on the node, stay in `tree/`. The trait gains a hook when the first widget that needs it moves, so a widget with input or popups waits until the trait has those. Once every widget has moved, `widgets/` becomes a crate of its own (planned for 0.3).
+Built-in widgets are declared through `WidgetKind` (`src/widget_kind.rs`), a trait the kernel calls to paint a widget, describe it and let it answer input. A widget is declared as `Control::Widget(Box<dyn WidgetKind>)` and keeps its builder, its declaration and its paint in one file; it sees the kernel only through the context each hook is given: `PaintCx` to paint, `InputCx` to answer input (send an update, repaint, close a popup, keep state on its node between declarations) and `NodeRef` to read its own nodes.
 
-To add a built-in widget, add each of those pieces, a test in `crates/glassmere-core/tests/` that drives it through `Context` or `glassmere-testing`'s `Harness`, and an example. A widget that needs none of the kernel's private state is better written the way a third party would, with `Ui::widget` and `CustomWidget`; `examples/dial-widget` is one.
+The widgets are moving, a family at a time, into the `glassmere-widgets` crate, where they are methods of the `UiWidgets` trait on `Ui` (a crate cannot add inherent methods to another crate's type). That crate reaches the kernel only through `glassmere_core::kernel`, a hidden module that re-exports the element and control types, the `WidgetKind` hooks and the few `Ui` methods a widget declares itself with. It is not a stable interface and is not in the API snapshot. The radio button, switch, progress bar, spinner and collapsible section have moved; the rest of `src/widgets/` (checkbox, slider, calendar, tabs, split panes, the dock) follows, with the builders in `ui/` that use them (the date picker, colour picker and property grid).
+
+What stays in the kernel are the engines: dragging a dock panel between groups, which like drag and drop is a window-wide interaction that paints over everything; the collection engine (virtual rows, selection, type-ahead, the grid's filters and timers), whose state lives on `Context`; and the editing engines of the text area, code editor and rich editor, with the caret, selection, input method and undo they keep on the node. The builders over those engines stay in `ui/`.
+
+To add a built-in widget, add it to `glassmere-widgets` with a method on `UiWidgets`, a test in `crates/glassmere-core/tests/` that drives it through `Context` or `glassmere-testing`'s `Harness`, and an example. A widget that needs none of the kernel's private state is better written the way a third party would, with `Ui::widget` and `CustomWidget`; `examples/dial-widget` is one.
 
 ## Messages and batches
 

@@ -2,7 +2,6 @@
 //! document the application owns: the view declares the lines near the
 //! viewport, and every edit is sent to the application as a `TextOp`.
 
-use crate::Style;
 use crate::app::Handler;
 use crate::controls::{Control, ControlUpdate};
 use crate::text_area::{

@@ -2,6 +2,7 @@
 //! written there (with the items they leave out declared beside them), and runs
 //! the ones whose behaviour the text states.
 #![allow(dead_code, unused_variables)]
+use glassmere::UiWidgets;
 use glassmere::app::{Action, bind, change};
 use glassmere::{
     App, AppOptions, Autocomplete, Button, Checkbox, Color, Component, CustomWidget, DockLayout,

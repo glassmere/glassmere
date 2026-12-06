@@ -127,6 +127,10 @@ pub use glassmere_fluent as fluent;
 pub use glassmere_icu as icu;
 #[cfg(feature = "images")]
 pub use glassmere_image as image;
+/// The built-in widgets, and [`UiWidgets`], the trait that declares them on
+/// [`Ui`]: `use glassmere::UiWidgets;` brings `ui.switch(..)` and the rest
+/// into scope.
+pub use glassmere_widgets::*;
 #[cfg(feature = "images")]
 pub mod icons;
 #[cfg(feature = "markup")]

@@ -12,10 +12,11 @@ Glassmere runs on a microcontroller with a display and no operating system. The 
 ```toml
 [dependencies]
 glassmere-core = { version = "0.2.0", default-features = false }
+glassmere-widgets = { version = "0.2.0", default-features = false }
 glassmere-embedded = "0.2.0"
 ```
 
-Both are `#![no_std]` with `alloc`, so the firmware needs a global allocator. CI runs `cargo check` for `thumbv7em-none-eabihf` on `glassmere-scene`, `glassmere-core` without its `std` feature, `glassmere-embedded` and `examples/embedded-firmware`. The target must have atomics with compare-and-swap, because `glassmere-scene` holds its images in an `Arc`: `cargo check -p glassmere-core --no-default-features --target thumbv6m-none-eabi` fails.
+`glassmere-widgets` has the built-in widgets, such as `ui.progress(..)`, as methods of its `UiWidgets` trait; leave it out if the firmware draws only labels, buttons and widgets of its own. All three are `#![no_std]` with `alloc`, so the firmware needs a global allocator. CI runs `cargo check` for `thumbv7em-none-eabihf` on `glassmere-scene`, `glassmere-core` and `glassmere-widgets` without their `std` feature, `glassmere-embedded` and `examples/embedded-firmware`. The target must have atomics with compare-and-swap, because `glassmere-scene` holds its images in an `Arc`: `cargo check -p glassmere-core --no-default-features --target thumbv6m-none-eabi` fails.
 
 ## The loop
 

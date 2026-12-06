@@ -310,7 +310,15 @@ impl NumberOptions {
 /// What a node needs to know to behave as a built-in control: the values its
 /// declaration gave it, which input handling, painting and semantics read.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) enum Control {
+#[allow(
+    missing_docs,
+    reason = "named only by the widgets crate, through `kernel`"
+)]
+#[allow(
+    private_interfaces,
+    reason = "only the widgets crate names it, through `kernel`"
+)]
+pub enum Control {
     #[default]
     None,
     /// A built-in widget that the kernel reaches through its hooks rather
@@ -589,7 +597,15 @@ impl Control {
 }
 
 #[derive(Clone, Debug)]
-pub(crate) enum ControlUpdate {
+#[allow(
+    missing_docs,
+    reason = "named only by the widgets crate, through `kernel`"
+)]
+#[allow(
+    private_interfaces,
+    reason = "only the widgets crate names it, through `kernel`"
+)]
+pub enum ControlUpdate {
     Text(String),
     Number(f64),
     Choice(usize),

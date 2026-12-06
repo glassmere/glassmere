@@ -8,8 +8,9 @@ extern crate alloc;
 
 use alloc::format;
 use core::time::Duration;
-use glassmere_core::{Align, App, Button, Effects, Label, Length, Progress, Style, Ui};
+use glassmere_core::{Align, App, Button, Effects, Label, Length, Style, Ui};
 use glassmere_embedded::{EmbeddedUi, Framebuffer, Rgb565};
+use glassmere_widgets::{Progress, UiWidgets};
 
 pub const WIDTH: u32 = 320;
 pub const HEIGHT: u32 = 240;

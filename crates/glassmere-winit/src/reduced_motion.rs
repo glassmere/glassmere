@@ -101,8 +101,9 @@ mod reduced_motion_tests {
         system_motion_switched_off, take_system_motion,
     };
     use crate::follow_system_reduced_motion;
-    use glassmere_core::{Context, MonospaceMeasurer, Spinner};
+    use glassmere_core::{Context, MonospaceMeasurer};
     use glassmere_scene::Size;
+    use glassmere_widgets::{Spinner, UiWidgets};
     use std::{ffi::OsStr, sync::atomic::Ordering};
 
     #[test]

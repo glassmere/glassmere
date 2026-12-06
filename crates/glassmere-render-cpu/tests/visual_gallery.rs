@@ -17,6 +17,7 @@ use glassmere_core::{
 use glassmere_render_cpu::CpuRenderer;
 use glassmere_scene::{Point, Size};
 use glassmere_text::TextSystem;
+use glassmere_widgets::UiWidgets;
 use std::path::PathBuf;
 use std::time::Duration;
 

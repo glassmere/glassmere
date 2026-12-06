@@ -53,8 +53,9 @@ impl<'a, M: 'static> Ui<'a, M> {
         self.enabled.then_some(steps)
     }
 
+    #[doc(hidden)]
     #[track_caller]
-    pub(crate) fn control(
+    pub fn control(
         &mut self,
         key: WidgetKey,
         kind: Kind,

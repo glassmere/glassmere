@@ -2,13 +2,14 @@
 //! and closes the content below it. The application owns whether it is
 //! open, as it does for tabs; the content is declared only while it is.
 
-use crate::app::Handler;
-use crate::controls::Control;
-use crate::ui::{Element, Kind, Ui, from_text};
-use crate::widget_kind::{PaintCx, WidgetKind};
-use crate::{Style, TextWrap};
 use alloc::boxed::Box;
 use alloc::string::String;
+use glassmere_core::Ui;
+use glassmere_core::kernel::Control;
+use glassmere_core::kernel::Handler;
+use glassmere_core::kernel::{Element, Kind};
+use glassmere_core::kernel::{PaintCx, WidgetKind};
+use glassmere_core::{Style, TextWrap};
 use glassmere_scene::{Primitive, Scene};
 
 /// A section that its header opens and closes. `ui.collapsible("Advanced",
@@ -43,53 +44,51 @@ impl Collapsible {
 
 from_text!(Collapsible);
 
-impl<'a, M: 'static> Ui<'a, M> {
-    /// A section whose header, a chevron and the label, opens and closes it:
-    /// a click, Enter, Space, or Right to open and Left to close, send
-    /// `on_toggle` of the state they ask for. `content` is declared only
-    /// while `open`, so the application owns the state as it does for
-    /// [`Ui::tabs`]. The header is a button that reports whether it is
-    /// expanded.
-    #[track_caller]
-    pub fn collapsible(
-        &mut self,
-        section: impl Into<Collapsible>,
-        open: bool,
-        on_toggle: impl Fn(bool) -> M + 'static,
-        content: impl FnOnce(&mut Ui<'_, M>),
-    ) {
-        let section = section.into();
-        let key = self.next_key();
-        let message = on_toggle(!open);
-        self.group(key, Kind::Column, Style::default().gap(4.0), |ui| {
-            ui.keyed("$header", |ui| {
-                let key = ui.next_key();
-                ui.push(Element {
-                    text: section.label.clone(),
-                    style: Style {
-                        wrap: TextWrap::None,
-                        ..section.style.unwrap_or(Style {
-                            padding: 8.0,
-                            radius: 6.0,
-                            ..Style::default()
-                        })
-                    },
-                    enabled: ui.enabled,
-                    control: Control::Widget(Box::new(DisclosureWidget {
-                        label: section.label,
-                        open,
-                    })),
-                    ..Element::new(key, Kind::Disclosure)
-                });
-                ui.set_handler(Handler::Message(message));
+/// A section whose header, a chevron and the label, opens and closes it:
+/// a click, Enter, Space, or Right to open and Left to close, send
+/// `on_toggle` of the state they ask for. `content` is declared only
+/// while `open`, so the application owns the state as it does for
+/// [`Ui::tabs`]. The header is a button that reports whether it is
+/// expanded.
+#[track_caller]
+pub(crate) fn collapsible<'a, M: 'static>(
+    ui: &mut Ui<'a, M>,
+    section: impl Into<Collapsible>,
+    open: bool,
+    on_toggle: impl Fn(bool) -> M + 'static,
+    content: impl FnOnce(&mut Ui<'_, M>),
+) {
+    let section = section.into();
+    let key = ui.next_key();
+    let message = on_toggle(!open);
+    ui.group(key, Kind::Column, Style::default().gap(4.0), |ui| {
+        ui.keyed("$header", |ui| {
+            let key = ui.next_key();
+            ui.push(Element {
+                text: section.label.clone(),
+                style: Style {
+                    wrap: TextWrap::None,
+                    ..section.style.unwrap_or(Style {
+                        padding: 8.0,
+                        radius: 6.0,
+                        ..Style::default()
+                    })
+                },
+                enabled: ui.enabled,
+                control: Control::Widget(Box::new(DisclosureWidget {
+                    label: section.label,
+                    open,
+                })),
+                ..Element::new(key, Kind::Disclosure)
             });
-            if open {
-                ui.keyed("$content", |ui| {
-                    ui.column(Style::default().padding(8.0).gap(8.0), content);
-                });
-            }
+            ui.set_handler(Handler::Message(message));
         });
-    }
+        if open {
+            ui.keyed("$content", |ui| {
+                ui.column(Style::default().padding(8.0).gap(8.0), content);
+            });
+        }
+    });
 }
 
 /// What a declared section header holds between declarations.

@@ -1,13 +1,14 @@
 //! An on/off switch: a pill whose thumb slides to the other end when it is
 //! turned on, read as a checkbox that is on or off.
 
-use crate::app::Handler;
-use crate::controls::Control;
-use crate::ui::{Element, Kind, Response, Ui, from_text};
-use crate::widget_kind::{PaintCx, WidgetKind};
-use crate::{Style, TextWrap, Transition};
 use alloc::boxed::Box;
 use alloc::string::String;
+use glassmere_core::kernel::Control;
+use glassmere_core::kernel::Handler;
+use glassmere_core::kernel::{Element, Kind};
+use glassmere_core::kernel::{PaintCx, WidgetKind};
+use glassmere_core::{Response, Ui};
+use glassmere_core::{Style, TextWrap, Transition};
 use glassmere_scene::{Primitive, Rect, Scene};
 
 /// An on/off switch. `ui.switch("Wi-Fi", on, Msg::Wifi)` is the short form of
@@ -39,37 +40,35 @@ impl Switch {
 
 from_text!(Switch);
 
-impl<'a, M: 'static> Ui<'a, M> {
-    /// An on/off switch showing `on`: a click, Space or Enter sends
-    /// `on_toggle(!on)`. The label is written beside it and names it.
-    #[track_caller]
-    pub fn switch(
-        &mut self,
-        switch: impl Into<Switch>,
-        on: bool,
-        on_toggle: impl Fn(bool) -> M,
-    ) -> Response<'a> {
-        let switch = switch.into();
-        let key = self.next_key();
-        let response = self.push(Element {
-            text: switch.label.clone(),
-            style: Style {
-                wrap: TextWrap::None,
-                ..switch.style.unwrap_or(Style {
-                    transition: Some(Box::new(Transition::new(120))),
-                    ..Style::button()
-                })
-            },
-            enabled: self.enabled,
-            control: Control::Widget(Box::new(SwitchWidget {
-                label: switch.label,
-                on,
-            })),
-            ..Element::new(key, Kind::Switch)
-        });
-        self.set_handler(Handler::Message(on_toggle(!on)));
-        response
-    }
+/// An on/off switch showing `on`: a click, Space or Enter sends
+/// `on_toggle(!on)`. The label is written beside it and names it.
+#[track_caller]
+pub(crate) fn switch<'a, M: 'static>(
+    ui: &mut Ui<'a, M>,
+    switch: impl Into<Switch>,
+    on: bool,
+    on_toggle: impl Fn(bool) -> M,
+) -> Response<'a> {
+    let switch = switch.into();
+    let key = ui.next_key();
+    let response = ui.push(Element {
+        text: switch.label.clone(),
+        style: Style {
+            wrap: TextWrap::None,
+            ..switch.style.unwrap_or(Style {
+                transition: Some(Box::new(Transition::new(120))),
+                ..Style::button()
+            })
+        },
+        enabled: ui.enabled,
+        control: Control::Widget(Box::new(SwitchWidget {
+            label: switch.label,
+            on,
+        })),
+        ..Element::new(key, Kind::Switch)
+    });
+    ui.set_handler(Handler::Message(on_toggle(!on)));
+    response
 }
 
 /// What a declared switch holds between declarations.
@@ -96,7 +95,7 @@ impl WidgetKind for SwitchWidget {
     /// end as `knob` goes from 0 to 1, in both directions of writing.
     fn paint(&self, cx: &PaintCx<'_>, scene: &mut Scene) {
         let knob = cx.knob();
-        let (width, height) = crate::ui::SWITCH_TRACK;
+        let (width, height) = glassmere_core::kernel::SWITCH_TRACK;
         let content = cx.content_box();
         let rtl = cx.rtl();
         let track = Rect {
@@ -131,7 +130,7 @@ impl WidgetKind for SwitchWidget {
         };
         scene.primitives.push(Primitive::Quad {
             rect: track,
-            color: crate::animation::lerp_color(off, on, knob),
+            color: glassmere_core::kernel::lerp_color(off, on, knob),
             radius: height / 2.0,
         });
         let inset = 3.0;
@@ -144,7 +143,7 @@ impl WidgetKind for SwitchWidget {
                 width: diameter,
                 height: diameter,
             },
-            color: crate::animation::lerp_color(thumb, thumb_on, knob),
+            color: glassmere_core::kernel::lerp_color(thumb, thumb_on, knob),
             radius: diameter / 2.0,
         });
     }

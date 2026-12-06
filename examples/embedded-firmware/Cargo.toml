@@ -10,4 +10,5 @@ publish = false
 
 [dependencies]
 glassmere-core = { path = "../../crates/glassmere-core", default-features = false }
+glassmere-widgets = { path = "../../crates/glassmere-widgets", default-features = false }
 glassmere-embedded = { path = "../../crates/glassmere-embedded" }

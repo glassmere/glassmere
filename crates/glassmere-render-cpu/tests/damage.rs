@@ -8,6 +8,7 @@ use glassmere_core::{
 use glassmere_render_cpu::CpuRenderer;
 use glassmere_scene::{Color, Point, Primitive, Rect, Scene, Size};
 use glassmere_text::TextSystem;
+use glassmere_widgets::{Progress, Switch, UiWidgets};
 
 const SIZE: Size = Size::new(320.0, 360.0);
 const CLEAR: Color = Color::rgb(16, 23, 34);
@@ -764,7 +765,6 @@ fn an_exiting_node_repaints_its_ghost_and_not_the_window() {
 /// what they need from the window is their own boxes and nothing around them.
 #[test]
 fn busy_indicators_repaint_their_own_boxes_and_not_the_window() {
-    use glassmere_core::Progress;
     use std::time::Duration;
 
     let view = |ui: &mut Ui<'_>| {
@@ -808,7 +808,6 @@ fn busy_indicators_repaint_their_own_boxes_and_not_the_window() {
 /// repaints much of the window.
 #[test]
 fn a_switch_easing_repaints_its_own_box_and_not_the_window() {
-    use glassmere_core::Switch;
     use std::time::Duration;
 
     let view = |ui: &mut Ui<'_>, on: bool| {

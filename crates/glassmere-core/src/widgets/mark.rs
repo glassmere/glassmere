@@ -8,7 +8,7 @@ use glassmere_scene::{Primitive, Rect, Scene};
 /// The box of a checkbox or the ring of a radio button at the start
 /// edge, drawn rather than taken from a font, so that it is the same
 /// size set and unset and the same on every platform and renderer.
-pub(crate) fn paint_mark(cx: &PaintCx<'_>, round: bool, set: bool, scene: &mut Scene) {
+pub fn paint_mark(cx: &PaintCx<'_>, round: bool, set: bool, scene: &mut Scene) {
     let theme = cx.theme();
     let side = crate::ui::MARK;
     let content = cx.content_box();

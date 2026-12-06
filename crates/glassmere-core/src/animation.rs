@@ -468,7 +468,11 @@ pub(crate) fn lerp(from: f32, to: f32, t: f32) -> f32 {
     from + (to - from) * t
 }
 
-pub(crate) fn lerp_color(from: Color, to: Color, t: f32) -> Color {
+#[allow(
+    missing_docs,
+    reason = "named only by the widgets crate, through `kernel`"
+)]
+pub fn lerp_color(from: Color, to: Color, t: f32) -> Color {
     let channel = |a: u8, b: u8| {
         lerp(f32::from(a), f32::from(b), t)
             .round()

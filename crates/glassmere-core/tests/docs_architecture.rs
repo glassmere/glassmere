@@ -7,6 +7,7 @@ use glassmere_core::{
     WidgetBuilder, WidgetInput,
 };
 use glassmere_scene::{Color, Point, Size};
+use glassmere_widgets::UiWidgets;
 
 const ROOT: Size = Size::new(400.0, 300.0);
 
