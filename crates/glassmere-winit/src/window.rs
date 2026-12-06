@@ -32,15 +32,19 @@ pub(crate) struct WindowState {
     pub(crate) ime_enabled: bool,
     /// `Context::zoom`, as the host last applied it.
     pub(crate) zoom: f64,
+    /// The system's text size the host last applied, 1.0 when it is not
+    /// followed.
+    pub(crate) text_scale: f64,
 }
 
 impl WindowState {
     /// Physical pixels per logical pixel of the view: the system's scale for
-    /// the screen the window is on, times the zoom. Everything the view lays
+    /// the screen the window is on, times the zoom and the system's text
+    /// size. Everything the view lays
     /// out, and every position it is given, goes through this; the window's
     /// own size and place as the system keeps them do not.
     pub(crate) fn scale(&self) -> f64 {
-        self.window.scale_factor() * self.zoom
+        self.window.scale_factor() * self.zoom * self.text_scale
     }
 }
 
@@ -194,6 +198,7 @@ impl WindowState {
             ime_target: None,
             ime_enabled: false,
             zoom: 1.0,
+            text_scale: 1.0,
         })
     }
 
@@ -276,6 +281,7 @@ impl WindowState {
             ime_target: None,
             ime_enabled: false,
             zoom: 1.0,
+            text_scale: 1.0,
         })
     }
 

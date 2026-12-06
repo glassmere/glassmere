@@ -57,6 +57,9 @@ pub(crate) fn run_single(
     // Linux: ask the desktop in the background while the adapter is
     // enumerated, so the first frame is normally right.
     crate::reduced_motion::probe_system_motion(&wake, options.reduced_motion);
+    if options.follow_system_text_size {
+        crate::system_motion::refresh_text(&wake);
+    }
     let (view, hosting) = setup(wake.clone());
     crate::platform::wake_on_menu_events(wake.clone());
     diagnostics::checkpoint("event_loop", None);
@@ -453,6 +456,7 @@ impl WindowState {
             ime_target: None,
             ime_enabled: false,
             zoom: 1.0,
+            text_scale: 1.0,
         })
     }
 }
@@ -1280,6 +1284,9 @@ impl ApplicationHandler<UserEvent> for Desktop {
             self.focused = Some(key);
             let reduced_motion = app.options.reduced_motion;
             crate::reduced_motion::probe_system_motion(&self.wake, reduced_motion);
+            if app.options.follow_system_text_size {
+                crate::system_motion::refresh_text(&self.wake);
+            }
         }
         let news = match &event {
             WindowEvent::CursorMoved { .. } => PointerNews::Moved,

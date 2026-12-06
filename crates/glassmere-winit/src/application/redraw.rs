@@ -61,19 +61,22 @@ impl Application {
     }
 
     /// Takes the context's zoom, which `Effects::set_zoom` and the zoom
-    /// keys change: the window draws at the system's scale times it. The
+    /// keys change, and the system's text size: the window draws at the
+    /// system's scale times both. The
     /// pointer stays where it is on the screen, which is somewhere else in
     /// the view's coordinates now, so the context is told where.
     fn follow_zoom(&mut self) {
-        let zoom = f64::from(self.context.zoom());
+        self.follow_system_text();
+        let (zoom, text) = (f64::from(self.context.zoom()), self.system_text);
         let Some(state) = self.state.as_mut() else {
             return;
         };
-        if state.zoom == zoom {
+        if state.zoom == zoom && state.text_scale == text {
             return;
         }
-        let kept = (state.zoom / zoom) as f32;
+        let kept = (state.zoom * state.text_scale / (zoom * text)) as f32;
         state.zoom = zoom;
+        state.text_scale = text;
         self.accessibility_requested = true;
         self.pointer = Point {
             x: self.pointer.x * kept,

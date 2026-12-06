@@ -39,7 +39,7 @@ Shortcuts belong to commands, which are also what a menu item and a tray entry a
 
 ## Zoom
 
-A person with low vision often zooms instead of changing the system's scale. `Effects::set_zoom` and `AppOptions::zoom_keys` (Ctrl or Command with `+`, `-` and `0`) make the whole window bigger, text and targets together, and the accessibility tree reports bounds at the zoomed size, so a screen magnifier follows the focus to the right place. See "Windows" in [platform](platform.md).
+A person with low vision often zooms instead of changing the system's scale. `Effects::set_zoom` and `AppOptions::zoom_keys` (Ctrl or Command with `+`, `-` and `0`) make the whole window bigger, text and targets together, and the accessibility tree reports bounds at the zoomed size, so a screen magnifier follows the focus to the right place. The system's own text size setting (Windows, GNOME) is followed the same way unless `AppOptions::follow_system_text_size` is off. See "Windows" in [platform](platform.md).
 
 ## Typing
 

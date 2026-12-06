@@ -198,6 +198,13 @@ impl Application {
                         &mut self.motion_seen,
                         self.options.reduced_motion,
                     );
+                    // Windows is asked on the spot; the next frame applies it.
+                    let (seen, text) = super::system_text(self.options.follow_system_text_size);
+                    self.text_seen = seen;
+                    if self.system_text != text {
+                        self.system_text = text;
+                        state.window.request_redraw();
+                    }
                 }
                 if input::window_focus(&mut self.context, &mut self.restore_focus, focused) {
                     state.window.request_redraw();

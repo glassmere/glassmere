@@ -28,7 +28,9 @@ use std::sync::{Arc, Mutex};
 use windows_sys::Win32::{
     Foundation::{ERROR_SUCCESS, HWND, LPARAM, LRESULT, POINT, WPARAM},
     Graphics::{Dwm::DwmExtendFrameIntoClientArea, Gdi::ScreenToClient},
-    System::Registry::{HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ, RegGetValueW, RegSetKeyValueW},
+    System::Registry::{
+        HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegGetValueW, RegSetKeyValueW,
+    },
     UI::Controls::MARGINS,
     UI::{
         Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
@@ -126,6 +128,31 @@ pub fn animations_disabled() -> Option<bool> {
         )
     } != 0;
     read.then_some(enabled == 0)
+}
+
+/// The size of text the user chose in Windows (Settings, Accessibility,
+/// Text size) as a factor: 1.0 to 2.25. `None` when it was never changed,
+/// which leaves no value in the registry, or cannot be read.
+pub fn text_scale() -> Option<f32> {
+    let wide = |text: &str| -> Vec<u16> { text.encode_utf16().chain([0]).collect() };
+    let key = wide(r"Software\Microsoft\Accessibility");
+    let value = wide("TextScaleFactor");
+    let mut percent: u32 = 0;
+    let mut size = size_of::<u32>() as u32;
+    // SAFETY: `key` and `value` are NUL-terminated and outlive the call;
+    // `percent` is a DWORD that Windows writes and `size` says its size.
+    let read = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            key.as_ptr(),
+            value.as_ptr(),
+            RRF_RT_REG_DWORD,
+            null_mut(),
+            (&mut percent as *mut u32).cast(),
+            &mut size,
+        )
+    } == ERROR_SUCCESS;
+    (read && (100..=225).contains(&percent)).then(|| percent as f32 / 100.0)
 }
 
 /// Gives a window without the system's frame the system's shadow, by

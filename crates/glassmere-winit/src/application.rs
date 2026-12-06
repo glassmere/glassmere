@@ -85,6 +85,11 @@ pub(crate) struct Application {
     families_seen: std::collections::HashSet<String>,
     /// The system's answer this window last took, see `system_motion`.
     motion_seen: usize,
+    /// The generation of the system's text size this window last took.
+    pub(crate) text_seen: usize,
+    /// The system's text size as this window follows it: 1.0 when
+    /// `AppOptions::follow_system_text_size` is off or the system has none.
+    pub(crate) system_text: f64,
     /// The platform's tray icon, kept alive while it is shown.
     tray: Option<platform::NativeTray>,
     /// The tray the view declared last, to install again after a native
@@ -126,7 +131,7 @@ impl Application {
         context.set_toast_wake(move || {
             toast_wake.request_redraw();
         });
-        Self {
+        let mut application = Self {
             options,
             view,
             context,
@@ -161,6 +166,8 @@ impl Application {
             drag_escaped: false,
             families_seen: std::collections::HashSet::new(),
             motion_seen,
+            text_seen: 0,
+            system_text: 1.0,
             tray: None,
             declared_tray: None,
             #[cfg(windows)]
@@ -168,6 +175,29 @@ impl Application {
             profile_gpu: false,
             inspected: false,
             started: Instant::now(),
+        };
+        // Before any event: they are read at the scale the window draws at.
+        application.take_system_text();
+        if let Some(state) = &mut application.state {
+            state.text_scale = application.system_text;
+        }
+        application
+    }
+
+    /// Takes the system's text size as it is known now, which the view
+    /// follows as a browser does: everything drawn grows with it, so that
+    /// text still fits the boxes made for it. On Windows that is asking the
+    /// registry, so it is done when a window opens and gains focus and not
+    /// in every frame.
+    pub(crate) fn take_system_text(&mut self) {
+        (self.text_seen, self.system_text) = system_text(self.options.follow_system_text_size);
+    }
+
+    /// Takes the system's text size when the background probe found a new
+    /// one since this window last took it.
+    pub(crate) fn follow_system_text(&mut self) {
+        if crate::system_motion::text_generation() != self.text_seen {
+            self.take_system_text();
         }
     }
 
@@ -364,6 +394,14 @@ impl Application {
     }
 }
 
+/// The generation of the system's text size and the factor a window that
+/// `follows` it draws at: 1.0 when it does not, or the system has none.
+pub(crate) fn system_text(follows: bool) -> (usize, f64) {
+    let (generation, answer) = crate::system_motion::text_snapshot();
+    let scale = if follows { answer.unwrap_or(1.0) } else { 1.0 };
+    (generation, f64::from(scale))
+}
+
 /// Files the operating system started the application with: the arguments
 /// that name something on disk. An association opens a file this way, and so
 /// does dragging one onto the executable.
@@ -373,4 +411,16 @@ fn opened_files() -> Vec<PathBuf> {
         .map(PathBuf::from)
         .filter(|path| path.exists())
         .collect()
+}
+
+#[cfg(test)]
+mod system_text_tests {
+    use super::system_text;
+
+    #[test]
+    fn a_window_that_does_not_follow_the_system_text_size_draws_at_one() {
+        assert_eq!(system_text(false).1, 1.0);
+        let (_, followed) = system_text(true);
+        assert!((0.5..=3.0).contains(&followed));
+    }
 }
