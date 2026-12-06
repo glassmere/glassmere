@@ -382,10 +382,6 @@ pub(crate) enum Control {
         /// Errors interrupt a screen reader; the rest wait their turn.
         assertive: bool,
     },
-    Radio {
-        label: String,
-        selected: bool,
-    },
     Slider {
         label: String,
         value: f64,

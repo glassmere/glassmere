@@ -44,6 +44,11 @@ pub(crate) trait WidgetKind: WidgetValue + Any + Debug + Send + Sync {
         None
     }
 
+    /// Whether it is the chosen one of a set, for a widget that can be.
+    fn selected(&self) -> Option<bool> {
+        None
+    }
+
     /// The number it holds with its range, for a widget that has one.
     fn numeric(&self) -> Option<NumericValue> {
         None

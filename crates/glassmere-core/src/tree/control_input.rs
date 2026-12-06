@@ -778,7 +778,7 @@ impl Context {
                 self.invalidate_paint(id);
                 true
             }
-            Control::Radio { .. } => {
+            _ if node.kind == Kind::Radio => {
                 let siblings = self.nodes[&node.parent.unwrap()].children.clone();
                 for sibling in siblings {
                     if self.nodes[&sibling].kind == Kind::Radio {

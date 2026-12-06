@@ -1,4 +1,4 @@
-//! The value controls: text input, radio, slider, combo box and
+//! The value controls: text input, slider, combo box and
 //! menus, and the command button. Each shows a value the application
 //! passes in and sends a message when the user changes it. Also declares
 //! the popup rows of a combo box or menu while it is open.
@@ -219,61 +219,6 @@ impl<'a, M: 'static> Ui<'a, M> {
                 password: extra.password,
             },
         })
-    }
-
-    /// One of a set of choices, selected while `selected == option`; a click
-    /// sends `on_select(option)`.
-    #[track_caller]
-    pub fn radio(
-        &mut self,
-        label: impl Into<String>,
-        selected: usize,
-        option: usize,
-        on_select: impl Fn(usize) -> M,
-    ) -> Response<'a> {
-        let key = self.next_key();
-        let response = self.radio_shown(key, label.into(), selected == option, None);
-        // Choosing what is already chosen changes nothing, so it sends
-        // nothing, as a web page's `change` and a Qt `toggled` do not either.
-        if selected != option {
-            self.set_handler(Handler::Message(on_select(option)));
-        }
-        response
-    }
-
-    /// [`radio`](Self::radio) with a style of its own: `Radio::new("Quiet").style(..)`.
-    #[track_caller]
-    pub fn radio_with(
-        &mut self,
-        radio: impl Into<crate::Radio>,
-        selected: usize,
-        option: usize,
-        on_select: impl Fn(usize) -> M,
-    ) -> Response<'a> {
-        let radio = radio.into();
-        let key = self.next_key();
-        let response = self.radio_shown(key, radio.label, selected == option, radio.style);
-        if selected != option {
-            self.set_handler(Handler::Message(on_select(option)));
-        }
-        response
-    }
-
-    #[track_caller]
-    fn radio_shown(
-        &mut self,
-        key: WidgetKey,
-        label: String,
-        selected: bool,
-        style: Option<Style>,
-    ) -> Response<'a> {
-        self.control(
-            key,
-            Kind::Radio,
-            label.clone(),
-            style.unwrap_or_else(Style::button),
-            Control::Radio { label, selected },
-        )
     }
 
     /// A slider showing `value` over `range`: a drag sends `on_change` of

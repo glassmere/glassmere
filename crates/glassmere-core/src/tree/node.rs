@@ -86,6 +86,12 @@ impl Node {
         matches!(&self.control, Control::Widget(widget) if widget.busy())
     }
 
+    /// Whether the node is the chosen one of a set, such as a selected
+    /// radio button.
+    pub(super) fn chosen(&self) -> bool {
+        matches!(&self.control, Control::Widget(widget) if widget.selected() == Some(true))
+    }
+
     /// Whether the node can hold focus: it is a widget a press lands on, its
     /// style has not opted out, and a scroll container scrolls. A container
     /// that only lays things out, or scrolls nothing, is not a place for
@@ -322,7 +328,6 @@ impl Node {
             label: match &self.control {
                 Control::TextInput { label, .. }
                 | Control::Disclosure { label, .. }
-                | Control::Radio { label, .. }
                 | Control::Slider { label, .. }
                 | Control::RangeSlider { label }
                 | Control::Combo { label, .. }

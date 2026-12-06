@@ -396,12 +396,6 @@ impl Context {
         }
         match node.control {
             Control::Widget(ref widget) => widget.paint(&PaintCx::new(self, node, shown), scene),
-            Control::Radio { selected, .. } => crate::widgets::mark::paint_mark(
-                &PaintCx::new(self, node, shown),
-                true,
-                selected,
-                scene,
-            ),
             Control::RangeSlider { .. } => self.paint_range_track(node, scene),
             Control::Disclosure { open, .. } => {
                 self.paint_chevron(node, open, shown.foreground, scene)

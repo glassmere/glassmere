@@ -517,10 +517,7 @@ fn declare_every_builder(ui: &mut Ui<'_>) {
         |want| {
             want.text = "One".into();
             want.style = Style::button();
-            want.control = Control::Radio {
-                label: "One".into(),
-                selected: false,
-            };
+            want.control = crate::widgets::radio::control("One".into(), false);
         },
         |ui| {
             ui.radio("One", 1, 0, |_| ());
