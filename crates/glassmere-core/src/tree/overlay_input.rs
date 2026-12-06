@@ -537,9 +537,7 @@ impl Context {
         if (next - current).abs() < f32::EPSILON {
             return false;
         }
-        if let Control::Divider { fraction, .. } =
-            &mut self.nodes.get_mut(&divider).unwrap().control
-        {
+        if let Control::Divider { fraction, .. } = &mut self.nodes.live_mut(divider).control {
             *fraction = next;
         }
         self.queue_update(owner, ControlUpdate::Number(f64::from(next)));

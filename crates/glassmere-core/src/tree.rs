@@ -95,6 +95,10 @@ use core::time::Duration;
 use host::Watched;
 use measure::*;
 use node::*;
+
+/// Why a call to Taffy on a node of this tree cannot fail: every node's
+/// `layout_id` is in the Taffy tree from the node's creation to its removal.
+const TAFFY_NODE: &str = "a node's layout id is in the Taffy tree while the node is";
 use paint_chunk::*;
 pub use touch_input::{GestureResponse, Pen, Swipe, SwipeDirection, TouchPhase};
 pub use types::*;

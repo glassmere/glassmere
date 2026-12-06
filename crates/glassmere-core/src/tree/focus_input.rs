@@ -170,7 +170,7 @@ impl Context {
         };
         for scope in self.scopes_of(new) {
             let outside = previous.is_none_or(|old| !self.within(old, scope));
-            let state = self.nodes.get_mut(&scope).unwrap().scope.as_mut().unwrap();
+            let state = self.nodes.live_mut(scope).scope.as_mut().unwrap();
             state.last_focused = Some(new);
             if outside && previous.is_some() {
                 state.restore_to = previous;

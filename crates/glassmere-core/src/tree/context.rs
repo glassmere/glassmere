@@ -286,12 +286,12 @@ impl Context {
         }
         self.direction = direction;
         let root = self.nodes[&self.root].layout_id;
-        let mut style = self.layout.style(root).unwrap().clone();
+        let mut style = self.layout.style(root).expect(TAFFY_NODE).clone();
         style.direction = match direction {
             crate::Direction::Ltr => taffy::Direction::Ltr,
             crate::Direction::Rtl => taffy::Direction::Rtl,
         };
-        self.layout.set_style(root, style).unwrap();
+        self.layout.set_style(root, style).expect(TAFFY_NODE);
         for node in self.nodes.values_mut() {
             node.paint_cache = None;
         }

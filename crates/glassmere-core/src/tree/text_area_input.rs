@@ -609,7 +609,7 @@ impl Context {
         for id in ids.iter().copied() {
             // Operations still queued have not reached the document.
             let queued = self.updates.contains_key(&id);
-            let node = self.nodes.get_mut(&id).unwrap();
+            let node = self.nodes.live_mut(id);
             let Control::TextArea {
                 lines,
                 first_line,

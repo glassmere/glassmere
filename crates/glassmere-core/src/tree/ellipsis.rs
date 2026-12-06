@@ -86,7 +86,7 @@ impl Context {
                 continue;
             }
             let shown = fit(&node.text, &style, available, measurer);
-            let node = self.nodes.get_mut(&id).unwrap();
+            let node = self.nodes.live_mut(id);
             let before = node.ellipsis.as_ref().and_then(|done| done.shown.clone());
             let changed = before != shown;
             node.ellipsis = Some(Box::new(Ellipsis {

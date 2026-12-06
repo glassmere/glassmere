@@ -1259,7 +1259,7 @@ mod tests {
     }
 
     fn editor(context: &mut Context, id: NodeId) -> &mut Editor {
-        context.nodes.get_mut(&id).unwrap().editor.as_mut().unwrap()
+        context.nodes.live_mut(id).editor.as_mut().unwrap()
     }
 
     fn preedit(editor: &mut Editor) {

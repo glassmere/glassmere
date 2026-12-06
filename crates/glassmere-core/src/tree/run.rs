@@ -68,7 +68,7 @@ impl Context {
         self.declared.set(0);
         self.declared_bytes.set(0);
         self.families.borrow_mut().clear();
-        self.nodes.get_mut(&self.root).unwrap().resolved = self.root_text();
+        self.nodes.live_mut(self.root).resolved = self.root_text();
         let panics = self.misuse_panics();
         // The view measures through the same measurer the layout will use. It
         // is lent for the view alone: reconcile takes it back afterwards.
@@ -238,7 +238,7 @@ impl Context {
         if self.scene.size == size {
             return;
         }
-        let root = self.nodes.get_mut(&self.root).unwrap();
+        let root = self.nodes.live_mut(self.root);
         root.style.width = Length::Px(size.width);
         root.style.height = Length::Px(size.height);
         let direction = self.direction;
@@ -247,7 +247,7 @@ impl Context {
                 root.layout_id,
                 layout_style(&root.style, Kind::Column, direction),
             )
-            .unwrap();
+            .expect(TAFFY_NODE);
         self.pending |= Dirty::LAYOUT | Dirty::PAINT;
     }
 
@@ -683,7 +683,7 @@ impl Context {
             .get(&dock)
             .is_some_and(|panels| panels.get(panel) == Some(&id));
         if kept {
-            let node = self.nodes.get_mut(&id).unwrap();
+            let node = self.nodes.live_mut(id);
             node.parent = None;
             let clip = node.clip;
             self.add_damage(clip);
@@ -745,7 +745,7 @@ impl Context {
     ) -> Vec<Element> {
         let frame = self.frame;
         self.attach_bound(id, element.seq);
-        let node = self.nodes.get_mut(&id).unwrap();
+        let node = self.nodes.live_mut(id);
         // Declared again: observed now is what this declaration read.
         node.observed.set(node.observing.take());
         // Most nodes are declared as they were. Each of these comparisons
@@ -803,7 +803,7 @@ impl Context {
             if self.layout.get_node_context(node.layout_id) != Some(&measured) {
                 self.layout
                     .set_node_context(node.layout_id, Some(measured))
-                    .unwrap();
+                    .expect(TAFFY_NODE);
                 self.pending |= Dirty::LAYOUT;
                 self.diagnostic.layout_cause.get_or_insert(id);
             }
@@ -816,7 +816,7 @@ impl Context {
             {
                 self.layout
                     .set_node_context(node.layout_id, Some(Measurement::fixed(widget.size)))
-                    .unwrap();
+                    .expect(TAFFY_NODE);
                 self.pending |= Dirty::LAYOUT;
             }
             self.pending |= Dirty::PAINT | Dirty::ACCESSIBILITY;
@@ -826,7 +826,7 @@ impl Context {
         {
             self.layout
                 .set_node_context(node.layout_id, Some(measured))
-                .unwrap();
+                .expect(TAFFY_NODE);
             self.pending |= Dirty::LAYOUT;
         }
         // The layout style comes from the style, the kind, the direction
@@ -839,8 +839,10 @@ impl Context {
             if let Some(measurement) = self.layout.get_node_context(node.layout_id) {
                 anchor_minimum(&mut layout_style, element, measurement.size);
             }
-            if *self.layout.style(node.layout_id).unwrap() != layout_style {
-                self.layout.set_style(node.layout_id, layout_style).unwrap();
+            if *self.layout.style(node.layout_id).expect(TAFFY_NODE) != layout_style {
+                self.layout
+                    .set_style(node.layout_id, layout_style)
+                    .expect(TAFFY_NODE);
                 self.pending |= Dirty::LAYOUT;
                 self.diagnostic.layout_cause.get_or_insert(id);
             }
@@ -958,7 +960,7 @@ impl Context {
         let layout_id = self
             .layout
             .new_leaf_with_context(leaf_style, measured)
-            .unwrap();
+            .expect("Taffy adds a leaf without failing");
         let id = NodeId(self.next_id);
         self.next_id = self
             .next_id
@@ -1079,12 +1081,12 @@ impl Context {
         let layout_children: Vec<_> = children.iter().map(|id| self.nodes[id].layout_id).collect();
         self.layout
             .set_children(self.nodes[&parent].layout_id, &layout_children)
-            .unwrap();
+            .expect(TAFFY_NODE);
         let children_by_key = children
             .iter()
             .map(|id| (self.nodes[id].key.clone(), *id))
             .collect();
-        let node = self.nodes.get_mut(&parent).unwrap();
+        let node = self.nodes.live_mut(parent);
         node.children = children;
         node.children_by_key = children_by_key;
         self.invalidate_paint(parent);
@@ -1154,7 +1156,7 @@ impl Context {
         for child in node.children {
             self.remove(child);
         }
-        self.layout.remove(node.layout_id).unwrap();
+        self.layout.remove(node.layout_id).expect(TAFFY_NODE);
         if let Some(slot) = node.handler {
             self.freed_handlers.push(slot);
         }
