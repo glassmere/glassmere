@@ -55,11 +55,11 @@ name = "application"
 required-features = ["std"]
 
 [[test]]
-name = "audit_r3_documents"
+name = "docs_documents"
 required-features = ["std"]
 
 [[test]]
-name = "audit_r6_core"
+name = "docs_commands_toasts_tasks"
 required-features = ["std"]
 
 [[test]]

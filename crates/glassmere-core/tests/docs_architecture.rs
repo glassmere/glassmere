@@ -322,7 +322,10 @@ fn a_widget_is_identified_by_its_line_and_repeats_of_a_line_by_order() {
     assert_ne!(line(&keys[0]), line(&keys[1]), "two lines, two identities");
     assert_eq!(line(&keys[2]), line(&keys[3]));
     assert!(keys[3].ends_with("#1") && !keys[2].contains('#'));
-    assert!(keys.iter().all(|key| key.starts_with("audit_w1_docs.rs:")));
+    assert!(
+        keys.iter()
+            .all(|key| key.starts_with("docs_architecture.rs:"))
+    );
 
     // A widget behind an `if` does not move the identity of the one after it.
     let mut second = Vec::new();
