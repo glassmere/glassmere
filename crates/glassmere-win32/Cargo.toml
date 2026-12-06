@@ -18,7 +18,7 @@ menu = ["dep:muda"]
 
 [target.'cfg(windows)'.dependencies]
 muda = { version = "0.22", optional = true, default-features = false }
-windows-sys = { version = "0.61", features = [
+windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
