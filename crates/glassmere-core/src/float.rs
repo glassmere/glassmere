@@ -70,6 +70,7 @@ impl FloatExt for f32 {
 pub(crate) trait DoubleExt: Sized {
     fn round(self) -> Self;
     fn powi(self, exponent: i32) -> Self;
+    fn rem_euclid(self, rhs: Self) -> Self;
 }
 
 impl DoubleExt for f64 {
@@ -79,5 +80,14 @@ impl DoubleExt for f64 {
 
     fn powi(self, exponent: i32) -> Self {
         libm::pow(self, f64::from(exponent))
+    }
+
+    fn rem_euclid(self, rhs: Self) -> Self {
+        let remainder = self % rhs;
+        if remainder < 0.0 {
+            remainder + rhs.abs()
+        } else {
+            remainder
+        }
     }
 }

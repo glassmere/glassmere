@@ -1,0 +1,258 @@
+//! The colour picker: swatches, sliders and the hex field send colours,
+//! the hex field keeps half-typed text, a grey keeps the hue it came from,
+//! and the swatch button opens the picker in a popover.
+mod support;
+
+use glassmere_core::app::Action as Msg;
+use glassmere_core::{Action, ColorPicker, Event, Role, TextEdit, Ui};
+use glassmere_scene::{Color, Size};
+use support::{Driven, center, click, on};
+
+const ROOT: Size = Size::new(600.0, 900.0);
+
+struct State {
+    color: Color,
+    open: bool,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            color: Color::rgb(255, 0, 0),
+            open: false,
+        }
+    }
+}
+
+fn view(state: &State, ui: &mut Ui<'_, Msg<State>>) {
+    ui.keyed("picker", |ui| {
+        ui.color_picker(
+            ColorPicker::new("Accent")
+                .alpha(true)
+                .swatches([Color::rgb(0, 0, 255), Color::rgb(0, 128, 0)]),
+            state.color,
+            on(|s: &mut State, color| s.color = color),
+        )
+    });
+}
+
+fn node(app: &Driven<State>, path: &[&str]) -> glassmere_core::NodeSnapshot {
+    let id = app.context.find(path).unwrap();
+    app.context.node(id).unwrap()
+}
+
+fn set(app: &mut Driven<State>, path: &[&str], value: f64) {
+    let id = app.context.find(path).unwrap();
+    assert!(app.context.action(id, Action::SetNumber(value)));
+    app.frame();
+}
+
+#[test]
+fn the_parts_are_named_and_show_the_colour() {
+    let app = Driven::new(ROOT, State::default(), view);
+    let picker = node(&app, &["picker"]);
+    assert_eq!(picker.semantics.label, "Accent");
+    let hue = node(&app, &["picker", "$hue"]);
+    assert_eq!(hue.semantics.role, Role::Slider);
+    assert_eq!(hue.semantics.label, "Hue");
+    assert_eq!(
+        node(&app, &["picker", "$saturation"])
+            .numeric
+            .unwrap()
+            .value,
+        100.0
+    );
+    assert_eq!(
+        node(&app, &["picker", "$brightness"])
+            .numeric
+            .unwrap()
+            .value,
+        100.0
+    );
+    assert_eq!(
+        node(&app, &["picker", "$opacity"]).numeric.unwrap().value,
+        100.0
+    );
+    let hex = node(&app, &["picker", "$code", "$hex"]);
+    assert_eq!(hex.semantics.label, "Hex code");
+    assert_eq!(hex.value.as_deref(), Some("#ff0000"));
+    let swatch = node(&app, &["picker", "$swatches", "0"]);
+    assert_eq!(swatch.semantics.role, Role::Button);
+    assert_eq!(swatch.semantics.label, "#0000ff");
+}
+
+#[test]
+fn a_swatch_sends_its_colour() {
+    let mut app = Driven::new(ROOT, State::default(), view);
+    let point = center(&app.context, &["picker", "$swatches", "1"]);
+    click(&mut app.context, point);
+    app.frame();
+    assert_eq!(app.state().color, Color::rgb(0, 128, 0));
+}
+
+#[test]
+fn the_sliders_move_through_hue_saturation_brightness_and_opacity() {
+    let mut app = Driven::new(ROOT, State::default(), view);
+    set(&mut app, &["picker", "$hue"], 120.0);
+    assert_eq!(app.state().color, Color::rgb(0, 255, 0));
+    set(&mut app, &["picker", "$saturation"], 50.0);
+    assert_eq!(app.state().color, Color::rgb(128, 255, 128));
+    set(&mut app, &["picker", "$opacity"], 50.0);
+    assert_eq!(app.state().color, Color(128, 255, 128, 128));
+}
+
+#[test]
+fn black_keeps_the_hue_and_saturation_it_came_from() {
+    let mut app = Driven::new(ROOT, State::default(), view);
+    set(&mut app, &["picker", "$hue"], 200.0);
+    set(&mut app, &["picker", "$saturation"], 60.0);
+    let before = app.state().color;
+    set(&mut app, &["picker", "$brightness"], 0.0);
+    assert_eq!(app.state().color, Color::rgb(0, 0, 0));
+    assert_eq!(
+        node(&app, &["picker", "$hue"]).numeric.unwrap().value,
+        200.0
+    );
+    assert_eq!(
+        node(&app, &["picker", "$saturation"])
+            .numeric
+            .unwrap()
+            .value,
+        60.0
+    );
+    set(&mut app, &["picker", "$brightness"], 100.0);
+    assert_eq!(app.state().color, before);
+}
+
+#[test]
+fn the_hex_field_sends_a_colour_once_it_reads_as_one() {
+    let mut app = Driven::new(ROOT, State::default(), view);
+    let point = center(&app.context, &["picker", "$code", "$hex"]);
+    click(&mut app.context, point);
+    app.frame();
+    app.context.event(Event::Text(TextEdit::SelectAll));
+    app.context
+        .event(Event::Text(TextEdit::Insert("#0".into())));
+    app.frame();
+    // Not a colour yet: nothing is sent and the typing stays.
+    assert_eq!(app.state().color, Color::rgb(255, 0, 0));
+    let hex = node(&app, &["picker", "$code", "$hex"]);
+    assert_eq!(hex.value.as_deref(), Some("#0"));
+    app.context
+        .event(Event::Text(TextEdit::Insert("8f".into())));
+    app.frame();
+    assert_eq!(app.state().color, Color::rgb(0, 136, 255));
+    // The short form stays as typed while the field has focus.
+    let hex = node(&app, &["picker", "$code", "$hex"]);
+    assert_eq!(hex.value.as_deref(), Some("#08f"));
+    assert_eq!(
+        node(&app, &["picker", "$hue"]).numeric.unwrap().value,
+        208.0
+    );
+}
+
+#[test]
+fn an_opaque_picker_has_no_opacity_and_drops_alpha() {
+    let view = |state: &State, ui: &mut Ui<'_, Msg<State>>| {
+        ui.keyed("picker", |ui| {
+            ui.color_picker(
+                "Ink",
+                state.color,
+                on(|s: &mut State, color| s.color = color),
+            )
+        });
+    };
+    let mut app = Driven::new(ROOT, State::default(), view);
+    assert!(app.context.find(&["picker", "$opacity"]).is_none());
+    app.send(|s| s.color = Color(10, 20, 30, 40));
+    app.frame();
+    let hex = node(&app, &["picker", "$code", "$hex"]);
+    assert_eq!(hex.value.as_deref(), Some("#0a141e"));
+}
+
+#[test]
+fn the_swatch_button_opens_the_picker_in_a_popover() {
+    let view = |state: &State, ui: &mut Ui<'_, Msg<State>>| {
+        ui.keyed("button", |ui| {
+            ui.color_button(
+                "Accent",
+                state.color,
+                state.open,
+                on(|s: &mut State, open| s.open = open),
+                on(|s: &mut State, color| s.color = color),
+            )
+        });
+    };
+    let mut app = Driven::new(ROOT, State::default(), view);
+    let button = node(&app, &["button"]);
+    assert_eq!(button.semantics.role, Role::Button);
+    assert_eq!(button.semantics.label, "Accent #ff0000");
+    let point = center(&app.context, &["button"]);
+    click(&mut app.context, point);
+    app.frame();
+    assert!(app.state().open);
+    let swatches = app.context.snapshots();
+    assert!(swatches.iter().any(|node| node.semantics.label == "Hue"));
+    app.context.event(Event::KeyDown {
+        key: glassmere_core::Key::Escape,
+        shift: false,
+        repeat: false,
+    });
+    app.frame();
+    assert!(!app.state().open);
+}
+
+#[test]
+fn hex_and_hsv_round_trip() {
+    for color in [
+        Color::rgb(0, 0, 0),
+        Color::rgb(255, 255, 255),
+        Color::rgb(18, 52, 86),
+        Color::rgb(250, 128, 114),
+        Color::rgb(0, 136, 255),
+    ] {
+        let mut app = Driven::new(ROOT, State { color, open: false }, view);
+        // Moving the hue to where it already is sends the same colour.
+        let hue = node(&app, &["picker", "$hue"]).numeric.unwrap().value;
+        let id = app.context.find(&["picker", "$hue"]).unwrap();
+        app.context.action(id, Action::SetNumber(hue));
+        app.frame();
+        let back = app.state().color;
+        for (a, b) in [(back.0, color.0), (back.1, color.1), (back.2, color.2)] {
+            assert!(a.abs_diff(b) <= 3, "{color:?} came back as {back:?}");
+        }
+    }
+}
+
+#[test]
+fn a_swatch_in_the_popover_sends_its_colour() {
+    let view = |state: &State, ui: &mut Ui<'_, Msg<State>>| {
+        ui.keyed("button", |ui| {
+            ui.color_button(
+                ColorPicker::new("Accent").swatches([Color::rgb(0, 0, 255)]),
+                state.color,
+                state.open,
+                on(|s: &mut State, open| s.open = open),
+                on(|s: &mut State, color| s.color = color),
+            )
+        });
+    };
+    let mut app = Driven::new(ROOT, State::default(), view);
+    let point = center(&app.context, &["button"]);
+    click(&mut app.context, point);
+    app.frame();
+    let swatch = app
+        .context
+        .snapshots()
+        .into_iter()
+        .find(|node| node.semantics.label == "#0000ff")
+        .unwrap();
+    let point = glassmere_scene::Point {
+        x: swatch.bounds.x + swatch.bounds.width / 2.0,
+        y: swatch.bounds.y + swatch.bounds.height / 2.0,
+    };
+    click(&mut app.context, point);
+    app.frame();
+    assert_eq!(app.state().color, Color::rgb(0, 0, 255));
+    assert!(app.state().open);
+}

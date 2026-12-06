@@ -637,6 +637,16 @@ impl Context {
         })
     }
 
+    /// The hue and saturation a colour picker last showed.
+    pub(crate) fn color_memory(&self, id: NodeId) -> Option<(f64, f64)> {
+        match self.nodes.get(&id)?.control {
+            Control::ColorPicker {
+                hue, saturation, ..
+            } => Some((hue, saturation)),
+            _ => None,
+        }
+    }
+
     /// A text field's current text, its declared number and whether it has focus.
     pub(crate) fn field_state(&self, id: NodeId) -> Option<FieldState> {
         let node = self.nodes.get(&id)?;
