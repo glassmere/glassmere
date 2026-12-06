@@ -45,7 +45,7 @@ impl Context {
 
     fn traps(&self, scope: NodeId) -> bool {
         match &self.nodes[&scope].control {
-            Control::FocusScope { scope } => scope.trap,
+            Control::FocusScope { scope, .. } => scope.trap,
             Control::Dialog { modal, .. } => *modal,
             _ => false,
         }
@@ -267,7 +267,8 @@ impl Context {
             matches!(
                 self.nodes[scope].control,
                 Control::FocusScope {
-                    scope: crate::FocusScope { arrows: true, .. }
+                    scope: crate::FocusScope { arrows: true, .. },
+                    ..
                 }
             )
         })?;

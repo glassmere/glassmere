@@ -583,6 +583,10 @@ impl<'a, M: 'static> Ui<'a, M> {
             shortcut: command.shortcut,
             while_editing: command.while_editing,
             scoped: command.scoped,
+            label: command.label,
+            icon: None,
+            checked: None,
+            lead: 0.0,
         });
         self.set_handler(Handler::Message(message));
         response

@@ -42,6 +42,7 @@ pub use overlays::CommandPalette;
 mod property_grid;
 pub use property_grid::PropertyGrid;
 mod areas;
+mod bars;
 mod basic;
 pub use areas::{AreaBuilder, DragSourceBuilder, DropTargetBuilder, GestureBuilder};
 mod dialog;
@@ -1180,7 +1181,10 @@ impl<'a, M: 'static> Ui<'a, M> {
     ) {
         let key = self.next_key();
         self.group(key, Kind::FocusScope, style, content);
-        self.set_control(Control::FocusScope { scope });
+        self.set_control(Control::FocusScope {
+            scope,
+            toolbar: false,
+        });
     }
 
     /// A vertical group with its own background, padding, and rectangular clip.
