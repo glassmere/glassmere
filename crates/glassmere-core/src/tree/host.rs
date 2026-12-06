@@ -274,13 +274,14 @@ impl Context {
     /// nothing more arrives until the drag is done.
     pub(super) fn press_window_frame(&mut self) {
         let Some(control) = self
+            .pointer
             .captured
             .and_then(|id| self.nodes.get(&id))
             .map(|node| node.control.clone())
         else {
             return;
         };
-        let at = self.pointer.unwrap_or_default();
+        let at = self.pointer.position.unwrap_or_default();
         match control {
             Control::TitleBar => {
                 let again = self.last_title_press.is_some_and(|(when, from)| {
@@ -294,12 +295,12 @@ impl Context {
                     crate::WindowCommand::Drag
                 });
                 // The platform swallows the release, so nothing is held.
-                self.captured = None;
+                self.pointer.captured = None;
             }
             Control::ResizeGrip(edge) => {
                 self.window_commands
                     .push(crate::WindowCommand::Resize(edge));
-                self.captured = None;
+                self.pointer.captured = None;
             }
             _ => {}
         }

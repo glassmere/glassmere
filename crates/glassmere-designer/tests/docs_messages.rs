@@ -23,7 +23,7 @@ fn saved(path: &PathBuf) -> String {
 
 /// With nothing selected every edit message leaves the file as it is.
 #[test]
-fn audit_r8_edits_need_a_selection() {
+fn edits_need_a_selection() {
     let (mut harness, path) = open("none", VIEW);
     harness.send(Msg::NewName("gap".into()));
     harness.send(Msg::NewValue("4".into()));
@@ -48,7 +48,7 @@ fn audit_r8_edits_need_a_selection() {
 
 /// While the file does not parse its elements cannot be edited.
 #[test]
-fn audit_r8_edits_need_a_file_that_parses() {
+fn edits_need_a_file_that_parses() {
     let broken = "column {\n    label \"x\"\n";
     let (mut harness, path) = open("broken", broken);
     harness.send(Msg::Select(0));
@@ -61,7 +61,7 @@ fn audit_r8_edits_need_a_file_that_parses() {
 /// A move stops at either end of its list, and does nothing where the
 /// neighbour is an `if` or a `for`, or where the element is in a component.
 #[test]
-fn audit_r8_move_limits() {
+fn move_limits() {
     let (mut harness, path) = open("move", VIEW);
     // Elements: 0 column, 1 label, 2 if, 3 label in it, 4 button, 5 for, 6 label in it.
     harness.send(Msg::Select(1));
@@ -91,7 +91,7 @@ fn audit_r8_move_limits() {
 /// Both fields have to be filled in, the message says so, and a property the
 /// element has already is given the new value.
 #[test]
-fn audit_r8_add_property() {
+fn add_property() {
     let (mut harness, path) = open("add", VIEW);
     harness.send(Msg::Select(0));
     harness.send(Msg::AddProperty);
@@ -107,7 +107,7 @@ fn audit_r8_add_property() {
 /// A press is taken only in pick mode, which it ends, and it clears the
 /// selection when nothing of the file is under it.
 #[test]
-fn audit_r8_pick_mode() {
+fn pick_mode() {
     let (mut harness, path) = open("pick", VIEW);
     let go = harness.by_label("Go");
     let bounds = harness.context().node(go).unwrap().bounds;
@@ -138,7 +138,7 @@ fn audit_r8_pick_mode() {
 /// An empty class removes the class, and `Add` puts the chosen element last
 /// inside the selection or next after it.
 #[test]
-fn audit_r8_class_and_add() {
+fn class_and_add() {
     let (mut harness, path) = open("class", VIEW);
     harness.send(Msg::Select(1));
     harness.send(Msg::Class("title".into()));
@@ -160,7 +160,7 @@ fn audit_r8_class_and_add() {
 /// Only events with a name that no `bind` stored are logged, and `ClearLog`
 /// empties the log.
 #[test]
-fn audit_r8_event_log() {
+fn event_log() {
     let source = "data { text: \"t\" }\ncolumn {\n    button \"Go\" { on-click: go }\n    input \"Field\" { bind: text; on-change: edited }\n    checkbox \"Box\" { on-toggle: toggled }\n}\n";
     let (mut harness, path) = open("log", source);
     let go = harness.by_label("Go");
@@ -188,7 +188,7 @@ fn audit_r8_event_log() {
 /// An index past the end of the palette or of the preview sizes chooses the
 /// last one; it does not stop the designer.
 #[test]
-fn audit_r8_a_palette_or_size_index_past_the_end_chooses_the_last() {
+fn a_palette_or_size_index_past_the_end_chooses_the_last() {
     let (mut harness, path) = open("clamp", VIEW);
     harness.send(Msg::Palette(40));
     harness.send(Msg::Size(40));

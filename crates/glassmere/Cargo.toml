@@ -82,15 +82,15 @@ proc-macro2 = "1.0"
 # documentation shows the default features, so they are built only with the
 # features each one uses.
 [[test]]
-name = "audit_p1_readme"
+name = "docs_readme"
 required-features = ["desktop", "derive"]
 
 [[test]]
-name = "audit_p3_readme_snippets"
+name = "docs_readme_snippets"
 required-features = ["desktop", "derive", "images", "syntax", "fluent"]
 
 [[test]]
-name = "audit_w1_snippets"
+name = "docs_state_widgets_snippets"
 required-features = ["desktop"]
 
 [lints]

@@ -426,7 +426,7 @@ impl Context {
                 if self.rich_editor_count == 0 {
                     return None;
                 }
-                let point = self.pointer?;
+                let point = self.pointer.position?;
                 let id = self.hit_test(point)?;
                 let node = self.nodes.get(&id)?;
                 if node.kind != Kind::RichEditor || !node.enabled {
@@ -448,7 +448,7 @@ impl Context {
                 };
                 state.last_click = Some((now, point, count));
                 self.focus_in_place(id);
-                self.captured = Some(id);
+                self.pointer.captured = Some(id);
                 self.rich_op(
                     id,
                     RichOp::SetCursor {
@@ -464,11 +464,11 @@ impl Context {
                 Some(true)
             }
             Event::PointerMoved(point) => {
-                let id = self.captured?;
+                let id = self.pointer.captured?;
                 if self.nodes.get(&id)?.kind != Kind::RichEditor {
                     return None;
                 }
-                self.pointer = Some(*point);
+                self.pointer.position = Some(*point);
                 self.rich_drag(id, *point)
             }
             Event::Editor(command) => {
@@ -630,7 +630,7 @@ impl Context {
         for id in ids.iter().copied() {
             // Operations still queued have not reached the document.
             let queued = self.updates.contains_key(&id);
-            let node = self.nodes.get_mut(&id).unwrap();
+            let node = live_mut(&mut self.nodes, id);
             let Control::RichEditor {
                 blocks,
                 cursor,

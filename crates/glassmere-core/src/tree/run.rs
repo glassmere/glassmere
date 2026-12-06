@@ -68,7 +68,7 @@ impl Context {
         self.declared.set(0);
         self.declared_bytes.set(0);
         self.families.borrow_mut().clear();
-        self.nodes.get_mut(&self.root).unwrap().resolved = self.root_text();
+        live_mut(&mut self.nodes, self.root).resolved = self.root_text();
         let panics = self.misuse_panics();
         // The view measures through the same measurer the layout will use. It
         // is lent for the view alone: reconcile takes it back afterwards.
@@ -238,7 +238,7 @@ impl Context {
         if self.scene.size == size {
             return;
         }
-        let root = self.nodes.get_mut(&self.root).unwrap();
+        let root = live_mut(&mut self.nodes, self.root);
         root.style.width = Length::Px(size.width);
         root.style.height = Length::Px(size.height);
         let direction = self.direction;
@@ -247,7 +247,7 @@ impl Context {
                 root.layout_id,
                 layout_style(&root.style, Kind::Column, direction),
             )
-            .unwrap();
+            .expect(TAFFY_NODE);
         self.pending |= Dirty::LAYOUT | Dirty::PAINT;
     }
 
@@ -441,12 +441,12 @@ impl Context {
 
     /// Follows the pointer to whatever is under it after layout moved things.
     pub(super) fn update_hover(&mut self) {
-        let hover = self.pointer.and_then(|p| self.hit_test(p));
-        if hover != self.hovered {
-            for id in [self.hovered, hover].into_iter().flatten() {
+        let hover = self.pointer.position.and_then(|p| self.hit_test(p));
+        if hover != self.pointer.hovered {
+            for id in [self.pointer.hovered, hover].into_iter().flatten() {
                 self.invalidate_paint(id);
             }
-            self.hovered = hover;
+            self.pointer.hovered = hover;
             self.pending |= Dirty::PAINT;
         }
     }
@@ -683,7 +683,7 @@ impl Context {
             .get(&dock)
             .is_some_and(|panels| panels.get(panel) == Some(&id));
         if kept {
-            let node = self.nodes.get_mut(&id).unwrap();
+            let node = live_mut(&mut self.nodes, id);
             node.parent = None;
             let clip = node.clip;
             self.add_damage(clip);
@@ -745,7 +745,7 @@ impl Context {
     ) -> Vec<Element> {
         let frame = self.frame;
         self.attach_bound(id, element.seq);
-        let node = self.nodes.get_mut(&id).unwrap();
+        let node = live_mut(&mut self.nodes, id);
         // Declared again: observed now is what this declaration read.
         node.observed.set(node.observing.take());
         // Most nodes are declared as they were. Each of these comparisons
@@ -803,7 +803,7 @@ impl Context {
             if self.layout.get_node_context(node.layout_id) != Some(&measured) {
                 self.layout
                     .set_node_context(node.layout_id, Some(measured))
-                    .unwrap();
+                    .expect(TAFFY_NODE);
                 self.pending |= Dirty::LAYOUT;
                 self.diagnostic.layout_cause.get_or_insert(id);
             }
@@ -816,7 +816,7 @@ impl Context {
             {
                 self.layout
                     .set_node_context(node.layout_id, Some(Measurement::fixed(widget.size)))
-                    .unwrap();
+                    .expect(TAFFY_NODE);
                 self.pending |= Dirty::LAYOUT;
             }
             self.pending |= Dirty::PAINT | Dirty::ACCESSIBILITY;
@@ -826,7 +826,7 @@ impl Context {
         {
             self.layout
                 .set_node_context(node.layout_id, Some(measured))
-                .unwrap();
+                .expect(TAFFY_NODE);
             self.pending |= Dirty::LAYOUT;
         }
         // The layout style comes from the style, the kind, the direction
@@ -839,8 +839,10 @@ impl Context {
             if let Some(measurement) = self.layout.get_node_context(node.layout_id) {
                 anchor_minimum(&mut layout_style, element, measurement.size);
             }
-            if *self.layout.style(node.layout_id).unwrap() != layout_style {
-                self.layout.set_style(node.layout_id, layout_style).unwrap();
+            if *self.layout.style(node.layout_id).expect(TAFFY_NODE) != layout_style {
+                self.layout
+                    .set_style(node.layout_id, layout_style)
+                    .expect(TAFFY_NODE);
                 self.pending |= Dirty::LAYOUT;
                 self.diagnostic.layout_cause.get_or_insert(id);
             }
@@ -958,7 +960,7 @@ impl Context {
         let layout_id = self
             .layout
             .new_leaf_with_context(leaf_style, measured)
-            .unwrap();
+            .expect("Taffy adds a leaf without failing");
         let id = NodeId(self.next_id);
         self.next_id = self
             .next_id
@@ -1079,12 +1081,12 @@ impl Context {
         let layout_children: Vec<_> = children.iter().map(|id| self.nodes[id].layout_id).collect();
         self.layout
             .set_children(self.nodes[&parent].layout_id, &layout_children)
-            .unwrap();
+            .expect(TAFFY_NODE);
         let children_by_key = children
             .iter()
             .map(|id| (self.nodes[id].key.clone(), *id))
             .collect();
-        let node = self.nodes.get_mut(&parent).unwrap();
+        let node = live_mut(&mut self.nodes, parent);
         node.children = children;
         node.children_by_key = children_by_key;
         self.invalidate_paint(parent);
@@ -1154,7 +1156,7 @@ impl Context {
         for child in node.children {
             self.remove(child);
         }
-        self.layout.remove(node.layout_id).unwrap();
+        self.layout.remove(node.layout_id).expect(TAFFY_NODE);
         if let Some(slot) = node.handler {
             self.freed_handlers.push(slot);
         }
@@ -1195,10 +1197,10 @@ impl Context {
             self.focused = restored;
             self.pending |= Dirty::PAINT | Dirty::ACCESSIBILITY;
         }
-        if self.captured.is_some_and(|id| {
+        if self.pointer.captured.is_some_and(|id| {
             !self.attached(id) || !self.nodes.get(&id).is_some_and(Node::takes_pointer)
         }) {
-            self.captured = None;
+            self.pointer.captured = None;
             self.taken_range = None;
             self.pending |= Dirty::PAINT;
         }
@@ -1213,7 +1215,7 @@ impl Context {
             self.invalidate_paint(target);
         }
         self.cancel_compositions_except(self.focused);
-        if self.drag.as_ref().is_some_and(|drag| {
+        if self.pointer.drag.as_ref().is_some_and(|drag| {
             !self.attached(drag.source)
                 || !self
                     .nodes

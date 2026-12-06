@@ -136,7 +136,10 @@ fn side(bounds: Rect, zone: DockZone, share: f32) -> Rect {
 impl Context {
     /// Whether a docking drag is showing its indicators.
     pub fn dock_dragging(&self) -> bool {
-        self.dock_drag.as_ref().is_some_and(|drag| drag.active)
+        self.pointer
+            .dock_drag
+            .as_ref()
+            .is_some_and(|drag| drag.active)
     }
 
     fn ancestor(&self, id: NodeId, kind: Kind) -> Option<NodeId> {
@@ -257,8 +260,8 @@ impl Context {
     pub(super) fn dock_event(&mut self, event: &Event) -> Option<bool> {
         match event {
             Event::FocusLost => {
-                self.dock_grab = None;
-                if self.dock_drag.take().is_some() {
+                self.pointer.dock_grab = None;
+                if self.pointer.dock_drag.take().is_some() {
                     self.pending |= Dirty::PAINT;
                 }
                 None
@@ -266,12 +269,12 @@ impl Context {
             Event::KeyDown {
                 key: Key::Escape, ..
             } if self.dock_dragging() => {
-                self.dock_drag = None;
+                self.pointer.dock_drag = None;
                 self.pending |= Dirty::PAINT;
                 Some(true)
             }
             Event::PointerDown | Event::PointerDownWithShift => {
-                let point = self.pointer?;
+                let point = self.pointer.position?;
                 let hit = self.hit_test(point)?;
                 self.raise_float(hit);
                 let node = &self.nodes[&hit];
@@ -281,8 +284,8 @@ impl Context {
                 if node.kind == Kind::DockHandle {
                     let (origin, _) = self.handle_rect(hit)?;
                     self.focus_in_place(hit);
-                    self.captured = Some(hit);
-                    self.dock_grab = Some(DockGrab {
+                    self.pointer.captured = Some(hit);
+                    self.pointer.dock_grab = Some(DockGrab {
                         handle: hit,
                         start: point,
                         origin,
@@ -295,7 +298,7 @@ impl Context {
                     && let Control::DockGroup { panels, .. } = &self.nodes[&group].control
                     && let Some(panel) = panels.get(index)
                 {
-                    self.dock_drag = Some(Box::new(DockDrag {
+                    self.pointer.dock_drag = Some(Box::new(DockDrag {
                         dock,
                         panel: panel.clone(),
                         title: node.text.clone(),
@@ -309,7 +312,7 @@ impl Context {
                 None
             }
             Event::PointerMoved(point) => {
-                if let Some(grab) = &self.dock_grab {
+                if let Some(grab) = &self.pointer.dock_grab {
                     let (handle, start, mut rect) = (grab.handle, grab.start, grab.origin);
                     let (_, resize) = self.handle_rect(handle)?;
                     let (dx, dy) = (point.x - start.x, point.y - start.y);
@@ -320,36 +323,36 @@ impl Context {
                         rect.x += dx;
                         rect.y += dy;
                     }
-                    self.pointer = Some(*point);
+                    self.pointer.position = Some(*point);
                     self.float_update(handle, rect);
                     return Some(true);
                 }
-                let drag = self.dock_drag.as_ref()?;
+                let drag = self.pointer.dock_drag.as_ref()?;
                 let (dx, dy) = (point.x - drag.start.x, point.y - drag.start.y);
                 if !drag.active && dx * dx + dy * dy < 36.0 {
                     return None;
                 }
                 let (group, target) = self.dock_target(drag.dock, *point);
-                let drag = self.dock_drag.as_mut().unwrap();
+                let drag = self.pointer.dock_drag.as_mut().unwrap();
                 drag.active = true;
                 drag.group = group;
                 drag.target = target;
-                self.pointer = Some(*point);
-                self.captured = None;
+                self.pointer.position = Some(*point);
+                self.pointer.captured = None;
                 self.keyboard_pressed = None;
                 self.overlay_damage();
                 Some(true)
             }
             Event::PointerUp => {
-                if self.dock_grab.take().is_some() {
-                    self.captured = None;
+                if self.pointer.dock_grab.take().is_some() {
+                    self.pointer.captured = None;
                     return Some(true);
                 }
-                let drag = self.dock_drag.take()?;
+                let drag = self.pointer.dock_drag.take()?;
                 if !drag.active {
                     return None;
                 }
-                self.captured = None;
+                self.pointer.captured = None;
                 self.overlay_damage();
                 if let Some((target, _)) = drag.target {
                     self.queue_update(
@@ -561,7 +564,7 @@ impl Context {
 
     /// Drop preview, indicators and the dragged tab's label. Painted above content.
     pub(super) fn paint_dock_drag(&mut self, scene: &mut Scene, measurer: &mut impl TextMeasurer) {
-        let Some(drag) = self.dock_drag.as_ref().filter(|drag| drag.active) else {
+        let Some(drag) = self.pointer.dock_drag.as_ref().filter(|drag| drag.active) else {
             return;
         };
         // Nothing here is a node, so every rectangle names itself as damage.
@@ -586,7 +589,7 @@ impl Context {
             let float = matches!(group.control, Control::DockGroup { float: true, .. });
             indicators.extend(compass(group.bounds, float));
         }
-        let pointer = self.pointer.unwrap_or_default();
+        let pointer = self.pointer.position.unwrap_or_default();
         for (zone, rect) in indicators {
             painted.push(rect);
             scene.primitives.push(Primitive::Quad {

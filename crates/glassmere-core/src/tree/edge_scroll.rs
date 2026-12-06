@@ -51,8 +51,8 @@ impl Context {
     /// past its viewport on each axis (negative above and left of it), while
     /// the editor can still scroll that way.
     fn edge_drag(&self) -> Option<(NodeId, Point)> {
-        let id = self.captured?;
-        let pointer = self.pointer?;
+        let id = self.pointer.captured?;
+        let pointer = self.pointer.position?;
         let view = self.editor_viewport(id)?;
         let past = |value: f32, start: f32, length: f32| {
             if value < start {
@@ -91,8 +91,8 @@ impl Context {
     /// pointer is past its text box (negative to the left of it), while the
     /// field can still scroll that way.
     fn field_drag(&self) -> Option<(NodeId, f32)> {
-        let id = self.captured?;
-        let pointer = self.pointer?;
+        let id = self.pointer.captured?;
+        let pointer = self.pointer.position?;
         let node = self.nodes.get(&id)?;
         if node.kind != Kind::TextInput {
             return None;
@@ -180,7 +180,7 @@ impl Context {
         if !(vertical || horizontal) {
             return;
         }
-        let Some(pointer) = self.pointer else {
+        let Some(pointer) = self.pointer.position else {
             return;
         };
         if self.nodes[&id].kind == Kind::TextArea {

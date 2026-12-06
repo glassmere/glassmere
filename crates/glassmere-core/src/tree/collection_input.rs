@@ -312,7 +312,7 @@ impl Context {
     pub(super) fn collection_event(&mut self, event: &Event) -> Option<bool> {
         match event {
             Event::PointerDown | Event::PointerDownWithShift => {
-                let point = self.pointer?;
+                let point = self.pointer.position?;
                 let id = self.hit_test(point)?;
                 let node = &self.nodes[&id];
                 if node.kind == Kind::CollectionRow && node.enabled {
@@ -323,7 +323,7 @@ impl Context {
                         self.grid_press(id, point);
                     }
                     self.focus_in_place(owner);
-                    self.captured = Some(id);
+                    self.pointer.captured = Some(id);
                     return Some(true);
                 }
             }
@@ -335,7 +335,7 @@ impl Context {
                     && let Control::CollectionRow { item, .. } = node.control
                 {
                     let owner = node.parent?;
-                    self.pointer = Some(*point);
+                    self.pointer.position = Some(*point);
                     self.focus_in_place(owner);
                     self.collection_queue(owner, CollectionInput::Select(item));
                     self.open_context_menu_at(*point);
@@ -343,11 +343,11 @@ impl Context {
                 }
             }
             Event::PointerUp => {
-                let id = self.captured?;
+                let id = self.pointer.captured?;
                 // A contact that lifts where it landed was a tap.
                 if self.touching
-                    && self.hovered == Some(id)
-                    && let Some(point) = self.pointer
+                    && self.pointer.hovered == Some(id)
+                    && let Some(point) = self.pointer.position
                 {
                     self.grid_press(id, point);
                 }
@@ -359,8 +359,8 @@ impl Context {
                     expanded: Some(expanded),
                     ..
                 } = node.control
-                    && self.hovered == Some(id)
-                    && self.pointer.is_some_and(|point| {
+                    && self.pointer.hovered == Some(id)
+                    && self.pointer.position.is_some_and(|point| {
                         // The expander sits at the start of the row, after its indent.
                         let reach = (depth.min(100) * 18 + 28) as f32;
                         if node.resolved.rtl() {
@@ -371,7 +371,7 @@ impl Context {
                     })
                 {
                     let owner = node.parent.unwrap();
-                    self.captured = None;
+                    self.pointer.captured = None;
                     return Some(self.collection_queue(
                         owner,
                         CollectionInput::SetExpanded {

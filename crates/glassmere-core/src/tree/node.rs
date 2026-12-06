@@ -373,3 +373,23 @@ impl Node {
         }
     }
 }
+
+/// A node the caller knows is in the tree, to change: an id taken from the
+/// tree in this frame, a parent of a live node, or the root. A missing node
+/// there is a bug in the kernel, and the panic names the node and the caller.
+#[track_caller]
+pub(super) fn live_mut(
+    nodes: &mut crate::collections::FastMap<NodeId, Node>,
+    id: NodeId,
+) -> &mut Node {
+    match nodes.get_mut(&id) {
+        Some(node) => node,
+        None => missing(id),
+    }
+}
+
+#[cold]
+#[track_caller]
+fn missing(id: NodeId) -> ! {
+    panic!("node {id:?} is not in the tree; a kernel invariant is broken")
+}

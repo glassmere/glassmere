@@ -90,7 +90,7 @@ impl Context {
         if self.layout.get_node_context(layout_id) != Some(&measured) {
             self.layout
                 .set_node_context(layout_id, Some(measured))
-                .unwrap();
+                .expect(TAFFY_NODE);
             self.pending |= Dirty::LAYOUT;
             self.diagnostic.layout_cause.get_or_insert(id);
         }

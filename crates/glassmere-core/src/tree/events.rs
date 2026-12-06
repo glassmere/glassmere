@@ -136,43 +136,48 @@ impl Context {
         if self.areas.is_empty() {
             return false;
         }
-        let pointer = self.pointer;
+        let pointer = self.pointer.position;
         if matches!(event, Event::PointerDown | Event::PointerDownWithShift) {
-            self.pressed_on = pointer.and_then(|at| self.deepest_at(at));
+            self.pointer.pressed_on = pointer.and_then(|at| self.deepest_at(at));
         }
         // Where the press started, while that keeps it: something around it
         // holds the pointer, or nothing does and it was a finger's press or
         // one on a widget of the application's own. Plain content keeps none.
-        let started = self.pressed_on.filter(|id| {
-            self.nodes.get(id).is_some_and(|node| match self.captured {
-                Some(held) => self.path_to(*id).contains(&held),
-                None => {
-                    self.touching
-                        || node
-                            .custom
-                            .as_ref()
-                            .is_some_and(|widget| widget.input.pointer)
-                }
-            })
+        let started = self.pointer.pressed_on.filter(|id| {
+            self.nodes
+                .get(id)
+                .is_some_and(|node| match self.pointer.captured {
+                    Some(held) => self.path_to(*id).contains(&held),
+                    None => {
+                        self.touching
+                            || node
+                                .custom
+                                .as_ref()
+                                .is_some_and(|widget| widget.input.pointer)
+                    }
+                })
         });
         let (carried, target) = match event {
-            Event::PointerDown | Event::PointerDownWithShift => {
-                (pointer.map(crate::UiEvent::PointerDown), self.pressed_on)
-            }
+            Event::PointerDown | Event::PointerDownWithShift => (
+                pointer.map(crate::UiEvent::PointerDown),
+                self.pointer.pressed_on,
+            ),
             // A press that is held goes on reaching what it started on however
             // far it wanders.
             Event::PointerUp => {
-                self.pressed_on = None;
+                self.pointer.pressed_on = None;
                 (
                     pointer.map(crate::UiEvent::PointerUp),
                     started
-                        .or(self.captured)
+                        .or(self.pointer.captured)
                         .or_else(|| pointer.and_then(|at| self.deepest_at(at))),
                 )
             }
             Event::PointerMoved(at) => (
                 Some(crate::UiEvent::PointerMoved(*at)),
-                started.or(self.captured).or_else(|| self.deepest_at(*at)),
+                started
+                    .or(self.pointer.captured)
+                    .or_else(|| self.deepest_at(*at)),
             ),
             Event::Scroll { delta_x, delta_y } => (
                 Some(crate::UiEvent::Scroll {
@@ -202,7 +207,7 @@ impl Context {
         // Where the pointer is remains the window's business: an area may
         // keep a move from the widgets, but not from the context.
         if consumed && let Event::PointerMoved(at) = event {
-            self.pointer = Some(*at);
+            self.pointer.position = Some(*at);
         }
         consumed
     }
@@ -359,7 +364,7 @@ impl Context {
             }
             Event::FocusLost => {
                 self.stop_touches();
-                self.pressed_on = None;
+                self.pointer.pressed_on = None;
             }
             // Any other way of scrolling or pressing ends a fling.
             Event::PointerDown | Event::PointerDownWithShift => {
@@ -367,7 +372,7 @@ impl Context {
                 // Which press of a quick row this is, for a selectable label.
                 // A press that an area kept from the widgets is not counted,
                 // and neither is one without a pointer.
-                if let Some(point) = self.pointer {
+                if let Some(point) = self.pointer.position {
                     let node = self.hit_test(point);
                     let count = press_count::next(self.last_press, self.now, point, node);
                     self.last_press = Some(press_count::Press {
@@ -393,7 +398,7 @@ impl Context {
         self.press_count = 1;
         // The range goes with the press that took it, however that ends.
         if let Some((id, _)) = &self.taken_range
-            && self.captured != Some(*id)
+            && self.pointer.captured != Some(*id)
         {
             self.taken_range = None;
         }
@@ -408,10 +413,10 @@ impl Context {
         // (a scrollbar, a drag) changes what the view reads.
         let moved = matches!(event, Event::PointerMoved(_) | Event::PointerLeft)
             && self.queued.len() == queued
-            && self.captured.is_none()
-            && self.scrollbar_grab.is_none()
-            && self.drag.is_none()
-            && self.dock_drag.is_none();
+            && self.pointer.captured.is_none()
+            && self.pointer.scrollbar_grab.is_none()
+            && self.pointer.drag.is_none()
+            && self.pointer.dock_drag.is_none();
         // Typing a draft into a number field that sends messages is not a
         // change the view reads: the draft waits for Enter or for leaving.
         let draft = matches!(event, Event::Text(_))
@@ -424,7 +429,7 @@ impl Context {
         // until the release queues what its handler answers, and a pressed or
         // focused state the view observed is compared by `view_wanted`.
         let held = match event {
-            Event::PointerDown | Event::PointerDownWithShift => self.captured,
+            Event::PointerDown | Event::PointerDownWithShift => self.pointer.captured,
             Event::KeyDown {
                 key: Key::Enter | Key::Space,
                 ..
@@ -484,9 +489,9 @@ impl Context {
             return self.wheel(delta_x, delta_y);
         }
         let before = (
-            self.hovered,
+            self.pointer.hovered,
             self.focused,
-            self.captured,
+            self.pointer.captured,
             self.keyboard_pressed,
         );
         let mut activated = false;
@@ -494,17 +499,17 @@ impl Context {
         let pressed = matches!(event, Event::PointerDown | Event::PointerDownWithShift);
         match event {
             Event::PointerMoved(position) => {
-                self.pointer = Some(position);
-                self.hovered = self.hit_test(position);
+                self.pointer.position = Some(position);
+                self.pointer.hovered = self.hit_test(position);
             }
             Event::PointerLeft => {
-                self.pointer = None;
-                self.hovered = None;
+                self.pointer.position = None;
+                self.pointer.hovered = None;
             }
             Event::PointerDown | Event::PointerDownWithShift => {
-                self.captured = self.hovered;
+                self.pointer.captured = self.pointer.hovered;
                 self.focused = self
-                    .hovered
+                    .pointer.hovered
                     // A press on a reveal button leaves the keyboard with
                     // its password field, so typing goes on.
                     .map(|id| {
@@ -519,9 +524,9 @@ impl Context {
             }
             Event::PointerUp => {
                 if let Some(id) = self
-                    .captured
+                    .pointer.captured
                     .take()
-                    .filter(|id| self.hovered == Some(*id) && self.nodes[id].activatable())
+                    .filter(|id| self.pointer.hovered == Some(*id) && self.nodes[id].activatable())
                 {
                     activated = self.activate(id);
                     if activated {
@@ -532,7 +537,7 @@ impl Context {
             Event::KeyDown {
                 key: Key::Escape, ..
             } => {
-                self.captured = None;
+                self.pointer.captured = None;
                 self.keyboard_pressed = None;
             }
             Event::KeyDown {
@@ -580,10 +585,10 @@ impl Context {
                 }
             }
             Event::FocusLost => {
-                self.captured = None;
+                self.pointer.captured = None;
                 self.keyboard_pressed = None;
-                self.hovered = None;
-                self.pointer = None;
+                self.pointer.hovered = None;
+                self.pointer.position = None;
                 self.focused = None;
                 self.clicks.clear();
                 self.pointer_clicks.clear();
@@ -602,9 +607,9 @@ impl Context {
             | Event::Rotate(_) => {}
         }
         let after = (
-            self.hovered,
+            self.pointer.hovered,
             self.focused,
-            self.captured,
+            self.pointer.captured,
             self.keyboard_pressed,
         );
         self.interaction_changed(before, after, activated, pressed)
@@ -672,7 +677,7 @@ impl Context {
     fn wheel(&mut self, delta_x: f32, delta_y: f32) -> bool {
         // The wheel steps a number field only while it has the keyboard
         // and the pointer, so scrolling a page never edits values in passing.
-        if let Some(id) = self.focused.filter(|id| self.hovered == Some(*id))
+        if let Some(id) = self.focused.filter(|id| self.pointer.hovered == Some(*id))
             && delta_y != 0.0
             && self.step_number(id, if delta_y < 0.0 { 1.0 } else { -1.0 })
         {

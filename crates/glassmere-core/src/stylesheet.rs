@@ -155,8 +155,13 @@ impl StyleSheet {
         theme
     }
 
-    /// Parses a sheet from its text. Returns the first error, with its line,
-    /// and no partial sheet.
+    /// Parses a sheet from its text.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first error, with its line, and no partial sheet: an
+    /// unknown property or state, a value that does not parse, an unclosed
+    /// block, or a variable used before it is declared.
     pub fn parse(text: &str) -> Result<Self, StyleSheetError> {
         let mut sheet = Self::default();
         let mut current: Option<Open> = None;
@@ -276,7 +281,11 @@ impl StyleSheet {
 impl Style {
     /// Sets one property the way a line of a stylesheet class does:
     /// `set_property("padding", "12")`, `set_property("hover.background",
-    /// "#22b0a0")`. The error says what was wrong with the name or the value.
+    /// "#22b0a0")`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message that says what was wrong with the name or the value.
     pub fn set_property(&mut self, name: &str, value: &str) -> Result<(), String> {
         apply(self, name.trim(), value.trim())
     }

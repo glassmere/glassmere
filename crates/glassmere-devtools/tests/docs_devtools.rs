@@ -28,7 +28,7 @@ fn fields(line: &str) -> Vec<&str> {
 /// microseconds, `gpu_us` is empty until a GPU time arrives, and `dirty` is
 /// the `Debug` form of the flags, which has no comma in it.
 #[test]
-fn audit_r8_csv_rows_match_the_header() {
+fn csv_rows_match_the_header() {
     let mut recorder = Recorder::new(8);
     recorder.frame(
         stats(1, Dirty::empty()),
@@ -96,7 +96,7 @@ fn audit_r8_csv_rows_match_the_header() {
 /// A recorder keeps the newest `capacity` frames and events, oldest first,
 /// and an event's sequence number is never reused.
 #[test]
-fn audit_r8_recorder_is_bounded() {
+fn recorder_is_bounded() {
     let mut recorder = Recorder::new(3);
     assert!(recorder.gpu_snapshot().is_none());
     for number in 0..5 {
@@ -128,14 +128,14 @@ fn audit_r8_recorder_is_bounded() {
 #[test]
 #[cfg(debug_assertions)]
 #[should_panic(expected = "recorder capacity must be positive")]
-fn audit_r8_zero_capacity_panics_in_debug() {
+fn zero_capacity_panics_in_debug() {
     Recorder::new(0);
 }
 
 /// A GPU time is stored on the newest record with the frame number it comes
 /// with, and one for a frame the recorder no longer holds changes nothing.
 #[test]
-fn audit_r8_gpu_times_find_their_frame() {
+fn gpu_times_find_their_frame() {
     let mut recorder = Recorder::new(2);
     for number in [1, 2, 3] {
         recorder.frame(
@@ -156,7 +156,7 @@ fn audit_r8_gpu_times_find_their_frame() {
 /// is named by its call site, and the fields the host fills are at their
 /// defaults.
 #[test]
-fn audit_r8_capture_and_paths() {
+fn capture_and_paths() {
     let mut context = Context::new();
     context.run(TARGET, &mut MonospaceMeasurer, |ui| {
         ui.keyed("page", |ui| {
@@ -177,7 +177,7 @@ fn audit_r8_capture_and_paths() {
     let label = model.nodes[2].snapshot.id;
     let path = model.path(label);
     assert!(path.starts_with("page/"), "{path}");
-    assert!(path.contains("audit_r8_devtools.rs:"), "{path}");
+    assert!(path.contains("docs_devtools.rs:"), "{path}");
     assert!(!model.node(label).unwrap().details.explicit);
     assert_eq!(model.path(glassmere_core::NodeId(u64::MAX)), "");
     assert!(model.node(glassmere_core::NodeId(u64::MAX)).is_none());
@@ -186,7 +186,7 @@ fn audit_r8_capture_and_paths() {
 /// A layer row has the depth it sits at, the bounds, opacity and transform
 /// of its `PushLayer`, and counts the primitives of the layers inside it.
 #[test]
-fn audit_r8_layer_rows() {
+fn layer_rows() {
     let mut context = Context::new();
     context.run(TARGET, &mut MonospaceMeasurer, |ui| {
         ui.keyed("outer", |ui| {

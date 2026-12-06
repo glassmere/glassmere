@@ -1,5 +1,7 @@
 # Contributing
 
+Everyone taking part is expected to follow the [code of conduct](CODE_OF_CONDUCT.md).
+
 ## Where to start
 
 - Look for issues labelled `good first issue`. The issue form for them asks for the files to look at and for what makes it done. [docs/community/good-first-issues.md](docs/community/good-first-issues.md) explains how the label is used, and lists the first batch of tasks.

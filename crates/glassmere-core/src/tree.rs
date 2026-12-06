@@ -71,6 +71,7 @@ mod node;
 mod overlay_input;
 mod paint;
 mod paint_chunk;
+mod pointer;
 mod press_count;
 mod rich_editor;
 mod rich_text;
@@ -97,6 +98,10 @@ use node::*;
 use paint_chunk::*;
 pub use touch_input::{GestureResponse, Pen, Swipe, SwipeDirection, TouchPhase};
 pub use types::*;
+
+/// Why a call to Taffy on a node of this tree cannot fail: every node's
+/// `layout_id` is in the Taffy tree from the node's creation to its removal.
+const TAFFY_NODE: &str = "a node's layout id is in the Taffy tree while the node is";
 
 /// What one walk over the nodes finds for `prepare_controls`, by what each
 /// needs done.
@@ -161,9 +166,7 @@ pub struct Context {
     /// that a leaf remembers is good only within the one that got it.
     layout_run: u64,
     next_id: u64,
-    hovered: Option<NodeId>,
     focused: Option<NodeId>,
-    captured: Option<NodeId>,
     /// The word or paragraph a double or triple press took in a selectable
     /// label, as a byte range of its text, while that press is held.
     taken_range: Option<(NodeId, core::ops::Range<usize>)>,
@@ -176,7 +179,6 @@ pub struct Context {
     /// True before any input, so a window that opens with something focused
     /// shows it.
     keyboard_modality: bool,
-    pointer: Option<Point>,
     clicks: HashSet<NodeId>,
     /// The clicks a pointer made, as opposed to keys or assistive
     /// technology: a widget that hears pointer events gets no `Activate` for them.
@@ -232,10 +234,6 @@ pub struct Context {
     areas: HashMap<NodeId, crate::EventArea>,
     /// A cell because `Ui` holds the context by a shared reference.
     pending_area_events: core::cell::RefCell<HashMap<NodeId, Vec<crate::UiEvent>>>,
-    /// The innermost node under the last press, until it is released: areas
-    /// hear a drag and its end from there, also where what holds the pointer
-    /// is something around it.
-    pressed_on: Option<NodeId>,
     /// Nodes that contain something with input waiting, so that a memoized
     /// container above it declares again. Rebuilt for each declaration.
     awaiting: HashSet<NodeId>,
@@ -263,14 +261,10 @@ pub struct Context {
     /// The row of an open menu the pointer is resting on, which opens a
     /// submenu or closes the open one when the wait is over.
     menu_dwell: Option<submenu_hover::MenuDwell>,
-    drag: Option<Box<crate::drag::DragState>>,
+    /// Where the pointer is, what it is over and holds, and its drags.
+    pointer: pointer::PointerState,
     /// Source of a drag the host handed to the operating system.
     exported_drag: Option<NodeId>,
-    dock_drag: Option<Box<dock_input::DockDrag>>,
-    dock_grab: Option<dock_input::DockGrab>,
-    scrollbar_grab: Option<scrollbar_input::ScrollbarGrab>,
-    /// A press held on a scrollbar's track, paging again while it lasts.
-    track_hold: Option<scrollbar_input::TrackHold>,
     /// Whether the events being handled are a contact's, which may yet turn
     /// out to be a pan and no tap.
     touching: bool,

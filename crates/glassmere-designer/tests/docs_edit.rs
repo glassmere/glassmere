@@ -22,7 +22,7 @@ fn child(source: &str, index: usize) -> Element {
 /// A property that is alone on its line takes the line with it, and a `;`
 /// after it goes too; a property with others on its line leaves them.
 #[test]
-fn audit_r8_remove_property_takes_its_line_when_alone() {
+fn remove_property_takes_its_line_when_alone() {
     let source = "column {\n    padding: 12;\n    gap: 2\n}\n";
     let text = edit::remove_property(source, &first(source), "padding");
     assert_eq!(text, "column {\n    gap: 2\n}\n");
@@ -40,7 +40,7 @@ fn audit_r8_remove_property_takes_its_line_when_alone() {
 
 /// An element that is alone on its line takes the line with it.
 #[test]
-fn audit_r8_remove_element_takes_its_line_when_alone() {
+fn remove_element_takes_its_line_when_alone() {
     let source = "column {\n    label \"a\"\n    label \"b\"\n}\n";
     let text = edit::remove_element(source, &child(source, 0));
     assert_eq!(text, "column {\n    label \"b\"\n}\n");
@@ -53,7 +53,7 @@ fn audit_r8_remove_element_takes_its_line_when_alone() {
 /// The text is written between the quotes as it is given, escapes and `{x}` included, so the
 /// text of an element as the file has it (`Text::raw`) leaves the file as it was.
 #[test]
-fn audit_r8_set_text_writes_what_it_is_given() {
+fn set_text_writes_what_it_is_given() {
     let source = "label \"a\"\n";
     let element = first(source);
     assert_eq!(

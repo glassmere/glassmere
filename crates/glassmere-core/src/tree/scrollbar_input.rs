@@ -140,7 +140,10 @@ impl Context {
 
     /// How thick `id`'s bars are drawn: wide while the pointer is on one.
     pub(super) fn bar_width(&self, id: NodeId) -> f32 {
-        let held = self.scrollbar_grab.is_some_and(|grab| grab.node == id);
+        let held = self
+            .pointer
+            .scrollbar_grab
+            .is_some_and(|grab| grab.node == id);
         if held || self.bar_hovered == Some(id) {
             WIDE
         } else {
@@ -198,7 +201,7 @@ impl Context {
         let node = &self.nodes[&track];
         let thumb = self.nodes[node.children.first()?].bounds;
         if (thumb.x..=thumb.x + thumb.width).contains(&point.x) {
-            self.scrollbar_grab = Some(ScrollbarGrab {
+            self.pointer.scrollbar_grab = Some(ScrollbarGrab {
                 node: track,
                 vertical: false,
                 within: point.x,
@@ -247,7 +250,7 @@ impl Context {
 
     /// A press on a track: it pages once, and again while it is held.
     fn press_track(&mut self, node: NodeId, vertical: bool, toward_end: bool) -> bool {
-        self.track_hold = Some(TrackHold {
+        self.pointer.track_hold = Some(TrackHold {
             node,
             vertical,
             toward_end,
@@ -287,7 +290,7 @@ impl Context {
     /// Pages again where a held press is due, until the thumb reaches the
     /// pointer, which lets go or leaves the track.
     pub(crate) fn update_track_hold(&mut self) {
-        let Some(hold) = self.track_hold else {
+        let Some(hold) = self.pointer.track_hold else {
             return;
         };
         if self.now < hold.next {
@@ -295,14 +298,15 @@ impl Context {
         }
         let direction = self
             .pointer
+            .position
             .and_then(|point| self.hold_direction(&hold, point));
         if direction != Some(hold.toward_end)
             || !self.page_track(hold.node, hold.vertical, hold.toward_end)
         {
-            self.track_hold = None;
+            self.pointer.track_hold = None;
             return;
         }
-        self.track_hold = Some(TrackHold {
+        self.pointer.track_hold = Some(TrackHold {
             next: self.now + REPEAT_INTERVAL,
             ..hold
         });
@@ -310,7 +314,7 @@ impl Context {
     }
 
     pub(super) fn track_wake(&self) -> Option<Duration> {
-        self.track_hold.map(|hold| hold.next)
+        self.pointer.track_hold.map(|hold| hold.next)
     }
 
     /// Takes a press on a scrollbar, the moves while it is held, and its
@@ -318,7 +322,7 @@ impl Context {
     pub(super) fn scrollbar_event(&mut self, event: &Event) -> Option<bool> {
         match event {
             Event::PointerDown | Event::PointerDownWithShift => {
-                let point = self.pointer?;
+                let point = self.pointer.position?;
                 let hit = self.hit_test(point);
                 // A tab strip's scroll buttons page like a track, and a
                 // press on one leaves the keyboard where it was.
@@ -331,7 +335,7 @@ impl Context {
                 let along = bar.along(point);
                 let start = bar.thumb_start();
                 if (start..=start + bar.thumb_length()).contains(&along) {
-                    self.scrollbar_grab = Some(ScrollbarGrab {
+                    self.pointer.scrollbar_grab = Some(ScrollbarGrab {
                         node: id,
                         vertical: bar.vertical,
                         within: along - start,
@@ -345,10 +349,10 @@ impl Context {
                 Some(self.press_track(id, bar.vertical, toward_end))
             }
             Event::PointerMoved(point) => {
-                if let Some(hold) = self.track_hold
+                if let Some(hold) = self.pointer.track_hold
                     && self.hold_direction(&hold, *point).is_none()
                 {
-                    self.track_hold = None;
+                    self.pointer.track_hold = None;
                 }
                 let over = self.bar_under(*point).map(|(id, _)| id);
                 if over != self.bar_hovered {
@@ -357,16 +361,16 @@ impl Context {
                     }
                     self.bar_hovered = over;
                 }
-                let grab = self.scrollbar_grab?;
-                self.pointer = Some(*point);
+                let grab = self.pointer.scrollbar_grab?;
+                self.pointer.position = Some(*point);
                 if !self.nodes.contains_key(&grab.node) {
-                    self.scrollbar_grab = None;
+                    self.pointer.scrollbar_grab = None;
                     return Some(false);
                 }
                 if let Control::GridScrollbar { ratio } = self.nodes[&grab.node].control {
                     let rows = self.grid_of_track(grab.node)?;
                     let moved = point.x - grab.within;
-                    self.scrollbar_grab = Some(ScrollbarGrab {
+                    self.pointer.scrollbar_grab = Some(ScrollbarGrab {
                         within: point.x,
                         ..grab
                     });
@@ -397,16 +401,16 @@ impl Context {
                 })
             }
             Event::PointerUp => {
-                self.track_hold = None;
-                let grab = self.scrollbar_grab.take()?;
+                self.pointer.track_hold = None;
+                let grab = self.pointer.scrollbar_grab.take()?;
                 self.invalidate_paint(grab.node);
                 Some(true)
             }
             Event::PointerLeft | Event::FocusLost => {
-                self.track_hold = None;
+                self.pointer.track_hold = None;
                 for id in [
                     self.bar_hovered.take(),
-                    self.scrollbar_grab.take().map(|grab| grab.node),
+                    self.pointer.scrollbar_grab.take().map(|grab| grab.node),
                 ]
                 .into_iter()
                 .flatten()
