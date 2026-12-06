@@ -161,9 +161,8 @@ impl<'a, Msg: 'static> Ui<'a, Msg> {
             style.shrink = 1.0;
         }
         self.group(key, Kind::Collection, style, |ui| {
-            ui.label_at(
+            ui.spacer_at(
                 "$before",
-                "",
                 Style {
                     height: Length::Px(window.geometry.top(window.realized.start)),
                     gap: 0.0,
@@ -198,9 +197,8 @@ impl<'a, Msg: 'static> Ui<'a, Msg> {
                                     ..Style::default()
                                 },
                                 |ui| {
-                                    ui.label_at(
+                                    ui.spacer_at(
                                         "$space",
-                                        "",
                                         Style {
                                             width: Length::Px(
                                                 (model.depth(index).min(100) * 18) as f32,
@@ -227,9 +225,8 @@ impl<'a, Msg: 'static> Ui<'a, Msg> {
                     expanded: model.expanded(index),
                 });
             }
-            ui.label_at(
+            ui.spacer_at(
                 "$after",
-                "",
                 Style {
                     height: Length::Px(window.geometry.below(count, window.realized.end)),
                     gap: 0.0,

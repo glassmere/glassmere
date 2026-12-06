@@ -1359,6 +1359,7 @@ glassmere-core   fn Ui::scroll(&mut self, style: Style, content: impl FnOnce(&mu
 glassmere-core   fn Ui::set_menu(&mut self, menu: crate::Menu) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::set_tray(&mut self, tray: Option<crate::Tray>) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::slider(&mut self, label: impl Into<String>, value: f64, range: RangeInclusive<f64>, step: f64, on_change: impl Fn(f64) -> M + 'static) -> Response<'a> #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
+glassmere-core   fn Ui::spacer(&mut self, style: Style) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::spinner(&mut self, spinner: impl Into<Spinner>) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::split(&mut self, ratio: f32, axis: Axis, options: SplitOptions, on: impl Fn(f32) -> M + 'static, first: impl FnOnce(&mut Ui<'_, M>), second: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::switch(&mut self, switch: impl Into<Switch>, on: bool, on_toggle: impl Fn(bool) -> M) -> Response<'a> #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]

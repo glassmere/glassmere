@@ -457,6 +457,11 @@ impl<'a, M: 'static> Ui<'a, M> {
     }
 
     #[track_caller]
+    pub(crate) fn spacer_at(&mut self, key: impl Into<String>, style: Style) {
+        self.at(key).spacer(style);
+    }
+
+    #[track_caller]
     pub(crate) fn scroll_at(
         &mut self,
         key: impl Into<String>,

@@ -199,6 +199,8 @@ A container is transparent to the pointer: only widgets that take a press, a key
 
 `grow` and `shrink` start from the size a child has along the row (or column): its `width`, or its content. Two children with `grow(1.0)` share what is left after their own sizes, so a child with more in it ends up wider. For equal shares whatever the content, as `flex: 1` gives on the web, use `Style::flex(1.0)` (stylesheet `flex: 1`): it grows by that factor, shrinks, and starts from a `basis` of 0. `Style::basis(Length::Px(120.0))` (stylesheet `basis: 120`) is the size to start from when you want one of your own, and it wins over `width`. Children of `Style::flex(1.0)` and `Style::flex(2.0)` split a row one to two.
 
+`ui.spacer(Style::default().grow(1.0))` between two children of a row pushes the second to the far end, as a toolbar's last buttons are; `ui.spacer(Style::default().width(Length::Px(8.0)))` is a fixed gap. A spacer draws nothing, takes no input and is not reported to assistive technology, which is why it is better than an empty label.
+
 ## Coming from CSS
 
 glassmere's defaults are not CSS's: `Style::default()` has a `gap` of 12, children that do not shrink (`shrink` 0) and that keep their own size across the container (`align_items` start). `Style::web()` is a style with CSS's flex defaults instead: no gap, `shrink` 1 and `align_items` stretch. `ui.row(Style::web().width(Length::Px(200.0)), |ui| ..)` lays three children of `Style::web().width(Length::Px(100.0))` out 66.67 px each, touching, as a browser does. Give a child `Style::web()` or `.shrink(1.0)` for it to give way, since shrinking is a property of the child. `Style::default()` keeps its own values.
