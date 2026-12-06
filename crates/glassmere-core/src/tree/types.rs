@@ -335,9 +335,9 @@ pub struct EditorCharacter {
     pub width: f32,
 }
 
-/// Where a node sits in a list, tree, grid or calendar. Which fields are
-/// set depends on what the node is: a collection, one of its rows, a grid, a
-/// cell or a calendar day.
+/// Where a node sits in a list, tree, grid, calendar or tab strip. Which
+/// fields are set depends on what the node is: a collection, one of its rows,
+/// a grid, a cell, a calendar day or a tab.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct CollectionInfo {
@@ -348,12 +348,13 @@ pub struct CollectionInfo {
     /// cell, the index of its row in the model, which is 0 for a header cell as
     /// well as for the first data row, and counts a footer row after the data
     /// rows. For a calendar day or week, the row of weekday headings is 0 and
-    /// the first week is 1.
+    /// the first week is 1. For a tab, its place in the strip.
     pub index: usize,
     /// How many items the collection has, counting the ones that are not
     /// declared because they are out of view. For a data grid, its number of
     /// rows, footer rows included and header rows not; for a calendar, its
-    /// weeks and the row of weekday headings. Zero where it does not apply.
+    /// weeks and the row of weekday headings; for a tab, the strip's tabs.
+    /// Zero where it does not apply.
     pub total: usize,
     /// How deeply a collection row is nested: `ListModel::depth` of the row
     /// plus 1, so 1 is the top level, which is where a list leaves every row.

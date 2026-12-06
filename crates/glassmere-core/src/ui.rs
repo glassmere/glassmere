@@ -23,12 +23,17 @@ use core::panic::Location;
 use glassmere_scene::Color;
 mod builders;
 pub use crate::widgets::{
-    checkbox::Checkbox, collapsible::Collapsible, progress::Progress, radio::Radio,
-    spinner::Spinner, switch::Switch,
+    checkbox::Checkbox,
+    collapsible::Collapsible,
+    progress::Progress,
+    radio::Radio,
+    spinner::Spinner,
+    switch::Switch,
+    tabs::{Tab, TabStyle},
 };
 pub(crate) use builders::from_text;
 pub use builders::{
-    AppBar, Button, Calendar, ComboBox, DatePicker, Label, Link, RangeSlider, TabStyle, TextInput,
+    AppBar, Button, Calendar, ComboBox, DatePicker, Label, Link, RangeSlider, TextInput,
 };
 mod calendar;
 mod collections;

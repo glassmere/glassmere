@@ -287,27 +287,6 @@ impl ComboBox {
     }
 }
 
-/// How the tabs of [`Ui::tabs_styled`](crate::Ui::tabs_styled) look: the style of every tab, and the
-/// style of the selected one in its place. The default tabs give the selected
-/// one a surface behind it and the others a hover; a style of your own brings
-/// whatever it needs, such as an underline for the selected tab, in `active`
-/// and states in `tab`.
-#[derive(Clone, Debug, Default)]
-pub struct TabStyle {
-    /// The style of every tab.
-    pub tab: Style,
-    /// The style of the selected tab, in place of `tab`.
-    pub active: Style,
-}
-
-impl TabStyle {
-    /// A tab style from the style of every tab and the style of the selected
-    /// one.
-    pub fn new(tab: Style, active: Style) -> Self {
-        Self { tab, active }
-    }
-}
-
 /// A month to pick a day from. `ui.calendar("Departure", selected, Msg::Pick)`
 /// is the short form of `Calendar::new("Departure")`.
 #[derive(Clone, Debug, Default)]

@@ -963,7 +963,8 @@ impl Context {
     fn paint_lead(&self, node: &Node, foreground: Color, scene: &mut Scene) {
         let (icon, checked) = match &node.control {
             Control::Choice { icon, checked, .. } => (icon.as_ref(), *checked),
-            Control::Tab { icon, .. } | Control::Command { icon, .. } => (icon.as_ref(), None),
+            Control::Command { icon, .. } => (icon.as_ref(), None),
+            Control::Widget(widget) => (widget.icon(), None),
             _ => return,
         };
         if node.lead() <= 0.0 {

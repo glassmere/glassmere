@@ -389,6 +389,10 @@ pub(crate) fn tree(context: &Context, title: &str, scale: f64) -> TreeUpdate {
                         node.set_position_in_set(info.index + 1);
                     }
                 }
+                if role == Role::Tab {
+                    node.set_size_of_set(info.total);
+                    node.set_position_in_set(info.index + 1);
+                }
                 if role == Role::TreeItem {
                     node.set_level(info.level);
                 }

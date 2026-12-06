@@ -100,47 +100,6 @@ impl From<Cow<'_, str>> for Tooltip {
     }
 }
 
-/// One entry of a tab strip, as taken by `Ui::tabs` and its variants.
-///
-/// Build one with [`Tab::new`] or [`Tab::closable`], or as a literal that ends
-/// with `..Tab::default()`, so that a later release can add a field without
-/// breaking it.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Tab {
-    /// Text shown on the tab.
-    pub label: String,
-    /// Whether the tab has a close button ("×") beside it. Pressing it, or
-    /// Delete on the focused tab, is reported to the handler given to
-    /// `Ui::tabs_close`; the tab is not removed by the framework.
-    pub closable: bool,
-    /// A picture before the label. `None` unless set.
-    pub icon: Option<crate::Icon>,
-}
-
-impl Tab {
-    /// A tab with `label` and no close button.
-    pub fn new(label: impl Into<String>) -> Self {
-        Self {
-            label: label.into(),
-            ..Self::default()
-        }
-    }
-    /// A tab with `label` and a close button.
-    pub fn closable(label: impl Into<String>) -> Self {
-        Self {
-            label: label.into(),
-            closable: true,
-            ..Self::default()
-        }
-    }
-
-    /// Sets the picture before the label.
-    pub fn icon(mut self, icon: crate::Icon) -> Self {
-        self.icon = Some(icon);
-        self
-    }
-}
-
 /// Direction along which split panes are laid out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]

@@ -2560,7 +2560,7 @@ glassmere-core use SwipeDirection = tree::SwipeDirection
 glassmere-core use Switch = ui::Switch
 glassmere-core use TOKENS = theme::TOKENS
 glassmere-core use TOOLTIP_DELAY = panes::TOOLTIP_DELAY
-glassmere-core use Tab = panes::Tab
+glassmere-core use Tab = ui::Tab
 glassmere-core use TabStyle = ui::TabStyle
 glassmere-core use TaskSender = task::TaskSender #[cfg(feature = "std")]
 glassmere-core use Tasks = task::Tasks #[cfg(feature = "std")]

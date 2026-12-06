@@ -189,7 +189,7 @@ impl Node {
                     | Kind::DockHandle
                     | Kind::TextArea
                     | Kind::RichEditor
-            ) || matches!(self.control, Control::Tab { selected: true, .. })
+            ) || matches!(&self.control, Control::Widget(widget) if widget.focus_stop())
                 || matches!(self.control, Control::RichText { links: 1.., .. })
                 || matches!(self.control, Control::SelectableText)
                 || self
@@ -328,11 +328,8 @@ impl Node {
                 Control::Grid { .. } => Role::Grid,
                 Control::GridCell { header: true, .. } => Role::ColumnHeader,
                 Control::GridCell { .. } => Role::Cell,
-                Control::TabList => Role::TabList,
                 Control::FocusScope { toolbar: true, .. } => Role::Toolbar,
                 Control::StatusBar => Role::StatusBar,
-                Control::Tab { .. } => Role::Tab,
-                Control::TabPanel => Role::TabPanel,
                 Control::Divider { .. } | Control::Sizer { .. } => Role::Splitter,
                 Control::TextInput { password: true, .. } => Role::PasswordInput,
                 Control::Submenu { .. } => Role::MenuItem,

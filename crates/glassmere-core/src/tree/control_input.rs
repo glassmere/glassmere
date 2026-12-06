@@ -762,7 +762,6 @@ impl Context {
                 };
                 self.choose(owner, index)
             }
-            Control::Tab { .. } => self.select_tab(id),
             Control::StripScroll { end } => {
                 let Some(strip) = node.parent else {
                     return false;
@@ -1013,11 +1012,6 @@ impl Context {
             return Some(false);
         }
         match node.kind {
-            Kind::Tab => {
-                if let Some(handled) = self.tab_key(id, key) {
-                    return Some(handled);
-                }
-            }
             Kind::Divider => {
                 if let Some(handled) = self.divider_key(id, key) {
                     return Some(handled);
@@ -1033,7 +1027,7 @@ impl Context {
                     return Some(handled);
                 }
             }
-            Kind::Calendar => {
+            Kind::Calendar | Kind::Tab => {
                 if let Some(handled) = self.widget_key(id, key) {
                     return Some(handled);
                 }

@@ -13,3 +13,4 @@ pub(crate) mod radio;
 pub(crate) mod slider;
 pub(crate) mod spinner;
 pub(crate) mod switch;
+pub(crate) mod tabs;

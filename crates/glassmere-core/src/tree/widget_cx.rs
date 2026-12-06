@@ -40,6 +40,19 @@ impl<'a> NodeRef<'a> {
         Self::new(self.context, *self.node.children.get(index)?)
     }
 
+    /// Its children, in declaration order.
+    pub(crate) fn children(&self) -> impl Iterator<Item = NodeRef<'a>> + 'a {
+        let context = self.context;
+        self.node
+            .children
+            .iter()
+            .filter_map(move |id| Self::new(context, *id))
+    }
+
+    pub(crate) fn enabled(&self) -> bool {
+        self.node.enabled
+    }
+
     pub(crate) fn bounds(&self) -> Rect {
         self.node.bounds
     }
@@ -207,6 +220,18 @@ impl InputCx<'_> {
 
     /// Paints `id` again on the next frame.
     pub(crate) fn repaint(&mut self, id: NodeId) {
+        self.context.invalidate_paint(id);
+    }
+
+    /// Gives `id` the keyboard.
+    pub(crate) fn focus(&mut self, id: NodeId) {
+        self.context.focus_control(id);
+        self.context.pending |= Dirty::ACCESSIBILITY;
+    }
+
+    /// Presses `id`, as a click on it would.
+    pub(crate) fn click(&mut self, id: NodeId) {
+        self.context.queue_click(id);
         self.context.invalidate_paint(id);
     }
 

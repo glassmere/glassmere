@@ -1,17 +1,14 @@
 //! Widgets that sit over or around other content: tooltips, context menus,
-//! popovers and the command palette. Tabs and split panes are declared
-//! here too.
+//! popovers and the command palette. Split panes are declared here too.
 
 use super::*;
-use crate::{Align, Axis, Length, MenuItem, PopoverOptions, SplitOptions, Tab, TextInput, Tooltip};
+use crate::{Axis, Length, MenuItem, PopoverOptions, SplitOptions, TextInput, Tooltip};
 use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::rc::Rc;
 use alloc::string::String;
-use alloc::string::ToString;
 use alloc::vec::Vec;
-use glassmere_scene::Color;
 
 /// What a command palette sends; see [`Ui::command_palette`].
 pub struct CommandPalette<M = ()> {
@@ -50,16 +47,6 @@ impl<M> CommandPalette<M> {
     }
 }
 
-/// What a tab strip takes beyond its tabs and its content.
-pub(super) struct TabsExtra<'a, M> {
-    /// A dock group gives the id of the panel it shows.
-    pub(super) dock_panel: Option<&'a str>,
-    /// Sends the index of a tab whose close button was pressed.
-    pub(super) on_close: Option<&'a dyn Fn(usize) -> M>,
-    /// The look of the tabs, instead of the default one.
-    pub(super) style: Option<&'a crate::TabStyle>,
-}
-
 impl<'a, M: 'static> Ui<'a, M> {
     /// Attaches help to the previously declared widget. It appears after a
     /// short dwell of the pointer or of keyboard focus, and doubles as the
@@ -77,236 +64,6 @@ impl<'a, M: 'static> Ui<'a, M> {
         if let Some(element) = self.declared() {
             element.tooltip = Some(Box::new(tooltip.into()));
         }
-    }
-
-    /// A tab strip over one panel, showing tab `selected`. Clicking or
-    /// Arrow/Home/End on the focused tab sends `on_select(index)`; only the
-    /// selected tab is in the Tab order, and Tab moves on into the panel.
-    /// Closing a closable tab is not reported here; `tabs_close` reports it.
-    ///
-    /// Tabs that do not fit make the strip scroll, given a box with a limit
-    /// around it. A column with no width of its own is as wide as its widest
-    /// content, the strip included: give each such column
-    /// `max_width(Length::Percent(1.0))`.
-    #[track_caller]
-    pub fn tabs(
-        &mut self,
-        selected: usize,
-        tabs: &[Tab],
-        on_select: impl Fn(usize) -> M + 'static,
-        content: impl FnOnce(&mut Ui<'_, M>, usize),
-    ) {
-        self.tabs_close_with(selected, tabs, on_select, None, None, content);
-    }
-
-    /// [`tabs`](Self::tabs) with a [`TabStyle`](crate::TabStyle) for the tabs
-    /// in place of the default look: the selected tab takes `active` and the
-    /// others `tab`. The panel and the keyboard are the same.
-    #[track_caller]
-    pub fn tabs_styled(
-        &mut self,
-        selected: usize,
-        tabs: &[Tab],
-        style: &crate::TabStyle,
-        on_select: impl Fn(usize) -> M + 'static,
-        content: impl FnOnce(&mut Ui<'_, M>, usize),
-    ) {
-        self.tabs_close_with(selected, tabs, on_select, None, Some(style), content);
-    }
-
-    /// `tabs` that also sends `on_close(index)` when the close button of a
-    /// closable tab is pressed, or Delete on the focused tab.
-    #[track_caller]
-    pub fn tabs_close(
-        &mut self,
-        selected: usize,
-        tabs: &[Tab],
-        on_select: impl Fn(usize) -> M + 'static,
-        on_close: impl Fn(usize) -> M,
-        content: impl FnOnce(&mut Ui<'_, M>, usize),
-    ) {
-        self.tabs_close_with(selected, tabs, on_select, Some(&on_close), None, content);
-    }
-
-    #[track_caller]
-    fn tabs_close_with(
-        &mut self,
-        selected: usize,
-        tabs: &[Tab],
-        on_select: impl Fn(usize) -> M + 'static,
-        on_close: Option<&dyn Fn(usize) -> M>,
-        style: Option<&crate::TabStyle>,
-        content: impl FnOnce(&mut Ui<'_, M>, usize),
-    ) {
-        let extra = TabsExtra {
-            dock_panel: None,
-            on_close,
-            style,
-        };
-        self.tabs_with(selected, tabs, extra, |_, _| {}, content);
-        // The strip's choices reach the tabs group, which `tabs` declared last.
-        self.set_handler(crate::app::Handler::Map(Box::new(
-            move |update| match update {
-                ControlUpdate::Choice(index) => Some(on_select(index)),
-                _ => None,
-            },
-        )));
-    }
-
-    /// `tabs` with extra strip content after the tabs. A dock group gives the
-    /// id of the panel it shows: the panel then stretches over the parent's
-    /// remaining height, and follows the dock panel when the dock moves it.
-    #[track_caller]
-    pub(super) fn tabs_with(
-        &mut self,
-        selected: usize,
-        tabs: &[Tab],
-        extra: TabsExtra<'_, M>,
-        strip_extra: impl FnOnce(&mut Ui<'_, M>, usize),
-        content: impl FnOnce(&mut Ui<'_, M>, usize),
-    ) {
-        let TabsExtra {
-            dock_panel,
-            on_close,
-            style: tab_style,
-        } = extra;
-        let key = self.next_key();
-        let current = selected.min(tabs.len().saturating_sub(1));
-        let (surface, hover) = {
-            let theme = self.context.theme();
-            (theme.surface, theme.control_hover)
-        };
-        let count = tabs.len();
-        let fill = dock_panel.is_some();
-        let stretch = |style: Style| {
-            if fill {
-                style.grow(1.0).shrink(1.0)
-            } else {
-                style
-            }
-        };
-        self.group(
-            key,
-            Kind::Tabs,
-            stretch(Style::default().width(Length::Percent(1.0)).gap(0.0)),
-            |ui| {
-                let strip = Style::default().gap(2.0).align_items(Align::End);
-                ui.group(
-                    WidgetKey::named("$strip"),
-                    Kind::TabList,
-                    if fill {
-                        strip.width(Length::Percent(1.0))
-                    } else {
-                        // As wide as its tabs, up to the width there is:
-                        // past that the strip scrolls.
-                        strip.max_width(Length::Percent(1.0))
-                    },
-                    |ui| {
-                        for (index, tab) in tabs.iter().enumerate() {
-                            let active = index == current;
-                            ui.push(Element {
-                                text: tab.label.clone(),
-                                style: match tab_style {
-                                    Some(styles) if active => styles.active.clone(),
-                                    Some(styles) => styles.tab.clone(),
-                                    None => Style {
-                                        padding: 10.0,
-                                        radius: 6.0,
-                                        background: active.then_some(surface),
-                                        states: (!active).then(|| {
-                                            Box::new(crate::StateStyles {
-                                                hover: crate::Paint::background(hover),
-                                                ..Default::default()
-                                            })
-                                        }),
-                                        ..Style::default()
-                                    },
-                                },
-                                enabled: ui.enabled,
-                                control: Control::Tab {
-                                    index,
-                                    selected: active,
-                                    closable: tab.closable,
-                                    icon: tab.icon.clone(),
-                                },
-                                ..Element::new(WidgetKey::Named(index.to_string()), Kind::Tab)
-                            });
-                            if tab.closable {
-                                ui.button_at(
-                                    format!("$close-{index}"),
-                                    "×",
-                                    true,
-                                    Style {
-                                        padding: 6.0,
-                                        radius: 6.0,
-                                        background: Some(Color::TRANSPARENT),
-                                        // Level with the tab's label, not
-                                        // on the strip's bottom edge.
-                                        align_self: Some(Align::Center),
-                                        ..Style::default()
-                                    },
-                                );
-                                if let Some(on_close) = on_close {
-                                    ui.set_handler(crate::app::Handler::Message(on_close(index)));
-                                }
-                                // The button shows only a symbol; this names it.
-                                ui.tooltip(ui.context.tr(
-                                    "glassmere-tab-close",
-                                    &[("name", tab.label.as_str().into())],
-                                ));
-                            }
-                        }
-                        strip_extra(ui, current);
-                        // The strip puts these over its edges while tabs are
-                        // hidden past them, and hides them otherwise.
-                        let rtl = ui.context.direction() == crate::Direction::Rtl;
-                        for (key, end, name) in [
-                            ("$scroll-start", false, "glassmere-tab-scroll-start"),
-                            ("$scroll-end", true, "glassmere-tab-scroll-end"),
-                        ] {
-                            let name = ui.context.tr(name, &[]);
-                            ui.push(Element {
-                                text: if end == rtl { "‹" } else { "›" }.into(),
-                                style: Style {
-                                    width: Length::Px(crate::tree::STRIP_BUTTON),
-                                    height: Length::Percent(1.0),
-                                    padding: 4.0,
-                                    radius: 6.0,
-                                    justify_content: crate::Justify::Center,
-                                    align_items: Align::Center,
-                                    offset: Some((0.0, 0.0)),
-                                    ..Style::button()
-                                },
-                                tooltip: Some(Box::new(Tooltip::new(name))),
-                                control: Control::StripScroll { end },
-                                ..Element::new(WidgetKey::Named(key.into()), Kind::Button)
-                            });
-                        }
-                    },
-                );
-                ui.set_control(Control::TabList);
-                ui.group(
-                    dock_panel.map_or_else(
-                        || WidgetKey::named("$panel"),
-                        |id| WidgetKey::Panel(id.into()),
-                    ),
-                    Kind::TabPanel,
-                    stretch(
-                        Style::default()
-                            .width(Length::Percent(1.0))
-                            .padding(if fill { 10.0 } else { 16.0 })
-                            .radius(8.0)
-                            .background(surface),
-                    ),
-                    |ui| content(ui, current),
-                );
-                ui.set_control(Control::TabPanel);
-            },
-        );
-        self.set_control(Control::Tabs {
-            count,
-            selected: current,
-        });
     }
 
     /// Two panes separated by a draggable divider. `ratio` is the first

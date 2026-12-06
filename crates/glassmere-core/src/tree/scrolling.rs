@@ -269,7 +269,7 @@ impl Context {
     /// A child of the tab strip `strip`; a tab comes with its close button.
     fn strip_extent(&self, strip: NodeId, target: NodeId) -> Rect {
         let mut shown = self.nodes[&target].bounds;
-        if let Control::Tab { index, .. } = self.nodes[&target].control
+        if let Some((index, _)) = self.nodes[&target].control.tab()
             && let Some(close) = self.nodes[&strip]
                 .children_by_key
                 .get(&WidgetKey::named(format!("$close-{index}")))
