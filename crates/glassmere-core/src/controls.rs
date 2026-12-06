@@ -313,6 +313,9 @@ impl NumberOptions {
 pub(crate) enum Control {
     #[default]
     None,
+    /// A built-in widget that the kernel reaches through its hooks rather
+    /// than by matching on a variant of its own.
+    Widget(alloc::boxed::Box<dyn crate::widget_kind::WidgetKind>),
     /// A memoized container, holding the hash of the state it was declared
     /// from. An unchanged hash keeps the subtree.
     Memo(u64),
@@ -418,10 +421,6 @@ pub(crate) enum Control {
     Switch {
         label: String,
         on: bool,
-    },
-    /// A busy indicator, which never knows how far it is.
-    Spinner {
-        label: String,
     },
     Combo {
         label: String,

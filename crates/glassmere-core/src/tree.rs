@@ -85,6 +85,7 @@ mod text_area_input;
 mod toasts;
 mod touch_input;
 mod types;
+mod widget_paint;
 use crate::clock::Instant;
 use crate::collections::{HashMap, HashSet};
 use alloc::rc::Rc;
@@ -99,6 +100,7 @@ use node::*;
 use paint_chunk::*;
 pub use touch_input::{GestureResponse, Pen, Swipe, SwipeDirection, TouchPhase};
 pub use types::*;
+pub(crate) use widget_paint::PaintCx;
 
 /// Why a call to Taffy on a node of this tree cannot fail: every node's
 /// `layout_id` is in the Taffy tree from the node's creation to its removal.

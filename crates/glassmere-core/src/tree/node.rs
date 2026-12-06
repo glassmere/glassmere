@@ -83,10 +83,8 @@ impl Node {
 
     /// Whether the node draws something that moves while it is on screen.
     pub(super) fn busy(&self) -> bool {
-        matches!(
-            self.control,
-            Control::Progress { value: None, .. } | Control::Spinner { .. }
-        )
+        matches!(self.control, Control::Progress { value: None, .. })
+            || matches!(&self.control, Control::Widget(widget) if widget.busy())
     }
 
     /// Whether the node can hold focus: it is a widget a press lands on, its
@@ -331,7 +329,6 @@ impl Node {
                 | Control::Slider { label, .. }
                 | Control::RangeSlider { label }
                 | Control::Progress { label, .. }
-                | Control::Spinner { label }
                 | Control::Combo { label, .. }
                 | Control::Collection { label, .. }
                 | Control::CollectionRow { label, .. }
@@ -347,6 +344,9 @@ impl Node {
                 Control::DragSource { label, .. } | Control::DropTarget { label, .. } => {
                     label.clone()
                 }
+                Control::Widget(widget) => widget
+                    .label()
+                    .map_or_else(|| self.text.clone(), ToOwned::to_owned),
                 Control::Dialog { title, .. } => title.clone(),
                 Control::Toast { label, .. } => label.clone(),
                 Control::Divider { .. } => "Splitter".into(),

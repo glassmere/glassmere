@@ -49,6 +49,8 @@ mod toast;
 mod tree;
 mod ui;
 mod widget;
+mod widget_kind;
+mod widgets;
 mod window;
 
 pub use animation::{Animation, Easing, Effect, Keyframe, Repeat, Transform, Transition};
