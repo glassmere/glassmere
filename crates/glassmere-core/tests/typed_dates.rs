@@ -4,8 +4,9 @@
 mod support;
 
 use glassmere_core::app::Action as Msg;
-use glassmere_core::{Date, DatePicker, Event, Role, TextEdit, Time, TimeInput, Ui};
+use glassmere_core::{Date, Event, Role, TextEdit, Time, Ui};
 use glassmere_scene::Size;
+use glassmere_widgets::{DatePicker, TimeInput, UiWidgets};
 use support::{Driven, center, click, on};
 
 const ROOT: Size = Size::new(600.0, 700.0);

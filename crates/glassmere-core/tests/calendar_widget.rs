@@ -2,10 +2,10 @@ mod support;
 
 use glassmere_core::app::Action as Msg;
 use glassmere_core::{
-    Action, Calendar, Context, Date, Direction, Event, Key, MessageArg, Messages, NodeId, Role, Ui,
-    Weekday,
+    Action, Context, Date, Direction, Event, Key, MessageArg, Messages, NodeId, Role, Ui, Weekday,
 };
 use glassmere_scene::{Primitive, Rect, Size};
+use glassmere_widgets::{Calendar, UiWidgets};
 use support::{Driven, center, click, on};
 
 const ROOT: Size = Size::new(500.0, 500.0);

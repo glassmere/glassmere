@@ -38,7 +38,8 @@ impl Date {
 
     /// The same date with a month and day that exist: an impossible one is
     /// read as the nearest that does.
-    pub(crate) fn normalized(self) -> Date {
+    #[doc(hidden)]
+    pub fn normalized(self) -> Date {
         let month = self.month.clamp(1, 12);
         Date {
             year: self.year,
@@ -47,24 +48,28 @@ impl Date {
         }
     }
 
-    pub(crate) fn first_of_month(self) -> Date {
+    #[doc(hidden)]
+    pub fn first_of_month(self) -> Date {
         Date { day: 1, ..self }
     }
 
     /// How many days this date is after `earlier`, or before it when negative.
-    pub(crate) fn days_from(self, earlier: Date) -> i64 {
+    #[doc(hidden)]
+    pub fn days_from(self, earlier: Date) -> i64 {
         self.days() - earlier.days()
     }
 
     /// The date `delta` days later, or earlier when it is negative. Dates
     /// stay inside what `i32` years can write.
-    pub(crate) fn plus_days(self, delta: i64) -> Date {
+    #[doc(hidden)]
+    pub fn plus_days(self, delta: i64) -> Date {
         Date::from_days(self.days().saturating_add(delta))
     }
 
     /// The date `delta` months later at the same day of the month, or at the
     /// last day of a month that is shorter.
-    pub(crate) fn plus_months(self, delta: i32) -> Date {
+    #[doc(hidden)]
+    pub fn plus_months(self, delta: i32) -> Date {
         let date = self.normalized();
         let months = i64::from(date.year) * 12 + i64::from(date.month) - 1 + i64::from(delta);
         let year = months
@@ -141,7 +146,8 @@ pub enum Weekday {
 
 impl Weekday {
     /// From Monday, which is 0, to Sunday.
-    pub(crate) fn index(self) -> usize {
+    #[doc(hidden)]
+    pub fn index(self) -> usize {
         self as usize
     }
 

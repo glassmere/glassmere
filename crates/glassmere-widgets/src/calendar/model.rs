@@ -1,6 +1,6 @@
 //! The month a calendar shows and where its keys take the cursor.
 
-use crate::{Date, Key, Weekday};
+use glassmere_core::{Date, Key, Weekday};
 
 /// Where a calendar starts when it has no selection, today or minimum.
 const FALLBACK: Date = Date {

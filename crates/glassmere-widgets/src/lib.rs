@@ -44,6 +44,7 @@ macro_rules! from_text {
 #[cfg(not(feature = "std"))]
 mod float;
 
+mod calendar;
 mod checkbox;
 mod collapsible;
 mod color;
@@ -52,7 +53,9 @@ mod radio;
 mod slider;
 mod spinner;
 mod switch;
+mod time;
 
+pub use calendar::{Calendar, DatePicker};
 pub use checkbox::Checkbox;
 pub use collapsible::Collapsible;
 pub use color::{ColorPicker, DEFAULT_SWATCHES};
@@ -61,16 +64,37 @@ pub use radio::Radio;
 pub use slider::RangeSlider;
 pub use spinner::Spinner;
 pub use switch::Switch;
+pub use time::TimeInput;
 
 use alloc::string::String;
 use core::ops::RangeInclusive;
-use glassmere_core::{Response, Ui};
+use glassmere_core::{Date, Response, Time, Ui};
 use glassmere_scene::Color;
 
 /// The built-in widgets, as methods on [`Ui`]. Bring it into scope with
 /// `use glassmere::UiWidgets;` to call `ui.switch(..)`, `ui.progress(..)`
 /// and the rest.
 pub trait UiWidgets<'a, M> {
+    /// A month to pick a day from, with the days of the months beside it
+    /// dimmed. `selected` is marked, and a pick sends `on_pick(day)`.
+    /// [`Calendar::new`] carries the label, a style and the days that can be
+    /// picked.
+    ///
+    /// The month on show is the calendar's own to keep: it starts at the
+    /// selection, or at today when there is none, or else at the earliest day
+    /// that can be picked, and moves with the buttons beside its name and
+    /// with the keys. The keys are the arrows by day and week, Page Up and
+    /// Page Down by month, Home and End to the ends of the week, and Enter or
+    /// Space to pick. Today is marked only when [`Calendar::today`] tells
+    /// it, because the framework has no clock.
+    #[track_caller]
+    fn calendar(
+        &mut self,
+        calendar: impl Into<Calendar>,
+        selected: Option<Date>,
+        on_pick: impl Fn(Date) -> M + 'static,
+    ) -> Response<'a>;
+
     /// A checkbox showing `checked`; a click sends `on_toggle(!checked)`.
     #[track_caller]
     fn checkbox(
@@ -139,6 +163,46 @@ pub trait UiWidgets<'a, M> {
         color: Color,
         on_change: impl Fn(Color) -> M + 'static,
     );
+
+    /// A field for a date that is typed or picked: a text field showing
+    /// `value` in the locale's short form, beside a button that opens the
+    /// calendar of [`date_picker`](Self::date_picker) with the same
+    /// `DatePicker` settings. Typing sends `on_change(Some(date))` as soon
+    /// as the text reads as a date that can be picked: three numbers in the
+    /// order the locale writes its short dates (`9/21/2026` in en-US,
+    /// `21. 9. 2026` in cs-CZ), or year, month and day when the first has
+    /// four digits (`2026-09-21`). A year has four digits, or two where the
+    /// locale writes two, which is then the one nearest
+    /// [`DatePicker::today`]. Clearing the field sends
+    /// `on_change(None)`, and a pick from the calendar sends the day picked.
+    /// What was typed stays while the field has focus, unless the
+    /// application answers with another date; leaving the field shows the
+    /// date again.
+    #[track_caller]
+    fn date_input(
+        &mut self,
+        picker: impl Into<DatePicker>,
+        value: Option<Date>,
+        on_change: impl Fn(Option<Date>) -> M + 'static,
+    ) -> Response<'a>;
+
+    /// A field showing `value`, which opens a calendar in a popup on a click,
+    /// Enter, Space or Alt+Down. Picking a day sends `on_change(day)` and
+    /// closes the popup, and Escape closes it without. [`DatePicker::new`]
+    /// carries the label, a style, the days that can be picked, how the date
+    /// is written and what shows while there is none.
+    ///
+    /// The date is not typed. The calendar in the popup starts at `value`, or
+    /// at [`DatePicker::today`] when there is none, and its keys are those of
+    /// [`calendar`](Self::calendar), which the field forwards while the popup is open, so
+    /// the keyboard stays with the field.
+    #[track_caller]
+    fn date_picker(
+        &mut self,
+        picker: impl Into<DatePicker>,
+        value: Option<Date>,
+        on_change: impl Fn(Date) -> M + 'static,
+    ) -> Response<'a>;
 
     /// A progress bar: `Some(fraction)` fills that share of it, clamped to
     /// `0.0..=1.0`, and `None` shows a segment that keeps moving, for work
@@ -210,9 +274,36 @@ pub trait UiWidgets<'a, M> {
         on: bool,
         on_toggle: impl Fn(bool) -> M,
     ) -> Response<'a>;
+
+    /// A field for a time of day showing `value`, written as the context's
+    /// locale writes times. While it has focus it lists the times of the day
+    /// a [`TimeInput::step`] apart, those that start with what is typed once
+    /// something is; a click or Enter on one takes it. Typing sends
+    /// `on_change(Some(time))` as soon as the text reads as a time
+    /// (`14:05`, `1405`, `2pm`, `2:05 pm`), and clearing the field sends
+    /// `on_change(None)`. What was typed stays while the field has focus;
+    /// leaving the field shows the time again, so text that never read as a
+    /// time reverts.
+    #[track_caller]
+    fn time_input(
+        &mut self,
+        input: impl Into<TimeInput>,
+        value: Option<Time>,
+        on_change: impl Fn(Option<Time>) -> M + 'static,
+    ) -> Response<'a>;
 }
 
 impl<'a, M: 'static> UiWidgets<'a, M> for Ui<'a, M> {
+    #[track_caller]
+    fn calendar(
+        &mut self,
+        calendar: impl Into<Calendar>,
+        selected: Option<Date>,
+        on_pick: impl Fn(Date) -> M + 'static,
+    ) -> Response<'a> {
+        calendar::calendar(self, calendar, selected, on_pick)
+    }
+
     #[track_caller]
     fn checkbox(
         &mut self,
@@ -264,6 +355,26 @@ impl<'a, M: 'static> UiWidgets<'a, M> for Ui<'a, M> {
         on_change: impl Fn(Color) -> M + 'static,
     ) {
         color::color_picker(self, picker, color, on_change)
+    }
+
+    #[track_caller]
+    fn date_input(
+        &mut self,
+        picker: impl Into<DatePicker>,
+        value: Option<Date>,
+        on_change: impl Fn(Option<Date>) -> M + 'static,
+    ) -> Response<'a> {
+        time::date_input(self, picker, value, on_change)
+    }
+
+    #[track_caller]
+    fn date_picker(
+        &mut self,
+        picker: impl Into<DatePicker>,
+        value: Option<Date>,
+        on_change: impl Fn(Date) -> M + 'static,
+    ) -> Response<'a> {
+        calendar::date_picker(self, picker, value, on_change)
     }
 
     #[track_caller]
@@ -330,5 +441,15 @@ impl<'a, M: 'static> UiWidgets<'a, M> for Ui<'a, M> {
         on_toggle: impl Fn(bool) -> M,
     ) -> Response<'a> {
         switch::switch(self, switch, on, on_toggle)
+    }
+
+    #[track_caller]
+    fn time_input(
+        &mut self,
+        input: impl Into<TimeInput>,
+        value: Option<Time>,
+        on_change: impl Fn(Option<Time>) -> M + 'static,
+    ) -> Response<'a> {
+        time::time_input(self, input, value, on_change)
     }
 }

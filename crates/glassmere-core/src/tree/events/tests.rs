@@ -1,7 +1,7 @@
 //! Unit tests for the parent module, kept in their own file so the module itself stays short.
 
 use super::*;
-use crate::{Align, ComboBox, DatePicker, Direction, Tab};
+use crate::{Align, ComboBox, Direction, Tab};
 use crate::{
     Button, DialogOptions, DockFloat, DockLayout, DockNode, DockOptions, DockPanel, DockTabs,
     Label, Length, MenuItem, MonospaceMeasurer, PopoverOptions, Style, Toast, Ui,
@@ -823,8 +823,8 @@ fn the_wheel_moves_the_tab_strip_a_search_of_the_flattened_tree_finds() {
     assert!(moved > 3);
 }
 
-/// A list that holds a combo box, a date picker and a menu, so that a
-/// popup can be opened over a view that has scrolled it out of sight.
+/// A list that holds two combo boxes and a menu, so that a popup can be
+/// opened over a view that has scrolled it out of sight.
 fn pickers(ui: &mut Ui<'_>) {
     ui.keyed("pickers", |ui| {
         ui.scroll(sized(300.0, 100.0), |ui| {
@@ -836,8 +836,8 @@ fn pickers(ui: &mut Ui<'_>) {
                     |_| (),
                 )
             });
-            ui.keyed("date", |ui| {
-                ui.date_picker(DatePicker::new("Day"), None, |_| ())
+            ui.keyed("size", |ui| {
+                ui.combo_box(ComboBox::new("Size"), 0, &["Small", "Large"], |_| ())
             });
             for key in ["a", "b", "c", "d", "e", "f"] {
                 button(ui, key, sized(200.0, 40.0), true);
@@ -889,7 +889,7 @@ fn hit_test_finds_the_rows_of_a_popup_whose_owner_is_scrolled_out_of_view() {
 fn hit_test_finds_a_popup_the_context_closed_before_the_next_declaration() {
     let mut context = Context::new();
     context.run(WINDOW, &mut MonospaceMeasurer, pickers);
-    let owner = center(&context, &["pickers", "date"]);
+    let owner = center(&context, &["pickers", "size"]);
     press(&mut context, owner);
     context.run(WINDOW, &mut MonospaceMeasurer, pickers);
     assert_eq!(context.popup_count, 1);
@@ -938,7 +938,7 @@ fn the_popup_and_popover_counts_follow_the_nodes_that_come_and_go() {
     // A popup and a popover at once.
     context.run(WINDOW, &mut MonospaceMeasurer, |ui| page(ui, true));
     assert_eq!(recount(&context), (1, 1));
-    // The combo box closes, then the date picker opens in its place.
+    // The combo box closes, then the other one opens in its place.
     context.event(Event::KeyDown {
         key: Key::Escape,
         shift: false,
@@ -946,8 +946,8 @@ fn the_popup_and_popover_counts_follow_the_nodes_that_come_and_go() {
     });
     context.run(WINDOW, &mut MonospaceMeasurer, |ui| page(ui, true));
     assert_eq!(recount(&context), (0, 1));
-    let date = center(&context, &["pickers", "date"]);
-    press(&mut context, date);
+    let size = center(&context, &["pickers", "size"]);
+    press(&mut context, size);
     context.run(WINDOW, &mut MonospaceMeasurer, |ui| page(ui, false));
     assert_eq!(recount(&context), (1, 0));
     // The whole list goes away with its popup.

@@ -3,11 +3,11 @@
 //! close what the node opened.
 
 use glassmere_core::{
-    Action, BackgroundImage, Calendar, Context, Date, Effect, Event, Length, MonospaceMeasurer,
-    NodeSnapshot, Style, Tab, Ui,
+    Action, BackgroundImage, Context, Date, Effect, Event, Length, MonospaceMeasurer, NodeSnapshot,
+    Style, Tab, Ui,
 };
 use glassmere_scene::{Color, Image, Point, Primitive, Scene, Size};
-use glassmere_widgets::UiWidgets;
+use glassmere_widgets::{Calendar, UiWidgets};
 use std::time::Duration;
 
 const WINDOW: Size = Size::new(480.0, 360.0);

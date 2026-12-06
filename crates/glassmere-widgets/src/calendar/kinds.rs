@@ -5,12 +5,11 @@
 //! on the grid's node between declarations, because a declaration is made
 //! again from the application's state and the calendar's own is not in it.
 
-use crate::calendar::{Month, View, WEEKS};
-use crate::controls::{Control, ControlUpdate};
-use crate::widget_kind::{InputCx, NodeRef, PaintCx, WidgetKind};
-use crate::{CollectionInfo, Date, Key, NodeId, Role, Shortcut, ShortcutKey};
+use super::model::{Month, View, WEEKS};
 use alloc::boxed::Box;
 use alloc::string::String;
+use glassmere_core::kernel::{Control, ControlUpdate, InputCx, NodeRef, PaintCx, WidgetKind};
+use glassmere_core::{CollectionInfo, Date, Key, NodeId, Role, Shortcut, ShortcutKey};
 use glassmere_scene::{Path, Point, Primitive, Rect, Scene, Stroke};
 
 /// The month a calendar grid shows now, from what it kept on `grid`.
@@ -232,15 +231,7 @@ impl WidgetKind for CalendarGrid {
     }
 
     fn collection_info(&self) -> Option<CollectionInfo> {
-        Some(CollectionInfo {
-            item: None,
-            index: 0,
-            total: WEEKS + 1,
-            level: 0,
-            column: None,
-            columns: Some(7),
-            sort: None,
-        })
+        Some(info(0, WEEKS + 1, None, Some(7)))
     }
 
     /// The grid in a date picker's popup leaves the keyboard with the field.
@@ -282,15 +273,7 @@ impl WidgetKind for CalendarRow {
     }
 
     fn collection_info(&self) -> Option<CollectionInfo> {
-        Some(CollectionInfo {
-            item: None,
-            index: self.index,
-            total: 0,
-            level: 0,
-            column: None,
-            columns: None,
-            sort: None,
-        })
+        Some(info(self.index, 0, None, None))
     }
 }
 
@@ -310,15 +293,7 @@ impl WidgetKind for CalendarWeekday {
     }
 
     fn collection_info(&self) -> Option<CollectionInfo> {
-        Some(CollectionInfo {
-            item: None,
-            index: 0,
-            total: 0,
-            level: 0,
-            column: Some(self.column),
-            columns: None,
-            sort: None,
-        })
+        Some(info(0, 0, Some(self.column), None))
     }
 }
 
@@ -346,15 +321,7 @@ impl WidgetKind for CalendarDay {
     }
 
     fn collection_info(&self) -> Option<CollectionInfo> {
-        Some(CollectionInfo {
-            item: None,
-            index: self.row + 1,
-            total: 0,
-            level: 0,
-            column: Some(self.column),
-            columns: None,
-            sort: None,
-        })
+        Some(info(self.row + 1, 0, Some(self.column), None))
     }
 
     fn takes_focus(&self) -> bool {
@@ -519,4 +486,19 @@ fn keyboard_owner(this: NodeRef<'_>, grid: NodeRef<'_>) -> Option<NodeId> {
         at = node.parent();
     }
     Some(grid.id())
+}
+
+/// Where a part of the calendar sits in its grid, for assistive technology.
+fn info(
+    index: usize,
+    total: usize,
+    column: Option<usize>,
+    columns: Option<usize>,
+) -> CollectionInfo {
+    let mut info = CollectionInfo::default();
+    info.index = index;
+    info.total = total;
+    info.column = column;
+    info.columns = columns;
+    info
 }

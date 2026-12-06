@@ -51,6 +51,8 @@ mod bound;
 mod collection_input;
 mod context;
 mod control_input;
+#[doc(hidden)]
+pub use control_input::FieldState;
 mod control_paint;
 mod cursor;
 mod declare;
