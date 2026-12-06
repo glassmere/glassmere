@@ -2832,6 +2832,7 @@ glassmere-winit   field AppOptions::size: Size
 glassmere-winit   field AppOptions::stylesheet: Option<PathBuf>
 glassmere-winit   field AppOptions::theme: ThemeChoice
 glassmere-winit   field AppOptions::title: String
+glassmere-winit   field AppOptions::window_state: Option<PathBuf>
 glassmere-winit   field GraphicsOptions::backend: GraphicsBackend
 glassmere-winit   field GraphicsOptions::max_resource_bindings: u32
 glassmere-winit   field GraphicsOptions::maximum_frame_latency: u32

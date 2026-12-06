@@ -17,6 +17,7 @@ mod startup;
 mod system_motion;
 mod wakeup;
 mod window;
+mod window_memory;
 use glassmere_core::{App, Context, Effects, FrameStats, Theme, Ui, app::Action};
 pub use glassmere_core::{Mailbox, MessageSender};
 pub use glassmere_render_wgpu::Font;
@@ -293,6 +294,20 @@ pub struct AppOptions {
     /// };
     /// ```
     pub fonts: Vec<Font>,
+    /// A file where the main window's size, position and maximized state are
+    /// kept between runs, so that it opens where the user left it. The
+    /// window saves to it when it closes and opens from it the next time; a
+    /// missing or damaged file opens the window from `size` and `placement`,
+    /// as does a position that is no longer on any screen, such as one on a
+    /// monitor that was unplugged. `None`, the default, keeps nothing.
+    ///
+    /// The application picks the place, usually its configuration directory.
+    /// Only the main window uses it: windows the application opens later do
+    /// not inherit it. After a development restart the window opens where the
+    /// previous run left it instead. Wayland does not tell an application
+    /// where its window is, so there only the size and the maximized state
+    /// are kept.
+    pub window_state: Option<PathBuf>,
 }
 
 impl AppOptions {
@@ -336,6 +351,7 @@ impl Default for AppOptions {
             app_id: None,
             icon: None,
             fonts: Vec::new(),
+            window_state: None,
         }
     }
 }

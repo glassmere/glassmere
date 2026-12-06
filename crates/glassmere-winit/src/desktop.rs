@@ -103,6 +103,8 @@ fn window_options(main: &AppOptions, request: glassmere_core::WindowRequest) -> 
         title: request.title.clone(),
         size: request.size.unwrap_or(AppOptions::default().size),
         placement: requested_placement(&request),
+        // One file holds one window: the main one.
+        window_state: None,
         ..main.clone()
     }
 }
@@ -699,7 +701,7 @@ impl Desktop {
         }
         // Where the window opens, when the application asked for something
         // other than what the system would do.
-        let screen = self.screen_for(event_loop, owner, &options.placement);
+        let mut screen = self.screen_for(event_loop, owner, &options.placement);
         // A development restart puts the first window back where it was.
         if owner.is_none()
             && self.windows.is_empty()
@@ -708,6 +710,31 @@ impl Desktop {
             attributes = attributes
                 .with_inner_size(LogicalSize::new(saved.width, saved.height))
                 .with_position(winit::dpi::PhysicalPosition::new(saved.x, saved.y));
+        } else if let Some(remembered) = options
+            .window_state
+            .as_deref()
+            .and_then(crate::window_memory::load)
+        {
+            // Where the user left it the last time, if that is still on a
+            // screen; the system places it otherwise.
+            attributes = attributes
+                .with_inner_size(LogicalSize::new(remembered.width, remembered.height))
+                .with_maximized(remembered.maximized);
+            if let Some((x, y)) = remembered.position {
+                let screens = event_loop.available_monitors().map(|screen| {
+                    let (corner, size) = (screen.position(), screen.size());
+                    crate::window_memory::Screen {
+                        x: corner.x,
+                        y: corner.y,
+                        width: size.width,
+                        height: size.height,
+                    }
+                });
+                if crate::window_memory::on_a_screen(x, y, screens) {
+                    attributes = attributes.with_position(winit::dpi::PhysicalPosition::new(x, y));
+                    screen = None;
+                }
+            }
         }
         #[cfg(target_os = "windows")]
         if let Some(owner) = owner.and_then(|key| self.windows.get(&key)?.state.as_ref()) {
@@ -843,6 +870,9 @@ impl Desktop {
                 self.error = Some(error);
                 event_loop.exit();
             }
+        }
+        for app in self.windows.values().filter(|app| app.close_requested) {
+            app.remember_window();
         }
         self.windows.retain(|_, app| !app.close_requested);
         // A closed owner takes its native dialogs with it; a closed dialog

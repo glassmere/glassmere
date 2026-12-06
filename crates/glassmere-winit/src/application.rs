@@ -247,6 +247,47 @@ impl Application {
 
     /// Declares once more so the view can hand over its state, then writes it
     /// with the window's geometry for the next start.
+    /// Saves where the window is to `AppOptions::window_state`, if it names a
+    /// file, as the window closes. A maximized window keeps the size and
+    /// place it had before, so that it is restored to them when the user
+    /// leaves the maximized state the next time.
+    pub(crate) fn remember_window(&self) {
+        let (Some(path), Some(state)) = (&self.options.window_state, &self.state) else {
+            return;
+        };
+        let window = &state.window;
+        let size = window.inner_size();
+        if size.width == 0 || size.height == 0 {
+            return;
+        }
+        let scale = window.scale_factor() as f32;
+        let maximized = window.is_maximized();
+        let previous = crate::window_memory::load(path);
+        let current = crate::window_memory::Remembered {
+            position: window
+                .outer_position()
+                .ok()
+                .map(|corner| (corner.x, corner.y))
+                .or(previous.and_then(|previous| previous.position)),
+            width: size.width as f32 / scale,
+            height: size.height as f32 / scale,
+            maximized,
+        };
+        let remembered = match previous {
+            Some(previous) if maximized => crate::window_memory::Remembered {
+                maximized: true,
+                ..previous
+            },
+            _ => current,
+        };
+        if let Err(error) = crate::window_memory::save(path, &remembered) {
+            eprintln!(
+                "glassmere: window state not saved to {}: {error}",
+                path.display()
+            );
+        }
+    }
+
     fn hot_save(&mut self) {
         let Some(state) = &self.state else {
             return;
