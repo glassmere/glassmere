@@ -1,4 +1,4 @@
-//! The value controls: text input, checkbox, radio, slider, combo box and
+//! The value controls: text input, radio, slider, combo box and
 //! menus, and the command button. Each shows a value the application
 //! passes in and sends a message when the user changes it. Also declares
 //! the popup rows of a combo box or menu while it is open.
@@ -57,7 +57,7 @@ impl<'a, M: 'static> Ui<'a, M> {
     }
 
     #[track_caller]
-    fn control(
+    pub(crate) fn control(
         &mut self,
         key: WidgetKey,
         kind: Kind,
@@ -219,58 +219,6 @@ impl<'a, M: 'static> Ui<'a, M> {
                 password: extra.password,
             },
         })
-    }
-
-    /// A checkbox showing `checked`; a click sends `on_toggle(!checked)`.
-    #[track_caller]
-    pub fn checkbox(
-        &mut self,
-        label: impl Into<String>,
-        checked: bool,
-        on_toggle: impl Fn(bool) -> M,
-    ) -> Response<'a> {
-        let label = label.into();
-        let shown = label.clone();
-        let response = self.checkbox_shown(label, &shown, checked, None);
-        self.set_handler(Handler::Message(on_toggle(!checked)));
-        response
-    }
-
-    /// [`checkbox`](Self::checkbox) with a style of its own, for a box that
-    /// is not as tall as the default: `Checkbox::new("Notify").style(..)`.
-    #[track_caller]
-    pub fn checkbox_with(
-        &mut self,
-        checkbox: impl Into<crate::Checkbox>,
-        checked: bool,
-        on_toggle: impl Fn(bool) -> M,
-    ) -> Response<'a> {
-        let checkbox = checkbox.into();
-        let shown = checkbox.label.clone();
-        let response = self.checkbox_shown(checkbox.label, &shown, checked, checkbox.style);
-        self.set_handler(Handler::Message(on_toggle(!checked)));
-        response
-    }
-
-    /// A checkbox whose visible text differs from its accessible label, for
-    /// layouts that show the name elsewhere.
-    #[track_caller]
-    pub(super) fn checkbox_shown(
-        &mut self,
-        label: impl Into<String>,
-        shown: &str,
-        checked: bool,
-        style: Option<Style>,
-    ) -> Response<'a> {
-        let key = self.next_key();
-        let label = label.into();
-        self.control(
-            key,
-            Kind::Checkbox,
-            shown.to_owned(),
-            style.unwrap_or_else(Style::button),
-            Control::Checkbox { label, checked },
-        )
     }
 
     /// One of a set of choices, selected while `selected == option`; a click

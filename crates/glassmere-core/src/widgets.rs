@@ -4,4 +4,8 @@
 //! The other built-in widgets are still variants of `Control`, with their
 //! code in `ui/` and `tree/`; they move here one family at a time.
 
+pub(crate) mod checkbox;
+pub(crate) mod mark;
+pub(crate) mod progress;
 pub(crate) mod spinner;
+pub(crate) mod switch;

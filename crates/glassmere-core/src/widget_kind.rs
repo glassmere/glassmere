@@ -11,7 +11,9 @@
 //! The trait grows as widgets move onto it: a hook is added when the first
 //! widget that needs it moves, not before.
 
+use crate::NumericValue;
 use alloc::boxed::Box;
+use alloc::string::String;
 use core::any::Any;
 use core::fmt::Debug;
 use glassmere_scene::Scene;
@@ -30,6 +32,28 @@ pub(crate) trait WidgetKind: WidgetValue + Any + Debug + Send + Sync {
     /// so the window keeps redrawing.
     fn busy(&self) -> bool {
         false
+    }
+
+    /// What it holds, as assistive technology reads it, such as "40%".
+    fn value(&self) -> Option<String> {
+        None
+    }
+
+    /// Whether it is checked, for a widget that can be.
+    fn checked(&self) -> Option<bool> {
+        None
+    }
+
+    /// The number it holds with its range, for a widget that has one.
+    fn numeric(&self) -> Option<NumericValue> {
+        None
+    }
+
+    /// Where an animated thumb is heading, from 0 to 1: the kernel eases
+    /// the painted thumb toward it with the style's transition, and paints
+    /// with how far it has got, [`PaintCx::knob`].
+    fn knob(&self) -> f32 {
+        0.0
     }
 
     /// Paints what the widget draws over its node's box: the box itself,

@@ -83,8 +83,7 @@ impl Node {
 
     /// Whether the node draws something that moves while it is on screen.
     pub(super) fn busy(&self) -> bool {
-        matches!(self.control, Control::Progress { value: None, .. })
-            || matches!(&self.control, Control::Widget(widget) if widget.busy())
+        matches!(&self.control, Control::Widget(widget) if widget.busy())
     }
 
     /// Whether the node can hold focus: it is a widget a press lands on, its
@@ -322,13 +321,10 @@ impl Node {
             },
             label: match &self.control {
                 Control::TextInput { label, .. }
-                | Control::Checkbox { label, .. }
-                | Control::Switch { label, .. }
                 | Control::Disclosure { label, .. }
                 | Control::Radio { label, .. }
                 | Control::Slider { label, .. }
                 | Control::RangeSlider { label }
-                | Control::Progress { label, .. }
                 | Control::Combo { label, .. }
                 | Control::Collection { label, .. }
                 | Control::CollectionRow { label, .. }
