@@ -1,3 +1,4 @@
+#![cfg(feature = "std")]
 //! `App::launched_again`: a later start's arguments reach the app's own
 //! `update`, with the files among them made absolute.
 mod support;
