@@ -89,6 +89,17 @@ pub(crate) trait WidgetKind: WidgetValue + Any + Debug + Send + Sync {
         None
     }
 
+    /// Whether it is a stop of the Tab order whatever its node's kind, such
+    /// as the selected tab of a strip.
+    fn focus_stop(&self) -> bool {
+        false
+    }
+
+    /// A picture drawn before its text, in room the node keeps for it.
+    fn icon(&self) -> Option<&crate::Icon> {
+        None
+    }
+
     /// Whether a press may give it the keyboard. A day of a calendar does
     /// not: the calendar keeps it, see [`keyboard_owner`](Self::keyboard_owner).
     fn takes_focus(&self) -> bool {

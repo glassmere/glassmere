@@ -440,7 +440,7 @@ fn group<M: 'static>(
         strip.tabs_with(
             selected,
             &labels,
-            super::overlays::TabsExtra {
+            crate::widgets::tabs::TabsExtra {
                 dock_panel: Some(&ids[selected]),
                 on_close: None,
                 style: None,

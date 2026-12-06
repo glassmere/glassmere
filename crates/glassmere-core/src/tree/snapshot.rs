@@ -95,8 +95,7 @@ impl Context {
             },
             selected: match node.control {
                 Control::Widget(ref widget) => widget.selected(),
-                Control::Tab { selected, .. }
-                | Control::CollectionRow { selected, .. }
+                Control::CollectionRow { selected, .. }
                 | Control::Choice {
                     selected,
                     menu: false,

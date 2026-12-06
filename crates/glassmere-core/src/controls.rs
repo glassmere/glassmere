@@ -414,11 +414,6 @@ pub(crate) enum Control {
         modal: bool,
         dismissible: bool,
     },
-    Tabs {
-        count: usize,
-        selected: usize,
-    },
-    TabList,
     /// A button over the start or the end edge of a tab strip that scrolls
     /// it by a tab. It shows only while tabs are hidden on its side, takes
     /// presses without taking the keyboard, and scrolls toward the end when
@@ -426,14 +421,6 @@ pub(crate) enum Control {
     StripScroll {
         end: bool,
     },
-    Tab {
-        index: usize,
-        selected: bool,
-        closable: bool,
-        /// Drawn before the label, in room the tab keeps for it.
-        icon: Option<crate::Icon>,
-    },
-    TabPanel,
     Split {
         axis: crate::Axis,
     },
@@ -600,10 +587,24 @@ impl Control {
     pub(crate) fn lead(&self) -> f32 {
         match self {
             Self::Choice { lead, .. } | Self::Submenu { lead, .. } => *lead,
-            Self::Tab { icon: Some(_), .. } => crate::ui::ICON_LEAD,
+            Self::Widget(widget) if widget.icon().is_some() => crate::ui::ICON_LEAD,
             Self::Command { lead, .. } => *lead,
             _ => 0.0,
         }
+    }
+
+    /// A tab's position in its strip, and whether it is the selected one.
+    pub(crate) fn tab(&self) -> Option<(usize, bool)> {
+        let Self::Widget(widget) = self else {
+            return None;
+        };
+        if widget.role() != Some(crate::Role::Tab) {
+            return None;
+        }
+        Some((
+            widget.collection_info()?.index,
+            widget.selected() == Some(true),
+        ))
     }
 }
 

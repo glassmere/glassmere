@@ -174,14 +174,12 @@ impl Context {
         let hit = self.node_at(point, |node| matches!(node.kind, Kind::Tab | Kind::TabList))?;
         let menu = self.strip_menu(hit)?;
         // The menu acts on the active panel, so a right-clicked tab becomes active.
-        if matches!(
-            self.nodes[&hit].control,
-            Control::Tab {
-                selected: false,
-                ..
-            }
-        ) {
-            self.select_tab(hit);
+        if self.nodes[&hit]
+            .control
+            .tab()
+            .is_some_and(|(_, selected)| !selected)
+        {
+            self.widget_activate(hit);
         }
         Some(self.open_popup_at(menu, Some(point)))
     }
@@ -292,7 +290,7 @@ impl Context {
                     });
                     return Some(true);
                 }
-                if let Control::Tab { index, .. } = node.control
+                if let Some((index, _)) = node.control.tab()
                     && let Some(group) = self.ancestor(hit, Kind::DockGroup)
                     && let Some(dock) = self.ancestor(group, Kind::Dock)
                     && let Control::DockGroup { panels, .. } = &self.nodes[&group].control

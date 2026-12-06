@@ -127,6 +127,9 @@ fn tabs_select_by_click_and_arrows_expose_roles_and_report_closes() {
     let first = context.find(&["tabs", "$strip", "0"]).unwrap();
     assert_eq!(context.node(first).unwrap().semantics.role, Role::Tab);
     assert_eq!(context.node(first).unwrap().selected, Some(true));
+    // Assistive technology reads "1 of 3".
+    let place = context.node(first).unwrap().collection.unwrap();
+    assert_eq!((place.index, place.total), (0, 3));
     let panel = context.find(&["tabs", "$panel"]).unwrap();
     assert_eq!(context.node(panel).unwrap().semantics.role, Role::TabPanel);
     assert!(scene_text(context, "panel 0"));

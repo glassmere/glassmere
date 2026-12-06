@@ -864,8 +864,8 @@ impl Context {
             self.geometry_dirty = true;
             self.pending |= Dirty::PAINT | Dirty::ACCESSIBILITY;
         }
-        if matches!(element.control, Control::Tab { selected: true, .. })
-            && !matches!(node.control, Control::Tab { selected: true, .. })
+        if element.control.tab().is_some_and(|(_, selected)| selected)
+            && !node.control.tab().is_some_and(|(_, selected)| selected)
         {
             self.reveal_tabs.push(id);
         }
@@ -981,7 +981,7 @@ impl Context {
                 .or_default()
                 .insert(panel.clone(), id);
         }
-        if matches!(element.control, Control::Tab { selected: true, .. }) {
+        if element.control.tab().is_some_and(|(_, selected)| selected) {
             self.reveal_tabs.push(id);
         }
         let editor = match &element.control {

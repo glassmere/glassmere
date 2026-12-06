@@ -6,7 +6,6 @@
 use super::*;
 use crate::{Axis, Length, Tooltip, TooltipPlacement, panes::TOOLTIP_DELAY};
 use alloc::borrow::Cow;
-use alloc::format;
 use alloc::vec::Vec;
 
 /// How soon after a tooltip goes away the next one is shown without its full
@@ -421,77 +420,6 @@ impl Context {
         self.order(self.root, &mut order);
         order.retain(|id| self.nodes[id].kind == Kind::Popover);
         order
-    }
-
-    fn sibling_tabs(&self, tab: NodeId) -> Vec<NodeId> {
-        let Some(strip) = self.nodes[&tab].parent else {
-            return Vec::new();
-        };
-        self.nodes[&strip]
-            .children
-            .iter()
-            .copied()
-            .filter(|id| self.nodes[id].kind == Kind::Tab && self.nodes[id].enabled)
-            .collect()
-    }
-
-    /// Selects a tab: queues the choice on the tabs owner and moves focus to it.
-    pub(super) fn select_tab(&mut self, tab: NodeId) -> bool {
-        let Some(node) = self.nodes.get(&tab).filter(|node| node.enabled) else {
-            return false;
-        };
-        let Control::Tab { index, .. } = node.control else {
-            return false;
-        };
-        let Some(owner) = node.parent.and_then(|strip| self.nodes[&strip].parent) else {
-            return false;
-        };
-        self.queue_update(owner, ControlUpdate::Choice(index));
-        self.focus_control(tab);
-        self.pending |= Dirty::ACCESSIBILITY;
-        true
-    }
-
-    pub(super) fn tab_key(&mut self, tab: NodeId, key: Key) -> Option<bool> {
-        let siblings = self.sibling_tabs(tab);
-        let current = siblings.iter().position(|id| *id == tab)?;
-        // In a right-to-left strip the next tab is on the left.
-        let key = match key {
-            Key::ArrowLeft if self.nodes[&tab].resolved.rtl() => Key::ArrowRight,
-            Key::ArrowRight if self.nodes[&tab].resolved.rtl() => Key::ArrowLeft,
-            other => other,
-        };
-        let target = match key {
-            Key::ArrowLeft | Key::ArrowUp => {
-                siblings[(current + siblings.len() - 1) % siblings.len()]
-            }
-            Key::ArrowRight | Key::ArrowDown => siblings[(current + 1) % siblings.len()],
-            Key::Home => siblings[0],
-            Key::End => siblings[siblings.len() - 1],
-            Key::Delete => {
-                let Control::Tab {
-                    index,
-                    closable: true,
-                    ..
-                } = self.nodes[&tab].control
-                else {
-                    return Some(false);
-                };
-                let strip = self.nodes[&tab].parent?;
-                let close = self.nodes[&strip]
-                    .children_by_key
-                    .get(&WidgetKey::Named(format!("$close-{index}")))
-                    .copied()?;
-                self.queue_click(close);
-                self.invalidate_paint(close);
-                return Some(true);
-            }
-            _ => return None,
-        };
-        if target == tab {
-            return Some(false);
-        }
-        Some(self.select_tab(target))
     }
 
     /// Sets a split's fraction from its divider, clamped by the pane minimums.
