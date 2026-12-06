@@ -70,6 +70,17 @@ pub trait App: 'static {
     /// the OS (or went with its owner). Not called for a window `update`
     /// closed with `Effects::close_window`, which the app already knows of.
     fn window_closed(&mut self, _window: WindowId, _effects: &mut Effects<'_, Self::Message>) {}
+    /// The application was started again while this one ran, with
+    /// `AppOptions::single_instance`: the second start handed over its
+    /// arguments and ended. The main window has been brought to the front;
+    /// open the files of `launch`, or a window, here. Nothing by default.
+    #[cfg(feature = "std")]
+    fn launched_again(
+        &mut self,
+        _launch: crate::Launch,
+        _effects: &mut Effects<'_, Self::Message>,
+    ) {
+    }
     /// A window opened with `Effects::open_window`; the main window uses `view`.
     fn view_window(&self, _window: WindowId, ui: &mut Ui<'_, Self::Message>) {
         self.view(ui)
@@ -957,6 +968,15 @@ impl<M: Clone + 'static> AppDriver<M> {
         self.forget_window(window);
         self.effects.requests.origin = WindowId::MAIN;
         app.window_closed(window, &mut Effects::new(&mut self.effects));
+    }
+
+    /// Tells the app it was started again, see [`App::launched_again`].
+    /// Every view is due, and the windows `update` asked for are in
+    /// [`take_windows`](Self::take_windows).
+    #[cfg(feature = "std")]
+    pub fn launched_again<A: App<Message = M>>(&mut self, app: &mut A, launch: crate::Launch) {
+        self.effects.requests.origin = WindowId::MAIN;
+        app.launched_again(launch, &mut Effects::new(&mut self.effects));
     }
 
     /// Drops what was aimed at a window that is gone, and the messages that

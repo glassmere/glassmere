@@ -10,6 +10,8 @@ use winit::event_loop::EventLoopProxy;
 pub(crate) enum UserEvent {
     Wake,
     Accessibility(accesskit_winit::Event),
+    /// A later start of the application handed this over.
+    Launched(crate::instance::Arrival),
 }
 
 impl From<accesskit_winit::Event> for UserEvent {

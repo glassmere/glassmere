@@ -9,6 +9,7 @@ mod graphics;
 pub mod hot;
 mod images;
 mod input;
+mod instance;
 mod os_drag;
 mod placement;
 mod platform;
@@ -323,6 +324,15 @@ pub struct AppOptions {
     /// into the screen's scale, so it is not applied again, and macOS has no
     /// such setting. A change is taken when a window gains focus.
     pub follow_system_text_size: bool,
+    /// Keeps one instance of the application running for the user, as
+    /// Electron's `requestSingleInstanceLock` does: a later start hands its
+    /// arguments to the running one and ends before it opens a window. The
+    /// running one brings its main window to the front and is told with
+    /// `App::launched_again`. Instances are told apart by
+    /// [`resolved_app_id`](Self::resolved_app_id). If the running one cannot
+    /// be reached within a few seconds, the later start runs on its own.
+    /// Off by default.
+    pub single_instance: bool,
 }
 
 impl AppOptions {
@@ -369,6 +379,7 @@ impl Default for AppOptions {
             window_state: None,
             zoom_keys: false,
             follow_system_text_size: true,
+            single_instance: false,
         }
     }
 }
