@@ -620,7 +620,26 @@ impl Context {
         if unclipped {
             scene.primitives.push(Primitive::PopClip);
         }
+        // What a scrolling node scrolls is cut at the inside of its border,
+        // as CSS cuts overflow at the padding box, so that it does not slide
+        // over the border.
+        let inside_border = (!unclipped
+            && (node.scroll.maximum > 0.0 || node.scroll.maximum_x > 0.0))
+            .then(|| node.border_edges())
+            .filter(|edges| edges.top + edges.right + edges.bottom + edges.left > 0.0);
+        if let Some(edges) = inside_border {
+            let bounds = node.bounds;
+            scene.primitives.push(Primitive::PushClip(Rect {
+                x: bounds.x + edges.left,
+                y: bounds.y + edges.top,
+                width: (bounds.width - edges.left - edges.right).max(0.0),
+                height: (bounds.height - edges.top - edges.bottom).max(0.0),
+            }));
+        }
         let split = scene.primitives.len();
+        if inside_border.is_some() {
+            scene.primitives.push(Primitive::PopClip);
+        }
         if unclipped {
             scene.primitives.push(Primitive::PushClip(node.bounds));
         }

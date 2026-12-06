@@ -124,6 +124,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- What a scroll area with a border scrolls is cut inside the border, as CSS cuts overflow at the padding box. It was cut at the outside of the box, so rows slid over the border at the top and bottom.
+- Scrollbars keep 2 pixels from the border and from the ends of their track, the horizontal one stops short of the corner the vertical one runs into, and a thumb is at least 24 pixels long, where it was 12. Thumbs sat on the border and over the rounded corner, and the horizontal thumb could run under the vertical bar.
 - A slider's thumb answers the pointer: it grows a halo in the accent while the pointer is over it and a stronger one while it is dragged, as Chromium, Qt and GTK sliders do. It looked the same at rest, under the pointer and while dragged.
 - A disabled slider or range slider fills its track in the disabled text colour. The filled part kept the accent, so only the thumb looked disabled.
 - In the light theme a switch that is off has a knob in the window's colour. Its knob was in the accent, which made it look on.

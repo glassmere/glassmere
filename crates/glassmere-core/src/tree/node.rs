@@ -68,6 +68,28 @@ impl Node {
         self.resolved.rtl() && self.kind != Kind::TextArea
     }
 
+    /// How wide the border is on each side: `border_sides` on a node that
+    /// holds nodes, else `border` all round, as the border is painted.
+    pub(super) fn border_edges(&self) -> crate::Edges {
+        match self.style.border_sides {
+            Some(sides) if self.kind.holds_nodes() => crate::Edges {
+                top: sides.top.max(0.0),
+                right: sides.right.max(0.0),
+                bottom: sides.bottom.max(0.0),
+                left: sides.left.max(0.0),
+            },
+            _ => {
+                let border = self.style.border.max(0.0);
+                crate::Edges {
+                    top: border,
+                    right: border,
+                    bottom: border,
+                    left: border,
+                }
+            }
+        }
+    }
+
     /// The box inside the padding.
     pub(super) fn content_box(&self) -> Rect {
         let padding = self.style.inset();
