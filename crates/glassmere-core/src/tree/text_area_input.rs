@@ -772,60 +772,141 @@ impl Context {
         let theme = &self.theme;
         let focused = self.focused == Some(id);
         let content = node.content_box();
-        let line_height = area.line_height;
         let text_x = content.x + area.gutter;
-        let origin_y = content.y - node.scroll.offset;
-        let row = |line: usize| origin_y + line as f32 * line_height;
-        let visible = |y: f32| y + line_height > content.y && y < content.y + content.height;
+        let view = AreaPainter {
+            area,
+            content,
+            first_line: *first_line,
+            line_height: area.line_height,
+            origin_x: text_x - node.scroll.offset_x,
+            origin_y: content.y - node.scroll.offset,
+            font_size: *font_size,
+        };
         let style = text_style(*font_size, node.text_style().base);
         scene.primitives.push(Primitive::PushClip(content));
         let caret_only = selections
             .iter()
             .all(|selection| selection.start == selection.end);
-        if focused && caret_only && visible(row(primary.0)) {
+        if focused && caret_only && view.visible(primary.0) {
             let text = theme.text;
             scene.primitives.push(Primitive::Quad {
-                rect: Rect {
-                    x: content.x,
-                    y: row(primary.0),
-                    width: content.width,
-                    height: line_height,
-                },
+                rect: view.line_rect(primary.0, content.x, content.width),
                 color: Color(text.0, text.1, text.2, 16),
                 radius: 0.0,
             });
         }
         if *line_numbers {
-            for index in 0..area.layouts.len() {
-                let line = first_line + index;
-                if !visible(row(line)) {
-                    continue;
-                }
-                let label = (line + 1).to_string();
-                let width = area.digit * label.len() as f32;
-                scene.primitives.push(Primitive::StyledText {
-                    rect: Rect {
-                        x: content.x + (area.gutter - 12.0 - width).max(0.0),
-                        y: row(line),
-                        width: width + 4.0,
-                        height: line_height,
-                    },
-                    text: label,
-                    style: style.clone(),
-                    color: if line == primary.0 && focused {
-                        theme.text
-                    } else {
-                        theme.text_muted
-                    },
-                });
-            }
+            let current = focused.then_some(primary.0);
+            view.paint_line_numbers(scene, &style, theme, current);
         }
-        for (line, severity) in gutter_marks {
-            if visible(row(*line)) {
+        view.paint_gutter_marks(scene, gutter_marks);
+        scene.primitives.push(Primitive::PushClip(Rect {
+            x: text_x,
+            width: (content.width - area.gutter).max(0.0),
+            ..content
+        }));
+        // Search matches and bracket marks sit under the selection and the text.
+        view.paint_marks(scene, marks, theme);
+        view.paint_selections(scene, selections, theme, focused);
+        view.paint_lines(scene, &style, node.resolved.foreground, theme.text);
+        view.paint_diagnostics(scene, marks);
+        if focused {
+            view.paint_carets(scene, selections, theme.text);
+        }
+        scene.primitives.push(Primitive::PopClip);
+        scene.primitives.push(Primitive::PopClip);
+    }
+}
+
+/// Where the lines of one text area are on screen while it paints: the
+/// geometry the parts of `Context::paint_text_area` share.
+struct AreaPainter<'a> {
+    area: &'a AreaState,
+    content: Rect,
+    /// The document line of `area.layouts[0]`.
+    first_line: usize,
+    line_height: f32,
+    /// Where x = 0 of a line's text is, after the sideways scroll.
+    origin_x: f32,
+    /// Where the top of line 0 is, after the scroll.
+    origin_y: f32,
+    font_size: f32,
+}
+
+impl AreaPainter<'_> {
+    /// The top of a document line.
+    fn row(&self, line: usize) -> f32 {
+        self.origin_y + line as f32 * self.line_height
+    }
+
+    /// Whether any of a document line is inside the content box.
+    fn visible(&self, line: usize) -> bool {
+        let y = self.row(line);
+        y + self.line_height > self.content.y && y < self.content.y + self.content.height
+    }
+
+    /// The shaped layout of a document line, if it is one of those declared.
+    fn layout_of(&self, line: usize) -> Option<&LineLayout> {
+        line.checked_sub(self.first_line)
+            .and_then(|index| self.area.layouts.get(index))
+    }
+
+    /// The layout of a line that is declared and on screen.
+    fn shown(&self, line: usize) -> Option<&LineLayout> {
+        self.layout_of(line).filter(|_| self.visible(line))
+    }
+
+    /// A rectangle as tall as a line, at that line's row.
+    fn line_rect(&self, line: usize, x: f32, width: f32) -> Rect {
+        Rect {
+            x,
+            y: self.row(line),
+            width,
+            height: self.line_height,
+        }
+    }
+
+    /// Right-aligned line numbers in the gutter; `current` is drawn brighter.
+    fn paint_line_numbers(
+        &self,
+        scene: &mut Scene,
+        style: &TextStyle,
+        theme: &crate::Theme,
+        current: Option<usize>,
+    ) {
+        let area = self.area;
+        for index in 0..area.layouts.len() {
+            let line = self.first_line + index;
+            if !self.visible(line) {
+                continue;
+            }
+            let label = (line + 1).to_string();
+            let width = area.digit * label.len() as f32;
+            scene.primitives.push(Primitive::StyledText {
+                rect: self.line_rect(
+                    line,
+                    self.content.x + (area.gutter - 12.0 - width).max(0.0),
+                    width + 4.0,
+                ),
+                text: label,
+                style: style.clone(),
+                color: if current == Some(line) {
+                    theme.text
+                } else {
+                    theme.text_muted
+                },
+            });
+        }
+    }
+
+    /// A dot in the gutter for each line with a diagnostic.
+    fn paint_gutter_marks(&self, scene: &mut Scene, marks: &[(usize, crate::Severity)]) {
+        for (line, severity) in marks {
+            if self.visible(*line) {
                 scene.primitives.push(Primitive::Quad {
                     rect: Rect {
-                        x: content.x + 2.0,
-                        y: row(*line) + line_height / 2.0 - 3.0,
+                        x: self.content.x + 2.0,
+                        y: self.row(*line) + self.line_height / 2.0 - 3.0,
                         width: 6.0,
                         height: 6.0,
                     },
@@ -834,17 +915,15 @@ impl Context {
                 });
             }
         }
-        scene.primitives.push(Primitive::PushClip(Rect {
-            x: text_x,
-            width: (content.width - area.gutter).max(0.0),
-            ..content
-        }));
-        let origin_x = text_x - node.scroll.offset_x;
-        let layout_of = |line: usize| {
-            line.checked_sub(*first_line)
-                .and_then(|index| area.layouts.get(index))
-        };
-        // Search matches and bracket marks sit under the selection and the text.
+    }
+
+    /// Search matches and bracket marks, under the selection and the text.
+    fn paint_marks(
+        &self,
+        scene: &mut Scene,
+        marks: &[crate::text_area::AreaMark],
+        theme: &crate::Theme,
+    ) {
         let accent = theme.accent;
         for mark in marks {
             let color = match mark.kind {
@@ -853,28 +932,38 @@ impl Context {
                 MarkKind::Bracket => Color(theme.text.0, theme.text.1, theme.text.2, 56),
                 MarkKind::Diagnostic(..) => continue,
             };
-            let Some(layout) = layout_of(mark.line).filter(|_| visible(row(mark.line))) else {
+            let Some(layout) = self.shown(mark.line) else {
                 continue;
             };
             for rect in selection_boxes(&layout.geometry, mark.from..mark.to) {
                 scene.primitives.push(Primitive::Quad {
-                    rect: Rect {
-                        x: origin_x + rect.x,
-                        y: row(mark.line),
-                        width: rect.width,
-                        height: line_height,
-                    },
+                    rect: self.line_rect(mark.line, self.origin_x + rect.x, rect.width),
                     color,
                     radius: 2.0,
                 });
             }
         }
+    }
+
+    /// The selected ranges, dimmed when the area does not have the focus.
+    fn paint_selections(
+        &self,
+        scene: &mut Scene,
+        selections: &[crate::text_area::AreaSelection],
+        theme: &crate::Theme,
+        focused: bool,
+    ) {
+        let color = if focused {
+            theme.highlight
+        } else {
+            theme.selection_inactive
+        };
         for selection in selections {
             if selection.start == selection.end {
                 continue;
             }
             for line in selection.start.0..=selection.end.0 {
-                let Some(layout) = layout_of(line).filter(|_| visible(row(line))) else {
+                let Some(layout) = self.shown(line) else {
                     continue;
                 };
                 let from = if line == selection.start.0 {
@@ -887,17 +976,12 @@ impl Context {
                 } else {
                     layout.line.text.len()
                 };
-                let color = if focused {
-                    theme.highlight
-                } else {
-                    theme.selection_inactive
-                };
                 let mut rects = selection_boxes(&layout.geometry, from..to);
                 // A selected line break shows as a short tail after the text,
                 // part of the rectangle that reaches it.
                 if line < selection.end.0 {
                     let end = layout.geometry.size.width;
-                    let past = end + font_size * 0.5;
+                    let past = end + self.font_size * 0.5;
                     match rects.last_mut() {
                         Some(last) if last.x + last.width >= end - 0.5 => {
                             last.width = past - last.x;
@@ -911,53 +995,58 @@ impl Context {
                 }
                 for rect in rects {
                     scene.primitives.push(Primitive::Quad {
-                        rect: Rect {
-                            x: origin_x + rect.x,
-                            y: row(line),
-                            width: rect.width,
-                            height: line_height,
-                        },
+                        rect: self.line_rect(line, self.origin_x + rect.x, rect.width),
                         color,
                         radius: 0.0,
                     });
                 }
             }
         }
-        for (index, layout) in area.layouts.iter().enumerate() {
-            let line = first_line + index;
-            if !visible(row(line)) || layout.line.text.is_empty() && layout.preedit.is_none() {
+    }
+
+    /// The text of each line on screen, with the underline of text being
+    /// composed by an input method.
+    fn paint_lines(
+        &self,
+        scene: &mut Scene,
+        style: &TextStyle,
+        foreground: Color,
+        underline: Color,
+    ) {
+        for (index, layout) in self.area.layouts.iter().enumerate() {
+            let line = self.first_line + index;
+            if !self.visible(line) || layout.line.text.is_empty() && layout.preedit.is_none() {
                 continue;
             }
             scene.primitives.push(Primitive::RichText {
-                rect: Rect {
-                    x: origin_x,
-                    y: row(line),
-                    width: layout.geometry.size.width + 2.0,
-                    height: line_height,
-                },
+                rect: self.line_rect(line, self.origin_x, layout.geometry.size.width + 2.0),
                 spans: layout.line.spans.clone(),
                 style: style.clone(),
-                color: node.resolved.foreground,
+                color: foreground,
             });
             if let Some((at, len)) = layout.preedit {
                 let (from, to) = (layout.geometry.caret(at), layout.geometry.caret(at + len));
                 scene.primitives.push(Primitive::Quad {
                     rect: Rect {
-                        x: origin_x + from.x,
-                        y: row(line) + line_height - 2.0,
+                        x: self.origin_x + from.x,
+                        y: self.row(line) + self.line_height - 2.0,
                         width: (to.x - from.x).max(1.0),
                         height: 1.0,
                     },
-                    color: theme.text,
+                    color: underline,
                     radius: 0.0,
                 });
             }
         }
+    }
+
+    /// The underline of each diagnostic's range, over the text.
+    fn paint_diagnostics(&self, scene: &mut Scene, marks: &[crate::text_area::AreaMark]) {
         for mark in marks {
             let MarkKind::Diagnostic(severity, _) = &mark.kind else {
                 continue;
             };
-            let Some(layout) = layout_of(mark.line).filter(|_| visible(row(mark.line))) else {
+            let Some(layout) = self.shown(mark.line) else {
                 continue;
             };
             let (from, to) = (
@@ -966,55 +1055,56 @@ impl Context {
             );
             scene.primitives.push(Primitive::Quad {
                 rect: Rect {
-                    x: origin_x + from.x.min(to.x),
-                    y: row(mark.line) + line_height - 3.0,
-                    width: (to.x - from.x).abs().max(font_size * 0.5),
+                    x: self.origin_x + from.x.min(to.x),
+                    y: self.row(mark.line) + self.line_height - 3.0,
+                    width: (to.x - from.x).abs().max(self.font_size * 0.5),
                     height: 2.0,
                 },
                 color: severity.color(),
                 radius: 1.0,
             });
         }
-        if focused {
-            for selection in selections {
-                let Some(layout) = layout_of(selection.cursor.0) else {
-                    continue;
-                };
-                let shift = layout
-                    .preedit
-                    .filter(|_| selection.primary)
-                    .map_or(0, |(_, len)| len);
-                let affinity = if selection.primary && shift == 0 {
-                    area.affinity
-                } else {
-                    Affinity::Downstream
-                };
-                let caret = layout
+    }
+
+    /// A caret for each cursor, with the flag that shows which way text runs
+    /// where directions mix.
+    fn paint_carets(
+        &self,
+        scene: &mut Scene,
+        selections: &[crate::text_area::AreaSelection],
+        color: Color,
+    ) {
+        for selection in selections {
+            let Some(layout) = self.layout_of(selection.cursor.0) else {
+                continue;
+            };
+            let shift = layout
+                .preedit
+                .filter(|_| selection.primary)
+                .map_or(0, |(_, len)| len);
+            let affinity = if selection.primary && shift == 0 {
+                self.area.affinity
+            } else {
+                Affinity::Downstream
+            };
+            let caret = layout
+                .geometry
+                .caret_at(selection.cursor.1 + shift, affinity);
+            let rect = self.line_rect(selection.cursor.0, self.origin_x + caret.x, 2.0);
+            scene.primitives.push(Primitive::Quad {
+                rect,
+                color,
+                radius: 0.0,
+            });
+            super::control_paint::caret_flag(
+                scene,
+                rect,
+                layout
                     .geometry
-                    .caret_at(selection.cursor.1 + shift, affinity);
-                let rect = Rect {
-                    x: origin_x + caret.x,
-                    y: row(selection.cursor.0),
-                    width: 2.0,
-                    height: line_height,
-                };
-                scene.primitives.push(Primitive::Quad {
-                    rect,
-                    color: theme.text,
-                    radius: 0.0,
-                });
-                super::control_paint::caret_flag(
-                    scene,
-                    rect,
-                    layout
-                        .geometry
-                        .mixed_direction(selection.cursor.1 + shift, affinity),
-                    theme.text,
-                );
-            }
+                    .mixed_direction(selection.cursor.1 + shift, affinity),
+                color,
+            );
         }
-        scene.primitives.push(Primitive::PopClip);
-        scene.primitives.push(Primitive::PopClip);
     }
 }
 
