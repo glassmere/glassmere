@@ -20,10 +20,6 @@ When a first pull request lands, thank them in the review thread, and ask what w
 
 - **The window close button's hover and pressed colours are constants** (`CLOSE_HOVER` and `CLOSE_PRESSED`, `crates/glassmere-core/src/window.rs:160-161`), which the source calls the one colour every desktop agrees on for closing. Decide with a maintainer whether they should be tokens; if so, add them the way `success`, `warning` and `danger` were added (one line in the `tokens!` table in `theme.rs`, a value in each built-in theme, the docs in `docs/styling.md`, and a test that a stylesheet can override one).
 
-### Examples and tests
-
-- **A snapshot test for the mini IDE and the dashboard** (`examples/ide.rs`, `examples/dashboard.rs`). Both already have `Harness` tests of behaviour in their `mod tests`, but neither calls `assert_snapshot`. Add one each, in the style of `crates/glassmere-testing/tests/harness.rs`.
-
 ### Platform edge cases
 
 These need a machine or session that the maintainers do not have at hand, so a report is as valuable as a fix. [`docs/limitations.md`](../limitations.md) lists what has not been tried; each task is to try it, and send a pull request that changes the sentence to what you found.

@@ -1,0 +1,84 @@
+Group ""
+  Group ""
+    Button "Save" [disabled]
+    Button "Save all" [disabled]
+    Button "Find"
+    Button "Replace"
+    Button "Reset layout"
+    Button "Light theme"
+  Group ""
+    Group ""
+      Group ""
+        Group ""
+          Group ""
+            TabList ""
+              Tab "Explorer" selected=true
+              MenuButton "Panel options" expanded=false
+            TabPanel ""
+              Tree "Project files"
+                TreeItem "docs" selected=false expanded=true
+                  Group ""
+                    Label "▾  docs"
+                TreeItem "design.md" selected=false
+                  Group ""
+                    Label "   design.md"
+                TreeItem "src" selected=false expanded=true
+                  Group ""
+                    Label "▾  src"
+                TreeItem "config.rs" selected=false
+                  Group ""
+                    Label "   config.rs"
+                TreeItem "lib.rs" selected=false
+                  Group ""
+                    Label "   lib.rs"
+                TreeItem "main.rs" selected=true
+                  Group ""
+                    Label "   main.rs"
+                TreeItem "tokenizer.rs" selected=false
+                  Group ""
+                    Label "   tokenizer.rs"
+                TreeItem "tests" selected=false expanded=true
+                  Group ""
+                    Label "▾  tests"
+                TreeItem "count.rs" selected=false
+                  Group ""
+                    Label "   count.rs"
+                TreeItem "Cargo.toml" selected=false
+                  Group ""
+                    Label "   Cargo.toml"
+                TreeItem "README.md" selected=false
+                  Group ""
+                    Label "   README.md"
+      Splitter "Splitter" number=20.0
+      Group ""
+        Group ""
+          Group ""
+            Group ""
+              Group ""
+                TabList ""
+                  Tab "Welcome" selected=false
+                  Tab "main.rs" selected=true
+                  Button "Close main.rs"
+                  MenuButton "Panel options" expanded=false
+                  TabPanel ""
+                    Group ""
+                      MultilineTextInput "src/main.rs editor" value="use std::process::ExitCode;"
+          Splitter "Splitter" number=72.0
+          Group ""
+            Group ""
+              Group ""
+                TabList ""
+                  Tab "Problems" selected=true
+                  Tab "Outline" selected=false
+                  MenuButton "Panel options" expanded=false
+                TabPanel ""
+                  ScrollView ""
+                    Label "No problems in the open files."
+  Group ""
+    Label "src/main.rs"
+    Label "Ln 1, Col 1"
+    Label "Rust"
+    Label "UTF-8  ·  LF"
+    Label "0 errors, 0 warnings"
+    Label "saved"
+    Label "Ready"
