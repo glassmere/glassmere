@@ -199,6 +199,7 @@ cargo run -p glassmere-designer -- examples/markup.glass
 | [Markup and the designer](docs/markup.md) | Views in `.glass` files, live reload and the visual editor. |
 | [Text](docs/text.md) | Fields, editors, IME, clipboard and localization. |
 | [Platform](docs/platform.md) | Windows, graphics backends, input, native services and the dev runner. |
+| [Testing the desktop host](docs/host-testing.md) | What CI checks on a real desktop, and the checklist for each release. |
 | [Accessibility](docs/accessibility.md) | What each node exposes and how to test it. |
 | [Performance](docs/performance.md) | What a frame costs and how to see it. |
 | [Measuring and profiling](docs/profiling.md) | Benchmarks, flamegraphs and where a frame's time goes. |
