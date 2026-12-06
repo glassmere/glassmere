@@ -112,10 +112,7 @@ impl<'a, M: 'static> Ui<'a, M> {
             style,
             enabled: self.enabled,
             children,
-            control: Control::DatePicker {
-                label: picker.label,
-                value: written,
-            },
+            control: widgets::date_picker(picker.label, written),
             ..Element::new(key, Kind::ComboBox)
         });
         self.set_handler(Handler::Map(Box::new(move |update| match update {

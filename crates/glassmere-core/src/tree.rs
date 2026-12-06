@@ -48,7 +48,6 @@ use glassmere_scene::{
 mod actions;
 mod animation_state;
 mod bound;
-mod calendar_input;
 mod collection_input;
 mod context;
 mod control_input;

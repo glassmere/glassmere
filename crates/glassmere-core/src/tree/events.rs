@@ -473,7 +473,7 @@ impl Context {
         if let Event::Shortcut(shortcut) = &event {
             return match self.shortcut_target(shortcut) {
                 Some(id) => self.activate(id),
-                None => self.date_picker_shortcut(shortcut),
+                None => self.widget_shortcut(shortcut),
             };
         }
         if let Some(handled) = self.collection_event(&event) {

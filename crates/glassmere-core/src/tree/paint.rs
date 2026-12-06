@@ -390,7 +390,7 @@ impl Context {
         }
         // A date picker with no value dims its placeholder here and not in its
         // style, which the calendar in its popup would inherit.
-        if matches!(node.control, Control::DatePicker { value: None, .. })
+        if matches!(&node.control, Control::Widget(widget) if widget.shows_placeholder())
             && node.style.foreground.is_none()
         {
             foreground = theme.text_muted;

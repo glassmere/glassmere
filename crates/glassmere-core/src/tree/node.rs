@@ -121,6 +121,12 @@ impl Node {
         }
     }
 
+    /// Whether the popup the node owns is a panel of its own; see
+    /// [`WidgetKind::free_popup`](crate::widget_kind::WidgetKind::free_popup).
+    pub(super) fn free_popup(&self) -> bool {
+        matches!(&self.control, Control::Widget(widget) if widget.free_popup())
+    }
+
     /// Whether the node is the chosen one of a set, such as a selected
     /// radio button.
     pub(super) fn chosen(&self) -> bool {
@@ -378,7 +384,6 @@ impl Node {
                 | Control::TextArea { label, .. }
                 | Control::RichEditor { label, .. }
                 | Control::Grid { label, .. }
-                | Control::DatePicker { label, .. }
                 | Control::ColorPicker { label } => label.clone(),
                 Control::DragSource { label, .. } | Control::DropTarget { label, .. } => {
                     label.clone()

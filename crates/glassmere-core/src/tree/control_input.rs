@@ -494,7 +494,7 @@ impl Context {
             return false;
         };
         // A calendar has no rows to highlight: its own cursor is the one.
-        let calendar = matches!(node.control, Control::DatePicker { .. });
+        let calendar = node.free_popup();
         let selected = match &node.control {
             Control::Combo { selected, .. } => *selected,
             _ => 0,
@@ -734,7 +734,14 @@ impl Context {
             return false;
         };
         match node.control {
-            Control::Combo { .. } | Control::Menu { .. } | Control::DatePicker { .. } => {
+            Control::Combo { .. } | Control::Menu { .. } => {
+                if self.popup_of(id).is_some() {
+                    self.close_popup()
+                } else {
+                    self.open_popup(id)
+                }
+            }
+            _ if node.free_popup() => {
                 if self.popup_of(id).is_some() {
                     self.close_popup()
                 } else {
@@ -791,11 +798,8 @@ impl Context {
         let popup = self.popup?;
         // The keyboard has the menu now, wherever the pointer rests.
         self.menu_dwell = None;
-        if matches!(
-            self.nodes.get(&popup.owner).map(|owner| &owner.control),
-            Some(Control::DatePicker { .. })
-        ) {
-            return self.date_picker_key(popup.owner, key);
+        if self.nodes.get(&popup.owner).is_some_and(Node::free_popup) {
+            return self.widget_popup_key(popup.owner, key);
         }
         // An autocomplete field keeps typing while its list is open: only the
         // arrows and Escape belong to the list, and Enter only with a highlight.
@@ -1152,7 +1156,7 @@ impl Context {
         }
         // A date picker opens with Alt+Down, which is no key of its own.
         if matches!(node.kind, Kind::ComboBox | Kind::MenuButton)
-            && !matches!(node.control, Control::DatePicker { .. })
+            && !node.free_popup()
             && matches!(key, Key::ArrowDown | Key::ArrowUp)
         {
             return Some(self.open_popup(id));
