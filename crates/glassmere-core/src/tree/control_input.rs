@@ -921,7 +921,9 @@ impl Context {
             }
             if self.nodes[&id].kind == Kind::Divider {
                 self.pointer.position = Some(position);
-                self.divider_pointer(id, position);
+                if self.widget_drag(id, position).is_none() {
+                    self.sizer_pointer(id, position);
+                }
                 return Some(true);
             }
             if self.nodes[&id].editor.is_some() {
@@ -1012,11 +1014,6 @@ impl Context {
             return Some(false);
         }
         match node.kind {
-            Kind::Divider => {
-                if let Some(handled) = self.divider_key(id, key) {
-                    return Some(handled);
-                }
-            }
             Kind::DockHandle => {
                 if let Some(handled) = self.dock_handle_key(id, key) {
                     return Some(handled);
@@ -1027,7 +1024,7 @@ impl Context {
                     return Some(handled);
                 }
             }
-            Kind::Calendar | Kind::Tab => {
+            Kind::Calendar | Kind::Tab | Kind::Divider => {
                 if let Some(handled) = self.widget_key(id, key) {
                     return Some(handled);
                 }
@@ -1190,7 +1187,7 @@ impl Context {
                 Some(self.set_size(target, *value as f32))
             }
             Action::SetNumber(value) if node.kind == Kind::Divider => {
-                Some(self.set_fraction(target, (*value / 100.0) as f32))
+                Some(self.widget_take_number(target, *value).unwrap_or(false))
             }
             // A number field takes the value as text and commits it like Enter.
             Action::SetNumber(value)

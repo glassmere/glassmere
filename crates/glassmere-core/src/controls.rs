@@ -421,9 +421,6 @@ pub(crate) enum Control {
     StripScroll {
         end: bool,
     },
-    Split {
-        axis: crate::Axis,
-    },
     Dock {
         area: crate::DockArea,
         native: bool,
@@ -489,12 +486,6 @@ pub(crate) enum Control {
         y: f32,
         width: f32,
         height: f32,
-    },
-    Divider {
-        axis: crate::Axis,
-        fraction: f32,
-        min_first: f32,
-        min_second: f32,
     },
     /// A handle at the end edge of something sized in pixels, such as a grid
     /// column: dragging it or pressing the arrows asks for a new size.

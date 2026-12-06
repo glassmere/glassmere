@@ -1,0 +1,283 @@
+//! Split panes: two panes with a divider between them that the pointer
+//! drags and the arrow keys, Home and End move. The application owns the
+//! share of the first pane; the divider asks for a new one, held to the
+//! panes' minimums.
+
+use crate::controls::{Control, ControlUpdate};
+use crate::ui::{Element, Kind, Ui, WidgetKey};
+use crate::widget_kind::{InputCx, WidgetKind};
+use crate::{Axis, Cursor, Key, Length, NumericValue, Role, Style};
+use alloc::boxed::Box;
+use glassmere_scene::Point;
+
+/// Sizes and style of a `Ui::split`. [`Default`] gives 80 px minimum panes, a
+/// 6 px divider and a container that fills its parent.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SplitOptions {
+    /// Minimum size of the first pane along the split, in logical pixels.
+    pub min_first: f32,
+    /// Minimum size of the second pane along the split, in logical pixels.
+    pub min_second: f32,
+    /// Divider thickness in logical pixels.
+    pub divider: f32,
+    /// Style of the split container; give it a size.
+    pub style: Style,
+}
+
+impl Default for SplitOptions {
+    fn default() -> Self {
+        Self {
+            min_first: 80.0,
+            min_second: 80.0,
+            divider: 6.0,
+            style: Style::default()
+                .width(Length::Percent(1.0))
+                .height(Length::Percent(1.0)),
+        }
+    }
+}
+
+impl<'a, M: 'static> Ui<'a, M> {
+    /// Two panes separated by a draggable divider. `ratio` is the first
+    /// pane's share of the space along `axis`, between 0.0 and 1.0; pixel
+    /// minimums clamp both sides. Dragging the divider sends `on` of the new
+    /// share. The divider is focusable and moves with the arrow keys, Home
+    /// and End.
+    #[track_caller]
+    pub fn split(
+        &mut self,
+        ratio: f32,
+        axis: Axis,
+        options: SplitOptions,
+        on: impl Fn(f32) -> M + 'static,
+        first: impl FnOnce(&mut Ui<'_, M>),
+        second: impl FnOnce(&mut Ui<'_, M>),
+    ) {
+        let key = self.next_key();
+        let kind = match axis {
+            Axis::Horizontal => Kind::SplitRow,
+            Axis::Vertical => Kind::Split,
+        };
+        let share = if ratio.is_finite() {
+            ratio.clamp(0.0, 1.0)
+        } else {
+            0.5
+        };
+        let mut style = options.style.clone();
+        style.gap = 0.0;
+        let first_style = match axis {
+            Axis::Horizontal => Style::default()
+                .width(Length::Percent(share))
+                .min_width(Length::Px(options.min_first))
+                .height(Length::Percent(1.0)),
+            Axis::Vertical => Style::default()
+                .height(Length::Percent(share))
+                .min_height(Length::Px(options.min_first))
+                .width(Length::Percent(1.0)),
+        }
+        .gap(0.0);
+        let divider_style = match axis {
+            Axis::Horizontal => Style::default()
+                .width(Length::Px(options.divider))
+                .height(Length::Percent(1.0)),
+            Axis::Vertical => Style::default()
+                .height(Length::Px(options.divider))
+                .width(Length::Percent(1.0)),
+        };
+        let second_style = match axis {
+            Axis::Horizontal => Style::default()
+                .min_width(Length::Px(options.min_second))
+                .height(Length::Percent(1.0)),
+            Axis::Vertical => Style::default()
+                .min_height(Length::Px(options.min_second))
+                .width(Length::Percent(1.0)),
+        }
+        .grow(1.0)
+        .shrink(1.0)
+        .gap(0.0);
+        self.group(key, kind, style, |ui| {
+            ui.group(
+                WidgetKey::named("$first"),
+                Kind::Container,
+                first_style,
+                first,
+            );
+            ui.push(Element {
+                style: divider_style,
+                enabled: ui.enabled,
+                control: Control::Widget(Box::new(Divider {
+                    axis,
+                    fraction: share,
+                    min_first: options.min_first,
+                    min_second: options.min_second,
+                })),
+                ..Element::new(WidgetKey::Named("$divider".into()), Kind::Divider)
+            });
+            ui.group(
+                WidgetKey::named("$second"),
+                Kind::Container,
+                second_style,
+                second,
+            );
+        });
+        self.set_control(Control::Widget(Box::new(SplitWidget { axis })));
+        self.set_handler(crate::app::Handler::Map(Box::new(
+            move |update| match update {
+                ControlUpdate::Number(number) if number.is_finite() => {
+                    Some(on((number as f32).clamp(0.0, 1.0)))
+                }
+                _ => None,
+            },
+        )));
+    }
+}
+
+/// The split container.
+#[derive(Clone, Debug, PartialEq)]
+struct SplitWidget {
+    axis: Axis,
+}
+
+impl WidgetKind for SplitWidget {}
+
+/// The divider between the panes.
+#[derive(Clone, Debug, PartialEq)]
+struct Divider {
+    axis: Axis,
+    /// The first pane's share.
+    fraction: f32,
+    min_first: f32,
+    min_second: f32,
+}
+
+impl Divider {
+    /// Asks the split for a share of `fraction`, held to the panes' minimums.
+    fn move_to(&self, cx: &mut InputCx<'_>, fraction: f32) -> bool {
+        let this = cx.this();
+        if !this.enabled() {
+            return false;
+        }
+        let Some(owner) = this.parent() else {
+            return false;
+        };
+        let own = this.bounds();
+        let split = owner.bounds();
+        let owner = owner.id();
+        let id = this.id();
+        let extent = match self.axis {
+            Axis::Horizontal => split.width,
+            Axis::Vertical => split.height,
+        } - own.width.min(own.height);
+        let (low, high) = if extent > 0.0 {
+            (
+                (self.min_first / extent).min(1.0),
+                (1.0 - self.min_second / extent).max(0.0),
+            )
+        } else {
+            (0.0, 1.0)
+        };
+        let fraction = if fraction.is_finite() {
+            fraction
+        } else {
+            self.fraction
+        };
+        let next = if low <= high {
+            fraction.clamp(low, high)
+        } else {
+            0.5
+        };
+        if (next - self.fraction).abs() < f32::EPSILON {
+            return false;
+        }
+        // Until the next declaration says otherwise, the divider is where it
+        // was moved, so a drag or a key that follows starts from there.
+        if let Some(divider) = cx.widget_mut::<Divider>(id) {
+            divider.fraction = next;
+        }
+        cx.update(owner, ControlUpdate::Number(f64::from(next)));
+        true
+    }
+}
+
+impl WidgetKind for Divider {
+    fn label(&self) -> Option<&str> {
+        Some("Splitter")
+    }
+
+    fn role(&self) -> Option<Role> {
+        Some(Role::Splitter)
+    }
+
+    fn role_description(&self) -> Option<&'static str> {
+        Some("glassmere-splitter")
+    }
+
+    fn orientation(&self) -> Option<Axis> {
+        Some(self.axis)
+    }
+
+    fn cursor(&self) -> Option<Cursor> {
+        Some(match self.axis {
+            Axis::Horizontal => Cursor::ColResize,
+            Axis::Vertical => Cursor::RowResize,
+        })
+    }
+
+    fn numeric(&self) -> Option<NumericValue> {
+        Some(NumericValue {
+            value: f64::from(self.fraction) * 100.0,
+            min: 0.0,
+            max: 100.0,
+            step: 1.0,
+        })
+    }
+
+    fn take_number(&self, cx: &mut InputCx<'_>, number: f64) -> Option<bool> {
+        Some(self.move_to(cx, (number / 100.0) as f32))
+    }
+
+    fn drag(&self, cx: &mut InputCx<'_>, position: Point) -> Option<bool> {
+        let this = cx.this();
+        let split = this.parent()?.bounds();
+        let own = this.bounds();
+        let thickness = own.width.min(own.height);
+        let (offset, extent) = match self.axis {
+            // The first pane of a right-to-left split is on the right.
+            Axis::Horizontal if this.rtl() => (split.x + split.width - position.x, split.width),
+            Axis::Horizontal => (position.x - split.x, split.width),
+            Axis::Vertical => (position.y - split.y, split.height),
+        };
+        let usable = (extent - thickness).max(1.0);
+        self.move_to(cx, (offset - thickness / 2.0) / usable);
+        Some(true)
+    }
+
+    fn key(&self, cx: &mut InputCx<'_>, key: Key) -> Option<bool> {
+        let this = cx.this();
+        let split = this.parent()?.bounds();
+        let extent = match self.axis {
+            Axis::Horizontal => split.width,
+            Axis::Vertical => split.height,
+        }
+        .max(1.0);
+        let step = 10.0 / extent;
+        // Arrows move the divider the way they point.
+        let step = if self.axis == Axis::Horizontal && this.rtl() {
+            -step
+        } else {
+            step
+        };
+        let next = match (self.axis, key) {
+            (Axis::Horizontal, Key::ArrowLeft) | (Axis::Vertical, Key::ArrowUp) => {
+                self.fraction - step
+            }
+            (Axis::Horizontal, Key::ArrowRight) | (Axis::Vertical, Key::ArrowDown) => {
+                self.fraction + step
+            }
+            (_, Key::Home) => 0.0,
+            (_, Key::End) => 1.0,
+            _ => return None,
+        };
+        Some(self.move_to(cx, next))
+    }
+}

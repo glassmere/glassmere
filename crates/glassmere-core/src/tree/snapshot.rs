@@ -36,7 +36,7 @@ impl Context {
             semantics: {
                 let mut semantics = node.semantics();
                 let key = match node.control {
-                    Control::Divider { .. } => Some("glassmere-splitter"),
+                    Control::Widget(ref widget) => widget.role_description(),
                     Control::DockFloat => Some("glassmere-dock-floating"),
                     Control::DockHandle { resize: false, .. } => Some("glassmere-dock-move"),
                     Control::DockHandle { resize: true, .. } => Some("glassmere-dock-resize"),
@@ -112,12 +112,6 @@ impl Context {
                     max: f64::from(max),
                     step: 10.0,
                 }),
-                Control::Divider { fraction, .. } => Some(NumericValue {
-                    value: f64::from(fraction) * 100.0,
-                    min: 0.0,
-                    max: 100.0,
-                    step: 1.0,
-                }),
                 _ => node.custom.as_ref().and_then(|widget| widget.semantics.numeric),
             },
             live: match node.control {
@@ -168,7 +162,7 @@ impl Context {
             invalid: node.field.as_ref().is_some_and(|field| field.error.is_some()),
             required: node.field.as_ref().is_some_and(|field| field.required),
             orientation: match node.control {
-                Control::Divider { axis, .. } => Some(axis),
+                Control::Widget(ref widget) => widget.orientation(),
                 Control::Sizer { .. } => Some(crate::Axis::Horizontal),
                 _ => None,
             },

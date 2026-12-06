@@ -83,7 +83,7 @@ pub use locale_format::{Date, DateStyle, LocaleFormat, Time, Weekday};
 #[cfg(feature = "std")]
 pub use mailbox::{Mailbox, MessageSender, message_channel};
 pub use messages::{BUILTIN_MESSAGES, MessageArg, Messages};
-pub use panes::{Axis, PopoverOptions, SplitOptions, TOOLTIP_DELAY, Tooltip, TooltipPlacement};
+pub use panes::{Axis, PopoverOptions, TOOLTIP_DELAY, Tooltip, TooltipPlacement};
 #[cfg(feature = "std")]
 pub use platform::{FileKind, FileRequest};
 pub use platform::{Menu, MenuEntry, Notification, Tray};
@@ -126,8 +126,8 @@ pub use ui::{
     AppBar, AreaBuilder, Autocomplete, Button, Calendar, Checkbox, Collapsible, ColorPicker,
     ComboBox, CommandPalette, DEFAULT_SWATCHES, DatePicker, DockOptions, DockPanel,
     DragSourceBuilder, DropTargetBuilder, FormField, GestureBuilder, Label, Link, Progress,
-    PropertyGrid, Radio, RangeSlider, Response, Spinner, Switch, Tab, TabStyle, TextInput,
-    TimeInput, Ui, WindowButtons, suggest,
+    PropertyGrid, Radio, RangeSlider, Response, Spinner, SplitOptions, Switch, Tab, TabStyle,
+    TextInput, TimeInput, Ui, WindowButtons, suggest,
 };
 pub use widget::{CustomWidget, GpuView, WidgetBuilder, WidgetInput};
 #[cfg(feature = "std")]

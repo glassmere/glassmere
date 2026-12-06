@@ -126,6 +126,18 @@ impl Context {
             .flatten()
     }
 
+    /// See [`WidgetKind::drag`].
+    pub(super) fn widget_drag(&mut self, id: NodeId, position: Point) -> Option<bool> {
+        self.with_widget(id, |widget, cx| widget.drag(cx, position))
+            .flatten()
+    }
+
+    /// See [`WidgetKind::take_number`].
+    pub(super) fn widget_take_number(&mut self, id: NodeId, number: f64) -> Option<bool> {
+        self.with_widget(id, |widget, cx| widget.take_number(cx, number))
+            .flatten()
+    }
+
     /// See [`WidgetKind::active_descendant`].
     pub(super) fn widget_active_descendant(&self, id: NodeId) -> Option<NodeId> {
         let Control::Widget(widget) = &self.nodes.get(&id)?.control else {
@@ -221,6 +233,19 @@ impl InputCx<'_> {
     /// Paints `id` again on the next frame.
     pub(crate) fn repaint(&mut self, id: NodeId) {
         self.context.invalidate_paint(id);
+    }
+
+    /// The widget of `id`, when it is a `T`, to change until the node is
+    /// declared again, such as a divider moved before the application has
+    /// answered. It is painted and reported again.
+    pub(crate) fn widget_mut<T: 'static>(&mut self, id: NodeId) -> Option<&mut T> {
+        self.context.nodes.get(&id)?;
+        self.context.pending |= Dirty::ACCESSIBILITY;
+        self.context.invalidate_paint(id);
+        match &mut live_mut(&mut self.context.nodes, id).control {
+            Control::Widget(widget) => (widget.as_mut() as &mut dyn Any).downcast_mut::<T>(),
+            _ => None,
+        }
     }
 
     /// Gives `id` the keyboard.

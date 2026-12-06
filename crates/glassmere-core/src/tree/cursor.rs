@@ -40,11 +40,12 @@ impl Context {
             return Cursor::Text;
         }
         match node.control {
-            Control::Divider {
-                axis: crate::Axis::Vertical,
-                ..
-            } => return Cursor::RowResize,
-            Control::Divider { .. } | Control::Sizer { .. } => return Cursor::ColResize,
+            Control::Widget(ref widget) => {
+                if let Some(cursor) = widget.cursor() {
+                    return cursor;
+                }
+            }
+            Control::Sizer { .. } => return Cursor::ColResize,
             _ => {}
         }
         // A scroll container is focusable for the keyboard and is not
