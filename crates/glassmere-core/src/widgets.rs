@@ -7,6 +7,7 @@
 pub(crate) mod calendar;
 pub(crate) mod checkbox;
 pub(crate) mod collapsible;
+pub(crate) mod collections;
 pub(crate) mod dock;
 pub(crate) mod mark;
 pub(crate) mod progress;

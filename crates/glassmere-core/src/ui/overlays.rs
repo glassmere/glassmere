@@ -189,7 +189,7 @@ impl<'a, M: 'static> Ui<'a, M> {
 
     /// `context_menu` whose picks go to `pick`.
     #[track_caller]
-    pub(super) fn context_menu_with(
+    pub(crate) fn context_menu_with(
         &mut self,
         items: &[MenuItem],
         style: Style,

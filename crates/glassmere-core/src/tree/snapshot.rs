@@ -171,8 +171,6 @@ impl Context {
             collection: match node.control {
                 Control::Collection { count, .. } => Some(CollectionInfo { item: None, index: 0, total: count, level: 0, column: None, columns: None, sort: None }),
                 Control::CollectionRow { item, index, total, depth, .. } => Some(CollectionInfo { item: Some(item), index, total, level: depth + 1, column: None, columns: None, sort: None }),
-                Control::Grid { rows, columns, .. } => Some(CollectionInfo { item: None, index: 0, total: rows, level: 0, column: None, columns: Some(columns), sort: None }),
-                Control::GridCell { row, column, sort, .. } => Some(CollectionInfo { item: None, index: row, total: 0, level: 0, column: Some(column), columns: None, sort }),
                 Control::Widget(ref widget) => widget.collection_info(),
                 _ => None,
             },

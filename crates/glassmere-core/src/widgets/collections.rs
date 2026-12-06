@@ -7,8 +7,10 @@
 //! - `editing`: cell editing in a data grid.
 //! - `columns`: column order, the column plan and a line of cells.
 
-use super::*;
-use super::{DragSourceBuilder, DropTargetBuilder};
+use crate::Style;
+use crate::controls::{Control, ControlUpdate};
+use crate::ui::*;
+use crate::ui::{DragSourceBuilder, DropTargetBuilder};
 // Needed where `core` lacks the method (the MSRV); unused where `core` has it.
 #[cfg(not(feature = "std"))]
 #[allow(
