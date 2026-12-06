@@ -35,9 +35,9 @@ use windows_sys::Win32::{
     UI::{
         Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
         WindowsAndMessaging::{
-            GetCursorPos, HTCLOSE, HTMAXBUTTON, HTMINBUTTON, SPI_GETCLIENTAREAANIMATION,
-            SystemParametersInfoW, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN,
-            WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE,
+            ASFW_ANY, AllowSetForegroundWindow, GetCursorPos, HTCLOSE, HTMAXBUTTON, HTMINBUTTON,
+            SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW, WM_NCHITTEST, WM_NCLBUTTONDBLCLK,
+            WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE,
         },
     },
 };
@@ -153,6 +153,13 @@ pub fn text_scale() -> Option<f32> {
         )
     } == ERROR_SUCCESS;
     (read && (100..=225).contains(&percent)).then(|| percent as f32 / 100.0)
+}
+
+/// Lets any process bring its window to the front while this one is in
+/// front, as a start that hands itself to a running instance does.
+pub fn allow_foreground() {
+    // SAFETY: takes a process id by value and touches no memory of ours.
+    unsafe { AllowSetForegroundWindow(ASFW_ANY) };
 }
 
 /// Gives a window without the system's frame the system's shadow, by

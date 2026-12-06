@@ -286,6 +286,9 @@ glassmere-core   field Keyframe::background: Option<Color>
 glassmere-core   field Keyframe::foreground: Option<Color>
 glassmere-core   field Keyframe::opacity: Option<f32>
 glassmere-core   field Keyframe::transform: Option<Transform>
+glassmere-core   field Launch::args: alloc::vec::Vec<std::ffi::OsString>
+glassmere-core   field Launch::directory: std::path::PathBuf
+glassmere-core   field Launch::files: alloc::vec::Vec<std::path::PathBuf>
 glassmere-core   field Marks::bold: bool
 glassmere-core   field Marks::code: bool
 glassmere-core   field Marks::italic: bool
@@ -592,6 +595,7 @@ glassmere-core   fn Animation::pulse(low: f32, milliseconds: u64) -> Self
 glassmere-core   fn Animation::repeat(mut self, repeat: Repeat) -> Self
 glassmere-core   fn Animation::spin(milliseconds: u64) -> Self
 glassmere-core   fn App::init(&mut self, _effects: &mut Effects<'_, Self::Message>) (provided)
+glassmere-core   fn App::launched_again(&mut self, _launch: crate::Launch, _effects: &mut Effects<'_, Self::Message>) (provided) #[cfg(feature = "std")]
 glassmere-core   fn App::save_state(&self) -> Option<String> (provided)
 glassmere-core   fn App::update(&mut self, message: Self::Message, effects: &mut Effects<'_, Self::Message>)
 glassmere-core   fn App::view(&self, ui: &mut Ui<'_, Self::Message>)
@@ -608,6 +612,7 @@ glassmere-core   fn AppDriver::declare<A: App<Message = M>>(&mut self, app: &A, 
 glassmere-core   fn AppDriver::frame<A: App<Message = M>>(&mut self, app: &mut A, context: &mut Context, size: Size, measurer: &mut impl TextMeasurer) -> FrameStats [impl<M: Clone + 'static> AppDriver<M>]
 glassmere-core   fn AppDriver::has_messages(&self) -> bool [impl<M: Clone + 'static> AppDriver<M>]
 glassmere-core   fn AppDriver::invalidate(&mut self) [impl<M: Clone + 'static> AppDriver<M>]
+glassmere-core   fn AppDriver::launched_again<A: App<Message = M>>(&mut self, app: &mut A, launch: crate::Launch) #[cfg(feature = "std")] [impl<M: Clone + 'static> AppDriver<M>]
 glassmere-core   fn AppDriver::new(wake: impl Fn() -> bool + Send + Sync + 'static) -> Self [impl<M: Clone + 'static> AppDriver<M>]
 glassmere-core   fn AppDriver::send(&mut self, message: M) [impl<M: Clone + 'static> AppDriver<M>]
 glassmere-core   fn AppDriver::take_windows(&mut self) -> (Vec<(WindowId, WindowRequest)>, Vec<WindowId>) [impl<M: Clone + 'static> AppDriver<M>]
@@ -939,6 +944,7 @@ glassmere-core   fn Keyframe::transform(mut self, transform: Transform) -> Self
 glassmere-core   fn Label::new(text: impl Into<String>) -> Self
 glassmere-core   fn Label::selectable(mut self) -> Self
 glassmere-core   fn Label::style(mut self, style: Style) -> Self
+glassmere-core   fn Launch::new(args: alloc::vec::Vec<std::ffi::OsString>, directory: std::path::PathBuf) -> Self #[cfg(feature = "std")]
 glassmere-core   fn Link::enabled(mut self, enabled: bool) -> Self [impl<M> Link<M>]
 glassmere-core   fn Link::new(text: impl Into<String>) -> Self [impl<M> Link<M>]
 glassmere-core   fn Link::on_click(mut self, message: M) -> Self [impl<M> Link<M>]
@@ -2137,6 +2143,7 @@ glassmere-core struct ItemId #[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord
 glassmere-core struct ItemOrder #[derive(Clone, Debug, Default)] (private fields)
 glassmere-core struct Keyframe #[derive(Clone, Copy, Debug, Default, PartialEq)]
 glassmere-core struct Label #[derive(Clone, Debug, Default)] (private fields)
+glassmere-core struct Launch #[cfg(feature = "std")] #[derive(Clone, Debug, Default, Eq, PartialEq)] #[non_exhaustive]
 glassmere-core struct Link<M = ()> #[derive(Clone, Debug)] (private fields)
 glassmere-core struct ListState #[derive(Clone, Debug, Default)] (private fields)
 glassmere-core struct Mailbox<T> #[cfg(feature = "std")] (private fields)
@@ -2337,6 +2344,7 @@ glassmere-core use Key = tree::Key
 glassmere-core use Keyframe = animation::Keyframe
 glassmere-core use LAYER_AREA = tree::diagnostics::LAYER_AREA
 glassmere-core use Label = ui::Label
+glassmere-core use Launch = window::Launch #[cfg(feature = "std")]
 glassmere-core use Length = style::Length
 glassmere-core use Link = ui::Link
 glassmere-core use ListModel = collection::ListModel
@@ -2861,6 +2869,7 @@ glassmere-winit   field AppOptions::placement: Placement
 glassmere-winit   field AppOptions::pressable_cursor: glassmere_core::Cursor
 glassmere-winit   field AppOptions::reduced_motion: bool
 glassmere-winit   field AppOptions::resizable: bool
+glassmere-winit   field AppOptions::single_instance: bool
 glassmere-winit   field AppOptions::size: Size
 glassmere-winit   field AppOptions::stylesheet: Option<PathBuf>
 glassmere-winit   field AppOptions::theme: ThemeChoice
@@ -3076,6 +3085,7 @@ glassmere-win32   variant CaptionInput::Hover(i32, i32)
 glassmere-win32   variant CaptionInput::Left
 glassmere-win32   variant CaptionInput::Up(i32, i32)
 glassmere-win32 enum CaptionInput #[derive(Clone, Copy, Debug, Eq, PartialEq)] #[non_exhaustive]
+glassmere-win32 fn allow_foreground()
 glassmere-win32 fn animations_disabled() -> Option<bool>
 glassmere-win32 fn attach(window: isize) -> Option<Caption>
 glassmere-win32 fn attach_menu(window: isize, menu: Menu, dark: bool) -> Option<MenuBar> #[cfg(feature = "menu")]

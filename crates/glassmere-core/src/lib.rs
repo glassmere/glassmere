@@ -129,6 +129,8 @@ pub use ui::{
     Switch, TabStyle, TextInput, Ui, WindowButtons, suggest,
 };
 pub use widget::{CustomWidget, GpuView, WidgetBuilder, WidgetInput};
+#[cfg(feature = "std")]
+pub use window::Launch;
 pub use window::{
     MAX_ZOOM, MIN_ZOOM, ResizeEdge, WindowCommand, WindowId, WindowInfo, WindowRequest, ZOOM_STEPS,
     zoom_step,

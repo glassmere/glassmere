@@ -1,8 +1,8 @@
 use glassmere::{
     App, AppOptions, Color, Command, DragPayload, DragSourceBuilder, DropKind, DropTargetBuilder,
-    Effects, GridColumn, GridModel, GridMsg, GridState, ItemId, ItemOrder, Key, Label, Length,
-    ListModel, ListState, RowHeights, Shortcut, ShortcutKey, Size, SortDirection, Style, TextWrap,
-    TreeItem, TreeModel, Ui, VirtualListOptions, WindowId, WindowRequest, run,
+    Effects, GridColumn, GridModel, GridMsg, GridState, ItemId, ItemOrder, Key, Label, Launch,
+    Length, ListModel, ListState, RowHeights, Shortcut, ShortcutKey, Size, SortDirection, Style,
+    TextWrap, TreeItem, TreeModel, Ui, VirtualListOptions, WindowId, WindowRequest, run,
 };
 use std::{sync::mpsc::TrySendError, thread, time::Duration};
 
@@ -161,6 +161,19 @@ struct Application {
     details: Option<WindowId>,
 }
 
+/// The names of `paths`, as the file target lists them.
+fn file_names(paths: &[std::path::PathBuf]) -> Vec<String> {
+    paths
+        .iter()
+        .map(|path| {
+            path.file_name().map_or_else(
+                || path.display().to_string(),
+                |name| name.to_string_lossy().into_owned(),
+            )
+        })
+        .collect()
+}
+
 impl Application {
     fn open_details(&mut self, effects: &mut Effects<'_, Message>) {
         if self.details.is_some() {
@@ -191,6 +204,14 @@ impl App for Application {
         });
         if self.smoke {
             self.open_details(effects);
+        }
+    }
+
+    /// Started again with files, for example by double-clicking one: the
+    /// files land in the file target, as a drop would.
+    fn launched_again(&mut self, launch: Launch, _effects: &mut Effects<'_, Message>) {
+        if !launch.files.is_empty() {
+            self.files = file_names(&launch.files);
         }
     }
 
@@ -247,15 +268,7 @@ impl App for Application {
             }
             Message::Files(payload) => {
                 if let DragPayload::Files(paths) = payload {
-                    self.files = paths
-                        .iter()
-                        .map(|path| {
-                            path.file_name().map_or_else(
-                                || path.display().to_string(),
-                                |name| name.to_string_lossy().into_owned(),
-                            )
-                        })
-                        .collect();
+                    self.files = file_names(&paths);
                 }
             }
             Message::Linked(payload) => {
@@ -565,6 +578,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             // this in its configuration directory; the example uses the
             // temporary one so as to leave nothing behind elsewhere.
             window_state: Some(std::env::temp_dir().join("glassmere-application-window")),
+            // Starting it again brings this window forward instead of opening
+            // a second one. Smoke runs may overlap, so they each run.
+            single_instance: !smoke,
             ..AppOptions::default()
         },
         Application {

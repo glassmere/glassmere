@@ -51,8 +51,24 @@ pub(crate) fn run_single(
     setup: impl FnOnce(WakeHandle) -> (View, Option<Box<dyn Hosting>>),
 ) -> Result<()> {
     diagnostics::checkpoint("process", None);
+    // Before the event loop: a start that hands itself over opens nothing.
+    let instance = match options
+        .single_instance
+        .then(|| crate::instance::claim(&options.resolved_app_id()))
+        .flatten()
+    {
+        Some(crate::instance::Claim::Handed) => return Ok(()),
+        Some(crate::instance::Claim::First(instance)) => Some(instance),
+        None => None,
+    };
     let event_loop = EventLoop::<UserEvent>::with_user_event().build()?;
     let proxy = event_loop.create_proxy();
+    if let Some(instance) = instance {
+        let proxy = proxy.clone();
+        instance.serve(move |arrival| {
+            let _ = proxy.send_event(UserEvent::Launched(arrival));
+        });
+    }
     let wake = WakeHandle::new(proxy.clone());
     // Linux: ask the desktop in the background while the adapter is
     // enumerated, so the first frame is normally right.
@@ -138,6 +154,8 @@ pub(crate) trait Hosting {
     fn take_requests(&mut self) -> AppRequests;
     /// The windows whose view a batch made due, which need a frame.
     fn due(&self) -> Vec<AppWindow>;
+    /// The application was started again; see `App::launched_again`.
+    fn launched_again(&mut self, launch: glassmere_core::Launch);
     /// A window is gone; its pacing goes with it. `by_app` when `update`
     /// closed it, otherwise the app is told and its answer is a request.
     fn closed(&mut self, window: AppWindow, by_app: bool);
@@ -193,6 +211,18 @@ struct AppHost<A: App> {
 }
 
 impl<A: App> Hosting for AppHost<A> {
+    fn launched_again(&mut self, launch: glassmere_core::Launch) {
+        let mut shared = self.shared.borrow_mut();
+        let shared = &mut *shared;
+        shared.driver.launched_again(&mut shared.app, launch);
+        let (opened, closed) = shared.driver.take_windows();
+        shared.opened.extend(opened);
+        shared.closed.extend(closed);
+        for pacing in shared.windows.values_mut() {
+            pacing.invalidate();
+        }
+    }
+
     fn open_view(&self, window: AppWindow) -> View {
         self.shared.borrow_mut().windows.entry(window).or_default();
         Box::new(WindowView {
@@ -926,6 +956,19 @@ impl Desktop {
         self.schedule(event_loop);
     }
 
+    /// A later start handed itself over: the main window comes to the front,
+    /// out of the taskbar if it was minimized, and the application is told.
+    fn launched_again(&mut self, arrival: crate::instance::Arrival) {
+        let main = self.app_windows.get(&MAIN).copied().unwrap_or(WindowKey(1));
+        if let Some(state) = self.windows.get(&main).and_then(|app| app.state.as_ref()) {
+            state.window.set_minimized(false);
+            state.window.focus_window();
+        }
+        if let Some(hosting) = self.hosting.as_mut() {
+            hosting.launched_again(glassmere_core::Launch::new(arrival.args, arrival.directory));
+        }
+    }
+
     /// Carries out what `update` asked for: the windows it closes, then the
     /// windows it opens.
     fn apply_app_requests(&mut self, event_loop: &ActiveEventLoop) {
@@ -1226,6 +1269,7 @@ impl ApplicationHandler<UserEvent> for Desktop {
                     app.request_redraw();
                 }
             }
+            UserEvent::Launched(arrival) => self.launched_again(arrival),
             UserEvent::Accessibility(event) => {
                 if let Some(key) = self.window_key(event.window_id) {
                     self.windows

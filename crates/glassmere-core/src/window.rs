@@ -188,3 +188,39 @@ pub(crate) mod caption {
     pub(crate) const CLOSE_HOVER: Color = Color::rgb(196, 43, 28);
     pub(crate) const CLOSE_PRESSED: Color = Color::rgb(155, 35, 23);
 }
+
+/// The application was started again while it was running, with
+/// `AppOptions::single_instance`: the second start ended at once and handed
+/// what it was started with to this one, as `App::launched_again`.
+#[cfg(feature = "std")]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Launch {
+    /// The command line arguments of the second start, without the program.
+    pub args: alloc::vec::Vec<std::ffi::OsString>,
+    /// The directory the second start ran in, which relative arguments are
+    /// relative to.
+    pub directory: std::path::PathBuf,
+    /// The arguments that name something on disk, made absolute against
+    /// `directory`: what an association or a drop on the executable opens,
+    /// as `Ui::opened_files` is for the first start.
+    pub files: alloc::vec::Vec<std::path::PathBuf>,
+}
+
+#[cfg(feature = "std")]
+impl Launch {
+    /// A launch with these arguments, run in `directory`. `files` are the
+    /// arguments that, joined to `directory`, exist.
+    pub fn new(args: alloc::vec::Vec<std::ffi::OsString>, directory: std::path::PathBuf) -> Self {
+        let files = args
+            .iter()
+            .map(|arg| directory.join(arg))
+            .filter(|path| path.exists())
+            .collect();
+        Self {
+            args,
+            directory,
+            files,
+        }
+    }
+}
