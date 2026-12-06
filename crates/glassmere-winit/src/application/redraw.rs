@@ -10,7 +10,7 @@ use crate::{
     startup::report_startup,
     window::{Frame, Painter, Presented},
 };
-use glassmere_core::Context;
+use glassmere_core::{Context, Event};
 use glassmere_render_wgpu::Renderer;
 use glassmere_scene::{Point, Primitive, Scene, Size};
 use std::time::{Duration, Instant};
@@ -60,7 +60,32 @@ impl Application {
         }
     }
 
+    /// Takes the context's zoom, which `Effects::set_zoom` and the zoom
+    /// keys change: the window draws at the system's scale times it. The
+    /// pointer stays where it is on the screen, which is somewhere else in
+    /// the view's coordinates now, so the context is told where.
+    fn follow_zoom(&mut self) {
+        let zoom = f64::from(self.context.zoom());
+        let Some(state) = self.state.as_mut() else {
+            return;
+        };
+        if state.zoom == zoom {
+            return;
+        }
+        let kept = (state.zoom / zoom) as f32;
+        state.zoom = zoom;
+        self.accessibility_requested = true;
+        self.pointer = Point {
+            x: self.pointer.x * kept,
+            y: self.pointer.y * kept,
+        };
+        if self.pointer_inside {
+            self.input(Event::PointerMoved(self.pointer));
+        }
+    }
+
     pub(super) fn redraw(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
+        self.follow_zoom();
         let Some(state) = self.state.as_mut() else {
             return Ok(());
         };
@@ -70,20 +95,6 @@ impl Application {
         }
         let frame_started = Instant::now();
         let _frame_span = tracing::trace_span!("glassmere.frame").entered();
-        // `Effects::set_zoom` and the zoom keys change the context's zoom;
-        // the window draws at the system scale times that zoom.
-        let zoom = f64::from(self.context.zoom());
-        if state.zoom != zoom {
-            // The pointer stays where it is on the screen, which is
-            // somewhere else in the view's coordinates now.
-            let kept = (state.zoom / zoom) as f32;
-            self.pointer = Point {
-                x: self.pointer.x * kept,
-                y: self.pointer.y * kept,
-            };
-            state.zoom = zoom;
-            self.accessibility_requested = true;
-        }
         let scale = state.scale() as f32;
         let shared_renderer = state.renderer.clone();
         let mut shared = shared_renderer.borrow_mut();

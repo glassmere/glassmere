@@ -85,8 +85,10 @@ pub const ZOOM_STEPS: [f32; 13] = [
 ];
 
 /// The zoom one step in from `zoom`, bigger when `bigger`: the next of
-/// [`ZOOM_STEPS`], or the last one at either end.
+/// [`ZOOM_STEPS`], or the last one at either end. A zoom that is not a
+/// finite number steps from 1.0, as `Context::set_zoom` takes it to be.
 pub fn zoom_step(zoom: f32, bigger: bool) -> f32 {
+    let zoom = if zoom.is_finite() { zoom } else { 1.0 };
     if bigger {
         ZOOM_STEPS
             .into_iter()

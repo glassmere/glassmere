@@ -452,7 +452,7 @@ impl WindowState {
             window,
             ime_target: None,
             ime_enabled: false,
-            zoom: source.zoom,
+            zoom: 1.0,
         })
     }
 }
@@ -844,6 +844,18 @@ impl Desktop {
                 } else {
                     let theme = app.state.as_ref().and_then(|state| state.window.theme());
                     app.system_theme(theme);
+                }
+                // The new window opens at the zoom its owner, or else any
+                // window, has, so its first frame is not laid out at 100%.
+                let zoom = owner
+                    .and_then(|owner| self.windows.get(&owner))
+                    .or_else(|| self.windows.values().next())
+                    .map(|window| window.context.zoom());
+                if let Some(zoom) = zoom {
+                    app.context.set_zoom(zoom);
+                    if let Some(state) = &mut app.state {
+                        state.zoom = f64::from(app.context.zoom());
+                    }
                 }
                 if let Err(error) = app.load_stylesheet() {
                     self.error = Some(error.into());

@@ -78,6 +78,11 @@ fn zoom_steps_walk_the_list_and_stop_at_the_ends() {
     assert_eq!(zoom_step(1.05, false), 1.0);
     assert_eq!(zoom_step(MAX_ZOOM, true), MAX_ZOOM);
     assert_eq!(zoom_step(MIN_ZOOM, false), MIN_ZOOM);
+    assert_eq!(
+        zoom_step(f32::NAN, true),
+        1.1,
+        "not a number steps from 1.0"
+    );
     let mut zoom = MIN_ZOOM;
     let mut seen = vec![zoom];
     while zoom < MAX_ZOOM {

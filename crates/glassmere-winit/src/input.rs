@@ -463,6 +463,7 @@ impl Application {
         }
         if self.options.zoom_keys
             && event.state == ElementState::Pressed
+            && !self.context.composing_text()
             && let Some(zoom) = zoom_key(&event.logical_key, self.modifiers)
         {
             let now = self.context.zoom();
