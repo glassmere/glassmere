@@ -128,8 +128,8 @@ pub use ui::{
     AppBar, AreaBuilder, Autocomplete, Button, Calendar, Checkbox, Collapsible, ColorPicker,
     ComboBox, CommandPalette, DEFAULT_SWATCHES, DatePicker, DockOptions, DockPanel,
     DragSourceBuilder, DropTargetBuilder, FormField, GestureBuilder, Label, Link, Progress,
-    PropertyGrid, Radio, RangeSlider, Response, Spinner, Switch, TabStyle, TextInput, Ui,
-    WindowButtons, suggest,
+    PropertyGrid, Radio, RangeSlider, Response, Spinner, Switch, TabStyle, TextInput, TimeInput,
+    Ui, WindowButtons, suggest,
 };
 pub use widget::{CustomWidget, GpuView, WidgetBuilder, WidgetInput};
 #[cfg(feature = "std")]

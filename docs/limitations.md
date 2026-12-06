@@ -74,7 +74,7 @@ What does not work, is partial, or has not been tried. Grouped by area.
 
 ## Dates
 
-- A date is picked from the calendar and not typed, so there is no typed date entry. There is no time picker, no range selection (a range is two pickers, the second with a `min`), no week numbers and no other calendar system than the proleptic Gregorian one.
+- `Ui::date_input` reads a typed date as three numbers in the order the locale writes its short dates, or as year, month and day; it does not read month names or digits other than ASCII ones. `Ui::time_input` reads hours, minutes and seconds with `:` or `.`, and `am` and `pm` in English only, after the time; with an installed format it lists times as the locale writes them, which in English includes `AM` and `PM`. There is no range selection (a range is two pickers, the second with a `min`), no week numbers and no other calendar system than the proleptic Gregorian one.
 - The framework has no clock, so the application tells a calendar or a date picker what today is with `today`. Without it nothing is marked, and a calendar with no selection, no `today` and no `min` starts at January 2000. A screen reader is not told which day is today.
 - A date picker is a combo box to assistive technology, which announces its popup as a list box although the popup is a dialog holding a grid.
 

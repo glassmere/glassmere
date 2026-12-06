@@ -76,7 +76,20 @@ impl<'a, M: 'static> Ui<'a, M> {
         value: Option<Date>,
         on_change: impl Fn(Date) -> M + 'static,
     ) -> Response<'a> {
-        let picker = picker.into();
+        self.date_picker_shown(picker.into(), value, "", on_change)
+    }
+
+    /// [`date_picker`](Self::date_picker) showing `shown` in place of the
+    /// date, when it is not empty: the calendar button of a typed date
+    /// field shows only its mark.
+    #[track_caller]
+    pub(super) fn date_picker_shown(
+        &mut self,
+        picker: DatePicker,
+        value: Option<Date>,
+        shown: &str,
+        on_change: impl Fn(Date) -> M + 'static,
+    ) -> Response<'a> {
         let key = self.next_key();
         // A date that does not exist is the nearest that does, so that a
         // locale's formatting never sees one.
@@ -90,7 +103,11 @@ impl<'a, M: 'static> Ui<'a, M> {
             None => picker.placeholder.as_str(),
         };
         let response = self.push(Element {
-            text: format!("{text}  ▾"),
+            text: if shown.is_empty() {
+                format!("{text}  ▾")
+            } else {
+                String::from(shown)
+            },
             style,
             enabled: self.enabled,
             children,

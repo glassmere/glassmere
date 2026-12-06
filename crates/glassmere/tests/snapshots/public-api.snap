@@ -1302,6 +1302,12 @@ glassmere-core   fn Theme::dark() -> Self
 glassmere-core   fn Theme::light() -> Self
 glassmere-core   fn Theme::set_token(&mut self, name: &str, color: Color) -> bool
 glassmere-core   fn Theme::token(&self, name: &str) -> Option<Color>
+glassmere-core   fn Time::new(hour: u8, minute: u8, second: u8) -> Option<Time>
+glassmere-core   fn TimeInput::new(label: impl Into<String>) -> Self
+glassmere-core   fn TimeInput::placeholder(mut self, placeholder: impl Into<String>) -> Self
+glassmere-core   fn TimeInput::seconds(mut self, seconds: bool) -> Self
+glassmere-core   fn TimeInput::step(mut self, minutes: u16) -> Self
+glassmere-core   fn TimeInput::style(mut self, style: Style) -> Self
 glassmere-core   fn Toast::action(mut self, label: impl Into<String>) -> Self
 glassmere-core   fn Toast::duration(mut self, duration: Duration) -> Self
 glassmere-core   fn Toast::error(text: impl Into<String>) -> Self
@@ -1361,6 +1367,7 @@ glassmere-core   fn Ui::context(&self) -> &crate::Context [impl<'a, M: 'static> 
 glassmere-core   fn Ui::context_menu(&mut self, items: &[MenuItem], style: Style, on_pick: impl Fn(usize) -> M + 'static, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::custom(&mut self, style: Style, widget: CustomWidget, on_click: M) -> Response<'a> #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::data_grid(&mut self, model: &impl GridModel, state: &GridState, options: VirtualListOptions, on: impl Fn(GridMsg) -> Msg + 'static) #[track_caller] [impl<'a, Msg: 'static> Ui<'a, Msg>]
+glassmere-core   fn Ui::date_input(&mut self, picker: impl Into<DatePicker>, value: Option<Date>, on_change: impl Fn(Option<Date>) -> M + 'static) -> Response<'a> #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::date_picker(&mut self, picker: impl Into<DatePicker>, value: Option<Date>, on_change: impl Fn(Date) -> M + 'static) -> Response<'a> #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::dialog(&mut self, key: impl Into<String>, open: bool, options: crate::DialogOptions, on_open: impl Fn(bool) -> M + 'static, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::dock(&mut self, layout: &DockLayout, panels: &[DockPanel], options: DockOptions, on: impl Fn(DockAction) -> M + 'static, content: impl FnMut(&mut Ui<'_, M>, &str)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
@@ -1420,6 +1427,7 @@ glassmere-core   fn Ui::text_area(&mut self, document: &TextDocument, options: C
 glassmere-core   fn Ui::text_input(&mut self, input: impl Into<TextInput<M>>, value: &str, on_change: impl Fn(String) -> M + 'static) -> Response<'a> #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::text_style(&self) -> glassmere_scene::TextStyle [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::theme(&self) -> &crate::Theme #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
+glassmere-core   fn Ui::time_input(&mut self, input: impl Into<TimeInput>, value: Option<Time>, on_change: impl Fn(Option<Time>) -> M + 'static) -> Response<'a> #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::title_bar(&mut self, style: Style, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::toast_sender(&self) -> ToastSender #[cfg(feature = "std")] #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::tool_button(&mut self, command: &crate::Command, message: M) -> Response<'a> #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
@@ -1975,6 +1983,7 @@ glassmere-core impl Default for RichEditorOptions
 glassmere-core impl Default for SplitOptions
 glassmere-core impl Default for Style
 glassmere-core impl Default for TextDocument #[cfg(feature = "std")]
+glassmere-core impl Default for TimeInput
 glassmere-core impl Default for Toast
 glassmere-core impl Default for Transform
 glassmere-core impl Default for VirtualListOptions
@@ -1993,6 +2002,7 @@ glassmere-core impl From<&String> for Radio
 glassmere-core impl From<&String> for RangeSlider
 glassmere-core impl From<&String> for Spinner
 glassmere-core impl From<&String> for Switch
+glassmere-core impl From<&String> for TimeInput
 glassmere-core impl From<&String> for Tooltip
 glassmere-core impl From<&str> for Calendar
 glassmere-core impl From<&str> for Checkbox
@@ -2008,6 +2018,7 @@ glassmere-core impl From<&str> for Radio
 glassmere-core impl From<&str> for RangeSlider
 glassmere-core impl From<&str> for Spinner
 glassmere-core impl From<&str> for Switch
+glassmere-core impl From<&str> for TimeInput
 glassmere-core impl From<&str> for Tooltip
 glassmere-core impl From<Cow<'_, str>> for Tooltip
 glassmere-core impl From<String> for Calendar
@@ -2024,6 +2035,7 @@ glassmere-core impl From<String> for Radio
 glassmere-core impl From<String> for RangeSlider
 glassmere-core impl From<String> for Spinner
 glassmere-core impl From<String> for Switch
+glassmere-core impl From<String> for TimeInput
 glassmere-core impl From<String> for Tooltip
 glassmere-core impl From<alloc::borrow::Cow<'_, str>> for Calendar
 glassmere-core impl From<alloc::borrow::Cow<'_, str>> for Checkbox
@@ -2038,6 +2050,7 @@ glassmere-core impl From<alloc::borrow::Cow<'_, str>> for Radio
 glassmere-core impl From<alloc::borrow::Cow<'_, str>> for RangeSlider
 glassmere-core impl From<alloc::borrow::Cow<'_, str>> for Spinner
 glassmere-core impl From<alloc::borrow::Cow<'_, str>> for Switch
+glassmere-core impl From<alloc::borrow::Cow<'_, str>> for TimeInput
 glassmere-core impl From<f32> for MessageArg
 glassmere-core impl From<f64> for MessageArg
 glassmere-core impl From<i16> for MessageArg
@@ -2232,6 +2245,7 @@ glassmere-core struct TextInput<M = ()> #[derive(Clone, Debug)] (private fields)
 glassmere-core struct TextSelection #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 glassmere-core struct Theme #[derive(Clone, Debug, PartialEq)]
 glassmere-core struct Time #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+glassmere-core struct TimeInput #[derive(Clone, Debug, PartialEq)] (private fields)
 glassmere-core struct Toast #[derive(Clone, Debug, PartialEq)]
 glassmere-core struct ToastAction #[derive(Clone, Debug, Eq, PartialEq)]
 glassmere-core struct ToastId #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)] (private fields)
@@ -2480,6 +2494,7 @@ glassmere-core use TextStyle = glassmere_scene::TextStyle
 glassmere-core use TextWrap = glassmere_scene::TextWrap
 glassmere-core use Theme = theme::Theme
 glassmere-core use Time = locale_format::Time
+glassmere-core use TimeInput = ui::TimeInput
 glassmere-core use Toast = toast::Toast
 glassmere-core use ToastAction = toast::ToastAction
 glassmere-core use ToastId = toast::ToastId

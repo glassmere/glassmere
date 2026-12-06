@@ -110,6 +110,7 @@ pub const BUILTIN_MESSAGES: &[(&str, &str)] = &[
     ("glassmere-color-brightness", "Brightness"),
     ("glassmere-color-opacity", "Opacity"),
     ("glassmere-color-hex", "Hex code"),
+    ("glassmere-date-calendar", "Calendar"),
     ("glassmere-calendar-title", "{ $month } { $year }"),
     ("glassmere-calendar-previous", "Previous month"),
     ("glassmere-calendar-next", "Next month"),
