@@ -1313,6 +1313,9 @@ impl ApplicationHandler<UserEvent> for Desktop {
             self.finish(event_loop);
         }
         for id in crate::platform::chosen_commands() {
+            for app in self.windows.values_mut() {
+                app.native_command_chosen(&id);
+            }
             // A menu belongs to the application, so the command goes to the
             // window that has the keyboard, or to the first one.
             let target = self

@@ -79,6 +79,7 @@ impl Application {
         if let Some(tray) = self.context.take_tray() {
             self.tray = None;
             self.tray = tray.as_ref().and_then(platform::NativeTray::install);
+            self.declared_tray = tray;
         }
         if let Some(request) = self.context.take_file_request()
             && let Some(state) = &self.state
@@ -87,6 +88,27 @@ impl Application {
             let paths = platform::choose_files(&window, request);
             self.context.set_chosen_files(paths);
             self.request_redraw();
+        }
+    }
+
+    /// A command was chosen in a native menu. A check item there flips its
+    /// own mark when it is chosen, whatever the application then decides, so
+    /// a menu or tray that holds it as a check item is installed again from
+    /// what the view declares: the mark always shows the application's state.
+    pub(crate) fn native_command_chosen(&mut self, id: &str) {
+        if self
+            .declared_menu
+            .as_ref()
+            .is_some_and(|menu| platform::is_check_item(&menu.entries, id))
+        {
+            self.menu = None;
+            self.menu_attempted = false;
+        }
+        if let Some(tray) = &self.declared_tray
+            && platform::is_check_item(&tray.menu.entries, id)
+        {
+            self.tray = None;
+            self.tray = platform::NativeTray::install(tray);
         }
     }
 

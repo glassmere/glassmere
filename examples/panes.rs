@@ -24,12 +24,15 @@ fn icon(svg: &[u8]) -> Icon {
 
 /// The editor's context menu, shared by the view and the `Menu` message: a
 /// row with an icon, a check item, and rows whose labels line up with them.
-fn editor_menu(wrap: bool) -> [MenuItem; 6] {
+/// The icon is decoded once, in `main`: a decode is a new image each time,
+/// and a menu with a new image differs from the one before.
+fn editor_menu(find: &Icon, wrap: bool) -> [MenuItem; 7] {
     [
-        MenuItem::new("Find").icon(icon(include_bytes!("assets/search.svg"))),
+        MenuItem::new("Find").icon(find.clone()),
         MenuItem::new("Word wrap").checked(wrap),
         MenuItem::separator(),
         MenuItem::new("Copy"),
+        MenuItem::new("Paste"),
         MenuItem::disabled("Cut"),
         MenuItem::new("Delete"),
     ]
@@ -45,6 +48,7 @@ struct Panes {
     last_menu: String,
     closed: u32,
     wrap: bool,
+    find_icon: Icon,
 }
 
 impl App for Panes {
@@ -66,7 +70,9 @@ impl App for Panes {
             Msg::Share(open) => self.share = open,
             Msg::Link(link) => self.link = link,
             Msg::Menu(choice) => {
-                self.last_menu = editor_menu(self.wrap)[choice].label.clone();
+                self.last_menu = editor_menu(&self.find_icon, self.wrap)[choice]
+                    .label
+                    .clone();
                 if self.last_menu == "Word wrap" {
                     self.wrap = !self.wrap;
                 }
@@ -194,7 +200,7 @@ impl App for Panes {
                                 Msg::EditorSplit,
                                 |ui| {
                                     ui.context_menu(
-                                        &editor_menu(self.wrap),
+                                        &editor_menu(&self.find_icon, self.wrap),
                                         editor_area.clone(),
                                         Msg::Menu,
                                         |ui| {
@@ -279,6 +285,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             last_menu: String::from("none"),
             closed: 0,
             wrap: true,
+            find_icon: icon(include_bytes!("assets/search.svg")),
         },
     )
 }

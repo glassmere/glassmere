@@ -105,8 +105,9 @@ pub struct Command {
     /// Fires only while the focus is inside the focus scope, dialog or popover
     /// that declares it. A command without one is the window's.
     pub scoped: bool,
-    /// The picture beside it in a menu and in a native menu, which takes
-    /// raster images only. `None` unless set.
+    /// The picture beside it in a menu. A native menu shows it too when it is
+    /// a raster image kept in its own colours (`ImageTint::None`) and the
+    /// command is not a check item. `None` unless set.
     pub icon: Option<crate::Icon>,
     /// Whether it is a toggle, such as "Show sidebar", and whether it is on:
     /// a menu shows a check mark for `Some(true)`, and a native menu makes

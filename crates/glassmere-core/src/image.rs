@@ -92,6 +92,11 @@ impl ImageOptions {
 /// icons such as an SVG icon set and follows the theme and the disabled
 /// state; [`Icon::tint`] with [`ImageTint::None`] keeps the image's own
 /// colours, for a raster or full-colour one.
+///
+/// Make each icon once, such as when the application starts, and clone it
+/// into the view: an image is equal only to itself, so one decoded again in
+/// every view is a new icon each time, and the menu or tab that holds it is
+/// redrawn, and a native menu built again, on every frame.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Icon {
     image: Image,

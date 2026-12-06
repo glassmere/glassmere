@@ -87,6 +87,9 @@ pub(crate) struct Application {
     motion_seen: usize,
     /// The platform's tray icon, kept alive while it is shown.
     tray: Option<platform::NativeTray>,
+    /// The tray the view declared last, to install again after a native
+    /// check item was chosen.
+    declared_tray: Option<glassmere_core::Tray>,
     /// Where Windows is told the application's own maximize button is, so
     /// that it offers its snap layouts over it.
     #[cfg(windows)]
@@ -159,6 +162,7 @@ impl Application {
             families_seen: std::collections::HashSet::new(),
             motion_seen,
             tray: None,
+            declared_tray: None,
             #[cfg(windows)]
             caption: None,
             profile_gpu: false,
