@@ -43,6 +43,8 @@ mod property_grid;
 pub use property_grid::PropertyGrid;
 mod areas;
 mod bars;
+mod color;
+pub use color::{ColorPicker, DEFAULT_SWATCHES};
 mod form;
 pub(crate) use form::FieldNote;
 pub use form::FormField;

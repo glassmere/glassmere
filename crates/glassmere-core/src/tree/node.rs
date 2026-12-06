@@ -378,7 +378,8 @@ impl Node {
                 | Control::TextArea { label, .. }
                 | Control::RichEditor { label, .. }
                 | Control::Grid { label, .. }
-                | Control::DatePicker { label, .. } => label.clone(),
+                | Control::DatePicker { label, .. }
+                | Control::ColorPicker { label } => label.clone(),
                 Control::DragSource { label, .. } | Control::DropTarget { label, .. } => {
                     label.clone()
                 }

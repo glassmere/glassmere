@@ -14,6 +14,8 @@ enum Msg {
     Notify(bool),
     Volume(f64),
     Zoom(f32),
+    Ink(Color),
+    PickInk(bool),
 }
 
 struct Theming {
@@ -23,6 +25,9 @@ struct Theming {
     notify: bool,
     saves: u32,
     deleted: u32,
+    /// The colour of the inherited text, until one is picked the accent.
+    ink: Option<Color>,
+    picking: bool,
 }
 
 impl App for Theming {
@@ -38,6 +43,8 @@ impl App for Theming {
             Msg::Notify(notify) => self.notify = notify,
             Msg::Volume(volume) => self.volume = volume,
             Msg::Zoom(zoom) => effects.set_zoom(zoom),
+            Msg::Ink(ink) => self.ink = Some(ink),
+            Msg::PickInk(open) => self.picking = open,
         }
     }
 
@@ -72,7 +79,7 @@ impl App for Theming {
         let inherited = Style {
             gap: 8.0,
             font_family: Some(FontFamily::Serif),
-            foreground: Some(theme.accent),
+            foreground: Some(self.ink.unwrap_or(theme.accent)),
             ..panel.clone()
         };
         // A margin keeps the swatches apart without a gap in the row, and the
@@ -149,8 +156,13 @@ impl App for Theming {
                 );
                 ui.label(Label::new("class danger extends primary { background: #dc2626 }").style(code));
             });
+            let ink = self.ink.unwrap_or(theme.accent);
             ui.container(inherited, |ui| {
-                ui.label(Label::new("Inherited text properties").style(bold.clone()));
+                ui.row(Style::default().gap(12.0), |ui| {
+                    ui.label(Label::new("Inherited text properties").style(bold.clone()));
+                    // A swatch that opens a colour picker below it.
+                    ui.color_button("Text colour", ink, self.picking, Msg::PickInk, Msg::Ink);
+                });
                 ui.label("This label sets nothing: serif and accent color come from the container.");
                 ui.label(Label::new("This one overrides the size only.").style(Style {
                     font_size: Some(22.0),
@@ -292,6 +304,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             notify: true,
             saves: 0,
             deleted: 0,
+            ink: None,
+            picking: false,
         },
     )
 }

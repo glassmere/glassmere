@@ -637,6 +637,12 @@ impl Context {
         })
     }
 
+    /// Where a slider's thumb is now: the value it was declared with, or
+    /// the one the user moved it to since.
+    pub(crate) fn slider_number(&self, id: NodeId) -> Option<f64> {
+        Some(self.nodes.get(&id)?.slider()?.0.value)
+    }
+
     /// A text field's current text, its declared number and whether it has focus.
     pub(crate) fn field_state(&self, id: NodeId) -> Option<FieldState> {
         let node = self.nodes.get(&id)?;
