@@ -87,22 +87,14 @@ impl Context {
             if !node.focusable() || node.kind == Kind::Choice {
                 return false;
             }
-            if let Control::Radio {
-                selected: false, ..
-            } = node.control
-            {
+            if node.kind == Kind::Radio && !node.chosen() {
                 let siblings = &self.nodes[&node.parent.unwrap()].children;
                 let radios = || {
                     siblings
                         .iter()
                         .filter(|id| self.nodes[*id].kind == Kind::Radio && self.nodes[*id].enabled)
                 };
-                return !radios().any(|id| {
-                    matches!(
-                        self.nodes[id].control,
-                        Control::Radio { selected: true, .. }
-                    )
-                }) && radios().next() == Some(id);
+                return !radios().any(|id| self.nodes[id].chosen()) && radios().next() == Some(id);
             }
             true
         });

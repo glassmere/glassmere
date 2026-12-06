@@ -95,8 +95,8 @@ impl Context {
                 _ => node.custom.as_ref().and_then(|widget| widget.semantics.checked),
             },
             selected: match node.control {
-                Control::Radio { selected, .. }
-                | Control::Tab { selected, .. }
+                Control::Widget(ref widget) => widget.selected(),
+                Control::Tab { selected, .. }
                 | Control::CalendarDay { selected, .. }
                 | Control::CollectionRow { selected, .. }
                 | Control::Choice {

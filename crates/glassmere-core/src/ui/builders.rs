@@ -287,31 +287,6 @@ impl ComboBox {
     }
 }
 
-/// One of a set of choices. `ui.radio("Quiet", mode, 0, Msg::Mode)` is the
-/// short form of [`Ui::radio_with`](crate::Ui::radio_with) with `Radio::new("Quiet")`.
-#[derive(Clone, Debug, Default)]
-pub struct Radio {
-    pub(crate) label: String,
-    pub(crate) style: Option<Style>,
-}
-
-impl Radio {
-    /// A radio button. The label is written beside it and is its accessible
-    /// name.
-    pub fn new(label: impl Into<String>) -> Self {
-        Self {
-            label: label.into(),
-            style: None,
-        }
-    }
-
-    /// Replaces the default style, which is a button's padding.
-    pub fn style(mut self, style: Style) -> Self {
-        self.style = Some(style);
-        self
-    }
-}
-
 /// How the tabs of [`Ui::tabs_styled`](crate::Ui::tabs_styled) look: the style of every tab, and the
 /// style of the selected one in its place. The default tabs give the selected
 /// one a surface behind it and the others a hover; a style of your own brings
@@ -523,7 +498,6 @@ from_text!(Label);
 from_text!(Button<M>);
 from_text!(TextInput<M>);
 from_text!(ComboBox);
-from_text!(Radio);
 from_text!(Collapsible);
 from_text!(RangeSlider);
 from_text!(Link<M>);
