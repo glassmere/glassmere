@@ -545,8 +545,7 @@ impl Context {
         paint_shadow(node, radius, false, &mut scene);
         scene.primitives.push(Primitive::PushClip(node.bounds));
         // A range slider's thumb rings itself: its box is the whole slider.
-        let focused =
-            self.ring_shown(id) && !matches!(node.control, Control::Slider { span: Some(_), .. });
+        let focused = self.ring_shown(id) && node.range_thumb().is_none();
         self.paint_fill(node, background, radius, &mut scene);
         self.paint_background_image(node, &mut scene, foreground, radius);
         if node.kind == Kind::RichText {

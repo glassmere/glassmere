@@ -3,10 +3,10 @@
 //! and autocomplete fields. `control_event` and `control_action` are tried
 //! after the more specific handlers in `handle_event` and `handle_action`.
 
-use super::control_paint::slider_track;
 use super::*;
+use crate::TextMove;
 use crate::editor::{paragraph_around, word_around};
-use crate::{TextMove, controls::slider_value};
+use crate::widgets::slider::slider_track;
 use alloc::string::String;
 use alloc::string::ToString;
 use alloc::vec;
@@ -117,24 +117,15 @@ impl Context {
         let Some(node) = self.nodes.get_mut(&id).filter(|node| node.enabled) else {
             return false;
         };
-        let Control::Slider {
-            value,
-            min,
-            max,
-            step,
-            ..
-        } = &mut node.control
-        else {
+        if node.kind != Kind::Slider || !number.is_finite() {
+            return false;
+        }
+        let Control::Widget(widget) = &mut node.control else {
             return false;
         };
-        if !number.is_finite() {
+        let Some(next) = widget.set_number(number) else {
             return false;
-        }
-        let next = slider_value(number, *min, *max, *step);
-        if *value == next {
-            return false;
-        }
-        *value = next;
+        };
         self.queue_update(id, ControlUpdate::Number(next));
         self.pending |= Dirty::ACCESSIBILITY;
         self.invalidate_paint(id);
@@ -143,10 +134,9 @@ impl Context {
 
     fn slider_pointer(&mut self, id: NodeId, position: Point) -> bool {
         let node = &self.nodes[&id];
-        let Control::Slider { min, max, span, .. } = node.control else {
+        let Some((_, (low, high))) = node.slider() else {
             return false;
         };
-        let (low, high) = span.unwrap_or((min, max));
         let fraction = ((position.x - node.bounds.x - 12.0) / (node.bounds.width - 24.0).max(1.0))
             .clamp(0.0, 1.0);
         // A right-to-left slider has its minimum on the right.
@@ -173,12 +163,7 @@ impl Context {
         };
         let x = |thumb: NodeId| {
             let node = &self.nodes[&thumb];
-            let Control::Slider {
-                value,
-                span: Some((from, to)),
-                ..
-            } = node.control
-            else {
+            let Some((value, (from, to))) = node.range_thumb() else {
                 return node.bounds.x;
             };
             let fraction = ((value - from) / (to - from)) as f32;
@@ -1109,13 +1094,15 @@ impl Context {
             };
             return Some(self.edit(id, edit));
         }
-        if let Control::Slider {
-            value,
-            min,
-            max,
-            step,
-            ..
-        } = node.control
+        if let Some((
+            NumericValue {
+                value,
+                min,
+                max,
+                step,
+            },
+            _,
+        )) = node.slider()
         {
             // Left and Right follow the slider's direction on screen.
             let step = match key {
@@ -1222,7 +1209,7 @@ impl Context {
                     return Some(true);
                 }
                 let node = self.nodes.get(&target)?;
-                let Control::Slider { value, step, .. } = node.control else {
+                let Some((NumericValue { value, step, .. }, _)) = node.slider() else {
                     return Some(false);
                 };
                 Some(self.set_number(target, value + if up { step } else { -step }))

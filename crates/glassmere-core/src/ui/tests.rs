@@ -536,14 +536,8 @@ fn declare_every_builder(ui: &mut Ui<'_>) {
                 padding: 10.0,
                 ..Style::button()
             };
-            want.control = Control::Slider {
-                label: "Volume".into(),
-                value: 5.0,
-                min: 0.0,
-                max: 10.0,
-                step: 1.0,
-                span: None,
-            };
+            want.control =
+                crate::widgets::slider::control("Volume".into(), 5.0, (0.0, 10.0), 1.0, None);
         },
         |ui| {
             ui.slider("Volume", 5.0, 0.0..=10.0, 1.0, |_| ());

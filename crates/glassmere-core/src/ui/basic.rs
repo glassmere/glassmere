@@ -147,14 +147,13 @@ impl<'a, M: 'static> Ui<'a, M> {
                         ..Style::default().offset(0.0, 0.0)
                     },
                     enabled: ui.enabled,
-                    control: Control::Slider {
+                    control: crate::widgets::slider::control(
                         label,
-                        value: thumb,
-                        min: reach.0,
-                        max: reach.1,
+                        thumb,
+                        reach,
                         step,
-                        span: Some((min, max)),
-                    },
+                        Some((min, max)),
+                    ),
                     ..Element::new(key, Kind::Slider)
                 });
                 let on_change = alloc::rc::Rc::clone(&on_change);

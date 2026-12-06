@@ -86,6 +86,30 @@ impl Node {
         matches!(&self.control, Control::Widget(widget) if widget.busy())
     }
 
+    /// The value, range and step of a slider or of a range slider's thumb,
+    /// with the range of the whole track it sits on.
+    pub(super) fn slider(&self) -> Option<(NumericValue, (f64, f64))> {
+        let Control::Widget(widget) = &self.control else {
+            return None;
+        };
+        if self.kind != Kind::Slider {
+            return None;
+        }
+        let numeric = widget.numeric()?;
+        Some((
+            numeric,
+            widget.track_span().unwrap_or((numeric.min, numeric.max)),
+        ))
+    }
+
+    /// The value and the whole track of a range slider's thumb.
+    pub(super) fn range_thumb(&self) -> Option<(f64, (f64, f64))> {
+        let Control::Widget(widget) = &self.control else {
+            return None;
+        };
+        Some((widget.numeric()?.value, widget.track_span()?))
+    }
+
     /// Whether the node is the chosen one of a set, such as a selected
     /// radio button.
     pub(super) fn chosen(&self) -> bool {
@@ -330,7 +354,6 @@ impl Node {
             label: match &self.control {
                 Control::TextInput { label, .. }
                 | Control::Disclosure { label, .. }
-                | Control::Slider { label, .. }
                 | Control::RangeSlider { label }
                 | Control::Combo { label, .. }
                 | Control::Collection { label, .. }
