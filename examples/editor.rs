@@ -216,10 +216,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             light: RefCell::new(SyntectHighlighter::new("rs", false)),
             followed: String::from("none"),
             line_numbers: true,
-            find_icon: Icon::new(
-                glassmere::image::decode(include_bytes!("assets/search.svg"))
-                    .expect("the example's icon decodes"),
-            ),
+            // One of the built-in icons.
+            find_icon: glassmere::icons::search(),
             mixed: String::from(
                 "name: \u{5e9}\u{5dc}\u{5d5}\u{5dd} \u{5e2}\u{5d5}\u{5dc}\u{5dd} (\u{633}\u{644}\u{627}\u{645}) ok",
             ),

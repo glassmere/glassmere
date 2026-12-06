@@ -127,6 +127,8 @@ pub use glassmere_fluent as fluent;
 pub use glassmere_icu as icu;
 #[cfg(feature = "images")]
 pub use glassmere_image as image;
+#[cfg(feature = "images")]
+pub mod icons;
 #[cfg(feature = "markup")]
 pub use glassmere_markup as markup;
 /// Renders a scene to pixels without a graphics adapter.
