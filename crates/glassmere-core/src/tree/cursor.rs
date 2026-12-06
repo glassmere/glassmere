@@ -40,7 +40,11 @@ impl Context {
             return Cursor::Text;
         }
         match node.control {
-            Control::Widget(ref widget) if let Some(cursor) = widget.cursor() => return cursor,
+            Control::Widget(ref widget) => {
+                if let Some(cursor) = widget.cursor() {
+                    return cursor;
+                }
+            }
             Control::Sizer { .. } => return Cursor::ColResize,
             _ => {}
         }
