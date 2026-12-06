@@ -157,6 +157,8 @@ ui.memo(&(&self.rows, self.selected), style, |ui| { .. });
 
 The retained subtree stays exactly as it was, so it still paints and scrolls, and the handlers it left keep sending. The state must cover everything the content reads. `Store::version` and `Signal::version` are hashable, so a store plugs straight in.
 
+`examples/memo.rs` keys a 500-row list on the two values it reads, so a click on a counter beside it declares the counter and skips the list; a switch turns the memo off for comparison. `FrameStats::skipped` counts the memos a frame skipped, and the inspector's Frames tab shows the declare time it saves.
+
 ## Declaring nothing
 
 `Ui::memo` skips the content of a subtree, but the view still runs down to it and declares everything outside it. For a screen that is mostly a few values that change, the whole view can be skipped, and the values that change are followed in the tree.

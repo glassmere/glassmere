@@ -15,7 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `CustomWidget::hole`: an id for the application's own GPU drawing over the widget's whole box, painted as a `Primitive::Custom` with the widget's bounds when the scene is built. A `CustomWidget` written out with every field needs `..CustomWidget::default()`. `Ui::gpu_view` uses it.
 - `RichGranularity` and `Granularity` are exported. They are fields of `RichOp::SetCursor` and `TextOp::Pointer`, which could not be built outside the crate without them.
 - `CustomDraw::format`: the format of the target the callback draws into, which a pipeline has to match. `CustomDraw` is `#[non_exhaustive]`, so this adds a field without breaking a callback.
-- Examples: `ide` (a mini IDE with a file tree, dock tabs, highlighting, find and replace and diagnostics), `dashboard` (a 12,000-row data grid, a live event list and KPI tiles) and `shader` (a WGSL shader viewport).
+- Examples: `ide` (a mini IDE with a file tree, dock tabs, highlighting, find and replace and diagnostics), `dashboard` (a 12,000-row data grid, a live event list and KPI tiles), `shader` (a WGSL shader viewport) and `memo` (a long list skipped by `Ui::memo` while a counter beside it changes).
 - A guide (`book/`, built with mdBook; its programs are built with the workspace and its tests run with it) and a `cargo generate` template (`templates/app`).
 - Every published crate has a README of its own and complete crates.io metadata; `scripts/check-crate-metadata.py` checks it in CI.
 - On Windows with the `platform` feature, the window's own menu bar shows the app menu. Windows with a custom title bar keep the drawn one.
