@@ -141,7 +141,7 @@ impl Context {
         let mut link = 0;
         for (run, range) in ranges(runs) {
             let is_link = run.link.is_some();
-            let active = is_link && self.focused == Some(id) && link == state.active;
+            let active = is_link && self.focus.current == Some(id) && link == state.active;
             link += usize::from(is_link);
             if !(run.underline || run.strikethrough || is_link) {
                 continue;
@@ -217,7 +217,7 @@ impl Context {
                 None
             }
             Event::KeyDown { key, .. } => {
-                let id = self.focused?;
+                let id = self.focus.current?;
                 let node = self.nodes.get(&id)?;
                 let Control::RichText { links, .. } = node.control else {
                     return None;

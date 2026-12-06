@@ -327,10 +327,10 @@ impl Context {
     /// scrolling it into view would move it from under the pointer before the
     /// release, which loses the click.
     pub(super) fn focus_in_place(&mut self, id: NodeId) {
-        if let Some(old) = self.focused {
+        if let Some(old) = self.focus.current {
             self.invalidate_paint(old);
         }
-        self.focused = Some(id);
+        self.focus.current = Some(id);
         self.keyboard_pressed = None;
         self.cancel_compositions_except(Some(id));
         self.pending |= Dirty::ACCESSIBILITY;
@@ -549,7 +549,7 @@ impl Context {
             self.view_stale = true;
             return true;
         }
-        let return_focus = self.focused;
+        let return_focus = self.focus.current;
         self.close_popup();
         self.popup = Some(PopupState {
             owner,
@@ -672,7 +672,7 @@ impl Context {
             draft: *draft || text != *value,
             text,
             number: *number,
-            focused: self.focused == Some(id),
+            focused: self.focus.current == Some(id),
         })
     }
 
@@ -898,259 +898,272 @@ impl Context {
                 self.cancel_compositions_except(None);
             }
             Event::Text(edit) => {
-                return Some(self.focused.is_some_and(|id| self.edit(id, edit.clone())));
+                return Some(
+                    self.focus
+                        .current
+                        .is_some_and(|id| self.edit(id, edit.clone())),
+                );
             }
             Event::ContextMenu(point) => {
                 self.pointer.position = Some(*point);
                 return Some(self.open_context_menu_at(*point));
             }
-            Event::PointerMoved(position) => {
-                if let Some(id) = self.pointer.captured {
-                    if self.nodes[&id].kind == Kind::Slider {
-                        self.pointer.position = Some(*position);
-                        return Some(self.slider_pointer(id, *position));
-                    }
-                    if self.nodes[&id].kind == Kind::Divider {
-                        self.pointer.position = Some(*position);
-                        self.divider_pointer(id, *position);
-                        return Some(true);
-                    }
-                    if self.nodes[&id].editor.is_some() {
-                        self.pointer.position = Some(*position);
-                        return Some(self.editor_pointer(id, *position, true));
-                    }
-                }
-                // A row of an open menu waits for the pointer to rest on it
-                // before it opens a submenu or closes the one that is open.
-                // The row whose submenu is open keeps it, and a pointer off
-                // the rows waits for nothing.
-                if self.popup_levels().next().is_none() {
-                    // No menu is open, so the pointer is on no row of one.
-                    self.menu_dwell = None;
-                } else {
-                    match self
-                        .hit_test(*position)
-                        .and_then(|id| Some((id, self.row_place(id)?)))
-                        .filter(|(id, (owner, _))| {
-                            self.popup_of(*owner).is_some() && self.popup_of(*id).is_none()
-                        }) {
-                        Some((id, (owner, index))) => self.hover_menu_row(id, owner, index),
-                        None => self.menu_dwell = None,
-                    }
-                }
-            }
+            Event::PointerMoved(position) => return self.control_pointer_moved(*position),
             Event::PointerDown | Event::PointerDownWithShift => {
-                self.taken_range = None;
-                let position = self.pointer.position?;
-                let target = self
-                    .hit_test(position)
-                    .map(|id| self.range_thumb_at(id, position));
-                let outermost = self.popup_levels().next();
-                if let Some(popup) = outermost {
-                    let inside = self
-                        .popup_panels()
-                        .iter()
-                        .any(|panel| self.nodes[panel].clip.contains(position));
-                    if target != Some(popup.owner) && !inside {
-                        self.close_popup();
-                    }
-                }
-                if let Some(id) = target.filter(|id| self.nodes[id].enabled) {
-                    let kind = self.nodes[&id].kind;
-                    if kind == Kind::Divider {
-                        // A column sizer is dragged without taking focus.
-                        if !matches!(self.nodes[&id].control, Control::Sizer { .. }) {
-                            self.focus_in_place(id);
-                        }
-                        self.pointer.captured = Some(id);
-                        return Some(true);
-                    }
-                    if matches!(kind, Kind::TextInput | Kind::Slider) || self.nodes[&id].read_only()
-                    {
-                        self.focus_in_place(id);
-                        self.pointer.captured = Some(id);
-                        if kind == Kind::Slider {
-                            self.slider_pointer(id, position);
-                        } else if self.nodes[&id].editor.is_some()
-                            && self.press_count >= 2
-                            && matches!(event, Event::PointerDown)
-                        {
-                            // Two presses in a row take the word under the
-                            // pointer, three its paragraph. A press with
-                            // Shift extends the selection whatever its count.
-                            self.select_around(id, position, self.press_count >= 3);
-                        } else {
-                            self.editor_pointer(
-                                id,
-                                position,
-                                matches!(event, Event::PointerDownWithShift),
-                            );
-                        }
-                        return Some(true);
-                    }
-                }
+                return self.control_pointer_down(matches!(event, Event::PointerDownWithShift));
             }
-            Event::KeyDown { key, shift, .. } => {
-                if let Some(handled) = self.popup_key(*key) {
+            Event::KeyDown { key, shift, .. } => return self.control_key_down(*key, *shift),
+            _ => {}
+        }
+        None
+    }
+
+    /// The pointer moving: drags what holds it, and lets an open menu's rows
+    /// open or close submenus once the pointer rests.
+    fn control_pointer_moved(&mut self, position: Point) -> Option<bool> {
+        if let Some(id) = self.pointer.captured {
+            if self.nodes[&id].kind == Kind::Slider {
+                self.pointer.position = Some(position);
+                return Some(self.slider_pointer(id, position));
+            }
+            if self.nodes[&id].kind == Kind::Divider {
+                self.pointer.position = Some(position);
+                self.divider_pointer(id, position);
+                return Some(true);
+            }
+            if self.nodes[&id].editor.is_some() {
+                self.pointer.position = Some(position);
+                return Some(self.editor_pointer(id, position, true));
+            }
+        }
+        // A row of an open menu waits for the pointer to rest on it
+        // before it opens a submenu or closes the one that is open.
+        // The row whose submenu is open keeps it, and a pointer off
+        // the rows waits for nothing.
+        if self.popup_levels().next().is_none() {
+            // No menu is open, so the pointer is on no row of one.
+            self.menu_dwell = None;
+        } else {
+            match self
+                .hit_test(position)
+                .and_then(|id| Some((id, self.row_place(id)?)))
+                .filter(|(id, (owner, _))| {
+                    self.popup_of(*owner).is_some() && self.popup_of(*id).is_none()
+                }) {
+                Some((id, (owner, index))) => self.hover_menu_row(id, owner, index),
+                None => self.menu_dwell = None,
+            }
+        }
+        None
+    }
+
+    /// A press: closes a popup pressed outside, and focuses and captures a
+    /// divider, slider or text field under the pointer. `shift` extends a
+    /// text selection.
+    fn control_pointer_down(&mut self, shift: bool) -> Option<bool> {
+        self.taken_range = None;
+        let position = self.pointer.position?;
+        let target = self
+            .hit_test(position)
+            .map(|id| self.range_thumb_at(id, position));
+        let outermost = self.popup_levels().next();
+        if let Some(popup) = outermost {
+            let inside = self
+                .popup_panels()
+                .iter()
+                .any(|panel| self.nodes[panel].clip.contains(position));
+            if target != Some(popup.owner) && !inside {
+                self.close_popup();
+            }
+        }
+        if let Some(id) = target.filter(|id| self.nodes[id].enabled) {
+            let kind = self.nodes[&id].kind;
+            if kind == Kind::Divider {
+                // A column sizer is dragged without taking focus.
+                if !matches!(self.nodes[&id].control, Control::Sizer { .. }) {
+                    self.focus_in_place(id);
+                }
+                self.pointer.captured = Some(id);
+                return Some(true);
+            }
+            if matches!(kind, Kind::TextInput | Kind::Slider) || self.nodes[&id].read_only() {
+                self.focus_in_place(id);
+                self.pointer.captured = Some(id);
+                if kind == Kind::Slider {
+                    self.slider_pointer(id, position);
+                } else if self.nodes[&id].editor.is_some() && self.press_count >= 2 && !shift {
+                    // Two presses in a row take the word under the
+                    // pointer, three its paragraph. A press with
+                    // Shift extends the selection whatever its count.
+                    self.select_around(id, position, self.press_count >= 3);
+                } else {
+                    self.editor_pointer(id, position, shift);
+                }
+                return Some(true);
+            }
+        }
+        None
+    }
+
+    /// A key for the focused control, after an open popup has had it.
+    fn control_key_down(&mut self, key: Key, shift: bool) -> Option<bool> {
+        if let Some(handled) = self.popup_key(key) {
+            return Some(handled);
+        }
+        if key == Key::ContextMenu {
+            return Some(self.open_context_menu_for_focus());
+        }
+        let id = self.focus.current?;
+        let node = &self.nodes[&id];
+        if !node.enabled {
+            return Some(false);
+        }
+        match node.kind {
+            Kind::Tab => {
+                if let Some(handled) = self.tab_key(id, key) {
                     return Some(handled);
                 }
-                if *key == Key::ContextMenu {
-                    return Some(self.open_context_menu_for_focus());
+            }
+            Kind::Divider => {
+                if let Some(handled) = self.divider_key(id, key) {
+                    return Some(handled);
                 }
-                let id = self.focused?;
-                let node = &self.nodes[&id];
-                if !node.enabled {
-                    return Some(false);
+            }
+            Kind::DockHandle => {
+                if let Some(handled) = self.dock_handle_key(id, key) {
+                    return Some(handled);
                 }
-                match node.kind {
-                    Kind::Tab => {
-                        if let Some(handled) = self.tab_key(id, *key) {
-                            return Some(handled);
-                        }
-                    }
-                    Kind::Divider => {
-                        if let Some(handled) = self.divider_key(id, *key) {
-                            return Some(handled);
-                        }
-                    }
-                    Kind::DockHandle => {
-                        if let Some(handled) = self.dock_handle_key(id, *key) {
-                            return Some(handled);
-                        }
-                    }
-                    Kind::Disclosure => {
-                        if let Some(handled) = self.disclosure_key(id, *key) {
-                            return Some(handled);
-                        }
-                    }
-                    Kind::Calendar => {
-                        if let Some(handled) = self.calendar_key(id, *key) {
-                            return Some(handled);
-                        }
-                    }
-                    _ => {}
+            }
+            Kind::Disclosure => {
+                if let Some(handled) = self.disclosure_key(id, key) {
+                    return Some(handled);
                 }
-                let node = &self.nodes[&id];
-                if node.editor.is_some() {
-                    let read_only = node.read_only();
-                    let composing = node
-                        .editor
-                        .as_ref()
-                        .is_some_and(|editor| editor.composing());
-                    let steps = match key {
-                        Key::ArrowUp => 1.0,
-                        Key::ArrowDown => -1.0,
-                        Key::PageUp => 10.0,
-                        Key::PageDown => -10.0,
-                        _ => 0.0,
-                    };
-                    if steps != 0.0 && self.step_number(id, steps) {
-                        return Some(true);
-                    }
-                    // Down reopens the suggestions of an autocomplete field.
-                    if *key == Key::ArrowDown && self.open_popup(id) {
-                        return Some(true);
-                    }
-                    // A label draws no caret, so Up and Down alone have nothing
-                    // to move and keep scrolling. With Shift they extend the
-                    // selection by a line, and where they cannot (the first or
-                    // last line, a label of one line) they scroll as they did.
-                    if read_only && *shift && matches!(key, Key::ArrowUp | Key::ArrowDown) {
-                        return self
-                            .select_by_line(id, *key == Key::ArrowDown)
-                            .then_some(true);
-                    }
-                    let edit = match key {
-                        Key::ArrowLeft => TextEdit::Move {
-                            direction: TextMove::Left,
-                            select: *shift,
-                            word: false,
-                        },
-                        Key::ArrowRight => TextEdit::Move {
-                            direction: TextMove::Right,
-                            select: *shift,
-                            word: false,
-                        },
-                        Key::Home => TextEdit::Move {
-                            direction: TextMove::Start,
-                            select: *shift,
-                            word: false,
-                        },
-                        Key::End => TextEdit::Move {
-                            direction: TextMove::End,
-                            select: *shift,
-                            word: false,
-                        },
-                        Key::Backspace if !read_only => TextEdit::Backspace { word: false },
-                        Key::Delete if !read_only => TextEdit::Delete { word: false },
-                        // Otherwise a dialog or popup around the field takes it.
-                        Key::Escape if composing => TextEdit::CancelComposition,
-                        Key::Enter if !read_only => {
-                            self.queue_submit(id);
-                            return Some(true);
-                        }
-                        _ => return None,
-                    };
-                    return Some(self.edit(id, edit));
-                }
-                if let Control::Slider {
-                    value,
-                    min,
-                    max,
-                    step,
-                    ..
-                } = node.control
-                {
-                    // Left and Right follow the slider's direction on screen.
-                    let step = match key {
-                        Key::ArrowLeft | Key::ArrowRight if node.resolved.rtl() => -step,
-                        _ => step,
-                    };
-                    let next = match key {
-                        Key::ArrowLeft | Key::ArrowDown => value - step,
-                        Key::ArrowRight | Key::ArrowUp => value + step,
-                        Key::PageDown => value - step * 10.0,
-                        Key::PageUp => value + step * 10.0,
-                        Key::Home => min,
-                        Key::End => max,
-                        _ => return None,
-                    };
-                    return Some(self.set_number(id, next));
-                }
-                if node.kind == Kind::Radio
-                    && matches!(
-                        key,
-                        Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown
-                    )
-                {
-                    let siblings: Vec<_> = self.nodes[&node.parent.unwrap()]
-                        .children
-                        .iter()
-                        .copied()
-                        .filter(|id| self.nodes[id].kind == Kind::Radio && self.nodes[id].enabled)
-                        .collect();
-                    let position = siblings
-                        .iter()
-                        .position(|candidate| *candidate == id)
-                        .unwrap();
-                    let next = if matches!(key, Key::ArrowLeft | Key::ArrowUp) {
-                        (position + siblings.len() - 1) % siblings.len()
-                    } else {
-                        (position + 1) % siblings.len()
-                    };
-                    self.focus_control(siblings[next]);
-                    self.activate(siblings[next]);
-                    return Some(true);
-                }
-                // A date picker opens with Alt+Down, which is no key of its own.
-                if matches!(node.kind, Kind::ComboBox | Kind::MenuButton)
-                    && !matches!(node.control, Control::DatePicker { .. })
-                    && matches!(key, Key::ArrowDown | Key::ArrowUp)
-                {
-                    return Some(self.open_popup(id));
+            }
+            Kind::Calendar => {
+                if let Some(handled) = self.calendar_key(id, key) {
+                    return Some(handled);
                 }
             }
             _ => {}
+        }
+        let node = &self.nodes[&id];
+        if node.editor.is_some() {
+            let read_only = node.read_only();
+            let composing = node
+                .editor
+                .as_ref()
+                .is_some_and(|editor| editor.composing());
+            let steps = match key {
+                Key::ArrowUp => 1.0,
+                Key::ArrowDown => -1.0,
+                Key::PageUp => 10.0,
+                Key::PageDown => -10.0,
+                _ => 0.0,
+            };
+            if steps != 0.0 && self.step_number(id, steps) {
+                return Some(true);
+            }
+            // Down reopens the suggestions of an autocomplete field.
+            if key == Key::ArrowDown && self.open_popup(id) {
+                return Some(true);
+            }
+            // A label draws no caret, so Up and Down alone have nothing
+            // to move and keep scrolling. With Shift they extend the
+            // selection by a line, and where they cannot (the first or
+            // last line, a label of one line) they scroll as they did.
+            if read_only && shift && matches!(key, Key::ArrowUp | Key::ArrowDown) {
+                return self
+                    .select_by_line(id, key == Key::ArrowDown)
+                    .then_some(true);
+            }
+            let edit = match key {
+                Key::ArrowLeft => TextEdit::Move {
+                    direction: TextMove::Left,
+                    select: shift,
+                    word: false,
+                },
+                Key::ArrowRight => TextEdit::Move {
+                    direction: TextMove::Right,
+                    select: shift,
+                    word: false,
+                },
+                Key::Home => TextEdit::Move {
+                    direction: TextMove::Start,
+                    select: shift,
+                    word: false,
+                },
+                Key::End => TextEdit::Move {
+                    direction: TextMove::End,
+                    select: shift,
+                    word: false,
+                },
+                Key::Backspace if !read_only => TextEdit::Backspace { word: false },
+                Key::Delete if !read_only => TextEdit::Delete { word: false },
+                // Otherwise a dialog or popup around the field takes it.
+                Key::Escape if composing => TextEdit::CancelComposition,
+                Key::Enter if !read_only => {
+                    self.queue_submit(id);
+                    return Some(true);
+                }
+                _ => return None,
+            };
+            return Some(self.edit(id, edit));
+        }
+        if let Control::Slider {
+            value,
+            min,
+            max,
+            step,
+            ..
+        } = node.control
+        {
+            // Left and Right follow the slider's direction on screen.
+            let step = match key {
+                Key::ArrowLeft | Key::ArrowRight if node.resolved.rtl() => -step,
+                _ => step,
+            };
+            let next = match key {
+                Key::ArrowLeft | Key::ArrowDown => value - step,
+                Key::ArrowRight | Key::ArrowUp => value + step,
+                Key::PageDown => value - step * 10.0,
+                Key::PageUp => value + step * 10.0,
+                Key::Home => min,
+                Key::End => max,
+                _ => return None,
+            };
+            return Some(self.set_number(id, next));
+        }
+        if node.kind == Kind::Radio
+            && matches!(
+                key,
+                Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown
+            )
+        {
+            let siblings: Vec<_> = self.nodes[&node.parent.unwrap()]
+                .children
+                .iter()
+                .copied()
+                .filter(|id| self.nodes[id].kind == Kind::Radio && self.nodes[id].enabled)
+                .collect();
+            let position = siblings
+                .iter()
+                .position(|candidate| *candidate == id)
+                .unwrap();
+            let next = if matches!(key, Key::ArrowLeft | Key::ArrowUp) {
+                (position + siblings.len() - 1) % siblings.len()
+            } else {
+                (position + 1) % siblings.len()
+            };
+            self.focus_control(siblings[next]);
+            self.activate(siblings[next]);
+            return Some(true);
+        }
+        // A date picker opens with Alt+Down, which is no key of its own.
+        if matches!(node.kind, Kind::ComboBox | Kind::MenuButton)
+            && !matches!(node.control, Control::DatePicker { .. })
+            && matches!(key, Key::ArrowDown | Key::ArrowUp)
+        {
+            return Some(self.open_popup(id));
         }
         None
     }
@@ -1274,7 +1287,7 @@ mod tests {
         let mut context = Context::new();
         declare(&mut context);
         let [a, b, c, d] = ["a", "b", "c", "d"].map(|key| context.find(&[key]).unwrap());
-        context.focused = Some(b);
+        context.focus.current = Some(b);
         declare(&mut context);
         for id in [a, b, c, d] {
             assert!(painted(&context, id));
@@ -1324,7 +1337,7 @@ mod tests {
         preedit(editor(&mut context, a));
 
         assert!(context.event(Event::PointerDown));
-        assert_eq!(context.focused, None);
+        assert_eq!(context.focus.current, None);
         assert!(!editor(&mut context, a).composing());
     }
 
@@ -1334,7 +1347,7 @@ mod tests {
         declare(&mut context);
         let [a, b] = ["a", "b"].map(|key| context.find(&[key]).unwrap());
         // No field has the focus, so nothing moves it away.
-        context.focused = None;
+        context.focus.current = None;
         preedit(editor(&mut context, a));
         preedit(editor(&mut context, b));
 

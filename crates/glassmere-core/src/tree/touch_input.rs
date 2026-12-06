@@ -304,7 +304,7 @@ impl Context {
     fn give_keyboard(&mut self, to: Option<NodeId>) {
         if let Some(id) = to {
             self.focus_in_place(id);
-        } else if let Some(old) = self.focused.take() {
+        } else if let Some(old) = self.focus.current.take() {
             self.cancel_compositions_except(None);
             self.invalidate_paint(old);
             self.pending |= Dirty::ACCESSIBILITY;
@@ -407,7 +407,7 @@ impl Context {
             if waits {
                 return true;
             }
-            let before = context.focused;
+            let before = context.focus.current;
             context.may_pan = true;
             context.finger_event(drives, Event::PointerDown);
             context.may_pan = false;
@@ -420,11 +420,11 @@ impl Context {
                         || matches!(node.control, Control::GridScrollbar { .. })
                 });
             // A finger that may be starting a pan takes the keyboard nowhere.
-            if context.focused != before {
+            if context.focus.current != before {
                 if follows {
-                    context.cancel_compositions_except(context.focused);
+                    context.cancel_compositions_except(context.focus.current);
                 } else {
-                    focus = Some(context.focused);
+                    focus = Some(context.focus.current);
                     context.may_pan = true;
                     context.give_keyboard(before);
                     context.may_pan = false;

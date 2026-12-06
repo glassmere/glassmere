@@ -191,10 +191,10 @@ impl Context {
                     key: *key,
                     shift: *shift,
                 }),
-                self.focused,
+                self.focus.current,
             ),
             Event::Text(TextEdit::Insert(text)) => {
-                (Some(crate::UiEvent::Text(text.clone())), self.focused)
+                (Some(crate::UiEvent::Text(text.clone())), self.focus.current)
             }
             _ => (None, None),
         };
@@ -293,9 +293,9 @@ impl Context {
 
     /// Repaints the focused widget when the ring it shows changes with it.
     fn set_keyboard_modality(&mut self, keyboard: bool) {
-        if keyboard != self.keyboard_modality {
-            self.keyboard_modality = keyboard;
-            if let Some(id) = self.focused {
+        if keyboard != self.focus.keyboard_modality {
+            self.focus.keyboard_modality = keyboard;
+            if let Some(id) = self.focus.current {
                 self.invalidate_paint(id);
             }
         }
@@ -388,7 +388,7 @@ impl Context {
             _ => {}
         }
         let queued = self.queued.len();
-        let focus = self.noted_focus;
+        let focus = self.focus.noted;
         let menus = self.popup_levels().count();
         // The mouse only: a tap goes on to press the heading, which would
         // close the menu this had just opened.
@@ -420,7 +420,7 @@ impl Context {
         // Typing a draft into a number field that sends messages is not a
         // change the view reads: the draft waits for Enter or for leaving.
         let draft = matches!(event, Event::Text(_))
-            && self.focused.is_some_and(|id| self.sends_numbers(id));
+            && self.focus.current.is_some_and(|id| self.sends_numbers(id));
         // A wheel step that moved only plain scroll areas changed nothing the
         // view reads, unless the last declaration read a scroll offset.
         let plain = self.take_plain_scroll();
@@ -433,7 +433,7 @@ impl Context {
             Event::KeyDown {
                 key: Key::Enter | Key::Space,
                 ..
-            } => self.focused,
+            } => self.focus.current,
             _ => None,
         };
         let press_alone = !arrived
@@ -490,7 +490,7 @@ impl Context {
         }
         let before = (
             self.pointer.hovered,
-            self.focused,
+            self.focus.current,
             self.pointer.captured,
             self.keyboard_pressed,
         );
@@ -508,7 +508,7 @@ impl Context {
             }
             Event::PointerDown | Event::PointerDownWithShift => {
                 self.pointer.captured = self.pointer.hovered;
-                self.focused = self
+                self.focus.current = self
                     .pointer.hovered
                     // A press on a reveal button leaves the keyboard with
                     // its password field, so typing goes on.
@@ -518,7 +518,7 @@ impl Context {
                             .unwrap_or(id)
                     })
                     .filter(|id| self.nodes[id].focusable());
-                self.quiet_focus = self.focused.filter(|&id| self.in_title_bar(id));
+                self.focus.quiet = self.focus.current.filter(|&id| self.in_title_bar(id));
                 self.keyboard_pressed = None;
                 self.press_window_frame();
             }
@@ -547,7 +547,7 @@ impl Context {
             } => {
                 if self.keyboard_pressed.is_none() {
                     self.keyboard_pressed = self
-                        .focused
+                        .focus.current
                         // A link answers Enter, as one on a page does, and not Space.
                         .filter(|id| {
                             self.nodes[id].activatable()
@@ -579,7 +579,7 @@ impl Context {
                     && pressed_key == key
                 {
                     self.keyboard_pressed = None;
-                    if self.focused == Some(id) {
+                    if self.focus.current == Some(id) {
                         activated = self.activate(id);
                     }
                 }
@@ -589,7 +589,7 @@ impl Context {
                 self.keyboard_pressed = None;
                 self.pointer.hovered = None;
                 self.pointer.position = None;
-                self.focused = None;
+                self.focus.current = None;
                 self.clicks.clear();
                 self.pointer_clicks.clear();
             }
@@ -608,7 +608,7 @@ impl Context {
         }
         let after = (
             self.pointer.hovered,
-            self.focused,
+            self.focus.current,
             self.pointer.captured,
             self.keyboard_pressed,
         );
@@ -656,7 +656,7 @@ impl Context {
                 continue;
             }
             let scope = self.scope_of(*id);
-            let inside = match (scope, self.focused) {
+            let inside = match (scope, self.focus.current) {
                 (Some(scope), Some(focused)) => self.within(focused, scope),
                 // A command outside every scope belongs to the window.
                 (None, _) => true,
@@ -677,7 +677,10 @@ impl Context {
     fn wheel(&mut self, delta_x: f32, delta_y: f32) -> bool {
         // The wheel steps a number field only while it has the keyboard
         // and the pointer, so scrolling a page never edits values in passing.
-        if let Some(id) = self.focused.filter(|id| self.pointer.hovered == Some(*id))
+        if let Some(id) = self
+            .focus
+            .current
+            .filter(|id| self.pointer.hovered == Some(*id))
             && delta_y != 0.0
             && self.step_number(id, if delta_y < 0.0 { 1.0 } else { -1.0 })
         {
@@ -695,7 +698,7 @@ impl Context {
     /// Scrolls the nearest scrolling ancestor of the focus by a navigation
     /// key. Returns whether anything moved.
     fn scroll_by_key(&mut self, key: Key) -> bool {
-        let mut target = self.focused;
+        let mut target = self.focus.current;
         while let Some(id) = target {
             let node = &self.nodes[&id];
             if node.kind == Kind::Scroll && matches!(key, Key::ArrowLeft | Key::ArrowRight) {
@@ -744,9 +747,9 @@ impl Context {
         pressed: bool,
     ) -> bool {
         if before.1 != after.1 {
-            self.cancel_compositions_except(self.focused);
+            self.cancel_compositions_except(self.focus.current);
             self.pending |= Dirty::ACCESSIBILITY;
-            if let Some(id) = self.focused.filter(|_| !pressed) {
+            if let Some(id) = self.focus.current.filter(|_| !pressed) {
                 self.scroll_into_view(id);
             }
         }

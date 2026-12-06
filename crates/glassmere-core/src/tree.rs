@@ -63,6 +63,7 @@ mod editor_text;
 mod ellipsis;
 mod events;
 mod focus_input;
+mod focus_state;
 mod handlers;
 mod host;
 mod image;
@@ -166,19 +167,12 @@ pub struct Context {
     /// that a leaf remembers is good only within the one that got it.
     layout_run: u64,
     next_id: u64,
-    focused: Option<NodeId>,
+    /// Which node has the keyboard, and how it got there.
+    focus: focus_state::FocusState,
     /// The word or paragraph a double or triple press took in a selectable
     /// label, as a byte range of its text, while that press is held.
     taken_range: Option<(NodeId, core::ops::Range<usize>)>,
     keyboard_pressed: Option<(NodeId, Key)>,
-    /// A node in a title bar that took focus from a press, which shows no
-    /// focus ring: a desktop's title bar never does.
-    quiet_focus: Option<NodeId>,
-    /// Whether the last input that could move focus was the keyboard, which
-    /// is what shows the focus ring on a widget that takes no typed text.
-    /// True before any input, so a window that opens with something focused
-    /// shows it.
-    keyboard_modality: bool,
     clicks: HashSet<NodeId>,
     /// The clicks a pointer made, as opposed to keys or assistive
     /// technology: a widget that hears pointer events gets no `Activate` for them.
@@ -361,12 +355,8 @@ pub struct Context {
     stylesheet: StyleSheet,
     style_warnings: Vec<String>,
     state_graph: Vec<crate::GraphNode>,
-    noted_focus: Option<NodeId>,
-    pending_restore: Option<NodeId>,
     now: Duration,
     hover_since: Option<(NodeId, Duration)>,
-    /// Where the keyboard moved focus last, and when: the dwell of the tooltip it brings up.
-    focus_since: Option<(NodeId, Duration)>,
     /// The tooltip on show, and what brought it.
     tooltip: Option<(NodeId, overlay_input::Dwell)>,
     /// When a tooltip last went because its widget was left.

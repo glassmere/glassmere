@@ -307,7 +307,7 @@ impl Context {
         if node.kind == Kind::RichEditor {
             self.paint_rich_editor(id, scene);
         }
-        if self.pointer.drag.as_ref().is_some_and(|drag| drag.active && (drag.over == Some(id) || (self.focused == Some(id) && matches!(node.control, Control::DropTarget { accepts, .. } if accepts == drag.payload.kind())))) {
+        if self.pointer.drag.as_ref().is_some_and(|drag| drag.active && (drag.over == Some(id) || (self.focus.current == Some(id) && matches!(node.control, Control::DropTarget { accepts, .. } if accepts == drag.payload.kind())))) {
             for rect in [Rect { height: 2.0, ..node.bounds }, Rect { y: node.bounds.y + node.bounds.height - 2.0, height: 2.0, ..node.bounds }] {
                 scene.primitives.push(Primitive::Quad { rect, color: self.theme.accent, radius: 0.0 });
             }
@@ -324,7 +324,7 @@ impl Context {
                 for rect in selection_boxes(&editor.geometry, range) {
                     scene.primitives.push(Primitive::Quad {
                         rect: rect.translated(origin),
-                        color: if self.focused == Some(id) {
+                        color: if self.focus.current == Some(id) {
                             self.theme.highlight
                         } else {
                             self.theme.selection_inactive
@@ -375,7 +375,7 @@ impl Context {
                     });
                 }
             }
-            if self.focused == Some(id)
+            if self.focus.current == Some(id)
                 && node.enabled
                 && let Some(caret) = editor.caret()
             {
@@ -793,7 +793,7 @@ impl Context {
         if let Some(caret) = self.area_caret().or_else(|| self.rich_caret()) {
             return Some(caret);
         }
-        let node = self.nodes.get(&self.focused?)?;
+        let node = self.nodes.get(&self.focus.current?)?;
         let editor = node.editor.as_ref().filter(|_| !node.read_only())?;
         let caret = editor.caret()?;
         let padding = node.style.inset();
@@ -815,7 +815,8 @@ impl Context {
         self.area_accepts_text()
             || self.rich_accepts_text()
             || self
-                .focused
+                .focus
+                .current
                 .and_then(|id| self.nodes.get(&id))
                 .is_some_and(|node| node.enabled && node.editor.is_some() && !node.read_only())
     }
@@ -827,7 +828,8 @@ impl Context {
         self.area_composing()
             || self.rich_composing()
             || self
-                .focused
+                .focus
+                .current
                 .and_then(|id| self.nodes.get(&id))
                 .and_then(|node| node.editor.as_ref())
                 .is_some_and(|editor| editor.composing())
@@ -839,7 +841,7 @@ impl Context {
     /// their text in the application's own document and are not read here.
     pub fn selected_text(&self) -> Option<&str> {
         self.nodes
-            .get(&self.focused?)?
+            .get(&self.focus.current?)?
             .editor
             .as_ref()
             .and_then(|editor| editor.selected_text())

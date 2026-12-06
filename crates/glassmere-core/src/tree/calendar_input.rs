@@ -165,7 +165,8 @@ impl Context {
             super_key: false,
         };
         let Some(field) = self
-            .focused
+            .focus
+            .current
             .filter(|id| matches!(self.nodes[id].control, Control::DatePicker { .. }))
         else {
             return false;
@@ -229,10 +230,10 @@ impl Context {
     /// A ring around the day the keys act on, while the calendar has them.
     pub(super) fn paint_calendar_cursor(&self, id: NodeId, scene: &mut Scene) {
         let keys = match self.calendar_field(id) {
-            Some(field) => self.focused == Some(field) && self.popup_of(field).is_some(),
-            None => self.focused == Some(id),
+            Some(field) => self.focus.current == Some(field) && self.popup_of(field).is_some(),
+            None => self.focus.current == Some(id),
         };
-        if !keys || self.quiet_focus == Some(id) {
+        if !keys || self.focus.quiet == Some(id) {
             return;
         }
         let Some(cell) = self.calendar_cursor_cell(id).map(|cell| &self.nodes[&cell]) else {

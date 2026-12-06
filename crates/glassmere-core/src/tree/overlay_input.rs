@@ -109,7 +109,7 @@ impl Context {
     pub fn next_wake(&self) -> Option<Duration> {
         let tooltip = [
             self.hover_since.map(|dwell| (dwell, Dwell::Pointer)),
-            self.focus_since.map(|dwell| (dwell, Dwell::Focus)),
+            self.focus.since.map(|dwell| (dwell, Dwell::Focus)),
         ]
         .into_iter()
         .flatten()
@@ -192,7 +192,7 @@ impl Context {
                 | Event::Scroll { .. }
         ) {
             self.hover_since = None;
-            self.focus_since = None;
+            self.focus.since = None;
             self.hide_tooltip(false);
             return;
         }
@@ -247,7 +247,7 @@ impl Context {
     /// Focus moved: the tooltip the keyboard brought up, or was about to, was
     /// for the widget that had it.
     pub(super) fn blur_tooltip(&mut self) {
-        self.focus_since = None;
+        self.focus.since = None;
         if self.tooltip.is_some_and(|(_, shown)| shown == Dwell::Focus) {
             self.hide_tooltip(true);
         }
@@ -268,17 +268,17 @@ impl Context {
         let acted = self
             .queued
             .get(queued..)
-            .is_some_and(|new| new.iter().any(|(id, _)| Some(*id) == self.focused));
+            .is_some_and(|new| new.iter().any(|(id, _)| Some(*id) == self.focus.current));
         if acted {
-            self.focus_since = None;
+            self.focus.since = None;
             if self.tooltip.is_some_and(|(_, shown)| shown == Dwell::Focus) {
                 self.hide_tooltip(false);
             }
-        } else if self.noted_focus != before
+        } else if self.focus.noted != before
             // Escape leaves what it dismissed, and focus goes back to where it was.
             && matches!(event, Event::KeyDown { key, .. } if *key != Key::Escape)
         {
-            self.focus_since = self.noted_focus.map(|id| (id, self.now));
+            self.focus.since = self.focus.noted.map(|id| (id, self.now));
         }
     }
 
@@ -295,7 +295,7 @@ impl Context {
         ) {
             return false;
         }
-        self.focus_since = None;
+        self.focus.since = None;
         if self.tooltip.is_none_or(|(_, shown)| shown != Dwell::Focus) {
             return false;
         }
@@ -314,8 +314,8 @@ impl Context {
         // The pointer's goes first, and replaces one the keyboard brought up.
         if let Some(id) = due(self, self.hover_since, Dwell::Pointer) {
             self.tooltip = Some((id, Dwell::Pointer));
-            self.focus_since = None;
-        } else if let Some(id) = due(self, self.focus_since, Dwell::Focus) {
+            self.focus.since = None;
+        } else if let Some(id) = due(self, self.focus.since, Dwell::Focus) {
             self.tooltip = Some((id, Dwell::Focus));
         } else {
             return;
@@ -643,7 +643,7 @@ impl Context {
 
     /// Opens the context menu around the focused node from the keyboard.
     pub(super) fn open_context_menu_for_focus(&mut self) -> bool {
-        let Some(focused) = self.focused else {
+        let Some(focused) = self.focus.current else {
             return false;
         };
         if let Some(menu) = self.strip_menu(focused) {
@@ -681,7 +681,8 @@ impl Context {
                 continue;
             }
             let inside = self
-                .focused
+                .focus
+                .current
                 .is_some_and(|focused| self.within(focused, popover));
             if inside {
                 continue;
@@ -712,7 +713,7 @@ impl Context {
 
     /// The popover around the focus, for Escape.
     pub(super) fn focused_popover(&self) -> Option<NodeId> {
-        let mut next = self.focused;
+        let mut next = self.focus.current;
         while let Some(id) = next {
             let node = self.nodes.get(&id)?;
             if node.kind == Kind::Popover {
