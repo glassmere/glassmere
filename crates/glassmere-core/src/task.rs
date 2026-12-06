@@ -61,8 +61,13 @@ pub struct TaskSender<K, T> {
 }
 
 impl<K: Clone, T> TaskSender<K, T> {
-    /// Sends a result without waiting. A full mailbox hands the value back;
-    /// the job decides whether to drop it, keep it or wait.
+    /// Sends a result without waiting.
+    ///
+    /// # Errors
+    ///
+    /// A full mailbox hands the value back as [`TrySendError::Full`]; the job
+    /// decides whether to drop it, keep it or wait. A mailbox whose receiving
+    /// end is gone hands it back as [`TrySendError::Disconnected`].
     pub fn send(&self, value: T) -> Result<(), TrySendError<T>> {
         self.sender
             .try_send(self.wrap(value))
@@ -75,6 +80,10 @@ impl<K: Clone, T> TaskSender<K, T> {
     /// Waits for room, which is what a job producing a long stream wants.
     /// Look at [`TaskSender::cancelled`] between sends: a cancelled job that
     /// blocks here waits for a view that has stopped caring.
+    ///
+    /// # Errors
+    ///
+    /// Hands the value back when the receiving end is gone.
     pub fn send_blocking(&self, value: T) -> Result<(), SendError<T>> {
         self.sender
             .send_blocking(self.wrap(value))

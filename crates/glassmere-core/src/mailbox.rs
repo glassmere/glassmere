@@ -30,8 +30,13 @@ impl<T> Clone for MessageSender<T> {
     }
 }
 impl<T> MessageSender<T> {
-    /// Sends without waiting. A full mailbox hands the message back, so the
-    /// sender decides whether to drop it, keep it or wait.
+    /// Sends without waiting.
+    ///
+    /// # Errors
+    ///
+    /// A full mailbox hands the message back as [`TrySendError::Full`], so the
+    /// sender decides whether to drop it, keep it or wait. A mailbox whose
+    /// receiving end is gone hands it back as [`TrySendError::Disconnected`].
     pub fn try_send(&self, message: T) -> Result<(), TrySendError<T>> {
         self.shared.pending.fetch_add(1, Ordering::AcqRel);
         match self.sender.try_send(message) {
@@ -49,6 +54,10 @@ impl<T> MessageSender<T> {
     /// Waits for room, which is what a worker producing a long stream wants:
     /// the alternative is a retry loop of its own. Never call it on the UI
     /// thread, which is the thread that makes room.
+    ///
+    /// # Errors
+    ///
+    /// Hands the message back when the receiving end is gone.
     pub fn send_blocking(&self, message: T) -> Result<(), SendError<T>> {
         self.shared.pending.fetch_add(1, Ordering::AcqRel);
         match self.sender.send(message) {

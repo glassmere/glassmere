@@ -234,7 +234,14 @@ cargo run -p glassmere-designer -- examples/markup.glass
 
 ## Building
 
-Rust 1.92 or newer. Linux needs the usual winit packages (X11 or Wayland and xkbcommon). The `platform` feature needs nothing more: file dialogs go through the XDG desktop portal, and notifications and the tray icon (a StatusNotifierItem) over D-Bus.
+Rust 1.92 or newer. Linux needs the windowing packages winit uses; on Debian or Ubuntu:
+
+```sh
+sudo apt-get install libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+  libx11-dev libxcursor-dev libxi-dev libxrandr-dev
+```
+
+The `platform` feature needs nothing more: file dialogs go through the XDG desktop portal, and notifications and the tray icon (a StatusNotifierItem) over D-Bus.
 
 ```sh
 cargo fmt --all -- --check
