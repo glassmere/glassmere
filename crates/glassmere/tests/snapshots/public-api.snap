@@ -744,6 +744,7 @@ glassmere-core   fn Context::set_toast_wake(&mut self, wake: impl Fn() + Send + 
 glassmere-core   fn Context::set_watched_file(&mut self, path: &std::path::Path, content: core::result::Result<Vec<u8>, String>) -> bool #[cfg(feature = "std")]
 glassmere-core   fn Context::set_window_info(&mut self, info: crate::WindowInfo)
 glassmere-core   fn Context::set_window_title(&mut self, title: &str)
+glassmere-core   fn Context::set_zoom(&mut self, zoom: f32) -> bool
 glassmere-core   fn Context::size(&self) -> Size
 glassmere-core   fn Context::snapshots(&self) -> Vec<NodeSnapshot>
 glassmere-core   fn Context::state_graph(&self) -> &[crate::GraphNode]
@@ -767,6 +768,7 @@ glassmere-core   fn Context::watch_error(&self, path: &std::path::Path) -> Optio
 glassmere-core   fn Context::watched_known(&self, path: &std::path::Path) -> bool #[cfg(feature = "std")]
 glassmere-core   fn Context::watched_paths(&self) -> &[std::path::PathBuf] #[cfg(feature = "std")]
 glassmere-core   fn Context::withdraw_drag(&mut self) -> Option<DragPayload>
+glassmere-core   fn Context::zoom(&self) -> f32
 glassmere-core   fn Date::new(year: i32, month: u8, day: u8) -> Option<Date>
 glassmere-core   fn Date::weekday(&self) -> Weekday
 glassmere-core   fn DatePicker::date_style(mut self, style: DateStyle) -> Self
@@ -852,6 +854,7 @@ glassmere-core   fn Effects::set_binding(&mut self, id: impl Into<String>, short
 glassmere-core   fn Effects::set_format(&mut self, format: Option<Box<dyn LocaleFormat>>) [impl<M: 'static> Effects<'_, M>]
 glassmere-core   fn Effects::set_messages(&mut self, messages: Option<Box<dyn Messages>>) [impl<M: 'static> Effects<'_, M>]
 glassmere-core   fn Effects::set_theme(&mut self, theme: Theme) [impl<M: 'static> Effects<'_, M>]
+glassmere-core   fn Effects::set_zoom(&mut self, zoom: f32) [impl<M: 'static> Effects<'_, M>]
 glassmere-core   fn Effects::spawn<T: Send + 'static>(&mut self, key: impl Into<String>, job: impl FnOnce(TaskSender<String, T>) + Send + 'static, message: impl Fn(T) -> M + 'static) -> Cancel #[cfg(feature = "std")] [impl<M: 'static> Effects<'_, M>]
 glassmere-core   fn Effects::toast(&mut self, toast: Toast) [impl<M: 'static> Effects<'_, M>]
 glassmere-core   fn Effects::toast_with(&mut self, toast: Toast, message: impl Fn(ToastAction) -> M + 'static) [impl<M: 'static> Effects<'_, M>]
@@ -1415,6 +1418,7 @@ glassmere-core   fn Ui::window(&self) -> crate::WindowInfo #[track_caller] [impl
 glassmere-core   fn Ui::window_buttons(&mut self, on_command: impl Fn(crate::WindowCommand) -> M) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::window_buttons_with(&mut self, buttons: WindowButtons, on_command: impl Fn(crate::WindowCommand) -> M) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::window_size(&self) -> glassmere_scene::Size #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
+glassmere-core   fn Ui::zoom(&self) -> f32 [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn VirtualListOptions::filling(mut self) -> Self
 glassmere-core   fn WidgetBuilder::new(build: F) -> Self where F: FnOnce(&WidgetInput) -> CustomWidget [impl<F, M> WidgetBuilder<F, M>]
 glassmere-core   fn WidgetBuilder::on_click(mut self, message: M) -> Self [impl<F, M> WidgetBuilder<F, M>]
@@ -1830,14 +1834,17 @@ glassmere-core const BUILTIN_MESSAGES: &[(&str, &str)]
 glassmere-core const FILTER_DELAY: core::time::Duration
 glassmere-core const HUGE_CHILDREN: usize
 glassmere-core const LAYER_AREA: f32
+glassmere-core const MAX_ZOOM: f32
 glassmere-core const MIN_NON_TEXT_CONTRAST: f32
 glassmere-core const MIN_TEXT_CONTRAST: f32
+glassmere-core const MIN_ZOOM: f32
 glassmere-core const RELAYOUT_FRAMES: u32
 glassmere-core const REPAINT_FRAMES: u32
 glassmere-core const REPAINT_MIN_NODES: usize
 glassmere-core const TOKENS: [&str; 24]
 glassmere-core const TOOLTIP_DELAY: Duration
 glassmere-core const UNSTABLE_ID_FRAMES: u8
+glassmere-core const ZOOM_STEPS: [f32; 13]
 glassmere-core enum Action #[derive(Clone, Debug)] #[non_exhaustive]
 glassmere-core enum Align #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)] #[non_exhaustive]
 glassmere-core enum AutoFlow #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)] #[non_exhaustive]
@@ -1908,6 +1915,7 @@ glassmere-core fn app::change<S: 'static, M: From<Action<S>>>(change: impl Fn(&m
 glassmere-core fn message_channel<T>(capacity: usize, wake: impl Fn() -> bool + Send + Sync + 'static) -> (MessageSender<T>, Mailbox<T>) #[cfg(feature = "std")]
 glassmere-core fn suggest<'a>(typed: &str, candidates: &[&'a str], limit: usize) -> Vec<&'a str>
 glassmere-core fn text_matches(cell: &str, filter: &str) -> bool
+glassmere-core fn zoom_step(zoom: f32, bigger: bool) -> f32
 glassmere-core impl ::core::fmt::Binary for Dirty
 glassmere-core impl ::core::fmt::LowerHex for Dirty
 glassmere-core impl ::core::fmt::Octal for Dirty
@@ -2335,8 +2343,10 @@ glassmere-core use ListModel = collection::ListModel
 glassmere-core use ListState = collection::ListState
 glassmere-core use Live = tree::Live
 glassmere-core use LocaleFormat = locale_format::LocaleFormat
+glassmere-core use MAX_ZOOM = window::MAX_ZOOM
 glassmere-core use MIN_NON_TEXT_CONTRAST = contrast::MIN_NON_TEXT_CONTRAST
 glassmere-core use MIN_TEXT_CONTRAST = contrast::MIN_TEXT_CONTRAST
+glassmere-core use MIN_ZOOM = window::MIN_ZOOM
 glassmere-core use Mailbox = mailbox::Mailbox #[cfg(feature = "std")]
 glassmere-core use Mark = rich_document::Mark
 glassmere-core use Marks = rich_document::Marks
@@ -2456,9 +2466,11 @@ glassmere-core use WindowCommand = window::WindowCommand
 glassmere-core use WindowId = window::WindowId
 glassmere-core use WindowInfo = window::WindowInfo
 glassmere-core use WindowRequest = window::WindowRequest
+glassmere-core use ZOOM_STEPS = window::ZOOM_STEPS
 glassmere-core use message_channel = mailbox::message_channel #[cfg(feature = "std")]
 glassmere-core use suggest = ui::suggest
 glassmere-core use text_matches = collection::text_matches
+glassmere-core use zoom_step = window::zoom_step
 glassmere-scene   const Affine::IDENTITY: Self
 glassmere-scene   const Color::TRANSPARENT: Self
 glassmere-scene   const Color::WHITE: Self
@@ -2853,6 +2865,7 @@ glassmere-winit   field AppOptions::stylesheet: Option<PathBuf>
 glassmere-winit   field AppOptions::theme: ThemeChoice
 glassmere-winit   field AppOptions::title: String
 glassmere-winit   field AppOptions::window_state: Option<PathBuf>
+glassmere-winit   field AppOptions::zoom_keys: bool
 glassmere-winit   field GraphicsOptions::backend: GraphicsBackend
 glassmere-winit   field GraphicsOptions::max_resource_bindings: u32
 glassmere-winit   field GraphicsOptions::maximum_frame_latency: u32

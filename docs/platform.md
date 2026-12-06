@@ -16,6 +16,8 @@ What the host (`glassmere-winit`, re-exported by `glassmere`) provides around th
 
 `AppOptions::window_state` names a file where the main window keeps its size, position and maximized state between runs, so it opens where the user left it; the application picks the place, usually its configuration directory. A missing or damaged file, or a position that is no longer on any screen, opens the window from `size` and `placement`. Windows the application opens later do not use it. Wayland does not tell an application where its window is, so there only the size and the maximized state are kept. `examples/application.rs` uses it.
 
+`Effects::set_zoom(zoom)` zooms every window's view, as a browser's zoom does: at 1.25 the window lays out at four fifths of its logical size and draws everything a quarter bigger, text, images and hit areas alike, so nothing has to be scaled by hand. It is clamped to `MIN_ZOOM` (0.5) and `MAX_ZOOM` (3.0), and `Ui::zoom` reads it. With `AppOptions::zoom_keys`, Ctrl (Command on macOS) with `=` or `+`, `-` and `0` zoom the focused window through `ZOOM_STEPS` and back to 100%, after the application's own shortcuts on those keys; `zoom_step` gives the same steps to a menu or buttons of the application's own. The zoom multiplies the screen's scale factor, so it follows a window from one screen to another, while the window's own size and `window_state` stay in the screen's logical pixels. `examples/theming.rs` has the keys and buttons.
+
 `Ui::dialog` is the in-window form: a layer over the content, modal with a scrim or floating, with `DialogOptions` for `title`, `width`, `modal`, `dismissible` and the panel's `style`. A modal dialog traps focus and is reported to assistive technology as modal.
 
 ### Title bar

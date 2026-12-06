@@ -129,4 +129,7 @@ pub use ui::{
     Switch, TabStyle, TextInput, Ui, WindowButtons, suggest,
 };
 pub use widget::{CustomWidget, GpuView, WidgetBuilder, WidgetInput};
-pub use window::{ResizeEdge, WindowCommand, WindowId, WindowInfo, WindowRequest};
+pub use window::{
+    MAX_ZOOM, MIN_ZOOM, ResizeEdge, WindowCommand, WindowId, WindowInfo, WindowRequest, ZOOM_STEPS,
+    zoom_step,
+};

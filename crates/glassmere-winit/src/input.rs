@@ -386,6 +386,30 @@ fn execute(
     }
 }
 
+/// What a zoom key asks for: `Some(Some(true))` for Ctrl (Command on macOS)
+/// with `=` or `+`, `Some(Some(false))` with `-`, `Some(None)` with `0` to go
+/// back to 100%, and `None` for any other key. Alt must not be held, so
+/// AltGr layouts keep their characters.
+fn zoom_key(key: &WinitKey, modifiers: ModifiersState) -> Option<Option<bool>> {
+    let primary = if cfg!(target_os = "macos") {
+        modifiers.super_key()
+    } else {
+        modifiers.control_key()
+    };
+    if !primary || modifiers.alt_key() {
+        return None;
+    }
+    match key {
+        WinitKey::Character(text) => match text.as_str() {
+            "=" | "+" => Some(Some(true)),
+            "-" => Some(Some(false)),
+            "0" => Some(None),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 impl Application {
     pub(super) fn keyboard(&mut self, event: KeyEvent) {
         self.sync_clock();
@@ -437,6 +461,22 @@ impl Application {
                 return;
             }
         }
+        if self.options.zoom_keys
+            && event.state == ElementState::Pressed
+            && let Some(zoom) = zoom_key(&event.logical_key, self.modifiers)
+        {
+            let now = self.context.zoom();
+            let next = match zoom {
+                Some(bigger) => glassmere_core::zoom_step(now, bigger),
+                None => 1.0,
+            };
+            if self.context.set_zoom(next)
+                && let Some(state) = &self.state
+            {
+                state.window.request_redraw();
+            }
+            return;
+        }
         let editor = (event.state == ElementState::Pressed
             && self.context.editor_focused()
             && !self.context.composing_text())
@@ -473,6 +513,26 @@ impl Application {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn zoom_keys_need_the_primary_modifier_and_no_alt() {
+        let primary = if cfg!(target_os = "macos") {
+            ModifiersState::SUPER
+        } else {
+            ModifiersState::CONTROL
+        };
+        let key = |text: &str| WinitKey::Character(text.into());
+        assert_eq!(zoom_key(&key("="), primary), Some(Some(true)));
+        assert_eq!(
+            zoom_key(&key("+"), primary | ModifiersState::SHIFT),
+            Some(Some(true))
+        );
+        assert_eq!(zoom_key(&key("-"), primary), Some(Some(false)));
+        assert_eq!(zoom_key(&key("0"), primary), Some(None));
+        assert_eq!(zoom_key(&key("1"), primary), None);
+        assert_eq!(zoom_key(&key("="), ModifiersState::empty()), None);
+        assert_eq!(zoom_key(&key("="), primary | ModifiersState::ALT), None);
+    }
     use glassmere_core::{Action, App, AppDriver, Effects, MonospaceMeasurer, Ui};
     use glassmere_scene::Size;
 

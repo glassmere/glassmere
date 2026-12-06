@@ -1,6 +1,6 @@
 use glassmere::{
     App, AppOptions, Button, Color, Effects, FocusRing, Font, FontFamily, Gradient, Label, Length,
-    Paint, Shadow, Size, Style, TextWrap, Theme, Ui, run,
+    Paint, Shadow, Size, Style, TextWrap, Theme, Ui, run, zoom_step,
 };
 use std::path::PathBuf;
 
@@ -13,6 +13,7 @@ enum Msg {
     Name(String),
     Notify(bool),
     Volume(f64),
+    Zoom(f32),
 }
 
 struct Theming {
@@ -36,6 +37,7 @@ impl App for Theming {
             Msg::Name(name) => self.name = name,
             Msg::Notify(notify) => self.notify = notify,
             Msg::Volume(volume) => self.volume = volume,
+            Msg::Zoom(zoom) => effects.set_zoom(zoom),
         }
     }
 
@@ -112,6 +114,14 @@ impl App for Theming {
             ui.row(Style::default().gap(8.0), |ui| {
                 ui.button(Button::new("Dark theme").on_click(Msg::Dark));
                 ui.button(Button::new("Light theme").on_click(Msg::Light));
+            });
+            // Ctrl (Command on macOS) with + and - zooms too: `zoom_keys`.
+            let zoom = ui.zoom();
+            ui.row(Style::default().gap(8.0), |ui| {
+                ui.button(Button::new("Zoom out").on_click(Msg::Zoom(zoom_step(zoom, false))));
+                ui.button(Button::new("100%").on_click(Msg::Zoom(1.0)));
+                ui.button(Button::new("Zoom in").on_click(Msg::Zoom(zoom_step(zoom, true))));
+                ui.label(Label::new(format!("{:.0}%", zoom * 100.0)).style(muted.clone()));
             });
             ui.container(panel.clone(), |ui| {
                 ui.label(Label::new("Stylesheet classes").style(bold.clone()));
@@ -272,6 +282,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             fonts: vec![Font::from_static(include_bytes!(
                 "../crates/glassmere-render-wgpu/fonts/FiraMono-Regular.ttf"
             ))],
+            zoom_keys: true,
             ..AppOptions::default()
         },
         Theming {

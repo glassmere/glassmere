@@ -452,6 +452,7 @@ impl WindowState {
             window,
             ime_target: None,
             ime_enabled: false,
+            zoom: source.zoom,
         })
     }
 }

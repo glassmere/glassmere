@@ -172,7 +172,7 @@ impl Application {
         let Some(state) = &self.state else {
             return;
         };
-        let scale = state.window.scale_factor() as f32;
+        let scale = state.scale() as f32;
         if self.caption.is_none() {
             let handle = state.window.window_handle().map(|handle| handle.as_raw());
             let Ok(RawWindowHandle::Win32(handle)) = handle else {

@@ -12,10 +12,10 @@ use crate::{
 };
 use glassmere_core::Context;
 use glassmere_render_wgpu::Renderer;
-use glassmere_scene::{Primitive, Scene, Size};
+use glassmere_scene::{Point, Primitive, Scene, Size};
 use std::time::{Duration, Instant};
 use winit::{
-    dpi::{LogicalPosition, LogicalSize},
+    dpi::{PhysicalPosition, PhysicalSize},
     event_loop::{ActiveEventLoop, ControlFlow},
     window::CursorIcon,
 };
@@ -70,7 +70,21 @@ impl Application {
         }
         let frame_started = Instant::now();
         let _frame_span = tracing::trace_span!("glassmere.frame").entered();
-        let scale = state.window.scale_factor() as f32;
+        // `Effects::set_zoom` and the zoom keys change the context's zoom;
+        // the window draws at the system scale times that zoom.
+        let zoom = f64::from(self.context.zoom());
+        if state.zoom != zoom {
+            // The pointer stays where it is on the screen, which is
+            // somewhere else in the view's coordinates now.
+            let kept = (state.zoom / zoom) as f32;
+            self.pointer = Point {
+                x: self.pointer.x * kept,
+                y: self.pointer.y * kept,
+            };
+            state.zoom = zoom;
+            self.accessibility_requested = true;
+        }
+        let scale = state.scale() as f32;
         let shared_renderer = state.renderer.clone();
         let mut shared = shared_renderer.borrow_mut();
         let window_changed = shared.window != Some(state.window.id());
@@ -102,6 +116,11 @@ impl Application {
             logical_size,
             shared.renderer.text_system(),
         );
+        // An `update` in this frame may have changed the zoom: this frame
+        // was laid out at the old one, so the next lays out at the new.
+        if f64::from(self.context.zoom()) != state.zoom {
+            state.window.request_redraw();
+        }
         Self::check_families(
             &mut self.context,
             &mut self.families_seen,
@@ -147,9 +166,10 @@ impl Application {
         if state.ime_enabled
             && let Some(caret) = self.context.ime_cursor_rect()
         {
+            // In pixels: winit's logical units leave the zoom out.
             state.window.set_ime_cursor_area(
-                LogicalPosition::new(caret.x, caret.y),
-                LogicalSize::new(caret.width.max(1.0), caret.height.max(1.0)),
+                PhysicalPosition::new(caret.x * scale, caret.y * scale),
+                PhysicalSize::new(caret.width.max(1.0) * scale, caret.height.max(1.0) * scale),
             );
         }
         // Keep invalidation until rendering succeeds. A timeout or lost surface

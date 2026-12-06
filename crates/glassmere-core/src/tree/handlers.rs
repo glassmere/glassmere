@@ -528,6 +528,10 @@ impl Context {
             }
             changed = true;
         }
+        if self.zoom_applied != requests.zoom.0 {
+            self.zoom_applied = requests.zoom.0;
+            changed |= self.set_zoom(requests.zoom.1);
+        }
         if self.settings.1 != requests.messages.0 {
             self.settings.1 = requests.messages.0;
             self.set_messages(
