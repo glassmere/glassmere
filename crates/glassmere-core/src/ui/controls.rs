@@ -76,6 +76,7 @@ impl<'a, M: 'static> Ui<'a, M> {
             children: Vec::new(),
             custom: None,
             tooltip: None,
+            field: None,
             control,
         })
     }
@@ -209,6 +210,7 @@ impl<'a, M: 'static> Ui<'a, M> {
             children: extra.children,
             custom: None,
             tooltip: None,
+            field: None,
             control: Control::TextInput {
                 label,
                 value: single_line_owned(value),

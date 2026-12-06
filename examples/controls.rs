@@ -1,8 +1,8 @@
 use glassmere::{
     Align, App, AppOptions, Button, Color, Cursor, CustomWidget, DirectionChoice, Effects,
-    FontFamily, Label, Length, Link, MenuItem, NumberOptions, Primitive, Rect, Role, Semantics,
-    Size, Style, TextInput, TextWrap, Theme, ThemeChoice, Toast, Ui, WidgetBuilder, WidgetInput,
-    run, suggest,
+    FontFamily, FormField, Label, Length, Link, MenuItem, NumberOptions, Primitive, Rect, Role,
+    Semantics, Size, Style, TextInput, TextWrap, Theme, ThemeChoice, Toast, Ui, WidgetBuilder,
+    WidgetInput, run, suggest,
 };
 use std::time::Duration;
 
@@ -279,15 +279,23 @@ impl App for Controls {
             ui.row(columns, |ui| {
                 ui.column(text_column, |ui| {
                     ui.label(Label::new("01 / Text editing").style(bold.clone()));
-                    ui.label("Name");
-                    ui.text_input(
-                        TextInput::new("Name")
-                            .placeholder("Type a name")
-                            .style(name_field)
-                            .on_submit(Msg::Submitted),
-                        &self.name,
-                        Msg::Name,
-                    );
+                    // A required field: its error shows once a submit found it empty.
+                    let missing = (self.submissions > 0 && self.name.trim().is_empty())
+                        .then_some("Enter a name");
+                    let name = FormField::new("Name")
+                        .required(true)
+                        .help("Enter submits it")
+                        .error(missing);
+                    ui.form_field(name, |ui| {
+                        ui.text_input(
+                            TextInput::new("")
+                                .placeholder("Type a name")
+                                .style(name_field)
+                                .on_submit(Msg::Submitted),
+                            &self.name,
+                            Msg::Name,
+                        );
+                    });
                     ui.label(Label::new(format!("Text: {}", self.name)).style(wrapped.clone()));
                     ui.label(format!("Submissions: {}", self.submissions));
                     ui.label("Password");

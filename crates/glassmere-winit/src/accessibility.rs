@@ -368,6 +368,12 @@ pub(crate) fn tree(context: &Context, title: &str, scale: f64) -> TreeUpdate {
             if let Some(description) = &snapshot.description {
                 node.set_description(description.clone());
             }
+            if snapshot.invalid {
+                node.set_invalid(accesskit::Invalid::True);
+            }
+            if snapshot.required {
+                node.set_required();
+            }
             // `Axis` is the direction panes are laid out in; the separator
             // between side-by-side panes is a vertical bar.
             if let Some(axis) = snapshot.orientation {

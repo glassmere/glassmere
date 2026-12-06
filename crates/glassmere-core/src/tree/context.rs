@@ -51,6 +51,7 @@ impl Default for Context {
             hidden: false,
             scope: None,
             tooltip: None,
+            field: None,
         };
         Self {
             nodes: crate::collections::FastMap::from_iter([(root, node)]),

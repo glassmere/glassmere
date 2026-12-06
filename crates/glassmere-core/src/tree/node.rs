@@ -30,6 +30,8 @@ pub(super) struct Node {
     pub(super) hidden: bool,
     pub(super) scope: Option<Box<ScopeState>>,
     pub(super) tooltip: Option<Box<crate::Tooltip>>,
+    /// What a form field around the node says of it; see `Ui::form_field`.
+    pub(super) field: Option<Box<crate::ui::FieldNote>>,
     pub(super) anim: Option<Box<animation_state::NodeAnim>>,
     pub(super) area: Option<Box<text_area_input::AreaState>>,
     pub(super) rich: Option<Box<rich_text::RichState>>,
@@ -255,6 +257,16 @@ impl Node {
                 .filter(|tooltip| !tooltip.text.trim().is_empty())
         {
             semantics.label = tooltip.text.clone();
+        }
+        // A control in a form field with no name of its own is named by
+        // the field's label, as a web form's `<label for>` names its input.
+        if !semantics.label.chars().any(char::is_alphanumeric)
+            && let Some(field) = self
+                .field
+                .as_ref()
+                .filter(|field| field.label.chars().any(char::is_alphanumeric))
+        {
+            semantics.label = field.label.clone();
         }
         semantics
     }

@@ -43,6 +43,9 @@ mod property_grid;
 pub use property_grid::PropertyGrid;
 mod areas;
 mod bars;
+mod form;
+pub(crate) use form::FieldNote;
+pub use form::FormField;
 mod basic;
 pub use areas::{AreaBuilder, DragSourceBuilder, DropTargetBuilder, GestureBuilder};
 mod dialog;
@@ -461,6 +464,8 @@ pub(crate) struct Element {
     pub children: Vec<Element>,
     pub custom: Option<CustomWidget>,
     pub tooltip: Option<Box<crate::Tooltip>>,
+    /// The label, help, error and required mark of a form field around it.
+    pub field: Option<Box<form::FieldNote>>,
     pub control: Control,
 }
 
@@ -482,6 +487,7 @@ impl Element {
             children: Vec::new(),
             custom: None,
             tooltip: None,
+            field: None,
             control: Control::None,
         }
     }
@@ -866,6 +872,7 @@ impl<'a, M: 'static> Ui<'a, M> {
             children: Vec::new(),
             custom: None,
             tooltip: None,
+            field: None,
             control: Control::None,
         })
     }
@@ -932,6 +939,7 @@ impl<'a, M: 'static> Ui<'a, M> {
             children: Vec::new(),
             custom: None,
             tooltip: None,
+            field: None,
             control: if label.selectable {
                 Control::SelectableText
             } else {
@@ -1076,6 +1084,7 @@ impl<'a, M: 'static> Ui<'a, M> {
             children,
             custom: None,
             tooltip: None,
+            field: None,
             control: Control::None,
         });
     }

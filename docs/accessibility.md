@@ -26,6 +26,7 @@ An enabled button, text field, check box, radio button, slider, combo box, menu 
 ## Naming things
 
 - A control's text is its name. An icon button has none, so give it one: give the button text a label, or a tooltip, which becomes the name whenever the text has no letter or digit in it.
+- A control in a `Ui::form_field` with no name of its own is named by the field's label, as a web form's `<label for>` names its input. The field's error, or else its help, is the control's description, and `NodeSnapshot::invalid` and `NodeSnapshot::required` report an error and a required field; the desktop host passes them on as AccessKit's invalid and required states.
 - `VirtualListOptions::label`, `CodeEditorOptions::label` and the other options structs carry the name for controls that have no text of their own.
 - Labels are translated through `Ui::tr`; identities are not, which is why `Command::with_id` separates the two.
 

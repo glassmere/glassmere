@@ -330,12 +330,14 @@ glassmere-core   field NodeSnapshot::drag: Option<crate::DragInfo>
 glassmere-core   field NodeSnapshot::expanded: Option<bool>
 glassmere-core   field NodeSnapshot::focused: bool
 glassmere-core   field NodeSnapshot::id: NodeId
+glassmere-core   field NodeSnapshot::invalid: bool
 glassmere-core   field NodeSnapshot::is_popup: bool
 glassmere-core   field NodeSnapshot::live: Option<Live>
 glassmere-core   field NodeSnapshot::modal: bool
 glassmere-core   field NodeSnapshot::numeric: Option<NumericValue>
 glassmere-core   field NodeSnapshot::orientation: Option<crate::Axis>
 glassmere-core   field NodeSnapshot::parent: Option<NodeId>
+glassmere-core   field NodeSnapshot::required: bool
 glassmere-core   field NodeSnapshot::scroll: Option<ScrollState>
 glassmere-core   field NodeSnapshot::selected: Option<bool>
 glassmere-core   field NodeSnapshot::semantics: Semantics
@@ -881,6 +883,10 @@ glassmere-core   fn FindState::apply<M: 'static>(&mut self, document: &mut TextD
 glassmere-core   fn FindState::error(&self) -> Option<&str> #[cfg(feature = "std")]
 glassmere-core   fn FindState::matches(&self) -> &[Range<usize>] #[cfg(feature = "std")]
 glassmere-core   fn FindState::refresh(&mut self, document: &TextDocument) #[cfg(feature = "std")]
+glassmere-core   fn FormField::error(mut self, error: Option<impl Into<String>>) -> Self
+glassmere-core   fn FormField::help(mut self, help: impl Into<String>) -> Self
+glassmere-core   fn FormField::new(label: impl Into<String>) -> Self
+glassmere-core   fn FormField::required(mut self, required: bool) -> Self
 glassmere-core   fn GestureBuilder::new() -> Self [impl<M> GestureBuilder<M>]
 glassmere-core   fn GestureBuilder::on_gesture(mut self, message: impl Fn(crate::GestureResponse) -> M + 'static) -> Self [impl<M> GestureBuilder<M>]
 glassmere-core   fn GestureResponse::changed(&self) -> bool
@@ -1359,6 +1365,7 @@ glassmere-core   fn Ui::drop_target(&mut self, style: Style, target: DropTargetB
 glassmere-core   fn Ui::enabled(&mut self, enabled: bool, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::event_area(&mut self, style: Style, area: AreaBuilder<M>, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::focus_scope(&mut self, scope: crate::FocusScope, style: Style, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
+glassmere-core   fn Ui::form_field(&mut self, field: impl Into<FormField>, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::format_date(&self, date: Date, style: DateStyle) -> String [impl<'a, M: 'static> crate::Ui<'a, M>]
 glassmere-core   fn Ui::format_number(&self, value: f64, decimals: usize) -> String [impl<'a, M: 'static> crate::Ui<'a, M>]
 glassmere-core   fn Ui::format_time(&self, time: Time, seconds: bool) -> String [impl<'a, M: 'static> crate::Ui<'a, M>]
@@ -1970,6 +1977,7 @@ glassmere-core impl From<&String> for Checkbox
 glassmere-core impl From<&String> for Collapsible
 glassmere-core impl From<&String> for ComboBox
 glassmere-core impl From<&String> for DatePicker
+glassmere-core impl From<&String> for FormField
 glassmere-core impl From<&String> for Label
 glassmere-core impl From<&String> for MessageArg
 glassmere-core impl From<&String> for Progress
@@ -1983,6 +1991,7 @@ glassmere-core impl From<&str> for Checkbox
 glassmere-core impl From<&str> for Collapsible
 glassmere-core impl From<&str> for ComboBox
 glassmere-core impl From<&str> for DatePicker
+glassmere-core impl From<&str> for FormField
 glassmere-core impl From<&str> for Label
 glassmere-core impl From<&str> for MessageArg
 glassmere-core impl From<&str> for Progress
@@ -1997,6 +2006,7 @@ glassmere-core impl From<String> for Checkbox
 glassmere-core impl From<String> for Collapsible
 glassmere-core impl From<String> for ComboBox
 glassmere-core impl From<String> for DatePicker
+glassmere-core impl From<String> for FormField
 glassmere-core impl From<String> for Label
 glassmere-core impl From<String> for MessageArg
 glassmere-core impl From<String> for Progress
@@ -2010,6 +2020,7 @@ glassmere-core impl From<alloc::borrow::Cow<'_, str>> for Checkbox
 glassmere-core impl From<alloc::borrow::Cow<'_, str>> for Collapsible
 glassmere-core impl From<alloc::borrow::Cow<'_, str>> for ComboBox
 glassmere-core impl From<alloc::borrow::Cow<'_, str>> for DatePicker
+glassmere-core impl From<alloc::borrow::Cow<'_, str>> for FormField
 glassmere-core impl From<alloc::borrow::Cow<'_, str>> for Label
 glassmere-core impl From<alloc::borrow::Cow<'_, str>> for Progress
 glassmere-core impl From<alloc::borrow::Cow<'_, str>> for Radio
@@ -2129,6 +2140,7 @@ glassmere-core struct FileRequest #[cfg(feature = "std")] #[derive(Clone, Debug,
 glassmere-core struct FindState #[cfg(feature = "std")] #[derive(Clone, Debug, Default)] (private fields)
 glassmere-core struct FocusRing #[derive(Clone, Copy, Debug, PartialEq)]
 glassmere-core struct FocusScope #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+glassmere-core struct FormField #[derive(Clone, Debug, Default, PartialEq)] (private fields)
 glassmere-core struct FrameDiagnostic #[derive(Clone, Debug, PartialEq)] #[non_exhaustive]
 glassmere-core struct FrameStats #[derive(Clone, Copy, Debug, Default)] #[non_exhaustive]
 glassmere-core struct GestureBuilder<M = ()> (private fields)
@@ -2318,6 +2330,7 @@ glassmere-core use FindState = text_area::FindState #[cfg(feature = "std")]
 glassmere-core use FocusRing = style::FocusRing
 glassmere-core use FocusScope = focus::FocusScope
 glassmere-core use FontFamily = glassmere_scene::FontFamily
+glassmere-core use FormField = ui::FormField
 glassmere-core use FrameDiagnostic = tree::diagnostics::FrameDiagnostic
 glassmere-core use FrameStats = tree::FrameStats
 glassmere-core use GestureBuilder = ui::GestureBuilder

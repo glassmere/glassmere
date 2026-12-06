@@ -172,7 +172,16 @@ impl Context {
             text_selection: node.editor.as_ref().map(|editor| editor.selection),
             is_popup: matches!(node.kind, Kind::Popup | Kind::Popover),
             modal: matches!(node.control, Control::Dialog { modal: true, .. }),
-            description: node.tooltip.as_ref().map(|tooltip| tooltip.text.clone()),
+            // A form field's error or help says more about the value than
+            // the tooltip does.
+            description: node
+                .field
+                .as_ref()
+                .and_then(|field| field.description())
+                .map(alloc::borrow::ToOwned::to_owned)
+                .or_else(|| node.tooltip.as_ref().map(|tooltip| tooltip.text.clone())),
+            invalid: node.field.as_ref().is_some_and(|field| field.error.is_some()),
+            required: node.field.as_ref().is_some_and(|field| field.required),
             orientation: match node.control {
                 Control::Divider { axis, .. } => Some(axis),
                 Control::Sizer { .. } => Some(crate::Axis::Horizontal),
