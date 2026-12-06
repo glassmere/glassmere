@@ -919,7 +919,7 @@ impl Context {
                 self.pointer.position = Some(position);
                 return Some(self.slider_pointer(id, position));
             }
-            if self.nodes[&id].kind == Kind::Divider {
+            if self.nodes[&id].kind == Kind::Divider || self.nodes[&id].kind == Kind::DockHandle {
                 self.pointer.position = Some(position);
                 if self.widget_drag(id, position).is_none() {
                     self.sizer_pointer(id, position);
@@ -972,6 +972,11 @@ impl Context {
             }
         }
         if let Some(id) = target.filter(|id| self.nodes[id].enabled) {
+            if let Some(handled) = self.widget_press(id, position) {
+                self.focus_in_place(id);
+                self.pointer.captured = Some(id);
+                return Some(handled);
+            }
             let kind = self.nodes[&id].kind;
             if kind == Kind::Divider {
                 // A column sizer is dragged without taking focus.
@@ -1014,17 +1019,12 @@ impl Context {
             return Some(false);
         }
         match node.kind {
-            Kind::DockHandle => {
-                if let Some(handled) = self.dock_handle_key(id, key) {
-                    return Some(handled);
-                }
-            }
             Kind::Disclosure => {
                 if let Some(handled) = self.disclosure_key(id, key) {
                     return Some(handled);
                 }
             }
-            Kind::Calendar | Kind::Tab | Kind::Divider => {
+            Kind::Calendar | Kind::Tab | Kind::Divider | Kind::DockHandle => {
                 if let Some(handled) = self.widget_key(id, key) {
                     return Some(handled);
                 }

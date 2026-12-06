@@ -338,7 +338,7 @@ impl<'a, M: 'static> Ui<'a, M> {
 
     /// A menu with a caller-chosen button look and popup width.
     #[track_caller]
-    pub(super) fn menu_shown(
+    pub(crate) fn menu_shown(
         &mut self,
         key: WidgetKey,
         text: impl Into<String>,

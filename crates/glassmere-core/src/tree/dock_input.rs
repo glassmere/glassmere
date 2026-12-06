@@ -26,17 +26,9 @@ pub(super) struct DockDrag {
     target: Option<(DockTarget, Rect)>,
 }
 
-/// A floating group's grip or resize handle being dragged.
-pub(super) struct DockGrab {
-    handle: NodeId,
-    start: Point,
-    origin: Rect,
-}
-
 const INDICATOR: f32 = 32.0;
 const FLOAT_SIZE: (f32, f32) = (360.0, 260.0);
 const WINDOW_SIZE: (f32, f32) = (640.0, 480.0);
-const MIN_FLOAT: (f32, f32) = (160.0, 100.0);
 
 fn square(center: Point) -> Rect {
     Rect {
@@ -184,81 +176,9 @@ impl Context {
         Some(self.open_popup_at(menu, Some(point)))
     }
 
-    /// Asks the dock to give the floating group of `handle` this rectangle,
-    /// held to a minimum size and to where it can still be reached.
-    fn float_update(&mut self, handle: NodeId, rect: Rect) -> bool {
-        let Some(dock) = self.ancestor(handle, Kind::Dock) else {
-            return false;
-        };
-        let Control::DockHandle { float, .. } = &self.nodes[&handle].control else {
-            return false;
-        };
-        let float = float.clone();
-        let bounds = self.nodes[&dock].bounds;
-        let width = rect.width.clamp(MIN_FLOAT.0, bounds.width.max(MIN_FLOAT.0));
-        let height = rect
-            .height
-            .clamp(MIN_FLOAT.1, bounds.height.max(MIN_FLOAT.1));
-        self.queue_update(
-            dock,
-            ControlUpdate::Dock(DockAction::FloatRect {
-                float,
-                x: rect.x.clamp(0.0, (bounds.width - 60.0).max(0.0)),
-                y: rect.y.clamp(0.0, (bounds.height - 24.0).max(0.0)),
-                width,
-                height,
-            }),
-        );
-        true
-    }
-
-    fn handle_rect(&self, handle: NodeId) -> Option<(Rect, bool)> {
-        let Control::DockHandle {
-            resize,
-            x,
-            y,
-            width,
-            height,
-            ..
-        } = self.nodes.get(&handle)?.control
-        else {
-            return None;
-        };
-        Some((
-            Rect {
-                x,
-                y,
-                width,
-                height,
-            },
-            resize,
-        ))
-    }
-
-    /// Arrow keys move a focused grip or resize from a focused resize handle.
-    pub(super) fn dock_handle_key(&mut self, handle: NodeId, key: Key) -> Option<bool> {
-        let (mut rect, resize) = self.handle_rect(handle)?;
-        let (dx, dy) = match key {
-            Key::ArrowLeft => (-10.0, 0.0),
-            Key::ArrowRight => (10.0, 0.0),
-            Key::ArrowUp => (0.0, -10.0),
-            Key::ArrowDown => (0.0, 10.0),
-            _ => return None,
-        };
-        if resize {
-            rect.width += dx;
-            rect.height += dy;
-        } else {
-            rect.x += dx;
-            rect.y += dy;
-        }
-        Some(self.float_update(handle, rect))
-    }
-
     pub(super) fn dock_event(&mut self, event: &Event) -> Option<bool> {
         match event {
             Event::FocusLost => {
-                self.pointer.dock_grab = None;
                 if self.pointer.dock_drag.take().is_some() {
                     self.pending |= Dirty::PAINT;
                 }
@@ -278,17 +198,6 @@ impl Context {
                 let node = &self.nodes[&hit];
                 if !node.enabled {
                     return None;
-                }
-                if node.kind == Kind::DockHandle {
-                    let (origin, _) = self.handle_rect(hit)?;
-                    self.focus_in_place(hit);
-                    self.pointer.captured = Some(hit);
-                    self.pointer.dock_grab = Some(DockGrab {
-                        handle: hit,
-                        start: point,
-                        origin,
-                    });
-                    return Some(true);
                 }
                 if let Some((index, _)) = node.control.tab()
                     && let Some(group) = self.ancestor(hit, Kind::DockGroup)
@@ -310,21 +219,6 @@ impl Context {
                 None
             }
             Event::PointerMoved(point) => {
-                if let Some(grab) = &self.pointer.dock_grab {
-                    let (handle, start, mut rect) = (grab.handle, grab.start, grab.origin);
-                    let (_, resize) = self.handle_rect(handle)?;
-                    let (dx, dy) = (point.x - start.x, point.y - start.y);
-                    if resize {
-                        rect.width += dx;
-                        rect.height += dy;
-                    } else {
-                        rect.x += dx;
-                        rect.y += dy;
-                    }
-                    self.pointer.position = Some(*point);
-                    self.float_update(handle, rect);
-                    return Some(true);
-                }
                 let drag = self.pointer.dock_drag.as_ref()?;
                 let (dx, dy) = (point.x - drag.start.x, point.y - drag.start.y);
                 if !drag.active && dx * dx + dy * dy < 36.0 {
@@ -342,10 +236,6 @@ impl Context {
                 Some(true)
             }
             Event::PointerUp => {
-                if self.pointer.dock_grab.take().is_some() {
-                    self.pointer.captured = None;
-                    return Some(true);
-                }
                 let drag = self.pointer.dock_drag.take()?;
                 if !drag.active {
                     return None;

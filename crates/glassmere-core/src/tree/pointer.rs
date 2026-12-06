@@ -25,7 +25,6 @@ pub(super) struct PointerState {
     /// A dock tab or panel being dragged to a new place.
     pub(super) dock_drag: Option<Box<dock_input::DockDrag>>,
     /// A press on a dock tab or splitter that may yet become a drag.
-    pub(super) dock_grab: Option<dock_input::DockGrab>,
     /// A scrollbar thumb being dragged.
     pub(super) scrollbar_grab: Option<scrollbar_input::ScrollbarGrab>,
     /// A press held on a scrollbar's track, paging again while it lasts.

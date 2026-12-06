@@ -393,9 +393,6 @@ impl Node {
                 Control::Toast { label, .. } => label.clone(),
                 Control::Sizer { label, .. } => label.clone(),
                 Control::Reveal { name, .. } => name.clone(),
-                Control::DockFloat => "Floating panel".into(),
-                Control::DockHandle { resize: false, .. } => "Move floating panel".into(),
-                Control::DockHandle { resize: true, .. } => "Resize floating panel".into(),
                 // A shortcut is written beside the item, and read with it.
                 Control::Choice { hint, .. } | Control::Hint(hint) if !hint.is_empty() => {
                     format!("{}, {hint}", self.text)

@@ -37,9 +37,6 @@ impl Context {
                 let mut semantics = node.semantics();
                 let key = match node.control {
                     Control::Widget(ref widget) => widget.role_description(),
-                    Control::DockFloat => Some("glassmere-dock-floating"),
-                    Control::DockHandle { resize: false, .. } => Some("glassmere-dock-move"),
-                    Control::DockHandle { resize: true, .. } => Some("glassmere-dock-resize"),
                     _ => None,
                 };
                 if let Some(key) = key {

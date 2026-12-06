@@ -434,7 +434,6 @@ pub(crate) enum Control {
         slots: Vec<usize>,
         float: bool,
     },
-    DockFloat,
     /// A WYSIWYG editor over an app-owned `RichDocument`.
     RichEditor {
         label: String,
@@ -476,16 +475,6 @@ pub(crate) enum Control {
         scroll_y: f32,
         marks: Vec<crate::text_area::AreaMark>,
         gutter_marks: Vec<(usize, crate::Severity)>,
-    },
-    /// A floating group's grip (`resize: false`) or resize corner, with the
-    /// float's declared rectangle. Floats are named by their first panel.
-    DockHandle {
-        float: String,
-        resize: bool,
-        x: f32,
-        y: f32,
-        width: f32,
-        height: f32,
     },
     /// A handle at the end edge of something sized in pixels, such as a grid
     /// column: dragging it or pressing the arrows asks for a new size.
