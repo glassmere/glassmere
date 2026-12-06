@@ -677,3 +677,16 @@ pub(crate) fn slider_value(value: f64, min: f64, max: f64, step: f64) -> f64 {
     }
     (min + ((value - min) / step).round() * step).clamp(min, max)
 }
+
+/// How many decimals a slider's caption shows: as many as `step` has, so a
+/// step of 1 shows whole numbers and a step of 0.05 shows two, up to six.
+pub(crate) fn step_decimals(step: f64) -> usize {
+    let mut scaled = step;
+    for decimals in 0..6 {
+        if (scaled - scaled.round()).abs() < 1e-6 * scaled.abs().max(1.0) {
+            return decimals;
+        }
+        scaled *= 10.0;
+    }
+    6
+}

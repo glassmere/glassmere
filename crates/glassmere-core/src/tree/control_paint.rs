@@ -431,7 +431,11 @@ impl Context {
                 width: track.width * (to - from),
                 ..track
             },
-            color: self.theme.accent,
+            color: if node.enabled {
+                self.theme.accent
+            } else {
+                self.theme.text_disabled
+            },
             radius: 2.0,
         });
     }

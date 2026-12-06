@@ -75,6 +75,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- A slider's and a range slider's caption shows as many decimals as the step has: "Volume: 50" for a step of 1 and "Opacity: 0.35" for 0.05, where it always showed two ("Volume: 50.00"). The accessible value is unchanged.
 - `Cargo.lock` takes `zbus_xml` 5.2.1, which drops the `quick-xml` 0.38 that two advisories (a quadratic-time attribute check, and unbounded namespace allocation) name. It reached the build through Linux accessibility. CI now runs `cargo deny` against `deny.toml` for advisories, licenses, duplicate-source and registry rules.
 - A newer `Effects::spawn` job under a key supersedes the older job under that key whatever types of value they send. Before, only jobs that sent the same type were superseded, although `cancel(key)` reached both. The docs of `spawn`, `cancel`, `running` and `channel` say that a result arrives in the next batch beside whatever else is waiting, not in a batch of its own.
 - `TextDocument` counts only `\n` as a line break (`\r\n` and `\r` are made `\n` when text enters it). U+000B, U+000C, U+0085, U+2028 and U+2029 stay inside their line in `line`, `len_lines`, `line_range`, `position`, `offset`, `word_at` and the cursor motions; before, `len_lines` counted them while the rest did not, so End on such a line could land on the next one. The `ropey` dependency is built without its `unicode_lines` and `cr_lines` features to make the rope agree.
@@ -123,6 +124,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A slider's thumb answers the pointer: it grows a halo in the accent while the pointer is over it and a stronger one while it is dragged, as Chromium, Qt and GTK sliders do. It looked the same at rest, under the pointer and while dragged.
+- A disabled slider or range slider fills its track in the disabled text colour. The filled part kept the accent, so only the thumb looked disabled.
+- In the light theme a switch that is off has a knob in the window's colour. Its knob was in the accent, which made it look on.
 - The accessibility tree no longer holds an empty label for every row of a tree (its indent), above and below the rows of a list, tree or grid in view, beside a dock tab strip, a grid's frozen columns, the rich text toolbar and a property grid's titles. They were spacers made of labels with no text, which a screen reader could stop on; they are now `Ui::spacer`s.
 - Every published crate's package carries the Apache-2.0 license text. 0.1.9's carried none, because a package holds only its own folder. `scripts/check-crate-metadata.py` fails when a crate's `LICENSE` is missing or differs from the repository's.
 - The links in each crate's page on crates.io no longer lead to a 404. 0.1.9 shipped README links such as `docs/architecture.md`, which crates.io resolves against the crate's own folder, `crates/glassmere/docs/`, where nothing is. Every README link is now a full address, `scripts/check-crate-metadata.py` fails on a relative one or on a link to a path the repository does not hold, and a documentation link from one crate's page to another's by relative path, which docs.rs cannot follow, is an address too.
