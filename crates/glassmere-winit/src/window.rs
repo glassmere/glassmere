@@ -4,7 +4,7 @@
 
 use crate::{
     Result, diagnostics,
-    graphics::{self, GraphicsOptions},
+    graphics::{self, GraphicsOptions, LossLadder, Recovery},
     startup::startup_stage,
 };
 use glassmere_render_cpu::CpuRenderer;
@@ -14,7 +14,10 @@ use std::{
     cell::RefCell,
     num::NonZeroU32,
     rc::Rc,
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 use winit::{
@@ -35,6 +38,8 @@ pub(crate) struct WindowState {
     /// The system's text size the host last applied, 1.0 when it is not
     /// followed.
     pub(crate) text_scale: f64,
+    /// How far this window has got in recovering from a lost GPU.
+    pub(crate) gpu_loss: LossLadder,
 }
 
 impl WindowState {
@@ -61,6 +66,9 @@ pub(crate) enum Surfaces {
         queue: wgpu::Queue,
         surface: wgpu::Surface<'static>,
         config: wgpu::SurfaceConfiguration,
+        /// Raised by the device when it is lost; shared by the windows that
+        /// share the device.
+        lost: Arc<AtomicBool>,
     },
     Cpu {
         context: CpuContext,
@@ -100,6 +108,9 @@ pub(crate) enum Presented {
     Skipped,
     /// The surface was busy: come back shortly.
     Retry,
+    /// The device or the surface is gone: the window's graphics are to be made
+    /// again.
+    GpuLost,
 }
 
 /// What to paint, and what the renderer needs to know about it.
@@ -201,6 +212,7 @@ impl WindowState {
             ime_enabled: false,
             zoom: 1.0,
             text_scale: 1.0,
+            gpu_loss: LossLadder::default(),
         })
     }
 
@@ -251,9 +263,17 @@ impl WindowState {
             .await?;
         startup_stage("gpu_device");
         diagnostics::checkpoint("gpu_device", Some(&device));
+        let lost = graphics::watch(&device, {
+            let window = window.clone();
+            move || window.request_redraw()
+        });
         let size = window.inner_size();
+        let [width, height] = graphics::surface_extent(
+            [size.width, size.height],
+            device.limits().max_texture_dimension_2d,
+        );
         let mut config = surface
-            .get_default_config(&adapter, size.width.max(1), size.height.max(1))
+            .get_default_config(&adapter, width, height)
             .ok_or("No compatible surface configuration")?;
         config.format = surface
             .get_capabilities(&adapter)
@@ -277,6 +297,7 @@ impl WindowState {
                 queue,
                 surface,
                 config,
+                lost,
             },
             renderer: Rc::new(RefCell::new(SharedRenderer {
                 renderer: Painter::Gpu(Box::new(renderer)),
@@ -290,6 +311,7 @@ impl WindowState {
             ime_enabled: false,
             zoom: 1.0,
             text_scale: 1.0,
+            gpu_loss: LossLadder::default(),
         })
     }
 
@@ -305,8 +327,10 @@ impl WindowState {
                 config,
                 ..
             } => {
-                config.width = size.width;
-                config.height = size.height;
+                [config.width, config.height] = graphics::surface_extent(
+                    [size.width, size.height],
+                    device.limits().max_texture_dimension_2d,
+                );
                 surface.configure(device, config);
             }
             // A software surface is sized by the frame that is about to use it.
@@ -332,11 +356,58 @@ impl WindowState {
         }
     }
 
+    /// Whether the device has been lost, or has run out of memory.
+    pub(crate) fn gpu_lost(&self) -> bool {
+        matches!(&self.surfaces, Surfaces::Gpu { lost, .. } if lost.load(Ordering::Acquire))
+    }
+
+    /// Makes this window's graphics again after `present_gpu` found them lost:
+    /// a new instance, device, surface and renderer for this window alone,
+    /// since the others that shared the old device find out for themselves.
+    /// Where that fails, or this is the second loss since a frame was shown,
+    /// the window gets the CPU renderer, as at start. The caller gives the new
+    /// renderer what the application registered with the old.
+    pub(crate) fn recover(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        options: &GraphicsOptions,
+    ) -> Result<()> {
+        // A window takes one swapchain at a time: let the lost surface go, for
+        // one that was never configured, before a new one is made.
+        if let Surfaces::Gpu {
+            instance, surface, ..
+        } = &mut self.surfaces
+            && let Ok(blank) = instance.create_surface(self.window.clone())
+        {
+            *surface = blank;
+        }
+        let fresh = match self.gpu_loss.lost() {
+            Recovery::Recreate => {
+                crate::report(format_args!(
+                    "glassmere: the graphics were lost. Making new ones for the window."
+                ));
+                pollster::block_on(Self::new(self.window.clone(), event_loop, options))?
+            }
+            Recovery::Cpu => {
+                crate::report(format_args!(
+                    "glassmere: the graphics were lost again. Falling back to the CPU renderer."
+                ));
+                Self::cpu(self.window.clone(), Self::display(event_loop)?, None)?
+            }
+        };
+        self.surfaces = fresh.surfaces;
+        self.renderer = fresh.renderer;
+        Ok(())
+    }
+
     pub(crate) fn present_gpu(
         &mut self,
         renderer: &mut Renderer,
         frame: Frame<'_>,
     ) -> Result<Presented> {
+        if self.gpu_lost() {
+            return Ok(Presented::GpuLost);
+        }
         let Surfaces::Gpu {
             device,
             queue,
@@ -354,29 +425,26 @@ impl WindowState {
             wgpu::CurrentSurfaceTexture::Occluded => return Ok(Presented::Skipped),
             wgpu::CurrentSurfaceTexture::Timeout => return Ok(Presented::Retry),
             wgpu::CurrentSurfaceTexture::Outdated => {
-                self.resize();
-                self.window.request_redraw();
-                return Ok(Presented::Skipped);
-            }
-            wgpu::CurrentSurfaceTexture::Lost => {
-                if let Surfaces::Gpu {
-                    instance, surface, ..
-                } = &mut self.surfaces
-                {
-                    *surface = instance.create_surface(self.window.clone())?;
+                // Reconfiguring answers it, unless it keeps coming back.
+                if self.gpu_loss.outdated() {
+                    return Ok(Presented::GpuLost);
                 }
                 self.resize();
                 self.window.request_redraw();
                 return Ok(Presented::Skipped);
             }
-            wgpu::CurrentSurfaceTexture::Validation => {
-                return Err("Surface validation failed".into());
+            // The surface or the device is gone, or the configuration was
+            // refused: only new graphics help.
+            wgpu::CurrentSurfaceTexture::Lost | wgpu::CurrentSurfaceTexture::Validation => {
+                return Ok(Presented::GpuLost);
             }
         };
         let target = texture
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
-        let size = self.window.inner_size();
+        // What the surface holds, which is the window's size unless that is
+        // past what the device can make.
+        let size = [texture.texture.width(), texture.texture.height()];
         let scale = self.scale() as f32;
         let started = Instant::now();
         {
@@ -385,7 +453,7 @@ impl WindowState {
                 &device,
                 &queue,
                 &target,
-                [size.width, size.height],
+                size,
                 scale,
                 frame.scene,
                 frame.clear,
@@ -404,6 +472,9 @@ impl WindowState {
         }
         if suboptimal {
             self.resize();
+        }
+        if !self.gpu_lost() {
+            self.gpu_loss.presented();
         }
         Ok(Presented::Drawn(render))
     }

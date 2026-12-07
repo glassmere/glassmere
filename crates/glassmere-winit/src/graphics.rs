@@ -1,14 +1,22 @@
 //! The graphics part of `AppOptions`: which backend to render with, how the
 //! device is set up, and the order in which backends are tried before the
 //! window falls back to the CPU renderer.
-use std::fmt;
+use std::{
+    fmt,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 
 /// Automatic selection probes one platform-compatible backend at a time. An
 /// explicit backend is the only one tried and overrides `WGPU_BACKEND`. When
 /// every backend tried fails to start, or there is none to try (the one asked
 /// for is not compiled in), the window prints what failed and falls back to
 /// the CPU renderer. `GLASSMERE_RENDERER=cpu` in the environment chooses the CPU
-/// renderer whatever the backend, upper or lower case.
+/// renderer whatever the backend, upper or lower case. A window whose device is
+/// lost later makes a new one once, and falls back to the CPU renderer in the
+/// same way when it cannot.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum GraphicsBackend {
@@ -127,6 +135,101 @@ impl GraphicsOptions {
     }
 }
 
+/// The size to give a window's surface: the window's, but at least a pixel and
+/// at most `limit`, the largest side of a texture the device can make
+/// (`max_texture_dimension_2d`). Past that wgpu panics, and a window spanning
+/// several screens, or one at a high scale factor, can get there.
+pub(crate) fn surface_extent(window: [u32; 2], limit: u32) -> [u32; 2] {
+    window.map(|side| side.clamp(1, limit.max(1)))
+}
+
+/// What a window does when its graphics device or surface is lost.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Recovery {
+    /// Make a new device and surface; the window falls back to the CPU
+    /// renderer, as at start, when that fails.
+    Recreate,
+    /// Go straight to the CPU renderer.
+    Cpu,
+}
+
+/// How many times in a row a surface is reconfigured when it is found out of
+/// date, before it is taken for lost.
+const RECONFIGURATIONS: u8 = 3;
+
+/// Keeps a window from recreating its graphics in a loop: a loss is answered
+/// with a new device, and one that follows before a frame has been shown is
+/// answered with the CPU renderer. A surface that stays out of date through
+/// `RECONFIGURATIONS` reconfigurations without a frame is a loss too.
+#[derive(Default)]
+pub(crate) struct LossLadder {
+    recreated: bool,
+    reconfigured: u8,
+}
+
+impl LossLadder {
+    pub(crate) fn lost(&mut self) -> Recovery {
+        self.reconfigured = 0;
+        if std::mem::replace(&mut self.recreated, true) {
+            Recovery::Cpu
+        } else {
+            Recovery::Recreate
+        }
+    }
+
+    /// The surface is out of date. True when reconfiguring it has not helped
+    /// and it is to be taken for lost.
+    pub(crate) fn outdated(&mut self) -> bool {
+        self.reconfigured += 1;
+        self.reconfigured > RECONFIGURATIONS
+    }
+
+    /// A frame reached the screen on a device that is still there.
+    pub(crate) fn presented(&mut self) {
+        *self = Self::default();
+    }
+}
+
+/// A flag that goes up when `device` is lost or out of memory, which only a
+/// new device cures. `wake` asks the window that made the device for a frame,
+/// so that it sees this without waiting for input; the windows sharing the
+/// device find out at their next one. Other errors that wgpu cannot hand back (it panics on
+/// them unless told otherwise) are reported, the first through `report` and
+/// the rest as `tracing` events, and the frame goes on.
+pub(crate) fn watch(
+    device: &wgpu::Device,
+    wake: impl Fn() + Send + Sync + 'static,
+) -> Arc<AtomicBool> {
+    let gone = Arc::new(AtomicBool::new(false));
+    let wake = Arc::new(wake);
+    let (flag, call) = (gone.clone(), wake.clone());
+    device.set_device_lost_callback(move |reason, message| {
+        flag.store(true, Ordering::Release);
+        // Dropping a device, as closing a window or recovering one does, is
+        // reported as `Destroyed` and is no news.
+        if reason != wgpu::DeviceLostReason::Destroyed {
+            crate::report(format_args!(
+                "glassmere: the graphics device was lost ({reason:?}): {message}"
+            ));
+            call();
+        }
+    });
+    let flag = gone.clone();
+    let reported = AtomicBool::new(false);
+    device.on_uncaptured_error(Arc::new(move |error: wgpu::Error| {
+        if matches!(error, wgpu::Error::OutOfMemory { .. }) {
+            flag.store(true, Ordering::Release);
+            wake();
+        }
+        if reported.swap(true, Ordering::Relaxed) {
+            tracing::error!(%error, "graphics error");
+        } else {
+            crate::report(format_args!("glassmere: graphics error: {error}"));
+        }
+    }));
+    gone
+}
+
 pub(crate) async fn first_available<T, E: fmt::Display, F, Fut>(
     candidates: Vec<wgpu::Backends>,
     mut attempt: F,
@@ -186,6 +289,89 @@ mod tests {
         let auto = GraphicsOptions::default();
         assert!(!auto.wants_cpu(None) && !auto.wants_cpu(Some("vulkan")));
         assert!(auto.wants_cpu(Some("CPU")));
+    }
+
+    #[test]
+    fn a_surface_is_never_empty_and_never_past_what_the_device_can_hold() {
+        assert_eq!(surface_extent([800, 600], 8192), [800, 600]);
+        assert_eq!(surface_extent([8192, 8192], 8192), [8192, 8192]);
+        // Three 4K screens side by side, and a tall one: each side on its own.
+        assert_eq!(surface_extent([11_520, 2_160], 8192), [8192, 2_160]);
+        assert_eq!(surface_extent([3_000, 20_000], 8192), [3_000, 8192]);
+        assert_eq!(surface_extent([0, 5], 8192), [1, 5]);
+        // A limit of zero would panic `clamp`.
+        assert_eq!(surface_extent([0, 9], 0), [1, 1]);
+    }
+
+    #[test]
+    fn a_lost_gpu_is_recreated_once_and_then_the_cpu_takes_over() {
+        let mut ladder = LossLadder::default();
+        assert_eq!(ladder.lost(), Recovery::Recreate);
+        // The new graphics were lost before a frame was shown: no loop.
+        assert_eq!(ladder.lost(), Recovery::Cpu);
+        assert_eq!(ladder.lost(), Recovery::Cpu);
+    }
+
+    #[test]
+    fn a_surface_that_stays_out_of_date_is_lost_and_a_frame_clears_the_count() {
+        let mut ladder = LossLadder::default();
+        for _ in 0..RECONFIGURATIONS {
+            assert!(!ladder.outdated());
+        }
+        assert!(ladder.outdated());
+        // A resize that was answered by a frame is not counted against the next.
+        ladder.presented();
+        assert!(!ladder.outdated());
+        // The new graphics start with their own allowance.
+        for _ in 0..RECONFIGURATIONS {
+            ladder.outdated();
+        }
+        assert_eq!(ladder.lost(), Recovery::Recreate);
+        assert!(!ladder.outdated());
+    }
+
+    #[test]
+    fn a_frame_shown_after_a_recreation_makes_the_next_loss_recoverable_again() {
+        let mut ladder = LossLadder::default();
+        // A frame shown without a loss changes nothing.
+        ladder.presented();
+        assert_eq!(ladder.lost(), Recovery::Recreate);
+        ladder.presented();
+        assert_eq!(ladder.lost(), Recovery::Recreate);
+        assert_eq!(ladder.lost(), Recovery::Cpu);
+    }
+
+    /// Requires a graphics adapter. Run explicitly on a machine with graphics
+    /// drivers: cargo test -p glassmere-winit --lib -- --ignored
+    #[test]
+    #[ignore = "requires a graphics adapter"]
+    fn a_device_that_is_gone_raises_the_flag_and_other_errors_do_not_panic() {
+        pollster::block_on(async {
+            let instance = wgpu::Instance::new(
+                wgpu::InstanceDescriptor::new_without_display_handle_from_env(),
+            );
+            let adapter = instance
+                .request_adapter(&wgpu::RequestAdapterOptions::default())
+                .await
+                .expect("graphics adapter");
+            let (device, _queue) = adapter
+                .request_device(&wgpu::DeviceDescriptor::default())
+                .await
+                .unwrap();
+            let lost = watch(&device, || {});
+            // Without the handler wgpu panics on this.
+            drop(device.create_buffer(&wgpu::BufferDescriptor {
+                label: None,
+                size: 4,
+                usage: wgpu::BufferUsages::empty(),
+                mapped_at_creation: false,
+            }));
+            device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+            assert!(!lost.load(Ordering::Acquire));
+            device.destroy();
+            device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+            assert!(lost.load(Ordering::Acquire));
+        });
     }
 
     #[test]

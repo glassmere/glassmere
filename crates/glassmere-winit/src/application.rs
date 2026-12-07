@@ -3,6 +3,7 @@
 //! frame and an event is in the submodules.
 
 mod events;
+mod recovery;
 mod redraw;
 mod requests;
 

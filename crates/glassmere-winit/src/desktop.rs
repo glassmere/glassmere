@@ -7,7 +7,7 @@ use crate::{
     AppOptions, Declare, Placement, Result, ThemeChoice,
     application::Application,
     diagnostics,
-    graphics::GraphicsOptions,
+    graphics::{self, GraphicsOptions, LossLadder},
     hot, input, placement,
     wakeup::{UserEvent, WakeHandle},
     window::{Painter, Surfaces, WindowState},
@@ -468,6 +468,7 @@ impl WindowState {
             device,
             queue,
             config,
+            lost,
             ..
         } = &source.surfaces
         else {
@@ -484,9 +485,13 @@ impl WindowState {
             );
         }
         let size = window.inner_size();
+        let [width, height] = graphics::surface_extent(
+            [size.width, size.height],
+            device.limits().max_texture_dimension_2d,
+        );
         let config = wgpu::SurfaceConfiguration {
-            width: size.width.max(1),
-            height: size.height.max(1),
+            width,
+            height,
             ..config.clone()
         };
         surface.configure(device, &config);
@@ -506,6 +511,7 @@ impl WindowState {
                 queue: queue.clone(),
                 surface,
                 config,
+                lost: lost.clone(),
             },
             renderer: source.renderer.clone(),
             pending_scene: true,
@@ -515,6 +521,7 @@ impl WindowState {
             ime_enabled: false,
             zoom: 1.0,
             text_scale: 1.0,
+            gpu_loss: LossLadder::default(),
         })
     }
 }
@@ -845,8 +852,11 @@ impl Desktop {
             window.set_outer_position(winit::dpi::PhysicalPosition::new(x, y));
         }
         diagnostics::checkpoint("native_window", None);
-        let mut state = if let Some(source) =
-            self.windows.values().find_map(|app| app.state.as_ref())
+        // A device that was lost is not shared: the window makes its own.
+        let mut state = if let Some(source) = self
+            .windows
+            .values()
+            .find_map(|app| app.state.as_ref().filter(|state| !state.gpu_lost()))
         {
             WindowState::sharing(window, source)?
         } else {
