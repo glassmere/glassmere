@@ -3,6 +3,7 @@
 //! older query can never overtake the current one, and the worker stops at
 //! its next look rather than running to the end. Results and progress arrive
 //! as a stream, a few frames' worth at a time.
+#![expect(clippy::print_stdout, reason = "an example reports on standard output")]
 #![expect(
     clippy::let_underscore_must_use,
     reason = "a send fails only when the receiver is gone, and the sender has nothing left to do then"

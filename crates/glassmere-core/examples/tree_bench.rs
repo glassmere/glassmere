@@ -1,4 +1,8 @@
 //! Reproducible headless declaration/layout/paint benchmark, without GPU/font costs.
+#![expect(
+    clippy::print_stdout,
+    reason = "a benchmark reports on standard output"
+)]
 use glassmere_core::Label;
 use glassmere_core::{Context, FrameStats, Length, MonospaceMeasurer, Style, Ui};
 use glassmere_scene::{Color, Size};

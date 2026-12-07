@@ -1,3 +1,4 @@
+#![expect(clippy::print_stdout, reason = "an example reports on standard output")]
 use glassmere::{
     App, AppOptions, Color, Command, DragPayload, DragSourceBuilder, DropKind, DropTargetBuilder,
     Effects, GridColumn, GridModel, GridMsg, GridState, ItemId, ItemOrder, Key, Label, Launch,

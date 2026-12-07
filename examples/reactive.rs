@@ -2,6 +2,7 @@
 //! application; a store earns its place when a value is derived from
 //! several others and read in several places. Press F12 and open the State
 //! tab to see what each derived value read and which one moved last.
+#![expect(clippy::print_stdout, reason = "an example reports on standard output")]
 #![expect(
     clippy::let_underscore_must_use,
     reason = "a send fails only when the receiver is gone, and the sender has nothing left to do then"

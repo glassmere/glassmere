@@ -1,3 +1,4 @@
+#![expect(clippy::print_stdout, reason = "an example reports on standard output")]
 use glassmere::{
     App, AppOptions, Button, Color, Component, CustomWidget, Effects, EventArea, Label, Length,
     MessageSender, Primitive, Rect, Role, Semantics, Size, Style, Ui, UiEvent, WidgetBuilder,

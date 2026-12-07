@@ -22,6 +22,7 @@
 //!
 //! Run it with `cargo run -p glassmere-examples --example shader`; add
 //! `--smoke` to draw three frames and exit.
+#![expect(clippy::print_stdout, reason = "an example reports on standard output")]
 use glassmere::UiWidgets;
 use glassmere::render::wgpu;
 use glassmere::render::{CustomDraw, Renderer};

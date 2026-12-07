@@ -4,6 +4,7 @@
 //! rebuilds it. After a successful build the running app is asked to stop
 //! (it saves its state through `App::save_state`), and the new build starts
 //! where the previous one was. A failed build leaves the running app alone.
+#![expect(clippy::print_stderr, reason = "a command line tool")]
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitCode, Stdio};

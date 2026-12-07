@@ -12,6 +12,7 @@
 //! cargo run -p glassmere-examples --example platform --features platform -- --separate-menu
 //! cargo run -p glassmere-examples --example platform --features platform -- --native-menu
 //! ```
+#![expect(clippy::print_stdout, reason = "an example reports on standard output")]
 use glassmere::{
     App, AppBar, AppOptions, Color, Command, Effects, FileRequest, Image, Label, Length, Menu,
     MenuEntry, Notification, Shortcut, Size, Style, TextWrap, Toast, Tray, Ui, WindowCommand,

@@ -1,3 +1,4 @@
+#![expect(clippy::print_stdout, reason = "an example reports on standard output")]
 use glassmere::UiWidgets;
 use glassmere::{
     App, AppOptions, Button, DialogOptions, Effects, FocusScope, Label, Length, Size, Style,

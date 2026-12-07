@@ -13,6 +13,7 @@
 //!
 //! Run it with `cargo run -p glassmere-examples --example dashboard`; add
 //! `--smoke` to draw three frames and exit.
+#![expect(clippy::print_stdout, reason = "an example reports on standard output")]
 use glassmere::UiWidgets;
 use glassmere::{
     Align, App, AppOptions, Button, Color, Effects, GridColumn, GridModel, GridMsg, GridState,

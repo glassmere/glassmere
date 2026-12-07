@@ -17,6 +17,10 @@
 //! ```sh
 //! cargo run -p glassmere-core --example bench --release
 //! ```
+#![expect(
+    clippy::print_stdout,
+    reason = "a benchmark reports on standard output"
+)]
 use glassmere_core::{Action, Label};
 use glassmere_core::{
     App, AppDriver, Button, CodeEditorOptions, Context, Easing, Effects, Event, FrameStats,

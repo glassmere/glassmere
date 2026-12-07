@@ -302,6 +302,10 @@ fn the_cpu_and_the_gpu_draw_the_same_picture_within_a_stated_tolerance() {
     }
 }
 
+#[expect(
+    clippy::print_stdout,
+    reason = "the numbers are read by hand when the comparison drifts"
+)]
 fn agree(pixels: &[u8], reference: &[u8], scale: f32) {
     let count = (SIDE * SIDE) as f64;
     let worst = |at: usize| {

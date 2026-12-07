@@ -491,7 +491,13 @@ impl WindowState {
         };
         surface.configure(device, &config);
         #[cfg(feature = "diagnostics")]
-        eprintln!("GPU_SHARED_DEVICE window={:?}", window.id());
+        #[expect(
+            clippy::print_stderr,
+            reason = "diagnostics output, read by hand when measuring"
+        )]
+        {
+            eprintln!("GPU_SHARED_DEVICE window={:?}", window.id());
+        }
         Ok(Self {
             surfaces: Surfaces::Gpu {
                 instance: instance.clone(),
@@ -846,8 +852,8 @@ impl Desktop {
             let mut shared = state.renderer.borrow_mut();
             for font in &options.fonts {
                 if shared.renderer.text_system().add_font(font) == 0 {
-                    eprintln!(
-                        "glassmere: a font in AppOptions::fonts is not a font file that can be read"
+                    tracing::warn!(
+                        "a font in AppOptions::fonts is not a font file that can be read"
                     );
                 }
             }

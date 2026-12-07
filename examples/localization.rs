@@ -2,6 +2,7 @@
 //! the framework's own controls following along. Run it with `--features icu`
 //! and numbers and dates follow the language as well. German leaves `name`
 //! untranslated on purpose, to show the fallback to English.
+#![expect(clippy::print_stderr, reason = "an example reports on standard error")]
 use glassmere::fluent::FluentMessages;
 use glassmere::{
     Align, App, AppOptions, Button, Date, DateStyle, Effects, Label, Length, Messages,

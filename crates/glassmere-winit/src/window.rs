@@ -158,7 +158,7 @@ impl WindowState {
             // Painting without an adapter is slower, and it is how the
             // application runs at all on a machine whose drivers cannot.
             Err(error) => {
-                eprintln!("glassmere: {error}. Falling back to the CPU renderer.");
+                tracing::warn!("{error}. Falling back to the CPU renderer.");
                 Self::cpu(window, Self::display(event_loop)?, None)
             }
         }
@@ -226,7 +226,13 @@ impl WindowState {
             })
             .await?;
         #[cfg(feature = "diagnostics")]
-        eprintln!("GPU_ADAPTER {:?}", adapter.get_info());
+        #[expect(
+            clippy::print_stderr,
+            reason = "diagnostics output, read by hand when measuring"
+        )]
+        {
+            eprintln!("GPU_ADAPTER {:?}", adapter.get_info());
+        }
         startup_stage("adapter_detected");
         diagnostics::checkpoint("adapter_detected", None);
         let (device, queue) = adapter

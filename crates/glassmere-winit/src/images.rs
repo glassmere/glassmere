@@ -32,7 +32,7 @@ impl ImageFiles {
         if let Some(loader) = &self.loader {
             for (path, image) in loader.finished() {
                 if let Err(error) = &image {
-                    eprintln!("image not loaded: {error}");
+                    tracing::warn!("image not loaded: {error}");
                 }
                 self.pending.remove(&path);
                 context.set_image_file(&path, image);

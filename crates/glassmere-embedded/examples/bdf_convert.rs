@@ -14,6 +14,11 @@
 //! Each glyph is `height` rows of `ceil(width / 8)` bytes, the leftmost pixel
 //! in the top bit, placed in the cell so that the baseline sits `ascent` rows
 //! from its top. Run `rustfmt` on the `.rs` output.
+#![expect(
+    clippy::print_stdout,
+    clippy::print_stderr,
+    reason = "a command line tool"
+)]
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::PathBuf;
