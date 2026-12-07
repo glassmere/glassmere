@@ -126,3 +126,29 @@ fn a_long_value_without_var_is_limited_too() {
     let text = format!("class a {{ font-family: \"{}\" }}\n", "x".repeat(70_000));
     assert!(error(text).contains("longer than 65536 bytes"));
 }
+
+#[test]
+fn all_the_variables_together_are_limited_to_1_mib() {
+    // `--v15` is 64 KiB, and each `--wN` line stores a copy of it.
+    let copies = |lines: usize| {
+        let mut text = doubling(15, "\n");
+        for n in 0..lines {
+            write!(text, "\n--w{n}: var(--v15)").unwrap();
+        }
+        text
+    };
+    assert!(parse(copies(14)).is_ok());
+    assert_eq!(
+        error(copies(3_000)),
+        "line 31: the variables hold more than 1048576 bytes once var() is replaced"
+    );
+}
+
+#[test]
+fn a_variable_declared_again_replaces_its_old_value_in_the_count() {
+    let mut text = doubling(15, "\n");
+    for _ in 0..100 {
+        text.push_str("\n--w: var(--v15)");
+    }
+    assert!(parse(text).is_ok());
+}

@@ -162,14 +162,15 @@ impl StyleSheet {
     /// Returns the first error, with its line, and no partial sheet: an
     /// unknown property or state, a value that does not parse, an unclosed
     /// block, a variable used before it is declared, a value of more than
-    /// 65,536 bytes once its `var()` calls are replaced, or rules or `var()`
-    /// fallbacks nested more than 16 levels deep.
+    /// 65,536 bytes once its `var()` calls are replaced, variables that hold
+    /// more than 1 MiB together, or rules or `var()` fallbacks nested more
+    /// than 16 levels deep.
     pub fn parse(text: &str) -> Result<Self, StyleSheetError> {
         // An editor may save a UTF-8 byte order mark that is not part of the text.
         let text = text.strip_prefix('\u{feff}').unwrap_or(text);
         let mut sheet = Self::default();
         let mut current: Option<Open> = None;
-        let mut variables = Variables::new();
+        let mut variables = Variables::default();
         let fail = |line: usize, message: String| Err(StyleSheetError { line, message });
         for (index, raw) in text.lines().enumerate() {
             let line = index + 1;
@@ -311,7 +312,12 @@ impl Style {
 }
 
 /// Variables by name, with `--`, and their values with every `var()` resolved.
-type Variables = HashMap<String, String>;
+#[derive(Default)]
+struct Variables {
+    values: HashMap<String, String>,
+    /// The bytes of all the values.
+    bytes: usize,
+}
 
 /// How deep nested rules, and the fallbacks of `var()`, may go.
 const MAX_DEPTH: usize = 16;
@@ -319,6 +325,10 @@ const MAX_DEPTH: usize = 16;
 /// The longest a value may be once its `var()` calls are replaced. A variable
 /// that uses another twice doubles it, so a short sheet could ask for gigabytes.
 const MAX_VALUE: usize = 64 * 1024;
+
+/// The most all the variables may hold together. Without it, a line that
+/// copies a 64 KiB variable stores another 64 KiB.
+const MAX_VARIABLES: usize = 1024 * 1024;
 
 /// The states a nested `&:state` block can set, as in `hover.background`.
 const STATES: [&str; 4] = ["hover", "pressed", "focused", "disabled"];
@@ -576,7 +586,15 @@ fn declare(content: &str, line: usize, variables: &mut Variables) -> Result<(), 
             return Err(fail(format!("variable `{name}` needs a value")));
         }
         let value = substitute(value, variables, Some(name)).map_err(fail)?;
-        variables.insert(name.to_owned(), value);
+        let replaced = variables.values.get(name).map_or(0, String::len);
+        let bytes = variables.bytes - replaced + value.len();
+        if bytes > MAX_VARIABLES {
+            return Err(fail(format!(
+                "the variables hold more than {MAX_VARIABLES} bytes once var() is replaced"
+            )));
+        }
+        variables.bytes = bytes;
+        variables.values.insert(name.to_owned(), value);
     }
     Ok(())
 }
@@ -627,7 +645,7 @@ fn expand(
         if declaring == Some(name) {
             return Err(format!("variable `{name}` refers to itself"));
         }
-        match (variables.get(name), fallback) {
+        match (variables.values.get(name), fallback) {
             (Some(found), _) => out.push_str(found),
             (None, Some(_)) if depth >= MAX_DEPTH => {
                 return Err(format!(
