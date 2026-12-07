@@ -632,7 +632,7 @@ fn another_button_does_not_end_a_press_that_is_held() {
     click_with(
         &mut driven.context,
         button,
-        PointerButton::Other(4),
+        PointerButton::Forward,
         Modifiers::default(),
     );
     driven.context.event(Event::pointer_up());

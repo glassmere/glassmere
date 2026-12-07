@@ -254,7 +254,7 @@ use glassmere::UiWidgets;
 
 ## 11. Pointer events carry the button and the modifiers
 
-`Event::PointerMoved`, `PointerDown`, `PointerUp` and `Scroll`, and the `UiEvent`s an event area or a widget of your own hears, now carry the `Modifiers` held (Ctrl, Alt, Shift, super), and a press or release carries its `PointerButton` too. `Event::PointerDownWithShift` is gone: it is `PointerDown` with `modifiers.shift` set. Constructing them (a test, a host of your own) takes the new fields, or the shorthands for the primary button and no modifiers. Matching on them names the fields, and a handler that acts on a press or release names the button.
+`Event::PointerMoved`, `PointerDown`, `PointerUp` and `Scroll`, and the `UiEvent`s an event area or a widget of your own hears, now carry the `Modifiers` held (Ctrl, Alt, Shift, super), and a press or release carries its `PointerButton` too. `Event::PointerDownWithShift` is gone: it is `PointerDown` with `modifiers.shift` set. Constructing them (a test, a host of your own) takes the new fields, or the shorthands for the primary button and no modifiers. Matching on them names the fields, and a handler that acts on a press or release names the button. `PointerButton` (`Primary`, `Secondary`, `Middle`, `Back`, `Forward`, `Other(n)`) is `#[non_exhaustive]`, so a `match` on it needs a `_` arm.
 
 ```rust
 // 0.1.9: Event::PointerMoved(point), Event::PointerDown, Event::PointerUp,

@@ -552,6 +552,7 @@ pub struct Modifiers {
 
 /// The mouse button of a press or release.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum PointerButton {
     /// The left button for a right-handed mouse. It presses, selects and
     /// drags; every widget acts on it alone.
@@ -562,8 +563,11 @@ pub enum PointerButton {
     Secondary,
     /// The wheel button.
     Middle,
-    /// Any other button, as the host numbers it. The winit host sends 3 for
-    /// Back and 4 for Forward, as the web does.
+    /// The side button for going back, as on a browser's mouse.
+    Back,
+    /// The side button for going forward.
+    Forward,
+    /// Any other button, as the host numbers it.
     Other(u16),
 }
 

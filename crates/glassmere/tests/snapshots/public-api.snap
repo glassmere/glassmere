@@ -1760,6 +1760,8 @@ glassmere-core   variant Motion::Right
 glassmere-core   variant Motion::Up
 glassmere-core   variant Motion::WordLeft
 glassmere-core   variant Motion::WordRight
+glassmere-core   variant PointerButton::Back
+glassmere-core   variant PointerButton::Forward
 glassmere-core   variant PointerButton::Middle
 glassmere-core   variant PointerButton::Other(u16)
 glassmere-core   variant PointerButton::Primary
@@ -1998,7 +2000,7 @@ glassmere-core enum MenuEntry #[derive(Clone, Debug, PartialEq)] #[non_exhaustiv
 glassmere-core enum MessageArg #[derive(Clone, Debug, PartialEq)]
 glassmere-core enum ModelError #[derive(Clone, Debug, Eq, PartialEq)] #[non_exhaustive]
 glassmere-core enum Motion #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-glassmere-core enum PointerButton #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+glassmere-core enum PointerButton #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)] #[non_exhaustive]
 glassmere-core enum PropertyMsg #[derive(Clone, Debug, PartialEq)] #[non_exhaustive]
 glassmere-core enum Repeat #[derive(Clone, Copy, Debug, Eq, PartialEq)] #[non_exhaustive]
 glassmere-core enum ResizeEdge #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]

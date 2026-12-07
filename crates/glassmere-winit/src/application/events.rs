@@ -423,15 +423,14 @@ fn cursor_position(_: &winit::window::Window, _: f64) -> Option<Point> {
     None
 }
 
-/// A winit mouse button as the context names it. Back and Forward are 3 and
-/// 4, as on the web.
+/// A winit mouse button as the context names it.
 fn pointer_button(button: MouseButton) -> PointerButton {
     match button {
         MouseButton::Left => PointerButton::Primary,
         MouseButton::Right => PointerButton::Secondary,
         MouseButton::Middle => PointerButton::Middle,
-        MouseButton::Back => PointerButton::Other(3),
-        MouseButton::Forward => PointerButton::Other(4),
+        MouseButton::Back => PointerButton::Back,
+        MouseButton::Forward => PointerButton::Forward,
         MouseButton::Other(number) => PointerButton::Other(number),
     }
 }
@@ -489,11 +488,8 @@ mod tests {
         assert_eq!(pointer_button(MouseButton::Left), PointerButton::Primary);
         assert_eq!(pointer_button(MouseButton::Right), PointerButton::Secondary);
         assert_eq!(pointer_button(MouseButton::Middle), PointerButton::Middle);
-        assert_eq!(pointer_button(MouseButton::Back), PointerButton::Other(3));
-        assert_eq!(
-            pointer_button(MouseButton::Forward),
-            PointerButton::Other(4)
-        );
+        assert_eq!(pointer_button(MouseButton::Back), PointerButton::Back);
+        assert_eq!(pointer_button(MouseButton::Forward), PointerButton::Forward);
         assert_eq!(
             pointer_button(MouseButton::Other(9)),
             PointerButton::Other(9)
