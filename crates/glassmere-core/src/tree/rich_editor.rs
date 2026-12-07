@@ -65,8 +65,8 @@ pub(super) struct RichEditorState {
     layouts: Vec<BlockLayout>,
     width: f32,
     font_size: f32,
-    rtl: bool,
-    base: Option<bool>,
+    /// The style the layouts were shaped with, which `block_style` reads.
+    style: Option<TextStyle>,
     preedit: Option<String>,
     /// Absolute caret rectangle, for the IME and paging.
     caret: Option<Rect>,
@@ -648,8 +648,7 @@ impl Context {
             }
             let same_frame = state.width == area.width
                 && state.font_size == *font_size
-                && state.rtl == base.rtl
-                && state.base == base.base;
+                && state.style.as_ref() == Some(&base);
             let old = core::mem::take(&mut state.layouts);
             let mut changed = !same_frame || old.len() != blocks.len();
             // What shapes a block is its kind and spans; the number and the
@@ -740,8 +739,7 @@ impl Context {
             }
             state.width = area.width;
             state.font_size = *font_size;
-            state.rtl = base.rtl;
-            state.base = base.base;
+            state.style = Some(base.clone());
             let maximum = (y - area.height).max(0.0);
             changed |= node.scroll.maximum != maximum;
             node.scroll.maximum = maximum;
