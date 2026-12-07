@@ -163,7 +163,7 @@ impl Application {
             adapter.process_event(&state.window, &event);
         }
         match event {
-            WindowEvent::CloseRequested => self.close_requested = true,
+            WindowEvent::CloseRequested => self.close_asked = true,
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
                 if matches!(event, WindowEvent::ScaleFactorChanged { .. }) {
                     self.view.invalidate();

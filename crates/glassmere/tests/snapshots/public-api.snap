@@ -686,6 +686,8 @@ glassmere-core   fn Animation::new(keyframes: Vec<Keyframe>, milliseconds: u64) 
 glassmere-core   fn Animation::pulse(low: f32, milliseconds: u64) -> Self
 glassmere-core   fn Animation::repeat(mut self, repeat: Repeat) -> Self
 glassmere-core   fn Animation::spin(milliseconds: u64) -> Self
+glassmere-core   fn App::close_requested(&mut self, _window: Option<WindowId>, _effects: &mut Effects<'_, Self::Message>) -> bool (provided)
+glassmere-core   fn App::exiting(&mut self) (provided)
 glassmere-core   fn App::init(&mut self, _effects: &mut Effects<'_, Self::Message>) (provided)
 glassmere-core   fn App::launched_again(&mut self, _launch: crate::Launch, _effects: &mut Effects<'_, Self::Message>) (provided) #[cfg(feature = "std")]
 glassmere-core   fn App::save_state(&self) -> Option<String> (provided)
@@ -700,7 +702,9 @@ glassmere-core   fn AppBar::title(mut self, title: impl Into<String>) -> Self
 glassmere-core   fn AppDriver::awaiting(&self) -> Vec<WindowId> [impl<M: Clone + 'static> AppDriver<M>]
 glassmere-core   fn AppDriver::batch<A: App<Message = M>>(&mut self, app: &mut A, context: &mut Context) -> (usize, bool) [impl<M: Clone + 'static> AppDriver<M>]
 glassmere-core   fn AppDriver::batch_in<A: App<Message = M>>(&mut self, window: WindowId, app: &mut A, context: &mut Context) -> (usize, bool) [impl<M: Clone + 'static> AppDriver<M>]
+glassmere-core   fn AppDriver::close_requested<A: App<Message = M>>(&mut self, app: &mut A, window: WindowId) -> bool [impl<M: Clone + 'static> AppDriver<M>]
 glassmere-core   fn AppDriver::declare<A: App<Message = M>>(&mut self, app: &A, context: &mut Context, size: Size, measurer: &mut impl TextMeasurer, window: Option<WindowId>, pacing: &mut Pacing, messages: usize) -> FrameStats [impl<M: Clone + 'static> AppDriver<M>]
+glassmere-core   fn AppDriver::exiting<A: App<Message = M>>(&mut self, app: &mut A) [impl<M: Clone + 'static> AppDriver<M>]
 glassmere-core   fn AppDriver::frame<A: App<Message = M>>(&mut self, app: &mut A, context: &mut Context, size: Size, measurer: &mut impl TextMeasurer) -> FrameStats [impl<M: Clone + 'static> AppDriver<M>]
 glassmere-core   fn AppDriver::has_messages(&self) -> bool [impl<M: Clone + 'static> AppDriver<M>]
 glassmere-core   fn AppDriver::invalidate(&mut self) [impl<M: Clone + 'static> AppDriver<M>]
@@ -3027,6 +3031,7 @@ glassmere-winit   field AppOptions::resizable: bool
 glassmere-winit   field AppOptions::single_instance: bool
 glassmere-winit   field AppOptions::size: Size
 glassmere-winit   field AppOptions::stylesheet: Option<PathBuf>
+glassmere-winit   field AppOptions::stylesheet_text: Option<&'static str>
 glassmere-winit   field AppOptions::theme: ThemeChoice
 glassmere-winit   field AppOptions::title: String
 glassmere-winit   field AppOptions::window_state: Option<PathBuf>

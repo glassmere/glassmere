@@ -420,6 +420,31 @@ pub(crate) fn install_stylesheet(
     Ok(true)
 }
 
+/// What a window starts with: the sheet at `path`, or `embedded` when `path`
+/// is not set or its file is missing. A path that `embedded` stands in for is
+/// dropped, so that the missing file is not looked at for ever. Without
+/// `embedded` this is `install_stylesheet`.
+pub(crate) fn start_stylesheet(
+    path: &mut Option<PathBuf>,
+    embedded: Option<&str>,
+    poller: &mut Poller,
+    context: &mut Context,
+    now: Instant,
+) -> Result<bool, String> {
+    if embedded.is_some() && path.as_deref().is_some_and(|path| !path.exists()) {
+        *path = None;
+    }
+    match (path.as_deref(), embedded) {
+        (None, Some(text)) => {
+            let sheet = StyleSheet::parse(text)
+                .map_err(|error| format!("stylesheet_text:{}: {}", error.line, error.message))?;
+            context.set_stylesheet(sheet);
+            Ok(true)
+        }
+        (path, _) => install_stylesheet(path, poller, context, now),
+    }
+}
+
 /// One look at the stylesheet and the files the view asked to watch: what has
 /// settled is read and handed to the context. Whatever it applies or fails to
 /// apply keeps the look frequent for a while. Returns whether the window has

@@ -882,6 +882,69 @@ fn a_stylesheet_that_is_installed_or_rejected_keeps_the_look_frequent() {
     std::fs::remove_dir_all(&directory).unwrap();
 }
 
+const EMBEDDED: &str = "class a { background: #112233 }";
+
+/// What a window does at start with the options' path and embedded sheet.
+fn start(
+    path: &mut Option<PathBuf>,
+    embedded: Option<&str>,
+    context: &mut Context,
+) -> Result<bool, String> {
+    start_stylesheet(
+        path,
+        embedded,
+        &mut Poller::default(),
+        context,
+        Instant::now(),
+    )
+}
+
+#[test]
+fn the_embedded_sheet_is_installed_when_there_is_no_path() {
+    let mut context = Context::new();
+    assert_eq!(start(&mut None, Some(EMBEDDED), &mut context), Ok(true));
+    assert!(context.stylesheet().class("a").is_some());
+    assert_eq!(start(&mut None, None, &mut Context::new()), Ok(false));
+}
+
+#[test]
+fn the_embedded_sheet_stands_in_for_a_missing_file_that_is_then_not_followed() {
+    let directory = scratch("embedded-missing");
+    let missing = directory.join("gone.style");
+    let mut path = Some(missing.clone());
+    let mut context = Context::new();
+    assert_eq!(start(&mut path, Some(EMBEDDED), &mut context), Ok(true));
+    assert!(context.stylesheet().class("a").is_some());
+    assert_eq!(path, None);
+
+    // Without an embedded sheet a missing file is an error, as it was.
+    let mut path = Some(missing);
+    assert!(start(&mut path, None, &mut Context::new()).is_err());
+    assert!(path.is_some());
+    std::fs::remove_dir_all(&directory).unwrap();
+}
+
+#[test]
+fn the_file_wins_over_the_embedded_sheet_and_stays_followed() {
+    let directory = scratch("embedded-file");
+    let file = directory.join("app.style");
+    put(&file, "class b { background: #445566 }", 1);
+    let mut path = Some(file.clone());
+    let mut context = Context::new();
+    assert_eq!(start(&mut path, Some(EMBEDDED), &mut context), Ok(true));
+    assert!(context.stylesheet().class("b").is_some());
+    assert!(context.stylesheet().class("a").is_none());
+    assert_eq!(path, Some(file));
+    std::fs::remove_dir_all(&directory).unwrap();
+}
+
+#[test]
+fn a_mistake_in_the_embedded_sheet_is_reported_as_one_in_a_file_is() {
+    let mut context = Context::new();
+    let error = start(&mut None, Some("theme purple"), &mut context).unwrap_err();
+    assert!(error.starts_with("stylesheet_text:1:"), "{error}");
+}
+
 /// The host's loop on a fake clock for one followed file: the loop wakes
 /// at `files_next`, `files_due` lets it look, and the look reads what the
 /// poller says is settled.
