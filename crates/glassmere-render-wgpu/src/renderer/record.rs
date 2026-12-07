@@ -150,10 +150,6 @@ impl Renderer {
 
     /// Opens a layer: inline as a clip where it is opaque and untransformed,
     /// otherwise as an offscreen surface composited at its pop.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "to be split, see docs/architecture.md"
-    )]
     fn record_push_layer(
         &mut self,
         device: &wgpu::Device,
@@ -247,19 +243,7 @@ impl Renderer {
             color: [0.0, 0.0, 0.0, opacity.min(1.0)],
             radius: 0.0,
         }));
-        let texture = match self
-            .pool
-            .iter()
-            .position(|texture| texture.idle > 0 && texture.size == size)
-        {
-            Some(index) => index,
-            None => {
-                let created = self.layer_texture(device, queue, size);
-                self.pool.push(created);
-                self.pool.len() - 1
-            }
-        };
-        self.pool[texture].idle = 0;
+        let texture = self.take_layer_texture(device, queue, size);
         frame.composite = Some(Draw::Layer {
             surface: rec.surfaces.len(),
             start,
@@ -275,6 +259,30 @@ impl Renderer {
             texture: Some(texture),
             draws: Vec::new(),
         });
+    }
+
+    /// The index in the pool of a texture of `size` that no surface of this
+    /// frame uses, made when there is none, and marks it used.
+    fn take_layer_texture(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        size: [u32; 2],
+    ) -> usize {
+        let texture = match self
+            .pool
+            .iter()
+            .position(|texture| texture.idle > 0 && texture.size == size)
+        {
+            Some(index) => index,
+            None => {
+                let created = self.layer_texture(device, queue, size);
+                self.pool.push(created);
+                self.pool.len() - 1
+            }
+        };
+        self.pool[texture].idle = 0;
+        texture
     }
 
     fn record_image(

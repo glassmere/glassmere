@@ -5,8 +5,107 @@ use crate::skia::{rounded, toward};
 use crate::surface::Surface;
 use crate::{CpuRenderer, MAX_SIDE};
 use glassmere_scene::filter::halved_side;
-use glassmere_scene::{Color, Image, Rect};
+use glassmere_scene::{Color, Image, Rect, Size};
 use tiny_skia::{FillRule, Mask, Pixmap};
+
+/// The size in pixels of the texels `image` is drawn from.
+fn texel_size(image: &Image, natural: Size, rect: Rect, source: Rect, scale: f32) -> [u32; 2] {
+    // The pixels to draw from: a raster image's own, filtered down when it
+    // is drawn at under half its size so that sampling never shrinks it by
+    // more than two, or a vector image rasterized for the device pixels
+    // `rect` covers.
+    let drawn = |natural: f32, rect: f32, source: f32| natural * rect / source.abs() * scale;
+    match image.pixels() {
+        Some((width, height, _)) => [
+            halved_side(width, drawn(natural.width, rect.width, source.width)),
+            halved_side(height, drawn(natural.height, rect.height, source.height)),
+        ],
+        None => {
+            let side = |natural: f32, rect: f32, source: f32| {
+                let pixels = drawn(natural, rect, source).ceil();
+                if pixels.is_finite() {
+                    (pixels.min(MAX_SIDE as f32) as u32).max(1)
+                } else {
+                    1
+                }
+            };
+            [
+                side(natural.width, rect.width, source.width),
+                side(natural.height, rect.height, source.height),
+            ]
+        }
+    }
+}
+
+/// How a pixel of the surface maps to a texel, as the slope and start of each
+/// axis. `None` when either is not finite.
+fn texel_map(
+    surface: &Surface,
+    rect: Rect,
+    source: Rect,
+    unit_x: f32,
+    unit_y: f32,
+) -> Option<((f32, f32), (f32, f32))> {
+    // A surface pixel's centre as a texel coordinate, one axis at a time:
+    // the centre is a logical point, the logical point is a point of the
+    // source rectangle, and that is a texel. A mirrored source slopes down.
+    let map = |origin: f32, edge: f32, at: f32, extent: f32, length: f32, unit: f32| {
+        let slope = extent / (length * unit * surface.scale);
+        let start = (at + (origin - edge) * extent / length) / unit - 0.5 + slope * 0.5;
+        (slope, start)
+    };
+    let (slope_x, start_x) = map(
+        surface.origin[0],
+        rect.x,
+        source.x,
+        source.width,
+        rect.width,
+        unit_x,
+    );
+    let (slope_y, start_y) = map(
+        surface.origin[1],
+        rect.y,
+        source.y,
+        source.height,
+        rect.height,
+        unit_y,
+    );
+    if ![slope_x, start_x, slope_y, start_y]
+        .iter()
+        .all(|value| value.is_finite())
+    {
+        return None;
+    }
+    Some(((slope_x, start_x), (slope_y, start_y)))
+}
+
+/// The texels the source rectangle covers along one axis, first and last.
+/// Nothing outside may be sampled, or the neighbours of a nine-slice piece
+/// would bleed in.
+fn span(at: f32, length: f32, unit: f32, side: u32) -> (i32, i32) {
+    let (from, to) = (at / unit, (at + length) / unit);
+    let low = from.min(to).floor().clamp(0.0, side as f32 - 1.0);
+    let high = from.max(to).ceil().clamp(low + 1.0, side as f32);
+    (low as i32, high as i32 - 1)
+}
+
+/// How much of each `visible` pixel `rect` covers. `None` when there is no
+/// shape or no pixels to cover.
+fn coverage_mask(surface: &Surface, visible: [u32; 4], rect: Rect, radius: f32) -> Option<Mask> {
+    // Rounded corners are anti-aliased and square ones are not, so that
+    // nine-slice pieces and sprites meet without a seam, as on the GPU.
+    let (Some(path), Some(mut mask)) = (rounded(rect, radius), Mask::new(visible[2], visible[3]))
+    else {
+        return None;
+    };
+    mask.fill_path(
+        &path,
+        FillRule::Winding,
+        radius > 0.0,
+        toward(surface.transform(), visible),
+    );
+    Some(mask)
+}
 
 impl CpuRenderer {
     /// Draws part of an image into `rect`, over the surface's `visible`
@@ -16,10 +115,6 @@ impl CpuRenderer {
     #[expect(
         clippy::too_many_arguments,
         reason = "the fields of `Primitive::Image`, and where to draw them"
-    )]
-    #[expect(
-        clippy::too_many_lines,
-        reason = "to be split, see docs/architecture.md"
     )]
     pub(crate) fn image(
         &mut self,
@@ -35,32 +130,7 @@ impl CpuRenderer {
         if natural.width <= 0.0 || natural.height <= 0.0 {
             return;
         }
-        // The pixels to draw from: a raster image's own, filtered down when it
-        // is drawn at under half its size so that sampling never shrinks it by
-        // more than two, or a vector image rasterized for the device pixels
-        // `rect` covers.
-        let drawn =
-            |natural: f32, rect: f32, source: f32| natural * rect / source.abs() * surface.scale;
-        let size = match image.pixels() {
-            Some((width, height, _)) => [
-                halved_side(width, drawn(natural.width, rect.width, source.width)),
-                halved_side(height, drawn(natural.height, rect.height, source.height)),
-            ],
-            None => {
-                let side = |natural: f32, rect: f32, source: f32| {
-                    let pixels = drawn(natural, rect, source).ceil();
-                    if pixels.is_finite() {
-                        (pixels.min(MAX_SIDE as f32) as u32).max(1)
-                    } else {
-                        1
-                    }
-                };
-                [
-                    side(natural.width, rect.width, source.width),
-                    side(natural.height, rect.height, source.height),
-                ]
-            }
-        };
+        let size = texel_size(image, natural, rect, source, surface.scale);
         let (width, height) = (size[0], size[1]);
         let prepared = self.prepare(image, size);
         let pixels = match image.pixels() {
@@ -72,59 +142,16 @@ impl CpuRenderer {
         };
         // Image units per pixel; 1 for a raster image.
         let (unit_x, unit_y) = (natural.width / width as f32, natural.height / height as f32);
-        // A surface pixel's centre as a texel coordinate, one axis at a time:
-        // the centre is a logical point, the logical point is a point of the
-        // source rectangle, and that is a texel. A mirrored source slopes down.
-        let map = |origin: f32, edge: f32, at: f32, extent: f32, length: f32, unit: f32| {
-            let slope = extent / (length * unit * surface.scale);
-            let start = (at + (origin - edge) * extent / length) / unit - 0.5 + slope * 0.5;
-            (slope, start)
-        };
-        let (slope_x, start_x) = map(
-            surface.origin[0],
-            rect.x,
-            source.x,
-            source.width,
-            rect.width,
-            unit_x,
-        );
-        let (slope_y, start_y) = map(
-            surface.origin[1],
-            rect.y,
-            source.y,
-            source.height,
-            rect.height,
-            unit_y,
-        );
-        if ![slope_x, start_x, slope_y, start_y]
-            .iter()
-            .all(|value| value.is_finite())
-        {
-            return;
-        }
-        // The texels the source rectangle covers. Nothing outside may be
-        // sampled, or the neighbours of a nine-slice piece would bleed in.
-        let span = |at: f32, length: f32, unit: f32, side: u32| {
-            let (from, to) = (at / unit, (at + length) / unit);
-            let low = from.min(to).floor().clamp(0.0, side as f32 - 1.0);
-            let high = from.max(to).ceil().clamp(low + 1.0, side as f32);
-            (low as i32, high as i32 - 1)
-        };
-        let horizontal = span(source.x, source.width, unit_x, width);
-        let vertical = span(source.y, source.height, unit_y, height);
-        // Rounded corners are anti-aliased and square ones are not, so that
-        // nine-slice pieces and sprites meet without a seam, as on the GPU.
-        let (Some(path), Some(mut mask)) =
-            (rounded(rect, radius), Mask::new(visible[2], visible[3]))
+        let Some(((slope_x, start_x), (slope_y, start_y))) =
+            texel_map(surface, rect, source, unit_x, unit_y)
         else {
             return;
         };
-        mask.fill_path(
-            &path,
-            FillRule::Winding,
-            radius > 0.0,
-            toward(surface.transform(), visible),
-        );
+        let horizontal = span(source.x, source.width, unit_x, width);
+        let vertical = span(source.y, source.height, unit_y, height);
+        let Some(mask) = coverage_mask(surface, visible, rect, radius) else {
+            return;
+        };
         // A tint replaces the image's colours and keeps its alpha.
         let tinted = tint.map(|Color(red, green, blue, alpha)| {
             (

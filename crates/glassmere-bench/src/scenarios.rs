@@ -32,11 +32,15 @@ fn form(change: Change) -> Box<dyn Step> {
 /// A scenario's `build` panics when the app it measures lacks a widget it
 /// drives, such as the combo box at `page/pick`.
 #[must_use]
-#[expect(
-    clippy::too_many_lines,
-    reason = "to be split, see docs/architecture.md"
-)]
 pub fn scenarios() -> Vec<Scenario> {
+    [form_frames(), form_input(), applications(), rendering()]
+        .into_iter()
+        .flatten()
+        .collect()
+}
+
+/// The form declared again, changed in every way and resized.
+fn form_frames() -> Vec<Scenario> {
     vec![
         Scenario {
             name: "form/idle",
@@ -94,6 +98,12 @@ pub fn scenarios() -> Vec<Scenario> {
                 )
             },
         },
+    ]
+}
+
+/// The form under the pointer, the wheel and the keys.
+fn form_input() -> Vec<Scenario> {
+    vec![
         Scenario {
             name: "form/hover",
             about: "the pointer moves to another widget: a hit test and two repaints",
@@ -170,6 +180,12 @@ pub fn scenarios() -> Vec<Scenario> {
                 )
             },
         },
+    ]
+}
+
+/// The form measured with real shaping, then the other applications.
+fn applications() -> Vec<Scenario> {
+    vec![
         Scenario {
             name: "form/relayout-shaped",
             about: "form/relayout with real text shaping in place of the monospace measurer",
@@ -271,6 +287,12 @@ pub fn scenarios() -> Vec<Scenario> {
                 })
             },
         },
+    ]
+}
+
+/// The CPU renderer, a message to pixels, and text shaping.
+fn rendering() -> Vec<Scenario> {
+    vec![
         Scenario {
             name: "render-cpu/full",
             about: "the CPU renderer painting the whole form at 1200 by 800",

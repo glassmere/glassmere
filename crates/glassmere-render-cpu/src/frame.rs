@@ -4,9 +4,11 @@
 use crate::photo;
 use crate::skia::{affine, rounded, skia_dash, skia_path, skia_stroke, toward};
 use crate::surface::Surface;
-use crate::text_memo::{ensure_text, text_bytes};
+use crate::text_memo::{TextMemo, ensure_text, text_bytes};
 use crate::{CpuRenderer, MAX_SIDE, STALE_TEXT_BYTES};
-use glassmere_scene::{Brush, Color, Point, Primitive, Rect, Scene, add_damage};
+use glassmere_scene::{
+    Affine, Brush, Color, Fill, Path, Point, Primitive, Rect, Scene, Stroke, add_damage,
+};
 use glassmere_text::TextKey;
 use std::time::Instant;
 use tiny_skia::{FillRule, FilterQuality, Pixmap, PixmapPaint, PixmapRef, Transform};
@@ -27,6 +29,84 @@ struct Composite {
     offset: Option<[i32; 2]>,
     /// The parent's pixels the composite may touch: x, y, width, height.
     clip: [u32; 4],
+}
+
+/// How a layer lands in `surface`, its parent, within `clip`, and the surface
+/// it paints on. `None` when nothing of it would show.
+fn begin_composite(
+    surface: &Surface,
+    clip: Rect,
+    bounds: Rect,
+    opacity: f32,
+    transform: &Affine,
+    cap: [u32; 2],
+) -> Option<(Composite, Surface)> {
+    let (origin, scale) = (surface.origin, surface.scale);
+    // Snapped to the parent's pixel grid, so an untransformed
+    // composite maps pixels onto pixels one to one.
+    let x = ((bounds.x - origin[0]) * scale).floor();
+    let y = ((bounds.y - origin[1]) * scale).floor();
+    let width = (((bounds.x + bounds.width - origin[0]) * scale).ceil() - x).max(1.0);
+    let height = (((bounds.y + bounds.height - origin[1]) * scale).ceil() - y).max(1.0);
+    let fit = (cap[0] as f32 / width).min(cap[1] as f32 / height).min(1.0);
+    let size = [
+        ((width * fit).ceil() as u32).clamp(1, cap[0]),
+        ((height * fit).ceil() as u32).clamp(1, cap[1]),
+    ];
+    let child_origin = [origin[0] + x / scale, origin[1] + y / scale];
+    let child_scale = scale * fit;
+    let corners = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]].map(|[u, v]: [f32; 2]| {
+        transform.apply(Point {
+            x: child_origin[0] + u * size[0] as f32 / child_scale,
+            y: child_origin[1] + v * size[1] as f32 / child_scale,
+        })
+    });
+    let fold = |pick: fn(Point) -> f32, by: fn(f32, f32) -> f32, from: f32| {
+        corners.iter().map(|corner| pick(*corner)).fold(from, by)
+    };
+    let (left, top) = (
+        fold(|p| p.x, f32::min, f32::INFINITY),
+        fold(|p| p.y, f32::min, f32::INFINITY),
+    );
+    let covered = Rect {
+        x: left,
+        y: top,
+        width: fold(|p| p.x, f32::max, f32::NEG_INFINITY) - left,
+        height: fold(|p| p.y, f32::max, f32::NEG_INFINITY) - top,
+    };
+    // The clip at the push bounds the composite; turned groups
+    // are bounded by their bounding box.
+    let composite_clip = surface.pixels(clip.intersect(covered));
+    let visible = opacity > 0.0
+        && bounds.width > 0.0
+        && bounds.height > 0.0
+        && composite_clip[2] > 0
+        && composite_clip[3] > 0;
+    let child = visible.then(|| Pixmap::new(size[0], size[1])).flatten()?;
+    let moved = fit == 1.0
+        && transform.a == 1.0
+        && transform.b == 0.0
+        && transform.c == 0.0
+        && transform.d == 1.0;
+    let landing = [x + transform.e * scale, y + transform.f * scale];
+    let composite = Composite {
+        opacity: (opacity.min(1.0) * 255.0).round() as u32,
+        transform: Transform::from_scale(1.0 / child_scale, 1.0 / child_scale)
+            .post_translate(child_origin[0], child_origin[1])
+            .post_concat(affine(*transform))
+            .post_concat(surface.transform()),
+        offset: (moved && landing.iter().all(|at| at.fract() == 0.0))
+            .then(|| landing.map(|at| at as i32)),
+        clip: composite_clip,
+    };
+    // A pixmap per layer per frame. Pool them by size,
+    // as the GPU renderer does, if animations show it in a profile.
+    let surface = Surface {
+        pixmap: child,
+        origin: child_origin,
+        scale: child_scale,
+    };
+    Some((composite, surface))
 }
 
 impl CpuRenderer {
@@ -151,10 +231,6 @@ impl CpuRenderer {
     /// A `partial` frame is painted over the last one. Text and paths
     /// outside the region are then not looked at, where a whole frame looks
     /// at every text to know which shaped text it can let go of.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "to be split, see docs/architecture.md"
-    )]
     fn paint(&mut self, scene: &Scene, region: Rect, root: Surface, partial: bool) -> Surface {
         // Oversized layers render at a lower resolution, as on the GPU.
         let cap = root.size().map(|side| side.saturating_mul(2).min(MAX_SIDE));
@@ -203,51 +279,8 @@ impl CpuRenderer {
                         frames.push(frame);
                         continue;
                     }
-                    let (origin, scale) = (surface.origin, surface.scale);
-                    // Snapped to the parent's pixel grid, so an untransformed
-                    // composite maps pixels onto pixels one to one.
-                    let x = ((bounds.x - origin[0]) * scale).floor();
-                    let y = ((bounds.y - origin[1]) * scale).floor();
-                    let width =
-                        (((bounds.x + bounds.width - origin[0]) * scale).ceil() - x).max(1.0);
-                    let height =
-                        (((bounds.y + bounds.height - origin[1]) * scale).ceil() - y).max(1.0);
-                    let fit = (cap[0] as f32 / width).min(cap[1] as f32 / height).min(1.0);
-                    let size = [
-                        ((width * fit).ceil() as u32).clamp(1, cap[0]),
-                        ((height * fit).ceil() as u32).clamp(1, cap[1]),
-                    ];
-                    let child_origin = [origin[0] + x / scale, origin[1] + y / scale];
-                    let child_scale = scale * fit;
-                    let corners =
-                        [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]].map(|[u, v]: [f32; 2]| {
-                            transform.apply(Point {
-                                x: child_origin[0] + u * size[0] as f32 / child_scale,
-                                y: child_origin[1] + v * size[1] as f32 / child_scale,
-                            })
-                        });
-                    let fold = |pick: fn(Point) -> f32, by: fn(f32, f32) -> f32, from: f32| {
-                        corners.iter().map(|corner| pick(*corner)).fold(from, by)
-                    };
-                    let (left, top) = (
-                        fold(|p| p.x, f32::min, f32::INFINITY),
-                        fold(|p| p.y, f32::min, f32::INFINITY),
-                    );
-                    let covered = Rect {
-                        x: left,
-                        y: top,
-                        width: fold(|p| p.x, f32::max, f32::NEG_INFINITY) - left,
-                        height: fold(|p| p.y, f32::max, f32::NEG_INFINITY) - top,
-                    };
-                    // The clip at the push bounds the composite; turned groups
-                    // are bounded by their bounding box.
-                    let composite_clip = surface.pixels(clip.intersect(covered));
-                    let visible = *opacity > 0.0
-                        && bounds.width > 0.0
-                        && bounds.height > 0.0
-                        && composite_clip[2] > 0
-                        && composite_clip[3] > 0;
-                    let Some(child) = visible.then(|| Pixmap::new(size[0], size[1])).flatten()
+                    let Some((composite, child)) =
+                        begin_composite(surface, clip, *bounds, *opacity, transform, cap)
                     else {
                         // Invisible: an empty clip culls the content.
                         clips.push(Rect {
@@ -259,32 +292,11 @@ impl CpuRenderer {
                         frames.push(frame);
                         continue;
                     };
-                    let moved = fit == 1.0
-                        && transform.a == 1.0
-                        && transform.b == 0.0
-                        && transform.c == 0.0
-                        && transform.d == 1.0;
-                    let landing = [x + transform.e * scale, y + transform.f * scale];
-                    frame.composite = Some(Composite {
-                        opacity: (opacity.min(1.0) * 255.0).round() as u32,
-                        transform: Transform::from_scale(1.0 / child_scale, 1.0 / child_scale)
-                            .post_translate(child_origin[0], child_origin[1])
-                            .post_concat(affine(*transform))
-                            .post_concat(surface.transform()),
-                        offset: (moved && landing.iter().all(|at| at.fract() == 0.0))
-                            .then(|| landing.map(|at| at as i32)),
-                        clip: composite_clip,
-                    });
+                    frame.composite = Some(composite);
                     frames.push(frame);
                     clips.push(*bounds);
                     self.stats.layers += 1;
-                    // A pixmap per layer per frame. Pool them by size,
-                    // as the GPU renderer does, if animations show it in a profile.
-                    surfaces.push(Surface {
-                        pixmap: child,
-                        origin: child_origin,
-                        scale: child_scale,
-                    });
+                    surfaces.push(child);
                 }
                 Primitive::PopLayer => {
                     let Some(frame) = frames.pop() else {
@@ -294,191 +306,7 @@ impl CpuRenderer {
                     let Some(composite) = frame.composite else {
                         continue;
                     };
-                    let child = surfaces.pop().unwrap();
-                    let parent = surfaces.last_mut().unwrap();
-                    let clip = composite.clip;
-                    match composite.offset {
-                        Some(offset) => self.picture(
-                            parent,
-                            child.pixmap.as_ref(),
-                            offset,
-                            clip,
-                            composite.opacity,
-                        ),
-                        None => {
-                            // Turned or scaled: tiny-skia resamples the child
-                            // into the clipped pixels, and those are laid over.
-                            let Some(mut placed) = Pixmap::new(clip[2], clip[3]) else {
-                                continue;
-                            };
-                            placed.draw_pixmap(
-                                0,
-                                0,
-                                child.pixmap.as_ref(),
-                                &PixmapPaint {
-                                    quality: FilterQuality::Bilinear,
-                                    ..PixmapPaint::default()
-                                },
-                                toward(composite.transform, clip),
-                                None,
-                            );
-                            let corner = [clip[0] as i32, clip[1] as i32];
-                            self.picture(parent, placed.as_ref(), corner, clip, composite.opacity);
-                        }
-                    }
-                }
-                Primitive::Quad {
-                    rect,
-                    color,
-                    radius,
-                } => {
-                    let visible = surface.pixels(clip.intersect(*rect));
-                    if visible[2] > 0 && visible[3] > 0 && color.3 > 0 {
-                        self.quad(surface, visible, *rect, *color, *radius);
-                    }
-                }
-                Primitive::Image {
-                    rect,
-                    image,
-                    source,
-                    tint,
-                    radius,
-                } => {
-                    let visible = surface.pixels(clip.intersect(*rect));
-                    if visible[2] > 0
-                        && visible[3] > 0
-                        && source.width != 0.0
-                        && source.height != 0.0
-                    {
-                        self.image(surface, visible, *rect, image, *source, *tint, *radius);
-                    }
-                }
-                Primitive::Gradient {
-                    rect,
-                    radius,
-                    from,
-                    to,
-                    stops,
-                    radial,
-                } => {
-                    let visible = surface.pixels(clip.intersect(*rect));
-                    if visible[2] > 0
-                        && visible[3] > 0
-                        && stops.len() >= 2
-                        && let Some(shape) = rounded(*rect, *radius)
-                    {
-                        self.gradient(
-                            surface,
-                            visible,
-                            *rect,
-                            &shape,
-                            FillRule::Winding,
-                            *from,
-                            *to,
-                            stops,
-                            *radial,
-                        );
-                    }
-                }
-                Primitive::Shadow {
-                    rect,
-                    radius,
-                    color,
-                    blur,
-                    spread,
-                    offset,
-                    inset,
-                } => {
-                    // A blur reaches about three standard deviations out; an
-                    // inset shadow never leaves the rectangle it darkens.
-                    let touched = if *inset {
-                        *rect
-                    } else {
-                        let reach = 3.0 * blur.max(0.0);
-                        let half = [
-                            (rect.width / 2.0 + spread).max(0.0),
-                            (rect.height / 2.0 + spread).max(0.0),
-                        ];
-                        Rect {
-                            x: rect.x + rect.width / 2.0 + offset.x - half[0] - reach,
-                            y: rect.y + rect.height / 2.0 + offset.y - half[1] - reach,
-                            width: (half[0] + reach) * 2.0,
-                            height: (half[1] + reach) * 2.0,
-                        }
-                    };
-                    let visible = surface.pixels(clip.intersect(touched));
-                    if visible[2] > 0 && visible[3] > 0 && color.3 > 0 {
-                        self.shadow(
-                            surface, visible, *rect, *radius, *color, *blur, *spread, *offset,
-                            *inset,
-                        );
-                    }
-                }
-                // Whatever draws these knows its own renderer; this one does
-                // not, and leaves the rectangle as it is.
-                Primitive::Custom { .. } => {}
-                Primitive::Path { path, fill, stroke } => {
-                    // Outside the clip nothing of it shows, and stroking it
-                    // to find that out is most of what drawing it costs. A
-                    // mitred corner reaches up to twice the width out.
-                    let bounds = path.bounds();
-                    let reach = stroke
-                        .as_ref()
-                        .map_or(0.0, |stroke| stroke.width * 2.0 + 1.0);
-                    let touched = surface.pixels(clip.intersect(Rect {
-                        x: bounds.x - reach,
-                        y: bounds.y - reach,
-                        width: bounds.width + 2.0 * reach,
-                        height: bounds.height + 2.0 * reach,
-                    }));
-                    if touched[2] == 0 || touched[3] == 0 {
-                        continue;
-                    }
-                    let Some(shape) = skia_path(path) else {
-                        continue;
-                    };
-                    if let Some(fill) = fill {
-                        let bounds = path.bounds();
-                        let visible = surface.pixels(clip.intersect(bounds));
-                        let rule = match fill.rule {
-                            glassmere_scene::FillRule::EvenOdd => FillRule::EvenOdd,
-                            _ => FillRule::Winding,
-                        };
-                        match &fill.brush {
-                            Brush::Solid(color) => {
-                                self.cover(surface, visible, &shape, rule, *color);
-                            }
-                            Brush::Linear { from, to, stops }
-                            | Brush::Radial { from, to, stops }
-                                if visible[2] > 0 && visible[3] > 0 && stops.len() >= 2 =>
-                            {
-                                let radial = matches!(fill.brush, Brush::Radial { .. });
-                                self.gradient(
-                                    surface, visible, bounds, &shape, rule, *from, *to, stops,
-                                    radial,
-                                );
-                            }
-                            _ => {}
-                        }
-                    }
-                    if let Some(stroke) = stroke
-                        // tiny-skia cuts the dashes in the painter, not the stroker.
-                        // Past the most dashes, or with none to draw, it is solid.
-                        && let Some(along) = match skia_dash(stroke, path) {
-                            Some(dash) => shape.dash(&dash, surface.scale).or(Some(shape)),
-                            None => Some(shape),
-                        }
-                        && let Some(outline) = along.stroke(&skia_stroke(stroke), surface.scale)
-                    {
-                        let bounds = outline.bounds();
-                        let visible = surface.pixels(clip.intersect(Rect {
-                            x: bounds.x(),
-                            y: bounds.y(),
-                            width: bounds.width(),
-                            height: bounds.height(),
-                        }));
-                        self.cover(surface, visible, &outline, FillRule::Winding, stroke.color);
-                    }
+                    self.end_composite(&mut surfaces, &composite);
                 }
                 Primitive::Text { rect, color, .. }
                 | Primitive::StyledText { rect, color, .. }
@@ -502,18 +330,225 @@ impl CpuRenderer {
                         self.glyphs(surface, key, *rect, visible, *color);
                     }
                 }
-                _ => debug_assert!(false, "unhandled primitive {primitive:?}"),
+                _ => self.draw(surface, clip, primitive),
             }
         }
-        if let Some(mut memo) = memo {
-            memo.finish(&mut self.text);
-            self.text_kept = self.text.buffers.len();
-            self.text_kept_bytes = held;
-            self.text_seen = self.text_kept;
-            self.text_seen_bytes = held;
-            self.text_memo = memo;
+        if let Some(memo) = memo {
+            self.keep_text_memo(memo, held);
         }
         surfaces.swap_remove(0)
+    }
+
+    /// Gives the memo of a whole frame back to the renderer, with the text
+    /// the frame left in the cache and its `held` bytes.
+    fn keep_text_memo(&mut self, mut memo: TextMemo, held: usize) {
+        memo.finish(&mut self.text);
+        self.text_kept = self.text.buffers.len();
+        self.text_kept_bytes = held;
+        self.text_seen = self.text_kept;
+        self.text_seen_bytes = held;
+        self.text_memo = memo;
+    }
+
+    /// Draws a primitive that paints straight onto `surface`, within `clip`.
+    fn draw(&mut self, surface: &mut Surface, clip: Rect, primitive: &Primitive) {
+        match primitive {
+            Primitive::Quad {
+                rect,
+                color,
+                radius,
+            } => {
+                let visible = surface.pixels(clip.intersect(*rect));
+                if visible[2] > 0 && visible[3] > 0 && color.3 > 0 {
+                    self.quad(surface, visible, *rect, *color, *radius);
+                }
+            }
+            Primitive::Image {
+                rect,
+                image,
+                source,
+                tint,
+                radius,
+            } => {
+                let visible = surface.pixels(clip.intersect(*rect));
+                if visible[2] > 0 && visible[3] > 0 && source.width != 0.0 && source.height != 0.0 {
+                    self.image(surface, visible, *rect, image, *source, *tint, *radius);
+                }
+            }
+            Primitive::Gradient {
+                rect,
+                radius,
+                from,
+                to,
+                stops,
+                radial,
+            } => {
+                let visible = surface.pixels(clip.intersect(*rect));
+                if visible[2] > 0
+                    && visible[3] > 0
+                    && stops.len() >= 2
+                    && let Some(shape) = rounded(*rect, *radius)
+                {
+                    self.gradient(
+                        surface,
+                        visible,
+                        *rect,
+                        &shape,
+                        FillRule::Winding,
+                        *from,
+                        *to,
+                        stops,
+                        *radial,
+                    );
+                }
+            }
+            Primitive::Shadow {
+                rect,
+                radius,
+                color,
+                blur,
+                spread,
+                offset,
+                inset,
+            } => {
+                // A blur reaches about three standard deviations out; an
+                // inset shadow never leaves the rectangle it darkens.
+                let touched = if *inset {
+                    *rect
+                } else {
+                    let reach = 3.0 * blur.max(0.0);
+                    let half = [
+                        (rect.width / 2.0 + spread).max(0.0),
+                        (rect.height / 2.0 + spread).max(0.0),
+                    ];
+                    Rect {
+                        x: rect.x + rect.width / 2.0 + offset.x - half[0] - reach,
+                        y: rect.y + rect.height / 2.0 + offset.y - half[1] - reach,
+                        width: (half[0] + reach) * 2.0,
+                        height: (half[1] + reach) * 2.0,
+                    }
+                };
+                let visible = surface.pixels(clip.intersect(touched));
+                if visible[2] > 0 && visible[3] > 0 && color.3 > 0 {
+                    self.shadow(
+                        surface, visible, *rect, *radius, *color, *blur, *spread, *offset, *inset,
+                    );
+                }
+            }
+            // Whatever draws these knows its own renderer; this one does
+            // not, and leaves the rectangle as it is.
+            Primitive::Custom { .. } => {}
+            Primitive::Path { path, fill, stroke } => {
+                self.path(surface, clip, path, fill.as_ref(), stroke.as_ref());
+            }
+            _ => debug_assert!(false, "unhandled primitive {primitive:?}"),
+        }
+    }
+
+    /// Fills and strokes a path.
+    fn path(
+        &mut self,
+        surface: &mut Surface,
+        clip: Rect,
+        path: &Path,
+        fill: Option<&Fill>,
+        stroke: Option<&Stroke>,
+    ) {
+        // Outside the clip nothing of it shows, and stroking it
+        // to find that out is most of what drawing it costs. A
+        // mitred corner reaches up to twice the width out.
+        let bounds = path.bounds();
+        let reach = stroke
+            .as_ref()
+            .map_or(0.0, |stroke| stroke.width * 2.0 + 1.0);
+        let touched = surface.pixels(clip.intersect(Rect {
+            x: bounds.x - reach,
+            y: bounds.y - reach,
+            width: bounds.width + 2.0 * reach,
+            height: bounds.height + 2.0 * reach,
+        }));
+        if touched[2] == 0 || touched[3] == 0 {
+            return;
+        }
+        let Some(shape) = skia_path(path) else {
+            return;
+        };
+        if let Some(fill) = fill {
+            let bounds = path.bounds();
+            let visible = surface.pixels(clip.intersect(bounds));
+            let rule = match fill.rule {
+                glassmere_scene::FillRule::EvenOdd => FillRule::EvenOdd,
+                _ => FillRule::Winding,
+            };
+            match &fill.brush {
+                Brush::Solid(color) => {
+                    self.cover(surface, visible, &shape, rule, *color);
+                }
+                Brush::Linear { from, to, stops } | Brush::Radial { from, to, stops }
+                    if visible[2] > 0 && visible[3] > 0 && stops.len() >= 2 =>
+                {
+                    let radial = matches!(fill.brush, Brush::Radial { .. });
+                    self.gradient(
+                        surface, visible, bounds, &shape, rule, *from, *to, stops, radial,
+                    );
+                }
+                _ => {}
+            }
+        }
+        if let Some(stroke) = stroke
+            // tiny-skia cuts the dashes in the painter, not the stroker.
+            // Past the most dashes, or with none to draw, it is solid.
+            && let Some(along) = match skia_dash(stroke, path) {
+                Some(dash) => shape.dash(&dash, surface.scale).or(Some(shape)),
+                None => Some(shape),
+            }
+            && let Some(outline) = along.stroke(&skia_stroke(stroke), surface.scale)
+        {
+            let bounds = outline.bounds();
+            let visible = surface.pixels(clip.intersect(Rect {
+                x: bounds.x(),
+                y: bounds.y(),
+                width: bounds.width(),
+                height: bounds.height(),
+            }));
+            self.cover(surface, visible, &outline, FillRule::Winding, stroke.color);
+        }
+    }
+
+    /// Composites the layer on top of `surfaces` onto the one below it.
+    fn end_composite(&self, surfaces: &mut Vec<Surface>, composite: &Composite) {
+        let child = surfaces.pop().unwrap();
+        let parent = surfaces.last_mut().unwrap();
+        let clip = composite.clip;
+        match composite.offset {
+            Some(offset) => self.picture(
+                parent,
+                child.pixmap.as_ref(),
+                offset,
+                clip,
+                composite.opacity,
+            ),
+            None => {
+                // Turned or scaled: tiny-skia resamples the child
+                // into the clipped pixels, and those are laid over.
+                let Some(mut placed) = Pixmap::new(clip[2], clip[3]) else {
+                    return;
+                };
+                placed.draw_pixmap(
+                    0,
+                    0,
+                    child.pixmap.as_ref(),
+                    &PixmapPaint {
+                        quality: FilterQuality::Bilinear,
+                        ..PixmapPaint::default()
+                    },
+                    toward(composite.transform, clip),
+                    None,
+                );
+                let corner = [clip[0] as i32, clip[1] as i32];
+                self.picture(parent, placed.as_ref(), corner, clip, composite.opacity);
+            }
+        }
     }
 
     /// Lays premultiplied pixels over the surface with their corner at

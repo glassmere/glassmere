@@ -70,33 +70,9 @@ impl App for Counter {
         }
     }
 
-    #[expect(
-        clippy::too_many_lines,
-        reason = "to be split, see docs/architecture.md"
-    )]
     fn view(&self, ui: &mut Ui<'_, Msg>) {
         if self.hook {
-            // A leaf that says "the application draws this part".
-            ui.widget(
-                Style::default(),
-                WidgetBuilder::new(|_| CustomWidget {
-                    size: Size::new(120.0, 60.0),
-                    semantics: Semantics {
-                        label: "Application drawing".into(),
-                        ..Semantics::default()
-                    },
-                    primitives: vec![Primitive::Custom {
-                        rect: Rect {
-                            x: 0.0,
-                            y: 0.0,
-                            width: 120.0,
-                            height: 60.0,
-                        },
-                        id: 7,
-                    }],
-                    ..CustomWidget::default()
-                }),
-            );
+            application_drawing(ui);
         }
         let message = ui.watched_text(MOTD);
         let muted = Color::rgb(153, 171, 193);
@@ -104,19 +80,6 @@ impl App for Counter {
             padding: 36.0,
             gap: 24.0,
             width: Length::Percent(1.0),
-            ..Style::default()
-        };
-        let card = Style {
-            padding: 24.0,
-            gap: 18.0,
-            radius: 14.0,
-            background: Some(Color::rgb(24, 35, 49)),
-            width: Length::Percent(1.0),
-            ..Style::default()
-        };
-        let sized = |font_size, foreground| Style {
-            font_size: Some(font_size),
-            foreground,
             ..Style::default()
         };
         ui.column(page, |ui| {
@@ -130,55 +93,10 @@ impl App for Counter {
                 Label::new(message.as_deref().unwrap_or("").trim_end())
                     .style(sized(13.0, Some(muted))),
             );
-            ui.container(card, |ui| {
-                ui.label(Label::new(format!("Counter   {}", self.count)).style(sized(36.0, None)));
-                ui.row(Style::default(), |ui| {
-                    ui.button(Button::new("- Decrease").on_click(Msg::Decrease));
-                    ui.button(
-                        Button::new("+ Increase")
-                            .style(Style {
-                                background: Some(Color::rgb(22, 105, 99)),
-                                ..Style::button()
-                            })
-                            .on_click(Msg::Increase),
-                    );
-                    ui.button(
-                        Button::new("Reset")
-                            .enabled(self.count != 0)
-                            .on_click(Msg::Reset),
-                    );
-                });
-                ui.label(
-                    Label::new("Tab / Shift+Tab to focus. Enter or Space to activate.")
-                        .style(sized(13.0, Some(muted))),
-                );
-            });
-            ui.row(Style::default(), |ui| {
-                let toggle = if self.show_details {
-                    "Hide details"
-                } else {
-                    "Show details"
-                };
-                ui.button(Button::new(toggle).on_click(Msg::ToggleDetails));
-                ui.button(Button::new("Reorder keyed items").on_click(Msg::Reorder));
-            });
+            self.counter_card(ui, muted);
+            self.toggles(ui);
             if self.show_details {
-                ui.column(Style::default().gap(8.0), |ui| {
-                    let mut items = [
-                        ("identity", "01  Keys preserve identity when siblings move."),
-                        (
-                            "layout",
-                            "02  Unchanged declarations skip layout and paint.",
-                        ),
-                        ("paint", "03  Scene commands are independent of widgets."),
-                    ];
-                    if self.reversed {
-                        items.reverse();
-                    }
-                    for (key, text) in items {
-                        ui.keyed(key, |ui| ui.label(text));
-                    }
-                });
+                keyed_items(ui, self.reversed);
             }
             ui.label(
                 Label::new("Edit, scroll and inspect the other examples for the rest of the API.")
@@ -193,6 +111,105 @@ impl App for Counter {
             self.count, self.show_details, self.reversed
         ))
     }
+}
+
+impl Counter {
+    fn counter_card(&self, ui: &mut Ui<'_, Msg>, muted: Color) {
+        let card = Style {
+            padding: 24.0,
+            gap: 18.0,
+            radius: 14.0,
+            background: Some(Color::rgb(24, 35, 49)),
+            width: Length::Percent(1.0),
+            ..Style::default()
+        };
+        ui.container(card, |ui| {
+            ui.label(Label::new(format!("Counter   {}", self.count)).style(sized(36.0, None)));
+            ui.row(Style::default(), |ui| {
+                ui.button(Button::new("- Decrease").on_click(Msg::Decrease));
+                ui.button(
+                    Button::new("+ Increase")
+                        .style(Style {
+                            background: Some(Color::rgb(22, 105, 99)),
+                            ..Style::button()
+                        })
+                        .on_click(Msg::Increase),
+                );
+                ui.button(
+                    Button::new("Reset")
+                        .enabled(self.count != 0)
+                        .on_click(Msg::Reset),
+                );
+            });
+            ui.label(
+                Label::new("Tab / Shift+Tab to focus. Enter or Space to activate.")
+                    .style(sized(13.0, Some(muted))),
+            );
+        });
+    }
+
+    fn toggles(&self, ui: &mut Ui<'_, Msg>) {
+        ui.row(Style::default(), |ui| {
+            let toggle = if self.show_details {
+                "Hide details"
+            } else {
+                "Show details"
+            };
+            ui.button(Button::new(toggle).on_click(Msg::ToggleDetails));
+            ui.button(Button::new("Reorder keyed items").on_click(Msg::Reorder));
+        });
+    }
+}
+
+fn sized(font_size: f32, foreground: Option<Color>) -> Style {
+    Style {
+        font_size: Some(font_size),
+        foreground,
+        ..Style::default()
+    }
+}
+
+fn application_drawing(ui: &mut Ui<'_, Msg>) {
+    // A leaf that says "the application draws this part".
+    ui.widget(
+        Style::default(),
+        WidgetBuilder::new(|_| CustomWidget {
+            size: Size::new(120.0, 60.0),
+            semantics: Semantics {
+                label: "Application drawing".into(),
+                ..Semantics::default()
+            },
+            primitives: vec![Primitive::Custom {
+                rect: Rect {
+                    x: 0.0,
+                    y: 0.0,
+                    width: 120.0,
+                    height: 60.0,
+                },
+                id: 7,
+            }],
+            ..CustomWidget::default()
+        }),
+    );
+}
+
+fn keyed_items(ui: &mut Ui<'_, Msg>, reversed: bool) {
+    ui.column(Style::default().gap(8.0), |ui| {
+        let mut items = [
+            ("identity", "01  Keys preserve identity when siblings move."),
+            (
+                "layout",
+                "02  Unchanged declarations skip layout and paint.",
+            ),
+            ("paint", "03  Scene commands are independent of widgets."),
+        ];
+        if reversed {
+            items.reverse();
+        }
+        for (key, text) in items {
+            ui.keyed(key, |ui| ui.label(text));
+        }
+    });
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

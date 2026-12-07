@@ -805,6 +805,88 @@ impl Dashboard {
             },
         );
     }
+
+    fn orders(&self, ui: &mut Ui<'_, Msg>, theme: &Theme) {
+        ui.keyed("orders", |ui| {
+            ui.column(
+                Style::default()
+                    .grow(1.0)
+                    .shrink(1.0)
+                    .height(Length::Percent(1.0))
+                    .gap(8.0),
+                |ui| {
+                    ui.row(Style::default().gap(8.0).align_items(Align::Center), |ui| {
+                        ui.label(Label::new("Orders").style(Style::default().font_weight(700)));
+                        ui.label(
+                            Label::new("Status:")
+                                .style(Style::default().foreground(theme.text_muted)),
+                        );
+                        ui.button(Button::new("All statuses").on_click(Msg::Status(None)));
+                        for status in ["Pending", "Refunded", "Failed"] {
+                            ui.keyed(status, |ui| {
+                                ui.button(
+                                    Button::new(format!("{status} only"))
+                                        .on_click(Msg::Status(Some(status))),
+                                )
+                            });
+                        }
+                    });
+                    // The grid takes the room the page leaves.
+                    ui.data_grid(
+                        &self.orders,
+                        &self.grid,
+                        VirtualListOptions {
+                            label: "Orders".into(),
+                            row_height: 30.0,
+                            ..VirtualListOptions::default()
+                        }
+                        .filling(),
+                        Msg::Grid,
+                    );
+                },
+            );
+        });
+    }
+
+    fn live(&self, ui: &mut Ui<'_, Msg>, theme: &Theme) {
+        ui.keyed("live", |ui| {
+            ui.column(
+                Style::default()
+                    .width(Length::Px(420.0))
+                    .height(Length::Percent(1.0))
+                    .gap(8.0),
+                |ui| {
+                    self.system(ui);
+                    ui.label(
+                        Label::new(format!(
+                            "Events · newest first · {} kept",
+                            self.events.len()
+                        ))
+                        .style(Style::default().font_weight(700)),
+                    );
+                    self.event_list(ui);
+                    let selected = self
+                        .event_list
+                        .selected()
+                        .and_then(|id| self.events.index_of(id))
+                        .map(|index| self.events.get(index));
+                    ui.label(
+                        Label::new(match selected {
+                            Some(event) => {
+                                format!("#{} · {:?} · {}", event.seq, event.level, event.describe())
+                            }
+                            None => "Select an event for its details".into(),
+                        })
+                        .style(
+                            Style::default()
+                                .font_size(13.0)
+                                .foreground(theme.text_muted),
+                        ),
+                    );
+                },
+            );
+        });
+    }
 }
 
 impl App for Dashboard {
@@ -868,10 +950,6 @@ impl App for Dashboard {
         }
     }
 
-    #[expect(
-        clippy::too_many_lines,
-        reason = "to be split, see docs/architecture.md"
-    )]
     fn view(&self, ui: &mut Ui<'_, Msg>) {
         let theme = ui.theme().clone();
         let page = Style::default()
@@ -889,94 +967,8 @@ impl App for Dashboard {
                     .shrink(1.0)
                     .gap(16.0),
                 |ui| {
-                    ui.keyed("orders", |ui| {
-                        ui.column(
-                            Style::default()
-                                .grow(1.0)
-                                .shrink(1.0)
-                                .height(Length::Percent(1.0))
-                                .gap(8.0),
-                            |ui| {
-                                ui.row(
-                                    Style::default().gap(8.0).align_items(Align::Center),
-                                    |ui| {
-                                        ui.label(
-                                            Label::new("Orders")
-                                                .style(Style::default().font_weight(700)),
-                                        );
-                                        ui.label(
-                                            Label::new("Status:").style(
-                                                Style::default().foreground(theme.text_muted),
-                                            ),
-                                        );
-                                        ui.button(
-                                            Button::new("All statuses").on_click(Msg::Status(None)),
-                                        );
-                                        for status in ["Pending", "Refunded", "Failed"] {
-                                            ui.keyed(status, |ui| {
-                                                ui.button(
-                                                    Button::new(format!("{status} only"))
-                                                        .on_click(Msg::Status(Some(status))),
-                                                )
-                                            });
-                                        }
-                                    },
-                                );
-                                // The grid takes the room the page leaves.
-                                ui.data_grid(
-                                    &self.orders,
-                                    &self.grid,
-                                    VirtualListOptions {
-                                        label: "Orders".into(),
-                                        row_height: 30.0,
-                                        ..VirtualListOptions::default()
-                                    }
-                                    .filling(),
-                                    Msg::Grid,
-                                );
-                            },
-                        );
-                    });
-                    ui.keyed("live", |ui| {
-                        ui.column(
-                            Style::default()
-                                .width(Length::Px(420.0))
-                                .height(Length::Percent(1.0))
-                                .gap(8.0),
-                            |ui| {
-                                self.system(ui);
-                                ui.label(
-                                    Label::new(format!(
-                                        "Events · newest first · {} kept",
-                                        self.events.len()
-                                    ))
-                                    .style(Style::default().font_weight(700)),
-                                );
-                                self.event_list(ui);
-                                let selected = self
-                                    .event_list
-                                    .selected()
-                                    .and_then(|id| self.events.index_of(id))
-                                    .map(|index| self.events.get(index));
-                                ui.label(
-                                    Label::new(match selected {
-                                        Some(event) => format!(
-                                            "#{} · {:?} · {}",
-                                            event.seq,
-                                            event.level,
-                                            event.describe()
-                                        ),
-                                        None => "Select an event for its details".into(),
-                                    })
-                                    .style(
-                                        Style::default()
-                                            .font_size(13.0)
-                                            .foreground(theme.text_muted),
-                                    ),
-                                );
-                            },
-                        );
-                    });
+                    self.orders(ui, &theme);
+                    self.live(ui, &theme);
                 },
             );
         });

@@ -541,7 +541,7 @@ impl Primitive {
     #[must_use]
     #[expect(
         clippy::too_many_lines,
-        reason = "to be split, see docs/architecture.md"
+        reason = "one flat match, an arm for each primitive"
     )]
     pub fn translated(&self, offset: Point) -> Self {
         match self {

@@ -9,10 +9,7 @@ use glassmere_scene::{
 use glassmere_text::TextSystem;
 
 fn system() -> TextSystem {
-    TextSystem::with_fonts([include_bytes!(
-        "../../glassmere-render-wgpu/fonts/FiraMono-Regular.ttf"
-    )
-    .to_vec()])
+    TextSystem::with_fonts([include_bytes!("../fonts/FiraMono-Regular.ttf").to_vec()])
 }
 
 /// 20 pixels: a cell of Fira Mono is 12 wide and a line 28 tall.

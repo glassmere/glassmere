@@ -39,12 +39,24 @@ fn filled(path: Path, fill: Fill) -> Primitive {
     }
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "to be split, see docs/architecture.md"
-)]
 fn sampler() -> CustomWidget {
     let mut primitives = Vec::new();
+    joins_and_caps(&mut primitives);
+    dashes(&mut primitives);
+    fill_rules(&mut primitives);
+    gradients(&mut primitives);
+    CustomWidget {
+        size: Size::new(260.0, 330.0),
+        semantics: Semantics {
+            label: "Path styles".into(),
+            ..Semantics::default()
+        },
+        primitives,
+        ..CustomWidget::default()
+    }
+}
+
+fn joins_and_caps(primitives: &mut Vec<Primitive>) {
     // A corner joined and capped each way.
     for (index, (join, cap)) in [
         (Join::Miter, Cap::Butt),
@@ -66,6 +78,9 @@ fn sampler() -> CustomWidget {
             },
         ));
     }
+}
+
+fn dashes(primitives: &mut Vec<Primitive>) {
     // A curve in dashes with round ends, and a ring of dots.
     let mut wave = Path::new();
     wave.move_to(at(20.0, 120.0))
@@ -97,6 +112,9 @@ fn sampler() -> CustomWidget {
             ..Stroke::default()
         },
     ));
+}
+
+fn fill_rules(primitives: &mut Vec<Primitive>) {
     // A pentagram filled by each rule: the even-odd one has no middle.
     for (index, rule) in [FillRule::NonZero, FillRule::EvenOdd]
         .into_iter()
@@ -122,6 +140,9 @@ fn sampler() -> CustomWidget {
             },
         ));
     }
+}
+
+fn gradients(primitives: &mut Vec<Primitive>) {
     // Gradients run over the bounds of the path, as they do over a rectangle.
     let stops = vec![
         GradientStop {
@@ -169,15 +190,6 @@ fn sampler() -> CustomWidget {
             rule: FillRule::NonZero,
         },
     ));
-    CustomWidget {
-        size: Size::new(260.0, 330.0),
-        semantics: Semantics {
-            label: "Path styles".into(),
-            ..Semantics::default()
-        },
-        primitives,
-        ..CustomWidget::default()
-    }
 }
 
 struct Paths;

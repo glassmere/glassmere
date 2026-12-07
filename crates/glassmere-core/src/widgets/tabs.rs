@@ -170,10 +170,6 @@ impl<M: 'static> Ui<'_, M> {
     /// id of the panel it shows: the panel then stretches over the parent's
     /// remaining height, and follows the dock panel when the dock moves it.
     #[track_caller]
-    #[expect(
-        clippy::too_many_lines,
-        reason = "to be split, see docs/architecture.md"
-    )]
     pub(crate) fn tabs_with(
         &mut self,
         selected: usize,
@@ -223,22 +219,7 @@ impl<M: 'static> Ui<'_, M> {
                             let active = index == current;
                             ui.push(Element {
                                 text: tab.label.clone(),
-                                style: match tab_style {
-                                    Some(styles) if active => styles.active.clone(),
-                                    Some(styles) => styles.tab.clone(),
-                                    None => Style {
-                                        padding: 10.0,
-                                        radius: 6.0,
-                                        background: active.then_some(surface),
-                                        states: (!active).then(|| {
-                                            Box::new(crate::StateStyles {
-                                                hover: crate::Paint::background(hover),
-                                                ..Default::default()
-                                            })
-                                        }),
-                                        ..Style::default()
-                                    },
-                                },
+                                style: tab_look(tab_style, active, surface, hover),
                                 enabled: ui.enabled,
                                 control: Control::Widget(Box::new(TabWidget {
                                     index,
@@ -250,56 +231,11 @@ impl<M: 'static> Ui<'_, M> {
                                 ..Element::new(WidgetKey::Named(index.to_string()), Kind::Tab)
                             });
                             if tab.closable {
-                                ui.button_at(
-                                    format!("$close-{index}"),
-                                    "×",
-                                    true,
-                                    Style {
-                                        padding: 6.0,
-                                        radius: 6.0,
-                                        background: Some(Color::TRANSPARENT),
-                                        // Level with the tab's label, not
-                                        // on the strip's bottom edge.
-                                        align_self: Some(Align::Center),
-                                        ..Style::default()
-                                    },
-                                );
-                                if let Some(on_close) = on_close {
-                                    ui.set_handler(crate::app::Handler::Message(on_close(index)));
-                                }
-                                // The button shows only a symbol; this names it.
-                                ui.tooltip(ui.context.tr(
-                                    "glassmere-tab-close",
-                                    &[("name", tab.label.as_str().into())],
-                                ));
+                                close_tab_button(ui, index, tab, on_close);
                             }
                         }
                         strip_extra(ui, current);
-                        // The strip puts these over its edges while tabs are
-                        // hidden past them, and hides them otherwise.
-                        let rtl = ui.context.direction() == crate::Direction::Rtl;
-                        for (key, end, name) in [
-                            ("$scroll-start", false, "glassmere-tab-scroll-start"),
-                            ("$scroll-end", true, "glassmere-tab-scroll-end"),
-                        ] {
-                            let name = ui.context.tr(name, &[]);
-                            ui.push(Element {
-                                text: if end == rtl { "‹" } else { "›" }.into(),
-                                style: Style {
-                                    width: Length::Px(crate::tree::STRIP_BUTTON),
-                                    height: Length::Percent(1.0),
-                                    padding: 4.0,
-                                    radius: 6.0,
-                                    justify_content: crate::Justify::Center,
-                                    align_items: Align::Center,
-                                    offset: Some((0.0, 0.0)),
-                                    ..Style::button()
-                                },
-                                tooltip: Some(Box::new(Tooltip::new(name))),
-                                control: Control::StripScroll { end },
-                                ..Element::new(WidgetKey::Named(key.into()), Kind::Button)
-                            });
-                        }
+                        scroll_buttons(ui);
                     },
                 );
                 ui.set_control(Control::Widget(Box::new(Strip)));
@@ -325,6 +261,91 @@ impl<M: 'static> Ui<'_, M> {
             count,
             selected: current,
         })));
+    }
+}
+
+/// How a tab looks: from the styles the strip was given, or the default.
+fn tab_look(
+    tab_style: Option<&crate::TabStyle>,
+    active: bool,
+    surface: Color,
+    hover: Color,
+) -> Style {
+    match tab_style {
+        Some(styles) if active => styles.active.clone(),
+        Some(styles) => styles.tab.clone(),
+        None => Style {
+            padding: 10.0,
+            radius: 6.0,
+            background: active.then_some(surface),
+            states: (!active).then(|| {
+                Box::new(crate::StateStyles {
+                    hover: crate::Paint::background(hover),
+                    ..Default::default()
+                })
+            }),
+            ..Style::default()
+        },
+    }
+}
+
+/// The close button of a closable tab; its tooltip names the tab.
+fn close_tab_button<M: 'static>(
+    ui: &mut Ui<'_, M>,
+    index: usize,
+    tab: &Tab,
+    on_close: Option<&dyn Fn(usize) -> M>,
+) {
+    ui.button_at(
+        format!("$close-{index}"),
+        "×",
+        true,
+        Style {
+            padding: 6.0,
+            radius: 6.0,
+            background: Some(Color::TRANSPARENT),
+            // Level with the tab's label, not
+            // on the strip's bottom edge.
+            align_self: Some(Align::Center),
+            ..Style::default()
+        },
+    );
+    if let Some(on_close) = on_close {
+        ui.set_handler(crate::app::Handler::Message(on_close(index)));
+    }
+    // The button shows only a symbol; this names it.
+    ui.tooltip(ui.context.tr(
+        "glassmere-tab-close",
+        &[("name", tab.label.as_str().into())],
+    ));
+}
+
+/// The buttons that scroll the strip.
+fn scroll_buttons<M: 'static>(ui: &mut Ui<'_, M>) {
+    // The strip puts these over its edges while tabs are
+    // hidden past them, and hides them otherwise.
+    let rtl = ui.context.direction() == crate::Direction::Rtl;
+    for (key, end, name) in [
+        ("$scroll-start", false, "glassmere-tab-scroll-start"),
+        ("$scroll-end", true, "glassmere-tab-scroll-end"),
+    ] {
+        let name = ui.context.tr(name, &[]);
+        ui.push(Element {
+            text: if end == rtl { "‹" } else { "›" }.into(),
+            style: Style {
+                width: Length::Px(crate::tree::STRIP_BUTTON),
+                height: Length::Percent(1.0),
+                padding: 4.0,
+                radius: 6.0,
+                justify_content: crate::Justify::Center,
+                align_items: Align::Center,
+                offset: Some((0.0, 0.0)),
+                ..Style::button()
+            },
+            tooltip: Some(Box::new(Tooltip::new(name))),
+            control: Control::StripScroll { end },
+            ..Element::new(WidgetKey::Named(key.into()), Kind::Button)
+        });
     }
 }
 

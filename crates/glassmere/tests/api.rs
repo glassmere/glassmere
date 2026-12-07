@@ -23,8 +23,8 @@
 //! - a `#[doc(hidden)]` module by its name only, without what is in it;
 //! - the trait `impl` blocks that mention a public item, as their headers;
 //! - the items the crates' own macros generate (`setter!`, `from_text!`,
-//!   `number_arg!`, `bitflags!`), expanded by the small expanders below, one
-//!   per macro.
+//!   `number_arg!`, `number!`, `bitflags!`), expanded by the small expanders
+//!   below, one per macro.
 //!
 //! Bodies, documentation and behaviour are not recorded, and neither is
 //! anything a macro from outside this workspace generates, other than
@@ -50,7 +50,7 @@ use syn::{
 const SNAPSHOTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/snapshots");
 
 /// The crates an application writes against, in the order it meets them.
-const CRATES: [&str; 16] = [
+const CRATES: [&str; 18] = [
     "glassmere",
     "glassmere-core",
     "glassmere-widgets",
@@ -67,6 +67,8 @@ const CRATES: [&str; 16] = [
     "glassmere-fluent",
     "glassmere-icu",
     "glassmere-syntax",
+    "glassmere-embedded",
+    "glassmere-markup",
 ];
 
 #[test]
@@ -280,8 +282,9 @@ impl Crate {
                     })
                     .expect("an arm of `setter!` matches the invocation")
             }
-            // `number_arg!(T, U, ...)`: the transcriber repeated for each type.
-            "number_arg" => {
+            // `number_arg!(T, U, ...)` and markup's `number!(T, U, ...)`: the
+            // transcriber repeated for each type.
+            "number_arg" | "number" => {
                 let types = Binding::Many(split_commas(args));
                 let bindings = HashMap::from([("type".to_string(), types)]);
                 substitute(arms()[0].1.clone(), &bindings, None)
@@ -865,118 +868,13 @@ fn last_segment(path: &syn::Path) -> String {
 
 impl Crate {
     /// One definition, under the name an application reaches it by.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "to be split, see docs/architecture.md"
-    )]
     fn describe(&self, def: Def, name: &str, out: &mut Vec<String>) {
         let module = &self.modules[def.0];
         let gates = &module.gates;
         match &module.items[def.1] {
-            Item::Struct(declared) => {
-                let mut private = false;
-                let mut fields = Vec::new();
-                for (position, field) in declared.fields.iter().enumerate() {
-                    if !public(&field.vis) {
-                        private = true;
-                        continue;
-                    }
-                    let label = field
-                        .ident
-                        .as_ref()
-                        .map_or_else(|| position.to_string(), ToString::to_string);
-                    fields.push(format!(
-                        "  field {name}::{label}: {}{}",
-                        one_line(&field.ty),
-                        attributes(&field.attrs, &[])
-                    ));
-                }
-                out.push(format!(
-                    "struct {name}{}{}{}",
-                    generics(&declared.generics),
-                    attributes(&declared.attrs, gates),
-                    if private { " (private fields)" } else { "" }
-                ));
-                out.extend(fields);
-            }
-            Item::Enum(declared) => {
-                out.push(format!(
-                    "enum {name}{}{}",
-                    generics(&declared.generics),
-                    attributes(&declared.attrs, gates)
-                ));
-                for variant in &declared.variants {
-                    let mut fields = variant.fields.clone();
-                    for field in &mut fields {
-                        field.attrs.clear();
-                    }
-                    let payload = match &fields {
-                        syn::Fields::Unit => String::new(),
-                        syn::Fields::Unnamed(fields) => one_line(fields),
-                        syn::Fields::Named(fields) => format!(" {}", one_line(fields)),
-                    };
-                    let discriminant = variant
-                        .discriminant
-                        .as_ref()
-                        .map(|(_, value)| format!(" = {}", one_line(value)))
-                        .unwrap_or_default();
-                    out.push(format!(
-                        "  variant {name}::{}{payload}{discriminant}{}",
-                        variant.ident,
-                        attributes(&variant.attrs, &[])
-                    ));
-                }
-            }
-            Item::Trait(declared) => {
-                let supertraits = if declared.supertraits.is_empty() {
-                    String::new()
-                } else {
-                    format!(": {}", one_line(&declared.supertraits))
-                };
-                out.push(format!(
-                    "{}trait {name}{}{supertraits}{}",
-                    if declared.unsafety.is_some() {
-                        "unsafe "
-                    } else {
-                        ""
-                    },
-                    generics(&declared.generics),
-                    attributes(&declared.attrs, gates)
-                ));
-                for inside in &declared.items {
-                    match inside {
-                        syn::TraitItem::Fn(method) => out.push(format!(
-                            "  {}{}{}",
-                            signature(&method.sig, &format!("{name}::{}", method.sig.ident)),
-                            if method.default.is_some() {
-                                " (provided)"
-                            } else {
-                                ""
-                            },
-                            attributes(&method.attrs, &[])
-                        )),
-                        syn::TraitItem::Const(constant) => out.push(format!(
-                            "  const {name}::{}: {}{}",
-                            constant.ident,
-                            one_line(&constant.ty),
-                            attributes(&constant.attrs, &[])
-                        )),
-                        syn::TraitItem::Type(associated) => {
-                            let bounds = if associated.bounds.is_empty() {
-                                String::new()
-                            } else {
-                                format!(": {}", one_line(&associated.bounds))
-                            };
-                            out.push(format!(
-                                "  type {name}::{}{bounds}{}",
-                                associated.ident,
-                                attributes(&associated.attrs, &[])
-                            ));
-                        }
-                        _ => {}
-                    }
-                }
-            }
+            Item::Struct(declared) => Self::describe_struct(declared, name, gates, out),
+            Item::Enum(declared) => Self::describe_enum(declared, name, gates, out),
+            Item::Trait(declared) => Self::describe_trait(declared, name, gates, out),
             Item::Fn(declared) => out.push(format!(
                 "{}{}",
                 signature(&declared.sig, name),
@@ -1009,6 +907,131 @@ impl Crate {
                 attributes(&declared.attrs, gates)
             )),
             _ => {}
+        }
+    }
+
+    /// A struct, and its public fields.
+    fn describe_struct(
+        declared: &syn::ItemStruct,
+        name: &str,
+        gates: &[String],
+        out: &mut Vec<String>,
+    ) {
+        let mut private = false;
+        let mut fields = Vec::new();
+        for (position, field) in declared.fields.iter().enumerate() {
+            if !public(&field.vis) {
+                private = true;
+                continue;
+            }
+            let label = field
+                .ident
+                .as_ref()
+                .map_or_else(|| position.to_string(), ToString::to_string);
+            fields.push(format!(
+                "  field {name}::{label}: {}{}",
+                one_line(&field.ty),
+                attributes(&field.attrs, &[])
+            ));
+        }
+        out.push(format!(
+            "struct {name}{}{}{}",
+            generics(&declared.generics),
+            attributes(&declared.attrs, gates),
+            if private { " (private fields)" } else { "" }
+        ));
+        out.extend(fields);
+    }
+
+    /// An enum, and its variants.
+    fn describe_enum(
+        declared: &syn::ItemEnum,
+        name: &str,
+        gates: &[String],
+        out: &mut Vec<String>,
+    ) {
+        out.push(format!(
+            "enum {name}{}{}",
+            generics(&declared.generics),
+            attributes(&declared.attrs, gates)
+        ));
+        for variant in &declared.variants {
+            let mut fields = variant.fields.clone();
+            for field in &mut fields {
+                field.attrs.clear();
+            }
+            let payload = match &fields {
+                syn::Fields::Unit => String::new(),
+                syn::Fields::Unnamed(fields) => one_line(fields),
+                syn::Fields::Named(fields) => format!(" {}", one_line(fields)),
+            };
+            let discriminant = variant
+                .discriminant
+                .as_ref()
+                .map(|(_, value)| format!(" = {}", one_line(value)))
+                .unwrap_or_default();
+            out.push(format!(
+                "  variant {name}::{}{payload}{discriminant}{}",
+                variant.ident,
+                attributes(&variant.attrs, &[])
+            ));
+        }
+    }
+
+    /// A trait, and its methods, constants and associated types.
+    fn describe_trait(
+        declared: &syn::ItemTrait,
+        name: &str,
+        gates: &[String],
+        out: &mut Vec<String>,
+    ) {
+        let supertraits = if declared.supertraits.is_empty() {
+            String::new()
+        } else {
+            format!(": {}", one_line(&declared.supertraits))
+        };
+        out.push(format!(
+            "{}trait {name}{}{supertraits}{}",
+            if declared.unsafety.is_some() {
+                "unsafe "
+            } else {
+                ""
+            },
+            generics(&declared.generics),
+            attributes(&declared.attrs, gates)
+        ));
+        for inside in &declared.items {
+            match inside {
+                syn::TraitItem::Fn(method) => out.push(format!(
+                    "  {}{}{}",
+                    signature(&method.sig, &format!("{name}::{}", method.sig.ident)),
+                    if method.default.is_some() {
+                        " (provided)"
+                    } else {
+                        ""
+                    },
+                    attributes(&method.attrs, &[])
+                )),
+                syn::TraitItem::Const(constant) => out.push(format!(
+                    "  const {name}::{}: {}{}",
+                    constant.ident,
+                    one_line(&constant.ty),
+                    attributes(&constant.attrs, &[])
+                )),
+                syn::TraitItem::Type(associated) => {
+                    let bounds = if associated.bounds.is_empty() {
+                        String::new()
+                    } else {
+                        format!(": {}", one_line(&associated.bounds))
+                    };
+                    out.push(format!(
+                        "  type {name}::{}{bounds}{}",
+                        associated.ident,
+                        attributes(&associated.attrs, &[])
+                    ));
+                }
+                _ => {}
+            }
         }
     }
 
