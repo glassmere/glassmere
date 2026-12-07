@@ -6,7 +6,7 @@ use glassmere_core::{
     PropertyMsg, Role, TextEdit, Ui,
 };
 use glassmere_scene::{Color, Point, Size};
-use support::{Driven, act};
+use support::{Driven, act, misuse_reported};
 
 const ROOT: Size = Size::new(640.0, 900.0);
 
@@ -327,7 +327,10 @@ fn groups_collapse_and_the_filter_opens_matches_and_hides_the_rest() {
 }
 
 #[test]
-#[should_panic(expected = "property `Width` holds a f64 but its default is a i32")]
+#[cfg_attr(
+    debug_assertions,
+    should_panic(expected = "property `Width` holds a f64 but its default is a i32")
+)]
 fn a_default_of_the_wrong_type_is_a_programming_error_with_a_clear_message() {
     fn view(_: &Settings, ui: &mut Ui<'_, Message<Settings>>) {
         ui.keyed("grid", |ui| {
@@ -342,7 +345,11 @@ fn a_default_of_the_wrong_type_is_a_programming_error_with_a_clear_message() {
             )
         });
     }
-    let _ = Driven::new(ROOT, settings(), view);
+    let driven = Driven::new(ROOT, settings(), view);
+    assert!(misuse_reported(
+        &driven.context,
+        "property `Width` holds a f64 but its default is a i32"
+    ));
 }
 
 #[test]
@@ -1028,7 +1035,10 @@ fn mixed_numbers_step_from_the_first_value_and_ignore_text_that_is_no_number() {
 }
 
 #[test]
-#[should_panic(expected = "PropertyGrid::mixed was not followed by a row")]
+#[cfg_attr(
+    debug_assertions,
+    should_panic(expected = "PropertyGrid::mixed was not followed by a row")
+)]
 fn mixed_before_a_group_or_a_custom_row_is_a_programming_error() {
     let mut driven = Driven::new(ROOT, settings(), |_, ui| {
         ui.property_grid(
@@ -1041,6 +1051,10 @@ fn mixed_before_a_group_or_a_custom_row_is_a_programming_error() {
         )
     });
     driven.frame();
+    assert!(misuse_reported(
+        &driven.context,
+        "PropertyGrid::mixed was not followed by a row"
+    ));
 }
 
 #[test]
@@ -1101,7 +1115,10 @@ fn an_optional_row_has_a_toggle_and_an_editor_that_is_off_while_the_property_is_
 }
 
 #[test]
-#[should_panic(expected = "PropertyGrid::optional was not followed by a row")]
+#[cfg_attr(
+    debug_assertions,
+    should_panic(expected = "PropertyGrid::optional was not followed by a row")
+)]
 fn optional_before_a_group_is_a_programming_error() {
     let mut driven = Driven::new(ROOT, settings(), |_, ui| {
         ui.property_grid(
@@ -1115,4 +1132,8 @@ fn optional_before_a_group_is_a_programming_error() {
         )
     });
     driven.frame();
+    assert!(misuse_reported(
+        &driven.context,
+        "PropertyGrid::optional was not followed by a row"
+    ));
 }

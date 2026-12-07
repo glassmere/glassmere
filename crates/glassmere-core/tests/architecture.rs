@@ -7,7 +7,7 @@ mod support;
 use glassmere_core::app::Action as Message;
 use glassmere_core::{Button, Label};
 use glassmere_scene::{Color, Path, Point, Primitive, Rect, Size};
-use support::{Driven, act};
+use support::{Driven, act, misuse_reported};
 
 const ROOT: Size = Size::new(400.0, 400.0);
 
@@ -489,13 +489,21 @@ fn custom_leaf_shares_activation_and_updates_paint_without_layout() {
 }
 
 #[test]
-#[should_panic(expected = "custom widget pops a clip it never pushed")]
+#[cfg_attr(
+    debug_assertions,
+    should_panic(expected = "custom widget pops a clip it never pushed")
+)]
 fn custom_widgets_cannot_pop_the_host_clip() {
     let mut widget = custom_button(Color::WHITE);
     widget.primitives.insert(0, Primitive::PopClip);
-    frame(&mut Context::new(), |ui| {
+    let mut context = Context::new();
+    frame(&mut context, |ui| {
         ui.keyed("invalid", |ui| ui.custom(Style::default(), widget, ()));
     });
+    assert!(misuse_reported(
+        &context,
+        "custom widget pops a clip it never pushed"
+    ));
 }
 
 #[test]

@@ -3,8 +3,9 @@
 //! accessibility bounds follow them.
 
 use glassmere_core::{
-    App, Effects, GridColumn, GridModel, GridMsg, GridState, ItemId, Key, ListModel, ListState,
-    NodeId, RowHeights, SortDirection, TreeItem, TreeModel, Ui, VirtualListOptions,
+    App, DiagnosticKind, Effects, GridColumn, GridModel, GridMsg, GridState, ItemId, Key,
+    ListModel, ListState, NodeId, RowHeights, SortDirection, TreeItem, TreeModel, Ui,
+    VirtualListOptions,
 };
 use glassmere_scene::{Point, Rect, Size};
 use glassmere_testing::Harness;
@@ -390,11 +391,20 @@ fn heights_that_are_all_unset_lay_out_as_the_default() {
 }
 
 #[test]
-#[should_panic(expected = "one entry per row")]
+#[cfg_attr(debug_assertions, should_panic(expected = "one entry per row"))]
 fn heights_for_another_number_of_rows_are_misuse() {
     let mut model = Mixed::new(10);
     model.heights = Some(RowHeights::new((0..9).map(height_of)));
-    lists(model);
+    let harness = lists(model);
+    // A release build reports the misuse where a debug build panics.
+    assert!(
+        harness
+            .context()
+            .diagnostics()
+            .iter()
+            .any(|entry| entry.kind == DiagnosticKind::Misuse
+                && entry.message.contains("one entry per row"))
+    );
 }
 
 struct Grid {

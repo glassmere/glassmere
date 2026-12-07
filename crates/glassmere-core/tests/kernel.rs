@@ -5,7 +5,7 @@ use glassmere_core::{Button, Label};
 use glassmere_core::{Context, Dirty, Event, Key, Length, MonospaceMeasurer, Style, Ui};
 use glassmere_scene::{Color, Point, Primitive, Size};
 use glassmere_widgets::UiWidgets;
-use support::{Driven, act, center};
+use support::{Driven, act, center, misuse_reported};
 
 const ROOT: Size = Size::new(640.0, 480.0);
 
@@ -90,23 +90,27 @@ fn keys_are_scoped_to_parent_and_type_changes_replace_nodes() {
 }
 
 #[test]
-#[should_panic(expected = "duplicate widget key")]
+#[cfg_attr(debug_assertions, should_panic(expected = "duplicate widget key"))]
 fn duplicate_sibling_keys_are_rejected() {
-    frame(&mut Context::new(), |ui| {
+    let mut context = Context::new();
+    frame(&mut context, |ui| {
         ui.keyed("x", |ui| ui.label("one"));
         ui.keyed("x", |ui| ui.label("two"));
     });
+    assert!(misuse_reported(&context, "duplicate widget key"));
 }
 
 #[test]
-#[should_panic(expected = "duplicate widget key")]
+#[cfg_attr(debug_assertions, should_panic(expected = "duplicate widget key"))]
 fn a_duplicate_sibling_key_is_rejected_among_many_siblings() {
-    frame(&mut Context::new(), |ui| {
+    let mut context = Context::new();
+    frame(&mut context, |ui| {
         for index in 0..12 {
             ui.keyed(format!("item{index}"), |ui| ui.label("item"));
         }
         ui.keyed("item3", |ui| ui.label("again"));
     });
+    assert!(misuse_reported(&context, "duplicate widget key"));
 }
 
 /// One view that shows a notice only sometimes, ahead of a button.
