@@ -21,7 +21,7 @@ use winit::{
     dpi::LogicalSize,
     event::{StartCause, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy},
-    window::{Window, WindowId},
+    window::{Window, WindowAttributes, WindowId},
 };
 // A window of an application, as `Effects::open_window` names it.
 use glassmere_core::WindowId as AppWindow;
@@ -726,53 +726,13 @@ impl Desktop {
         WindowKey(self.next.fetch_add(1, Ordering::AcqRel))
     }
 
-    #[expect(
-        clippy::too_many_lines,
-        reason = "to be split, see docs/architecture.md"
-    )]
     fn attach(
         &self,
         event_loop: &ActiveEventLoop,
         options: &AppOptions,
         owner: Option<WindowKey>,
     ) -> Result<WindowState> {
-        let mut attributes = Window::default_attributes()
-            .with_visible(false)
-            .with_title(&options.title)
-            .with_decorations(options.decorations)
-            .with_resizable(options.resizable)
-            .with_inner_size(LogicalSize::new(options.size.width, options.size.height));
-        if let Some(min) = options.min_size {
-            attributes = attributes.with_min_inner_size(LogicalSize::new(min.width, min.height));
-        }
-        if let Some(max) = options.max_size {
-            attributes = attributes.with_max_inner_size(LogicalSize::new(max.width, max.height));
-        }
-        if let Some(icon) = options.icon.as_ref().and_then(window_icon) {
-            attributes = attributes.with_window_icon(Some(icon));
-        }
-        // What the desktop matches against a `.desktop` file for the
-        // taskbar icon and grouping. Without it a Wayland compositor has
-        // nothing to go on and shows a generic icon.
-        #[cfg(all(
-            unix,
-            not(any(target_os = "macos", target_os = "ios", target_os = "android"))
-        ))]
-        {
-            let id = options.resolved_app_id();
-            attributes = winit::platform::wayland::WindowAttributesExtWayland::with_name(
-                attributes, &id, "",
-            );
-            attributes =
-                winit::platform::x11::WindowAttributesExtX11::with_name(attributes, &id, &id);
-        }
-        // A window without the system's frame keeps the system's rounded
-        // corners on Windows 11, and its shadow once it exists.
-        #[cfg(target_os = "windows")]
-        if !options.decorations {
-            use winit::platform::windows::{CornerPreference, WindowAttributesExtWindows};
-            attributes = attributes.with_corner_preference(CornerPreference::Round);
-        }
+        let mut attributes = Self::window_attributes(options);
         // Where the window opens, when the application asked for something
         // other than what the system would do.
         let mut screen = self.screen_for(event_loop, owner, &options.placement);
@@ -838,47 +798,10 @@ impl Desktop {
         // Centred by the frame the user sees, which is only known once the
         // window exists, and in the screen's own pixels.
         if let Some(screen) = screen {
-            let (size, screen_size, corner) =
-                (window.outer_size(), screen.size(), screen.position());
-            let (x, y) = placement::centered_corner(
-                placement::ScreenRect {
-                    x: corner.x,
-                    y: corner.y,
-                    width: screen_size.width,
-                    height: screen_size.height,
-                },
-                (size.width, size.height),
-            );
-            window.set_outer_position(winit::dpi::PhysicalPosition::new(x, y));
+            Self::centre(&window, &screen);
         }
         diagnostics::checkpoint("native_window", None);
-        // A device that was lost is not shared: the window makes its own.
-        let mut state = if let Some(source) = self
-            .windows
-            .values()
-            .find_map(|app| app.state.as_ref().filter(|state| !state.gpu_lost()))
-        {
-            WindowState::sharing(window, source)?
-        } else {
-            let state = pollster::block_on(WindowState::new(
-                window,
-                event_loop,
-                &self.graphics,
-                &self.wake,
-            ))?;
-            // The application's own fonts, once, for every window that
-            // shares this renderer.
-            let mut shared = state.renderer.borrow_mut();
-            for font in &options.fonts {
-                if shared.renderer.text_system().add_font(font) == 0 {
-                    crate::report(format_args!(
-                        "glassmere: a font in AppOptions::fonts is not a font file that can be read"
-                    ));
-                }
-            }
-            drop(shared);
-            state
-        };
+        let mut state = self.window_state(window, event_loop, options)?;
         // What the application draws itself, now that there is a renderer to
         // register it with. A window without an adapter has none.
         if let Some(setup) = &options.gpu
@@ -899,6 +822,101 @@ impl Desktop {
         }
         state.window.request_redraw();
         Ok(state)
+    }
+
+    /// The attributes a window of these options is made with, before where it
+    /// opens is decided.
+    fn window_attributes(options: &AppOptions) -> WindowAttributes {
+        let mut attributes = Window::default_attributes()
+            .with_visible(false)
+            .with_title(&options.title)
+            .with_decorations(options.decorations)
+            .with_resizable(options.resizable)
+            .with_inner_size(LogicalSize::new(options.size.width, options.size.height));
+        if let Some(min) = options.min_size {
+            attributes = attributes.with_min_inner_size(LogicalSize::new(min.width, min.height));
+        }
+        if let Some(max) = options.max_size {
+            attributes = attributes.with_max_inner_size(LogicalSize::new(max.width, max.height));
+        }
+        if let Some(icon) = options.icon.as_ref().and_then(window_icon) {
+            attributes = attributes.with_window_icon(Some(icon));
+        }
+        // What the desktop matches against a `.desktop` file for the
+        // taskbar icon and grouping. Without it a Wayland compositor has
+        // nothing to go on and shows a generic icon.
+        #[cfg(all(
+            unix,
+            not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+        ))]
+        {
+            let id = options.resolved_app_id();
+            attributes = winit::platform::wayland::WindowAttributesExtWayland::with_name(
+                attributes, &id, "",
+            );
+            attributes =
+                winit::platform::x11::WindowAttributesExtX11::with_name(attributes, &id, &id);
+        }
+        // A window without the system's frame keeps the system's rounded
+        // corners on Windows 11, and its shadow once it exists.
+        #[cfg(target_os = "windows")]
+        if !options.decorations {
+            use winit::platform::windows::{CornerPreference, WindowAttributesExtWindows};
+            attributes = attributes.with_corner_preference(CornerPreference::Round);
+        }
+        attributes
+    }
+
+    /// Moves a window to the centre of a screen, by the frame the user sees.
+    fn centre(window: &Window, screen: &winit::monitor::MonitorHandle) {
+        let (size, screen_size, corner) = (window.outer_size(), screen.size(), screen.position());
+        let (x, y) = placement::centered_corner(
+            placement::ScreenRect {
+                x: corner.x,
+                y: corner.y,
+                width: screen_size.width,
+                height: screen_size.height,
+            },
+            (size.width, size.height),
+        );
+        window.set_outer_position(winit::dpi::PhysicalPosition::new(x, y));
+    }
+
+    /// The state of a new window: sharing the renderer of a window that has
+    /// one, or with a renderer of its own.
+    fn window_state(
+        &self,
+        window: Arc<Window>,
+        event_loop: &ActiveEventLoop,
+        options: &AppOptions,
+    ) -> Result<WindowState> {
+        // A device that was lost is not shared: the window makes its own.
+        if let Some(source) = self
+            .windows
+            .values()
+            .find_map(|app| app.state.as_ref().filter(|state| !state.gpu_lost()))
+        {
+            WindowState::sharing(window, source)
+        } else {
+            let state = pollster::block_on(WindowState::new(
+                window,
+                event_loop,
+                &self.graphics,
+                &self.wake,
+            ))?;
+            // The application's own fonts, once, for every window that
+            // shares this renderer.
+            let mut shared = state.renderer.borrow_mut();
+            for font in &options.fonts {
+                if shared.renderer.text_system().add_font(font) == 0 {
+                    crate::report(format_args!(
+                        "glassmere: a font in AppOptions::fonts is not a font file that can be read"
+                    ));
+                }
+            }
+            drop(shared);
+            Ok(state)
+        }
     }
 
     fn open(

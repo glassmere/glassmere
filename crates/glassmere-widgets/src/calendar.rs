@@ -325,18 +325,54 @@ fn calendar_month<M: 'static>(
 /// is the scope of. `on_pick` is what a pick sends; a calendar without
 /// one is in the popup of a date picker, which is told of a pick instead.
 #[track_caller]
-#[expect(
-    clippy::too_many_lines,
-    reason = "to be split, see docs/architecture.md"
-)]
 fn calendar_body<M: 'static>(
     ui: &mut Ui<'_, M>,
     label: &str,
     month: &Month,
     on_pick: Option<Box<dyn Fn(Date) -> M>>,
 ) {
+    let shown = month.shown();
+    calendar_header(ui, month);
+    let element = Element {
+        style: Style {
+            width: Length::Px(GRID_WIDTH),
+            gap: 0.0,
+            ..Style::default()
+        },
+        control: kinds::grid(label.into(), month.clone(), on_pick.is_none()),
+        ..Element::new(WidgetKey::named("$grid"), Kind::Calendar)
+    };
+    ui.declare_with(element, |grid| {
+        calendar_weekdays(grid, month);
+        grid.set_control(kinds::row(0));
+        for row in 0..WEEKS {
+            calendar_week(grid, month, shown, row);
+            grid.set_control(kinds::row(row + 1));
+        }
+    });
+    if let Some(on_pick) = on_pick {
+        ui.set_handler(Handler::Map(Box::new(move |update| match update {
+            ControlUpdate::Date(date) => Some(on_pick(date)),
+            _ => None,
+        })));
+    }
+}
+
+/// A cell of the calendar, `height` tall.
+fn cell(height: f32) -> Style {
+    Style {
+        width: Length::Px(CELL_WIDTH),
+        height: Length::Px(height),
+        align_items: Align::Center,
+        justify_content: Justify::Center,
+        ..Style::default()
+    }
+}
+
+/// The header: the month's title between the buttons that step to the
+/// months beside it.
+fn calendar_header<M: 'static>(ui: &mut Ui<'_, M>, month: &Month) {
     let context = ui.context();
-    let theme = context.theme();
     let rtl = context.direction() == Direction::Rtl;
     let shown = month.shown();
     let title = context.tr(
@@ -350,13 +386,6 @@ fn calendar_body<M: 'static>(
             ("year", MessageArg::Text(shown.year.to_string())),
         ],
     );
-    let cell = |height| Style {
-        width: Length::Px(CELL_WIDTH),
-        height: Length::Px(height),
-        align_items: Align::Center,
-        justify_content: Justify::Center,
-        ..Style::default()
-    };
     ui.group(
         WidgetKey::named("$header"),
         Kind::Row,
@@ -402,105 +431,96 @@ fn calendar_body<M: 'static>(
             }
         },
     );
-    let selection = theme.selection;
-    let element = Element {
-        style: Style {
-            width: Length::Px(GRID_WIDTH),
+}
+
+/// The row of the short names of the weekdays.
+fn calendar_weekdays<M: 'static>(grid: &mut Ui<'_, M>, month: &Month) {
+    let context = grid.context();
+    let theme = context.theme();
+    grid.group(
+        WidgetKey::named("$weekdays"),
+        Kind::Row,
+        Style {
             gap: 0.0,
             ..Style::default()
         },
-        control: kinds::grid(label.into(), month.clone(), on_pick.is_none()),
-        ..Element::new(WidgetKey::named("$grid"), Kind::Calendar)
-    };
-    ui.declare_with(element, |grid| {
-        grid.group(
-            WidgetKey::named("$weekdays"),
-            Kind::Row,
-            Style {
-                gap: 0.0,
-                ..Style::default()
-            },
-            |ui| {
-                for column in 0..7 {
-                    let weekday = (month.first.index() + column) % 7 + 1;
-                    ui.push(Element {
-                        text: context.tr(&format!("glassmere-weekday-short-{weekday}"), &[]),
-                        style: Style {
-                            foreground: Some(theme.text_muted),
-                            font_size: Some(13.0),
-                            ..cell(WEEKDAY_HEIGHT)
-                        },
-                        control: kinds::weekday(
-                            context.tr(&format!("glassmere-weekday-{weekday}"), &[]),
-                            column,
-                        ),
-                        ..Element::new(WidgetKey::named(format!("c{column}")), Kind::Label)
-                    });
-                }
-            },
-        );
-        grid.set_control(kinds::row(0));
-        for row in 0..WEEKS {
-            grid.group(
-                WidgetKey::named(format!("w{row}")),
-                Kind::Row,
-                Style {
-                    gap: 0.0,
-                    ..Style::default()
-                },
-                |ui| {
-                    for column in 0..7 {
-                        let date = month.date(row, column);
-                        let selected = month.selected == Some(date);
-                        let held = selected.then_some(Paint::background(selection));
-                        ui.push(Element {
-                            text: date.day.to_string(),
-                            style: Style {
-                                radius: 8.0,
-                                background: Some(if selected {
-                                    selection
-                                } else {
-                                    Color::TRANSPARENT
-                                }),
-                                // The days of the months beside it are dimmed.
-                                foreground: (date.month != shown.month).then_some(theme.text_muted),
-                                font_weight: selected.then_some(700),
-                                // A pointer over the selection leaves it as it is,
-                                // and a day that cannot be picked is dimmed, not boxed.
-                                states: Some(Box::new(match held {
-                                    Some(held) => StateStyles {
-                                        hover: held,
-                                        pressed: held,
-                                        disabled: held,
-                                        ..StateStyles::default()
-                                    },
-                                    None => StateStyles {
-                                        disabled: Paint::background(Color::TRANSPARENT),
-                                        ..StateStyles::default()
-                                    },
-                                })),
-                                ..cell(CELL_HEIGHT)
+        |ui| {
+            for column in 0..7 {
+                let weekday = (month.first.index() + column) % 7 + 1;
+                ui.push(Element {
+                    text: context.tr(&format!("glassmere-weekday-short-{weekday}"), &[]),
+                    style: Style {
+                        foreground: Some(theme.text_muted),
+                        font_size: Some(13.0),
+                        ..cell(WEEKDAY_HEIGHT)
+                    },
+                    control: kinds::weekday(
+                        context.tr(&format!("glassmere-weekday-{weekday}"), &[]),
+                        column,
+                    ),
+                    ..Element::new(WidgetKey::named(format!("c{column}")), Kind::Label)
+                });
+            }
+        },
+    );
+}
+
+/// The row of the days of week `row`; `shown` is the month the grid is of.
+fn calendar_week<M: 'static>(grid: &mut Ui<'_, M>, month: &Month, shown: Date, row: usize) {
+    let context = grid.context();
+    let theme = context.theme();
+    let selection = theme.selection;
+    grid.group(
+        WidgetKey::named(format!("w{row}")),
+        Kind::Row,
+        Style {
+            gap: 0.0,
+            ..Style::default()
+        },
+        |ui| {
+            for column in 0..7 {
+                let date = month.date(row, column);
+                let selected = month.selected == Some(date);
+                let held = selected.then_some(Paint::background(selection));
+                ui.push(Element {
+                    text: date.day.to_string(),
+                    style: Style {
+                        radius: 8.0,
+                        background: Some(if selected {
+                            selection
+                        } else {
+                            Color::TRANSPARENT
+                        }),
+                        // The days of the months beside it are dimmed.
+                        foreground: (date.month != shown.month).then_some(theme.text_muted),
+                        font_weight: selected.then_some(700),
+                        // A pointer over the selection leaves it as it is,
+                        // and a day that cannot be picked is dimmed, not boxed.
+                        states: Some(Box::new(match held {
+                            Some(held) => StateStyles {
+                                hover: held,
+                                pressed: held,
+                                disabled: held,
+                                ..StateStyles::default()
                             },
-                            enabled: month.enabled(date),
-                            control: kinds::day(
-                                date,
-                                context.format_date(date, DateStyle::Long),
-                                row,
-                                column,
-                                selected,
-                            ),
-                            ..Element::new(WidgetKey::named(format!("d{column}")), Kind::Button)
-                        });
-                    }
-                },
-            );
-            grid.set_control(kinds::row(row + 1));
-        }
-    });
-    if let Some(on_pick) = on_pick {
-        ui.set_handler(Handler::Map(Box::new(move |update| match update {
-            ControlUpdate::Date(date) => Some(on_pick(date)),
-            _ => None,
-        })));
-    }
+                            None => StateStyles {
+                                disabled: Paint::background(Color::TRANSPARENT),
+                                ..StateStyles::default()
+                            },
+                        })),
+                        ..cell(CELL_HEIGHT)
+                    },
+                    enabled: month.enabled(date),
+                    control: kinds::day(
+                        date,
+                        context.format_date(date, DateStyle::Long),
+                        row,
+                        column,
+                        selected,
+                    ),
+                    ..Element::new(WidgetKey::named(format!("d{column}")), Kind::Button)
+                });
+            }
+        },
+    );
 }

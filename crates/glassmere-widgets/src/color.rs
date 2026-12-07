@@ -19,7 +19,7 @@ use alloc::vec::Vec;
 use glassmere_core::kernel::{
     Control, ControlUpdate, FieldExtra, Handler, Kind, WidgetKey, parse_hex,
 };
-use glassmere_core::{Button, Length, PopoverOptions, Response, Style, Ui};
+use glassmere_core::{Button, Length, PopoverOptions, Response, Style, Theme, Ui};
 use glassmere_scene::Color;
 
 /// The swatches a [`ColorPicker`] offers unless told otherwise.
@@ -131,10 +131,6 @@ fn from_hsv(hue: f64, saturation: f64, value: f64, alpha: u8) -> Color {
 }
 
 #[track_caller]
-#[expect(
-    clippy::too_many_lines,
-    reason = "to be split, see docs/architecture.md"
-)]
 pub(crate) fn color_picker<M: 'static>(
     ui: &mut Ui<'_, M>,
     picker: impl Into<ColorPicker>,
@@ -175,149 +171,184 @@ pub(crate) fn color_picker<M: 'static>(
     let label = picker.label.clone();
     ui.group(key, Kind::Column, column, |ui| {
         if !picker.swatches.is_empty() {
-            let row = Style {
-                gap: 6.0,
-                wrap_items: true,
-                ..Style::default()
-            };
-            ui.keyed("$swatches", |ui| {
-                ui.row(row, |ui| {
-                    for (index, swatch) in picker.swatches.iter().enumerate() {
-                        let swatch = if picker.alpha {
-                            *swatch
-                        } else {
-                            Color(swatch.0, swatch.1, swatch.2, 255)
-                        };
-                        let chosen = swatch == color;
-                        let style = Style {
-                            width: Length::Px(24.0),
-                            height: Length::Px(24.0),
-                            padding: 0.0,
-                            radius: 4.0,
-                            border: if chosen { 2.0 } else { 1.0 },
-                            border_color: Some(if chosen {
-                                theme.text
-                            } else {
-                                Color(theme.text.0, theme.text.1, theme.text.2, 60)
-                            }),
-                            background: Some(swatch),
-                            ..Style::default()
-                        };
-                        ui.keyed(format!("{index}"), |ui| {
-                            ui.button(Button::new("").style(style).on_click(on(swatch)));
-                            ui.tooltip(swatch.hex());
-                        });
-                    }
-                });
-            });
+            color_swatches(ui, &picker, color, &theme, &on);
         }
-        let sliders: [(&str, &str, f64, f64); 4] = [
-            ("$hue", "glassmere-color-hue", hue.round(), 360.0),
-            (
-                "$saturation",
-                "glassmere-color-saturation",
-                saturation.round(),
-                100.0,
-            ),
-            (
-                "$brightness",
-                "glassmere-color-brightness",
-                value.round(),
-                100.0,
-            ),
-            (
-                "$opacity",
-                "glassmere-color-opacity",
-                (f64::from(alpha) * 100.0 / 255.0).round(),
-                100.0,
-            ),
-        ];
-        for (slot, (part, message, shown, max)) in sliders.into_iter().enumerate() {
-            if slot == 3 && !picker.alpha {
-                break;
-            }
-            let name = ui.tr(message);
-            let on = on.clone();
-            let (h, s, v) = (hue, saturation, value);
-            ui.keyed(part, |ui| {
-                ui.slider(name, shown, 0.0..=max, 1.0, move |next| {
-                    on(match slot {
-                        0 => from_hsv(next, s, v, alpha),
-                        1 => from_hsv(h, next, v, alpha),
-                        2 => from_hsv(h, s, next, alpha),
-                        _ => {
-                            let mut color = from_hsv(h, s, v, alpha);
-                            color.3 = (next * 255.0 / 100.0).round().clamp(0.0, 255.0) as u8;
-                            color
-                        }
-                    })
-                });
-            });
-        }
-        let row = Style {
-            width: Length::Percent(1.0),
-            gap: 8.0,
-            align_items: glassmere_core::Align::Center,
-            ..Style::default()
-        };
-        ui.keyed("$code", |ui| {
-            ui.row(row, |ui| {
-                ui.keyed("$preview", |ui| {
-                    ui.container(
-                        Style {
-                            width: Length::Px(44.0),
-                            height: Length::Px(44.0),
-                            radius: 6.0,
-                            border: 1.0,
-                            border_color: Some(Color(theme.text.0, theme.text.1, theme.text.2, 60)),
-                            background: Some(color),
-                            ..Style::default()
-                        },
-                        |_| {},
-                    );
-                });
-                // What was typed stays while the field has focus, whether
-                // or not it is a colour yet; leaving the field drops it.
-                let field = ui
-                    .node_under(&[(&WidgetKey::named("$hex"), Kind::TextInput)])
-                    .and_then(|id| ui.field_draft(id));
-                let (text, drafting) = match field {
-                    Some(text) => (text, true),
-                    None => (color.hex(), false),
+        color_sliders(ui, picker.alpha, (hue, saturation, value), alpha, &on);
+        color_code(ui, &picker, color, &theme, alpha, &on);
+    });
+    ui.set_control(Control::ColorPicker { label });
+}
+
+/// The row of swatches to choose from; the one that is `color` is marked.
+fn color_swatches<M: 'static>(
+    ui: &mut Ui<'_, M>,
+    picker: &ColorPicker,
+    color: Color,
+    theme: &Theme,
+    on: &Rc<dyn Fn(Color) -> M>,
+) {
+    let row = Style {
+        gap: 6.0,
+        wrap_items: true,
+        ..Style::default()
+    };
+    ui.keyed("$swatches", |ui| {
+        ui.row(row, |ui| {
+            for (index, swatch) in picker.swatches.iter().enumerate() {
+                let swatch = if picker.alpha {
+                    *swatch
+                } else {
+                    Color(swatch.0, swatch.1, swatch.2, 255)
                 };
-                let on = on.clone();
-                let alpha_allowed = picker.alpha;
-                let name = ui.tr("glassmere-color-hex");
+                let chosen = swatch == color;
                 let style = Style {
-                    width: Length::Auto,
-                    grow: 1.0,
-                    ..Ui::<M>::field_style()
+                    width: Length::Px(24.0),
+                    height: Length::Px(24.0),
+                    padding: 0.0,
+                    radius: 4.0,
+                    border: if chosen { 2.0 } else { 1.0 },
+                    border_color: Some(if chosen {
+                        theme.text
+                    } else {
+                        Color(theme.text.0, theme.text.1, theme.text.2, 60)
+                    }),
+                    background: Some(swatch),
+                    ..Style::default()
                 };
-                ui.text_field(
-                    WidgetKey::named("$hex"),
-                    name,
-                    &text,
-                    "",
-                    style,
-                    FieldExtra {
-                        draft: drafting,
-                        ..FieldExtra::default()
-                    },
-                );
-                // Text that is not a colour yet sends nothing.
-                ui.set_handler(Handler::Field {
-                    change: Some(Box::new(move |update| match update {
-                        ControlUpdate::Text(text) => {
-                            parse_hex(&text, alpha_allowed, alpha).map(|typed| on(typed))
-                        }
-                        _ => None,
-                    })),
-                    submit: None,
+                ui.keyed(format!("{index}"), |ui| {
+                    ui.button(Button::new("").style(style).on_click(on(swatch)));
+                    ui.tooltip(swatch.hex());
                 });
+            }
+        });
+    });
+}
+
+/// The sliders of hue, saturation, brightness and, when the picker has an
+/// alpha, opacity; `hsv` is where they stand.
+fn color_sliders<M: 'static>(
+    ui: &mut Ui<'_, M>,
+    has_alpha: bool,
+    (hue, saturation, value): (f64, f64, f64),
+    alpha: u8,
+    on: &Rc<dyn Fn(Color) -> M>,
+) {
+    let sliders: [(&str, &str, f64, f64); 4] = [
+        ("$hue", "glassmere-color-hue", hue.round(), 360.0),
+        (
+            "$saturation",
+            "glassmere-color-saturation",
+            saturation.round(),
+            100.0,
+        ),
+        (
+            "$brightness",
+            "glassmere-color-brightness",
+            value.round(),
+            100.0,
+        ),
+        (
+            "$opacity",
+            "glassmere-color-opacity",
+            (f64::from(alpha) * 100.0 / 255.0).round(),
+            100.0,
+        ),
+    ];
+    for (slot, (part, message, shown, max)) in sliders.into_iter().enumerate() {
+        if slot == 3 && !has_alpha {
+            break;
+        }
+        let name = ui.tr(message);
+        let on = on.clone();
+        let (h, s, v) = (hue, saturation, value);
+        ui.keyed(part, |ui| {
+            ui.slider(name, shown, 0.0..=max, 1.0, move |next| {
+                on(match slot {
+                    0 => from_hsv(next, s, v, alpha),
+                    1 => from_hsv(h, next, v, alpha),
+                    2 => from_hsv(h, s, next, alpha),
+                    _ => {
+                        let mut color = from_hsv(h, s, v, alpha);
+                        color.3 = (next * 255.0 / 100.0).round().clamp(0.0, 255.0) as u8;
+                        color
+                    }
+                })
+            });
+        });
+    }
+}
+
+/// The row with the preview of the colour and the field of its hex code.
+fn color_code<M: 'static>(
+    ui: &mut Ui<'_, M>,
+    picker: &ColorPicker,
+    color: Color,
+    theme: &Theme,
+    alpha: u8,
+    on: &Rc<dyn Fn(Color) -> M>,
+) {
+    let row = Style {
+        width: Length::Percent(1.0),
+        gap: 8.0,
+        align_items: glassmere_core::Align::Center,
+        ..Style::default()
+    };
+    ui.keyed("$code", |ui| {
+        ui.row(row, |ui| {
+            ui.keyed("$preview", |ui| {
+                ui.container(
+                    Style {
+                        width: Length::Px(44.0),
+                        height: Length::Px(44.0),
+                        radius: 6.0,
+                        border: 1.0,
+                        border_color: Some(Color(theme.text.0, theme.text.1, theme.text.2, 60)),
+                        background: Some(color),
+                        ..Style::default()
+                    },
+                    |_| {},
+                );
+            });
+            // What was typed stays while the field has focus, whether
+            // or not it is a colour yet; leaving the field drops it.
+            let field = ui
+                .node_under(&[(&WidgetKey::named("$hex"), Kind::TextInput)])
+                .and_then(|id| ui.field_draft(id));
+            let (text, drafting) = match field {
+                Some(text) => (text, true),
+                None => (color.hex(), false),
+            };
+            let on = on.clone();
+            let alpha_allowed = picker.alpha;
+            let name = ui.tr("glassmere-color-hex");
+            let style = Style {
+                width: Length::Auto,
+                grow: 1.0,
+                ..Ui::<M>::field_style()
+            };
+            ui.text_field(
+                WidgetKey::named("$hex"),
+                name,
+                &text,
+                "",
+                style,
+                FieldExtra {
+                    draft: drafting,
+                    ..FieldExtra::default()
+                },
+            );
+            // Text that is not a colour yet sends nothing.
+            ui.set_handler(Handler::Field {
+                change: Some(Box::new(move |update| match update {
+                    ControlUpdate::Text(text) => {
+                        parse_hex(&text, alpha_allowed, alpha).map(|typed| on(typed))
+                    }
+                    _ => None,
+                })),
+                submit: None,
             });
         });
     });
-    ui.set_control(Control::ColorPicker { label });
 }
 
 #[track_caller]

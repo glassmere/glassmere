@@ -274,31 +274,13 @@ impl<P: Pixel> Painter<'_, '_, P> {
         })
     }
 
-    #[expect(
-        clippy::too_many_lines,
-        reason = "to be split, see docs/architecture.md"
-    )]
     fn primitive(&mut self, primitive: &Primitive) {
         match primitive {
             Primitive::Quad {
                 rect,
-                color: Color(red, green, blue, alpha),
+                color,
                 radius,
-            } => {
-                let mut rect = self.moved(*rect);
-                if *radius <= 0.0 {
-                    rect = tiled(rect);
-                }
-                if *alpha > 0
-                    && let Some(shape) = Shape::new(rect, *radius)
-                {
-                    let mut solid = Solid {
-                        rgb: [*red, *green, *blue],
-                        alpha: *alpha,
-                    };
-                    self.fill_shape(&shape, &mut solid);
-                }
-            }
+            } => self.quad(*rect, *color, *radius),
             Primitive::Text {
                 rect,
                 text,
@@ -325,16 +307,7 @@ impl<P: Pixel> Painter<'_, '_, P> {
                 spans,
                 style,
                 color,
-            } => {
-                let mut cursor = SpanCursor::new(spans);
-                self.text(*rect, span_chars(spans), style, |byte| {
-                    let span = cursor.at(byte);
-                    (
-                        span.and_then(|span| span.weight).unwrap_or(style.weight) >= 600,
-                        span.and_then(|span| span.color).unwrap_or(*color),
-                    )
-                });
-            }
+            } => self.rich_text(*rect, spans, style, *color),
             Primitive::Image {
                 rect,
                 image,
@@ -360,16 +333,7 @@ impl<P: Pixel> Painter<'_, '_, P> {
                 opacity,
                 transform,
             } => self.push_layer(*bounds, *opacity, transform),
-            Primitive::PopLayer => {
-                if let Some(layer) = self.r.layers.pop() {
-                    self.r.clips.truncate(layer.clip_depth);
-                    if let Some(clip) = self.r.clips.pop() {
-                        self.clip = clip;
-                    }
-                    self.offset = layer.offset;
-                    self.opacity = layer.opacity;
-                }
-            }
+            Primitive::PopLayer => self.pop_layer(),
             Primitive::Gradient {
                 rect,
                 radius,
@@ -398,6 +362,48 @@ impl<P: Pixel> Painter<'_, '_, P> {
             }
             // A kind of primitive this renderer does not know draws nothing.
             _ => {}
+        }
+    }
+
+    /// A rectangle of one colour, with rounded corners when `radius` is over 0.
+    fn quad(&mut self, rect: Rect, color: Color, radius: f32) {
+        let Color(red, green, blue, alpha) = color;
+        let mut rect = self.moved(rect);
+        if radius <= 0.0 {
+            rect = tiled(rect);
+        }
+        if alpha > 0
+            && let Some(shape) = Shape::new(rect, radius)
+        {
+            let mut solid = Solid {
+                rgb: [red, green, blue],
+                alpha,
+            };
+            self.fill_shape(&shape, &mut solid);
+        }
+    }
+
+    /// Text of runs that may differ in weight and colour from the block's.
+    fn rich_text(&mut self, rect: Rect, spans: &[TextSpan], style: &TextStyle, color: Color) {
+        let mut cursor = SpanCursor::new(spans);
+        self.text(rect, span_chars(spans), style, |byte| {
+            let span = cursor.at(byte);
+            (
+                span.and_then(|span| span.weight).unwrap_or(style.weight) >= 600,
+                span.and_then(|span| span.color).unwrap_or(color),
+            )
+        });
+    }
+
+    /// Ends the group the last `push_layer` opened, restoring what it changed.
+    fn pop_layer(&mut self) {
+        if let Some(layer) = self.r.layers.pop() {
+            self.r.clips.truncate(layer.clip_depth);
+            if let Some(clip) = self.r.clips.pop() {
+                self.clip = clip;
+            }
+            self.offset = layer.offset;
+            self.opacity = layer.opacity;
         }
     }
 

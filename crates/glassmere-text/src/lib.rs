@@ -4,7 +4,7 @@
 
 pub use cosmic_text;
 use cosmic_text::{
-    Attrs, Buffer, Family, FontSystem, LineEnding, LineIter, Metrics, Shaping, Wrap,
+    Attrs, Buffer, Family, FontSystem, LayoutRun, LineEnding, LineIter, Metrics, Shaping, Wrap,
 };
 use glassmere_scene::{
     CaretStop, FontFamily, Rect, Size, TextAlign, TextCluster, TextGeometry, TextLine,
@@ -524,10 +524,6 @@ impl TextSystem {
         (key, font_size, width)
     }
 
-    #[expect(
-        clippy::too_many_lines,
-        reason = "to be split, see docs/architecture.md"
-    )]
     fn shape(
         fonts: &mut FontSystem,
         text: &str,
@@ -635,25 +631,30 @@ impl TextSystem {
             buffer.set_rich_text(runs, &unused, Shaping::Advanced, None);
         }
         if width.is_some() {
-            let align = match style.align {
-                TextAlign::Center => Some(cosmic_text::Align::Center),
-                // The end of right-to-left UI is the left edge, whatever the
-                // text in it says.
-                TextAlign::End if style.rtl => Some(cosmic_text::Align::Left),
-                TextAlign::End => Some(cosmic_text::Align::End),
-                TextAlign::Justify => Some(cosmic_text::Align::Justified),
-                // Right-to-left UI starts at the right edge.
-                TextAlign::Start if style.rtl => Some(cosmic_text::Align::Right),
-                TextAlign::Start => None,
-            };
-            if align.is_some() {
-                for line in &mut buffer.lines {
-                    line.set_align(align);
-                }
-            }
+            Self::align_lines(&mut buffer, style);
         }
         buffer.shape_until_scroll(fonts, false);
         buffer
+    }
+
+    /// Aligns the lines of a buffer that has a width, as the style says.
+    fn align_lines(buffer: &mut Buffer, style: &TextStyle) {
+        let align = match style.align {
+            TextAlign::Center => Some(cosmic_text::Align::Center),
+            // The end of right-to-left UI is the left edge, whatever the
+            // text in it says.
+            TextAlign::End if style.rtl => Some(cosmic_text::Align::Left),
+            TextAlign::End => Some(cosmic_text::Align::End),
+            TextAlign::Justify => Some(cosmic_text::Align::Justified),
+            // Right-to-left UI starts at the right edge.
+            TextAlign::Start if style.rtl => Some(cosmic_text::Align::Right),
+            TextAlign::Start => None,
+        };
+        if align.is_some() {
+            for line in &mut buffer.lines {
+                line.set_align(align);
+            }
+        }
     }
 
     fn buffer(
@@ -795,10 +796,6 @@ impl TextSystem {
     /// Grapheme clusters and caret stops of a shaped buffer over `text`. A
     /// buffer shaped with a forced direction has a mark at the start of each
     /// line that `text` does not; offsets are those of `text`.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "to be split, see docs/architecture.md"
-    )]
     fn extract(buffer: &Buffer, text: &str, forced: bool) -> TextGeometry {
         let mut result = TextGeometry {
             size: Self::size(buffer),
@@ -813,20 +810,7 @@ impl TextSystem {
             } else {
                 0
             };
-            let start = run
-                .glyphs
-                .iter()
-                .map(|glyph| glyph.start)
-                .min()
-                .unwrap_or(0)
-                .saturating_sub(lead);
-            let end = run
-                .glyphs
-                .iter()
-                .map(|glyph| glyph.end)
-                .max()
-                .unwrap_or(0)
-                .saturating_sub(lead);
+            let (start, end) = Self::glyph_range(&run, lead);
             result.lines.push(TextLine {
                 y: run.line_top,
                 height: run.line_height,
@@ -898,16 +882,39 @@ impl TextSystem {
         }
         result.clusters.sort_by_key(|cluster| cluster.bytes.start);
         result.carets.sort_by_key(|caret| caret.byte);
+        Self::close_carets(&mut result, text.len());
+        result
+    }
+
+    /// The first and last byte of the glyphs of a line, less its mark.
+    fn glyph_range(run: &LayoutRun<'_>, lead: usize) -> (usize, usize) {
+        let start = run
+            .glyphs
+            .iter()
+            .map(|glyph| glyph.start)
+            .min()
+            .unwrap_or(0)
+            .saturating_sub(lead);
+        let end = run
+            .glyphs
+            .iter()
+            .map(|glyph| glyph.end)
+            .max()
+            .unwrap_or(0)
+            .saturating_sub(lead);
+        (start, end)
+    }
+
+    /// Adds the stop at the end of the text when the last cluster does not
+    /// reach it.
+    fn close_carets(result: &mut TextGeometry, len: usize) {
         // A text that ends in a line break ends on an empty line, which has a
         // stop at the end offset already.
         if let Some(last) = result.clusters.last()
-            && result
-                .carets
-                .last()
-                .is_none_or(|stop| stop.byte != text.len())
+            && result.carets.last().is_none_or(|stop| stop.byte != len)
         {
             result.carets.push(CaretStop {
-                byte: text.len(),
+                byte: len,
                 rect: Rect {
                     x: if last.rtl {
                         last.rect.x
@@ -919,7 +926,6 @@ impl TextSystem {
                 },
             });
         }
-        result
     }
 }
 

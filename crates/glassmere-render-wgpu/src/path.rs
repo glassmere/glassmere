@@ -310,25 +310,9 @@ fn polylines(path: &Path, pixel: f32) -> Vec<(Vec<Point>, bool)> {
     lines
 }
 
-/// Cuts each polyline into the dashes of `pattern`, pairs of drawn and
-/// skipped lengths, starting `offset` into it for every polyline. A closed
-/// polyline whose first and last dash meet at its start gets them joined. A
-/// dash of no length is a dot for caps that draw one, and nothing for a butt
-/// cap. A stroke that would be cut into more than `Dash::MAX_COUNT` dashes, or
-/// whose length is not a number, is left whole.
-#[expect(
-    clippy::too_many_lines,
-    reason = "to be split, see docs/architecture.md"
-)]
-fn dashed(
-    lines: Vec<(Vec<Point>, bool)>,
-    pattern: &[f32],
-    offset: f32,
-    cap: Cap,
-    pixel: f32,
-) -> Vec<(Vec<Point>, bool)> {
-    let length = |a: Point, b: Point| sub(b, a).x.hypot(sub(b, a).y);
-    let total: f32 = lines
+/// The length of all the polylines, a closed one with the side that closes it.
+fn total_length(lines: &[(Vec<Point>, bool)]) -> f32 {
+    lines
         .iter()
         .map(|(points, closed)| {
             let ring = if *closed {
@@ -342,7 +326,23 @@ fn dashed(
                 .sum::<f32>()
                 + ring
         })
-        .sum();
+        .sum()
+}
+
+/// Cuts each polyline into the dashes of `pattern`, pairs of drawn and
+/// skipped lengths, starting `offset` into it for every polyline. A closed
+/// polyline whose first and last dash meet at its start gets them joined. A
+/// dash of no length is a dot for caps that draw one, and nothing for a butt
+/// cap. A stroke that would be cut into more than `Dash::MAX_COUNT` dashes, or
+/// whose length is not a number, is left whole.
+fn dashed(
+    lines: Vec<(Vec<Point>, bool)>,
+    pattern: &[f32],
+    offset: f32,
+    cap: Cap,
+    pixel: f32,
+) -> Vec<(Vec<Point>, bool)> {
+    let total = total_length(&lines);
     let cycle: f32 = pattern.iter().sum();
     let count = total / cycle * pattern.len() as f32 / 2.0;
     if !(total.is_finite() && cycle.is_finite() && offset.is_finite())
@@ -433,6 +433,10 @@ fn dashed(
         }
     }
     out
+}
+
+fn length(a: Point, b: Point) -> f32 {
+    sub(b, a).x.hypot(sub(b, a).y)
 }
 
 fn sub(a: Point, b: Point) -> Point {

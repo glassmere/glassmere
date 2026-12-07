@@ -2,7 +2,7 @@
 use glassmere::UiWidgets;
 use glassmere::{
     App, AppOptions, Button, DialogOptions, Effects, FocusScope, Label, Length, Size, Style,
-    TextWrap, Ui, WindowId, WindowRequest, run,
+    TextWrap, Theme, Ui, WindowId, WindowRequest, run,
 };
 
 /// The window `run` opens first. Its id is 0 by construction; the native
@@ -93,10 +93,6 @@ impl App for Dialogs {
         }
     }
 
-    #[expect(
-        clippy::too_many_lines,
-        reason = "to be split, see docs/architecture.md"
-    )]
     fn view(&self, ui: &mut Ui<'_, Msg>) {
         let theme = ui.theme().clone();
         let muted = Style::default()
@@ -104,15 +100,10 @@ impl App for Dialogs {
             .foreground(theme.text_muted)
             .wrap(TextWrap::Word)
             .width(Length::Percent(1.0));
-        let heading = Style::default().font_weight(700);
         let page = Style::default()
             .width(Length::Percent(1.0))
             .padding(28.0)
             .gap(16.0);
-        let arrows = FocusScope {
-            arrows: true,
-            ..FocusScope::default()
-        };
         ui.column(page, |ui| {
             ui.label(
                 Label::new("Dialogs and focus")
@@ -136,34 +127,7 @@ impl App for Dialogs {
                 self.deleted, self.dismissed, self.native_results, self.name
             ));
 
-            ui.label(
-                Label::new("Arrow-key toolbar  ·  focus_scope(arrows: true)")
-                    .style(heading.clone()),
-            );
-            ui.focus_scope(arrows, Style::default(), |ui| {
-                ui.row(Style::default().gap(8.0), |ui| {
-                    for tool in ["Cut", "Copy", "Paste", "Find"] {
-                        ui.keyed(tool.to_lowercase(), |ui| ui.button(tool));
-                    }
-                });
-                ui.row(Style::default().gap(8.0), |ui| {
-                    for tool in ["Undo", "Redo", "Format"] {
-                        ui.keyed(tool.to_lowercase(), |ui| ui.button(tool));
-                    }
-                });
-            });
-            ui.label(
-                Label::new("Remembered scope  ·  Tab away and back lands on the last used button")
-                    .style(heading),
-            );
-            ui.focus_scope(FocusScope::default(), Style::default(), |ui| {
-                ui.row(Style::default().gap(8.0), |ui| {
-                    for choice in ["Alpha", "Beta", "Gamma"] {
-                        ui.keyed(choice.to_lowercase(), |ui| ui.button(choice));
-                    }
-                });
-            });
-            ui.button("A button after the scopes");
+            focus_scopes(ui);
             ui.label(
                 Label::new(
                     "Native modal windows block their owner until closed and, on Windows, stay \
@@ -173,6 +137,44 @@ impl App for Dialogs {
             );
         });
 
+        self.confirm_dialog(ui, &theme);
+        self.preferences_dialog(ui);
+    }
+
+    fn window_closed(&mut self, window: WindowId, _effects: &mut Effects<'_, Msg>) {
+        if self.native == Some(window) {
+            self.native = None;
+        }
+    }
+
+    fn view_window(&self, _window: WindowId, ui: &mut Ui<'_, Msg>) {
+        // The only window besides the main one is the native modal.
+        ui.column(Style::default().padding(24.0).gap(12.0), |ui| {
+            ui.label(
+                Label::new("Native modal window")
+                    .style(Style::default().font_size(20.0).font_weight(700)),
+            );
+            ui.label(
+                Label::new("The owner window ignores input while this is open.").style(
+                    Style::default()
+                        .wrap(TextWrap::Word)
+                        .width(Length::Px(370.0)),
+                ),
+            );
+            ui.row(Style::default().gap(8.0), |ui| {
+                ui.keyed("ok", |ui| {
+                    ui.button(Button::new("OK").on_click(Msg::CloseNative { ok: true }))
+                });
+                ui.keyed("cancel", |ui| {
+                    ui.button(Button::new("Cancel").on_click(Msg::CloseNative { ok: false }))
+                });
+            });
+        });
+    }
+}
+
+impl Dialogs {
+    fn confirm_dialog(&self, ui: &mut Ui<'_, Msg>, theme: &Theme) {
         ui.dialog(
             "confirm",
             self.confirm,
@@ -212,6 +214,9 @@ impl App for Dialogs {
                 );
             },
         );
+    }
+
+    fn preferences_dialog(&self, ui: &mut Ui<'_, Msg>) {
         ui.dialog(
             "preferences",
             self.preferences,
@@ -227,37 +232,39 @@ impl App for Dialogs {
             },
         );
     }
+}
 
-    fn window_closed(&mut self, window: WindowId, _effects: &mut Effects<'_, Msg>) {
-        if self.native == Some(window) {
-            self.native = None;
-        }
-    }
-
-    fn view_window(&self, _window: WindowId, ui: &mut Ui<'_, Msg>) {
-        // The only window besides the main one is the native modal.
-        ui.column(Style::default().padding(24.0).gap(12.0), |ui| {
-            ui.label(
-                Label::new("Native modal window")
-                    .style(Style::default().font_size(20.0).font_weight(700)),
-            );
-            ui.label(
-                Label::new("The owner window ignores input while this is open.").style(
-                    Style::default()
-                        .wrap(TextWrap::Word)
-                        .width(Length::Px(370.0)),
-                ),
-            );
-            ui.row(Style::default().gap(8.0), |ui| {
-                ui.keyed("ok", |ui| {
-                    ui.button(Button::new("OK").on_click(Msg::CloseNative { ok: true }))
-                });
-                ui.keyed("cancel", |ui| {
-                    ui.button(Button::new("Cancel").on_click(Msg::CloseNative { ok: false }))
-                });
-            });
+fn focus_scopes(ui: &mut Ui<'_, Msg>) {
+    let heading = Style::default().font_weight(700);
+    let arrows = FocusScope {
+        arrows: true,
+        ..FocusScope::default()
+    };
+    ui.label(Label::new("Arrow-key toolbar  ·  focus_scope(arrows: true)").style(heading.clone()));
+    ui.focus_scope(arrows, Style::default(), |ui| {
+        ui.row(Style::default().gap(8.0), |ui| {
+            for tool in ["Cut", "Copy", "Paste", "Find"] {
+                ui.keyed(tool.to_lowercase(), |ui| ui.button(tool));
+            }
         });
-    }
+        ui.row(Style::default().gap(8.0), |ui| {
+            for tool in ["Undo", "Redo", "Format"] {
+                ui.keyed(tool.to_lowercase(), |ui| ui.button(tool));
+            }
+        });
+    });
+    ui.label(
+        Label::new("Remembered scope  ·  Tab away and back lands on the last used button")
+            .style(heading),
+    );
+    ui.focus_scope(FocusScope::default(), Style::default(), |ui| {
+        ui.row(Style::default().gap(8.0), |ui| {
+            for choice in ["Alpha", "Beta", "Gamma"] {
+                ui.keyed(choice.to_lowercase(), |ui| ui.button(choice));
+            }
+        });
+    });
+    ui.button("A button after the scopes");
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
