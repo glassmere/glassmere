@@ -1,6 +1,6 @@
 //! Hostile and oversized files are an `Err`, never an abort or a panic, and
 //! the loader goes on after one.
-use glassmere_image::{Loader, decode};
+use glassmere_image::{Loader, decode, load};
 use image::codecs::png::{CompressionType, FilterType, PngEncoder};
 use image::{DynamicImage, ExtendedColorType, ImageEncoder, ImageFormat, RgbImage};
 use std::io::Cursor;
@@ -90,6 +90,23 @@ fn a_decoded_image_over_256_mib_is_an_error() {
     assert!(decode(&bytes).is_err());
 }
 
+#[test]
+fn a_file_over_256_mib_is_an_error_that_names_it() {
+    let directory = scratch_directory("big-file");
+    let path = directory.join("video.png");
+    // One byte over the limit, as a hole in the file: nothing is written.
+    std::fs::File::create(&path)
+        .unwrap()
+        .set_len((256 << 20) + 1)
+        .unwrap();
+    let error = load(&path).unwrap_err();
+    assert!(
+        error.contains("video.png") && error.contains("too large"),
+        "{error}"
+    );
+    std::fs::remove_dir_all(&directory).unwrap();
+}
+
 const SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>"#;
 
 #[test]
@@ -107,6 +124,8 @@ fn an_svg_is_rasterized_up_to_16384_pixels_along_a_side() {
     assert_eq!(vector.rasterize(16_384, 1).len(), 16_384 * 4);
     assert!(vector.rasterize(16_385, 1).is_empty());
     assert!(vector.rasterize(1, 16_385).is_empty());
+    // Within the side limit but 1 GiB of pixels: refused before it allocates.
+    assert!(vector.rasterize(16_384, 16_384).is_empty());
 }
 
 // An SVG filter whose `order` makes usvg multiply two u32s past their range.

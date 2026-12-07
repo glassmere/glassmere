@@ -7,6 +7,7 @@
 //! Image files are untrusted input, so decoding is bounded, and a file over a
 //! limit is an `Err`:
 //!
+//! - A file read by [`load`] or the [`Loader`] is at most 256 MiB.
 //! - A raster image (and each frame of an animation) is at most 16384 pixels
 //!   along a side, and its decoded pixels, counted as at least 4 bytes each,
 //!   take at most 256 MiB, so the biggest square picture is 8192 by 8192.
@@ -34,7 +35,7 @@ use std::time::Duration;
 const MAX_ANIMATION_BYTES: usize = 32 << 20;
 /// The longest side, in pixels, of a decoded image or a rasterized SVG.
 const MAX_IMAGE_SIDE: u32 = 16_384;
-/// The most bytes a decoded image or a rasterized SVG may take.
+/// The most bytes a decoded image, a rasterized SVG or an image file may take.
 const MAX_IMAGE_BYTES: u64 = 256 << 20;
 /// The largest SVG file that is parsed.
 const MAX_SVG_BYTES: usize = 16 << 20;
@@ -79,10 +80,26 @@ pub fn decode(bytes: &[u8]) -> Result<Image, String> {
 
 /// Reads and decodes a file; errors name the path.
 pub fn load(path: &Path) -> Result<Image, String> {
-    std::fs::read(path)
-        .map_err(|error| error.to_string())
+    read(path)
         .and_then(|bytes| decode(&bytes))
         .map_err(|error| format!("{}: {error}", path.display()))
+}
+
+/// Reads a file, but not past the byte limit: a video or a disk image handed
+/// over as a picture must be an `Err`, not an allocation that aborts.
+fn read(path: &Path) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .and_then(|file| file.take(MAX_IMAGE_BYTES + 1).read_to_end(&mut bytes))
+        .map_err(|error| error.to_string())?;
+    if bytes.len() as u64 > MAX_IMAGE_BYTES {
+        return Err(format!(
+            "file is too large (over {} MiB)",
+            MAX_IMAGE_BYTES >> 20
+        ));
+    }
+    Ok(bytes)
 }
 
 fn raster(bytes: &[u8]) -> Result<Image, String> {
