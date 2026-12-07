@@ -142,10 +142,11 @@ impl Renderer {
     ///
     /// `damage` lists the logical rectangles that changed since the last call
     /// that drew; empty means all of it. A host that skipped a frame since
-    /// then must pass empty, or the union of what the skipped frames changed. Where the renderer can honour damage it
-    /// redraws them alone, as at most eight regions (rectangles that overlap
-    /// or nearly touch are one), and takes the rest of the frame from an
-    /// offscreen canvas, so a host may only name damage that is the truth.
+    /// then must pass empty, or the union of what the skipped frames changed.
+    /// Where the renderer can honour damage it redraws them alone, as at most
+    /// eight regions (rectangles that overlap or nearly touch are one), and
+    /// takes the rest of the frame from an offscreen canvas, so a host may
+    /// only name damage that is the truth.
     ///
     /// # Errors
     ///

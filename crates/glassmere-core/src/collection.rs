@@ -845,8 +845,9 @@ pub trait GridModel: ListModel {
     fn value(&self, row: usize, column: usize) -> CellValue {
         CellValue::Text(self.cell(row, column))
     }
-    /// Called from `update` on [`GridMsg::Edit`]. An error keeps the editor
-    /// open and is shown to the user, so say what is wrong with the value.
+    /// Called from `update` on [`GridMsg::Edit`]. Report an error to
+    /// [`GridState::refuse_edit`], which keeps the editor open and shows it to
+    /// the user, so say what is wrong with the value.
     ///
     /// # Errors
     ///
