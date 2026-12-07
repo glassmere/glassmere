@@ -135,7 +135,10 @@ name = "toasts"
 required-features = ["std"]
 
 [dev-dependencies]
-glassmere-widgets = { workspace = true }
+# Path only, with no version: widgets depends on this crate, and cargo drops a
+# path-only dev-dependency from the published manifest, so the cycle stays out
+# of the registry.
+glassmere-widgets = { path = "../glassmere-widgets", default-features = false }
 
 [lints]
 workspace = true

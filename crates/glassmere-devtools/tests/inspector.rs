@@ -107,6 +107,7 @@ fn inspector_rows_follow_collapse_selection_drives_overlay_and_export_is_request
 #[test]
 fn the_diagnostics_tab_lists_entries_and_selecting_one_shows_its_node_in_the_tree() {
     let mut context = Context::new();
+    context.set_diagnostics(true);
     let recorder = Recorder::new(8);
     context.run(TARGET, &mut MonospaceMeasurer, |ui| {
         ui.keyed("page", |ui| {
