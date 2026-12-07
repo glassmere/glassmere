@@ -5,10 +5,23 @@
 [graph]
 exclude = ["glassmere-bench", "glassmere-allocations", "embedded-firmware"]
 all-features = true
+# The six supported targets; without a list, every target of every
+# dependency is checked.
+targets = [
+    "x86_64-pc-windows-msvc",
+    "aarch64-pc-windows-msvc",
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-apple-darwin",
+    "aarch64-apple-darwin",
+]
 
 [advisories]
 version = 2
 yanked = "deny"
+# Only the crates the workspace names itself; one that a dependency pulls in
+# is not ours to replace, and a vulnerability in it still fails the check.
+unmaintained = "workspace"
 
 [licenses]
 version = 2

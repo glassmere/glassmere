@@ -6,7 +6,7 @@ use glassmere_core::{
     DropTargetBuilder, Event, Key, Length, Shortcut, Style, Ui, WindowId, WindowRequest,
 };
 use glassmere_scene::{Point, Size};
-use support::{Driven, act, center};
+use support::{Driven, act, center, misuse_reported};
 
 const ROOT: Size = Size::new(500.0, 500.0);
 
@@ -338,9 +338,16 @@ fn duplicate_view(_: &(), ui: &mut Ui<'_, Message<()>>) {
 }
 
 #[test]
-#[should_panic(expected = "duplicate enabled command shortcut")]
+#[cfg_attr(
+    debug_assertions,
+    should_panic(expected = "duplicate enabled command shortcut")
+)]
 fn duplicate_enabled_shortcuts_are_rejected_at_declaration() {
-    let _ = Driven::new(ROOT, (), duplicate_view);
+    let driven = Driven::new(ROOT, (), duplicate_view);
+    assert!(misuse_reported(
+        &driven.context,
+        "duplicate enabled command shortcut"
+    ));
 }
 
 /// A bin that takes text, for a drag the host carries in and out of it.

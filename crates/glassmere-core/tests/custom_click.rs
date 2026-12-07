@@ -7,7 +7,7 @@ use glassmere_core::{
     CustomWidget, Event, EventArea, Key, Role, Semantics, Style, Ui, WidgetBuilder, WidgetInput,
 };
 use glassmere_scene::{Point, Size};
-use support::{Driven, act, center};
+use support::{Driven, act, center, misuse_reported};
 
 const ROOT: Size = Size::new(400.0, 300.0);
 
@@ -179,9 +179,16 @@ fn a_custom_widget_reports_its_state_to_assistive_technology() {
 }
 
 #[test]
-#[should_panic(expected = "needs a role that is pressed")]
+#[cfg_attr(
+    debug_assertions,
+    should_panic(expected = "needs a role that is pressed")
+)]
 fn a_click_on_a_widget_that_cannot_be_pressed_says_so() {
-    let _ = Driven::new(ROOT, Pills::default(), view(Role::Group));
+    let driven = Driven::new(ROOT, Pills::default(), view(Role::Group));
+    assert!(misuse_reported(
+        &driven.context,
+        "needs a role that is pressed"
+    ));
 }
 
 #[test]

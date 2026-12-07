@@ -2,8 +2,8 @@
 //! `Indentation`, the collection models and `GridColumns` describe.
 
 use glassmere_core::{
-    Context, GridColumn, GridColumns, GridModel, GridMsg, GridState, Indentation, ItemId,
-    ItemOrder, ListModel, ListState, ModelError, MonospaceMeasurer, Motion, SortDirection,
+    Context, DiagnosticKind, GridColumn, GridColumns, GridModel, GridMsg, GridState, Indentation,
+    ItemId, ItemOrder, ListModel, ListState, ModelError, MonospaceMeasurer, Motion, SortDirection,
     TextDocument, TreeItem, TreeModel, VirtualListOptions,
 };
 use glassmere_scene::Size;
@@ -433,9 +433,8 @@ impl GridModel for Rows {
     }
 }
 
-/// Whether declaring a list or a grid with these options reported a misuse,
-/// which panics in a build with debug assertions.
-#[cfg(debug_assertions)]
+/// Whether declaring a list or a grid with these options reported a misuse:
+/// a build with debug assertions panics, a release build records it.
 fn is_misuse(height: f32, row_height: f32, overscan: usize, grid: bool) -> bool {
     let model = Rows(vec![GridColumn::new("a", 100.0)]);
     let state = GridState::default();
@@ -446,7 +445,7 @@ fn is_misuse(height: f32, row_height: f32, overscan: usize, grid: bool) -> bool 
         ..VirtualListOptions::default()
     };
     let mut context = Context::new();
-    catch_unwind(AssertUnwindSafe(|| {
+    let panicked = catch_unwind(AssertUnwindSafe(|| {
         context.run(Size::new(400.0, 300.0), &mut MonospaceMeasurer, |ui| {
             if grid {
                 ui.data_grid(&model, &state, options, |_: GridMsg| ());
@@ -455,12 +454,16 @@ fn is_misuse(height: f32, row_height: f32, overscan: usize, grid: bool) -> bool 
             }
         });
     }))
-    .is_err()
+    .is_err();
+    panicked
+        || context
+            .diagnostics()
+            .iter()
+            .any(|entry| entry.kind == DiagnosticKind::Misuse)
 }
 
 /// A list, a tree and a grid reject a `height` that is not finite and
 /// positive, a `row_height` under 1 and an `overscan` over 128.
-#[cfg(debug_assertions)]
 #[test]
 fn the_options_limits_of_the_docs() {
     for grid in [false, true] {

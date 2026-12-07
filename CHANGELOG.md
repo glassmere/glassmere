@@ -113,6 +113,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A widget of your own with the role `Checkbox`, `Radio`, `Tab`, `MenuButton`, `MenuItem` or `Option` is pressed like one with `Button`: a click, Enter and Space activate it. It was announced as what it said but reached by neither. A widget with one of these roles that handles Enter and Space itself through `on_event` now hears `UiEvent::Key` and then `UiEvent::Activate` for each press, where it heard only the key; one that toggles on both toggles twice, so handle one of them, or move to `on_click`, which is sent once. Its `PointerDown` and `PointerUp` are unchanged.
 - A frame that declares nothing no longer builds a text style for each text field: a field is prepared against the style it was last shaped with until the next declaration, which is the only time a node's style changes. An idle frame of 300 fields is about 15% faster than in 0.1.8.
 - The light theme's `accent`, `focus` and `thumb` are darker (`#0f766e`, was `#0d9488`), so they can be told from what they lie on.
+- CI runs the kernel's tests in a release build, the GPU tests on a software Vulkan adapter (not required yet) and `cargo publish --workspace --dry-run`, which caught the dev-dependency of `glassmere-core` that closed a cycle with `glassmere-widgets` and is gone from its published manifest. [docs/releasing.md](docs/releasing.md) describes how a release is made.
 
 ### Removed
 
