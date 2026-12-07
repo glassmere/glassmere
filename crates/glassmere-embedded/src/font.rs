@@ -53,6 +53,11 @@ impl BitmapFont {
     /// `ranges` must be sorted, not overlap, and number the glyphs in `data`
     /// one after the other from 0. Anything else is a compile error when the
     /// font is a `static`.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the arguments break the rules above. In a `static` that is a
+    /// compile error.
     #[must_use]
     pub const fn new(
         width: u8,
@@ -143,6 +148,11 @@ pub struct FontFace {
 impl FontFace {
     /// The bold font must have the regular one's cell and baseline, so that
     /// text lays out the same in either.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the bold font's cell or baseline differs from the regular
+    /// one's. In a `static` that is a compile error.
     #[must_use]
     pub const fn new(regular: &'static BitmapFont, bold: Option<&'static BitmapFont>) -> Self {
         if let Some(bold) = bold {
@@ -205,6 +215,11 @@ impl FontSet {
     pub const BUILTIN: Self = Self::new(BUILTIN_FACES);
 
     /// `faces` must not be empty and must grow in cell height.
+    ///
+    /// # Panics
+    ///
+    /// Panics when `faces` is empty or does not grow in cell height. In a
+    /// `static` that is a compile error.
     #[must_use]
     pub const fn new(faces: &'static [FontFace]) -> Self {
         assert!(!faces.is_empty());

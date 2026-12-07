@@ -24,6 +24,11 @@ impl<'a> PaintCx<'a> {
     }
 
     /// The node being painted, to read it and the nodes around it.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the node is no longer in the tree, which cannot happen while
+    /// it is painted.
     #[must_use]
     pub fn this(&self) -> NodeRef<'a> {
         NodeRef::new(self.context, self.id).expect("the painted node is in the tree")

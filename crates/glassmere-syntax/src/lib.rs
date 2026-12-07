@@ -59,6 +59,11 @@ impl SyntectHighlighter {
     /// or `Rust`, matched without regard to case; an unknown language
     /// highlights as plain text. The theme is `base16-ocean.dark` when `dark`
     /// is true and `InspiredGitHub` when it is false.
+    ///
+    /// # Panics
+    ///
+    /// Panics if a bundled theme is missing, which would be a bug in this
+    /// crate.
     #[must_use]
     pub fn new(language: &str, dark: bool) -> Self {
         let theme = if dark {

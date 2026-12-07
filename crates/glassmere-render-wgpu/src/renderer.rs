@@ -104,6 +104,11 @@ impl Renderer {
     /// scene geometry remains in logical pixels. A zero side in `physical_size`,
     /// or a `scale` that is not positive and finite, draws nothing and returns
     /// `Ok(())`. `target` has to have the format given to `new`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error of the text renderer when glyphs cannot be prepared or
+    /// drawn.
     #[expect(
         clippy::too_many_arguments,
         reason = "the wgpu objects a host owns, and what to draw with them"
@@ -140,6 +145,11 @@ impl Renderer {
     /// redraws them alone, as at most eight regions (rectangles that overlap
     /// or nearly touch are one), and takes the rest of the frame from an
     /// offscreen canvas, so a host may only name damage that is the truth.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error of the text renderer when glyphs cannot be prepared or
+    /// drawn.
     #[expect(
         clippy::too_many_arguments,
         reason = "the wgpu objects a host owns, and what to draw with them"

@@ -239,6 +239,10 @@ pub struct ItemOrder {
 
 impl ItemOrder {
     /// Builds the order from `ids`, first to last. Fails with [`ModelError::Duplicate`] when an identity occurs twice.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ModelError::Duplicate`] when an identity occurs twice.
     pub fn new(ids: impl IntoIterator<Item = ItemId>) -> Result<Self, ModelError> {
         let ids: Vec<_> = ids.into_iter().collect();
         let mut indices = HashMap::with_capacity(ids.len());
@@ -575,6 +579,11 @@ impl core::fmt::Debug for TreeModel {
 }
 impl TreeModel {
     /// Builds a tree from `items`, in any order; siblings keep the order they have in `items`. Every row starts closed, so only top-level rows are visible. Fails with [`ModelError`] when an identity is used twice, a parent is missing from the items, or the parents form a cycle.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`ModelError`] when an identity is used twice, a parent is
+    /// missing from the items, or the parents form a cycle.
     pub fn new(items: Vec<TreeItem>) -> Result<Self, ModelError> {
         let mut map = HashMap::with_capacity(items.len());
         let mut children: HashMap<_, Vec<_>> = HashMap::new();
@@ -838,6 +847,11 @@ pub trait GridModel: ListModel {
     }
     /// Called from `update` on [`GridMsg::Edit`]. An error keeps the editor
     /// open and is shown to the user, so say what is wrong with the value.
+    ///
+    /// # Errors
+    ///
+    /// Returns the text to show beside the editor when the value is rejected.
+    /// The default rejects every edit.
     fn set_cell(&mut self, row: usize, column: usize, value: CellValue) -> Result<(), String> {
         let _ = (row, column, value);
         Err("This grid is read-only.".into())

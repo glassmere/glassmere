@@ -26,6 +26,11 @@ fn form(change: Change) -> Box<dyn Step> {
 }
 
 /// Every scenario, in the order they are listed and run.
+///
+/// # Panics
+///
+/// A scenario's `build` panics when the app it measures lacks a widget it
+/// drives, such as the combo box at `page/pick`.
 #[must_use]
 pub fn scenarios() -> Vec<Scenario> {
     vec![

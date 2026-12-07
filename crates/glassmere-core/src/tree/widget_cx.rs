@@ -241,6 +241,11 @@ pub struct InputCx<'a> {
 )]
 impl InputCx<'_> {
     /// The node whose widget is answering.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the node is no longer in the tree, which cannot happen while
+    /// its widget is answering.
     #[must_use]
     pub fn this(&self) -> NodeRef<'_> {
         self.node(self.id)

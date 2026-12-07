@@ -175,6 +175,10 @@ pub struct Markup {
 impl Markup {
     /// Reads a markup file from its text. The first mistake is returned, with its
     /// line and column.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`MarkupError`] for the first mistake in `source`.
     pub fn parse(source: &str) -> Result<Self, MarkupError> {
         let parsed = parse::parse(source)?;
         Ok(Self {

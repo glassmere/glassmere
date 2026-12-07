@@ -342,6 +342,10 @@ impl Default for TextSystem {
 impl TextSystem {
     /// Shaping over exactly these font files and no system fonts; every generic
     /// family resolves to the first font. Intended for deterministic snapshots.
+    ///
+    /// # Panics
+    ///
+    /// Panics when none of the fonts parses.
     pub fn with_fonts(fonts: impl IntoIterator<Item = Vec<u8>>) -> Self {
         let mut db = cosmic_text::fontdb::Database::new();
         for font in fonts {

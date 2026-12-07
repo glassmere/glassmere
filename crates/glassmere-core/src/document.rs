@@ -1067,6 +1067,11 @@ impl TextDocument {
     /// Every match of a regular expression, ascending, as char ranges, or why
     /// the pattern could not be used. A match may cross lines, and `^` and `$`
     /// match at the edges of lines.
+    ///
+    /// # Errors
+    ///
+    /// Returns the reason as text when the pattern is not a valid regular
+    /// expression, or when the `regex` feature is off.
     pub fn find_all_regex(
         &self,
         pattern: &str,

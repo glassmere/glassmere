@@ -36,6 +36,11 @@ impl IcuFormat {
     /// `th-u-nu-thai`; `_` is accepted for `-`. Text that is not a locale tag
     /// is an error. A language the data does not have is not: its formats are
     /// those of the root locale.
+    ///
+    /// # Errors
+    ///
+    /// Returns the reason as text when `locale` is not a locale tag, or when a
+    /// formatter cannot be built for it.
     pub fn new(locale: &str) -> Result<Self, String> {
         let tag = locale.replace('_', "-");
         let parsed: Locale = tag

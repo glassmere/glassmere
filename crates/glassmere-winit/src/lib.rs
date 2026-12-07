@@ -420,6 +420,12 @@ mod devtools_tests {
 /// reads may have changed. The first window declares with `App::view`; the
 /// windows `Effects::open_window` opens declare with `App::view_window`. The
 /// app stops when its first window closes.
+///
+/// # Errors
+///
+/// Returns an error when the event loop cannot be created or ends with an
+/// error, when a window or its graphics cannot be set up, or when the
+/// stylesheet cannot be loaded.
 pub fn run<A: App>(options: AppOptions, app: A) -> Result<()> {
     #[expect(
         clippy::let_underscore_must_use,
@@ -433,6 +439,10 @@ pub fn run<A: App>(options: AppOptions, app: A) -> Result<()> {
 /// to the state: the closure form of [`run`], for small programs. Each
 /// handler costs one `Rc` per declaration, so applications of any size use an
 /// enum message with `run`.
+///
+/// # Errors
+///
+/// Returns what [`run`] returns.
 pub fn run_with<S: 'static>(
     options: AppOptions,
     state: S,

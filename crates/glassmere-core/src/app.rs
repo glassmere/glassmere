@@ -690,6 +690,11 @@ impl<M: 'static> Effects<'_, M> {
     /// panics ends like one that returned, and the panic is logged as an
     /// error on the `glassmere::diagnostics` target; a job the application
     /// must hear a failure from catches it and sends it.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the task table kept for the result type `T` holds another
+    /// type, which would be a bug in this crate.
     #[cfg(feature = "std")]
     pub fn spawn<T: Send + 'static>(
         &mut self,

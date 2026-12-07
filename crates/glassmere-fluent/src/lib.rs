@@ -60,6 +60,11 @@ impl FluentMessages {
     /// `_` accepted for `-`; a tag that is not a language tag is an error.
     /// The texts in [`FRAMEWORK_CATALOGS`] for the languages of the chain are
     /// added first.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`FluentError`] when `locale` or `fallback` is not a language
+    /// tag.
     pub fn new(locale: &str, fallback: &str) -> Result<Self, FluentError> {
         let mut tags: Vec<String> = Vec::new();
         for tag in [
@@ -120,6 +125,10 @@ impl FluentMessages {
     /// earlier ones key by key. Returns false, and adds nothing, for a locale
     /// that is not in the chain, so a loader can offer every file it has. A
     /// catalog that does not parse is an error and adds nothing.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`FluentError`] when the catalog does not parse.
     pub fn add(&mut self, locale: &str, source: &str) -> Result<bool, FluentError> {
         self.add_from(locale, source, None)
     }
@@ -163,6 +172,10 @@ impl FluentMessages {
     /// is missing or cannot be read is skipped; a file that does not parse is
     /// an error, and the files before it stay loaded. Returns how many files
     /// were loaded.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`FluentError`] for the first file that does not parse.
     pub fn load_dir(&mut self, dir: impl AsRef<Path>) -> Result<usize, FluentError> {
         let dir = dir.as_ref();
         let mut loaded = 0;

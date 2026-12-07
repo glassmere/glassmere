@@ -305,6 +305,11 @@ impl Context {
 
     /// The direction of the whole window; subtrees override it with
     /// `Style::direction`. Layout, text alignment and widget internals follow.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the root has no layout node, which would be a bug in this
+    /// crate.
     pub fn set_direction(&mut self, direction: crate::Direction) {
         if self.direction == direction {
             return;

@@ -157,6 +157,10 @@ impl Path {
     /// let check = Path::from_svg_data("M4 12l5 5L20 6").unwrap();
     /// assert_eq!(check.bounds().width, 16.0);
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`SvgPathError`] saying where `data` stops being path data.
     pub fn from_svg_data(data: &str) -> Result<Self, SvgPathError> {
         Parser::new(data).run()
     }

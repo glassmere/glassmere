@@ -269,6 +269,10 @@ pub struct Designer {
 
 impl Designer {
     /// Opens `path`, which must exist.
+    ///
+    /// # Errors
+    ///
+    /// Returns the I/O error when the file cannot be read.
     pub fn open(path: impl Into<PathBuf>) -> std::io::Result<Self> {
         let path = path.into();
         let mut document = Document {

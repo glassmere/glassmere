@@ -992,6 +992,11 @@ impl DockLayout {
     /// naming the line of the problem; a problem in the characters (an
     /// unclosed string, a bad escape, a lone `/`) is reported before any
     /// problem in the structure, wherever each is.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`DockLayoutError`] naming the line of the problem when the
+    /// text is not a valid layout.
     pub fn parse(text: &str) -> Result<Self, DockLayoutError> {
         let mut parser = Parser {
             tokens: tokenize(text)?,

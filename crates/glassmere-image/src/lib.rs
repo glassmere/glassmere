@@ -66,6 +66,8 @@ fn fits(width: u32, height: u32, bytes_per_pixel: u64) -> bool {
 /// animation that does not fit in 32 MiB of decoded frames, or fails to decode
 /// whole, is the still image of its first frame.
 ///
+/// # Errors
+///
 /// An image over the limits in the [crate docs](crate), or one a decoder
 /// panics on, is an `Err`.
 pub fn decode(bytes: &[u8]) -> Result<Image, String> {
@@ -79,6 +81,11 @@ pub fn decode(bytes: &[u8]) -> Result<Image, String> {
 }
 
 /// Reads and decodes a file; errors name the path.
+///
+/// # Errors
+///
+/// Returns the reason as text, led by the path, when the file cannot be read or
+/// decoded.
 pub fn load(path: &Path) -> Result<Image, String> {
     read(path)
         .and_then(|bytes| decode(&bytes))
@@ -390,6 +397,10 @@ impl Loader {
     /// Starts the worker thread. `done` is called from it after each file,
     /// whether it decoded or failed, so that the host can wake its loop and
     /// call [`finished`](Self::finished).
+    ///
+    /// # Panics
+    ///
+    /// Panics if the operating system cannot start the worker thread.
     pub fn new(done: impl Fn() + Send + 'static) -> Self {
         let (requests, inbox) = channel::<PathBuf>();
         let (outbox, results) = channel();

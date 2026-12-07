@@ -539,6 +539,11 @@ impl<T> Clone for Memo<T> {
 
 impl<T> Memo<T> {
     /// Reads without cloning, computing first if it is out of date.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the memo holds no value after it has computed, which would be
+    /// a bug in this crate.
     pub fn with<R>(&self, read: impl FnOnce(&T) -> R) -> R {
         self.refresh();
         self.store.record_read(self.id);

@@ -167,6 +167,11 @@ impl StyleSheet {
     /// 65,536 bytes once its `var()` calls are replaced, variables that hold
     /// more than 1 MiB together, or rules or `var()` fallbacks nested more
     /// than 16 levels deep.
+    ///
+    /// # Panics
+    ///
+    /// Panics only through a bug in this crate: it closes a block it has just
+    /// seen open.
     pub fn parse(text: &str) -> Result<Self, StyleSheetError> {
         // An editor may save a UTF-8 byte order mark that is not part of the text.
         let text = text.strip_prefix('\u{feff}').unwrap_or(text);

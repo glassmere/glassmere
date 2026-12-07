@@ -75,8 +75,12 @@ impl<S> Harness<S> {
     /// The node reached from the root by `path`, one key per level; an empty
     /// path is the root. A key is what [`Ui::keyed`](glassmere_core::Ui::keyed)
     /// gave, or the call site `file.rs:line:column` of a node declared without
-    /// one, as [`path`](Self::path) shows it. Panics when a level has no child
-    /// with the key, listing the keys that level does have.
+    /// one, as [`path`](Self::path) shows it.
+    ///
+    /// # Panics
+    ///
+    /// Panics when a level has no child with the key, listing the keys that
+    /// level does have.
     pub fn find(&self, path: &[&str]) -> NodeId {
         let mut id = self.context.root();
         for (depth, key) in path.iter().enumerate() {
@@ -105,8 +109,12 @@ impl<S> Harness<S> {
     }
 
     /// The unique node whose semantic label is exactly `label`; the root is
-    /// not searched. Panics when no node has it, listing the nodes whose label
-    /// contains `label`, and when more than one does, listing their paths.
+    /// not searched.
+    ///
+    /// # Panics
+    ///
+    /// Panics when no node has it, listing the nodes whose label contains
+    /// `label`, and when more than one does, listing their paths.
     pub fn by_label(&self, label: &str) -> NodeId {
         let matches = self.labelled(label);
         match matches.as_slice() {
@@ -557,6 +565,11 @@ fn app_frame<A: App>(
 /// differ in their line breaks, such as a final line break one has and the
 /// other lacks, or `\r\n` in `actual`, also fail, and the panic says that
 /// only the line endings differ.
+///
+/// # Panics
+///
+/// Panics when the snapshot differs from `actual` or did not exist yet, and
+/// when `dir` or the file cannot be written.
 pub fn assert_snapshot(dir: impl AsRef<Path>, name: &str, actual: &str) {
     let path = dir.as_ref().join(format!("{name}.snap"));
     let write = || {

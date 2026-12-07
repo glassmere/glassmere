@@ -248,6 +248,11 @@ pub enum OutlineMsg {
 pub(crate) const NODES: usize = 100_000;
 
 impl Outline {
+    /// The outline of 100,000 rows with every parent open.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the generated tree repeats an identity, which it does not.
     #[must_use]
     pub fn new() -> Self {
         let branch = 100;
