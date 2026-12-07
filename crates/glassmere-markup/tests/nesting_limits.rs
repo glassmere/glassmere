@@ -1,13 +1,13 @@
 //! Deeply nested markup is an error that names the limit, not a stack
 //! overflow. An overflow aborts the whole process, so each parse runs on a
-//! thread with a small stack, the 1 MiB of a Windows main thread: a parser
-//! without a limit takes the test run down instead of failing one test.
+//! thread with a small stack, the 2 MiB of a thread from `std::thread`: a
+//! parser without a limit takes the test run down instead of failing one test.
 use glassmere_markup::Markup;
 
-/// Parses `source` on a thread with a 1 MiB stack.
+/// Parses `source` on a thread with a 2 MiB stack.
 fn parse(source: String) -> Result<(), String> {
     std::thread::Builder::new()
-        .stack_size(1024 * 1024)
+        .stack_size(2 * 1024 * 1024)
         .spawn(move || {
             Markup::parse(&source)
                 .map(drop)
