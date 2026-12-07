@@ -1,7 +1,7 @@
 //! Unit tests for the parent module, kept in their own file so the module itself stays short.
 
 use super::*;
-use glassmere_core::{MonospaceMeasurer, Theme};
+use glassmere_core::{MonospaceMeasurer, Theme, WindowCommand};
 
 const SIZE: Size = Size::new(400.0, 300.0);
 
@@ -10,6 +10,10 @@ enum Msg {
     Open,
     Bump,
     Close,
+    /// `update` closes the main window with the window command.
+    Quit,
+    /// `update` closes the main window with `close_window`.
+    CloseMain,
 }
 
 /// What each window's view saw: the window (`None` for the main one) and the count.
@@ -22,6 +26,11 @@ struct Probe {
     seen: Seen,
     /// The windows the app was told were closed from outside.
     gone: Vec<AppWindow>,
+    /// Whether `close_requested` keeps the window, opening a window to ask about it,
+    /// and the windows it was asked about.
+    keep: bool,
+    asked: Vec<Option<AppWindow>>,
+    exited: u32,
 }
 
 impl App for Probe {
@@ -41,7 +50,25 @@ impl App for Probe {
                     effects.close_window(window);
                 }
             }
+            Msg::Quit => effects.window_command(WindowCommand::Close),
+            Msg::CloseMain => effects.close_window(MAIN),
         }
+    }
+
+    fn close_requested(
+        &mut self,
+        window: Option<AppWindow>,
+        effects: &mut Effects<'_, Msg>,
+    ) -> bool {
+        self.asked.push(window);
+        if self.keep {
+            self.second = Some(effects.open_window(Default::default()));
+        }
+        !self.keep
+    }
+
+    fn exiting(&mut self) {
+        self.exited += 1;
     }
 
     fn window_closed(&mut self, window: AppWindow, effects: &mut Effects<'_, Msg>) {
@@ -235,4 +262,71 @@ fn only_the_main_window_saves_the_application_state() {
         .saves_state()
     );
     assert_eq!(shared.borrow().app.save_state().as_deref(), Some("count 4"));
+}
+
+#[test]
+fn a_close_the_app_vetoes_keeps_the_window_and_its_answer_reaches_the_host() {
+    let shared = shared(Probe {
+        keep: true,
+        ..Probe::default()
+    });
+    let mut host = AppHost {
+        shared: shared.clone(),
+    };
+    let mut main = Context::new();
+    shared
+        .borrow_mut()
+        .frame(MAIN, &mut main, SIZE, &mut MonospaceMeasurer);
+    let second = AppWindow(1);
+    host.open_view(second);
+
+    assert!(!host.close_requested(MAIN));
+    assert!(!host.close_requested(second));
+    assert_eq!(shared.borrow().app.asked, [None, Some(second)]);
+    // What the app did in answer is carried out, and every view is due.
+    assert_eq!(host.take_requests().0.len(), 2);
+    let due = host.due();
+    assert!(due.contains(&MAIN) && due.contains(&second));
+
+    shared.borrow_mut().app.keep = false;
+    assert!(host.close_requested(MAIN));
+}
+
+#[test]
+fn a_close_update_asked_for_is_not_asked_about_but_closes_the_window() {
+    let shared = shared(Probe {
+        keep: true,
+        ..Probe::default()
+    });
+    let mut host = AppHost {
+        shared: shared.clone(),
+    };
+    let mut main = Context::new();
+    shared.borrow_mut().driver.send(Msg::Quit);
+    shared
+        .borrow_mut()
+        .frame(MAIN, &mut main, SIZE, &mut MonospaceMeasurer);
+    // The window command reaches the window's context, and the host's ask is
+    // answered without the app.
+    assert_eq!(main.take_window_commands(), [WindowCommand::Close]);
+    assert!(host.close_requested(MAIN));
+    assert!(shared.borrow().app.asked.is_empty());
+
+    // `close_window` never asks: the host closes the main window on the request.
+    shared.borrow_mut().driver.send(Msg::CloseMain);
+    shared
+        .borrow_mut()
+        .frame(MAIN, &mut main, SIZE, &mut MonospaceMeasurer);
+    assert_eq!(host.take_requests().1, vec![MAIN]);
+    assert!(shared.borrow().app.asked.is_empty());
+}
+
+#[test]
+fn the_host_forwards_the_end_of_the_event_loop_to_the_app() {
+    let shared = shared(Probe::default());
+    let mut host = AppHost {
+        shared: shared.clone(),
+    };
+    host.exiting();
+    assert_eq!(shared.borrow().app.exited, 1);
 }

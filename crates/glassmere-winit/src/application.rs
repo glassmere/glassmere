@@ -50,6 +50,9 @@ pub(crate) struct Application {
     pub(crate) clipboard: Rc<RefCell<input::HostClipboard>>,
     restore_focus: Option<glassmere_core::NodeId>,
     pub(crate) close_requested: bool,
+    /// The user or the OS asked to close the window, and the application has
+    /// not been asked yet: `close_requested` follows its answer.
+    pub(crate) close_asked: bool,
     /// Where the window last was while it was neither maximized nor
     /// minimized, for `AppOptions::window_state`: what it returns to when it
     /// leaves the maximized state.
@@ -150,6 +153,7 @@ impl Application {
             clipboard,
             restore_focus: None,
             close_requested: false,
+            close_asked: false,
             normal_window: None,
             pointer: Point::default(),
             pointer_inside: false,
@@ -272,6 +276,11 @@ impl Application {
             &mut self.context,
             Instant::now(),
         )
+    }
+
+    /// The window is to close, or the application is yet to say whether it may.
+    pub(crate) fn closing(&self) -> bool {
+        self.close_requested || self.close_asked
     }
 
     /// The tick for the stylesheet and watched files.

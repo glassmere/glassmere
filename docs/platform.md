@@ -14,6 +14,17 @@ What the host (`glassmere-winit`, re-exported by `glassmere`) provides around th
 
 `Effects::open_window(WindowRequest { title, size, modal_owner })` returns a `WindowId`; `view_window(id, ui)` declares it and `window_closed(id, effects)` reports it closing. Every window shares one `update`, one device and one renderer, each with its own focus and IME target. `Effects::in_window` addresses an effect to a window, `close_window` closes one, and `window_command` sends a `WindowCommand` (`Close`, `Minimize`, `ToggleMaximize`, `Drag`, `Resize`) to the host.
 
+`App::close_requested(window, effects)` is asked when the user or the OS closes a window: its close button, Alt+F4, or the close button of an `AppBar`. `window` is `None` for the main window, whose closing ends the application. It returns `false` to keep the window open, after asking about unsaved work with a toast or a dialog through `effects`; the default is `true`. A close `update` asks for itself is not asked about, so that a window kept open can still be closed: `close_window`, and `window_command(WindowCommand::Close)`, which is also how `update` closes the main window. The buttons of `Ui::window_buttons` send a message, so what `update` does with it is the application's own close, and forwarding `WindowCommand::Close` as it is skips the question. Ask it yourself:
+
+```rust
+Msg::Window(WindowCommand::Close) if self.dirty => effects.toast(Toast::new("Unsaved changes.")),
+Msg::Window(command) => effects.window_command(command),
+```
+
+When the main window closes, the others go without being asked.
+
+`App::exiting()` runs once when the event loop ends, after every window is gone, to save what has to outlive the process. It does not run when the process is killed or ends through `std::process::exit`. `examples/platform.rs` asks before closing unsaved notes.
+
 `AppOptions::placement` is `Placement::System`, `Centered`, `WithOwner` or `Named(screen)`. A window the application opens takes the main window's options except its own title and size and its placement, which is `Placement::WithOwner` when its `WindowRequest` has a `modal_owner` (centred on the screen winit says the owner is on) and `Placement::System` otherwise. winit 0.30 has no query for the pointer's position, so `Centered` (and `WithOwner` without an owner) uses the last position winit reported inside one of the application's windows whose pointer has not left it, and the primary screen when there is none, which is always the case for the first window; the host moves the window with `Window::set_outer_position`, which winit's documentation lists as unsupported on Wayland; nothing here was run on Wayland. Each window follows the scale factor of the screen it is on. A window with a `modal_owner` blocks input to its owner; only Windows gives it true owned-window behaviour. Windows share one graphics policy.
 
 `AppOptions::window_state` names a file where the main window keeps its size, position and maximized state between runs, so it opens where the user left it; the application picks the place, usually its configuration directory. A missing or damaged file, or a position that is no longer on any screen, opens the window from `size` and `placement`. Windows the application opens later do not use it. Wayland does not tell an application where its window is, so there only the size and the maximized state are kept. `examples/application.rs` uses it.
