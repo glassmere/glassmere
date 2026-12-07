@@ -48,8 +48,11 @@ impl IcuFormat {
             .map_err(|error| format!("`{locale}` is not a locale: {error}"))?;
         let failed =
             |what: &str, error: &dyn std::fmt::Display| format!("{what} for {tag}: {error}");
-        let decimal = DecimalFormatter::try_new(parsed.clone().into(), Default::default())
-            .map_err(|error| failed("no number format", &error))?;
+        let decimal = DecimalFormatter::try_new(
+            parsed.clone().into(),
+            icu::decimal::options::DecimalFormatterOptions::default(),
+        )
+        .map_err(|error| failed("no number format", &error))?;
         let date = |set: YMD| {
             DateTimeFormatter::try_new(parsed.clone().into(), set)
                 .map_err(|error| failed("no date format", &error))

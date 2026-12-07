@@ -276,12 +276,12 @@ impl Style {
             grid_column: match (&self.area_name, self.area) {
                 (Some(name), _) => named(name),
                 (None, Some(area)) => placement(area.column, area.column_span),
-                (None, None) => Default::default(),
+                (None, None) => Line::default(),
             },
             grid_row: match (&self.area_name, self.area) {
                 (Some(name), _) => named(name),
                 (None, Some(area)) => placement(area.row, area.row_span),
-                (None, None) => Default::default(),
+                (None, None) => Line::default(),
             },
             position: if self.offset.is_some() || self.offset_end.is_some() {
                 Position::Absolute

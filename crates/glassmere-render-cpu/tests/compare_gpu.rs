@@ -232,7 +232,7 @@ fn gpu(scene: &Scene, scale: f32, clear: Color) -> Vec<u8> {
             .render(
                 &device,
                 &queue,
-                &texture.create_view(&Default::default()),
+                &texture.create_view(&wgpu::TextureViewDescriptor::default()),
                 [SIDE; 2],
                 scale,
                 scene,
@@ -246,7 +246,7 @@ fn gpu(scene: &Scene, scale: f32, clear: Color) -> Vec<u8> {
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
-        let mut encoder = device.create_command_encoder(&Default::default());
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         encoder.copy_texture_to_buffer(
             texture.as_image_copy(),
             wgpu::TexelCopyBufferInfo {

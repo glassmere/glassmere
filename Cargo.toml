@@ -97,6 +97,7 @@ missing_errors_doc = "warn"
 missing_panics_doc = "warn"
 allow_attributes_without_reason = "warn"
 semicolon_if_nothing_returned = "warn"
+default_trait_access = "warn"
 
 [profile.dev]
 debug = 1

@@ -61,7 +61,7 @@ impl glassmere_core::App for Shop {
 #[test]
 fn the_crate_example_installs_the_format_and_formats_through_the_ui() {
     let mut harness = driven::run(Shop {
-        shown: Default::default(),
+        shown: std::cell::RefCell::default(),
     });
     let shown = harness.shown.get_mut().clone();
     assert_eq!(shown.last().unwrap(), "21. září 2026");

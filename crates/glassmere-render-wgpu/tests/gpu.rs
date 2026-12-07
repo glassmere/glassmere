@@ -105,7 +105,7 @@ fn renders_ordered_clipped_quads_and_shaped_text_at_two_x_scale() {
             .render(
                 &device,
                 &queue,
-                &texture.create_view(&Default::default()),
+                &texture.create_view(&wgpu::TextureViewDescriptor::default()),
                 [128, 128],
                 2.0,
                 &scene,
@@ -117,7 +117,7 @@ fn renders_ordered_clipped_quads_and_shaped_text_at_two_x_scale() {
                 .render_cached(
                     &device,
                     &queue,
-                    &texture.create_view(&Default::default()),
+                    &texture.create_view(&wgpu::TextureViewDescriptor::default()),
                     [128, 128],
                     2.0,
                     &scene,
@@ -142,7 +142,7 @@ fn renders_ordered_clipped_quads_and_shaped_text_at_two_x_scale() {
                 .render_cached(
                     &device,
                     &queue,
-                    &texture.create_view(&Default::default()),
+                    &texture.create_view(&wgpu::TextureViewDescriptor::default()),
                     [128, 128],
                     scale,
                     &scene,
@@ -160,7 +160,7 @@ fn renders_ordered_clipped_quads_and_shaped_text_at_two_x_scale() {
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
-        let mut encoder = device.create_command_encoder(&Default::default());
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         encoder.copy_texture_to_buffer(
             texture.as_image_copy(),
             wgpu::TexelCopyBufferInfo {
@@ -243,14 +243,14 @@ fn renders_ordered_clipped_quads_and_shaped_text_at_two_x_scale() {
             .render(
                 &device,
                 &queue,
-                &texture.create_view(&Default::default()),
+                &texture.create_view(&wgpu::TextureViewDescriptor::default()),
                 [128, 128],
                 2.0,
                 &wrapped,
                 Color::rgb(0, 0, 0),
             )
             .unwrap();
-        let mut encoder = device.create_command_encoder(&Default::default());
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         encoder.copy_texture_to_buffer(
             texture.as_image_copy(),
             wgpu::TexelCopyBufferInfo {
@@ -312,7 +312,7 @@ fn readback(
         usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
         mapped_at_creation: false,
     });
-    let mut encoder = device.create_command_encoder(&Default::default());
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
     encoder.copy_texture_to_buffer(
         texture.as_image_copy(),
         wgpu::TexelCopyBufferInfo {
@@ -417,7 +417,7 @@ fn pixel_snapshot_matches_reference_with_bundled_font() {
             .render(
                 &device,
                 &queue,
-                &texture.create_view(&Default::default()),
+                &texture.create_view(&wgpu::TextureViewDescriptor::default()),
                 [WIDTH as u32, HEIGHT as u32],
                 1.0,
                 &scene,
@@ -554,7 +554,9 @@ impl Gpu {
             .render_cached(
                 &self.device,
                 &self.queue,
-                &self.texture.create_view(&Default::default()),
+                &self
+                    .texture
+                    .create_view(&wgpu::TextureViewDescriptor::default()),
                 [SIDE as u32; 2],
                 scale,
                 &scene,
@@ -1693,7 +1695,7 @@ fn a_resized_target_redraws_in_full_however_small_the_damage() {
         .render_cached(
             &gpu.device,
             &gpu.queue,
-            &small.create_view(&Default::default()),
+            &small.create_view(&wgpu::TextureViewDescriptor::default()),
             [SMALL as u32; 2],
             1.0,
             &scene,
@@ -2077,13 +2079,13 @@ fn solid_pipeline(device: &wgpu::Device) -> wgpu::RenderPipeline {
         vertex: wgpu::VertexState {
             module: &shader,
             entry_point: Some("vs_main"),
-            compilation_options: Default::default(),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
             buffers: &[],
         },
         fragment: Some(wgpu::FragmentState {
             module: &shader,
             entry_point: Some("fs_main"),
-            compilation_options: Default::default(),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
             targets: &[Some(wgpu::TextureFormat::Rgba8UnormSrgb.into())],
         }),
         primitive: wgpu::PrimitiveState::default(),
