@@ -1237,6 +1237,7 @@ glassmere-core   fn Style::grow(mut self, value: f32) -> Self
 glassmere-core   fn Style::height(mut self, value: Length) -> Self
 glassmere-core   fn Style::hidden(mut self, value: bool) -> Self
 glassmere-core   fn Style::inset(&self) -> f32
+glassmere-core   fn Style::is_property(name: &str) -> bool
 glassmere-core   fn Style::italic(mut self, value: bool) -> Self
 glassmere-core   fn Style::justify_content(mut self, value: Justify) -> Self
 glassmere-core   fn Style::justify_self(mut self, value: Align) -> Self
@@ -1482,6 +1483,7 @@ glassmere-core   fn Ui::slider_number(&self, id: NodeId) -> Option<f64> #[doc(hi
 glassmere-core   fn Ui::spacer(&mut self, style: Style) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::split(&mut self, ratio: f32, axis: Axis, options: SplitOptions, on: impl Fn(f32) -> M + 'static, first: impl FnOnce(&mut Ui<'_, M>), second: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::status_bar(&mut self, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
+glassmere-core   fn Ui::style_warning(&mut self, message: impl Into<String>) [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::tabs(&mut self, selected: usize, tabs: &[Tab], on_select: impl Fn(usize) -> M + 'static, content: impl FnOnce(&mut Ui<'_, M>, usize)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::tabs_close(&mut self, selected: usize, tabs: &[Tab], on_select: impl Fn(usize) -> M + 'static, on_close: impl Fn(usize) -> M, content: impl FnOnce(&mut Ui<'_, M>, usize)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::tabs_styled(&mut self, selected: usize, tabs: &[Tab], style: &crate::TabStyle, on_select: impl Fn(usize) -> M + 'static, content: impl FnOnce(&mut Ui<'_, M>, usize)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
