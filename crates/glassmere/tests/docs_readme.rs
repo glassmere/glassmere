@@ -35,7 +35,7 @@ impl App for Counter {
 }
 
 /// The README's `main`, compiled and never called.
-#[allow(dead_code)]
+#[allow(dead_code, reason = "compiled and never called")]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     run(AppOptions::default(), Counter { count: 0 })
 }

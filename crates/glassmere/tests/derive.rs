@@ -61,7 +61,7 @@ struct Card {
     #[property(with = edit_anchor)]
     anchor: Anchor,
     #[property(skip)]
-    #[allow(dead_code)]
+    #[allow(dead_code, reason = "skipped by the derive, and never read")]
     cache: Vec<u8>,
 }
 
@@ -238,7 +238,7 @@ fn a_derived_struct_declares_grouped_typed_rows_bound_to_its_fields() {
 }
 
 #[derive(Properties)]
-#[allow(dead_code)]
+#[allow(dead_code, reason = "the fields are read through the derive only")]
 struct Lamp {
     #[property(group = "Light", min = 0.0, max = 10.0, step = 0.5)]
     brightness: f32,

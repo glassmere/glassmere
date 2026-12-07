@@ -3,7 +3,7 @@
 //! `glassmere-image`, `glassmere-markup` and `glassmere-icu` show, compiled
 //! as written (with the context they leave out), so that a change to the API
 //! breaks this test instead of the README.
-#![allow(dead_code)]
+#![allow(dead_code, reason = "the snippets are compiled, and none is called")]
 #![expect(
     clippy::let_underscore_must_use,
     reason = "the snippets are compiled as the README shows them"

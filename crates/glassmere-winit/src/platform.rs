@@ -91,7 +91,9 @@ mod enabled {
     /// with a menu bar. The framework does not use a lone Alt or F10, but a
     /// shortcut with Alt in it is offered to the bar's mnemonics by Windows
     /// as well; none of this has been tried on a real desktop.
-    pub(crate) struct NativeMenu(#[allow(dead_code)] Held);
+    pub(crate) struct NativeMenu(
+        #[allow(dead_code, reason = "kept so that dropping it removes the menu")] Held,
+    );
 
     #[cfg(windows)]
     type Held = glassmere_win32::MenuBar;
@@ -152,7 +154,7 @@ mod enabled {
     }
 
     /// Whether a theme is a dark one, by how light its window is.
-    #[cfg_attr(not(windows), allow(dead_code))]
+    #[cfg_attr(not(windows), allow(dead_code, reason = "used only on Windows"))]
     fn is_dark(theme: &Theme) -> bool {
         let glassmere_scene::Color(r, g, b, _) = theme.window;
         0.299 * f32::from(r) + 0.587 * f32::from(g) + 0.114 * f32::from(b) < 128.0
@@ -160,7 +162,10 @@ mod enabled {
 
     /// An icon in the notification area, with the menu it opens. Dropping it
     /// takes the icon away.
-    pub(crate) struct NativeTray(#[allow(dead_code)] tray_icon::TrayIcon);
+    pub(crate) struct NativeTray(
+        #[allow(dead_code, reason = "kept so that dropping it removes the icon")]
+        tray_icon::TrayIcon,
+    );
 
     impl NativeTray {
         pub(crate) fn install(tray: &Tray) -> Option<Self> {

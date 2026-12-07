@@ -8,7 +8,10 @@ use std::path::PathBuf;
 pub(crate) struct ImageFiles {
     poller: Poller,
     pending: HashSet<PathBuf>,
-    #[cfg_attr(not(feature = "images"), allow(dead_code))]
+    #[cfg_attr(
+        not(feature = "images"),
+        allow(dead_code, reason = "used only with the `images` feature")
+    )]
     wake: WakeHandle,
     /// Started by the first image file.
     #[cfg(feature = "images")]

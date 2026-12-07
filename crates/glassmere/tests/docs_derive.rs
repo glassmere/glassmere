@@ -15,7 +15,7 @@ pub enum Anchor {
     Top,
 }
 
-#[allow(dead_code)]
+#[allow(dead_code, reason = "compiled for the guide, and never called")]
 fn edit_anchor<M: 'static>(
     ui: &mut Ui<'_, M>,
     label: &str,
@@ -26,13 +26,13 @@ fn edit_anchor<M: 'static>(
 }
 
 #[derive(Properties)]
-#[allow(dead_code)]
+#[allow(dead_code, reason = "the fields are read through the derive only")]
 struct Shadow {
     blur: f32,
 }
 
 #[derive(Properties)]
-#[allow(dead_code)]
+#[allow(dead_code, reason = "the fields are read through the derive only")]
 struct Card {
     #[property(group = "Content")]
     title: String,

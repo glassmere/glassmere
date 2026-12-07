@@ -474,7 +474,10 @@ impl<'a, M: 'static> Ui<'a, M> {
     }
 
     #[track_caller]
-    #[cfg_attr(not(feature = "std"), allow(dead_code))]
+    #[cfg_attr(
+        not(feature = "std"),
+        allow(dead_code, reason = "used only with the `std` feature")
+    )]
     pub(crate) fn focus_scope_at(
         &mut self,
         key: impl Into<String>,

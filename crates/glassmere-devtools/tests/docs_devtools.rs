@@ -7,8 +7,10 @@ use std::time::Duration;
 
 const TARGET: Size = Size::new(400.0, 300.0);
 
-// `FrameStats` is `non_exhaustive`, so it is filled in field by field.
-#[allow(clippy::field_reassign_with_default)]
+#[allow(
+    clippy::field_reassign_with_default,
+    reason = "`FrameStats` is `non_exhaustive`, so it is filled in field by field"
+)]
 fn stats(frame: u64, dirty: Dirty) -> FrameStats {
     let mut stats = FrameStats::default();
     stats.frame = frame;

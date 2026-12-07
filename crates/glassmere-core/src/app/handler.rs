@@ -8,7 +8,7 @@ type Batch<M> = Box<dyn Fn(ControlUpdate, &mut Vec<M>)>;
 /// What a widget sends when the user does something to it. Kept in a slot of
 /// the node that declared it, never in the element, which is compared every
 /// frame.
-#[allow(
+#[expect(
     missing_docs,
     reason = "named only by the widgets crate, through `kernel`"
 )]

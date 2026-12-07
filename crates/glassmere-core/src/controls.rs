@@ -315,11 +315,11 @@ impl NumberOptions {
 /// What a node needs to know to behave as a built-in control: the values its
 /// declaration gave it, which input handling, painting and semantics read.
 #[derive(Clone, Debug, Default, PartialEq)]
-#[allow(
+#[expect(
     missing_docs,
     reason = "named only by the widgets crate, through `kernel`"
 )]
-#[allow(
+#[expect(
     private_interfaces,
     reason = "only the widgets crate names it, through `kernel`"
 )]
@@ -470,7 +470,10 @@ pub enum Control {
     },
     /// A multi-line editor over an app-owned document: the declared window of
     /// lines plus what is needed to paint and navigate it.
-    #[cfg_attr(not(feature = "std"), allow(dead_code))]
+    #[cfg_attr(
+        not(feature = "std"),
+        allow(dead_code, reason = "used only with the `std` feature")
+    )]
     TextArea {
         label: String,
         lines: Vec<crate::text_area::AreaLine>,
@@ -602,11 +605,11 @@ impl Control {
 }
 
 #[derive(Clone, Debug)]
-#[allow(
+#[expect(
     missing_docs,
     reason = "named only by the widgets crate, through `kernel`"
 )]
-#[allow(
+#[expect(
     private_interfaces,
     reason = "only the widgets crate names it, through `kernel`"
 )]

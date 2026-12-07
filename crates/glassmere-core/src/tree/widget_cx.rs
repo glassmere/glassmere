@@ -15,7 +15,7 @@ pub struct NodeRef<'a> {
     node: &'a Node,
 }
 
-#[allow(
+#[expect(
     missing_docs,
     reason = "named only by the widgets crate, through `kernel`"
 )]
@@ -235,7 +235,7 @@ pub struct InputCx<'a> {
     id: NodeId,
 }
 
-#[allow(
+#[expect(
     missing_docs,
     reason = "named only by the widgets crate, through `kernel`"
 )]

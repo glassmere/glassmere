@@ -626,7 +626,7 @@ pub fn code() -> Icon {
 }
 
 /// Every icon by the name of its function, in the order of this module.
-#[allow(
+#[expect(
     clippy::type_complexity,
     reason = "a name and a constructor, which a type alias would only hide"
 )]

@@ -1,7 +1,7 @@
 //! The inspector the way a host runs it: an application whose message is
 //! `InspectorMsg`, declared every frame because the model is replaced before
 //! each one.
-#![allow(dead_code)]
+#![allow(dead_code, reason = "each test binary uses some of these helpers")]
 
 use glassmere_core::{App, AppDriver, Context, Effects, MonospaceMeasurer, Ui};
 use glassmere_devtools::{Inspector, InspectorModel, InspectorMsg, InspectorResponse};

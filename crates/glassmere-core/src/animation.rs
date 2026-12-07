@@ -479,7 +479,7 @@ pub(crate) fn lerp(from: f32, to: f32, t: f32) -> f32 {
     from + (to - from) * t
 }
 
-#[allow(
+#[expect(
     missing_docs,
     reason = "named only by the widgets crate, through `kernel`"
 )]

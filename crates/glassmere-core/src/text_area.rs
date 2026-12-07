@@ -494,7 +494,10 @@ impl TextOp {
     /// Whether the op can change the text, a cut aside. A read-only editor drops
     /// these, turns a cut into a copy, and keeps the ones that move, select, copy
     /// or search.
-    #[cfg_attr(not(feature = "std"), allow(dead_code))]
+    #[cfg_attr(
+        not(feature = "std"),
+        allow(dead_code, reason = "used only with the `std` feature")
+    )]
     pub(crate) fn is_edit(&self) -> bool {
         matches!(
             self,
@@ -635,7 +638,10 @@ pub(crate) struct AreaSelection {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-#[cfg_attr(not(feature = "std"), allow(dead_code))]
+#[cfg_attr(
+    not(feature = "std"),
+    allow(dead_code, reason = "used only with the `std` feature")
+)]
 pub(crate) enum MarkKind {
     Match,
     CurrentMatch,
@@ -681,7 +687,10 @@ pub(crate) fn marks_for(
 }
 
 /// Styled runs for a line: highlighter spans with the gaps filled in.
-#[cfg_attr(not(feature = "std"), allow(dead_code))]
+#[cfg_attr(
+    not(feature = "std"),
+    allow(dead_code, reason = "used only with the `std` feature")
+)]
 pub(crate) fn line_spans(text: &str, highlights: &[HighlightSpan]) -> Vec<TextSpan> {
     let mut spans = Vec::new();
     let mut at = 0;

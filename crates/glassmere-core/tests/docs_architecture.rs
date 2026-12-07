@@ -18,7 +18,10 @@ fn run(context: &mut Context, size: Size, view: impl FnOnce(&mut Ui<'_>)) -> Fra
 /// A column with an inherited colour and font size, a container with a
 /// background, a radius and a width that holds a label with a font size of
 /// its own, and `others` labels after it.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "one argument for each input the test varies"
+)]
 fn page(
     ui: &mut Ui<'_>,
     background: Color,

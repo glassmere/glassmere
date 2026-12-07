@@ -64,7 +64,10 @@ impl AreaState {
 
 /// What a declaration needs to know about the previous frame.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(feature = "std"), allow(dead_code))]
+#[cfg_attr(
+    not(feature = "std"),
+    allow(dead_code, reason = "used only with the `std` feature")
+)]
 pub(crate) struct AreaView {
     pub scroll_y: f32,
     pub viewport: f32,
@@ -82,7 +85,10 @@ fn text_style(font_size: f32, base: Option<bool>) -> TextStyle {
 }
 
 impl Context {
-    #[cfg_attr(not(feature = "std"), allow(dead_code))]
+    #[cfg_attr(
+        not(feature = "std"),
+        allow(dead_code, reason = "used only with the `std` feature")
+    )]
     pub(crate) fn area_view(&self, id: NodeId) -> Option<AreaView> {
         let node = self.nodes.get(&id)?;
         Some(AreaView {

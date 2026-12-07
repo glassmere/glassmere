@@ -1,7 +1,10 @@
 //! The "after" code of MIGRATION.md. Each function is one section of it, and
 //! it compiles against the version the guide is for, so the guide cannot
 //! describe an API that is not there. Keep the two in step.
-#![allow(dead_code)]
+#![allow(
+    dead_code,
+    reason = "each function is one section of the guide, and none is called"
+)]
 
 use glassmere::{
     App, AppOptions, Button, Cap, Color, CustomWidget, Dash, Effects, EventArea, Fill, FrameStats,

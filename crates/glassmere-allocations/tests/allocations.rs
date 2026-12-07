@@ -1,6 +1,6 @@
 //! What a batch allocates, counted per thread by a global allocator of its
 //! own, so the tests of this binary do not count each other.
-#![allow(unsafe_code)]
+#![allow(unsafe_code, reason = "a counting global allocator is an unsafe impl")]
 use glassmere_core::app::{Action as Change, bind};
 use glassmere_core::{
     Action, App, AppDriver, Block, BlockKind, Button, Context, Effects, Event, FrameStats, Label,

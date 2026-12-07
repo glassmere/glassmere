@@ -62,7 +62,7 @@ pub use crate::widgets::dock::{DockOptions, DockPanel};
 /// What identifies a widget among its siblings from one declaration to
 /// the next.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[allow(
+#[expect(
     missing_docs,
     reason = "named only by the widgets crate, through `kernel`"
 )]
@@ -332,7 +332,7 @@ pub(crate) struct HostOutbox {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(
+#[expect(
     missing_docs,
     reason = "named only by the widgets crate, through `kernel`"
 )]
@@ -462,11 +462,11 @@ pub(crate) type MeasureFn<'a> =
 
 /// One declared widget with its children, as a view builds it; the tree
 /// reconciles its nodes against these after the declaration.
-#[allow(
+#[expect(
     missing_docs,
     reason = "named only by the widgets crate, through `kernel`"
 )]
-#[allow(
+#[expect(
     private_interfaces,
     reason = "only the widgets crate names it, through `kernel`"
 )]
