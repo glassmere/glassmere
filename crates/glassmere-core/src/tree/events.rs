@@ -424,6 +424,7 @@ impl Context {
     /// Whether the event just handled changed nothing the view reads, so that the
     /// view need not be declared again: a pointer that only moved, a draft
     /// number, a wheel step over plain areas or a press that only holds a button.
+    /// It takes the plain-scroll flag, so call it once per event, always.
     fn leaves_view_unchanged(
         &mut self,
         event: &Event,
