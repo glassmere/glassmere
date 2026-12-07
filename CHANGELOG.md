@@ -73,6 +73,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A recipe for a button with an icon beside its label, in "A button with an icon" in the [widgets guide](docs/widgets.md): a widget of your own with `Role::Button`, sized with `Ui::measure_text`, clicked with `WidgetBuilder::on_click`. `tests/icon_button.rs` checks it. No new API.
 - `Theme::success`, `Theme::warning` and `Theme::danger`, with the stylesheet tokens `success`, `warning` and `danger`: the marks of success, warning and error toasts, which were fixed colours and followed neither a custom theme nor a stylesheet's `token` line. The light theme has darker values that read on white. A `Theme` literal without `..Theme::dark()` (or `light()`) needs the new fields.
 - `Context::set_pressable_cursor` and `AppOptions::pressable_cursor`: the pointer over a button, a check box, a tab or a link, a hand (`Cursor::Pointer`) by default. `Cursor::Default` is the arrow a browser shows there, for an application that wants the web's behaviour in every window without a `Style::cursor` on every node (a style on the root would also take the I-beam from the text fields). A node's own `Style::cursor` still wins, and text fields, dividers and disabled widgets are as they were. A program that builds `AppOptions` without `..AppOptions::default()` needs the new field.
+- `Ui::style_warning(message)`: reports a problem with a style that came from outside the program, such as a value in a markup file, through `Context::style_warnings`, which only unknown class names reached before. The list keeps each text once and at most 64.
+- `Style::is_property(name)`: whether `Style::set_property` knows a property name, whatever the value.
 
 ### Changed
 
@@ -192,6 +194,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A progress bar with little progress no longer draws past the end of its track.
 - Muted text has more contrast in both themes, and a hint or date under the pointer stays readable.
 - Examples: the Theme box of `controls` changes the theme, and the focus ring of its custom toggle goes round the pill without the knob covering it; `theming.style` colours the slider thumb with its accent and its light theme is readable; the panel of `embedded` keeps the pointer.
+- Markup nested more than 64 levels deep (elements, parentheses, brackets, signs, a run of operators, a text inside the `{}` of another text, `else if`) is a `MarkupError` that names the limit. A few hundred levels overflowed the stack and aborted the process, and so did a few thousand operators in a row.
+- A markup component that uses itself twice no longer hangs the view: a show stops after 100,000 elements, conditions and loops, and says so in `Context::style_warnings`. It expanded 2^32 times before its depth ran out. A component left out because it is used more than 32 levels deep is reported there too, where it was dropped without a word.
+- A markup style property with a `{}` value is checked like a fixed one: an unknown name is an error when the file is read, and a value the style refuses is reported in `Context::style_warnings` when the view is shown. Both were ignored without a word.
+- A markup `slider` whose `min` is not a number, such as `0 / 0` or the text `nan`, no longer panics in a `clamp`; the slider's own check of its bounds handles it, as for a slider in Rust: a debug build stops with the slider's message and a release build leaves the slider out.
+- `StyleSheet::parse` skips a UTF-8 byte order mark at the start of the text, as the markup parser does; a sheet saved by Notepad failed on its first line.
+- `StyleSheet::parse` returns an error for rules and `var()` fallbacks nested more than 16 levels deep, which overflowed the stack, for a value of more than 65,536 bytes once `var()` is replaced, which a few short lines could grow to gigabytes, and for variables that hold more than 1 MiB together, which a line copying a large variable grew by 64 KiB each.
+- `DockLayout::parse` returns an error for splits nested more than 64 levels deep; a few thousand levels overflowed the stack.
 
 ## [0.1.9] - 2026-11-29
 
