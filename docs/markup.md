@@ -115,3 +115,4 @@ The preview is the real widgets: buttons click, fields take text, and `bind` wor
 - The interpreter covers the elements in the table. Lists, trees, data grids, docking, editors and custom widgets are declared in Rust, beside the markup view.
 - Expressions read values and do not change them: logic lives in `App::update`.
 - The designer edits one file. A component is edited where it is defined, not through its uses.
+- Nesting is limited to 64 levels. Elements, `if` and `for`, parentheses, brackets, signs, a run of operators and a text inside the `{}` of another text each count as one; deeper is an error that names the limit.
