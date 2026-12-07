@@ -33,7 +33,8 @@ pub struct CustomWidget {
     pub primitives: Vec<Primitive>,
     /// Which events it hears when they reach it: pointer, keyboard and scroll.
     /// By default none. `UiEvent::Activate` is heard whatever this says, when
-    /// the widget has no `on_click`.
+    /// the widget has no `on_click`, and so is `UiEvent::SetNumber` from
+    /// assistive technology.
     pub input: EventArea,
     /// An id for the application's own GPU drawing over the widget's whole
     /// box, painted after `primitives`: the scene gets a
