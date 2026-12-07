@@ -106,6 +106,7 @@ assigning_clones = "warn"
 elidable_lifetime_names = "warn"
 doc_markdown = "warn"
 items_after_statements = "warn"
+if_not_else = "warn"
 
 [profile.dev]
 debug = 1

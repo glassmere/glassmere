@@ -672,10 +672,10 @@ impl Editor {
                     (_, step) if horizontal && !select && !range.is_empty() => {
                         let x = |byte| self.geometry.caret_at(byte, Affinity::Downstream).x;
                         let flipped = step.is_some() && x(range.start) > x(range.end);
-                        if right != flipped {
-                            range.end
-                        } else {
+                        if right == flipped {
                             range.start
+                        } else {
+                            range.end
                         }
                     }
                     (_, Some(step)) => match step {

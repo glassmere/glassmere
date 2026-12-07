@@ -314,10 +314,10 @@ impl Context {
         let Some((byte, affinity)) = step else {
             // Leaving the line: its right end is the logical end only when LTR.
             return Some(TextOp::Move {
-                motion: if right != rtl_line {
-                    Motion::Right
-                } else {
+                motion: if right == rtl_line {
                     Motion::Left
+                } else {
+                    Motion::Right
                 },
                 select,
             });

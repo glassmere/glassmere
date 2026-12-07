@@ -356,10 +356,10 @@ impl Context {
         let drafting = *draft || text != *value;
         let typed = drafting.then(|| options.parse_in(self, &text)).flatten();
         let base = typed.unwrap_or(declared);
-        let next = if steps != 0.0 {
-            options.constrain(base + steps * options.step)
-        } else {
+        let next = if steps == 0.0 {
             base
+        } else {
+            options.constrain(base + steps * options.step)
         };
         if next != declared || (mixed && (typed.is_some() || steps != 0.0)) {
             out.push(on(next));

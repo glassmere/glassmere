@@ -274,10 +274,10 @@ impl TextGeometry {
             }
         }
         if let Some(cluster) = nearest {
-            return if (point.x < cluster.rect.x + cluster.rect.width / 2.0) != cluster.rtl {
-                cluster.bytes.start
-            } else {
+            return if (point.x < cluster.rect.x + cluster.rect.width / 2.0) == cluster.rtl {
                 cluster.bytes.end
+            } else {
+                cluster.bytes.start
             };
         }
         self.carets
@@ -294,10 +294,10 @@ impl TextGeometry {
 
     fn edge(cluster: &TextCluster, leading: bool) -> Rect {
         // The leading edge is the left of an LTR cluster and the right of an RTL one.
-        let x = if leading != cluster.rtl {
-            cluster.rect.x
-        } else {
+        let x = if leading == cluster.rtl {
             cluster.rect.x + cluster.rect.width
+        } else {
+            cluster.rect.x
         };
         Rect {
             x,
@@ -386,10 +386,10 @@ impl TextGeometry {
                 .max_by(|a, b| a.rect.x.total_cmp(&b.rect.x))
         }?;
         // Land on the far edge of the cluster that was stepped over.
-        Some(if right != next.rtl {
-            (next.bytes.end, Affinity::Upstream)
-        } else {
+        Some(if right == next.rtl {
             (next.bytes.start, Affinity::Downstream)
+        } else {
+            (next.bytes.end, Affinity::Upstream)
         })
     }
 

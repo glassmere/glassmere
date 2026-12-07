@@ -241,10 +241,10 @@ impl Style {
             },
             align_items: align(self.align_items),
             // `Start` keeps the engine's normal behavior, which lets grid tracks fill.
-            justify_content: if self.justify_content != Justify::Start {
-                justify(self.justify_content)
-            } else {
+            justify_content: if self.justify_content == Justify::Start {
                 AlignContent::NORMAL
+            } else {
+                justify(self.justify_content)
             },
             align_content: self.align_content.map_or(AlignContent::NORMAL, justify),
             align_self: self.align_self.map(align),
