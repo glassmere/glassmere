@@ -161,11 +161,16 @@ impl StyleSheet {
     ///
     /// Returns the first error, with its line, and no partial sheet: an
     /// unknown property or state, a value that does not parse, an unclosed
-    /// block, or a variable used before it is declared.
+    /// block, a variable used before it is declared, a value of more than
+    /// 65,536 bytes once its `var()` calls are replaced, variables that hold
+    /// more than 1 MiB together, or rules or `var()` fallbacks nested more
+    /// than 16 levels deep.
     pub fn parse(text: &str) -> Result<Self, StyleSheetError> {
+        // An editor may save a UTF-8 byte order mark that is not part of the text.
+        let text = text.strip_prefix('\u{feff}').unwrap_or(text);
         let mut sheet = Self::default();
         let mut current: Option<Open> = None;
-        let mut variables = Variables::new();
+        let mut variables = Variables::default();
         let fail = |line: usize, message: String| Err(StyleSheetError { line, message });
         for (index, raw) in text.lines().enumerate() {
             let line = index + 1;
@@ -289,13 +294,56 @@ impl Style {
     pub fn set_property(&mut self, name: &str, value: &str) -> Result<(), String> {
         apply(self, name.trim(), value.trim())
     }
+
+    /// Whether `name` is a property that [`Style::set_property`] knows, such
+    /// as `padding` or `hover.background`, whatever the value.
+    pub fn is_property(name: &str) -> bool {
+        let name = name.trim();
+        if let Some((state, property)) = name.split_once('.') {
+            return STATES.contains(&state) && STATE_PROPERTIES.contains(&property);
+        }
+        // A group answers `Ok(false)` for a key that is not its own before it
+        // reads the value.
+        let mut style = Style::default();
+        GROUPS
+            .iter()
+            .any(|group| !matches!(group(&mut style, name, ""), Ok(false)))
+    }
 }
 
 /// Variables by name, with `--`, and their values with every `var()` resolved.
-type Variables = HashMap<String, String>;
+#[derive(Default)]
+struct Variables {
+    values: HashMap<String, String>,
+    /// The bytes of all the values.
+    bytes: usize,
+}
+
+/// How deep nested rules, and the fallbacks of `var()`, may go.
+const MAX_DEPTH: usize = 16;
+
+/// The longest a value may be once its `var()` calls are replaced. A variable
+/// that uses another twice doubles it, so a short sheet could ask for gigabytes.
+const MAX_VALUE: usize = 64 * 1024;
+
+/// The most all the variables may hold together. Without it, a line that
+/// copies a 64 KiB variable stores another 64 KiB.
+const MAX_VARIABLES: usize = 1024 * 1024;
 
 /// The states a nested `&:state` block can set, as in `hover.background`.
 const STATES: [&str; 4] = ["hover", "pressed", "focused", "disabled"];
+
+/// What a state can set, as in `hover.background`. Keep in step with
+/// `apply_state`.
+const STATE_PROPERTIES: [&str; 7] = [
+    "background",
+    "foreground",
+    "radius",
+    "opacity",
+    "translate",
+    "scale",
+    "rotate",
+];
 
 /// A class being read. Its own properties apply as they are read; the
 /// `&.name` rules nested in it are kept as text and applied once it is
@@ -394,6 +442,11 @@ impl Open {
         let fail = |message: String| Err(StyleSheetError { line, message });
         if let Some(Scope::State(state)) = self.scopes.last() {
             return fail(format!("`&:{state}` cannot contain nested rules"));
+        }
+        if self.scopes.len() >= MAX_DEPTH {
+            return fail(format!(
+                "rules are nested more than {MAX_DEPTH} levels deep"
+            ));
         }
         let scope = if let Some(state) = header.strip_prefix("&:") {
             if !STATES.contains(&state) {
@@ -533,7 +586,15 @@ fn declare(content: &str, line: usize, variables: &mut Variables) -> Result<(), 
             return Err(fail(format!("variable `{name}` needs a value")));
         }
         let value = substitute(value, variables, Some(name)).map_err(fail)?;
-        variables.insert(name.to_owned(), value);
+        let replaced = variables.values.get(name).map_or(0, String::len);
+        let bytes = variables.bytes - replaced + value.len();
+        if bytes > MAX_VARIABLES {
+            return Err(fail(format!(
+                "the variables hold more than {MAX_VARIABLES} bytes once var() is replaced"
+            )));
+        }
+        variables.bytes = bytes;
+        variables.values.insert(name.to_owned(), value);
     }
     Ok(())
 }
@@ -556,6 +617,16 @@ fn substitute(
     variables: &Variables,
     declaring: Option<&str>,
 ) -> Result<String, String> {
+    expand(value, variables, declaring, 0)
+}
+
+/// [`substitute`] for a fallback that is `depth` fallbacks deep.
+fn expand(
+    value: &str,
+    variables: &Variables,
+    declaring: Option<&str>,
+    depth: usize,
+) -> Result<String, String> {
     let mut out = String::new();
     let mut rest = value;
     while let Some(at) = var_call(rest) {
@@ -574,19 +645,37 @@ fn substitute(
         if declaring == Some(name) {
             return Err(format!("variable `{name}` refers to itself"));
         }
-        match (variables.get(name), fallback) {
+        match (variables.values.get(name), fallback) {
             (Some(found), _) => out.push_str(found),
-            (None, Some(fallback)) => out.push_str(&substitute(fallback, variables, declaring)?),
+            (None, Some(_)) if depth >= MAX_DEPTH => {
+                return Err(format!(
+                    "var() fallbacks are nested more than {MAX_DEPTH} levels deep"
+                ));
+            }
+            (None, Some(fallback)) => {
+                out.push_str(&expand(fallback, variables, declaring, depth + 1)?);
+            }
             (None, None) => {
                 return Err(format!(
                     "unknown variable `{name}`; variables must be declared before use"
                 ));
             }
         }
+        too_long(&out)?;
         rest = &inside[end + 1..];
     }
     out.push_str(rest);
+    too_long(&out)?;
     Ok(out)
+}
+
+fn too_long(value: &str) -> Result<(), String> {
+    if value.len() > MAX_VALUE {
+        return Err(format!(
+            "a value is longer than {MAX_VALUE} bytes once var() is replaced"
+        ));
+    }
+    Ok(())
 }
 
 /// Where the first `var(` outside quotes starts.
@@ -620,21 +709,22 @@ fn closing_paren(text: &str) -> Option<usize> {
 /// it was.
 type PropertyGroup = fn(&mut Style, &str, &str) -> Result<bool, String>;
 
+const GROUPS: [PropertyGroup; 6] = [
+    apply_size,
+    apply_grid,
+    apply_motion,
+    apply_box,
+    apply_paint,
+    apply_text,
+];
+
 /// Sets one property of a style from a stylesheet line. Each group of
 /// properties has a function of its own; the first that knows `key` sets it.
 fn apply(style: &mut Style, key: &str, value: &str) -> Result<(), String> {
     if let Some((state, property)) = key.split_once('.') {
         return apply_state(style, state, property, value);
     }
-    let groups: [PropertyGroup; 6] = [
-        apply_size,
-        apply_grid,
-        apply_motion,
-        apply_box,
-        apply_paint,
-        apply_text,
-    ];
-    for group in groups {
+    for group in GROUPS {
         if group(style, key, value)? {
             return Ok(());
         }
