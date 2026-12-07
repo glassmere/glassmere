@@ -41,12 +41,7 @@ impl Application {
 
     /// The modifiers held, as the context reads them.
     pub(crate) fn held(&self) -> Modifiers {
-        Modifiers {
-            control: self.modifiers.control_key(),
-            alt: self.modifiers.alt_key(),
-            shift: self.modifiers.shift_key(),
-            super_key: self.modifiers.super_key(),
-        }
+        modifiers_of(self.modifiers)
     }
 
     /// Where the pointer is on the desktop, in physical pixels, which is the
@@ -423,9 +418,53 @@ fn pointer_button(button: MouseButton) -> PointerButton {
     }
 }
 
+/// The winit modifier state as the context names it.
+fn modifiers_of(state: ModifiersState) -> Modifiers {
+    Modifiers {
+        control: state.control_key(),
+        alt: state.alt_key(),
+        shift: state.shift_key(),
+        super_key: state.super_key(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_modifier_lands_in_its_own_field() {
+        let only = |state, expected: Modifiers| assert_eq!(modifiers_of(state), expected);
+        only(ModifiersState::empty(), Modifiers::default());
+        only(
+            ModifiersState::CONTROL,
+            Modifiers {
+                control: true,
+                ..Modifiers::default()
+            },
+        );
+        only(
+            ModifiersState::ALT,
+            Modifiers {
+                alt: true,
+                ..Modifiers::default()
+            },
+        );
+        only(
+            ModifiersState::SHIFT,
+            Modifiers {
+                shift: true,
+                ..Modifiers::default()
+            },
+        );
+        only(
+            ModifiersState::SUPER,
+            Modifiers {
+                super_key: true,
+                ..Modifiers::default()
+            },
+        );
+    }
 
     #[test]
     fn mouse_buttons_keep_their_names() {
