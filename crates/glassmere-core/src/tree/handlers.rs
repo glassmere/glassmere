@@ -128,10 +128,6 @@ impl Context {
     /// Turns what reached the nodes since the last frame into messages, in
     /// the order it arrived, through each node's handler. What reached a
     /// node without one stays where the declaration reads it.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "to be split, see docs/architecture.md"
-    )]
     pub(crate) fn resolve<M: Clone + 'static>(&mut self, out: &mut Vec<M>) {
         self.text_typed.clear();
         self.flush_grid_pending();
@@ -196,79 +192,8 @@ impl Context {
                         self.commit_number(field, *steps, on.as_ref(), options, *mixed, out);
                     }
                 }
-                (Queued::Update, Handler::Number { on, options, mixed }) => {
-                    // Only steps commit; typed text waits for Enter or leaving.
-                    if let Some(ControlUpdate::Number(steps)) = self.updates.remove(&id)
-                        && enabled
-                    {
-                        self.commit_number(id, steps, on.as_ref(), options, *mixed, out);
-                    }
-                }
-                (Queued::Submit, Handler::Number { on, options, mixed }) => {
-                    if enabled && self.submitted.contains(&id) {
-                        self.commit_number(id, 0.0, on.as_ref(), options, *mixed, out);
-                    }
-                }
-                (
-                    Queued::Submit,
-                    Handler::Field {
-                        submit: Some(message),
-                        ..
-                    },
-                ) => {
-                    if enabled && self.submitted.contains(&id) {
-                        out.push(message.clone());
-                    }
-                }
-                (
-                    Queued::Submit,
-                    Handler::Autocomplete {
-                        submit: Some(message),
-                        ..
-                    },
-                ) => {
-                    if enabled && self.submitted.contains(&id) {
-                        out.push(message.clone());
-                    }
-                }
-                (Queued::Update, Handler::Autocomplete { change, .. }) => {
-                    if let Some(update) = self.updates.remove(&id)
-                        && enabled
-                    {
-                        if matches!(update, ControlUpdate::Text(_)) {
-                            self.text_typed.insert(id);
-                        }
-                        change(update, out);
-                    }
-                }
-                (Queued::Update, Handler::Map(map))
-                | (
-                    Queued::Update,
-                    Handler::Field {
-                        change: Some(map), ..
-                    },
-                ) => {
-                    if let Some(mut update) = self.updates.remove(&id)
-                        && enabled
-                    {
-                        if matches!(update, ControlUpdate::Text(_)) {
-                            self.text_typed.insert(id);
-                        }
-                        // Fingers down and pressure are read when the message is
-                        // made, as a declaration would read them.
-                        if let ControlUpdate::Gesture(gesture) = &mut update {
-                            (gesture.active, gesture.pressure) = self.gesture_contacts(id);
-                        }
-                        out.extend(map(update));
-                    }
-                }
-                (Queued::Update, Handler::Each(each)) => {
-                    if let Some(update) = self.updates.remove(&id)
-                        && enabled
-                    {
-                        each(update, out);
-                    }
-                }
+                (Queued::Update, _) => self.resolve_update(id, enabled, handler, out),
+                (Queued::Submit, _) => self.resolve_submit(id, enabled, handler, out),
                 // A pointer click already reached the widget as pointer events.
                 (Queued::Click, Handler::Event(map)) => {
                     if enabled && self.clicks.contains(&id) && !self.pointer_clicks.contains(&id) {
@@ -305,6 +230,92 @@ impl Context {
         self.pointer_clicks.retain(|id| self.clicks.contains(id));
         self.submitted.retain(handled);
         self.handlers = Some(boxed);
+    }
+
+    /// Sends what the user changed in the node `id`, through its handler.
+    fn resolve_update<M>(
+        &mut self,
+        id: NodeId,
+        enabled: bool,
+        handler: &Handler<M>,
+        out: &mut Vec<M>,
+    ) {
+        match handler {
+            Handler::Number { on, options, mixed } => {
+                // Only steps commit; typed text waits for Enter or leaving.
+                if let Some(ControlUpdate::Number(steps)) = self.updates.remove(&id)
+                    && enabled
+                {
+                    self.commit_number(id, steps, on.as_ref(), options, *mixed, out);
+                }
+            }
+            Handler::Autocomplete { change, .. } => {
+                if let Some(update) = self.updates.remove(&id)
+                    && enabled
+                {
+                    if matches!(update, ControlUpdate::Text(_)) {
+                        self.text_typed.insert(id);
+                    }
+                    change(update, out);
+                }
+            }
+            Handler::Map(map)
+            | Handler::Field {
+                change: Some(map), ..
+            } => {
+                if let Some(mut update) = self.updates.remove(&id)
+                    && enabled
+                {
+                    if matches!(update, ControlUpdate::Text(_)) {
+                        self.text_typed.insert(id);
+                    }
+                    // Fingers down and pressure are read when the message is
+                    // made, as a declaration would read them.
+                    if let ControlUpdate::Gesture(gesture) = &mut update {
+                        (gesture.active, gesture.pressure) = self.gesture_contacts(id);
+                    }
+                    out.extend(map(update));
+                }
+            }
+            Handler::Each(each) => {
+                if let Some(update) = self.updates.remove(&id)
+                    && enabled
+                {
+                    each(update, out);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Sends what Enter submitted in the node `id`, through its handler.
+    fn resolve_submit<M: Clone>(
+        &mut self,
+        id: NodeId,
+        enabled: bool,
+        handler: &Handler<M>,
+        out: &mut Vec<M>,
+    ) {
+        match handler {
+            Handler::Number { on, options, mixed } => {
+                if enabled && self.submitted.contains(&id) {
+                    self.commit_number(id, 0.0, on.as_ref(), options, *mixed, out);
+                }
+            }
+            Handler::Field {
+                submit: Some(message),
+                ..
+            } if enabled && self.submitted.contains(&id) => {
+                out.push(message.clone());
+            }
+            Handler::Autocomplete {
+                submit: Some(message),
+                ..
+            } if enabled && self.submitted.contains(&id) => {
+                out.push(message.clone());
+            }
+            _ => {}
+        }
     }
 
     /// Gives the focus to the text of the editor that the button `id` is part
