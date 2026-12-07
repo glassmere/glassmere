@@ -1088,3 +1088,56 @@ fn the_accent_and_the_thumb_of_both_themes_can_be_told_from_what_they_lie_on() {
         assert!(knob >= 3.0, "{name} thumb: {knob:.2}");
     }
 }
+
+#[test]
+fn style_warnings_from_a_view_are_kept_once_and_in_a_bounded_list() {
+    let mut context = Context::new();
+    frame(&mut context, |ui| {
+        ui.style_warning("width: invalid length `abc`");
+        ui.style_warning("width: invalid length `abc`");
+        for value in 0..200 {
+            ui.style_warning(format!("width: invalid length `{value}px`"));
+        }
+    });
+    let warnings = context.style_warnings();
+    assert_eq!(warnings.len(), 64);
+    assert_eq!(warnings[0], "width: invalid length `abc`");
+    assert_eq!(warnings[1], "width: invalid length `0px`");
+}
+
+#[test]
+fn is_property_knows_the_names_set_property_accepts_whatever_the_value() {
+    for name in [
+        "width",
+        "columns",
+        "transition",
+        "padding",
+        "background",
+        "font-size",
+        "hover.background",
+        "pressed.foreground",
+        "focused.radius",
+        "disabled.opacity",
+        "hover.scale",
+        " padding ",
+    ] {
+        assert!(Style::is_property(name), "{name}");
+        let error = Style::default().set_property(name, "!").unwrap_err();
+        assert!(
+            !error.contains("unknown") && !error.contains("cannot set"),
+            "{name}: {error}"
+        );
+    }
+    for name in [
+        "",
+        "backgrund",
+        "hover.backgrund",
+        "sparkle.background",
+        "hover.",
+        ".background",
+        "a.b.c",
+    ] {
+        assert!(!Style::is_property(name), "{name}");
+        assert!(Style::default().set_property(name, "1").is_err(), "{name}");
+    }
+}
