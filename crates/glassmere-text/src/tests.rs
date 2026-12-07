@@ -407,23 +407,6 @@ fn a_hit_reads_the_stored_buffer_and_does_not_shape_again() {
     assert_eq!(system.buffers.len(), 1);
 }
 
-/// A text system with the font of the wgpu renderer, read when the test
-/// runs: the font is not part of this crate's package, so a test that
-/// needs it ends without failing when the repository is not there.
-fn fira() -> Option<TextSystem> {
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../glassmere-render-wgpu/fonts/FiraMono-Regular.ttf"
-    );
-    match std::fs::read(path) {
-        Ok(bytes) => Some(TextSystem::with_fonts([bytes])),
-        Err(_) => {
-            eprintln!("skipped: {path} is missing; this test needs the repository");
-            None
-        }
-    }
-}
-
 /// A block shaped from a buffer that starts with an empty shaped line,
 /// the plain way: wrap, size, text, alignment, then layout.
 fn reference(
@@ -479,10 +462,10 @@ fn a_plain_block_equals_one_built_from_a_shaped_empty_line() {
                         rtl,
                         ..TextStyle::default()
                     };
-                    let Some(mut system) = fira() else { return };
+                    let mut system = bundled();
                     let key = system.ensure_styled(text, &style, width);
                     let (_, font_size, width) = TextSystem::key(text, &[], &style, width);
-                    let mut fonts = fira().unwrap().fonts;
+                    let mut fonts = bundled().fonts;
                     let expected = reference(&mut fonts, text, &style, font_size, width);
                     same(&system.buffers[&key], &expected);
                 }
@@ -530,9 +513,9 @@ fn a_rich_block_is_built_as_before() {
         ),
     ];
     for (spans, style, runs) in cases {
-        let Some(mut system) = fira() else { return };
+        let mut system = bundled();
         let key = system.ensure_rich(&spans, &style, Some(80.0));
-        let mut fonts = fira().unwrap().fonts;
+        let mut fonts = bundled().fonts;
         let mut expected = Buffer::new(&mut fonts, Metrics::new(16.0, 16.0 * 1.4));
         expected.set_wrap(Wrap::WordOrGlyph);
         expected.set_size(Some(80.0), None);
@@ -553,9 +536,9 @@ fn the_first_block_shaped_matches_the_same_block_shaped_later() {
         family: FontFamily::Monospace,
         ..TextStyle::default()
     };
-    let Some(mut first) = fira() else { return };
+    let mut first = bundled();
     let key = first.ensure_styled("Hello", &style, None);
-    let mut later = fira().unwrap();
+    let mut later = bundled();
     for text in ["other", "\u{5d0}\u{5d1}", "x y z"] {
         later.ensure_styled(text, &bold, None);
         later.ensure_styled(text, &style, Some(40.0));
@@ -566,7 +549,7 @@ fn the_first_block_shaped_matches_the_same_block_shaped_later() {
 
 #[test]
 fn empty_and_newline_terminated_text_keep_their_lines() {
-    let Some(mut system) = fira() else { return };
+    let mut system = bundled();
     let style = TextStyle::default();
     assert_eq!(system.measure_styled("", &style, None).height, 16.0 * 1.4);
     assert_eq!(system.geometry("a\n", &style, None).lines.len(), 2);
@@ -581,7 +564,7 @@ fn empty_and_newline_terminated_text_keep_their_lines() {
 
 #[test]
 fn forced_and_rtl_blocks_are_laid_out() {
-    let Some(mut system) = fira() else { return };
+    let mut system = bundled();
     let rtl = TextStyle {
         wrap: TextWrap::Word,
         rtl: true,
@@ -903,7 +886,7 @@ fn keys_that_differ_in_one_field_are_all_distinct() {
 
 #[test]
 fn a_rich_block_without_spans_is_the_plain_block_of_no_text() {
-    let Some(mut system) = fira() else { return };
+    let mut system = bundled();
     let style = TextStyle {
         wrap: TextWrap::Word,
         ..TextStyle::default()
