@@ -25,10 +25,12 @@ impl Node {
             && self.kind.text_leaf()
     }
 
-    /// The text the node draws: all of it, or the part that fits and `…`.
+    /// The text the node draws: all of it, or the part that fits and `…`. A
+    /// node that no longer ellipsizes keeps its old cut but does not use it.
     pub(super) fn shown_text(&self) -> &str {
         self.ellipsis
             .as_ref()
+            .filter(|_| self.ellipsizes())
             .and_then(|ellipsis| ellipsis.shown.as_deref())
             .unwrap_or(&self.text)
     }

@@ -20,7 +20,7 @@ Text shaping happens inside declare, layout and paint rather than beside them, a
 
 ## What a frame costs
 
-From `cargo run -p glassmere-core --example bench --release`, which runs a table, a tree, a text file, an animation and an `App`'s idle, hover and click batches headlessly, without a GPU or a font stack, and prints a CSV row for each phase of them (the rows below are its `table,scrolling`, `table,far`, `tree,scrolling`, `tree,collapse`, `text,typing` and `animation,transitions` phases):
+From `cargo run -p glassmere-bench --example bench --release`, which runs a table, a tree, a text file, an animation and an `App`'s idle, hover and click batches headlessly, without a GPU or a font stack, and prints a CSV row for each phase of them (the rows below are its `table,scrolling`, `table,far`, `tree,scrolling`, `tree,collapse`, `text,typing` and `animation,transitions` phases):
 
 | Case | Frame | Declared |
 | --- | --- | --- |

@@ -1,25 +1,26 @@
 //! `text_overflow: Ellipsis`: a line that is wider than its box ends with `…`.
 use glassmere_core::{
-    Context, Label, Length, MonospaceMeasurer, Role, Style, StyleSheet, TextOverflow, Ui,
+    Context, Label, Length, MonospaceMeasurer, Role, Style, StyleSheet, TextOverflow, TextWrap, Ui,
 };
 use glassmere_scene::{Primitive, Size, TextMeasurer, TextStyle};
 
 const LONG: &str = "The quick brown fox jumps over the lazy dog";
 
 fn show(context: &mut Context, text: &str, width: f32, overflow: TextOverflow) {
+    let style = Style::default()
+        .width(Length::Px(width))
+        .text_overflow(overflow);
+    show_styled(context, text, style);
+}
+
+fn show_styled(context: &mut Context, text: &str, style: Style) {
     let text = text.to_owned();
     context.run(
         Size::new(500.0, 100.0),
         &mut MonospaceMeasurer,
         move |ui: &mut Ui<'_>| {
             ui.keyed("label", |ui| {
-                ui.label(
-                    Label::new(text.clone()).style(
-                        Style::default()
-                            .width(Length::Px(width))
-                            .text_overflow(overflow),
-                    ),
-                );
+                ui.label(Label::new(text.clone()).style(style.clone()));
             });
         },
     );
@@ -103,6 +104,27 @@ fn a_new_text_is_cut_afresh() {
     let shown = drawn(&context);
     assert!(shown.starts_with("Pack"), "{shown}");
     assert!(shown.ends_with('\u{2026}'));
+}
+
+#[test]
+fn a_label_that_stops_ellipsizing_draws_all_of_its_text() {
+    let mut context = Context::new();
+    show(&mut context, LONG, 100.0, TextOverflow::Ellipsis);
+    assert!(drawn(&context).ends_with('\u{2026}'));
+    // The same keyed label with other text and no ellipsis any more.
+    show(&mut context, "Pack my box", 100.0, TextOverflow::Clip);
+    assert_eq!(drawn(&context), "Pack my box");
+    // Wrapping instead of clipping ends it as well.
+    show(&mut context, LONG, 100.0, TextOverflow::Ellipsis);
+    assert!(drawn(&context).ends_with('\u{2026}'));
+    let wrapping = Style {
+        wrap: TextWrap::Word,
+        ..Style::default()
+            .width(Length::Px(100.0))
+            .text_overflow(TextOverflow::Ellipsis)
+    };
+    show_styled(&mut context, LONG, wrapping);
+    assert_eq!(drawn(&context), LONG);
 }
 
 #[test]

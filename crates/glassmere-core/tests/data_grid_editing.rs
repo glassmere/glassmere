@@ -506,6 +506,41 @@ fn numbers_parse_clamp_and_refuse_what_is_not_a_number() {
     assert_eq!(app.model().rows[0].age, 150.0);
 }
 
+#[test]
+fn a_draft_that_parses_to_the_value_the_cell_holds_ends_the_edit_without_a_message() {
+    let mut app = App::new();
+    app.edit_age();
+    app.retype("30.0");
+    app.key(Key::Enter);
+    assert!(app.editor(0).is_none(), "the editor closes");
+    assert_eq!(app.selected(), Some(ItemId(1)), "and Enter moves on");
+    assert!(app.driven.state().edited.is_empty(), "nothing was sent");
+
+    // A value clamped to the maximum the cell already holds.
+    app.driven.state_mut().model.rows[1].age = 150.0;
+    app.key(Key::F2);
+    app.retype("999");
+    app.key(Key::Enter);
+    assert!(app.editor(1).is_none(), "the editor closes");
+    assert!(app.driven.state().edited.is_empty(), "nothing was sent");
+}
+
+#[test]
+fn typing_on_a_bool_cell_toggles_nothing() {
+    let mut app = App::new();
+    for _ in 0..3 {
+        app.key(Key::ArrowRight);
+    }
+    app.driven
+        .context
+        .event(Event::Text(TextEdit::Insert("yes".into())));
+    app.frame();
+    app.frame();
+    assert!(!app.model().rows[0].active);
+    assert!(app.driven.state().edited.is_empty());
+    assert!(app.editor(0).is_none());
+}
+
 impl App {
     /// The draft the open editor on row 0 shows.
     fn draft(&self) -> String {

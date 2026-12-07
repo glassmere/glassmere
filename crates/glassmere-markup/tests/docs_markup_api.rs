@@ -302,6 +302,37 @@ fn live_markup() {
     assert_eq!(labels[2], "first");
 }
 
+/// A file saved as UTF-16 is not text to read: the last good version stays and
+/// the line over it says why, until a UTF-8 save comes.
+#[test]
+fn live_markup_says_when_the_file_is_not_utf8() {
+    let path = Path::new("audit-r8-live-utf16.glass");
+    let mut app = Live {
+        view: LiveMarkup::new(path),
+    };
+    let mut context = Context::new();
+    let mut driver = AppDriver::<MarkupEvent>::new(|| true);
+    let size = Size::new(400.0, 300.0);
+    let mut frame = |app: &mut Live, context: &mut Context| {
+        driver.invalidate();
+        driver.frame(app, context, size, &mut MonospaceMeasurer);
+    };
+    context.set_watched_file(path, Ok(b"label \"first\"".to_vec()));
+    frame(&mut app, &mut context);
+    assert!(app.view.markup().is_some() && app.view.error().is_none());
+
+    // The byte order mark of a UTF-16 file, then `l`.
+    context.set_watched_file(path, Ok(vec![0xff, 0xfe, b'l', 0]));
+    frame(&mut app, &mut context);
+    let error = app.view.error().expect("the file is not UTF-8");
+    assert!(error.message.contains("UTF-8"), "{error}");
+    assert!(app.view.markup().is_some(), "the last good version stays");
+
+    context.set_watched_file(path, Ok(b"label \"second\"".to_vec()));
+    frame(&mut app, &mut context);
+    assert!(app.view.error().is_none());
+}
+
 /// `enabled` and `tooltip` reach the node of every kind of element that
 /// takes them.
 #[test]
