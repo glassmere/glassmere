@@ -431,12 +431,12 @@ impl Highlighter for Keywords {
 
 #[test]
 fn highlighters_colour_visible_lines_only() {
-    let text: String = (0..1000).map(|n| format!("let x{n} = let;\n")).collect();
     // The view only has `&State`: the highlighter is a `RefCell` of the state.
     struct Highlighted {
         document: TextDocument,
         highlighter: RefCell<Keywords>,
     }
+    let text: String = (0..1000).map(|n| format!("let x{n} = let;\n")).collect();
     let mut app = Driven::new(
         ROOT,
         Highlighted {

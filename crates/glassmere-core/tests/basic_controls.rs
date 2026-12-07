@@ -1890,6 +1890,7 @@ fn a_press_on_the_label_next_to_the_one_just_pressed_does_not_follow_it_in_a_row
 
 #[test]
 fn a_triple_click_selects_the_paragraph_without_its_line_break_and_a_fourth_starts_again() {
+    const TEXT: &str = "first line\nsecond line is long\nthird";
     let mut context = shown_notes();
     let line = glyph(&context, LONG, 1, 3);
     for milliseconds in [0, 100, 200] {
@@ -1900,7 +1901,6 @@ fn a_triple_click_selects_the_paragraph_without_its_line_break_and_a_fourth_star
     assert_eq!(selected(&context).as_deref(), Some(""));
 
     // A paragraph is the text between line breaks, whatever it wraps to.
-    const TEXT: &str = "first line\nsecond line is long\nthird";
     let mut context = shown_text(TEXT);
     let triple = |context: &mut Context, at: Point, start: u64| {
         for step in 0..3 {

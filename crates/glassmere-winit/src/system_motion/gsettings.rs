@@ -475,13 +475,13 @@ mod tests {
     #[test]
     fn a_failed_read_keeps_the_last_answer() {
         static KEPT: Probe = Probe::new();
+        static NEVER: Probe = Probe::new();
         let base = Instant::now();
         assert!(probe_once(&KEPT, base, Some(true)));
         assert!(!probe_once(&KEPT, base + 2 * SECOND, None));
         assert_eq!(KEPT.snapshot(), (1, Some(true)));
         assert_eq!(KEPT.generation(), 1);
 
-        static NEVER: Probe = Probe::new();
         assert!(!probe_once(&NEVER, base, None));
         assert_eq!(NEVER.snapshot(), (0, None));
     }

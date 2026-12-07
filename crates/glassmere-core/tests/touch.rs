@@ -448,6 +448,12 @@ fn field(state: &Field, ui: &mut Ui<'_, Action<Field>>) {
 
 #[test]
 fn a_rest_or_a_second_tap_in_text_selects_a_word_and_the_drag_extends_it() {
+    fn selected(context: &Context, text: &str) -> Option<String> {
+        let node = context.node(context.find(&["field"]).unwrap()).unwrap();
+        node.text_selection
+            .filter(|selection| selection.anchor != selection.cursor)
+            .map(|selection| text[selection.range()].to_owned())
+    }
     let mut driven = Driven::new(
         ROOT,
         Field {
@@ -455,12 +461,6 @@ fn a_rest_or_a_second_tap_in_text_selects_a_word_and_the_drag_extends_it() {
         },
         field,
     );
-    fn selected(context: &Context, text: &str) -> Option<String> {
-        let node = context.node(context.find(&["field"]).unwrap()).unwrap();
-        node.text_selection
-            .filter(|selection| selection.anchor != selection.cursor)
-            .map(|selection| text[selection.range()].to_owned())
-    }
     let bounds = driven
         .context
         .node(driven.context.find(&["field"]).unwrap())

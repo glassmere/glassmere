@@ -144,15 +144,15 @@ impl DirectionChoice {
 /// Direction of a BCP 47 locale such as `he-IL` or `ar`, by its language.
 #[must_use]
 pub fn locale_direction(locale: &str) -> glassmere_core::Direction {
+    // Languages whose usual script is Arabic, Hebrew, Thaana or Syriac.
+    const RTL: [&str; 12] = [
+        "ar", "he", "iw", "fa", "ur", "yi", "ps", "sd", "ug", "dv", "ckb", "syr",
+    ];
     let language = locale
         .split(['-', '_'])
         .next()
         .unwrap_or_default()
         .to_ascii_lowercase();
-    // Languages whose usual script is Arabic, Hebrew, Thaana or Syriac.
-    const RTL: [&str; 12] = [
-        "ar", "he", "iw", "fa", "ur", "yi", "ps", "sd", "ug", "dv", "ckb", "syr",
-    ];
     if RTL.contains(&language.as_str()) {
         glassmere_core::Direction::Rtl
     } else {

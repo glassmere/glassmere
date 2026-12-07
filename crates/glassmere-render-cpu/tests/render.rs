@@ -2051,6 +2051,7 @@ fn a_partial_frame_that_adds_text_is_cleaned_by_the_next_whole_frame() {
 
 #[test]
 fn the_text_cache_may_be_edited_between_whole_frames() {
+    type Edit = fn(&mut CpuRenderer, &[Primitive]);
     let scene = vec![
         text_at(0.0, "first", 8.0),
         styled_at(10.0, "second words", &wrapped(|_| {}), 40.0),
@@ -2062,7 +2063,6 @@ fn the_text_cache_may_be_edited_between_whole_frames() {
         ),
         text_at(30.0, "first", 8.0),
     ];
-    type Edit = fn(&mut CpuRenderer, &[Primitive]);
     let edits: [(&str, Edit); 9] = [
         ("cleared", |renderer, _| {
             renderer.text_system().buffers.clear();

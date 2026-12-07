@@ -1419,7 +1419,6 @@ fn without_profiling_there_is_no_profile_and_replays_stay_identical() {
 #[test]
 #[ignore = "requires a graphics adapter"]
 fn memory_is_counted_by_category_and_the_peak_survives_eviction() {
-    let mut gpu = Gpu::new();
     #[track_caller]
     fn consistent(gpu: &Gpu) -> glassmere_render_wgpu::MemoryStats {
         let memory = gpu.renderer.stats().memory;
@@ -1436,6 +1435,7 @@ fn memory_is_counted_by_category_and_the_peak_survives_eviction() {
         assert!(memory.peak >= memory.total);
         memory
     }
+    let mut gpu = Gpu::new();
     gpu.render(1.0, &[quad(rect(0.0, 0.0, 8.0, 8.0), RED)], true);
     let quads = consistent(&gpu);
     assert!(quads.buffers > 0);

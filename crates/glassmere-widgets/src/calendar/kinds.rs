@@ -146,6 +146,8 @@ impl CalendarGrid {
     /// A dot under today, in the accent colour. It is drawn over the day, so
     /// that a selection, a dimmed day and the cursor's ring leave it showing.
     fn paint_today(&self, cx: &PaintCx<'_>, scene: &mut Scene) {
+        const SIZE: f32 = 4.0;
+        const FROM_BOTTOM: f32 = 4.0;
         let Some(cell) = self
             .month
             .today
@@ -153,8 +155,6 @@ impl CalendarGrid {
         else {
             return;
         };
-        const SIZE: f32 = 4.0;
-        const FROM_BOTTOM: f32 = 4.0;
         let bounds = cell.bounds();
         scene.primitives.push(Primitive::Quad {
             rect: Rect {
@@ -170,6 +170,7 @@ impl CalendarGrid {
 
     /// A ring around the day the keys act on, while the calendar has them.
     fn paint_cursor(&self, cx: &PaintCx<'_>, scene: &mut Scene) {
+        const WIDTH: f32 = 2.0;
         let grid = cx.this();
         let field = self.popup.then(|| grid.parent()?.parent()).flatten();
         let keys = match field {
@@ -182,7 +183,6 @@ impl CalendarGrid {
         let Some(cell) = self.cell(grid, self.month.cursor) else {
             return;
         };
-        const WIDTH: f32 = 2.0;
         // The stroke is centred on the path, so the path is half of it inside.
         let Rect {
             x,
