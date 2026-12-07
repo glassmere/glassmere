@@ -224,7 +224,10 @@ impl Application {
     /// The earliest moment this window needs the loop to wake without input.
     pub(crate) fn deadline(&self) -> Option<Instant> {
         let now = Instant::now();
-        let wake = self.context.next_wake().map(|at| self.started + at);
+        let wake = self
+            .context
+            .next_wake()
+            .and_then(|at| clock_instant(self.started, at));
         let (files, rest) = self.follows();
         let files = files.then(|| {
             let settle = self.poller.settle_deadline(self.followed_paths());
@@ -438,6 +441,12 @@ fn on_x11(window: &winit::window::Window) -> bool {
     )
 }
 
+/// The moment `at` on the window's clock is, or none when it is too far off
+/// for an `Instant`: nothing is waited for then.
+fn clock_instant(started: Instant, at: Duration) -> Option<Instant> {
+    started.checked_add(at)
+}
+
 /// Files the operating system started the application with: the arguments
 /// that name something on disk. An association opens a file this way, and so
 /// does dragging one onto the executable.
@@ -447,6 +456,22 @@ fn opened_files() -> Vec<PathBuf> {
         .map(PathBuf::from)
         .filter(|path| path.exists())
         .collect()
+}
+
+#[cfg(test)]
+mod clock_tests {
+    use super::clock_instant;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_wake_too_far_off_for_an_instant_is_not_waited_for() {
+        let started = Instant::now();
+        assert_eq!(
+            clock_instant(started, Duration::from_secs(2)),
+            Some(started + Duration::from_secs(2))
+        );
+        assert_eq!(clock_instant(started, Duration::from_secs(u64::MAX)), None);
+    }
 }
 
 #[cfg(test)]

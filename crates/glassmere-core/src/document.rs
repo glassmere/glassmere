@@ -634,11 +634,10 @@ impl TextDocument {
         if !self.selections.iter().all(inside_pair) {
             return self.backspace(false);
         }
-        let edits = self
-            .selections
-            .iter()
-            .map(|selection| (selection.cursor - 1..selection.cursor + 1, String::new()))
-            .collect();
+        let mut edits = Vec::new();
+        for selection in &self.selections {
+            delete_merged(&mut edits, selection.cursor - 1..selection.cursor + 1);
+        }
         self.edit(edits, false)
     }
 
@@ -702,10 +701,7 @@ impl TextDocument {
             } else {
                 selection.range()
             };
-            match edits.last_mut() {
-                Some((last, _)) if range.start < last.end => last.end = last.end.max(range.end),
-                _ => edits.push((range, String::new())),
-            }
+            delete_merged(&mut edits, range);
         }
         edits
     }
@@ -1370,6 +1366,14 @@ impl TextDocument {
         self.selections = selections.to_vec();
         self.primary = self.primary.min(self.selections.len().saturating_sub(1));
         self.goals = vec![None; self.selections.len()];
+    }
+}
+
+/// Adds a deletion to ascending ones, joined with the last when they overlap.
+fn delete_merged(edits: &mut Vec<(Range<usize>, String)>, range: Range<usize>) {
+    match edits.last_mut() {
+        Some((last, _)) if range.start < last.end => last.end = last.end.max(range.end),
+        _ => edits.push((range, String::new())),
     }
 }
 

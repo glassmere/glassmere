@@ -133,6 +133,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Image decoding is bounded. A 68-byte PNG that declared 2^20 by 2^20 pixels aborted the process, and one whose header made the pixel count overflow panicked. A file is now at most 256 MiB, a raster image at most 16384 pixels along a side and 256 MiB decoded, an SVG file at most 16 MiB (a vector image rasterizes within the same side and byte limits), and a file over a limit is an `Err`. A decoder that panics on a damaged file, such as `usvg` on an SVG filter with a huge `order`, is an `Err` for that file as well, where it ended the loader thread and left every later image loading forever. See [limitations](docs/limitations.md).
 - Drop-down lists, menus, popovers, tooltips and dialogs cast a shadow and have a 1 px edge in `popup_border`, and drop-down lists and menus are rounded, with rounded highlights. They were flat, so a white menu or tooltip in the light theme had no visible edge, and a popover over a dialog blended into it. A style's own shadow or border replaces them.
 - Changing a node that casts a shadow repaints as far as the shadow reaches. Only its box was repainted, so a shadow that changed or moved could leave a stale edge behind.
 - What a scroll area with a border scrolls is cut inside the border, as CSS cuts overflow at the padding box. It was cut at the outside of the box, so rows slid over the border at the top and bottom.
@@ -195,6 +196,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A progress bar with little progress no longer draws past the end of its track.
 - Muted text has more contrast in both themes, and a hint or date under the pointer stays readable.
 - Examples: the Theme box of `controls` changes the theme, and the focus ring of its custom toggle goes round the pill without the knob covering it; `theming.style` colours the slider thumb with its accent and its light theme is readable; the panel of `embedded` keeps the pointer.
+- Backspace in an editor with auto-close and carets one character apart inside three quotes or backticks panicked, or deleted the text beside them. The pairs the carets share are now removed once.
+- A toast whose duration is too long to add to the clock, such as `Duration::MAX`, stays until it is dismissed. It panicked when it was first shown.
+- A window no longer panics when a toast lasts so long that its end cannot be a point in time, such as `Duration::from_secs(u64::MAX)`.
+- A busy indicator that asks `PaintCx::busy_phase` for a loop of zero length gets 0, where it divided by zero.
+- The software renderer no longer panics on an image whose source rectangle holds a NaN, or on a shadow whose rectangle, offset, spread or radius does. It draws nothing for them.
 - Markup nested more than 64 levels deep (elements, parentheses, brackets, signs, a run of operators, a text inside the `{}` of another text, `else if`) is a `MarkupError` that names the limit. A few hundred levels overflowed the stack and aborted the process, and so did a few thousand operators in a row.
 - A markup component that uses itself twice no longer hangs the view: a show stops after 100,000 elements, conditions and loops, and says so in `Context::style_warnings`. It expanded 2^32 times before its depth ran out. A component left out because it is used more than 32 levels deep is reported there too, where it was dropped without a word.
 - A markup style property with a `{}` value is checked like a fixed one: an unknown name is an error when the file is read, and a value the style refuses is reported in `Context::style_warnings` when the view is shown. Both were ignored without a word.
