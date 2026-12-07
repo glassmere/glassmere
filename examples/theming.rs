@@ -1,7 +1,7 @@
 use glassmere::UiWidgets;
 use glassmere::{
     App, AppOptions, Button, Color, Effects, FocusRing, Font, FontFamily, Gradient, Label, Length,
-    Paint, Shadow, Size, Style, TextWrap, Theme, Ui, run, zoom_step,
+    Paint, Shadow, Size, Style, TextInput, TextWrap, Theme, Ui, run, zoom_step,
 };
 use std::path::PathBuf;
 
@@ -9,6 +9,8 @@ use std::path::PathBuf;
 enum Msg {
     Dark,
     Light,
+    HighContrast,
+    HighContrastLight,
     Save,
     Delete,
     Name(String),
@@ -38,6 +40,8 @@ impl App for Theming {
         match message {
             Msg::Dark => effects.set_theme(Theme::dark()),
             Msg::Light => effects.set_theme(Theme::light()),
+            Msg::HighContrast => effects.set_theme(Theme::high_contrast()),
+            Msg::HighContrastLight => effects.set_theme(Theme::high_contrast_light()),
             Msg::Save => self.saves += 1,
             Msg::Delete => self.deleted += 1,
             Msg::Name(name) => self.name = name,
@@ -132,16 +136,48 @@ impl Theming {
             ))
             .style(muted.clone()),
         );
+        let plain = edged(theme, Style::button());
         ui.row(Style::default().gap(8.0), |ui| {
-            ui.button(Button::new("Dark theme").on_click(Msg::Dark));
-            ui.button(Button::new("Light theme").on_click(Msg::Light));
+            ui.button(
+                Button::new("Dark theme")
+                    .style(plain.clone())
+                    .on_click(Msg::Dark),
+            );
+            ui.button(
+                Button::new("Light theme")
+                    .style(plain.clone())
+                    .on_click(Msg::Light),
+            );
+            // What the system's contrast setting switches to, previewed.
+            ui.button(
+                Button::new("High contrast")
+                    .style(plain.clone())
+                    .on_click(Msg::HighContrast),
+            );
+            ui.button(
+                Button::new("High contrast light")
+                    .style(plain.clone())
+                    .on_click(Msg::HighContrastLight),
+            );
         });
         // Ctrl (Command on macOS) with + and - zooms too: `zoom_keys`.
         let zoom = ui.zoom();
         ui.row(Style::default().gap(8.0), |ui| {
-            ui.button(Button::new("Zoom out").on_click(Msg::Zoom(zoom_step(zoom, false))));
-            ui.button(Button::new("100%").on_click(Msg::Zoom(1.0)));
-            ui.button(Button::new("Zoom in").on_click(Msg::Zoom(zoom_step(zoom, true))));
+            ui.button(
+                Button::new("Zoom out")
+                    .style(plain.clone())
+                    .on_click(Msg::Zoom(zoom_step(zoom, false))),
+            );
+            ui.button(
+                Button::new("100%")
+                    .style(plain.clone())
+                    .on_click(Msg::Zoom(1.0)),
+            );
+            ui.button(
+                Button::new("Zoom in")
+                    .style(plain)
+                    .on_click(Msg::Zoom(zoom_step(zoom, true))),
+            );
             ui.label(Label::new(format!("{:.0}%", zoom * 100.0)).style(muted.clone()));
         });
     }
@@ -196,11 +232,20 @@ impl Theming {
             })
             // Tab to this button: the ring is its own, in the accent colour.
             .focus_ring(FocusRing::new(3.0).color(theme.accent).inset(1.0));
+        let field = edged(
+            theme,
+            Style {
+                width: Length::Px(280.0),
+                height: Length::Px(44.0),
+                padding: 10.0,
+                ..Style::button()
+            },
+        );
         ui.container(panel, |ui| {
             ui.label(Label::new("Typed classes and state overrides in Rust").style(bold));
             ui.row(Style::default().gap(12.0), |ui| {
                 ui.button(Button::new("Outlined action").style(outlined));
-                ui.text_input("Name", &self.name, Msg::Name);
+                ui.text_input(TextInput::new("Name").style(field), &self.name, Msg::Name);
             });
             ui.checkbox("Notifications", self.notify, Msg::Notify);
             ui.slider("Volume", self.volume, 0.0..=100.0, 5.0, Msg::Volume);
@@ -216,6 +261,17 @@ impl Theming {
                 }),
             );
         });
+    }
+}
+
+/// The system's high-contrast setting gives every control an edge; a preview of
+/// the theme has no such setting, so this example's buttons and field take one
+/// of their own.
+fn edged(theme: &Theme, style: Style) -> Style {
+    if theme.name.starts_with("high-contrast") {
+        style.border(2.0).border_color(theme.track)
+    } else {
+        style
     }
 }
 

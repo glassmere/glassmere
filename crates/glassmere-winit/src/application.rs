@@ -99,6 +99,8 @@ pub(crate) struct Application {
     /// The system's text size as this window follows it: 1.0 when
     /// `AppOptions::follow_system_text_size` is off or the system has none.
     pub(crate) system_text: f64,
+    /// The system's high-contrast setting as this window took it.
+    pub(crate) contrast: crate::high_contrast::Contrast,
     /// The platform's tray icon, kept alive while it is shown.
     tray: Option<platform::NativeTray>,
     /// The tray the view declared last, to install again after a native
@@ -180,6 +182,7 @@ impl Application {
             text_seen: 0,
             text_follows: false,
             system_text: 1.0,
+            contrast: crate::high_contrast::Contrast::default(),
             tray: None,
             declared_tray: None,
             #[cfg(windows)]
@@ -263,12 +266,16 @@ impl Application {
     }
 
     /// Applies the OS preference when the window follows the system theme.
+    /// While the high-contrast theme is shown it is kept for later.
     pub(crate) fn system_theme(&mut self, theme: Option<winit::window::Theme>) {
         if self.options.theme == ThemeChoice::System {
-            self.context.set_theme(match theme {
+            let theme = match theme {
                 Some(winit::window::Theme::Light) => Theme::light(),
                 _ => Theme::dark(),
-            });
+            };
+            if let Some(theme) = self.contrast.keep(theme) {
+                self.context.set_theme(theme);
+            }
         }
     }
 

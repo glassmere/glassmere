@@ -90,6 +90,7 @@ impl Application {
 
     pub(super) fn redraw(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
         self.follow_zoom();
+        self.contrast.follow(&mut self.context);
         let Some(state) = self.state.as_mut() else {
             return Ok(());
         };
@@ -236,6 +237,7 @@ impl Application {
             clear: self
                 .options
                 .background
+                .filter(|_| !self.context.high_contrast())
                 .unwrap_or(self.context.theme().window),
             changed: state.pending_scene || window_changed || self.overlay_dirty,
             // Only a frame that was declared knows what changed in it, and

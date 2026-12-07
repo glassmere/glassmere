@@ -28,11 +28,18 @@ fn contrast_ratios_follow_wcag() {
 fn the_built_in_themes_meet_the_minimums() {
     assert_eq!(Theme::dark().contrast_issues(), []);
     assert_eq!(Theme::light().contrast_issues(), []);
+    assert_eq!(Theme::high_contrast().contrast_issues(), []);
+    assert_eq!(Theme::high_contrast_light().contrast_issues(), []);
 }
 
 #[test]
 fn the_track_and_the_thumb_of_the_built_in_themes_show_on_the_window_and_surface() {
-    for theme in [Theme::dark(), Theme::light()] {
+    for theme in [
+        Theme::dark(),
+        Theme::light(),
+        Theme::high_contrast(),
+        Theme::high_contrast_light(),
+    ] {
         for (name, token) in [("track", theme.track), ("thumb", theme.thumb)] {
             for background in [theme.window, theme.surface] {
                 let ratio = token.contrast_ratio(background);

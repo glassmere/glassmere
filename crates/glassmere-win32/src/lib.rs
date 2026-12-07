@@ -27,17 +27,21 @@ use std::ptr::null_mut;
 use std::sync::{Arc, Mutex};
 use windows_sys::Win32::{
     Foundation::{ERROR_SUCCESS, HWND, LPARAM, LRESULT, POINT, WPARAM},
-    Graphics::{Dwm::DwmExtendFrameIntoClientArea, Gdi::ScreenToClient},
+    Graphics::{
+        Dwm::DwmExtendFrameIntoClientArea,
+        Gdi::{COLOR_WINDOW, GetSysColor, ScreenToClient},
+    },
     System::Registry::{
         HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegGetValueW, RegSetKeyValueW,
     },
     UI::Controls::MARGINS,
     UI::{
+        Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW},
         Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
         WindowsAndMessaging::{
             ASFW_ANY, AllowSetForegroundWindow, GetCursorPos, HTCLOSE, HTMAXBUTTON, HTMINBUTTON,
-            SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW, WM_NCHITTEST, WM_NCLBUTTONDBLCLK,
-            WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE,
+            SPI_GETCLIENTAREAANIMATION, SPI_GETHIGHCONTRAST, SystemParametersInfoW, WM_NCHITTEST,
+            WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE,
         },
     },
 };
@@ -129,6 +133,51 @@ pub fn animations_disabled() -> Option<bool> {
         )
     } != 0;
     read.then_some(enabled == 0)
+}
+
+/// Whether a contrast theme is on in Windows (Settings, Accessibility,
+/// Contrast themes), `Some(true)` meaning it is. `None` when Windows would
+/// not say.
+#[must_use]
+pub fn high_contrast() -> Option<bool> {
+    let mut contrast = HIGHCONTRASTW {
+        cbSize: size_of::<HIGHCONTRASTW>() as u32,
+        dwFlags: 0,
+        lpszDefaultScheme: null_mut(),
+    };
+    // SAFETY: for `SPI_GETHIGHCONTRAST`, `pvParam` points to a
+    // `HIGHCONTRASTW` that Windows writes and `uiParam` is its size;
+    // `contrast` is one, with `cbSize` set, and outlives the call. The scheme
+    // name is not asked for: the null pointer is left alone.
+    let read = unsafe {
+        SystemParametersInfoW(
+            SPI_GETHIGHCONTRAST,
+            size_of::<HIGHCONTRASTW>() as u32,
+            (&raw mut contrast).cast(),
+            0,
+        )
+    } != 0;
+    read.then_some(contrast.dwFlags & HCF_HIGHCONTRASTON != 0)
+}
+
+/// Whether the window colour of the system's colours is a light one. While
+/// [`high_contrast`] is on that tells a light contrast theme (High Contrast
+/// White, Desert) from a dark one (High Contrast Black, Aquatic, Dusk, Night
+/// sky). Without a contrast theme it is the colour of the ordinary one, which
+/// says nothing about light or dark.
+#[must_use]
+pub fn high_contrast_is_light() -> bool {
+    // SAFETY: `GetSysColor` takes an index and returns a colour; it reads no
+    // memory of ours, and `COLOR_WINDOW` is one of the indexes it knows.
+    is_light(unsafe { GetSysColor(COLOR_WINDOW) })
+}
+
+/// Whether a `COLORREF` (`0x00BBGGRR`) is nearer white than black, by the
+/// weights of its luma.
+fn is_light(colour: u32) -> bool {
+    let [red, green, blue, _] = colour.to_le_bytes();
+    let luma = u32::from(red) * 299 + u32::from(green) * 587 + u32::from(blue) * 114;
+    luma >= 128 * 1000
 }
 
 /// The size of text the user chose in Windows (Settings, Accessibility,
@@ -397,5 +446,28 @@ mod app_id_tests {
         assert!(!super::register_app_id("", "x"));
         let nested = ["a", "b"].join(std::path::MAIN_SEPARATOR_STR);
         assert!(!super::register_app_id(&nested, "x"));
+    }
+}
+
+#[cfg(test)]
+mod high_contrast_tests {
+    #[test]
+    fn the_high_contrast_setting_can_be_read() {
+        // Only read: nothing here changes the setting.
+        assert!(super::high_contrast().is_some());
+    }
+
+    #[test]
+    fn a_window_colour_is_light_when_it_is_nearer_white() {
+        // The window colours of High Contrast Black and White, Aquatic,
+        // Dusk and Desert, as `COLORREF`s.
+        assert!(!super::is_light(0x00_00_00_00));
+        assert!(super::is_light(0x00_FF_FF_FF));
+        assert!(!super::is_light(0x00_20_20_20));
+        assert!(!super::is_light(0x00_2D_2D_2D));
+        assert!(super::is_light(0x00_EF_FA_FF));
+        // Blue is the darkest primary and green the lightest.
+        assert!(!super::is_light(0x00_FF_00_00));
+        assert!(super::is_light(0x00_00_FF_00));
     }
 }

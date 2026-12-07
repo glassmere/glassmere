@@ -153,5 +153,6 @@ pub use glassmere_winit::hot;
 #[cfg(feature = "desktop")]
 pub use glassmere_winit::{
     AppOptions, DirectionChoice, Font, GpuMemoryPolicy, GpuSetup, GraphicsBackend, GraphicsOptions,
-    Placement, RunError, ThemeChoice, follow_system_reduced_motion, run, run_with,
+    Placement, RunError, ThemeChoice, follow_system_high_contrast, follow_system_reduced_motion,
+    run, run_with,
 };
