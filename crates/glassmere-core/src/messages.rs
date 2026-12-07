@@ -100,6 +100,48 @@ pub const BUILTIN_MESSAGES: &[(&str, &str)] = &[
     ("glassmere-tab-scroll-start", "Show earlier tabs"),
     ("glassmere-tab-scroll-end", "Show later tabs"),
     ("glassmere-find-close", "Close the find bar"),
+    ("glassmere-find", "Find"),
+    ("glassmere-find-previous", "Previous"),
+    ("glassmere-find-next", "Next"),
+    ("glassmere-find-match-case", "Match case"),
+    ("glassmere-find-whole-word", "Whole word"),
+    ("glassmere-find-regex", "Regular expression"),
+    ("glassmere-find-none", "No results"),
+    ("glassmere-find-position", "{ $index } of { $total }"),
+    ("glassmere-find-total", "{ $total } results"),
+    ("glassmere-replace-with", "Replace with"),
+    ("glassmere-replace", "Replace"),
+    ("glassmere-replace-all", "Replace all"),
+    ("glassmere-editor", "Editor"),
+    ("glassmere-rich-editor", "Rich text"),
+    ("glassmere-rich-bold", "Bold (Ctrl+B)"),
+    ("glassmere-rich-italic", "Italic (Ctrl+I)"),
+    ("glassmere-rich-underline", "Underline (Ctrl+U)"),
+    (
+        "glassmere-rich-strikethrough",
+        "Strikethrough (Ctrl+Shift+X)",
+    ),
+    ("glassmere-rich-code", "Inline code (Ctrl+E)"),
+    ("glassmere-rich-heading-1", "Heading 1"),
+    ("glassmere-rich-heading-2", "Heading 2"),
+    ("glassmere-rich-heading-3", "Heading 3"),
+    ("glassmere-rich-bulleted-list", "Bulleted list"),
+    ("glassmere-rich-numbered-list", "Numbered list"),
+    ("glassmere-rich-quote", "Quote"),
+    ("glassmere-rich-code-block", "Code block"),
+    ("glassmere-list-items", "Items"),
+    ("glassmere-properties", "Properties"),
+    ("glassmere-dock-options", "Panel options"),
+    ("glassmere-dock-float", "Float"),
+    ("glassmere-dock-new-window", "Move to new window"),
+    ("glassmere-dock-main-window", "Move to main window"),
+    ("glassmere-dock-left", "Dock left"),
+    ("glassmere-dock-right", "Dock right"),
+    ("glassmere-dock-top", "Dock top"),
+    ("glassmere-dock-bottom", "Dock bottom"),
+    ("glassmere-dock-next-group", "Move to next group"),
+    ("glassmere-drag-pick-up", "Pick up"),
+    ("glassmere-drag-drop-here", "Drop here"),
     ("glassmere-minimize", "Minimize"),
     ("glassmere-maximize", "Maximize"),
     ("glassmere-restore", "Restore"),
@@ -232,6 +274,16 @@ impl<M: 'static> crate::Ui<'_, M> {
     #[must_use]
     pub fn tr(&self, key: &str) -> String {
         self.context.tr(key, &[])
+    }
+
+    /// `label`, or the text for `key` when `label` is empty: how an options
+    /// struct gives a control its default accessible name.
+    pub(crate) fn name_or(&self, label: String, key: &str) -> String {
+        if label.is_empty() {
+            self.tr(key)
+        } else {
+            label
+        }
     }
 
     /// Localized text with arguments: `ui.tr_args("files", &[("count", 3.into())])`.

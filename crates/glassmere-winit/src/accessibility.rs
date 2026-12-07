@@ -434,13 +434,13 @@ pub(crate) fn tree(context: &Context, title: &str, scale: f64) -> TreeUpdate {
                 if drag.source {
                     actions.push(accesskit::CustomAction {
                         id: 1,
-                        description: "Pick up".into(),
+                        description: context.tr("glassmere-drag-pick-up", &[]),
                     });
                 }
                 if drag.can_drop {
                     actions.push(accesskit::CustomAction {
                         id: 2,
-                        description: "Drop here".into(),
+                        description: context.tr("glassmere-drag-drop-here", &[]),
                     });
                 }
                 if !actions.is_empty() {

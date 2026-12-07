@@ -14,3 +14,4 @@ weight = Hmotnost
 saved = Uloženo: { $name }
 save = Uložit
 name = Název
+notes = Poznámky

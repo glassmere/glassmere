@@ -579,7 +579,8 @@ fn menu<M: 'static>(
     let rtl = ui.context.direction() == crate::Direction::Rtl;
     // The only panel of an area has nowhere to go inside it.
     let alone = !float && tree_groups == 1 && count == 1;
-    let item = |label: &str, enabled: bool| {
+    let item = |key: &str, enabled: bool| {
+        let label = ui.context.tr(key, &[]);
         if enabled {
             MenuItem::new(label)
         } else {
@@ -587,15 +588,15 @@ fn menu<M: 'static>(
         }
     };
     let items = [
-        item("Float", !detached && !(float && count == 1)),
-        item("Move to new window", native && !(detached && alone)),
-        item("Move to main window", detached),
-        item("Dock left", !alone),
-        item("Dock right", !alone),
-        item("Dock top", !alone),
-        item("Dock bottom", !alone),
-        item("Move to next group", groups > 1),
-        item("Close", closable),
+        item("glassmere-dock-float", !detached && !(float && count == 1)),
+        item("glassmere-dock-new-window", native && !(detached && alone)),
+        item("glassmere-dock-main-window", detached),
+        item("glassmere-dock-left", !alone),
+        item("glassmere-dock-right", !alone),
+        item("glassmere-dock-top", !alone),
+        item("glassmere-dock-bottom", !alone),
+        item("glassmere-dock-next-group", groups > 1),
+        item("glassmere-close", closable),
     ];
     // What each item asks of the layout, worked out from the layout as declared.
     let action = |choice: usize| -> Option<DockAction> {
@@ -665,7 +666,7 @@ fn menu<M: 'static>(
         .map(|(choice, item)| if item.enabled { action(choice) } else { None })
         .collect();
     route_menu(ui, actions, sink);
-    ui.tooltip("Panel options");
+    ui.tooltip(ui.tr("glassmere-dock-options"));
 }
 
 /// The smallest a floating group is made by its handles.

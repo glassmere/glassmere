@@ -693,10 +693,10 @@ impl<M: 'static> Ui<'_, M> {
             if options.filter {
                 let send = send.clone();
                 let placeholder = ui.context.tr("glassmere-filter-placeholder", &[]);
-                let label = ui.context.tr(
-                    "glassmere-grid-filter",
-                    &[("name", options.label.as_str().into())],
-                );
+                let name = ui.name_or(options.label.clone(), "glassmere-properties");
+                let label = ui
+                    .context
+                    .tr("glassmere-grid-filter", &[("name", name.as_str().into())]);
                 ui.at("$filter").text_input(
                     TextInput::new(label)
                         .placeholder(placeholder)

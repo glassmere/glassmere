@@ -13,24 +13,25 @@ use alloc::boxed::Box;
 use alloc::format;
 use alloc::rc::Rc;
 
-/// The mark buttons of the toolbar.
+/// The mark buttons of the toolbar: the text, the message key of the tooltip
+/// and the mark.
 const MARKS: [(&str, &str, Mark); 5] = [
-    ("B", "Bold (Ctrl+B)", Mark::Bold),
-    ("I", "Italic (Ctrl+I)", Mark::Italic),
-    ("U", "Underline (Ctrl+U)", Mark::Underline),
-    ("S", "Strikethrough (Ctrl+Shift+X)", Mark::Strikethrough),
-    ("<>", "Inline code (Ctrl+E)", Mark::Code),
+    ("B", "glassmere-rich-bold", Mark::Bold),
+    ("I", "glassmere-rich-italic", Mark::Italic),
+    ("U", "glassmere-rich-underline", Mark::Underline),
+    ("S", "glassmere-rich-strikethrough", Mark::Strikethrough),
+    ("<>", "glassmere-rich-code", Mark::Code),
 ];
 
-/// The block-kind buttons of the toolbar.
+/// The block-kind buttons of the toolbar, as `MARKS`.
 const BLOCKS: [(&str, &str, BlockKind); 7] = [
-    ("H1", "Heading 1", BlockKind::Heading(1)),
-    ("H2", "Heading 2", BlockKind::Heading(2)),
-    ("H3", "Heading 3", BlockKind::Heading(3)),
-    ("•", "Bulleted list", BlockKind::Bullet),
-    ("1.", "Numbered list", BlockKind::Numbered),
-    ("”", "Quote", BlockKind::Quote),
-    ("{ }", "Code block", BlockKind::Code),
+    ("H1", "glassmere-rich-heading-1", BlockKind::Heading(1)),
+    ("H2", "glassmere-rich-heading-2", BlockKind::Heading(2)),
+    ("H3", "glassmere-rich-heading-3", BlockKind::Heading(3)),
+    ("•", "glassmere-rich-bulleted-list", BlockKind::Bullet),
+    ("1.", "glassmere-rich-numbered-list", BlockKind::Numbered),
+    ("”", "glassmere-rich-quote", BlockKind::Quote),
+    ("{ }", "glassmere-rich-code-block", BlockKind::Code),
 ];
 
 fn toolbar_row() -> Style {
@@ -119,7 +120,7 @@ impl<M: 'static> Ui<'_, M> {
             style,
             enabled: self.enabled,
             control: Control::RichEditor {
-                label: options.label,
+                label: self.name_or(options.label, "glassmere-rich-editor"),
                 blocks: views(document, accent),
                 anchor: document.anchor(),
                 cursor: document.cursor(),
@@ -148,7 +149,7 @@ impl<M: 'static> Ui<'_, M> {
                     toolbar_style(&theme, marks.has(mark)),
                 );
                 ui.set_handler(Handler::Refocus(on(RichOp::Toggle(mark))));
-                ui.tooltip(tip);
+                ui.tooltip(ui.tr(tip));
             }
             ui.spacer_at("$gap", Style::default().width(Length::Px(8.0)));
             for (label, tip, block) in BLOCKS {
@@ -159,7 +160,7 @@ impl<M: 'static> Ui<'_, M> {
                     toolbar_style(&theme, kind == block),
                 );
                 ui.set_handler(Handler::Refocus(on(RichOp::SetBlock(block))));
-                ui.tooltip(tip);
+                ui.tooltip(ui.tr(tip));
             }
         });
     }

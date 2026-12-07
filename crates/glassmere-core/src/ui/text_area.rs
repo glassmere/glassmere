@@ -13,7 +13,6 @@ use crate::{
     TextDocument, TextInput,
 };
 use alloc::boxed::Box;
-use alloc::format;
 use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -44,6 +43,35 @@ fn find_option<M: 'static>(
     ui.set_handler(Handler::Message(on_toggle(!checked)));
 }
 
+/// The count at the end of the find bar's first row, or the reason the pattern
+/// cannot be used.
+fn find_count<M: 'static>(ui: &mut Ui<'_, M>, find: &FindState, document: &TextDocument) {
+    let (matches, error) = find.found(document);
+    let current = document.primary().range();
+    let position = matches.iter().position(|range| *range == current);
+    let muted = ui.theme().text_muted;
+    let count = match (matches.len(), position) {
+        (0, _) if find.query.is_empty() => String::new(),
+        (0, _) => ui.tr("glassmere-find-none"),
+        (total, Some(index)) => ui.tr_args(
+            "glassmere-find-position",
+            &[("index", (index + 1).into()), ("total", total.into())],
+        ),
+        (total, None) => ui.tr_args("glassmere-find-total", &[("total", total.into())]),
+    };
+    // A pattern that cannot be used says so where the count would be.
+    // No token means trouble, so the accent stands in for one.
+    let (text, colour) = match error {
+        Some(error) => (error.into_owned(), ui.theme().accent),
+        None => (count, muted),
+    };
+    ui.label_at(
+        "$count",
+        text,
+        Style::default().font_size(13.0).foreground(colour),
+    );
+}
+
 fn find_bar<M: 'static>(
     ui: &mut Ui<'_, M>,
     find: &FindState,
@@ -70,56 +98,42 @@ fn find_bar<M: 'static>(
         |ui| {
             ui.row_at("$search", row.clone(), |ui| {
                 let typed = on.clone();
+                let find_text = ui.tr("glassmere-find");
                 ui.at("$query").text_input(
-                    TextInput::new("Find")
-                        .placeholder("Find")
+                    TextInput::new(find_text.as_str())
+                        .placeholder(find_text.as_str())
                         .style(input(220.0))
                         .on_submit(command(EditorCommand::FindNext)),
                     &find.query,
                     move |query| typed(TextOp::Find(FindEdit::Query(query))),
                 );
+                let previous = ui.tr("glassmere-find-previous");
                 ui.at("$previous").button(
-                    Button::new("Previous")
+                    Button::new(previous)
                         .style(compact())
                         .on_click(command(EditorCommand::FindPrevious)),
                 );
+                let next = ui.tr("glassmere-find-next");
                 ui.at("$next").button(
-                    Button::new("Next")
+                    Button::new(next)
                         .style(compact())
                         .on_click(command(EditorCommand::FindNext)),
                 );
-                find_option(ui.at("$case"), "Match case", find.case_sensitive, |on| {
+                let case = ui.tr("glassmere-find-match-case");
+                find_option(ui.at("$case"), &case, find.case_sensitive, |on| {
                     edit(FindEdit::CaseSensitive(on))
                 });
+                let word = ui.tr("glassmere-find-whole-word");
                 ui.enabled(!find.regex, |ui| {
-                    find_option(ui.at("$word"), "Whole word", find.whole_word, |on| {
+                    find_option(ui.at("$word"), &word, find.whole_word, |on| {
                         edit(FindEdit::WholeWord(on))
                     });
                 });
-                find_option(ui.at("$regex"), "Regular expression", find.regex, |on| {
+                let regex = ui.tr("glassmere-find-regex");
+                find_option(ui.at("$regex"), &regex, find.regex, |on| {
                     edit(FindEdit::Regex(on))
                 });
-                let (matches, error) = find.found(document);
-                let current = document.primary().range();
-                let position = matches.iter().position(|range| *range == current);
-                let muted = ui.theme().text_muted;
-                let count = match (matches.len(), position) {
-                    (0, _) if find.query.is_empty() => String::new(),
-                    (0, _) => "No results".into(),
-                    (total, Some(index)) => format!("{} of {total}", index + 1),
-                    (total, None) => format!("{total} results"),
-                };
-                // A pattern that cannot be used says so where the count would be.
-                // No token means trouble, so the accent stands in for one.
-                let (text, colour) = match error {
-                    Some(error) => (error.into_owned(), ui.theme().accent),
-                    None => (count, muted),
-                };
-                ui.label_at(
-                    "$count",
-                    text,
-                    Style::default().font_size(13.0).foreground(colour),
-                );
+                find_count(ui, find, document);
                 ui.at("$close").button(
                     Button::new("×")
                         .style(compact())
@@ -130,21 +144,24 @@ fn find_bar<M: 'static>(
             if find.replace {
                 ui.row_at("$replace", row.clone(), |ui| {
                     let typed = on.clone();
+                    let replace = ui.tr("glassmere-replace");
+                    let replace_with = ui.tr("glassmere-replace-with");
                     ui.at("$replacement").text_input(
-                        TextInput::new("Replace with")
-                            .placeholder("Replace")
+                        TextInput::new(replace_with)
+                            .placeholder(replace.as_str())
                             .style(input(220.0)),
                         &find.replacement,
                         move |text| typed(TextOp::Find(FindEdit::Replacement(text))),
                     );
                     ui.at("$one").button(
-                        Button::new("Replace")
+                        Button::new(replace)
                             .enabled(!read_only)
                             .style(compact())
                             .on_click(edit(FindEdit::ReplaceOne)),
                     );
+                    let replace_all = ui.tr("glassmere-replace-all");
                     ui.at("$all").button(
-                        Button::new("Replace all")
+                        Button::new(replace_all)
                             .enabled(!read_only)
                             .style(compact())
                             .on_click(edit(FindEdit::ReplaceAll)),
@@ -325,7 +342,7 @@ impl<M: 'static> Ui<'_, M> {
             style,
             enabled: self.enabled,
             control: Control::TextArea {
-                label: options.label,
+                label: self.name_or(options.label, "glassmere-editor"),
                 lines,
                 first_line: first,
                 total_lines: total,
