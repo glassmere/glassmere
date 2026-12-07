@@ -812,7 +812,7 @@ impl<'s> Parser<'s> {
             } else {
                 fixed
                     .set_property(name, value)
-                    .map_err(|message| self.error(value_span.start, message))?;
+                    .map_err(|error| self.error(value_span.start, error.to_string()))?;
                 styled = true;
                 PropertyKind::Style
             };

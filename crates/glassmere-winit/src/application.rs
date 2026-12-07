@@ -10,7 +10,7 @@ mod requests;
 pub(crate) use requests::frame_shadow;
 
 use crate::{
-    AppOptions, ThemeChoice, desktop, hot, images, input, platform,
+    AppOptions, RunError, ThemeChoice, desktop, hot, images, input, platform,
     reduced_motion::{apply_system_motion, probe_system_motion},
     wakeup::WakeHandle,
     window::WindowState,
@@ -20,7 +20,6 @@ use glassmere_devtools::Recorder;
 use glassmere_scene::{Point, Primitive, Size};
 use std::{
     cell::RefCell,
-    error::Error,
     path::{Path, PathBuf},
     rc::Rc,
     time::{Duration, Instant},
@@ -44,7 +43,7 @@ pub(crate) struct Application {
     frameless: bool,
     pub(crate) state: Option<WindowState>,
     pub(crate) modifiers: ModifiersState,
-    pub(crate) error: Option<Box<dyn Error>>,
+    pub(crate) error: Option<RunError>,
     frames: u64,
     accessibility_requested: bool,
     pub(crate) clipboard: Rc<RefCell<input::HostClipboard>>,

@@ -43,7 +43,8 @@ impl App for Counter {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    run(AppOptions::default(), Counter { count: 0 })
+    run(AppOptions::default(), Counter { count: 0 })?;
+    Ok(())
 }
 ```
 

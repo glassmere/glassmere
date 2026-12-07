@@ -322,5 +322,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             liked: false,
             exported: "Drag the card out of the window to copy the file somewhere.",
         },
-    )
+    )?;
+    Ok(())
 }

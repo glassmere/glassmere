@@ -1,8 +1,9 @@
-use glassmere_image::{Loader, decode, load};
+use glassmere_image::{ImageError, Loader, decode, load};
 use image::codecs::gif::{GifEncoder, Repeat};
 use image::codecs::{jpeg::JpegEncoder, png::PngEncoder, webp::WebPEncoder};
 use image::{Delay, ExtendedColorType, Frame, ImageEncoder, ImageFormat, Rgba, RgbaImage};
 use moxcms::{ColorProfile, ToneReprCurve};
+use std::error::Error as _;
 use std::io::Cursor;
 use std::num::NonZeroU32;
 use std::sync::mpsc::channel;
@@ -90,7 +91,8 @@ fn the_loader_decodes_in_the_background_and_reports_failures_by_path() {
     assert_eq!(finished[0].0, good);
     assert_eq!(finished[0].1.as_ref().unwrap().size().width, 3.0);
     assert_eq!(finished[1].0, missing);
-    assert!(finished[1].1.as_ref().unwrap_err().contains("missing.png"));
+    let missing_error = finished[1].1.as_ref().unwrap_err();
+    assert!(missing_error.to_string().contains("missing.png"));
     assert!(loader.finished().next().is_none());
     std::fs::remove_dir_all(&directory).unwrap();
 }
@@ -583,4 +585,36 @@ fn frames_beyond_the_memory_cap_leave_the_first_frame_as_a_still() {
     assert!(too_long.frames().is_empty());
     assert_eq!(too_long.size(), glassmere_scene::Size::new(2000.0, 2000.0));
     assert!(too_long.pixels().unwrap().2[0] >= 254);
+}
+
+#[test]
+fn an_image_error_says_what_failed_and_keeps_the_cause() {
+    let bad = decode(b"definitely not an image").unwrap_err();
+    assert!(matches!(bad, ImageError::Svg(_)));
+    assert!(bad.to_string().starts_with("not a supported image: "));
+    assert!(bad.source().is_some());
+
+    let truncated = decode(&encoded(ImageFormat::Png)[..20]).unwrap_err();
+    assert!(matches!(truncated, ImageError::Decode(_)));
+    assert_eq!(
+        truncated.source().unwrap().to_string(),
+        truncated.to_string()
+    );
+
+    let missing = load(std::path::Path::new("no-such-dir/missing.png")).unwrap_err();
+    let ImageError::File { path, source } = &missing else {
+        panic!("{missing:?}");
+    };
+    assert!(path.ends_with("missing.png"));
+    assert!(matches!(**source, ImageError::Io(_)));
+    assert_eq!(missing.to_string(), format!("{}: {source}", path.display()));
+    assert_eq!(missing.source().unwrap().to_string(), source.to_string());
+
+    assert_eq!(
+        ImageError::Panicked.to_string(),
+        "the image decoder panicked"
+    );
+    assert!(ImageError::Panicked.source().is_none());
+    assert_eq!(ImageError::Empty.to_string(), "empty image");
+    assert_eq!(ImageError::TooLarge("big".into()).to_string(), "big");
 }

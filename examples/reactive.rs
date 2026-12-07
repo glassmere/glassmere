@@ -153,5 +153,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..AppOptions::default()
         },
         Pricing::new(smoke),
-    )
+    )?;
+    Ok(())
 }

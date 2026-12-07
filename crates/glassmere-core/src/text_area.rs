@@ -8,6 +8,8 @@ use crate::{Length, Style, TextDocument};
 use alloc::borrow::Cow;
 use alloc::borrow::ToOwned;
 use alloc::string::String;
+#[cfg(feature = "std")]
+use alloc::string::ToString;
 use alloc::vec::Vec;
 #[cfg(feature = "std")]
 use core::cell::RefCell;
@@ -188,7 +190,7 @@ impl FindState {
         if self.regex {
             match document.find_all_regex(&self.query, self.case_sensitive) {
                 Ok(matches) => (matches, None),
-                Err(error) => (Vec::new(), Some(error)),
+                Err(error) => (Vec::new(), Some(error.to_string())),
             }
         } else {
             (

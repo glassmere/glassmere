@@ -1,7 +1,7 @@
 //! Running the prepared frame's render passes, layers first and the target last.
 
 use crate::{
-    CustomDraw, RenderResult, Renderer, profile,
+    CustomDraw, RenderError, RenderResult, Renderer, profile,
     recording::Draw,
     vertex::{UNIT_QUAD, Vertex},
 };
@@ -168,7 +168,9 @@ impl Renderer {
                             pass.draw(*start..*start + 6, 0..1);
                         }
                         Draw::Text(index) => {
-                            self.text_renderers[*index].render(&self.atlas, viewport, &mut pass)?;
+                            self.text_renderers[*index]
+                                .render(&self.atlas, viewport, &mut pass)
+                                .map_err(|error| RenderError::DrawText(Box::new(error)))?;
                         }
                         Draw::Image {
                             texture,

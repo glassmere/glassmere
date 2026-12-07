@@ -5,6 +5,7 @@ mod application;
 mod conversions;
 mod desktop;
 mod diagnostics;
+mod error;
 mod graphics;
 pub mod hot;
 mod images;
@@ -19,6 +20,7 @@ mod system_motion;
 mod wakeup;
 mod window;
 mod window_memory;
+pub use error::RunError;
 use glassmere_core::{App, Context, Effects, FrameStats, Theme, Ui, app::Action};
 pub use glassmere_core::{Mailbox, MessageSender};
 pub use glassmere_render_wgpu::Font;
@@ -27,7 +29,7 @@ use glassmere_scene::{Color, Size};
 pub use graphics::{GpuMemoryPolicy, GraphicsBackend, GraphicsOptions};
 use reduced_motion::FOLLOW_SYSTEM_MOTION;
 use startup::STARTED;
-use std::{error::Error, path::PathBuf, sync::atomic::Ordering, time::Instant};
+use std::{path::PathBuf, sync::atomic::Ordering, time::Instant};
 
 /// Writes a problem to standard error, where a developer sees it in an
 /// application that collects no `tracing` events.
@@ -106,7 +108,7 @@ pub enum Placement {
     /// platform's own, as the display settings show them.
     Named(String),
 }
-type Result<T> = std::result::Result<T, Box<dyn Error>>;
+type Result<T> = std::result::Result<T, RunError>;
 
 /// Which theme a window starts with and follows.
 #[derive(Clone, Debug, PartialEq)]
@@ -433,10 +435,10 @@ mod devtools_tests {
 ///
 /// # Errors
 ///
-/// Returns an error when the event loop cannot be created or ends with an
+/// Returns a [`RunError`] when the event loop cannot be created or ends with an
 /// error, when a window or its graphics cannot be set up, or when the
 /// stylesheet cannot be loaded.
-pub fn run<A: App>(options: AppOptions, app: A) -> Result<()> {
+pub fn run<A: App>(options: AppOptions, app: A) -> std::result::Result<(), RunError> {
     #[expect(
         clippy::let_underscore_must_use,
         reason = "a second run keeps the first start time"
@@ -457,7 +459,7 @@ pub fn run_with<S: 'static>(
     options: AppOptions,
     state: S,
     view: impl Fn(&S, &mut Ui<'_, Action<S>>) + 'static,
-) -> Result<()> {
+) -> std::result::Result<(), RunError> {
     run(options, Closures { state, view })
 }
 

@@ -444,5 +444,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             submissions: 0,
             exporting: false,
         },
-    )
+    )?;
+    Ok(())
 }

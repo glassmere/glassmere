@@ -68,8 +68,8 @@ use crate::collections::HashMap;
 use crate::float::FloatExt as _;
 use crate::style::template_areas;
 use crate::{
-    Align, AutoFlow, GridArea, Justify, Length, Paint, Style, TextDecoration, TextOverflow, Theme,
-    Track, TrackSize,
+    Align, AutoFlow, CoreError, GridArea, Justify, Length, Paint, Style, TextDecoration,
+    TextOverflow, Theme, Track, TrackSize,
 };
 use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
@@ -301,9 +301,10 @@ impl Style {
     ///
     /// # Errors
     ///
-    /// Returns a message that says what was wrong with the name or the value.
-    pub fn set_property(&mut self, name: &str, value: &str) -> Result<(), String> {
-        apply(self, name.trim(), value.trim())
+    /// Returns [`CoreError::Property`], whose text says what was wrong with the
+    /// name or the value.
+    pub fn set_property(&mut self, name: &str, value: &str) -> Result<(), CoreError> {
+        apply(self, name.trim(), value.trim()).map_err(CoreError::Property)
     }
 
     /// Whether `name` is a property that [`Style::set_property`] knows, such

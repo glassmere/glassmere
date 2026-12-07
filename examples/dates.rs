@@ -202,5 +202,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             back: None,
             leaves: None,
         },
-    )
+    )?;
+    Ok(())
 }

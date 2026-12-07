@@ -113,6 +113,7 @@ glassmere use Primitive = glassmere_scene::Primitive
 glassmere use Properties = glassmere_derive::Properties #[cfg(feature = "derive")]
 glassmere use PropertyChoice = glassmere_derive::PropertyChoice #[cfg(feature = "derive")]
 glassmere use Rect = glassmere_scene::Rect
+glassmere use RunError = glassmere_winit::RunError #[cfg(feature = "desktop")]
 glassmere use Scene = glassmere_scene::Scene
 glassmere use Segment = glassmere_scene::Segment
 glassmere use Size = glassmere_scene::Size
@@ -1002,7 +1003,7 @@ glassmere-core   fn GridModel::cell(&self, row: usize, column: usize) -> String
 glassmere-core   fn GridModel::columns(&self) -> &[GridColumn]
 glassmere-core   fn GridModel::filter(&mut self, filters: &[(usize, &str)]) -> bool (provided)
 glassmere-core   fn GridModel::footer(&self) -> Vec<Vec<String>> (provided)
-glassmere-core   fn GridModel::set_cell(&mut self, row: usize, column: usize, value: CellValue) -> Result<(), String> (provided)
+glassmere-core   fn GridModel::set_cell(&mut self, row: usize, column: usize, value: CellValue) -> Result<(), CoreError> (provided)
 glassmere-core   fn GridModel::sort(&mut self, column: usize, direction: SortDirection) -> bool
 glassmere-core   fn GridModel::value(&self, row: usize, column: usize) -> CellValue (provided)
 glassmere-core   fn GridState::applied_filters(&self) -> &[(usize, String)] #[must_use]
@@ -1276,7 +1277,7 @@ glassmere-core   fn Style::resolve_text(&self, inherited: &ResolvedText) -> Reso
 glassmere-core   fn Style::reverse(mut self, value: bool) -> Self
 glassmere-core   fn Style::row_gap(mut self, value: f32) -> Self
 glassmere-core   fn Style::rows(mut self, value: Vec<Track>) -> Self
-glassmere-core   fn Style::set_property(&mut self, name: &str, value: &str) -> Result<(), String>
+glassmere-core   fn Style::set_property(&mut self, name: &str, value: &str) -> Result<(), CoreError>
 glassmere-core   fn Style::shadow(mut self, shadow: Shadow) -> Self
 glassmere-core   fn Style::shrink(mut self, value: f32) -> Self
 glassmere-core   fn Style::text_align(mut self, value: TextAlign) -> Self
@@ -1325,7 +1326,7 @@ glassmere-core   fn TextDocument::copy_text(&self) -> String #[cfg(feature = "st
 glassmere-core   fn TextDocument::cut(&mut self) -> String #[cfg(feature = "std")]
 glassmere-core   fn TextDocument::delete(&mut self, word: bool) -> bool #[cfg(feature = "std")]
 glassmere-core   fn TextDocument::find_all(&self, query: &str, case_sensitive: bool, whole_word: bool) -> Vec<Range<usize>> #[cfg(feature = "std")]
-glassmere-core   fn TextDocument::find_all_regex(&self, pattern: &str, case_sensitive: bool) -> Result<Vec<Range<usize>>, String> #[cfg(feature = "std")]
+glassmere-core   fn TextDocument::find_all_regex(&self, pattern: &str, case_sensitive: bool) -> Result<Vec<Range<usize>>, CoreError> #[cfg(feature = "std")]
 glassmere-core   fn TextDocument::from_text(text: &str) -> Self #[cfg(feature = "std")] #[must_use]
 glassmere-core   fn TextDocument::indent(&mut self) -> bool #[cfg(feature = "std")]
 glassmere-core   fn TextDocument::insert(&mut self, text: &str) -> bool #[cfg(feature = "std")]
@@ -1570,6 +1571,9 @@ glassmere-core   variant CellValue::Bool(bool)
 glassmere-core   variant CellValue::Choice(usize)
 glassmere-core   variant CellValue::Number(f64)
 glassmere-core   variant CellValue::Text(String)
+glassmere-core   variant CoreError::Cell(String)
+glassmere-core   variant CoreError::Pattern(String)
+glassmere-core   variant CoreError::Property(String)
 glassmere-core   variant Cursor::ColResize
 glassmere-core   variant Cursor::Crosshair
 glassmere-core   variant Cursor::Default
@@ -1955,6 +1959,7 @@ glassmere-core enum BlockKind #[derive(Clone, Copy, Debug, Default, Eq, PartialE
 glassmere-core enum CaretMovement #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)] #[non_exhaustive]
 glassmere-core enum CellEditor #[derive(Clone, Debug, PartialEq)] #[non_exhaustive]
 glassmere-core enum CellValue #[derive(Clone, Debug, PartialEq)] #[non_exhaustive]
+glassmere-core enum CoreError #[derive(Clone, Debug, Eq, PartialEq)] #[non_exhaustive]
 glassmere-core enum Cursor #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 glassmere-core enum DateStyle #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)] #[non_exhaustive]
 glassmere-core enum DiagnosticKind #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)] #[non_exhaustive]
@@ -2092,6 +2097,7 @@ glassmere-core impl Messages for Shared<dyn Messages>
 glassmere-core impl TextSource for Memo<String>
 glassmere-core impl TextSource for Signal<String>
 glassmere-core impl bitflags::Flags for Dirty
+glassmere-core impl core::error::Error for CoreError
 glassmere-core impl core::error::Error for DockLayoutError
 glassmere-core impl core::error::Error for ModelError
 glassmere-core impl core::error::Error for StyleSheetError
@@ -2102,6 +2108,7 @@ glassmere-core impl core::fmt::Debug for TreeModel
 glassmere-core impl core::fmt::Display for DockLayoutError
 glassmere-core impl core::fmt::Display for ModelError
 glassmere-core impl core::fmt::Display for StyleSheetError
+glassmere-core impl fmt::Display for CoreError
 glassmere-core impl<F, M> core::fmt::Debug for WidgetBuilder<F, M>
 glassmere-core impl<K, T> Drop for TaskSender<K, T> #[cfg(feature = "std")]
 glassmere-core impl<M> Default for Autocomplete<M>
@@ -2316,6 +2323,7 @@ glassmere-core use CommandPalette = ui::CommandPalette
 glassmere-core use Component = app::Component
 glassmere-core use Context = tree::Context
 glassmere-core use ContrastIssue = contrast::ContrastIssue
+glassmere-core use CoreError = error::CoreError
 glassmere-core use Cursor = style::Cursor
 glassmere-core use CustomWidget = widget::CustomWidget
 glassmere-core use Date = locale_format::Date
@@ -2977,8 +2985,13 @@ glassmere-render-wgpu   fn Renderer::stats(&self) -> RenderStats
 glassmere-render-wgpu   fn Renderer::text_system(&mut self) -> &mut TextSystem
 glassmere-render-wgpu   fn Renderer::timestamps_supported(&self) -> bool
 glassmere-render-wgpu   fn Renderer::with_text_system(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat, text_system: TextSystem) -> Self
+glassmere-render-wgpu   variant RenderError::DrawText(Box<dyn Error + Send + Sync>)
+glassmere-render-wgpu   variant RenderError::PrepareText(Box<dyn Error + Send + Sync>)
 glassmere-render-wgpu const MAX_GRADIENT_STOPS: usize
 glassmere-render-wgpu const MAX_TIMED_PASSES: usize
+glassmere-render-wgpu enum RenderError #[derive(Debug)] #[non_exhaustive]
+glassmere-render-wgpu impl Error for RenderError
+glassmere-render-wgpu impl fmt::Display for RenderError
 glassmere-render-wgpu struct CustomDraw<'a> #[non_exhaustive]
 glassmere-render-wgpu struct DriverMemory #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)] #[non_exhaustive]
 glassmere-render-wgpu struct GpuPassTime #[derive(Clone, Debug, Eq, PartialEq)] #[non_exhaustive]
@@ -2987,7 +3000,7 @@ glassmere-render-wgpu struct MemoryStats #[derive(Clone, Copy, Debug, Default, E
 glassmere-render-wgpu struct RenderStats #[derive(Clone, Copy, Debug, Default)] #[non_exhaustive]
 glassmere-render-wgpu struct Renderer (private fields)
 glassmere-render-wgpu type CustomDrawFn = Box<dyn FnMut(CustomDraw<'_>)>
-glassmere-render-wgpu type RenderResult<T> = Result<T, Box<dyn Error>>
+glassmere-render-wgpu type RenderResult<T> = Result<T, RenderError>
 glassmere-render-wgpu use DriverMemory = profile::DriverMemory
 glassmere-render-wgpu use Font = glassmere_text::Font
 glassmere-render-wgpu use GpuPassTime = profile::GpuPassTime
@@ -3063,6 +3076,12 @@ glassmere-winit   variant Placement::Centered
 glassmere-winit   variant Placement::Named(String)
 glassmere-winit   variant Placement::System
 glassmere-winit   variant Placement::WithOwner
+glassmere-winit   variant RunError::EventLoop(Box<dyn Error + Send + Sync>)
+glassmere-winit   variant RunError::Gpu(Box<dyn Error + Send + Sync>)
+glassmere-winit   variant RunError::Graphics(String)
+glassmere-winit   variant RunError::Render(RenderError)
+glassmere-winit   variant RunError::Stylesheet(String)
+glassmere-winit   variant RunError::Window(Box<dyn Error + Send + Sync>)
 glassmere-winit   variant ThemeChoice::Fixed(Theme)
 glassmere-winit   variant ThemeChoice::System
 glassmere-winit const hot::STATE_ENV: &str
@@ -3071,14 +3090,18 @@ glassmere-winit enum DirectionChoice #[derive(Clone, Copy, Debug, Default, Eq, P
 glassmere-winit enum GpuMemoryPolicy #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)] #[non_exhaustive]
 glassmere-winit enum GraphicsBackend #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)] #[non_exhaustive]
 glassmere-winit enum Placement #[derive(Clone, Debug, Default, Eq, PartialEq)] #[non_exhaustive]
+glassmere-winit enum RunError #[derive(Debug)] #[non_exhaustive]
 glassmere-winit enum ThemeChoice #[derive(Clone, Debug, PartialEq)] #[non_exhaustive]
 glassmere-winit fn follow_system_reduced_motion(follow: bool)
 glassmere-winit fn hot::saved_state() -> Option<String> #[must_use]
 glassmere-winit fn locale_direction(locale: &str) -> glassmere_core::Direction #[must_use]
-glassmere-winit fn run<A: App>(options: AppOptions, app: A) -> Result<()>
-glassmere-winit fn run_with<S: 'static>(options: AppOptions, state: S, view: impl Fn(&S, &mut Ui<'_, Action<S>>) + 'static) -> Result<()>
+glassmere-winit fn run<A: App>(options: AppOptions, app: A) -> std::result::Result<(), RunError>
+glassmere-winit fn run_with<S: 'static>(options: AppOptions, state: S, view: impl Fn(&S, &mut Ui<'_, Action<S>>) + 'static) -> std::result::Result<(), RunError>
 glassmere-winit impl Default for AppOptions
 glassmere-winit impl Default for GraphicsOptions
+glassmere-winit impl Error for RunError
+glassmere-winit impl From<RenderError> for RunError
+glassmere-winit impl fmt::Display for RunError
 glassmere-winit impl std::fmt::Debug for GpuSetup
 glassmere-winit mod hot
 glassmere-winit struct AppOptions #[derive(Clone, Debug)]
@@ -3091,6 +3114,7 @@ glassmere-winit use GraphicsBackend = graphics::GraphicsBackend
 glassmere-winit use GraphicsOptions = graphics::GraphicsOptions
 glassmere-winit use Mailbox = glassmere_core::Mailbox
 glassmere-winit use MessageSender = glassmere_core::MessageSender
+glassmere-winit use RunError = error::RunError
 glassmere-testing   fn Harness::action(&mut self, id: NodeId, action: Action) -> bool [impl<S> Harness<S>]
 glassmere-testing   fn Harness::app(size: Size, app: A) -> Self [impl<A: App> Harness<A>]
 glassmere-testing   fn Harness::app_mut(&mut self) -> &mut A [impl<A: App> Harness<A>]
@@ -3230,11 +3254,21 @@ glassmere-devtools use InspectorResponse = inspector::InspectorResponse
 glassmere-devtools use LayerRow = model::LayerRow
 glassmere-devtools use Recorder = record::Recorder
 glassmere-devtools use Tab = model::Tab
-glassmere-image   fn Loader::finished(&self) -> impl Iterator<Item = (PathBuf, Result<Image, String>)> + '_
+glassmere-image   fn Loader::finished(&self) -> impl Iterator<Item = (PathBuf, Result<Image, ImageError>)> + '_
 glassmere-image   fn Loader::new(done: impl Fn() + Send + 'static) -> Self
 glassmere-image   fn Loader::request(&self, path: PathBuf)
-glassmere-image fn decode(bytes: &[u8]) -> Result<Image, String>
-glassmere-image fn load(path: &Path) -> Result<Image, String>
+glassmere-image   variant ImageError::Decode(Box<dyn Error + Send + Sync>)
+glassmere-image   variant ImageError::Empty
+glassmere-image   variant ImageError::File { path: PathBuf, source: Box<ImageError> }
+glassmere-image   variant ImageError::Io(std::io::Error)
+glassmere-image   variant ImageError::Panicked
+glassmere-image   variant ImageError::Svg(Box<dyn Error + Send + Sync>)
+glassmere-image   variant ImageError::TooLarge(String)
+glassmere-image enum ImageError #[derive(Debug)] #[non_exhaustive]
+glassmere-image fn decode(bytes: &[u8]) -> Result<Image, ImageError>
+glassmere-image fn load(path: &Path) -> Result<Image, ImageError>
+glassmere-image impl Error for ImageError
+glassmere-image impl fmt::Display for ImageError
 glassmere-image struct Loader (private fields)
 glassmere-win32   fn Caption::set_close(&self, button: Option<(i32, i32, i32, i32)>)
 glassmere-win32   fn Caption::set_maximize(&self, button: Option<(i32, i32, i32, i32)>)
@@ -3280,8 +3314,13 @@ glassmere-fluent impl std::fmt::Display for FluentError
 glassmere-fluent struct FluentError #[derive(Clone, Debug, Eq, PartialEq)] #[non_exhaustive]
 glassmere-fluent struct FluentMessages (private fields)
 glassmere-icu   fn IcuFormat::locale(&self) -> &str #[must_use]
-glassmere-icu   fn IcuFormat::new(locale: &str) -> Result<Self, String>
+glassmere-icu   fn IcuFormat::new(locale: &str) -> Result<Self, IcuError>
+glassmere-icu   variant IcuError::Format { what: &'static str, locale: String, source: Box<dyn Error + Send + Sync> }
+glassmere-icu   variant IcuError::Locale { locale: String, source: Box<dyn Error + Send + Sync> }
+glassmere-icu enum IcuError #[derive(Debug)] #[non_exhaustive]
+glassmere-icu impl Error for IcuError
 glassmere-icu impl LocaleFormat for IcuFormat
+glassmere-icu impl fmt::Display for IcuError
 glassmere-icu struct IcuFormat (private fields)
 glassmere-syntax   fn SyntectHighlighter::language(&self) -> &'static str #[must_use]
 glassmere-syntax   fn SyntectHighlighter::languages() -> Vec<&'static str> #[must_use]

@@ -312,5 +312,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ink: None,
             picking: false,
         },
-    )
+    )?;
+    Ok(())
 }

@@ -267,5 +267,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             save_to: (!smoke && !open).then_some(path),
             windows: Vec::new(),
         },
-    )
+    )?;
+    Ok(())
 }

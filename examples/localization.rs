@@ -156,5 +156,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             weight: 12.5,
             name: String::from("report.pdf"),
         },
-    )
+    )?;
+    Ok(())
 }

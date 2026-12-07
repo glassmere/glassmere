@@ -153,3 +153,26 @@ fn the_number_input_shows_and_reads_numbers_in_the_installed_locale() {
     assert_eq!(context.format_date(DAY, DateStyle::Long), "2026-09-21");
     assert_eq!(context.format_time(AFTERNOON, false), "14:05");
 }
+
+#[test]
+fn an_icu_error_names_the_text_and_keeps_the_cause() {
+    use glassmere_icu::IcuError;
+    use std::error::Error as _;
+
+    let error = IcuFormat::new("not a locale").err().unwrap();
+    assert!(matches!(error, IcuError::Locale { .. }));
+    assert!(
+        error
+            .to_string()
+            .starts_with("`not a locale` is not a locale: ")
+    );
+    assert!(error.source().is_some());
+
+    let failed = IcuError::Format {
+        what: "no date format",
+        locale: "xx".into(),
+        source: "no data".into(),
+    };
+    assert_eq!(failed.to_string(), "no date format for xx: no data");
+    assert_eq!(failed.source().unwrap().to_string(), "no data");
+}
