@@ -131,6 +131,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Image decoding is bounded. A 68-byte PNG that declared 2^20 by 2^20 pixels aborted the process, and one whose header made the pixel count overflow panicked. A file is now at most 256 MiB, a raster image at most 16384 pixels along a side and 256 MiB decoded, an SVG file at most 16 MiB (a vector image rasterizes within the same side and byte limits), and a file over a limit is an `Err`. A decoder that panics on a damaged file, such as `usvg` on an SVG filter with a huge `order`, is an `Err` for that file as well, where it ended the loader thread and left every later image loading forever. See [limitations](docs/limitations.md).
 - Drop-down lists, menus, popovers, tooltips and dialogs cast a shadow and have a 1 px edge in `popup_border`, and drop-down lists and menus are rounded, with rounded highlights. They were flat, so a white menu or tooltip in the light theme had no visible edge, and a popover over a dialog blended into it. A style's own shadow or border replaces them.
 - Changing a node that casts a shadow repaints as far as the shadow reaches. Only its box was repainted, so a shadow that changed or moved could leave a stale edge behind.
 - What a scroll area with a border scrolls is cut inside the border, as CSS cuts overflow at the padding box. It was cut at the outside of the box, so rows slid over the border at the top and bottom.
