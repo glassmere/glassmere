@@ -1913,6 +1913,7 @@ glassmere-core   variant UiEvent::PointerDown(Point)
 glassmere-core   variant UiEvent::PointerMoved(Point)
 glassmere-core   variant UiEvent::PointerUp(Point)
 glassmere-core   variant UiEvent::Scroll { delta_x: f32, delta_y: f32 }
+glassmere-core   variant UiEvent::SetNumber(f64)
 glassmere-core   variant UiEvent::Text(String)
 glassmere-core   variant Weekday::Friday
 glassmere-core   variant Weekday::Monday

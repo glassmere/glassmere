@@ -1088,3 +1088,27 @@ fn an_open_date_picker_puts_the_focus_on_the_day_under_its_cursor() {
     assert_eq!(node(panel).role(), Role::Dialog);
     assert!(node(context.root()).children().contains(&NodeId(panel.0)));
 }
+
+#[test]
+fn text_runs_of_editors_and_lines_far_along_still_have_ids_of_their_own() {
+    let id = |owner: u64, paragraph: usize, wrap: usize, piece: usize| {
+        run_id(CoreNodeId(owner), paragraph, wrap, piece).0
+    };
+    let ids = [
+        id(1, 0, 0, 0),
+        id((1 << 24) - 1, 0, 0, 0),
+        id(1 << 24, 0, 0, 0),
+        id((1 << 24) + 1, 0, 0, 0),
+        id(1 << 40, 0, 0, 0),
+        id(1, (1 << 22) - 1, 0, 0),
+        id(1, 1 << 22, 0, 0),
+        id(1, (1 << 22) + 1, 0, 0),
+        id(1, 0, 512, 0),
+        id(1, 0, 513, 0),
+        id(1, 0, 0, 256),
+        id(1, 0, 0, 257),
+    ];
+    let distinct: std::collections::HashSet<_> = ids.iter().collect();
+    assert_eq!(distinct.len(), ids.len());
+    assert!(ids.iter().all(|id| id & RUN_ID != 0), "no node has one");
+}

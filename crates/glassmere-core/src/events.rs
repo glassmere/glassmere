@@ -52,6 +52,13 @@ pub enum UiEvent {
     /// that assistive technology sends. A pointer click is not repeated as
     /// `Activate`: it reaches the widget as its pointer events.
     Activate,
+    /// Assistive technology set the widget's number, or stepped it up or
+    /// down: the number it asks for, kept within the `numeric` range of the
+    /// widget's semantics and, for a step, one `step` from the number the
+    /// widget showed. Nothing is sent to a widget whose semantics have no
+    /// `numeric` for a step. It is heard whatever `CustomWidget::input`
+    /// watches; the widget applies it as it does a key.
+    SetNumber(f64),
 }
 
 impl UiEvent {

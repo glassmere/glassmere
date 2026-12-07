@@ -12,17 +12,13 @@ use glassmere_core::{
 };
 use std::ops::Range;
 
-/// Text runs take ids no node of the tree has: the top bit, the editor they
-/// belong to, the paragraph, the wrapped line of the paragraph and the piece
-/// of the line. They name text, not a place in the list, so a line keeps its
-/// id when others scroll out of the declared window or are inserted around it.
-/// A part that does not fit its bits stops at the largest value, and runs
-/// that then share an id are left out.
+/// Text runs take ids no node of the tree has: the top bit and a hash of the
+/// editor they belong to, the paragraph, the wrapped line of the paragraph and
+/// the piece of the line. They name text, not a place in the list, so a line
+/// keeps its id when others scroll out of the declared window or are inserted
+/// around it. Two runs share an id only by a collision of the hash, and a run
+/// that repeats the one before it is left out.
 const RUN_ID: u64 = 1 << 63;
-const OWNER_BITS: u32 = 24;
-const PARAGRAPH_BITS: u32 = 22;
-const WRAP_BITS: u32 = 9;
-const PIECE_BITS: u32 = 8;
 
 /// The platform tree indexes the characters and word starts of a run in a
 /// byte, so a longer line is cut into several runs.
@@ -35,12 +31,18 @@ struct Run {
     characters: Range<usize>,
 }
 
+/// The finalizer of SplitMix64, which spreads every bit of `value` over the
+/// result.
+fn mix(value: u64) -> u64 {
+    let value = (value ^ value >> 30).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    let value = (value ^ value >> 27).wrapping_mul(0x94d0_49bb_1331_11eb);
+    value ^ value >> 31
+}
+
 fn run_id(owner: CoreNodeId, paragraph: usize, wrap: usize, piece: usize) -> NodeId {
-    let part = |value: u64, bits: u32| value.min((1 << bits) - 1);
-    let mut id = part(owner.0, OWNER_BITS);
-    id = id << PARAGRAPH_BITS | part(paragraph as u64, PARAGRAPH_BITS);
-    id = id << WRAP_BITS | part(wrap as u64, WRAP_BITS);
-    id = id << PIECE_BITS | part(piece as u64, PIECE_BITS);
+    let id = [paragraph, wrap, piece]
+        .into_iter()
+        .fold(mix(owner.0), |id, part| mix(id ^ part as u64));
     NodeId(RUN_ID | id)
 }
 

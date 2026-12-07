@@ -339,7 +339,6 @@ impl Context {
                 Some(self.dismiss(target))
             }
             Event::PointerDown | Event::PointerDownWithShift => {
-                self.dismiss_outside_popovers(self.pointer.hovered);
                 let id = self.pointer.hovered?;
                 if self.nodes[&id].kind != Kind::Dialog {
                     return None;
