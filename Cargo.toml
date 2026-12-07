@@ -86,6 +86,7 @@ sys-locale = "0.3.2"
 [workspace.lints.rust]
 unsafe_code = "forbid"
 
+# Copied by hand into the tables of glassmere-win32 and glassmere-allocations.
 [workspace.lints.clippy]
 all = "warn"
 must_use_candidate = "warn"

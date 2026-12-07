@@ -183,4 +183,8 @@ The desktop host creates its AccessKit adapter before showing the window, forwar
 
 Native activation/focus/scroll requests enter `Context::action`, including validation of disabled and removed targets; activation uses the same input queue as pointer/keyboard input, so it sends the widget's message. Semantic updates occur before surface acquisition, so occlusion or presentation timeouts do not suppress them. The root, each scroll container and each node that publishes text runs mark their platform node as clipping its children. The PowerShell scripts under `scripts/` drive Windows UI Automation against this bridge. What has and has not been checked on each platform, screen readers included, is in [limitations](limitations.md).
 
+## Long functions
+
+`clippy.toml` limits a function to 100 lines. The functions that were longer when the limit came in carry `#[expect(clippy::too_many_lines, reason = "to be split, see docs/architecture.md")]`; the `expect` fails the build once a function is short enough, so each one is removed when its function is split. Most are one flat `match` over event or node kinds, one declaration of a gallery (`view` in an example) or one long test scenario. Split a function by lifting each arm or section that reads and writes the same few values into a helper next to it. New code is split, not excused.
+
 Related: [state](state.md), [styling](styling.md), [text](text.md), [platform](platform.md), [renderers](renderers.md), [performance](performance.md), [accessibility](accessibility.md).
