@@ -375,7 +375,10 @@ impl Application {
             ..normal
         };
         if let Err(error) = crate::window_memory::save(path, &remembered) {
-            tracing::warn!("window state not saved to {}: {error}", path.display());
+            crate::report(format_args!(
+                "glassmere: window state not saved to {}: {error}",
+                path.display()
+            ));
         }
     }
 
@@ -412,7 +415,7 @@ impl Application {
                 height: size.height as f32 / scale,
             });
         if let Err(error) = hot::save(window, &text) {
-            tracing::warn!("hot state not saved: {error}");
+            crate::report(format_args!("hot state not saved: {error}"));
         }
     }
 }

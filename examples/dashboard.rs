@@ -550,6 +550,7 @@ impl Dashboard {
     }
 
     fn tile(
+        &self,
         ui: &mut Ui<'_, Msg>,
         caption: &str,
         value: String,
@@ -608,7 +609,7 @@ impl Dashboard {
         ui.row(
             Style::default().width(Length::Percent(1.0)).gap(12.0),
             |ui| {
-                Self::tile(
+                self.tile(
                     ui,
                     "Orders shown",
                     grouped(shown as u64),
@@ -616,7 +617,7 @@ impl Dashboard {
                     share(shown as f64, self.orders.all.len() as f64),
                     theme.accent,
                 );
-                Self::tile(
+                self.tile(
                     ui,
                     "Revenue shown",
                     money(self.orders.revenue),
@@ -635,7 +636,7 @@ impl Dashboard {
                     ),
                     theme.accent,
                 );
-                Self::tile(
+                self.tile(
                     ui,
                     "Events",
                     grouped(self.stats.events),
@@ -643,7 +644,7 @@ impl Dashboard {
                     share(rate_now as f64, 200.0),
                     Color::rgb(78, 160, 220),
                 );
-                Self::tile(
+                self.tile(
                     ui,
                     "Error rate",
                     format!("{:.1}%", 100.0 * error_rate),
@@ -655,7 +656,7 @@ impl Dashboard {
                         Color::rgb(76, 175, 120)
                     },
                 );
-                Self::tile(
+                self.tile(
                     ui,
                     "Latency",
                     format!("{:.0} ms", self.stats.latency),

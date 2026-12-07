@@ -56,8 +56,9 @@ impl BitmapFont {
     ///
     /// # Panics
     ///
-    /// Panics when the arguments break the rules above. In a `static` that is a
-    /// compile error.
+    /// Panics when the arguments break the rules above, when `width` or
+    /// `height` is zero, or when `ascent` is larger than `height`. In a
+    /// `static` that is a compile error.
     #[must_use]
     pub const fn new(
         width: u8,

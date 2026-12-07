@@ -393,7 +393,7 @@ struct DatePickerField {
 
 impl DatePickerField {
     /// The calendar in the popup, while it is open.
-    fn grid(field: NodeRef<'_>) -> Option<NodeRef<'_>> {
+    fn grid<'a>(&self, field: NodeRef<'a>) -> Option<NodeRef<'a>> {
         field
             .popup_open()
             .then(|| field.child("$popup")?.child("$grid"))
@@ -421,7 +421,7 @@ impl WidgetKind for DatePickerField {
 
     /// The day the keys act on, while the popup is open.
     fn active_descendant(&self, this: NodeRef<'_>) -> Option<NodeId> {
-        let grid = Self::grid(this)?;
+        let grid = self.grid(this)?;
         grid.widget::<CalendarGrid>()?.active_descendant(grid)
     }
 
@@ -435,7 +435,7 @@ impl WidgetKind for DatePickerField {
                 None
             }
             _ => {
-                let grid = Self::grid(cx.this())?.id();
+                let grid = self.grid(cx.this())?.id();
                 cx.forward_key(grid, key)
             }
         }

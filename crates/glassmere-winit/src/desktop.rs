@@ -856,9 +856,9 @@ impl Desktop {
             let mut shared = state.renderer.borrow_mut();
             for font in &options.fonts {
                 if shared.renderer.text_system().add_font(font) == 0 {
-                    tracing::warn!(
-                        "a font in AppOptions::fonts is not a font file that can be read"
-                    );
+                    crate::report(format_args!(
+                        "glassmere: a font in AppOptions::fonts is not a font file that can be read"
+                    ));
                 }
             }
             drop(shared);

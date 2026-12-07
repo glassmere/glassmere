@@ -30,16 +30,12 @@ impl ImageFiles {
     }
 
     /// Hands finished loads to the context before a declaration.
-    #[cfg_attr(
-        not(feature = "images"),
-        expect(clippy::unused_self, reason = "only the `images` feature loads files")
-    )]
     pub fn deliver(&mut self, context: &mut Context) {
         #[cfg(feature = "images")]
         if let Some(loader) = &self.loader {
             for (path, image) in loader.finished() {
                 if let Err(error) = &image {
-                    tracing::warn!("image not loaded: {error}");
+                    crate::report(format_args!("image not loaded: {error}"));
                 }
                 self.pending.remove(&path);
                 context.set_image_file(&path, image);

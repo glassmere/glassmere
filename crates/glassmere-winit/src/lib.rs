@@ -29,6 +29,16 @@ use reduced_motion::FOLLOW_SYSTEM_MOTION;
 use startup::STARTED;
 use std::{error::Error, path::PathBuf, sync::atomic::Ordering, time::Instant};
 
+/// Writes a problem to standard error, where a developer sees it in an
+/// application that collects no `tracing` events.
+#[expect(
+    clippy::print_stderr,
+    reason = "a failed reload or a fall back has to show without a subscriber"
+)]
+pub(crate) fn report(message: std::fmt::Arguments<'_>) {
+    eprintln!("{message}");
+}
+
 /// What an application draws itself, registered once the window's renderer
 /// exists. Inside it, `Renderer::set_custom_draw` takes a callback for an id,
 /// and a `Primitive::Custom` with that id in a `CustomWidget` is where it

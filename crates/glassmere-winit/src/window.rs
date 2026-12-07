@@ -158,7 +158,9 @@ impl WindowState {
             // Painting without an adapter is slower, and it is how the
             // application runs at all on a machine whose drivers cannot.
             Err(error) => {
-                tracing::warn!("{error}. Falling back to the CPU renderer.");
+                crate::report(format_args!(
+                    "glassmere: {error}. Falling back to the CPU renderer."
+                ));
                 Self::cpu(window, Self::display(event_loop)?, None)
             }
         }

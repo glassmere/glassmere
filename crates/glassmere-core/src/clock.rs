@@ -14,10 +14,6 @@ impl Instant {
         Self
     }
 
-    #[expect(
-        clippy::unused_self,
-        reason = "the same call as on `std::time::Instant`"
-    )]
     pub(crate) fn elapsed(&self) -> core::time::Duration {
         core::time::Duration::ZERO
     }

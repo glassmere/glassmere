@@ -72,7 +72,6 @@ mod form {
     }
 
     impl Form {
-        #[expect(clippy::unused_self, reason = "the snippet is the one in the docs")]
         fn send(&mut self) {}
     }
 
@@ -391,11 +390,9 @@ mod dial {
     }
     pub struct Dial;
     impl Dial {
-        #[expect(clippy::unused_self, reason = "the snippet is the one in the docs")]
         fn paint(&self, input: &WidgetInput, face: Color, ring: Color) -> Vec<Primitive> {
             Vec::new()
         }
-        #[expect(clippy::unused_self, reason = "the snippet is the one in the docs")]
         fn apply(&mut self, event: &UiEvent) {}
 
         pub fn view<M: Clone + 'static>(

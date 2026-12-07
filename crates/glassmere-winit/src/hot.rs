@@ -461,7 +461,7 @@ pub(crate) fn follow(
     let sheet = match install_stylesheet(stylesheet, poller, context, now) {
         Ok(installed) => installed,
         Err(error) => {
-            tracing::warn!("stylesheet not reloaded: {error}");
+            crate::report(format_args!("stylesheet not reloaded: {error}"));
             failed = true;
             false
         }
@@ -475,7 +475,7 @@ pub(crate) fn follow(
     let mut changed = false;
     for (path, content) in loaded {
         if let Err(error) = &content {
-            tracing::warn!("watched file not loaded: {error}");
+            crate::report(format_args!("watched file not loaded: {error}"));
         }
         changed |= context.set_watched_file(&path, content);
     }
@@ -504,7 +504,7 @@ pub(crate) fn load_fresh(
     for path in fresh {
         if let Some(content) = poller.changed(&path) {
             if let Err(error) = &content {
-                tracing::warn!("watched file not loaded: {error}");
+                crate::report(format_args!("watched file not loaded: {error}"));
             }
             context.set_watched_file(&path, content);
             loaded = true;

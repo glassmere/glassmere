@@ -724,7 +724,7 @@ impl Ide {
             .collect()
     }
 
-    fn welcome(ui: &mut Ui<'_, Msg>) {
+    fn welcome(&self, ui: &mut Ui<'_, Msg>) {
         let muted = ui.theme().text_muted;
         let body = Style::default()
             .wrap(TextWrap::Word)
@@ -912,7 +912,7 @@ impl Ide {
 
     fn panel(&self, ui: &mut Ui<'_, Msg>, id: &str) {
         match id {
-            "welcome" => Self::welcome(ui),
+            "welcome" => self.welcome(ui),
             "explorer" => self.tree(ui),
             "problems" => self.problems(ui),
             "outline" => self.outline(ui),
