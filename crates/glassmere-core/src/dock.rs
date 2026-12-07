@@ -970,7 +970,8 @@ impl DockLayout {
     /// starts a comment that runs to the end of the line; a lone `/` is an
     /// error. See the module documentation for an example. The result is
     /// normalized, so duplicate panel ids and out-of-range numbers are
-    /// repaired. Returns a [`DockLayoutError`] naming the line of the problem;
+    /// repaired. Splits may nest 64 levels deep. Returns a [`DockLayoutError`]
+    /// naming the line of the problem;
     /// a problem in the characters (an unclosed string, a bad escape, a lone
     /// `/`) is reported before any problem in the structure, wherever each is.
     pub fn parse(text: &str) -> Result<Self, DockLayoutError> {
@@ -978,6 +979,7 @@ impl DockLayout {
             tokens: tokenize(text)?,
             position: 0,
             last_line: text.lines().count().max(1),
+            depth: 0,
         };
         parser.word("dock")?;
         parser.word("v1")?;
@@ -1130,10 +1132,16 @@ fn tokenize(text: &str) -> Result<Vec<(usize, Token)>, DockLayoutError> {
     Ok(tokens)
 }
 
+/// How many splits the text form may nest. Each level is a recursive call
+/// here and in everything that walks the tree afterwards.
+const MAX_DEPTH: usize = 64;
+
 struct Parser {
     tokens: Vec<(usize, Token)>,
     position: usize,
     last_line: usize,
+    /// The splits being read, outermost first.
+    depth: usize,
 }
 
 impl Parser {
@@ -1209,15 +1217,23 @@ impl Parser {
                     }
                 };
                 let fraction = self.number()?;
+                if self.depth >= MAX_DEPTH {
+                    return fail(
+                        line,
+                        format!("splits are nested more than {MAX_DEPTH} levels deep"),
+                    );
+                }
                 self.open()?;
                 if self.closes() {
                     return fail(line, "a split needs two children");
                 }
+                self.depth += 1;
                 let first = self.node()?;
                 if self.closes() {
                     return fail(line, "a split needs two children");
                 }
                 let second = self.node()?;
+                self.depth -= 1;
                 self.close()?;
                 Ok(DockNode::Split {
                     axis,

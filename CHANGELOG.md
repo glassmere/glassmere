@@ -198,6 +198,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A markup `slider` whose `min` is not a number, such as `0 / 0` or the text `nan`, no longer panics in a `clamp`; the slider's own check of its bounds handles it, as for a slider in Rust.
 - `StyleSheet::parse` skips a UTF-8 byte order mark at the start of the text, as the markup parser does; a sheet saved by Notepad failed on its first line.
 - `StyleSheet::parse` returns an error for rules nested more than 16 levels deep and for `var()` fallbacks nested more than 16 levels deep, which overflowed the stack, and for a value of more than 65,536 bytes once `var()` is replaced, which a few short lines could grow to gigabytes.
+- `DockLayout::parse` returns an error for splits nested more than 64 levels deep; a few thousand levels overflowed the stack.
 
 ## [0.1.9] - 2026-11-29
 

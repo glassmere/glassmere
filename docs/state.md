@@ -215,7 +215,7 @@ window 1 640 480 {
 }
 ```
 
-`tabs` takes the active index and the panel ids; `split` an axis and the fraction given to the first child. `float x y width height` holds one `tabs` group and `window id width height` a split or tabs node of its own. Parsing drops duplicate panel ids. `//` starts a comment. A malformed file is a `DockLayoutError` naming the line. `retain_panels(keep)` drops the ids that `keep` rejects, such as ones the application no longer has. Opening a detached window is the application's job: see `examples/docking.rs`, which opens an OS window for each `layout.windows` entry and calls `redock` when one closes.
+`tabs` takes the active index and the panel ids; `split` an axis and the fraction given to the first child. `float x y width height` holds one `tabs` group and `window id width height` a split or tabs node of its own. Parsing drops duplicate panel ids. `//` starts a comment. Splits may nest 64 levels deep. A malformed file, or one nested deeper, is a `DockLayoutError` naming the line. `retain_panels(keep)` drops the ids that `keep` rejects, such as ones the application no longer has. Opening a detached window is the application's job: see `examples/docking.rs`, which opens an OS window for each `layout.windows` entry and calls `redock` when one closes.
 
 ## State that outlives the process
 
