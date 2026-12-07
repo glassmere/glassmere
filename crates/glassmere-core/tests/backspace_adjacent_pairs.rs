@@ -2,6 +2,8 @@
 //! the pairs of two neighbours may share a character, as in a run of three
 //! quotes; the shared character goes once and nothing else is touched.
 
+#![cfg(feature = "std")]
+
 use glassmere_core::TextDocument;
 
 /// A document with a caret at each offset of `carets`.
