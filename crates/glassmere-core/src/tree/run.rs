@@ -27,10 +27,6 @@ impl Context {
 
     /// Runs the view once and brings the tree, layout and scene up to date
     /// with it. The handlers it declares are left in `handlers`.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "to be split, see docs/architecture.md"
-    )]
     pub(super) fn declare<M: 'static>(
         &mut self,
         size: Size,
@@ -57,16 +53,7 @@ impl Context {
         let mut focus = None;
         let mut host = crate::ui::HostOutbox::default();
         let mut layers = Vec::new();
-        // What reached the nodes is in the maps the declaration reads, or
-        // was resolved into messages already.
-        self.queued.clear();
-        self.observed_new.borrow_mut().clear();
-        self.bound_new.borrow_mut().clear();
-        self.view_stale = false;
-        self.view_stale_handled = false;
-        self.reading_scroll.set(false);
-        core::mem::swap(self.viewports.get_mut(), &mut self.last_viewports);
-        self.viewports.get_mut().clear();
+        self.begin_declaration();
         self.mark_awaiting(clicks.iter().chain(updates.keys()).copied().collect());
         self.skipped.set(0);
         self.declared.set(0);
@@ -114,15 +101,7 @@ impl Context {
         for message in refused {
             self.misuse(None, message);
         }
-        let mut dialog_keys = HashSet::new();
-        for layer in layers {
-            if dialog_keys.insert(layer.key.clone()) {
-                elements.push(layer);
-            } else {
-                host.misuse
-                    .push((None, format!("duplicate dialog key: {:?}", layer.key)));
-            }
-        }
+        append_layers(&mut elements, layers, &mut host);
         self.style_warnings = warnings;
         // After the view, so the graph holds what this frame read.
         self.state_graph = observed
@@ -152,6 +131,20 @@ impl Context {
         self.stats.elements = self.declared.get();
         self.stats.element_bytes = self.declared_bytes.get();
         self.paint_and_finish(size, measurer);
+    }
+
+    /// Forgets what the last declaration left in the maps the next one reads.
+    fn begin_declaration(&mut self) {
+        // What reached the nodes is in the maps the declaration reads, or
+        // was resolved into messages already.
+        self.queued.clear();
+        self.observed_new.borrow_mut().clear();
+        self.bound_new.borrow_mut().clear();
+        self.view_stale = false;
+        self.view_stale_handled = false;
+        self.reading_scroll.set(false);
+        core::mem::swap(self.viewports.get_mut(), &mut self.last_viewports);
+        self.viewports.get_mut().clear();
     }
 
     /// Paints what is dirty and closes the frame's statistics.
@@ -517,10 +510,6 @@ impl Context {
         self.stats.paint = paint_started.elapsed();
     }
 
-    #[expect(
-        clippy::too_many_lines,
-        reason = "to be split, see docs/architecture.md"
-    )]
     pub(super) fn reconcile(
         &mut self,
         parent: NodeId,
@@ -612,22 +601,7 @@ impl Context {
             }
         }
         self.give_spare(elements);
-        // Without the map every element matched in place, and the children
-        // left over are those that follow them. With it they are the ones it
-        // still holds, in the order they had among the old children: the
-        // order of a table is not the same from one run to the next.
-        let unmatched: Vec<NodeId> = match available {
-            Some(available) => old_children[matched_in_place.min(old_children.len())..]
-                .iter()
-                .filter(|id| {
-                    self.nodes
-                        .get(*id)
-                        .is_some_and(|node| available.get(&node.key) == Some(*id))
-                })
-                .copied()
-                .collect(),
-            None => old_children[total.min(old_children.len())..].to_vec(),
-        };
+        let unmatched = self.unmatched_children(available, &old_children, matched_in_place, total);
         for id in unmatched {
             // A dock panel another parent claimed is no longer a child here.
             if self
@@ -650,6 +624,32 @@ impl Context {
             self.leave_dock(outer);
         }
         self.diagnose_children(parent, created_here, removed_here);
+    }
+
+    /// The old children that nothing declared matched.
+    fn unmatched_children(
+        &self,
+        available: Option<crate::collections::KeyMap<NodeId>>,
+        old_children: &[NodeId],
+        matched_in_place: usize,
+        total: usize,
+    ) -> Vec<NodeId> {
+        // Without the map every element matched in place, and the children
+        // left over are those that follow them. With it they are the ones it
+        // still holds, in the order they had among the old children: the
+        // order of a table is not the same from one run to the next.
+        match available {
+            Some(available) => old_children[matched_in_place.min(old_children.len())..]
+                .iter()
+                .filter(|id| {
+                    self.nodes
+                        .get(*id)
+                        .is_some_and(|node| available.get(&node.key) == Some(*id))
+                })
+                .copied()
+                .collect(),
+            None => old_children[total.min(old_children.len())..].to_vec(),
+        }
     }
 
     /// The content of the panel `element` declares, when the dock being
@@ -744,10 +744,6 @@ impl Context {
     /// noting what changed. Returns the element's children. The kind, style
     /// and editor are changed only here and in `create_node`, and only by a
     /// declaration: see `Preparing::valid`.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "to be split, see docs/architecture.md"
-    )]
     fn update_node(
         &mut self,
         id: NodeId,
@@ -755,98 +751,11 @@ impl Context {
         resolved: ResolvedText,
         measurer: &mut impl TextMeasurer,
     ) -> Vec<Element> {
-        let frame = self.frame;
         self.attach_bound(id, element.seq);
+        let (style_same, paint_changed, text_changed) =
+            self.note_differences(id, element, &resolved);
+        self.remeasure(id, element, &resolved, text_changed, measurer);
         let node = live_mut(&mut self.nodes, id);
-        // Declared again: observed now is what this declaration read.
-        node.observed.set(node.observing.take());
-        // Most nodes are declared as they were. Each of these comparisons
-        // is made once, and what follows from two things being equal is not
-        // computed to find that out again: a style that is the same lays
-        // out the same, and text resolved the same has the same text style.
-        let style_same = node.style == element.style;
-        let control_same = node.control == element.control;
-        let resolved_same = node.resolved == resolved;
-        let text_same = node.text == element.text;
-        let paint_changed = !text_same
-            || !style_same
-            || !resolved_same
-            || node.enabled != element.enabled
-            || node.custom != element.custom
-            || !control_same;
-        // Colors repaint; only font and wrapping changes re-measure.
-        let text_style_same = (resolved_same && node.style.wrap == element.style.wrap)
-            || node.text_style() == resolved.text_style(element.style.wrap);
-        let text_changed = !text_same
-            || !text_style_same
-            // Bold, italic and code runs change advances without changing the text.
-            || (element.kind == Kind::RichText && !control_same)
-            // Room for an icon is measured with the text.
-            || (!control_same && node.control.lead() != element.control.lead());
-        let mut changed = Dirty::empty();
-        if paint_changed {
-            changed |= Dirty::PAINT;
-        }
-        if text_changed {
-            changed |= Dirty::TEXT;
-        }
-        if !style_same {
-            changed |= Dirty::STYLE;
-        }
-        if !style_same && node.style.layout(Flow::Column) != element.style.layout(Flow::Column) {
-            changed |= Dirty::LAYOUT;
-        }
-        if node.enabled != element.enabled || !control_same || node.tooltip != element.tooltip {
-            changed |= Dirty::ACCESSIBILITY;
-        }
-        // The error outline is painted from it.
-        if node.field != element.field {
-            changed |= Dirty::ACCESSIBILITY | Dirty::PAINT;
-        }
-        if node.tooltip != element.tooltip {
-            self.pending |= Dirty::ACCESSIBILITY;
-            // The bubble on show is drawn from it.
-            if self.tooltip.is_some_and(|(owner, _)| owner == id) {
-                self.pending |= Dirty::PAINT;
-            }
-        }
-        if !changed.is_empty() {
-            node.changed = changed;
-            node.changed_frame = frame;
-        }
-        if text_changed && element.kind.text_leaf() {
-            let measured =
-                Measurement::leaf(element, resolved.text_style(element.style.wrap), measurer);
-            self.stats.text_measures += 1;
-            if self.layout.get_node_context(node.layout_id) != Some(&measured) {
-                self.layout
-                    .set_node_context(node.layout_id, Some(measured))
-                    .expect(TAFFY_NODE);
-                self.pending |= Dirty::LAYOUT;
-                self.diagnostic.layout_cause.get_or_insert(id);
-            }
-            self.pending |= Dirty::TEXT | Dirty::PAINT | Dirty::ACCESSIBILITY;
-        }
-        if node.custom != element.custom {
-            if let Some(widget) = &element.custom
-                && self.layout.get_node_context(node.layout_id)
-                    != Some(&Measurement::fixed(widget.size))
-            {
-                self.layout
-                    .set_node_context(node.layout_id, Some(Measurement::fixed(widget.size)))
-                    .expect(TAFFY_NODE);
-                self.pending |= Dirty::LAYOUT;
-            }
-            self.pending |= Dirty::PAINT | Dirty::ACCESSIBILITY;
-        }
-        if let Some(measured) = Measurement::image(element)
-            && self.layout.get_node_context(node.layout_id) != Some(&measured)
-        {
-            self.layout
-                .set_node_context(node.layout_id, Some(measured))
-                .expect(TAFFY_NODE);
-            self.pending |= Dirty::LAYOUT;
-        }
         // The layout style comes from the style, the kind, the direction
         // and, for a text leaf that anchors an overlay, its measured size.
         // With none of those changed it is the one the layout already has.
@@ -914,23 +823,7 @@ impl Context {
             node.scroll.offset = offset;
             self.geometry_dirty = true;
         }
-        if let Control::TextInput {
-            value, password, ..
-        } = &element.control
-        {
-            let editor = node
-                .editor
-                .get_or_insert_with(|| Box::new(Editor::new(value)));
-            editor.synchronize(value);
-            editor.masked = *password && !editor.revealed;
-        }
-        if matches!(element.control, Control::SelectableText) {
-            node.editor
-                .get_or_insert_with(|| Box::new(Editor::block(&node.text)))
-                .synchronize(&node.text);
-        } else if node.kind == Kind::Label {
-            node.editor = None;
-        }
+        sync_editor(node, element);
         // The rows of a suggestion list draw what of them was typed.
         let retyped = matches!(
             (&node.control, &element.control),
@@ -958,13 +851,125 @@ impl Context {
         core::mem::take(&mut element.children)
     }
 
+    /// Compares what was declared for a node with what it has, and notes what
+    /// changed. Returns whether the style is the same, whether what the node
+    /// paints changed, and whether its text changed.
+    fn note_differences(
+        &mut self,
+        id: NodeId,
+        element: &Element,
+        resolved: &ResolvedText,
+    ) -> (bool, bool, bool) {
+        let frame = self.frame;
+        let node = live_mut(&mut self.nodes, id);
+        // Declared again: observed now is what this declaration read.
+        node.observed.set(node.observing.take());
+        // Most nodes are declared as they were. Each of these comparisons
+        // is made once, and what follows from two things being equal is not
+        // computed to find that out again: a style that is the same lays
+        // out the same, and text resolved the same has the same text style.
+        let style_same = node.style == element.style;
+        let control_same = node.control == element.control;
+        let resolved_same = node.resolved == *resolved;
+        let text_same = node.text == element.text;
+        let paint_changed = !text_same
+            || !style_same
+            || !resolved_same
+            || node.enabled != element.enabled
+            || node.custom != element.custom
+            || !control_same;
+        // Colors repaint; only font and wrapping changes re-measure.
+        let text_style_same = (resolved_same && node.style.wrap == element.style.wrap)
+            || node.text_style() == resolved.text_style(element.style.wrap);
+        let text_changed = !text_same
+            || !text_style_same
+            // Bold, italic and code runs change advances without changing the text.
+            || (element.kind == Kind::RichText && !control_same)
+            // Room for an icon is measured with the text.
+            || (!control_same && node.control.lead() != element.control.lead());
+        let mut changed = Dirty::empty();
+        if paint_changed {
+            changed |= Dirty::PAINT;
+        }
+        if text_changed {
+            changed |= Dirty::TEXT;
+        }
+        if !style_same {
+            changed |= Dirty::STYLE;
+        }
+        if !style_same && node.style.layout(Flow::Column) != element.style.layout(Flow::Column) {
+            changed |= Dirty::LAYOUT;
+        }
+        if node.enabled != element.enabled || !control_same || node.tooltip != element.tooltip {
+            changed |= Dirty::ACCESSIBILITY;
+        }
+        // The error outline is painted from it.
+        if node.field != element.field {
+            changed |= Dirty::ACCESSIBILITY | Dirty::PAINT;
+        }
+        if node.tooltip != element.tooltip {
+            self.pending |= Dirty::ACCESSIBILITY;
+            // The bubble on show is drawn from it.
+            if self.tooltip.is_some_and(|(owner, _)| owner == id) {
+                self.pending |= Dirty::PAINT;
+            }
+        }
+        if !changed.is_empty() {
+            node.changed = changed;
+            node.changed_frame = frame;
+        }
+        (style_same, paint_changed, text_changed)
+    }
+
+    /// Gives the layout a new measure for a node whose text, custom widget or image
+    /// changed.
+    fn remeasure(
+        &mut self,
+        id: NodeId,
+        element: &Element,
+        resolved: &ResolvedText,
+        text_changed: bool,
+        measurer: &mut impl TextMeasurer,
+    ) {
+        let node = &self.nodes[&id];
+        if text_changed && element.kind.text_leaf() {
+            let measured =
+                Measurement::leaf(element, resolved.text_style(element.style.wrap), measurer);
+            self.stats.text_measures += 1;
+            if self.layout.get_node_context(node.layout_id) != Some(&measured) {
+                self.layout
+                    .set_node_context(node.layout_id, Some(measured))
+                    .expect(TAFFY_NODE);
+                self.pending |= Dirty::LAYOUT;
+                self.diagnostic.layout_cause.get_or_insert(id);
+            }
+            self.pending |= Dirty::TEXT | Dirty::PAINT | Dirty::ACCESSIBILITY;
+        }
+        if node.custom != element.custom {
+            if let Some(widget) = &element.custom
+                && self.layout.get_node_context(node.layout_id)
+                    != Some(&Measurement::fixed(widget.size))
+            {
+                self.layout
+                    .set_node_context(node.layout_id, Some(Measurement::fixed(widget.size)))
+                    .expect(TAFFY_NODE);
+                self.pending |= Dirty::LAYOUT;
+            }
+            self.pending |= Dirty::PAINT | Dirty::ACCESSIBILITY;
+        }
+        if let Some(measured) = Measurement::image(element)
+            && self.layout.get_node_context(node.layout_id) != Some(&measured)
+        {
+            self.layout
+                .set_node_context(node.layout_id, Some(measured))
+                .expect(TAFFY_NODE);
+            self.pending |= Dirty::LAYOUT;
+        }
+    }
+
     /// Creates the node for an element declared for the first time.
     /// Returns its identity and the element's children. Only a declaration
     /// does this: see `Preparing::valid`.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "to be split, see docs/architecture.md"
-    )]
     fn create_node(
         &mut self,
         parent: NodeId,
@@ -972,20 +977,7 @@ impl Context {
         resolved: ResolvedText,
         measurer: &mut impl TextMeasurer,
     ) -> (NodeId, Vec<Element>) {
-        let measured = if let Some(widget) = &element.custom {
-            Measurement::fixed(widget.size)
-        } else if element.kind.text_leaf() {
-            self.stats.text_measures += 1;
-            Measurement::leaf(&element, resolved.text_style(element.style.wrap), measurer)
-        } else {
-            Measurement::image(&element).unwrap_or(Measurement::fixed(Size::default()))
-        };
-        let mut leaf_style = layout_style(&element.style, element.kind, resolved.direction);
-        anchor_minimum(&mut leaf_style, &element, measured.size);
-        let layout_id = self
-            .layout
-            .new_leaf_with_context(leaf_style, measured)
-            .expect("Taffy adds a leaf without failing");
+        let layout_id = self.new_leaf(&element, &resolved, measurer);
         let id = NodeId(self.next_id);
         self.next_id = self
             .next_id
@@ -1000,30 +992,8 @@ impl Context {
         if element.control.tab().is_some_and(|(_, selected)| selected) {
             self.reveal_tabs.push(id);
         }
-        let editor = match &element.control {
-            Control::TextInput {
-                value, password, ..
-            } => {
-                let mut editor = Editor::new(value);
-                editor.masked = *password;
-                Some(Box::new(editor))
-            }
-            Control::SelectableText => Some(Box::new(Editor::block(&element.text))),
-            _ => None,
-        };
-        self.z_count += usize::from(element.style.z_index != 0);
-        if element.kind == Kind::Popover {
-            self.popover_count += 1;
-        }
-        if element.kind == Kind::Popup {
-            self.popup_count += 1;
-        }
-        if element.kind == Kind::TextArea {
-            self.text_area_count += 1;
-        }
-        if element.kind == Kind::RichEditor {
-            self.rich_editor_count += 1;
-        }
+        let editor = new_editor(&element);
+        self.count_created(&element);
         self.nodes.insert(
             id,
             Node {
@@ -1099,6 +1069,45 @@ impl Context {
         self.stats.created += 1;
         self.pending |= Dirty::all();
         (id, element.children)
+    }
+
+    /// A leaf in the layout for a new node, measured as its element says.
+    fn new_leaf(
+        &mut self,
+        element: &Element,
+        resolved: &ResolvedText,
+        measurer: &mut impl TextMeasurer,
+    ) -> taffy::NodeId {
+        let measured = if let Some(widget) = &element.custom {
+            Measurement::fixed(widget.size)
+        } else if element.kind.text_leaf() {
+            self.stats.text_measures += 1;
+            Measurement::leaf(element, resolved.text_style(element.style.wrap), measurer)
+        } else {
+            Measurement::image(element).unwrap_or(Measurement::fixed(Size::default()))
+        };
+        let mut leaf_style = layout_style(&element.style, element.kind, resolved.direction);
+        anchor_minimum(&mut leaf_style, element, measured.size);
+        self.layout
+            .new_leaf_with_context(leaf_style, measured)
+            .expect("Taffy adds a leaf without failing")
+    }
+
+    /// Counts a new node among what is counted by its kind and its z-index.
+    fn count_created(&mut self, element: &Element) {
+        self.z_count += usize::from(element.style.z_index != 0);
+        if element.kind == Kind::Popover {
+            self.popover_count += 1;
+        }
+        if element.kind == Kind::Popup {
+            self.popup_count += 1;
+        }
+        if element.kind == Kind::TextArea {
+            self.text_area_count += 1;
+        }
+        if element.kind == Kind::RichEditor {
+            self.rich_editor_count += 1;
+        }
     }
 
     /// Gives `parent` its new list of children, in the tree and in Taffy.
@@ -1253,6 +1262,63 @@ impl Context {
         }) {
             self.cancel_drag();
         }
+    }
+}
+
+/// Adds the dialogs the view declared to `elements`, one for each key; a key
+/// declared twice is reported as misuse.
+fn append_layers(
+    elements: &mut Vec<Element>,
+    layers: Vec<Element>,
+    host: &mut crate::ui::HostOutbox,
+) {
+    let mut dialog_keys = HashSet::new();
+    for layer in layers {
+        if dialog_keys.insert(layer.key.clone()) {
+            elements.push(layer);
+        } else {
+            host.misuse
+                .push((None, format!("duplicate dialog key: {:?}", layer.key)));
+        }
+    }
+}
+
+/// Brings the editor of a node up to date with the control declared for it: a
+/// text field's editor takes the declared value, a selectable text has one,
+/// and a label has none.
+fn sync_editor(node: &mut Node, element: &Element) {
+    if let Control::TextInput {
+        value, password, ..
+    } = &element.control
+    {
+        let editor = node
+            .editor
+            .get_or_insert_with(|| Box::new(Editor::new(value)));
+        editor.synchronize(value);
+        editor.masked = *password && !editor.revealed;
+    }
+    if matches!(element.control, Control::SelectableText) {
+        node.editor
+            .get_or_insert_with(|| Box::new(Editor::block(&node.text)))
+            .synchronize(&node.text);
+    } else if node.kind == Kind::Label {
+        node.editor = None;
+    }
+}
+
+/// The editor a new node starts with: a text field's, holding its value, or a
+/// selectable text's.
+fn new_editor(element: &Element) -> Option<Box<Editor>> {
+    match &element.control {
+        Control::TextInput {
+            value, password, ..
+        } => {
+            let mut editor = Editor::new(value);
+            editor.masked = *password;
+            Some(Box::new(editor))
+        }
+        Control::SelectableText => Some(Box::new(Editor::block(&element.text))),
+        _ => None,
     }
 }
 
