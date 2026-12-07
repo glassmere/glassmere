@@ -224,6 +224,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `StyleSheet::parse` skips a UTF-8 byte order mark at the start of the text, as the markup parser does; a sheet saved by Notepad failed on its first line.
 - `StyleSheet::parse` returns an error for rules and `var()` fallbacks nested more than 16 levels deep, which overflowed the stack, for a value of more than 65,536 bytes once `var()` is replaced, which a few short lines could grow to gigabytes, and for variables that hold more than 1 MiB together, which a line copying a large variable grew by 64 KiB each.
 - `DockLayout::parse` returns an error for splits nested more than 64 levels deep; a few thousand levels overflowed the stack.
+- A label whose `text_overflow` changes from `Ellipsis` to `Clip`, or that starts to wrap, draws its whole text again; it kept drawing the cut it had.
 
 ## [0.1.9] - 2026-11-29
 
