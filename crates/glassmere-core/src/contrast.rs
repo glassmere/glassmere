@@ -39,7 +39,10 @@ const PAIRS: [(&str, &str, f32); 27] = [
     ("focus", "surface", MIN_NON_TEXT_CONTRAST),
     ("focus", "control", MIN_NON_TEXT_CONTRAST),
     // The groove of a progress bar and a slider, the body of a switch that is
-    // off and the edge of a field show what state a control is in.
+    // off and the edge of a field show what state a control is in. In the
+    // light theme this puts the accent fill on the groove at about 1.7:1:
+    // 3:1 on the window and 3:1 for the accent on the groove cannot both
+    // hold, and the groove is what has to be found.
     ("track", "window", MIN_NON_TEXT_CONTRAST),
     ("track", "surface", MIN_NON_TEXT_CONTRAST),
     // The knob of a slider.

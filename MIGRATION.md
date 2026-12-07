@@ -211,7 +211,8 @@ WidgetBuilder::new(|input: &WidgetInput| CustomWidget {
 - **A gradient whose start and end are the same point** paints its last stop on the GPU, as it already did on the CPU. The GPU used to paint the first.
 - **The focus ring of a rounded node** is a stroked rounded outline inside its box, drawn over its fill. A node with a gradient or a translucent background no longer loses it while focused.
 - **A refused edit in `Ui::data_grid` is painted in `theme.danger`**, with `theme.window` for the text, not in a fixed dark red.
-- **The light theme's `track` is darker**, `#808fa5` where it was `#cbd5e1`, so that it is 3:1 on the window as `Theme::contrast_issues` now asks. Borders with no colour of their own, dividers, the groove of a slider or progress bar and an off switch are darker in a screenshot of the light theme. A theme that sets `track` itself is unchanged, but may now report it.
+- **The light theme's `track` is darker**, `#808fa5` where it was `#cbd5e1`, so that it is 3:1 on the window as `Theme::contrast_issues` now asks. Borders with no colour of their own, dividers, the groove of a slider or progress bar and an off switch are darker in a screenshot of the light theme. A theme that sets `track` itself is unchanged, but may now report it. The accent fill on the groove is about 1.7:1 in the light theme. A disabled slider, range slider or progress bar has `theme.control` for its groove.
+- **The caret of a single-line editor is in the colour of its text**, where it was always `theme.text`. It differs only where a style sets a `foreground`.
 
 ## 8. Custom GPU drawing
 

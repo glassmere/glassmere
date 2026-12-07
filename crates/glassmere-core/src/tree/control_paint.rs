@@ -381,16 +381,19 @@ impl Context {
                 && node.enabled
                 && let Some(caret) = editor.caret()
             {
+                // The caret is in the colour of the text, as `caret-color: auto`
+                // is: a style may put the text on a fill `text` is not read on.
+                let color = node.resolved.foreground;
                 scene.primitives.push(Primitive::Quad {
                     rect: caret.translated(origin),
-                    color: self.theme.text,
+                    color,
                     radius: 0.0,
                 });
                 caret_flag(
                     scene,
                     caret.translated(origin),
                     editor.caret_direction(),
-                    self.theme.text,
+                    color,
                 );
             }
             scene.primitives.push(Primitive::PopClip);
@@ -422,7 +425,11 @@ impl Context {
         };
         scene.primitives.push(Primitive::Quad {
             rect: track,
-            color: self.theme.track,
+            color: if node.enabled {
+                self.theme.track
+            } else {
+                self.theme.control
+            },
             radius: 2.0,
         });
         scene.primitives.push(Primitive::Quad {

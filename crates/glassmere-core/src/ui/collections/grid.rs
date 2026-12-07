@@ -239,7 +239,9 @@ impl<'a, Msg: 'static> Ui<'a, Msg> {
         let rows_focused = rows.is_some_and(|rows| self.context.focused() == Some(rows));
         let theme = self.context.theme();
         // The text of a refused edit is read on `danger` in the colour the
-        // contrast checker pairs with it.
+        // contrast checker pairs with it, and the caret follows the text. No
+        // colour is read on `danger` and on `highlight`, so text selected in
+        // the cell is below 4.5:1.
         let (cursor_fill, error_fill, error_text, footer_fill) = (
             theme.control_hover,
             theme.danger,

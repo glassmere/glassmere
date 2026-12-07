@@ -245,18 +245,20 @@ impl WidgetKind for SliderWidget {
         let rtl = cx.rtl();
         let thumb = if rtl { 1.0 - fraction } else { fraction };
         let enabled = cx.enabled();
-        // A disabled slider is muted as a whole, its filled part included.
-        let fill = if enabled {
-            theme.accent
+        // A disabled slider is muted as a whole, its filled part included,
+        // and its groove is the control's colour: `text_disabled` is lighter
+        // than the light theme's `track`.
+        let (groove, fill) = if enabled {
+            (theme.track, theme.accent)
         } else {
-            theme.text_disabled
+            (theme.control, theme.text_disabled)
         };
         // The thumbs of a range slider sit on the track that the control
         // holding them draws.
         if span.is_none() {
             scene.primitives.push(Primitive::Quad {
                 rect: track,
-                color: theme.track,
+                color: groove,
                 radius: 2.0,
             });
             scene.primitives.push(Primitive::Quad {

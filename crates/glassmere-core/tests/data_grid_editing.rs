@@ -386,6 +386,32 @@ fn a_refused_edit_is_painted_in_the_themes_danger_and_can_be_read() {
         assert_eq!(fill, theme.danger, "{}", theme.name);
         let ratio = text.contrast_ratio(fill);
         assert!(ratio >= MIN_TEXT_CONTRAST, "{}: {ratio:.2}", theme.name);
+        // The caret is in the colour of the text, so that it shows on the fill.
+        let caret = primitives
+            .iter()
+            .find_map(|primitive| match primitive {
+                Primitive::Quad { rect, color, .. }
+                    if rect.width < 4.0
+                        && bounds.contains(Point {
+                            x: rect.x,
+                            y: rect.y,
+                        }) =>
+                {
+                    Some(*color)
+                }
+                _ => None,
+            })
+            .expect("a caret");
+        assert_eq!(caret, text, "{}", theme.name);
+        // Selecting the draft to retype it paints the selection in the
+        // theme's `highlight`. No colour is read on `highlight` and on
+        // `danger`, so the selected text is not at 4.5:1 there.
+        app.driven.context.event(Event::Text(TextEdit::SelectAll));
+        app.frame();
+        let selected = app.driven.context.scene().primitives.iter().any(
+            |primitive| matches!(primitive, Primitive::Quad { rect, color, .. } if *color == theme.highlight && bounds.contains(Point { x: rect.x, y: rect.y })),
+        );
+        assert!(selected, "{}: the selection is painted", theme.name);
     }
 }
 

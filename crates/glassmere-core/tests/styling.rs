@@ -1101,6 +1101,43 @@ fn a_switch_that_is_off_shows_on_the_window_and_its_knob_shows_on_its_track() {
 }
 
 #[test]
+fn the_filled_part_of_a_disabled_slider_range_slider_or_progress_bar_shows_on_its_groove() {
+    type View = fn(&mut Ui<'_>);
+    let views: [(&str, View); 3] = [
+        ("slider", |ui| {
+            ui.slider("Volume", 50.0, 0.0..=100.0, 1.0, |_| ());
+        }),
+        ("range slider", |ui| {
+            ui.range_slider("Span", 20.0..=60.0, 0.0..=100.0, 1.0, |_| ());
+        }),
+        ("progress bar", |ui| {
+            ui.progress(glassmere_widgets::Progress::new("Upload"), Some(0.5));
+        }),
+    ];
+    for theme in [Theme::light(), Theme::dark()] {
+        for (name, view) in views {
+            let mut context = Context::new();
+            context.set_theme(theme.clone());
+            frame(&mut context, |ui| ui.enabled(false, view));
+            let [groove, fill, ..] = quads(&context)[..] else {
+                panic!("{name}: a groove and a fill, got {:?}", quads(&context));
+            };
+            // The value is the part that stands out from the window, not the
+            // groove it runs in.
+            let (fill_on_window, groove_on_window) =
+                (contrast(fill, theme.window), contrast(groove, theme.window));
+            assert!(
+                fill_on_window > groove_on_window,
+                "{} {name}: fill {fill_on_window:.2}, groove {groove_on_window:.2}",
+                theme.name
+            );
+            let apart = contrast(fill, groove);
+            assert!(apart >= 1.5, "{} {name}: {apart:.2}", theme.name);
+        }
+    }
+}
+
+#[test]
 fn the_accent_and_the_thumb_of_both_themes_can_be_told_from_what_they_lie_on() {
     for (name, theme) in [("dark", Theme::dark()), ("light", Theme::light())] {
         let text = contrast(theme.accent, theme.window);
