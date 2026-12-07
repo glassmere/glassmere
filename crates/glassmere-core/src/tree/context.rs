@@ -7,7 +7,7 @@ use super::*;
 impl Default for Context {
     #[expect(
         clippy::too_many_lines,
-        reason = "to be split, see docs/architecture.md"
+        reason = "one field per line; grouped with the Context split"
     )]
     fn default() -> Self {
         let mut layout = taffy::TaffyTree::new();

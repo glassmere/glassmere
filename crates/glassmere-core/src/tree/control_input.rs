@@ -1032,10 +1032,6 @@ impl Context {
     }
 
     /// A key for the focused control, after an open popup has had it.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "to be split, see docs/architecture.md"
-    )]
     fn control_key_down(&mut self, key: Key, shift: bool) -> Option<bool> {
         if let Some(handled) = self.popup_key(key) {
             return Some(handled);
@@ -1063,66 +1059,7 @@ impl Context {
         }
         let node = &self.nodes[&id];
         if node.editor.is_some() {
-            let read_only = node.read_only();
-            let composing = node
-                .editor
-                .as_ref()
-                .is_some_and(|editor| editor.composing());
-            let steps = match key {
-                Key::ArrowUp => 1.0,
-                Key::ArrowDown => -1.0,
-                Key::PageUp => 10.0,
-                Key::PageDown => -10.0,
-                _ => 0.0,
-            };
-            if steps != 0.0 && self.step_number(id, steps) {
-                return Some(true);
-            }
-            // Down reopens the suggestions of an autocomplete field.
-            if key == Key::ArrowDown && self.open_popup(id) {
-                return Some(true);
-            }
-            // A label draws no caret, so Up and Down alone have nothing
-            // to move and keep scrolling. With Shift they extend the
-            // selection by a line, and where they cannot (the first or
-            // last line, a label of one line) they scroll as they did.
-            if read_only && shift && matches!(key, Key::ArrowUp | Key::ArrowDown) {
-                return self
-                    .select_by_line(id, key == Key::ArrowDown)
-                    .then_some(true);
-            }
-            let edit = match key {
-                Key::ArrowLeft => TextEdit::Move {
-                    direction: TextMove::Left,
-                    select: shift,
-                    word: false,
-                },
-                Key::ArrowRight => TextEdit::Move {
-                    direction: TextMove::Right,
-                    select: shift,
-                    word: false,
-                },
-                Key::Home => TextEdit::Move {
-                    direction: TextMove::Start,
-                    select: shift,
-                    word: false,
-                },
-                Key::End => TextEdit::Move {
-                    direction: TextMove::End,
-                    select: shift,
-                    word: false,
-                },
-                Key::Backspace if !read_only => TextEdit::Backspace { word: false },
-                Key::Delete if !read_only => TextEdit::Delete { word: false },
-                // Otherwise a dialog or popup around the field takes it.
-                Key::Escape if composing => TextEdit::CancelComposition,
-                Key::Enter if !read_only => {
-                    self.queue_submit(id);
-                    return Some(true);
-                }
-                _ => return None,
-            };
-            return Some(self.edit(id, edit));
+            return self.editor_key(id, key, shift);
         }
         if let Some((
             NumericValue {
@@ -1156,24 +1093,7 @@ impl Context {
                 Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown
             )
         {
-            let siblings: Vec<_> = self.nodes[&node.parent.unwrap()]
-                .children
-                .iter()
-                .copied()
-                .filter(|id| self.nodes[id].kind == Kind::Radio && self.nodes[id].enabled)
-                .collect();
-            let position = siblings
-                .iter()
-                .position(|candidate| *candidate == id)
-                .unwrap();
-            let next = if matches!(key, Key::ArrowLeft | Key::ArrowUp) {
-                (position + siblings.len() - 1) % siblings.len()
-            } else {
-                (position + 1) % siblings.len()
-            };
-            self.focus_control(siblings[next]);
-            self.activate(siblings[next]);
-            return Some(true);
+            return Some(self.radio_key(id, node.parent.unwrap(), key));
         }
         // A date picker opens with Alt+Down, which is no key of its own.
         if matches!(node.kind, Kind::ComboBox | Kind::MenuButton)
@@ -1183,6 +1103,95 @@ impl Context {
             return Some(self.open_popup(id));
         }
         None
+    }
+
+    /// A key for the focused control that has an editor: a text field or
+    /// selectable text.
+    fn editor_key(&mut self, id: NodeId, key: Key, shift: bool) -> Option<bool> {
+        let node = &self.nodes[&id];
+        let read_only = node.read_only();
+        let composing = node
+            .editor
+            .as_ref()
+            .is_some_and(|editor| editor.composing());
+        let steps = match key {
+            Key::ArrowUp => 1.0,
+            Key::ArrowDown => -1.0,
+            Key::PageUp => 10.0,
+            Key::PageDown => -10.0,
+            _ => 0.0,
+        };
+        if steps != 0.0 && self.step_number(id, steps) {
+            return Some(true);
+        }
+        // Down reopens the suggestions of an autocomplete field.
+        if key == Key::ArrowDown && self.open_popup(id) {
+            return Some(true);
+        }
+        // A label draws no caret, so Up and Down alone have nothing
+        // to move and keep scrolling. With Shift they extend the
+        // selection by a line, and where they cannot (the first or
+        // last line, a label of one line) they scroll as they did.
+        if read_only && shift && matches!(key, Key::ArrowUp | Key::ArrowDown) {
+            return self
+                .select_by_line(id, key == Key::ArrowDown)
+                .then_some(true);
+        }
+        let edit = match key {
+            Key::ArrowLeft => TextEdit::Move {
+                direction: TextMove::Left,
+                select: shift,
+                word: false,
+            },
+            Key::ArrowRight => TextEdit::Move {
+                direction: TextMove::Right,
+                select: shift,
+                word: false,
+            },
+            Key::Home => TextEdit::Move {
+                direction: TextMove::Start,
+                select: shift,
+                word: false,
+            },
+            Key::End => TextEdit::Move {
+                direction: TextMove::End,
+                select: shift,
+                word: false,
+            },
+            Key::Backspace if !read_only => TextEdit::Backspace { word: false },
+            Key::Delete if !read_only => TextEdit::Delete { word: false },
+            // Otherwise a dialog or popup around the field takes it.
+            Key::Escape if composing => TextEdit::CancelComposition,
+            Key::Enter if !read_only => {
+                self.queue_submit(id);
+                return Some(true);
+            }
+            _ => return None,
+        };
+        Some(self.edit(id, edit))
+    }
+
+    /// An arrow key on a radio button focuses and selects its previous or next
+    /// enabled sibling, wrapping around.
+    fn radio_key(&mut self, id: NodeId, parent: NodeId, key: Key) -> bool {
+        let siblings: Vec<_> = self.nodes[&parent]
+            .children
+            .iter()
+            .copied()
+            .filter(|id| self.nodes[id].kind == Kind::Radio && self.nodes[id].enabled)
+            .collect();
+        let position = siblings
+            .iter()
+            .position(|candidate| *candidate == id)
+            .unwrap();
+        let next = if matches!(key, Key::ArrowLeft | Key::ArrowUp) {
+            (position + siblings.len() - 1) % siblings.len()
+        } else {
+            (position + 1) % siblings.len()
+        };
+        self.focus_control(siblings[next]);
+        self.activate(siblings[next]);
+        true
     }
 
     /// Right opens a section and Left closes it, whichever way the text
