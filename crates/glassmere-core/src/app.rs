@@ -70,6 +70,28 @@ pub trait App: 'static {
     /// the OS (or went with its owner). Not called for a window `update`
     /// closed with `Effects::close_window`, which the app already knows of.
     fn window_closed(&mut self, _window: WindowId, _effects: &mut Effects<'_, Self::Message>) {}
+    /// The user or the OS asked to close a window: its close button, Alt+F4,
+    /// or the close button of an [`AppBar`](crate::AppBar). `window` is `None`
+    /// for the main window, whose closing ends the application. Return `false`
+    /// to keep the window open, after asking about unsaved work through
+    /// `effects`, say. `true` by default.
+    ///
+    /// A close `update` asks for itself, with `Effects::close_window` or
+    /// `Effects::window_command(WindowCommand::Close)`, is not asked about, so
+    /// that a window kept open can still be closed. Nor are the other windows
+    /// when the main one closes.
+    fn close_requested(
+        &mut self,
+        _window: Option<WindowId>,
+        _effects: &mut Effects<'_, Self::Message>,
+    ) -> bool {
+        true
+    }
+    /// Once, when the event loop ends and every window is gone, before the
+    /// process does: save what has to outlive it. It runs on every end of the
+    /// loop, one caused by an error included, unless `init` never ran. Not called when the process
+    /// is killed, or ends through `std::process::exit`.
+    fn exiting(&mut self) {}
     /// The application was started again while this one ran, with
     /// `AppOptions::single_instance`: the second start handed over its
     /// arguments and ended. The main window has been brought to the front;
@@ -313,6 +335,9 @@ pub(crate) struct Requests {
     pub focus: Vec<(WindowId, String)>,
     pub notifications: Vec<Notification>,
     pub window_commands: Vec<(WindowId, WindowCommand)>,
+    /// The windows `update` sent `WindowCommand::Close` to, which the host
+    /// does not ask `App::close_requested` about.
+    app_closes: Vec<WindowId>,
     /// Each toast with a number that ties it to its action.
     pub toasts: Vec<(WindowId, u64, Toast)>,
     /// The id each toast got in its window when it was raised.
@@ -606,7 +631,11 @@ impl<M: 'static> Effects<'_, M> {
     /// Moves, resizes, minimizes, maximizes or closes the window.
     pub fn window_command(&mut self, command: WindowCommand) {
         let window = self.target();
-        self.requests().window_commands.push((window, command));
+        let requests = self.requests();
+        if command == WindowCommand::Close && !requests.app_closes.contains(&window) {
+            requests.app_closes.push(window);
+        }
+        requests.window_commands.push((window, command));
     }
 
     /// Shows a short message in the bottom corner at the end of the reading
@@ -848,6 +877,7 @@ impl<M: Clone + 'static> AppDriver<M> {
                     focus: Vec::new(),
                     notifications: Vec::new(),
                     window_commands: Vec::new(),
+                    app_closes: Vec::new(),
                     toasts: Vec::new(),
                     toast_ids: Vec::new(),
                     next_toast: 0,
@@ -915,6 +945,33 @@ impl<M: Clone + 'static> AppDriver<M> {
         app.window_closed(window, &mut Effects::new(&mut self.effects));
     }
 
+    /// Asks the app whether a window the user or the OS asked to close may
+    /// go, see [`App::close_requested`]. The windows `update` asked for
+    /// meanwhile are in [`take_windows`](Self::take_windows), and every view
+    /// is due. A close `update` sent itself with
+    /// `Effects::window_command(WindowCommand::Close)` is not asked about, and
+    /// the answer is `true`.
+    pub fn close_requested<A: App<Message = M>>(&mut self, app: &mut A, window: WindowId) -> bool {
+        let requests = &mut self.effects.requests;
+        if let Some(at) = requests.app_closes.iter().position(|w| *w == window) {
+            requests.app_closes.swap_remove(at);
+            return true;
+        }
+        requests.origin = window;
+        app.close_requested(
+            (window != WindowId::MAIN).then_some(window),
+            &mut Effects::new(&mut self.effects),
+        )
+    }
+
+    /// Tells the app the event loop ended, see [`App::exiting`]. An app that
+    /// never started, because the first window failed, is not told.
+    pub fn exiting<A: App<Message = M>>(&mut self, app: &mut A) {
+        if self.started {
+            app.exiting();
+        }
+    }
+
     /// Tells the app it was started again, see [`App::launched_again`].
     /// Every view is due, and the windows `update` asked for are in
     /// [`take_windows`](Self::take_windows).
@@ -939,6 +996,7 @@ impl<M: Clone + 'static> AppDriver<M> {
         requests
             .window_commands
             .retain(|(target, _)| *target != window);
+        requests.app_closes.retain(|target| *target != window);
         let actions = &mut effects.toast_actions;
         requests.toasts.retain(|(target, number, _)| {
             let keep = *target != window;

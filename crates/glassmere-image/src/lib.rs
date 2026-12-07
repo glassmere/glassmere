@@ -1,6 +1,23 @@
 //! Decoding for `glassmere_scene::Image`: PNG, JPEG, WebP and GIF through the
 //! `image` crate, animated GIF, WebP and APNG as animated images, SVG through
 //! `resvg`, and a [`Loader`] that decodes files on a background thread.
+//!
+//! # Limits
+//!
+//! Image files are untrusted input, so decoding is bounded, and a file over a
+//! limit is an `Err`:
+//!
+//! - A file read by [`load`] or the [`Loader`] is at most 256 MiB.
+//! - A raster image (and each frame of an animation) is at most 16384 pixels
+//!   along a side, and its decoded pixels, counted as at least 4 bytes each,
+//!   take at most 256 MiB, so the biggest square picture is 8192 by 8192.
+//! - An SVG file is at most 16 MiB. A vector image is rasterized at up to the
+//!   same side and byte limits; a larger request gets no pixels, and the
+//!   renderers draw nothing for it.
+//! - An animation is kept only while its frames add up to 32 MiB; past that
+//!   it is its first frame, as a still image.
+//! - A decoder that panics on a damaged file gives an `Err` for that file, and
+//!   the [`Loader`] goes on with the next one.
 #![warn(missing_docs)]
 
 use glassmere_scene::{Image, ImageFrame, Size, VectorImage};
@@ -16,6 +33,29 @@ use std::time::Duration;
 /// while the frames add up to this many bytes (a 480 by 270 GIF keeps up to
 /// 64 of them). A longer one shows its first frame, as a still image.
 const MAX_ANIMATION_BYTES: usize = 32 << 20;
+/// The longest side, in pixels, of a decoded image or a rasterized SVG.
+const MAX_IMAGE_SIDE: u32 = 16_384;
+/// The most bytes a decoded image, a rasterized SVG or an image file may take.
+const MAX_IMAGE_BYTES: u64 = 256 << 20;
+/// The largest SVG file that is parsed.
+const MAX_SVG_BYTES: usize = 16 << 20;
+
+/// The decoder limits for every raster format.
+fn limits() -> image::Limits {
+    let mut limits = image::Limits::no_limits();
+    limits.max_image_width = Some(MAX_IMAGE_SIDE);
+    limits.max_image_height = Some(MAX_IMAGE_SIDE);
+    limits.max_alloc = Some(MAX_IMAGE_BYTES);
+    limits
+}
+
+/// Whether `width` by `height` pixels of `bytes_per_pixel` bytes are within
+/// the side and byte limits.
+fn fits(width: u32, height: u32, bytes_per_pixel: u64) -> bool {
+    width <= MAX_IMAGE_SIDE
+        && height <= MAX_IMAGE_SIDE
+        && u64::from(width) * u64::from(height) * bytes_per_pixel <= MAX_IMAGE_BYTES
+}
 
 /// Decodes an image file's bytes. The format is detected from the content;
 /// anything that is not a known raster format is tried as SVG.
@@ -25,30 +65,58 @@ const MAX_ANIMATION_BYTES: usize = 32 << 20;
 /// count. A frame that asks for 10 ms or less lasts 100 ms. An
 /// animation that does not fit in 32 MiB of decoded frames, or fails to decode
 /// whole, is the still image of its first frame.
+///
+/// An image over the limits in the [crate docs](crate), or one a decoder
+/// panics on, is an `Err`.
 pub fn decode(bytes: &[u8]) -> Result<Image, String> {
-    match image::guess_format(bytes) {
+    // The bytes are untrusted; a decoder that panics on them must not take
+    // the caller, or the loader thread, down.
+    std::panic::catch_unwind(|| match image::guess_format(bytes) {
         Ok(format) => animation(bytes, format).map_or_else(|| raster(bytes), Ok),
         Err(_) => svg(bytes),
-    }
+    })
+    .unwrap_or_else(|_| Err("the image decoder panicked".to_owned()))
 }
 
 /// Reads and decodes a file; errors name the path.
 pub fn load(path: &Path) -> Result<Image, String> {
-    std::fs::read(path)
-        .map_err(|error| error.to_string())
+    read(path)
         .and_then(|bytes| decode(&bytes))
         .map_err(|error| format!("{}: {error}", path.display()))
+}
+
+/// Reads a file, but not past the byte limit: a video or a disk image handed
+/// over as a picture must be an `Err`, not an allocation that aborts.
+fn read(path: &Path) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .and_then(|file| file.take(MAX_IMAGE_BYTES + 1).read_to_end(&mut bytes))
+        .map_err(|error| error.to_string())?;
+    if bytes.len() as u64 > MAX_IMAGE_BYTES {
+        return Err(format!(
+            "file is too large (over {} MiB)",
+            MAX_IMAGE_BYTES >> 20
+        ));
+    }
+    Ok(bytes)
 }
 
 fn raster(bytes: &[u8]) -> Result<Image, String> {
     use image::ImageDecoder;
     let text = |error: image::ImageError| error.to_string();
-    // The reader's default limits cap allocations for hostile files.
-    let mut decoder = image::ImageReader::new(std::io::Cursor::new(bytes))
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
         .with_guessed_format()
-        .map_err(|error| error.to_string())?
-        .into_decoder()
-        .map_err(text)?;
+        .map_err(|error| error.to_string())?;
+    reader.limits(limits());
+    let mut decoder = reader.into_decoder().map_err(text)?;
+    // `from_decoder` allocates the whole output without looking at `max_alloc`,
+    // and the RGBA copy below is a second buffer.
+    let (width, height) = decoder.dimensions();
+    let bytes_per_pixel = u64::from(decoder.color_type().bytes_per_pixel()).max(4);
+    if !fits(width, height, bytes_per_pixel) {
+        return Err(format!("image is too large ({width} by {height} pixels)"));
+    }
     // Cameras store rotation as metadata instead of rotating the pixels.
     let orientation = decoder.orientation().map_err(text)?;
     // A profile that cannot be read counts as none.
@@ -183,14 +251,14 @@ fn behaves_as_srgb(transform: &dyn TransformExecutor<u8>, layout: Layout) -> boo
 /// too big to keep.
 fn animation(bytes: &[u8], format: image::ImageFormat) -> Option<Image> {
     use image::codecs::{gif::GifDecoder, png::PngDecoder, webp::WebPDecoder};
-    use image::{ImageDecoder, ImageFormat, Limits};
+    use image::{ImageDecoder, ImageFormat};
     // These decoders start without the limits `ImageReader` applies, and a
     // picture too big for two of its frames cannot be kept anyway.
     fn bounded(decoder: &mut impl ImageDecoder) -> Option<()> {
-        decoder.set_limits(Limits::default()).ok()?;
+        decoder.set_limits(limits()).ok()?;
         let (width, height) = decoder.dimensions();
         let pixels = u64::from(width) * u64::from(height);
-        (pixels * 8 <= MAX_ANIMATION_BYTES as u64).then_some(())
+        (pixels.checked_mul(8)? <= MAX_ANIMATION_BYTES as u64).then_some(())
     }
     let input = std::io::Cursor::new(bytes);
     match format {
@@ -265,6 +333,11 @@ impl VectorImage for Svg {
     }
 
     fn rasterize(&self, width: u32, height: u32) -> Vec<u8> {
+        // No pixels at all: the renderers draw nothing for a buffer of the
+        // wrong size.
+        if !fits(width, height, 4) {
+            return Vec::new();
+        }
         let Some(mut pixmap) = tiny_skia::Pixmap::new(width, height) else {
             return Vec::new();
         };
@@ -280,6 +353,12 @@ impl VectorImage for Svg {
 }
 
 fn svg(bytes: &[u8]) -> Result<Image, String> {
+    if bytes.len() > MAX_SVG_BYTES {
+        return Err(format!(
+            "not a supported image: an SVG file is at most {} MiB",
+            MAX_SVG_BYTES >> 20
+        ));
+    }
     let mut options = usvg::Options::default();
     // System fonts are scanned once, and only for SVGs with text;
     // icons never pay for it. Bundle a font database here if apps need
@@ -319,11 +398,14 @@ impl Loader {
             .spawn(move || {
                 // Ends when the loader is dropped and the channel closes.
                 for path in inbox {
+                    // `load` turns a decoder panic into an `Err`, so every
+                    // request gets an answer.
                     let result = load(&path);
                     if outbox.send((path, result)).is_err() {
                         break;
                     }
-                    done();
+                    // The host's code must not end the worker either.
+                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(&done));
                 }
             })
             .expect("image loader thread");
@@ -332,7 +414,8 @@ impl Loader {
 
     /// Queues a file to be decoded off the calling thread.
     pub fn request(&self, path: PathBuf) {
-        // The worker only stops with the loader, so this cannot fail.
+        // The worker survives panics and stops only with the loader, so this
+        // cannot fail.
         let _ = self.requests.send(path);
     }
 

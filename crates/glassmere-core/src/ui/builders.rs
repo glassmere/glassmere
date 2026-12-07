@@ -207,7 +207,8 @@ impl<M> TextInput<M> {
     /// A password field with a button beside it that shows the text and
     /// hides it again. While the text is shown the field behaves as a plain
     /// one: it can be copied, and assistive technology reads it. The field
-    /// and its button are then a row, which takes the field's key and width.
+    /// and its button are then a row, which takes the field's key and what
+    /// its style says about size, margin, placement, opacity and visibility.
     pub fn password_with_reveal(mut self) -> Self {
         self.password = true;
         self.reveal = true;

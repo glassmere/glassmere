@@ -77,7 +77,7 @@ TextStyle {
 
 | Struct | New fields |
 | --- | --- |
-| `AppOptions` | `min_size`, `max_size`, `pressable_cursor` |
+| `AppOptions` | `min_size`, `max_size`, `pressable_cursor`, `stylesheet_text` |
 | `NumberOptions` | `field_style`, `stepper_style`, `steppers` |
 | `VirtualListOptions` | `fill` |
 | `Semantics` | `switch`, `checked`, `selected`, `expanded` |
@@ -213,6 +213,9 @@ WidgetBuilder::new(|input: &WidgetInput| CustomWidget {
 - **A switch is a switch to assistive technology.** `Ui::switch` is published to AccessKit with the role `Switch`, where it was `CheckBox`. `Role` is unchanged: a switch is still a `Role::Checkbox`, with `Semantics::switch` set.
 - **A gradient whose start and end are the same point** paints its last stop on the GPU, as it already did on the CPU. The GPU used to paint the first.
 - **The focus ring of a rounded node** is a stroked rounded outline inside its box, drawn over its fill. A node with a gradient or a translucent background no longer loses it while focused.
+- **A press outside a popover dismisses it whatever it lands on.** A press on a text input, slider, divider, dock handle, list row, scroll bar, text area or rich editor used to be taken by that widget and left the popover open; it now calls `on_open(false)` as a press on a label did. A test that pressed such a widget with a popover open and expected it to stay open must press inside the popover.
+- **`password_with_reveal` styles its row, not the field.** The box-level fields of the style you pass (size limits, `margin`, `grow`, `shrink`, `basis`, `align_self`, `offset`, `opacity`, `hidden` and the rest of what places or shows a box) now go to the row that holds the field and the Show button, and the field keeps only its own look. A width or a margin you gave it used to apply to the field inside the row.
+- **A widget of your own with `Role::Slider` and a `numeric` value hears `UiEvent::SetNumber`.** `Action::SetNumber`, `Increment` and `Decrement` from assistive technology returned false for it and reached nothing. Handle `UiEvent::SetNumber(number)` in `on_event`; the number is already inside `min..=max`, and for a step it is the declared value moved by `step`.
 
 ## 8. Custom GPU drawing
 

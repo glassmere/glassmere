@@ -50,6 +50,9 @@ pub(crate) struct Application {
     pub(crate) clipboard: Rc<RefCell<input::HostClipboard>>,
     restore_focus: Option<glassmere_core::NodeId>,
     pub(crate) close_requested: bool,
+    /// The user or the OS asked to close the window, and the application has
+    /// not been asked yet: `close_requested` follows its answer.
+    pub(crate) close_asked: bool,
     /// Where the window last was while it was neither maximized nor
     /// minimized, for `AppOptions::window_state`: what it returns to when it
     /// leaves the maximized state.
@@ -150,6 +153,7 @@ impl Application {
             clipboard,
             restore_focus: None,
             close_requested: false,
+            close_asked: false,
             normal_window: None,
             pointer: Point::default(),
             pointer_inside: false,
@@ -220,7 +224,10 @@ impl Application {
     /// The earliest moment this window needs the loop to wake without input.
     pub(crate) fn deadline(&self) -> Option<Instant> {
         let now = Instant::now();
-        let wake = self.context.next_wake().map(|at| self.started + at);
+        let wake = self
+            .context
+            .next_wake()
+            .and_then(|at| clock_instant(self.started, at));
         let (files, rest) = self.follows();
         let files = files.then(|| {
             let settle = self.poller.settle_deadline(self.followed_paths());
@@ -261,15 +268,22 @@ impl Application {
         }
     }
 
-    /// Installs the configured stylesheet when it is new or changed on disk.
+    /// Installs the configured stylesheet when it is new or changed on disk,
+    /// or the one built into the program when there is no file.
     /// Returns whether a sheet was installed; parse errors keep the previous sheet.
     pub(crate) fn load_stylesheet(&mut self) -> std::result::Result<bool, String> {
-        hot::install_stylesheet(
-            self.options.stylesheet.as_deref(),
+        hot::start_stylesheet(
+            &mut self.options.stylesheet,
+            self.options.stylesheet_text,
             &mut self.poller,
             &mut self.context,
             Instant::now(),
         )
+    }
+
+    /// The window is to close, or the application is yet to say whether it may.
+    pub(crate) fn closing(&self) -> bool {
+        self.close_requested || self.close_asked
     }
 
     /// The tick for the stylesheet and watched files.
@@ -427,6 +441,12 @@ fn on_x11(window: &winit::window::Window) -> bool {
     )
 }
 
+/// The moment `at` on the window's clock is, or none when it is too far off
+/// for an `Instant`: nothing is waited for then.
+fn clock_instant(started: Instant, at: Duration) -> Option<Instant> {
+    started.checked_add(at)
+}
+
 /// Files the operating system started the application with: the arguments
 /// that name something on disk. An association opens a file this way, and so
 /// does dragging one onto the executable.
@@ -436,6 +456,22 @@ fn opened_files() -> Vec<PathBuf> {
         .map(PathBuf::from)
         .filter(|path| path.exists())
         .collect()
+}
+
+#[cfg(test)]
+mod clock_tests {
+    use super::clock_instant;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_wake_too_far_off_for_an_instant_is_not_waited_for() {
+        let started = Instant::now();
+        assert_eq!(
+            clock_instant(started, Duration::from_secs(2)),
+            Some(started + Duration::from_secs(2))
+        );
+        assert_eq!(clock_instant(started, Duration::from_secs(u64::MAX)), None);
+    }
 }
 
 #[cfg(test)]

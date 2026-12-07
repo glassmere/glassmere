@@ -1,7 +1,7 @@
 //! Driving a third-party widget headlessly, with the same harness the
 //! framework's own controls are tested with.
 use dial_widget::{Dial, DialMsg};
-use glassmere::{App, Effects, Event, Key, Length, Point, Size, Style, Ui};
+use glassmere::{Action, App, Effects, Event, Key, Length, Point, Size, Style, Ui};
 use glassmere_testing::Harness;
 
 const ROOT: Size = Size::new(320.0, 240.0);
@@ -200,4 +200,29 @@ fn an_arrow_key_turns_the_dial_without_scrolling_the_page_under_it() {
     harness.press(Key::ArrowUp);
     assert!((harness.state().dial.value() - 0.05).abs() < 1e-9);
     assert_eq!(offset(&harness), before, "and the page stayed where it was");
+}
+
+/// What assistive technology asks of a slider: a number, or a step up or down.
+#[test]
+fn assistive_technology_sets_it_and_steps_it() {
+    let mut harness = app(0.5);
+    harness.run();
+    let dial = harness.find(&["page", "dial"]);
+    let ask = |harness: &mut Harness<Page>, action| {
+        let taken = harness.action(dial, action);
+        harness.run();
+        taken
+    };
+
+    assert!(ask(&mut harness, Action::SetNumber(70.0)));
+    assert!((harness.state().dial.value() - 0.7).abs() < 1e-9);
+    assert!(ask(&mut harness, Action::Increment));
+    assert!((harness.state().dial.value() - 0.75).abs() < 1e-9);
+    assert!(ask(&mut harness, Action::Decrement));
+    assert!(ask(&mut harness, Action::Decrement));
+    assert!((harness.state().dial.value() - 0.65).abs() < 1e-9);
+    // The range ends at the ends of the dial.
+    assert!(ask(&mut harness, Action::SetNumber(500.0)));
+    assert_eq!(harness.state().dial.value(), 1.0);
+    assert_eq!(harness.state().changes, 5);
 }
