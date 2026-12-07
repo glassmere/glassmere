@@ -1104,3 +1104,40 @@ fn style_warnings_from_a_view_are_kept_once_and_in_a_bounded_list() {
     assert_eq!(warnings[0], "width: invalid length `abc`");
     assert_eq!(warnings[1], "width: invalid length `0px`");
 }
+
+#[test]
+fn is_property_knows_the_names_set_property_accepts_whatever_the_value() {
+    for name in [
+        "width",
+        "columns",
+        "transition",
+        "padding",
+        "background",
+        "font-size",
+        "hover.background",
+        "pressed.foreground",
+        "focused.radius",
+        "disabled.opacity",
+        "hover.scale",
+        " padding ",
+    ] {
+        assert!(Style::is_property(name), "{name}");
+        let error = Style::default().set_property(name, "!").unwrap_err();
+        assert!(
+            !error.contains("unknown") && !error.contains("cannot set"),
+            "{name}: {error}"
+        );
+    }
+    for name in [
+        "",
+        "backgrund",
+        "hover.backgrund",
+        "sparkle.background",
+        "hover.",
+        ".background",
+        "a.b.c",
+    ] {
+        assert!(!Style::is_property(name), "{name}");
+        assert!(Style::default().set_property(name, "1").is_err(), "{name}");
+    }
+}

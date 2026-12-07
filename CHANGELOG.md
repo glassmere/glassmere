@@ -74,6 +74,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `Theme::success`, `Theme::warning` and `Theme::danger`, with the stylesheet tokens `success`, `warning` and `danger`: the marks of success, warning and error toasts, which were fixed colours and followed neither a custom theme nor a stylesheet's `token` line. The light theme has darker values that read on white. A `Theme` literal without `..Theme::dark()` (or `light()`) needs the new fields.
 - `Context::set_pressable_cursor` and `AppOptions::pressable_cursor`: the pointer over a button, a check box, a tab or a link, a hand (`Cursor::Pointer`) by default. `Cursor::Default` is the arrow a browser shows there, for an application that wants the web's behaviour in every window without a `Style::cursor` on every node (a style on the root would also take the I-beam from the text fields). A node's own `Style::cursor` still wins, and text fields, dividers and disabled widgets are as they were. A program that builds `AppOptions` without `..AppOptions::default()` needs the new field.
 - `Ui::style_warning(message)`: reports a problem with a style that came from outside the program, such as a value in a markup file, through `Context::style_warnings`, which only unknown class names reached before. The list keeps each text once and at most 64.
+- `Style::is_property(name)`: whether `Style::set_property` knows a property name, whatever the value.
 
 ### Changed
 
@@ -193,6 +194,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Examples: the Theme box of `controls` changes the theme, and the focus ring of its custom toggle goes round the pill without the knob covering it; `theming.style` colours the slider thumb with its accent and its light theme is readable; the panel of `embedded` keeps the pointer.
 - Markup nested more than 64 levels deep (elements, parentheses, brackets, signs, a run of operators, a text inside the `{}` of another text, `else if`) is a `MarkupError` that names the limit. A few hundred levels overflowed the stack and aborted the process, and so did a few thousand operators in a row.
 - A markup component that uses itself twice no longer hangs the view: a show stops after 100,000 elements, conditions and loops, and says so in `Context::style_warnings`. It expanded 2^32 times before its depth ran out. A component left out because it is used more than 32 levels deep is reported there too, where it was dropped without a word.
+- A markup style property with a `{}` value is checked like a fixed one: an unknown name is an error when the file is read, and a value the style refuses is reported in `Context::style_warnings` when the view is shown. Both were ignored without a word.
 
 ## [0.1.9] - 2026-11-29
 

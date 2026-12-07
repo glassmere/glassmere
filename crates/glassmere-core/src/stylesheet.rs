@@ -289,6 +289,21 @@ impl Style {
     pub fn set_property(&mut self, name: &str, value: &str) -> Result<(), String> {
         apply(self, name.trim(), value.trim())
     }
+
+    /// Whether `name` is a property that [`Style::set_property`] knows, such
+    /// as `padding` or `hover.background`, whatever the value.
+    pub fn is_property(name: &str) -> bool {
+        let name = name.trim();
+        if let Some((state, property)) = name.split_once('.') {
+            return STATES.contains(&state) && STATE_PROPERTIES.contains(&property);
+        }
+        // A group answers `Ok(false)` for a key that is not its own before it
+        // reads the value.
+        let mut style = Style::default();
+        GROUPS
+            .iter()
+            .any(|group| !matches!(group(&mut style, name, ""), Ok(false)))
+    }
 }
 
 /// Variables by name, with `--`, and their values with every `var()` resolved.
@@ -296,6 +311,18 @@ type Variables = HashMap<String, String>;
 
 /// The states a nested `&:state` block can set, as in `hover.background`.
 const STATES: [&str; 4] = ["hover", "pressed", "focused", "disabled"];
+
+/// What a state can set, as in `hover.background`. Keep in step with
+/// `apply_state`.
+const STATE_PROPERTIES: [&str; 7] = [
+    "background",
+    "foreground",
+    "radius",
+    "opacity",
+    "translate",
+    "scale",
+    "rotate",
+];
 
 /// A class being read. Its own properties apply as they are read; the
 /// `&.name` rules nested in it are kept as text and applied once it is
@@ -620,21 +647,22 @@ fn closing_paren(text: &str) -> Option<usize> {
 /// it was.
 type PropertyGroup = fn(&mut Style, &str, &str) -> Result<bool, String>;
 
+const GROUPS: [PropertyGroup; 6] = [
+    apply_size,
+    apply_grid,
+    apply_motion,
+    apply_box,
+    apply_paint,
+    apply_text,
+];
+
 /// Sets one property of a style from a stylesheet line. Each group of
 /// properties has a function of its own; the first that knows `key` sets it.
 fn apply(style: &mut Style, key: &str, value: &str) -> Result<(), String> {
     if let Some((state, property)) = key.split_once('.') {
         return apply_state(style, state, property, value);
     }
-    let groups: [PropertyGroup; 6] = [
-        apply_size,
-        apply_grid,
-        apply_motion,
-        apply_box,
-        apply_paint,
-        apply_text,
-    ];
-    for group in groups {
+    for group in GROUPS {
         if group(style, key, value)? {
             return Ok(());
         }

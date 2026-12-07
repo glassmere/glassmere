@@ -797,6 +797,11 @@ impl<'s> Parser<'s> {
                 }
                 self.sub(value_span.clone()).event()?
             } else if value.contains('{') {
+                // The value is read when the view is shown, but the name can be
+                // checked now, as a fixed value's is.
+                if !Style::is_property(name) {
+                    return Err(self.error(at, format!("unknown property `{name}`")));
+                }
                 PropertyKind::DynamicStyle(self.template(value_span.clone(), false)?)
             } else {
                 fixed

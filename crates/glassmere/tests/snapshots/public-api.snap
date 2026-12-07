@@ -1237,6 +1237,7 @@ glassmere-core   fn Style::grow(mut self, value: f32) -> Self
 glassmere-core   fn Style::height(mut self, value: Length) -> Self
 glassmere-core   fn Style::hidden(mut self, value: bool) -> Self
 glassmere-core   fn Style::inset(&self) -> f32
+glassmere-core   fn Style::is_property(name: &str) -> bool
 glassmere-core   fn Style::italic(mut self, value: bool) -> Self
 glassmere-core   fn Style::justify_content(mut self, value: Justify) -> Self
 glassmere-core   fn Style::justify_self(mut self, value: Align) -> Self

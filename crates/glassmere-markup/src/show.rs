@@ -206,8 +206,13 @@ impl<M: 'static> Shower<'_, M> {
             None => (*element.fixed).clone(),
         };
         for property in &element.properties {
-            if let PropertyKind::DynamicStyle(pieces) = &property.kind {
-                let _ = style.set_property(&property.name, &self.scope.text(pieces));
+            if let PropertyKind::DynamicStyle(pieces) = &property.kind
+                && let Err(message) = style.set_property(&property.name, &self.scope.text(pieces))
+            {
+                ui.style_warning(format!(
+                    "markup line {}: `{}`: {message}",
+                    property.line, property.name
+                ));
             }
         }
         if selected {

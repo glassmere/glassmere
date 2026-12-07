@@ -21,7 +21,7 @@ column { padding: 24; gap: 12
 
 ## The language
 
-An element is its kind, an optional `.class` from the stylesheet, optional text, and optional braces holding `name: value` properties and child elements. Properties end at the end of the line or at `;`. A property the element does not know is a style property in the [stylesheet's](styling.md) syntax (`padding: 12`, `hover.background: #22b0a0`); a style value may hold `{expressions}`.
+An element is its kind, an optional `.class` from the stylesheet, optional text, and optional braces holding `name: value` properties and child elements. Properties end at the end of the line or at `;`. A property the element does not know is a style property in the [stylesheet's](styling.md) syntax (`padding: 12`, `hover.background: #22b0a0`); a style value may hold `{expressions}`. An unknown name is an error when the file is read, with or without `{}`; a value that the style refuses, which is only known when the view is shown, is reported in `Context::style_warnings`.
 
 | Element | Text | Properties | Events |
 |---|---|---|---|
