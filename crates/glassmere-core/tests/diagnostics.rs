@@ -22,6 +22,7 @@ fn kinds(context: &Context) -> Vec<DiagnosticKind> {
 #[test]
 fn keys_that_change_every_frame_are_reported_once_with_their_container() {
     let mut context = Context::new();
+    assert_eq!(context.diagnostics_enabled(), cfg!(debug_assertions));
     context.set_diagnostics(true);
     for round in 0..u32::from(UNSTABLE_ID_FRAMES) + 5 {
         frame(&mut context, |ui| {
