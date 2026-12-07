@@ -600,10 +600,6 @@ impl Editor {
         true
     }
 
-    #[expect(
-        clippy::too_many_lines,
-        reason = "to be split, see docs/architecture.md"
-    )]
     pub fn apply(&mut self, edit: TextEdit) -> bool {
         if matches!(edit, TextEdit::CancelComposition) {
             return self.cancel_composition();
@@ -660,55 +656,7 @@ impl Editor {
                 word,
             } => {
                 self.composition = None;
-                let range = self.selection.range();
-                let right = direction == TextMove::Right;
-                let horizontal = matches!(direction, TextMove::Left | TextMove::Right);
-                let mut affinity = Affinity::Downstream;
-                let cursor = match (direction, self.visual_step(right)) {
-                    (TextMove::Start | TextMove::End, _) if self.wrapped => {
-                        let end = direction == TextMove::End;
-                        let (byte, side) =
-                            self.geometry
-                                .line_edge(self.selection.cursor, self.affinity, end);
-                        affinity = side;
-                        byte
-                    }
-                    (TextMove::Start | TextMove::DocumentStart, _) => 0,
-                    (TextMove::End | TextMove::DocumentEnd, _) => {
-                        affinity = Affinity::Upstream;
-                        self.text.len()
-                    }
-                    // A selection collapses to its edge on the side of the arrow.
-                    (_, step) if horizontal && !select && !range.is_empty() => {
-                        let x = |byte| self.geometry.caret_at(byte, Affinity::Downstream).x;
-                        let flipped = step.is_some() && x(range.start) > x(range.end);
-                        if right == flipped {
-                            range.start
-                        } else {
-                            range.end
-                        }
-                    }
-                    (_, Some(step)) => match step {
-                        // In an RTL run the visual direction runs against the text.
-                        Some((byte, _)) if word => {
-                            self.adjacent(byte > self.selection.cursor, true)
-                        }
-                        Some((byte, side)) => {
-                            affinity = side;
-                            byte
-                        }
-                        None => {
-                            affinity = self.affinity;
-                            self.selection.cursor
-                        }
-                    },
-                    (_, None) => self.adjacent(right, word),
-                };
-                self.affinity = affinity;
-                self.selection.cursor = cursor;
-                if !select {
-                    self.selection.anchor = cursor;
-                }
+                self.move_caret(direction, select, word);
             }
             TextEdit::Backspace { word } | TextEdit::Delete { word } => {
                 self.composition = None;
@@ -752,6 +700,58 @@ impl Editor {
                 self.composition.clone(),
                 self.affinity,
             )
+    }
+
+    /// Moves the caret as `direction` says, selecting from the anchor when
+    /// `select` is set, by a word when `word` is.
+    fn move_caret(&mut self, direction: TextMove, select: bool, word: bool) {
+        let range = self.selection.range();
+        let right = direction == TextMove::Right;
+        let horizontal = matches!(direction, TextMove::Left | TextMove::Right);
+        let mut affinity = Affinity::Downstream;
+        let cursor = match (direction, self.visual_step(right)) {
+            (TextMove::Start | TextMove::End, _) if self.wrapped => {
+                let end = direction == TextMove::End;
+                let (byte, side) =
+                    self.geometry
+                        .line_edge(self.selection.cursor, self.affinity, end);
+                affinity = side;
+                byte
+            }
+            (TextMove::Start | TextMove::DocumentStart, _) => 0,
+            (TextMove::End | TextMove::DocumentEnd, _) => {
+                affinity = Affinity::Upstream;
+                self.text.len()
+            }
+            // A selection collapses to its edge on the side of the arrow.
+            (_, step) if horizontal && !select && !range.is_empty() => {
+                let x = |byte| self.geometry.caret_at(byte, Affinity::Downstream).x;
+                let flipped = step.is_some() && x(range.start) > x(range.end);
+                if right == flipped {
+                    range.start
+                } else {
+                    range.end
+                }
+            }
+            (_, Some(step)) => match step {
+                // In an RTL run the visual direction runs against the text.
+                Some((byte, _)) if word => self.adjacent(byte > self.selection.cursor, true),
+                Some((byte, side)) => {
+                    affinity = side;
+                    byte
+                }
+                None => {
+                    affinity = self.affinity;
+                    self.selection.cursor
+                }
+            },
+            (_, None) => self.adjacent(right, word),
+        };
+        self.affinity = affinity;
+        self.selection.cursor = cursor;
+        if !select {
+            self.selection.anchor = cursor;
+        }
     }
 
     /// The furthest a field `width` wide scrolls: its text's end, with room

@@ -414,7 +414,7 @@ type Carried = (syn::Ident, Tokens, Tokens);
 /// and its type; a read-only row carries nothing.
 #[expect(
     clippy::too_many_lines,
-    reason = "to be split, see docs/architecture.md"
+    reason = "one builder: its branches share a dozen locals and three closures"
 )]
 fn message_row(
     field: &syn::Field,

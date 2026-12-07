@@ -667,10 +667,6 @@ impl<M: 'static> Ui<'_, M> {
     /// content still runs for every property, so it should only name them.
     /// Rows and group headers are all one height for that.
     #[track_caller]
-    #[expect(
-        clippy::too_many_lines,
-        reason = "to be split, see docs/architecture.md"
-    )]
     pub fn property_grid(
         &mut self,
         state: &PropertyGridState,
@@ -691,19 +687,7 @@ impl<M: 'static> Ui<'_, M> {
         });
         self.column(style, |ui| {
             if options.filter {
-                let send = send.clone();
-                let placeholder = ui.context.tr("glassmere-filter-placeholder", &[]);
-                let label = ui.context.tr(
-                    "glassmere-grid-filter",
-                    &[("name", options.label.as_str().into())],
-                );
-                ui.at("$filter").text_input(
-                    TextInput::new(label)
-                        .placeholder(placeholder)
-                        .style(fill().width(content_width)),
-                    &state.filter,
-                    move |text| send(PropertyMsg::Filter(text)),
-                );
+                ui.property_filter(state, &options, content_width, &send);
             }
             let header = |key: &'static str, indent: f32| {
                 move |ui: &mut Ui<'_, M>| {
@@ -738,26 +722,7 @@ impl<M: 'static> Ui<'_, M> {
             );
             // A grid that scrolls declares the rows in view and a few beyond,
             // like a virtual list, where the last declaration left the scroll.
-            let window = options.height.map(|height| {
-                ui.context.note_scroll_read();
-                let offset = ui
-                    .context
-                    .child(ui.parent, &WidgetKey::named("$scroll"), Kind::Scroll)
-                    .and_then(|scroll| ui.context.node(scroll))
-                    .and_then(|node| node.scroll)
-                    .map_or(0.0, |scroll| scroll.offset);
-                let list = VirtualListOptions {
-                    height,
-                    row_height: ROW_HEIGHT + ROW_GAP,
-                    ..VirtualListOptions::default()
-                };
-                Window {
-                    range: realized_rows(usize::MAX, offset, &list),
-                    counted: Cell::new(0),
-                    offset,
-                    height,
-                }
-            });
+            let window = options.height.map(|height| ui.property_window(height));
             let rows = |ui: &mut Ui<'_, M>| {
                 let mut grid = PropertyGrid {
                     ui,
@@ -796,5 +761,51 @@ impl<M: 'static> Ui<'_, M> {
                 None => ui.column_at("$rows", body, rows),
             }
         });
+    }
+
+    /// The filter box over the properties.
+    fn property_filter(
+        &mut self,
+        state: &PropertyGridState,
+        options: &PropertyGridOptions,
+        content_width: Length,
+        send: &Rc<dyn Fn(PropertyMsg) -> M>,
+    ) {
+        let send = send.clone();
+        let placeholder = self.context.tr("glassmere-filter-placeholder", &[]);
+        let label = self.context.tr(
+            "glassmere-grid-filter",
+            &[("name", options.label.as_str().into())],
+        );
+        self.at("$filter").text_input(
+            TextInput::new(label)
+                .placeholder(placeholder)
+                .style(fill().width(content_width)),
+            &state.filter,
+            move |text| send(PropertyMsg::Filter(text)),
+        );
+    }
+
+    /// The rows a grid of `height` that scrolls declares, where the last
+    /// declaration left the scroll.
+    fn property_window(&mut self, height: f32) -> Window {
+        self.context.note_scroll_read();
+        let offset = self
+            .context
+            .child(self.parent, &WidgetKey::named("$scroll"), Kind::Scroll)
+            .and_then(|scroll| self.context.node(scroll))
+            .and_then(|node| node.scroll)
+            .map_or(0.0, |scroll| scroll.offset);
+        let list = VirtualListOptions {
+            height,
+            row_height: ROW_HEIGHT + ROW_GAP,
+            ..VirtualListOptions::default()
+        };
+        Window {
+            range: realized_rows(usize::MAX, offset, &list),
+            counted: Cell::new(0),
+            offset,
+            height,
+        }
     }
 }

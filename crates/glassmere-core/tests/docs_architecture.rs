@@ -60,10 +60,6 @@ fn page(
 
 /// The "Invalidation" table of the architecture guide, one row at a time.
 #[test]
-#[expect(
-    clippy::too_many_lines,
-    reason = "to be split, see docs/architecture.md"
-)]
 fn each_change_asks_for_the_work_the_invalidation_table_lists() {
     let (red, blue) = (Color::rgb(200, 0, 0), Color::rgb(0, 0, 200));
     let mut context = Context::new();
@@ -159,7 +155,13 @@ fn each_change_asks_for_the_work_the_invalidation_table_lists() {
         stats.text_measures, 2,
         "only the labels without a font size of their own"
     );
+}
 
+/// The "Invalidation" table again, for a window and a theme that change.
+#[test]
+fn a_new_window_size_and_theme_ask_for_the_work_the_invalidation_table_lists() {
+    let (red, blue) = (Color::rgb(200, 0, 0), Color::rgb(0, 0, 200));
+    let mut context = Context::new();
     let narrow = Size::new(300.0, 300.0);
     let view = |ui: &mut Ui<'_>| {
         page(
@@ -173,6 +175,7 @@ fn each_change_asks_for_the_work_the_invalidation_table_lists() {
             (Some(red), Some(20.0)),
         );
     };
+    run(&mut context, ROOT, view);
     let stats = run(&mut context, narrow, view);
     assert!(stats.dirty.contains(Dirty::LAYOUT | Dirty::PAINT) && stats.layout_passes == 1);
 

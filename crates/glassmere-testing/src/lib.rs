@@ -5,7 +5,9 @@ use glassmere_core::{
     Action, App, AppDriver, Context, Event, FrameStats, Key, MonospaceMeasurer, NodeId,
     NodeSnapshot, TextEdit,
 };
-use glassmere_scene::{Brush, Cap, FillRule, Join, Point, Primitive, Rect, Size};
+use glassmere_scene::{
+    Brush, Cap, Fill, FillRule, GradientStop, Join, Point, Primitive, Rect, Size, Stroke,
+};
 use std::{any::Any, path::Path};
 
 /// Erases the app's message type, so `Harness<S>` needs no bound on `S`.
@@ -330,10 +332,6 @@ impl<S> Harness<S> {
     }
     /// The scene's primitives, one per line in paint order, indented one level
     /// for each enclosing `PushClip` or `PushLayer`.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "to be split, see docs/architecture.md"
-    )]
     pub fn snapshot_scene(&self) -> String {
         let mut out = String::new();
         let mut depth = 0usize;
@@ -342,156 +340,7 @@ impl<S> Harness<S> {
                 depth = depth.saturating_sub(1);
             }
             out += &"  ".repeat(depth);
-            out += &match primitive {
-                Primitive::Quad {
-                    rect: r,
-                    color,
-                    radius,
-                } => format!("Quad {} {} r={radius:.1}", rect(*r), color.hex()),
-                Primitive::Gradient {
-                    rect: r,
-                    radius,
-                    from,
-                    to,
-                    stops,
-                    radial,
-                } => format!(
-                    "Gradient {} r={radius:.1} {}{:.2},{:.2}..{:.2},{:.2} {}",
-                    rect(*r),
-                    if *radial { "radial " } else { "" },
-                    from.x,
-                    from.y,
-                    to.x,
-                    to.y,
-                    stops
-                        .iter()
-                        .map(|stop| format!("{:.2}:{}", stop.at, stop.color.hex()))
-                        .collect::<Vec<_>>()
-                        .join(" ")
-                ),
-                Primitive::Shadow {
-                    rect: r,
-                    radius,
-                    color,
-                    blur,
-                    spread,
-                    offset,
-                    inset,
-                } => format!(
-                    "Shadow {} r={radius:.1} {} blur={blur:.1} spread={spread:.1} at={:.1},{:.1}{}",
-                    rect(*r),
-                    color.hex(),
-                    offset.x,
-                    offset.y,
-                    if *inset { " inset" } else { "" }
-                ),
-                Primitive::Custom { rect: r, id } => format!("Custom {} #{id}", rect(*r)),
-                Primitive::Path { path, fill, stroke } => format!(
-                    "Path {} segments={}{}{}",
-                    rect(path.bounds()),
-                    path.segments().len(),
-                    fill.as_ref().map_or_else(String::new, |fill| format!(
-                        " fill={}{}",
-                        match &fill.brush {
-                            Brush::Solid(color) => color.hex(),
-                            Brush::Linear { .. } => "linear".to_string(),
-                            Brush::Radial { .. } => "radial".to_string(),
-                            _ => "unknown".to_string(),
-                        },
-                        if fill.rule == FillRule::EvenOdd {
-                            " even-odd"
-                        } else {
-                            ""
-                        }
-                    )),
-                    stroke.as_ref().map_or_else(String::new, |stroke| format!(
-                        " stroke={:.1} {}{}{}{}",
-                        stroke.width,
-                        stroke.color.hex(),
-                        if stroke.join == Join::Miter {
-                            String::new()
-                        } else {
-                            format!(" join={:?}", stroke.join)
-                        },
-                        if stroke.cap == Cap::Butt {
-                            String::new()
-                        } else {
-                            format!(" cap={:?}", stroke.cap)
-                        },
-                        stroke
-                            .dash
-                            .as_ref()
-                            .map_or_else(String::new, |dash| format!(" dash={:?}", dash.lengths))
-                    ))
-                ),
-                Primitive::Text {
-                    rect: r,
-                    text,
-                    font_size,
-                    color,
-                } => format!("Text {} {font_size:.1} {text:?} {}", rect(*r), color.hex()),
-                Primitive::StyledText {
-                    rect: r,
-                    text,
-                    style,
-                    color,
-                } => format!(
-                    "StyledText {} {:.1} {:?} {text:?} {}",
-                    rect(*r),
-                    style.font_size,
-                    style.family,
-                    color.hex()
-                ),
-                Primitive::RichText {
-                    rect: r,
-                    spans,
-                    style,
-                    color,
-                } => format!(
-                    "RichText {} {:.1} {:?} {:?} {}",
-                    rect(*r),
-                    style.font_size,
-                    style.family,
-                    spans
-                        .iter()
-                        .map(|span| span.text.as_str())
-                        .collect::<String>(),
-                    color.hex()
-                ),
-                Primitive::Image {
-                    rect: r,
-                    image,
-                    source,
-                    tint,
-                    radius,
-                } => format!(
-                    "Image {} {}x{}{} source={} r={radius:.1}{}",
-                    rect(*r),
-                    image.size().width,
-                    image.size().height,
-                    if image.is_vector() { " vector" } else { "" },
-                    rect(*source),
-                    tint.map_or_else(String::new, |tint| format!(" tint={}", tint.hex()))
-                ),
-                Primitive::PushClip(r) => format!("PushClip {}", rect(*r)),
-                Primitive::PopClip => "PopClip".into(),
-                Primitive::PushLayer {
-                    bounds,
-                    opacity,
-                    transform: t,
-                } => format!(
-                    "PushLayer {} opacity={opacity:.2} transform=[{:.3} {:.3} {:.3} {:.3} {:.1} {:.1}]",
-                    rect(*bounds),
-                    t.a,
-                    t.b,
-                    t.c,
-                    t.d,
-                    t.e,
-                    t.f
-                ),
-                Primitive::PopLayer => "PopLayer".into(),
-                other => format!("{other:?}"),
-            };
+            out += &describe(primitive);
             out.push('\n');
             if matches!(
                 primitive,
@@ -502,6 +351,177 @@ impl<S> Harness<S> {
         }
         out
     }
+}
+
+/// One line that tells a primitive apart from the others in a snapshot.
+fn describe(primitive: &Primitive) -> String {
+    match primitive {
+        Primitive::Quad {
+            rect: r,
+            color,
+            radius,
+        } => format!("Quad {} {} r={radius:.1}", rect(*r), color.hex()),
+        Primitive::Gradient {
+            rect: r,
+            radius,
+            from,
+            to,
+            stops,
+            radial,
+        } => gradient_line(*r, *radius, *from, *to, stops, *radial),
+        Primitive::Shadow {
+            rect: r,
+            radius,
+            color,
+            blur,
+            spread,
+            offset,
+            inset,
+        } => format!(
+            "Shadow {} r={radius:.1} {} blur={blur:.1} spread={spread:.1} at={:.1},{:.1}{}",
+            rect(*r),
+            color.hex(),
+            offset.x,
+            offset.y,
+            if *inset { " inset" } else { "" }
+        ),
+        Primitive::Custom { rect: r, id } => format!("Custom {} #{id}", rect(*r)),
+        Primitive::Path { path, fill, stroke } => path_line(path, fill.as_ref(), stroke.as_ref()),
+        Primitive::Text {
+            rect: r,
+            text,
+            font_size,
+            color,
+        } => format!("Text {} {font_size:.1} {text:?} {}", rect(*r), color.hex()),
+        Primitive::StyledText {
+            rect: r,
+            text,
+            style,
+            color,
+        } => format!(
+            "StyledText {} {:.1} {:?} {text:?} {}",
+            rect(*r),
+            style.font_size,
+            style.family,
+            color.hex()
+        ),
+        Primitive::RichText {
+            rect: r,
+            spans,
+            style,
+            color,
+        } => format!(
+            "RichText {} {:.1} {:?} {:?} {}",
+            rect(*r),
+            style.font_size,
+            style.family,
+            spans
+                .iter()
+                .map(|span| span.text.as_str())
+                .collect::<String>(),
+            color.hex()
+        ),
+        Primitive::Image {
+            rect: r,
+            image,
+            source,
+            tint,
+            radius,
+        } => format!(
+            "Image {} {}x{}{} source={} r={radius:.1}{}",
+            rect(*r),
+            image.size().width,
+            image.size().height,
+            if image.is_vector() { " vector" } else { "" },
+            rect(*source),
+            tint.map_or_else(String::new, |tint| format!(" tint={}", tint.hex()))
+        ),
+        Primitive::PushClip(r) => format!("PushClip {}", rect(*r)),
+        Primitive::PopClip => "PopClip".into(),
+        Primitive::PushLayer {
+            bounds,
+            opacity,
+            transform: t,
+        } => format!(
+            "PushLayer {} opacity={opacity:.2} transform=[{:.3} {:.3} {:.3} {:.3} {:.1} {:.1}]",
+            rect(*bounds),
+            t.a,
+            t.b,
+            t.c,
+            t.d,
+            t.e,
+            t.f
+        ),
+        Primitive::PopLayer => "PopLayer".into(),
+        other => format!("{other:?}"),
+    }
+}
+
+/// The line of a gradient.
+fn gradient_line(
+    r: Rect,
+    radius: f32,
+    from: Point,
+    to: Point,
+    stops: &[GradientStop],
+    radial: bool,
+) -> String {
+    format!(
+        "Gradient {} r={radius:.1} {}{:.2},{:.2}..{:.2},{:.2} {}",
+        rect(r),
+        if radial { "radial " } else { "" },
+        from.x,
+        from.y,
+        to.x,
+        to.y,
+        stops
+            .iter()
+            .map(|stop| format!("{:.2}:{}", stop.at, stop.color.hex()))
+            .collect::<Vec<_>>()
+            .join(" ")
+    )
+}
+
+/// The line of a path: its shape, fill and stroke.
+fn path_line(path: &glassmere_scene::Path, fill: Option<&Fill>, stroke: Option<&Stroke>) -> String {
+    format!(
+        "Path {} segments={}{}{}",
+        rect(path.bounds()),
+        path.segments().len(),
+        fill.as_ref().map_or_else(String::new, |fill| format!(
+            " fill={}{}",
+            match &fill.brush {
+                Brush::Solid(color) => color.hex(),
+                Brush::Linear { .. } => "linear".to_string(),
+                Brush::Radial { .. } => "radial".to_string(),
+                _ => "unknown".to_string(),
+            },
+            if fill.rule == FillRule::EvenOdd {
+                " even-odd"
+            } else {
+                ""
+            }
+        )),
+        stroke.as_ref().map_or_else(String::new, |stroke| format!(
+            " stroke={:.1} {}{}{}{}",
+            stroke.width,
+            stroke.color.hex(),
+            if stroke.join == Join::Miter {
+                String::new()
+            } else {
+                format!(" join={:?}", stroke.join)
+            },
+            if stroke.cap == Cap::Butt {
+                String::new()
+            } else {
+                format!(" cap={:?}", stroke.cap)
+            },
+            stroke
+                .dash
+                .as_ref()
+                .map_or_else(String::new, |dash| format!(" dash={:?}", dash.lengths))
+        ))
+    )
 }
 
 fn rect(r: Rect) -> String {
