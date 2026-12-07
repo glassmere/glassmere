@@ -14,7 +14,7 @@ pub const MIN_NON_TEXT_CONTRAST: f32 = 3.0;
 
 /// The token pairs the built-in controls draw one on the other: the
 /// foreground token, the background token and the contrast it needs.
-const PAIRS: [(&str, &str, f32); 22] = [
+const PAIRS: [(&str, &str, f32); 27] = [
     ("text", "window", MIN_TEXT_CONTRAST),
     ("text", "surface", MIN_TEXT_CONTRAST),
     ("text", "popup", MIN_TEXT_CONTRAST),
@@ -38,6 +38,18 @@ const PAIRS: [(&str, &str, f32); 22] = [
     ("focus", "window", MIN_NON_TEXT_CONTRAST),
     ("focus", "surface", MIN_NON_TEXT_CONTRAST),
     ("focus", "control", MIN_NON_TEXT_CONTRAST),
+    // The groove of a progress bar and a slider, the body of a switch that is
+    // off and the edge of a field show what state a control is in. In the
+    // light theme this puts the accent fill on the groove at about 1.7:1:
+    // 3:1 on the window and 3:1 for the accent on the groove cannot both
+    // hold, and the groove is what has to be found.
+    ("track", "window", MIN_NON_TEXT_CONTRAST),
+    ("track", "surface", MIN_NON_TEXT_CONTRAST),
+    // The knob of a slider.
+    ("thumb", "window", MIN_NON_TEXT_CONTRAST),
+    ("thumb", "surface", MIN_NON_TEXT_CONTRAST),
+    // The text of a grid cell whose edit was refused, over `danger`.
+    ("window", "danger", MIN_TEXT_CONTRAST),
 ];
 
 /// A pair of theme tokens whose colours are too alike for one to be read on
@@ -52,7 +64,8 @@ pub struct ContrastIssue {
     /// Their contrast ratio, from 1 to 21.
     pub ratio: f32,
     /// The ratio the pair needs: [`MIN_TEXT_CONTRAST`] for text,
-    /// [`MIN_NON_TEXT_CONTRAST`] for the focus ring.
+    /// [`MIN_NON_TEXT_CONTRAST`] for the focus ring and the parts of a
+    /// control that show its state.
     pub minimum: f32,
 }
 
@@ -60,9 +73,10 @@ impl Theme {
     /// The token pairs the built-in controls draw one on the other whose
     /// contrast is below the WCAG 2 AA minimum: text on every background it
     /// appears on (4.5:1), a link's `accent` on the window, surfaces and
-    /// popups (4.5:1), and the focus ring on the window, surfaces and
-    /// controls (3:1). Empty for the built-in themes. Colours are compared as
-    /// if opaque.
+    /// popups (4.5:1), the focus ring on the window, surfaces and controls
+    /// (3:1), the `track` and the `thumb` on the window and surfaces (3:1),
+    /// and `window` on `danger` (4.5:1). Empty for the built-in themes.
+    /// Colours are compared as if opaque.
     ///
     /// Use it in a test of a custom theme or stylesheet, so that a token
     /// changed to a colour too close to its background fails there and not

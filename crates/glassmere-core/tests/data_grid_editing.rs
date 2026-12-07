@@ -3,10 +3,10 @@ mod support;
 use glassmere_core::app::Action as Message;
 use glassmere_core::{
     Action, CellEditor, CellValue, Event, GridColumn, GridModel, GridMsg, GridState, ItemId, Key,
-    ListModel, MenuItem, NodeId, NumberOptions, SortDirection, Style, TextEdit, Ui,
-    VirtualListOptions,
+    ListModel, MIN_TEXT_CONTRAST, MenuItem, NodeId, NumberOptions, SortDirection, Style, TextEdit,
+    Theme, Ui, VirtualListOptions,
 };
-use glassmere_scene::{Point, Size};
+use glassmere_scene::{Point, Primitive, Size};
 use support::{Driven, act};
 
 const ROOT: Size = Size::new(900.0, 500.0);
@@ -347,6 +347,72 @@ fn a_refused_edit_keeps_the_editor_open_shows_why_and_can_be_committed_again() {
     assert!(app.editor(0).is_none());
     assert_eq!(app.selected(), Some(ItemId(1)));
     assert_eq!(app.error_text(), None);
+}
+
+#[test]
+fn a_refused_edit_is_painted_in_the_themes_danger_and_can_be_read() {
+    for theme in [Theme::light(), Theme::dark()] {
+        let mut app = App::new();
+        app.driven.context.set_theme(theme.clone());
+        app.frame();
+        app.key(Key::F2);
+        app.retype("   ");
+        app.key(Key::Enter);
+        let editor = app.editor(0).expect("the editor stays");
+        let bounds = app.driven.context.node(editor).unwrap().bounds;
+        let primitives = &app.driven.context.scene().primitives;
+        let fill = primitives
+            .iter()
+            .rev()
+            .find_map(|primitive| match primitive {
+                Primitive::Quad { rect, color, .. } if *rect == bounds => Some(*color),
+                _ => None,
+            })
+            .expect("a fill under the editor");
+        let text = primitives
+            .iter()
+            .find_map(|primitive| match primitive {
+                Primitive::StyledText { rect, color, .. }
+                    if bounds.contains(Point {
+                        x: rect.x,
+                        y: rect.y,
+                    }) =>
+                {
+                    Some(*color)
+                }
+                _ => None,
+            })
+            .expect("the draft is painted");
+        assert_eq!(fill, theme.danger, "{}", theme.name);
+        let ratio = text.contrast_ratio(fill);
+        assert!(ratio >= MIN_TEXT_CONTRAST, "{}: {ratio:.2}", theme.name);
+        // The caret is in the colour of the text, so that it shows on the fill.
+        let caret = primitives
+            .iter()
+            .find_map(|primitive| match primitive {
+                Primitive::Quad { rect, color, .. }
+                    if rect.width < 4.0
+                        && bounds.contains(Point {
+                            x: rect.x,
+                            y: rect.y,
+                        }) =>
+                {
+                    Some(*color)
+                }
+                _ => None,
+            })
+            .expect("a caret");
+        assert_eq!(caret, text, "{}", theme.name);
+        // Selecting the draft to retype it paints the selection in the
+        // theme's `highlight`. No colour is read on `highlight` and on
+        // `danger`, so the selected text is not at 4.5:1 there.
+        app.driven.context.event(Event::Text(TextEdit::SelectAll));
+        app.frame();
+        let selected = app.driven.context.scene().primitives.iter().any(
+            |primitive| matches!(primitive, Primitive::Quad { rect, color, .. } if *color == theme.highlight && bounds.contains(Point { x: rect.x, y: rect.y })),
+        );
+        assert!(selected, "{}: the selection is painted", theme.name);
+    }
 }
 
 #[test]

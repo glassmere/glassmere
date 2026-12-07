@@ -169,25 +169,83 @@ struct Document {
     values: Values,
     /// The text the file watcher last handed over.
     delivered: Option<Arc<str>>,
+    /// Why the file lacks what the window shows: the last write failed. Kept
+    /// until a write succeeds or the file is read again.
+    unsaved: Option<String>,
 }
 
 impl Document {
-    fn load(&mut self, text: &str) {
+    /// Takes `text`, which another program saved, as the file's text. Returns
+    /// `selected` if it still names the element it did: a change to the file
+    /// renumbers the elements, so it is kept only where the same element is.
+    fn load(&mut self, text: &str, selected: Option<usize>) -> Option<usize> {
         self.source = text.to_owned();
+        self.unsaved = None;
         match Markup::parse(text) {
             Ok(markup) => {
+                let old = self.markup.as_ref();
+                let kept = selected.filter(|&id| {
+                    match (old.and_then(|old| old.element(id)), markup.element(id)) {
+                        (Some(old), Some(new)) => same_element(old, new),
+                        _ => false,
+                    }
+                });
                 self.values.fill_from(markup.defaults());
                 self.markup = Some(markup);
                 self.error = None;
+                kept
             }
-            Err(error) => self.error = Some(error),
+            Err(error) => {
+                self.error = Some(error);
+                selected
+            }
         }
     }
 }
 
+/// Whether two elements are alike in what the outline tells them apart by:
+/// their kind, class and text. Not their line or their number, which an edit
+/// elsewhere in the file changes.
+fn same_element(a: &Element, b: &Element) -> bool {
+    a.kind == b.kind
+        && a.class == b.class
+        && a.text.as_ref().map(|text| &text.raw) == b.text.as_ref().map(|text| &text.raw)
+}
+
+/// Writes `text` to a file beside `path` and renames it over `path`, so that
+/// no reader finds the file empty or half written. A link is written through,
+/// and a read-only file is refused, as writing it in place would be.
+fn write_atomically(path: &Path, text: &str) -> std::io::Result<()> {
+    let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+    let permissions = std::fs::metadata(&path).ok().map(|file| file.permissions());
+    if permissions
+        .as_ref()
+        .is_some_and(|permissions| permissions.readonly())
+    {
+        return Err(std::io::ErrorKind::PermissionDenied.into());
+    }
+    let mut temporary = path.clone().into_os_string();
+    temporary.push(format!(".{}.tmp", std::process::id()));
+    let temporary = PathBuf::from(temporary);
+    let written = std::fs::write(&temporary, text)
+        .and_then(|()| match permissions {
+            Some(permissions) => std::fs::set_permissions(&temporary, permissions),
+            None => Ok(()),
+        })
+        .and_then(|()| std::fs::rename(&temporary, &path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&temporary);
+    }
+    written
+}
+
 /// The designer, an [`App`] that previews one markup file and edits it.
 /// [`Designer::open`] makes it; every accepted change is written to the file
-/// at once, and a change made to the file elsewhere is read again.
+/// at once, through a temporary file renamed over it, and a change made to the
+/// file elsewhere is read again. When the file cannot be written the window
+/// says so until a write succeeds, and keeps the change. After the file is
+/// read again the selection is kept only if the element with its number is
+/// still the same, as the outline names it.
 pub struct Designer {
     path: PathBuf,
     document: RefCell<Document>,
@@ -215,8 +273,9 @@ impl Designer {
             error: None,
             values: Values::new(),
             delivered: None,
+            unsaved: None,
         };
-        document.load(&std::fs::read_to_string(&path)?);
+        document.load(&std::fs::read_to_string(&path)?, None);
         Ok(Self {
             path,
             document: RefCell::new(document),
@@ -271,7 +330,8 @@ impl Designer {
         };
         match Markup::parse(&text) {
             Ok(markup) => {
-                self.problem = std::fs::write(&self.path, &text)
+                self.problem = None;
+                document.unsaved = write_atomically(&self.path, &text)
                     .err()
                     .map(|error| format!("{}: {error}", self.path.display()));
                 document.values.fill_from(markup.defaults());
@@ -420,7 +480,7 @@ impl App for Designer {
             }
             Msg::Move(up) => {
                 let mut moved = None;
-                self.edit("", String::new(), |source, markup, element| {
+                let done = self.edit("", String::new(), |source, markup, element| {
                     let (list, index) = siblings(markup.nodes(), element.id)?;
                     let other = if up { index.checked_sub(1)? } else { index + 1 };
                     let Node::Element(neighbour) = list.get(other)? else {
@@ -435,7 +495,9 @@ impl App for Designer {
                     });
                     Some(edit::swap(source, element, neighbour))
                 });
-                if let Some(id) = moved {
+                if let Some(id) = moved
+                    && done
+                {
                     self.selected.set(Some(id));
                 }
             }
@@ -476,7 +538,11 @@ impl App for Designer {
                 .is_some_and(|known| Arc::ptr_eq(known, &text))
             {
                 if *text != *document.source {
-                    document.load(&text);
+                    // What was typed for the old element is not shown for
+                    // another: with none selected there is nothing to show it
+                    // in, and selecting one clears the drafts.
+                    let kept = document.load(&text, self.selected.get());
+                    self.selected.set(kept);
                 }
                 document.delivered = Some(text);
             }
@@ -717,14 +783,16 @@ impl Designer {
                             .style(wide.clone().wrap(glassmere::TextWrap::Word)),
                     ),
                 }
-                if let Some(problem) = &self.problem {
-                    ui.label(
-                        Label::new(problem.as_str()).style(
-                            wide.clone()
-                                .wrap(glassmere::TextWrap::Word)
-                                .foreground(Color::rgb(248, 113, 113)),
-                        ),
-                    );
+                for (index, problem) in self.problem.iter().chain(&document.unsaved).enumerate() {
+                    ui.keyed(format!("problem {index}"), |ui| {
+                        ui.label(
+                            Label::new(problem.as_str()).style(
+                                wide.clone()
+                                    .wrap(glassmere::TextWrap::Word)
+                                    .foreground(Color::rgb(248, 113, 113)),
+                            ),
+                        );
+                    });
                 }
 
                 ui.label(Label::new("DATA").style(heading(theme)));
