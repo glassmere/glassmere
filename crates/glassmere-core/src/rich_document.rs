@@ -48,6 +48,7 @@ pub enum Mark {
 
 impl Marks {
     /// Whether `mark` is on.
+    #[must_use]
     pub fn has(&self, mark: Mark) -> bool {
         match mark {
             Mark::Bold => self.bold,
@@ -158,6 +159,7 @@ pub enum RichMotion {
 
 impl Block {
     /// A block of `kind` holding `text` as one run with no marks.
+    #[must_use]
     pub fn new(kind: BlockKind, text: &str) -> Self {
         Self {
             kind,
@@ -169,16 +171,19 @@ impl Block {
     }
 
     /// The block's plain text: its runs joined, without formatting.
+    #[must_use]
     pub fn text(&self) -> String {
         self.runs.iter().map(|run| run.text.as_str()).collect()
     }
 
     /// Length of the block's plain text in bytes.
+    #[must_use]
     pub fn len(&self) -> usize {
         self.runs.iter().map(|run| run.text.len()).sum()
     }
 
     /// Whether the block has no text.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
@@ -352,6 +357,7 @@ pub(crate) fn word_class(ch: char) -> u8 {
 
 impl RichDocument {
     /// An empty document: one empty paragraph, with the cursor in it.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -359,6 +365,7 @@ impl RichDocument {
     /// A document of `blocks`, with the cursor at the start and no undo
     /// history. An empty list becomes one empty paragraph. Empty runs are
     /// dropped and neighbouring runs with equal marks merged.
+    #[must_use]
     pub fn from_blocks(mut blocks: Vec<Block>) -> Self {
         if blocks.is_empty() {
             blocks.push(Block::default());
@@ -379,6 +386,7 @@ impl RichDocument {
     }
 
     /// The blocks in order. There is always at least one.
+    #[must_use]
     pub fn blocks(&self) -> &[Block] {
         &self.blocks
     }
@@ -386,26 +394,31 @@ impl RichDocument {
     /// edit that leaves the blocks as they were, such as making a paragraph a
     /// paragraph. Moving the cursor, selecting, or toggling a mark at a caret
     /// does not change it. It starts at zero.
+    #[must_use]
     pub fn revision(&self) -> u64 {
         self.revision
     }
     /// The end of the selection that stays put while it is extended. It is the
     /// same as [`RichDocument::cursor`] when nothing is selected.
+    #[must_use]
     pub fn anchor(&self) -> RichPosition {
         self.anchor
     }
     /// The end of the selection that moves, where typing goes. It may come
     /// before the anchor.
+    #[must_use]
     pub fn cursor(&self) -> RichPosition {
         self.cursor
     }
     /// The selection as `(start, end)` in document order, whichever of the
     /// anchor and the cursor comes first. Both are equal when nothing is
     /// selected.
+    #[must_use]
     pub fn selection(&self) -> (RichPosition, RichPosition) {
         (self.anchor.min(self.cursor), self.anchor.max(self.cursor))
     }
     /// Whether any text is selected.
+    #[must_use]
     pub fn has_selection(&self) -> bool {
         self.anchor != self.cursor
     }
@@ -606,10 +619,12 @@ impl RichDocument {
     }
 
     /// Whether [`RichDocument::undo`] has a change to revert.
+    #[must_use]
     pub fn can_undo(&self) -> bool {
         !self.undo.is_empty()
     }
     /// Whether [`RichDocument::redo`] has a change to reapply.
+    #[must_use]
     pub fn can_redo(&self) -> bool {
         !self.redo.is_empty()
     }
@@ -816,6 +831,7 @@ impl RichDocument {
     /// character before the caret, or of the first selected character (of the
     /// last character of its block when the selection starts at the end of
     /// the block).
+    #[must_use]
     pub fn marks(&self) -> Marks {
         if let Some(marks) = &self.typing {
             return marks.clone();
@@ -856,10 +872,13 @@ impl RichDocument {
         }
         self.record(false);
         let target = target.map(str::to_owned);
-        self.each_selected(|block, range| block.each(range, |marks| marks.link = target.clone()));
+        self.each_selected(|block, range| {
+            block.each(range, |marks| marks.link.clone_from(&target));
+        });
     }
 
     /// The kind of the block the cursor is in.
+    #[must_use]
     pub fn block_kind(&self) -> BlockKind {
         self.blocks[self.cursor.block].kind
     }
@@ -879,6 +898,7 @@ impl RichDocument {
     }
 
     /// Selected text; blocks join with line breaks.
+    #[must_use]
     pub fn selected_text(&self) -> String {
         let (start, end) = self.selection();
         (start.block..=end.block)
@@ -1034,6 +1054,7 @@ impl RichDocument {
     /// block that a line of at least as many closes, or the end of the text
     /// does. Blank lines are skipped, and
     /// anything not recognised stays literal text.
+    #[must_use]
     pub fn from_markdown(text: &str) -> Self {
         let mut blocks = Vec::new();
         let mut code: Option<(usize, Vec<&str>)> = None;

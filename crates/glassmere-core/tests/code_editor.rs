@@ -98,7 +98,7 @@ impl App for Finder {
                     ..CodeEditorOptions::default()
                 },
                 |op| op,
-            )
+            );
         });
     }
 }
@@ -431,12 +431,12 @@ impl Highlighter for Keywords {
 
 #[test]
 fn highlighters_colour_visible_lines_only() {
-    let text: String = (0..1000).map(|n| format!("let x{n} = let;\n")).collect();
     // The view only has `&State`: the highlighter is a `RefCell` of the state.
     struct Highlighted {
         document: TextDocument,
         highlighter: RefCell<Keywords>,
     }
+    let text: String = (0..1000).map(|n| format!("let x{n} = let;\n")).collect();
     let mut app = Driven::new(
         ROOT,
         Highlighted {
@@ -452,7 +452,7 @@ fn highlighters_colour_visible_lines_only() {
                         ..CodeEditorOptions::default()
                     },
                     on(|s: &mut Highlighted, op: TextOp| s.document.apply(op)),
-                )
+                );
             });
         },
     );
@@ -535,7 +535,7 @@ fn a_bracket_in_a_string_is_not_marked_as_the_partner_of_one_in_code() {
                         ..CodeEditorOptions::default()
                     },
                     on(|s: &mut Highlighted, op: TextOp| s.document.apply(op)),
-                )
+                );
             });
         },
     );

@@ -108,6 +108,7 @@ pub struct TextSelection {
 
 impl TextSelection {
     /// The selected bytes as a range, whichever end is the anchor.
+    #[must_use]
     pub fn range(self) -> Range<usize> {
         self.anchor.min(self.cursor)..self.anchor.max(self.cursor)
     }
@@ -306,7 +307,13 @@ impl Editor {
             &stripped
         };
         if text != self.text {
-            self.text = text.to_owned();
+            #[expect(
+                clippy::assigning_clones,
+                reason = "a new string gives back the room the old text had"
+            )]
+            {
+                self.text = text.to_owned();
+            }
             self.goal_x = None;
             self.selection = TextSelection {
                 anchor: boundary(&self.text, self.selection.anchor),
@@ -593,6 +600,10 @@ impl Editor {
         true
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     pub fn apply(&mut self, edit: TextEdit) -> bool {
         if matches!(edit, TextEdit::CancelComposition) {
             return self.cancel_composition();
@@ -671,10 +682,10 @@ impl Editor {
                     (_, step) if horizontal && !select && !range.is_empty() => {
                         let x = |byte| self.geometry.caret_at(byte, Affinity::Downstream).x;
                         let flipped = step.is_some() && x(range.start) > x(range.end);
-                        if right != flipped {
-                            range.end
-                        } else {
+                        if right == flipped {
                             range.start
+                        } else {
+                            range.end
                         }
                     }
                     (_, Some(step)) => match step {

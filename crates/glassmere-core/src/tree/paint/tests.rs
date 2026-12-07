@@ -13,6 +13,10 @@ impl Context {
     /// The bounds walk written the plain way, which the walk the context
     /// runs by must give the same results as: it works out everything for
     /// every node and copies the children of each.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     pub(super) fn update_bounds_reference(&mut self, id: NodeId, origin: Point, clip: Rect) {
         let viewport = self.nodes[&self.root].bounds;
         let node = &self.nodes[&id];
@@ -262,7 +266,7 @@ impl Context {
                     self.update_bounds_reference(child, origin, clip);
                 }
                 (_, Some(tabs)) => {
-                    self.update_bounds_reference(child, origin, clip.intersect(tabs))
+                    self.update_bounds_reference(child, origin, clip.intersect(tabs));
                 }
                 _ => self.update_bounds_reference(child, origin, clip),
             }
@@ -467,6 +471,10 @@ fn menu() -> Menu {
 
 /// Nested scrolling containers that overflow on both axes, a list, a
 /// tab strip that overflows, and every kind of overlay.
+#[expect(
+    clippy::too_many_lines,
+    reason = "to be split, see docs/architecture.md"
+)]
 fn view(ui: &mut Ui<'_>, page: &Page) {
     ui.keyed("outer", |ui| {
         ui.scroll(
@@ -586,6 +594,10 @@ const BIG: Size = Size::new(480.0, 900.0);
 
 /// Walks the bounds of the same tree through every kind of change, in
 /// the direction given.
+#[expect(
+    clippy::too_many_lines,
+    reason = "to be split, see docs/architecture.md"
+)]
 fn gallery(direction: Direction) {
     let mut twins = Twins::new(direction);
     let mut page = Page {

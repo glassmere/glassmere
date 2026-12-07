@@ -67,7 +67,7 @@ impl Shown {
                                 .width(Length::Px(100.0))
                                 .wrap(TextWrap::Word),
                         ),
-                    )
+                    );
                 });
             },
         );

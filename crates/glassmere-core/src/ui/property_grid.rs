@@ -651,7 +651,7 @@ impl<M: 'static> PropertyGrid<'_, '_, M> {
     }
 }
 
-impl<'a, M: 'static> Ui<'a, M> {
+impl<M: 'static> Ui<'_, M> {
     /// A two-column editor for named values: a filter box, a header whose
     /// divider sizes the name column, collapsible groups and one row per
     /// property, declared through the builder. The grid shows `state` and
@@ -667,6 +667,10 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// content still runs for every property, so it should only name them.
     /// Rows and group headers are all one height for that.
     #[track_caller]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     pub fn property_grid(
         &mut self,
         state: &PropertyGridState,

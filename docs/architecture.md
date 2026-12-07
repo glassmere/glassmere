@@ -177,6 +177,10 @@ Scenes preserve painter order, including quads that cover earlier text. Nested r
 
 The host latches scene invalidation until rendering succeeds, including across surface timeouts and recreation. `Renderer::render_cached` reuses prepared draws on exposure redraws when scene, target size and DPI are unchanged. Ordinary `render` always prepares. Changed scenes upload into retained buffers. The wgpu renderer keeps a canvas texture so a damaged frame redraws only its rectangle; quad buffers and CPU vector capacities retain their high-water allocation, and glyph/font/paint caches also contribute to memory use.
 
+## Long functions
+
+`clippy.toml` limits a function to 100 lines. The functions that were longer when the limit came in carry `#[expect(clippy::too_many_lines, reason = "to be split, see docs/architecture.md")]`; the `expect` fails the build once a function is short enough, so each one is removed when its function is split. Most are one flat `match` over event or node kinds, one declaration of a gallery (`view` in an example) or one long test scenario. Split a function by lifting each arm or section that reads and writes the same few values into a helper next to it. New code is split, not excused.
+
 ## Accessibility boundary
 
 The desktop host creates its AccessKit adapter before showing the window, forwards window events to it, and lazily generates platform trees while accessibility is active. Platform nodes retain the exact core IDs and hierarchy, physical bounds, roles, names/text, disabled state, supported actions and focus. Scroll ranges use the same coordinate scale. Full updates remove stale nodes via the current parent/child graph. DPI changes refresh semantic bounds independently of logical scene changes.

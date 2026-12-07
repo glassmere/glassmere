@@ -10,6 +10,10 @@ static STARTUP_REPORTED: std::sync::atomic::AtomicBool = std::sync::atomic::Atom
 
 /// Prints how far into startup one step of it was reached, so that a slow
 /// start can be blamed on the right thing. Costs an environment lookup.
+#[expect(
+    clippy::print_stderr,
+    reason = "the documented output of `GLASSMERE_STARTUP`"
+)]
 pub(crate) fn startup_stage(stage: &str) {
     if std::env::var_os("GLASSMERE_STARTUP").is_none()
         || STARTUP_REPORTED.load(std::sync::atomic::Ordering::Acquire)
@@ -27,6 +31,10 @@ pub(crate) fn startup_stage(stage: &str) {
 /// Prints how long the first window took to show something, when
 /// `GLASSMERE_STARTUP` is set. Only the first frame of the first window is
 /// reported; later windows and inspectors are not startup.
+#[expect(
+    clippy::print_stderr,
+    reason = "the documented output of `GLASSMERE_STARTUP`"
+)]
 pub(crate) fn report_startup() {
     if std::env::var_os("GLASSMERE_STARTUP").is_none()
         || STARTUP_REPORTED.swap(true, std::sync::atomic::Ordering::AcqRel)

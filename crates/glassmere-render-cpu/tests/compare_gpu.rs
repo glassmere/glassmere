@@ -51,6 +51,10 @@ impl VectorImage for Rings {
 }
 
 /// A dark page with everything a scene can hold.
+#[expect(
+    clippy::too_many_lines,
+    reason = "to be split, see docs/architecture.md"
+)]
 fn scene(scale: f32) -> Scene {
     // Opaque at the top and nearly clear at the bottom, so that translucent
     // pixels are laid over the page as well as over the card.
@@ -232,7 +236,7 @@ fn gpu(scene: &Scene, scale: f32, clear: Color) -> Vec<u8> {
             .render(
                 &device,
                 &queue,
-                &texture.create_view(&Default::default()),
+                &texture.create_view(&wgpu::TextureViewDescriptor::default()),
                 [SIDE; 2],
                 scale,
                 scene,
@@ -246,7 +250,7 @@ fn gpu(scene: &Scene, scale: f32, clear: Color) -> Vec<u8> {
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
-        let mut encoder = device.create_command_encoder(&Default::default());
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         encoder.copy_texture_to_buffer(
             texture.as_image_copy(),
             wgpu::TexelCopyBufferInfo {
@@ -264,7 +268,7 @@ fn gpu(scene: &Scene, scale: f32, clear: Color) -> Vec<u8> {
         output
             .slice(..)
             .map_async(wgpu::MapMode::Read, move |result| {
-                sender.send(result).unwrap()
+                sender.send(result).unwrap();
             });
         device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
         receiver.recv().unwrap().unwrap();
@@ -302,8 +306,12 @@ fn the_cpu_and_the_gpu_draw_the_same_picture_within_a_stated_tolerance() {
     }
 }
 
+#[expect(
+    clippy::print_stdout,
+    reason = "the numbers are read by hand when the comparison drifts"
+)]
 fn agree(pixels: &[u8], reference: &[u8], scale: f32) {
-    let count = (SIDE * SIDE) as f64;
+    let count = f64::from(SIDE * SIDE);
     let worst = |at: usize| {
         (0..3)
             .map(|channel| pixels[at * 4 + channel].abs_diff(reference[at * 4 + channel]))
@@ -453,6 +461,10 @@ fn paths_look_the_same_on_both_renderers() {
 
 /// Joins and caps of every kind, a dashed curve and a dotted ring, an
 /// even-odd fill and linear and radial gradient fills.
+#[expect(
+    clippy::too_many_lines,
+    reason = "to be split, see docs/architecture.md"
+)]
 fn path_styles() -> Scene {
     let at = |x: f32, y: f32| Point { x, y };
     let corner = |x: f32, y: f32| {

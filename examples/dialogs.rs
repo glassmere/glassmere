@@ -1,3 +1,4 @@
+#![expect(clippy::print_stdout, reason = "an example reports on standard output")]
 use glassmere::UiWidgets;
 use glassmere::{
     App, AppOptions, Button, DialogOptions, Effects, FocusScope, Label, Length, Size, Style,
@@ -92,6 +93,10 @@ impl App for Dialogs {
         }
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     fn view(&self, ui: &mut Ui<'_, Msg>) {
         let theme = ui.theme().clone();
         let muted = Style::default()

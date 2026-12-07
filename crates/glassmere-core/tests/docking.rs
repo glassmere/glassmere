@@ -394,7 +394,7 @@ fn view(state: &Docked, ui: &mut Ui<'_, Message<Docked>>) {
                 })
             },
             |ui, id| ui.label(format!("content:{id}")),
-        )
+        );
     });
 }
 
@@ -808,7 +808,7 @@ mod detached {
                         })
                     },
                     |ui, id| ui.label(format!("content:{id}")),
-                )
+                );
             });
         });
         app.set_window_view(|state, _, ui| {
@@ -833,7 +833,7 @@ mod detached {
                         })
                     },
                     |ui, id| ui.label(format!("content:{id}")),
-                )
+                );
             });
         });
         app.on_window_closed(|state, window, _| {
@@ -914,7 +914,7 @@ fn crowded() -> Driven<DockLayout> {
                     })
                 },
                 |ui, id| ui.label(format!("content:{id}")),
-            )
+            );
         });
     })
 }
@@ -932,6 +932,10 @@ fn clip_in_strip(context: &Context, key: &str) -> Rect {
 }
 
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "to be split, see docs/architecture.md"
+)]
 fn a_tab_strip_with_more_tabs_than_fit_scrolls_and_keeps_its_menu_in_place() {
     let mut app = crowded();
     let strip = app
@@ -1155,7 +1159,7 @@ fn a_tab_brought_into_view_on_the_first_frame_leaves_the_window_drawn() {
                     })
                 },
                 |ui, id| ui.label(format!("content:{id}")),
-            )
+            );
         });
     });
     let group = app
@@ -1240,7 +1244,7 @@ mod retained {
                         );
                     });
                 },
-            )
+            );
         });
     }
 
@@ -1584,7 +1588,7 @@ mod retained {
                             act(move |s: &mut Saves| s.saved.push(owner.clone())),
                         );
                     },
-                )
+                );
             },
         );
         for (panel, saved) in [

@@ -1,6 +1,10 @@
 //! A newer job under a key supersedes an older one under the same key, whatever
 //! result types the two send. `Effects::cancel` and `Effects::running` look at
 //! the key, not at the type.
+#![expect(
+    clippy::let_underscore_must_use,
+    reason = "a test ignores a send to a receiver that is gone and a wait that times out"
+)]
 use glassmere_core::{App, AppDriver, Context, Effects, MonospaceMeasurer, Ui};
 use glassmere_scene::Size;
 use std::cell::RefCell;

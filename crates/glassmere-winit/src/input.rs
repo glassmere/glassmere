@@ -244,16 +244,19 @@ impl HostClipboard {
         if let Some((width, height, pixels)) = clip.image.as_ref().and_then(Image::pixels) {
             let straight = straight_rgba(pixels);
             if let Ok(system) = self.system() {
-                let _ = system.set_image(arboard::ImageData {
+                let image = arboard::ImageData {
                     width: width as usize,
                     height: height as usize,
                     bytes: straight.into(),
-                });
+                };
+                if let Err(error) = system.set_image(image) {
+                    tracing::warn!("image not copied to the clipboard: {error}");
+                }
             }
             return;
         }
-        if !clip.text.is_empty() {
-            let _ = self.write(&clip.text);
+        if !clip.text.is_empty() && self.write(&clip.text).is_err() {
+            tracing::warn!("text not copied to the clipboard");
         }
     }
 
@@ -389,7 +392,7 @@ fn execute(
 /// What a zoom key asks for: `Some(Some(true))` for Ctrl (Command on macOS)
 /// with `=` or `+`, `Some(Some(false))` with `-`, `Some(None)` with `0` to go
 /// back to 100%, and `None` for any other key. Alt must not be held, so
-/// AltGr layouts keep their characters.
+/// `AltGr` layouts keep their characters.
 fn zoom_key(key: &WinitKey, modifiers: ModifiersState) -> Option<Option<bool>> {
     let primary = if cfg!(target_os = "macos") {
         modifiers.super_key()

@@ -13,7 +13,7 @@ fn heights(child: Style) -> (f32, f32) {
             ui.keyed("col", |ui| {
                 ui.column(Style::default().width(Length::Px(100.0)).gap(0.0), |ui| {
                     ui.keyed("child", |ui| ui.container(child.clone(), |_| {}));
-                })
+                });
             });
         },
     );
@@ -94,9 +94,9 @@ fn the_same_holds_along_a_row() {
                                 .max_width(Length::Px(120.0))
                                 .height(Length::Px(10.0)),
                             |_| {},
-                        )
+                        );
                     });
-                })
+                });
             });
         },
     );

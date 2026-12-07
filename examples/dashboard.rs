@@ -13,6 +13,7 @@
 //!
 //! Run it with `cargo run -p glassmere-examples --example dashboard`; add
 //! `--smoke` to draw three frames and exit.
+#![expect(clippy::print_stdout, reason = "an example reports on standard output")]
 use glassmere::UiWidgets;
 use glassmere::{
     Align, App, AppOptions, Button, Color, Effects, GridColumn, GridModel, GridMsg, GridState,
@@ -782,7 +783,7 @@ impl Dashboard {
                         .gap(8.0),
                     |ui| {
                         ui.keyed("mark", |ui| {
-                            ui.label(Label::new(mark).style(Style::default().foreground(color)))
+                            ui.label(Label::new(mark).style(Style::default().foreground(color)));
                         });
                         ui.keyed("time", |ui| {
                             ui.label(
@@ -791,13 +792,13 @@ impl Dashboard {
                                         .font_size(13.0)
                                         .foreground(theme.text_muted),
                                 ),
-                            )
+                            );
                         });
                         ui.keyed("text", |ui| {
                             ui.label(
                                 Label::new(event.describe())
                                     .style(Style::default().font_size(13.0)),
-                            )
+                            );
                         });
                     },
                 );
@@ -867,6 +868,10 @@ impl App for Dashboard {
         }
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     fn view(&self, ui: &mut Ui<'_, Msg>) {
         let theme = ui.theme().clone();
         let page = Style::default()

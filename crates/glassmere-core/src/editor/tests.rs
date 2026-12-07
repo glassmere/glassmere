@@ -702,7 +702,10 @@ fn cancelled_by_comparing(editor: &mut Editor) -> bool {
 
 /// Everything an editor holds that a cancelled composition leaves alone,
 /// and what it changes.
-#[allow(clippy::type_complexity)]
+#[allow(
+    clippy::type_complexity,
+    reason = "a tuple of what the test compares, which a type alias would only hide"
+)]
 fn held(
     editor: &Editor,
 ) -> (

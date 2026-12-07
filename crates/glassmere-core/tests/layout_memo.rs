@@ -80,7 +80,7 @@ fn wrapped(width: Length) -> Style {
 fn paragraphs(ui: &mut Ui<'_>, count: usize, style: &Style) {
     for n in 0..count {
         ui.keyed(n.to_string(), |ui| {
-            ui.label(Label::new(format!("{n} {PARAGRAPH}").repeat(3)).style(style.clone()))
+            ui.label(Label::new(format!("{n} {PARAGRAPH}").repeat(3)).style(style.clone()));
         });
     }
 }
@@ -93,7 +93,7 @@ fn scrolled(ui: &mut Ui<'_>, count: usize) {
                 .width(Length::Percent(1.0))
                 .height(Length::Percent(1.0)),
             |ui| paragraphs(ui, count, &wrapped(Length::Percent(1.0))),
-        )
+        );
     });
 }
 
@@ -144,11 +144,11 @@ fn a_leaf_is_measured_once_for_each_width_in_a_pass() {
     let mut context = Context::new();
     let mut measurer = Probe::new();
     run(&mut context, Size::new(500.0, 300.0), &mut measurer, |ui| {
-        scrolled(ui, COUNT)
+        scrolled(ui, COUNT);
     });
     let narrow = Size::new(333.0, 300.0);
     let stats = run(&mut context, narrow, &mut measurer, |ui| {
-        scrolled(ui, COUNT)
+        scrolled(ui, COUNT);
     });
     assert_eq!(stats.layout_passes, 1);
     // Every request is counted, whether or not the measurer is asked. Taffy
@@ -174,9 +174,9 @@ fn an_answer_is_not_carried_into_the_next_pass() {
                     ui.label(
                         Label::new(PARAGRAPH.repeat(4))
                             .style(wrapped(Length::Px(240.0)).min_height(Length::Px(floor))),
-                    )
+                    );
                 });
-            })
+            });
         });
     };
     let height = |context: &Context| {
@@ -213,11 +213,11 @@ fn a_changed_link_target_is_not_a_changed_measurement() {
     let mut measurer = Probe::new();
     let window = Size::new(500.0, 400.0);
     let first = run(&mut context, window, &mut measurer, |ui| {
-        view(ui, "https://example.test/a")
+        view(ui, "https://example.test/a");
     });
     assert_eq!(first.layout_passes, 1);
     let second = run(&mut context, window, &mut measurer, |ui| {
-        view(ui, "https://example.test/b")
+        view(ui, "https://example.test/b");
     });
     assert_eq!(second.layout_passes, 0);
 }
@@ -232,7 +232,7 @@ fn a_leaf_measured_at_several_widths_in_a_pass_gets_each_answer() {
             ui.row(
                 Style::default().width(Length::Percent(1.0)).gap(8.0),
                 |ui| paragraphs(ui, 3, &style),
-            )
+            );
         });
     };
     let mut context = Context::new();
@@ -258,7 +258,7 @@ fn a_leaf_is_as_tall_as_its_width_makes_it() {
             ui.row(
                 Style::default().width(Length::Percent(1.0)).gap(3.0),
                 |ui| paragraphs(ui, 3, &style),
-            )
+            );
         });
     };
     let mut context = Context::new();
@@ -302,28 +302,28 @@ fn a_rich_block_is_shaped_once_for_each_width_in_a_pass() {
                         });
                     }
                 },
-            )
+            );
         });
     };
     let mut context = Context::new();
     let mut measurer = Probe::new();
     run(&mut context, Size::new(500.0, 300.0), &mut measurer, |ui| {
-        view(ui, Color(0, 0, 0, 255))
+        view(ui, Color(0, 0, 0, 255));
     });
     let window = Size::new(280.0, 300.0);
     let stats = run(&mut context, window, &mut measurer, |ui| {
-        view(ui, Color(0, 0, 0, 255))
+        view(ui, Color(0, 0, 0, 255));
     });
     assert!(stats.text_measures >= 2 * 4, "{stats:?}");
     let shaped = measurer.rich.len();
     // Painting shapes each block too; a frame that only repaints says how many
     // calls that is, and what remains is layout, which shapes each block once.
     let repainted = run(&mut context, window, &mut measurer, |ui| {
-        view(ui, Color(200, 0, 0, 255))
+        view(ui, Color(200, 0, 0, 255));
     });
     assert_eq!(repainted.layout_passes, 0);
     assert_eq!(shaped - measurer.rich.len(), 4, "{:?}", measurer.rich);
     assert_as_fresh(&context, window, &labels(4), |ui| {
-        view(ui, Color(200, 0, 0, 255))
+        view(ui, Color(200, 0, 0, 255));
     });
 }

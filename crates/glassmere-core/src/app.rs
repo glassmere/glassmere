@@ -105,7 +105,7 @@ pub trait App: 'static {
     }
     /// A window opened with `Effects::open_window`; the main window uses `view`.
     fn view_window(&self, _window: WindowId, ui: &mut Ui<'_, Self::Message>) {
-        self.view(ui)
+        self.view(ui);
     }
 }
 
@@ -690,6 +690,11 @@ impl<M: 'static> Effects<'_, M> {
     /// panics ends like one that returned, and the panic is logged as an
     /// error on the `glassmere::diagnostics` target; a job the application
     /// must hear a failure from catches it and sends it.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the task table kept for the result type `T` holds another
+    /// type, which would be a bug in this crate.
     #[cfg(feature = "std")]
     pub fn spawn<T: Send + 'static>(
         &mut self,
@@ -706,7 +711,7 @@ impl<M: 'static> Effects<'_, M> {
         // Jobs live in one table per result type, and a table only supersedes
         // within itself, so the older job under this key in any other table
         // is stopped here.
-        for (other, tasks) in requests.tasks.iter_mut() {
+        for (other, tasks) in &mut requests.tasks {
             if *other != kind {
                 tasks.cancel(&key);
             }
@@ -743,6 +748,7 @@ impl<M: 'static> Effects<'_, M> {
     /// [`Effects::spawn`], has not been cancelled or superseded, and has not
     /// yet dropped its [`TaskSender`], whatever type it sends.
     #[cfg(feature = "std")]
+    #[must_use]
     pub fn running(&self, key: &str) -> bool {
         let key = self.scoped(key.to_owned());
         self.sink_ref()
@@ -831,6 +837,7 @@ impl Pacing {
     }
 
     /// Whether the window's next frame declares for that reason alone.
+    #[must_use]
     pub fn invalidated(&self) -> bool {
         self.force
     }
@@ -914,6 +921,7 @@ impl<M: Clone + 'static> AppDriver<M> {
     }
 
     /// Whether a message is waiting for the next frame.
+    #[must_use]
     pub fn has_messages(&self) -> bool {
         !self.sent.is_empty()
     }
@@ -1016,6 +1024,7 @@ impl<M: Clone + 'static> AppDriver<M> {
     /// The windows with something aimed at them that their next batch
     /// applies. A host gives each one a frame, which is how an effect aimed
     /// at a window other than the one that ran `update` gets there.
+    #[must_use]
     pub fn awaiting(&self) -> Vec<WindowId> {
         let requests = &self.effects.requests;
         let mut windows = Vec::new();

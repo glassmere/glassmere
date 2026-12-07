@@ -51,7 +51,11 @@ fn quad(rect: Rect, color: Color, radius: f32) -> Primitive {
 fn embedded(scene: &Scene, options: RenderOptions) -> Vec<[u8; 3]> {
     let mut pixels = vec![Rgb888::default(); (WIDTH * HEIGHT) as usize];
     let mut frame = Framebuffer::new(&mut pixels, WIDTH, HEIGHT);
-    EmbeddedRenderer::new(Default::default(), options).render(scene, &mut frame, Some(BACKGROUND));
+    EmbeddedRenderer::new(glassmere_embedded::FontSet::default(), options).render(
+        scene,
+        &mut frame,
+        Some(BACKGROUND),
+    );
     pixels.iter().map(|pixel| pixel.0).collect()
 }
 

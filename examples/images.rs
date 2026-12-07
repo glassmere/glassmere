@@ -112,6 +112,10 @@ impl App for Gallery {
         }
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     fn view(&self, ui: &mut Ui<'_, Msg>) {
         if self.smoke {
             ui.request_redraw();
@@ -158,7 +162,7 @@ impl App for Gallery {
                         .fit(fit)
                         .style(frame);
                     ui.keyed(key, |ui| {
-                        ui.image_file(format!("{ASSETS}/dusk.png"), options)
+                        ui.image_file(format!("{ASSETS}/dusk.png"), options);
                     });
                 }
             });
@@ -177,7 +181,7 @@ impl App for Gallery {
                 for name in ["search", "sliders"] {
                     let options = ImageOptions::default().tint(ImageTint::Foreground);
                     ui.keyed(name, |ui| {
-                        ui.image_file(format!("{ASSETS}/{name}.svg"), options)
+                        ui.image_file(format!("{ASSETS}/{name}.svg"), options);
                     });
                 }
                 let heart = if liked {
@@ -201,7 +205,7 @@ impl App for Gallery {
                         ..Style::default()
                     });
                     ui.keyed(key, |ui| {
-                        ui.image_file(format!("{ASSETS}/badge.svg"), options)
+                        ui.image_file(format!("{ASSETS}/badge.svg"), options);
                     });
                 }
             });

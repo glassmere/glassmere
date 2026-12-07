@@ -37,7 +37,7 @@ impl Default for SplitOptions {
     }
 }
 
-impl<'a, M: 'static> Ui<'a, M> {
+impl<M: 'static> Ui<'_, M> {
     /// Two panes separated by a draggable divider. `ratio` is the first
     /// pane's share of the space along `axis`, between 0.0 and 1.0; pixel
     /// minimums clamp both sides. Dragging the divider sends `on` of the new

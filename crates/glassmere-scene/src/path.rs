@@ -176,6 +176,7 @@ impl Dash {
 
     /// The pattern as pairs of drawn and skipped lengths, or `None` where it
     /// draws the stroke solid.
+    #[must_use]
     pub fn pattern(&self) -> Option<Vec<f32>> {
         let sum: f32 = self.lengths.iter().sum();
         let valid = !self.lengths.is_empty()
@@ -232,6 +233,7 @@ impl Default for Stroke {
 
 impl Path {
     /// An empty path.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -240,6 +242,7 @@ impl Path {
     /// The radius is kept to half the shorter side, so a radius larger than
     /// the rectangle gives a stadium or a circle; a radius of zero or less
     /// gives square corners.
+    #[must_use]
     pub fn rounded_rect(rect: Rect, radius: f32) -> Self {
         // The control-point distance that makes a cubic follow a quarter
         // circle to within a fraction of a percent.
@@ -324,6 +327,7 @@ impl Path {
     }
 
     /// Every segment, in the order they were added.
+    #[must_use]
     pub fn segments(&self) -> &[Segment] {
         &self.segments
     }
@@ -331,6 +335,7 @@ impl Path {
     /// The smallest rectangle holding every point and control point, so the
     /// whole shape, not counting the width of a stroke. A path with no points
     /// gives `Rect::default()`.
+    #[must_use]
     pub fn bounds(&self) -> Rect {
         let mut points = self.segments.iter().flat_map(|segment| match *segment {
             Segment::Move(a) | Segment::Line(a) => [Some(a), None, None],
@@ -361,6 +366,7 @@ impl Path {
     }
 
     /// A copy of the path with every point moved by `offset`.
+    #[must_use]
     pub fn translated(&self, offset: Point) -> Self {
         let moved = |point: Point| Point {
             x: point.x + offset.x,

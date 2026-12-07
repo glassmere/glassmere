@@ -43,18 +43,18 @@ fn baseline_row(ui: &mut Ui<'_, Message<Page>>) {
             Style::default().align_items(Align::Baseline).gap(4.0),
             |ui| {
                 ui.keyed("small", |ui| {
-                    ui.label(Label::new("small").style(Style::default().font_size(12.0)))
+                    ui.label(Label::new("small").style(Style::default().font_size(12.0)));
                 });
                 ui.keyed("large", |ui| {
-                    ui.label(Label::new("large").style(Style::default().font_size(32.0)))
+                    ui.label(Label::new("large").style(Style::default().font_size(32.0)));
                 });
                 ui.keyed("padded", |ui| {
                     ui.label(
                         Label::new("pad").style(Style::default().font_size(16.0).padding(10.0)),
-                    )
+                    );
                 });
             },
-        )
+        );
     });
 }
 
@@ -156,10 +156,10 @@ fn the_baseline_row_stays_lined_up_on_frames_that_scroll_without_declaring() {
                                         .height(Length::Px(600.0))
                                         .width(Length::Px(100.0)),
                                 ),
-                            )
+                            );
                         });
                     },
-                )
+                );
             });
         },
     );

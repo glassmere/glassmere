@@ -30,10 +30,10 @@ fn keys_that_change_every_frame_are_reported_once_with_their_container() {
                 ui.column(Style::default(), |ui| {
                     for item in 0..4 {
                         ui.keyed(format!("row-{item}"), |ui| {
-                            ui.label(format!("stable {item} at {round}"))
+                            ui.label(format!("stable {item} at {round}"));
                         });
                     }
-                })
+                });
             });
             ui.keyed("churning", |ui| {
                 ui.column(Style::default(), |ui| {
@@ -41,7 +41,7 @@ fn keys_that_change_every_frame_are_reported_once_with_their_container() {
                         // The frame number in the key makes every row a new widget.
                         ui.keyed(format!("row-{item}-{round}"), |ui| ui.label("unstable"));
                     }
-                })
+                });
             });
         });
     }
@@ -79,7 +79,7 @@ fn layout_that_never_moves_anything_and_wholesale_repaints_are_reported() {
                             .width(Length::Px(200.0))
                             .wrap(TextWrap::Word),
                     ),
-                )
+                );
             });
         });
     }
@@ -98,7 +98,7 @@ fn layout_that_never_moves_anything_and_wholesale_repaints_are_reported() {
                         (round % 200) as u8,
                         0,
                         255,
-                    ))))
+                    ))));
                 });
             }
         });
@@ -139,7 +139,7 @@ fn controls_without_a_name_are_reported_and_tooltips_or_labels_fix_them() {
                 |ui, _| {
                     ui.label("panel");
                 },
-            )
+            );
         });
     });
     let mut reported: Vec<(String, bool)> = context
@@ -182,7 +182,7 @@ fn oversized_layers_and_huge_containers_are_reported_and_checks_can_be_turned_of
                     .height(Length::Px(2000.0))
                     .opacity(0.5),
                 |ui| ui.label("content"),
-            )
+            );
         });
         ui.keyed("small", |ui| {
             ui.container(
@@ -191,14 +191,14 @@ fn oversized_layers_and_huge_containers_are_reported_and_checks_can_be_turned_of
                     .height(Length::Px(200.0))
                     .opacity(0.5),
                 |ui| ui.label("content"),
-            )
+            );
         });
         ui.keyed("everything", |ui| {
             ui.column(Style::default(), |ui| {
                 for item in 0..=HUGE_CHILDREN {
                     ui.keyed(format!("row-{item}"), |ui| ui.label("row"));
                 }
-            })
+            });
         });
     };
     let mut context = Context::new();
@@ -242,7 +242,7 @@ fn resources_that_fail_and_fonts_that_are_missing_are_reported() {
             ui.label(Label::new("Title").style(Style {
                 font_family: Some(FontFamily::Named("Nonesuch".into())),
                 ..Style::default()
-            }))
+            }));
         });
     });
     // The host tells the framework what it could not decode.

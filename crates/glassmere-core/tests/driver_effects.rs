@@ -1,4 +1,8 @@
 //! What `Effects` asks of the driver across windows, tasks and dialogs.
+#![expect(
+    clippy::let_underscore_must_use,
+    reason = "a test ignores a send to a receiver that is gone and a wait that times out"
+)]
 use glassmere_core::{App, AppDriver, Context, Effects, MonospaceMeasurer, Ui};
 use glassmere_scene::Size;
 use std::cell::RefCell;

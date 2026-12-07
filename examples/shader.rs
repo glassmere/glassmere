@@ -22,6 +22,7 @@
 //!
 //! Run it with `cargo run -p glassmere-examples --example shader`; add
 //! `--smoke` to draw three frames and exit.
+#![expect(clippy::print_stdout, reason = "an example reports on standard output")]
 use glassmere::UiWidgets;
 use glassmere::render::wgpu;
 use glassmere::render::{CustomDraw, Renderer};
@@ -159,13 +160,13 @@ impl Drawing {
             vertex: wgpu::VertexState {
                 module: &module,
                 entry_point: Some("vs_main"),
-                compilation_options: Default::default(),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
                 buffers: &[],
             },
             fragment: Some(wgpu::FragmentState {
                 module: &module,
                 entry_point: Some("fs_main"),
-                compilation_options: Default::default(),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
                 targets: &[Some(format.into())],
             }),
             primitive: wgpu::PrimitiveState::default(),

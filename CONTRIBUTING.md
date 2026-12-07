@@ -72,6 +72,12 @@ All changes go through pull requests, including propagation merges.
 - Squash-merge feature and fix branches. Merge a release into `main`, and `main` into release branches, with a merge commit so history is kept.
 - Every feature updates or adds an example that shows it.
 
+## Lints
+
+`[workspace.lints.clippy]` in `Cargo.toml` is the table every crate inherits, and CI runs clippy with `-D warnings`. On top of `clippy::all` it enforces `must_use` on pure results, no `let _ =` on a `#[must_use]` value, no `println!` or `eprintln!` outside tests, `# Errors` and `# Panics` sections on public functions, a reason on every `#[allow]`, a set of style lints (`semicolon_if_nothing_returned`, `default_trait_access`, `doc_markdown` and others, see the table) and, through `clippy.toml`, at most 100 lines per function.
+
+To make an exception, put `#[expect(clippy::lint_name, reason = "why")]` on the smallest item that needs it. `expect` fails the build once the lint no longer fires, so an exception cannot outlive its cause. Use `#[allow(..., reason = "...")]` only where the lint fires on some targets or compiler versions and not others. `glassmere-win32` and `glassmere-allocations` hold unsafe code and keep their own tables; copy a change to the clippy list into them.
+
 ## Commit messages
 
 ```

@@ -412,6 +412,10 @@ type Carried = (syn::Ident, Tokens, Tokens);
 /// The message form of one row. It declares the editor with a closure that
 /// sends the field's message variant, and returns that variant with the field
 /// and its type; a read-only row carries nothing.
+#[expect(
+    clippy::too_many_lines,
+    reason = "to be split, see docs/architecture.md"
+)]
 fn message_row(
     field: &syn::Field,
     options: &Options,

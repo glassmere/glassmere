@@ -49,7 +49,7 @@ impl App for Dials {
                         font_size: Some(26.0),
                         font_weight: Some(700),
                         ..Style::default()
-                    }))
+                    }));
                 });
                 ui.keyed("intro", |ui| {
                     ui.label(
@@ -62,7 +62,7 @@ impl App for Dials {
                             wrap: TextWrap::Word,
                             ..Style::default()
                         }),
-                    )
+                    );
                 });
                 ui.keyed("enabled", |ui| {
                     ui.checkbox("Enabled", self.enabled, Msg::Enabled)
@@ -82,21 +82,21 @@ impl App for Dials {
                                             ui.label(format!(
                                                 "{label}: {:.0}%",
                                                 dial.value() * 100.0
-                                            ))
+                                            ));
                                         });
-                                    })
+                                    });
                                 });
                             }
-                        })
+                        });
                     });
                 });
                 ui.keyed("turns", |ui| {
                     ui.label(Label::new(format!("{} turns", self.turns)).style(Style {
                         foreground: Some(Color::rgb(103, 232, 206)),
                         ..Style::default()
-                    }))
+                    }));
                 });
-            })
+            });
         });
     }
 }

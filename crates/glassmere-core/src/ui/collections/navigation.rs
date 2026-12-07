@@ -150,7 +150,7 @@ pub(super) fn rows_handler<M: 'static>(
                             open: true,
                         })),
                         (true, Some(true)) if index + 1 < nav.len => {
-                            select(index + 1, &mut current, out)
+                            select(index + 1, &mut current, out);
                         }
                         (false, Some(true)) => out.push(on(GridMsg::Expand {
                             row: entry.id,

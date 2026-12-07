@@ -29,6 +29,16 @@ use reduced_motion::FOLLOW_SYSTEM_MOTION;
 use startup::STARTED;
 use std::{error::Error, path::PathBuf, sync::atomic::Ordering, time::Instant};
 
+/// Writes a problem to standard error, where a developer sees it in an
+/// application that collects no `tracing` events.
+#[expect(
+    clippy::print_stderr,
+    reason = "a failed reload or a fall back has to show without a subscriber"
+)]
+pub(crate) fn report(message: std::fmt::Arguments<'_>) {
+    eprintln!("{message}");
+}
+
 /// What an application draws itself, registered once the window's renderer
 /// exists. Inside it, `Renderer::set_custom_draw` takes a callback for an id,
 /// and a `Primitive::Custom` with that id in a `CustomWidget` is where it
@@ -128,6 +138,7 @@ impl DirectionChoice {
     /// The direction to lay out with: the one chosen, or for `Auto` the one
     /// `locale_direction` gives for the OS locale, left-to-right when the
     /// locale cannot be read.
+    #[must_use]
     pub fn resolve(self) -> glassmere_core::Direction {
         match self {
             Self::Ltr => glassmere_core::Direction::Ltr,
@@ -141,16 +152,17 @@ impl DirectionChoice {
 }
 
 /// Direction of a BCP 47 locale such as `he-IL` or `ar`, by its language.
+#[must_use]
 pub fn locale_direction(locale: &str) -> glassmere_core::Direction {
+    // Languages whose usual script is Arabic, Hebrew, Thaana or Syriac.
+    const RTL: [&str; 12] = [
+        "ar", "he", "iw", "fa", "ur", "yi", "ps", "sd", "ug", "dv", "ckb", "syr",
+    ];
     let language = locale
         .split(['-', '_'])
         .next()
         .unwrap_or_default()
         .to_ascii_lowercase();
-    // Languages whose usual script is Arabic, Hebrew, Thaana or Syriac.
-    const RTL: [&str; 12] = [
-        "ar", "he", "iw", "fa", "ur", "yi", "ps", "sd", "ug", "dv", "ckb", "syr",
-    ];
     if RTL.contains(&language.as_str()) {
         glassmere_core::Direction::Rtl
     } else {
@@ -346,6 +358,7 @@ pub struct AppOptions {
 
 impl AppOptions {
     /// `app_id`, or the executable's file name when it is not set.
+    #[must_use]
     pub fn resolved_app_id(&self) -> String {
         self.app_id
             .clone()
@@ -417,7 +430,17 @@ mod devtools_tests {
 /// reads may have changed. The first window declares with `App::view`; the
 /// windows `Effects::open_window` opens declare with `App::view_window`. The
 /// app stops when its first window closes.
+///
+/// # Errors
+///
+/// Returns an error when the event loop cannot be created or ends with an
+/// error, when a window or its graphics cannot be set up, or when the
+/// stylesheet cannot be loaded.
 pub fn run<A: App>(options: AppOptions, app: A) -> Result<()> {
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "a second run keeps the first start time"
+    )]
     let _ = STARTED.set(Instant::now());
     desktop::run_app(options, app)
 }
@@ -426,6 +449,10 @@ pub fn run<A: App>(options: AppOptions, app: A) -> Result<()> {
 /// to the state: the closure form of [`run`], for small programs. Each
 /// handler costs one `Rc` per declaration, so applications of any size use an
 /// enum message with `run`.
+///
+/// # Errors
+///
+/// Returns what [`run`] returns.
 pub fn run_with<S: 'static>(
     options: AppOptions,
     state: S,

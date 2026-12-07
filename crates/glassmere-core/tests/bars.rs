@@ -38,12 +38,12 @@ fn view(state: &State, ui: &mut Ui<'_, Msg<State>>) {
             ui.keyed("wrap", |ui| {
                 ui.tool_button(&wrap, act(|s: &mut State| s.wrap = !s.wrap))
             });
-        })
+        });
     });
     ui.keyed("status", |ui| {
         ui.status_bar(|ui| {
             ui.label(Label::new(format!("Saved {} times", state.saved)));
-        })
+        });
     });
 }
 
@@ -143,10 +143,10 @@ fn panel(_: &State, ui: &mut Ui<'_, Msg<State>>) {
                         ..Command::with_id("save", "Save", Some(Shortcut::primary('s')))
                     };
                     ui.tool_button(&save, act(|s: &mut State| s.saved += 1));
-                })
+                });
             });
             ui.keyed("other", |ui| ui.button("Other"));
-        })
+        });
     });
 }
 

@@ -39,6 +39,10 @@ fn filled(path: Path, fill: Fill) -> Primitive {
     }
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "to be split, see docs/architecture.md"
+)]
 fn sampler() -> CustomWidget {
     let mut primitives = Vec::new();
     // A corner joined and capped each way.

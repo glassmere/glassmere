@@ -16,6 +16,7 @@ use glassmere_core::{
 /// What a [`UiWidgets::time_input`](crate::UiWidgets::time_input) offers. `ui.time_input("Start", ..)` is the
 /// short form of `TimeInput::new("Start")`.
 #[derive(Clone, Debug, PartialEq)]
+#[must_use]
 pub struct TimeInput {
     pub(crate) label: String,
     pub(crate) seconds: bool,

@@ -42,7 +42,7 @@ fn grid(columns: Vec<Track>, width: f32) -> Context {
         ui.keyed("p", |ui| {
             ui.grid(px(width, 50.0).gap(0.0).columns(columns), |ui| {
                 kids(ui, 2, |_| Style::default().height(Length::Px(10.0)));
-            })
+            });
         });
     });
     context
@@ -66,7 +66,7 @@ fn percentages_are_of_the_room_inside_padding_and_border() {
                         .width(Length::Percent(1.0))
                         .height(Length::Px(10.0))
                 });
-            })
+            });
         });
     });
     assert_eq!(at(&context, &["column", "a"]).width, 150.0);
@@ -81,7 +81,7 @@ fn percentages_are_of_the_room_inside_padding_and_border() {
                     .border(5.0)
                     .columns(vec![Track::Percent(0.5), Track::Percent(0.5)]),
                 |ui| kids(ui, 2, |_| Style::default().height(Length::Px(10.0))),
-            )
+            );
         });
     });
     assert_eq!(widths(&context), [185.0, 185.0]);
@@ -104,9 +104,9 @@ fn percentages_are_of_the_room_inside_padding_and_border() {
                         } else {
                             half.area(GridArea::span(1, 2, 2, 1))
                         }
-                    })
+                    });
                 },
-            )
+            );
         });
     });
     // Half of one 100 px cell, and half of the 200 px the second one spans.
@@ -128,7 +128,7 @@ fn start_leaves_the_auto_tracks_of_a_grid_stretched() {
                         .justify_content(justify)
                         .columns(vec![Track::Auto, Track::Auto]),
                     |ui| kids(ui, 2, |_| Style::default().height(Length::Px(10.0))),
-                )
+                );
             });
         });
         assert_eq!(widths(&context), [150.0, 150.0], "{justify:?}");
@@ -141,7 +141,7 @@ fn start_leaves_the_auto_tracks_of_a_grid_stretched() {
                     .gap(0.0)
                     .columns(vec![Track::Px(50.0), Track::Px(50.0)]),
                 |ui| kids(ui, 2, |_| Style::default().height(Length::Px(10.0))),
-            )
+            );
         });
     });
     assert_eq!(at(&context, &["p", "b"]).x, 50.0);
@@ -155,8 +155,8 @@ fn justify_distributes_the_children_of_a_row() {
         run(&mut context, Size::new(500.0, 400.0), |ui| {
             ui.keyed("p", |ui| {
                 ui.row(px(300.0, 50.0).gap(0.0).justify_content(justify), |ui| {
-                    kids(ui, 3, |_| px(40.0, 10.0))
-                })
+                    kids(ui, 3, |_| px(40.0, 10.0));
+                });
             });
         });
         ["a", "b", "c"].map(|key| at(&context, &["p", key]).x)
@@ -176,8 +176,8 @@ fn justify_distributes_the_children_of_a_row() {
         run(&mut context, Size::new(500.0, 400.0), |ui| {
             ui.keyed("p", |ui| {
                 ui.column(px(100.0, 300.0).gap(0.0).justify_content(justify), |ui| {
-                    kids(ui, 2, |_| px(40.0, 10.0))
-                })
+                    kids(ui, 2, |_| px(40.0, 10.0));
+                });
             });
         });
         ["a", "b"].map(|key| at(&context, &["p", key]).y)
@@ -201,8 +201,8 @@ fn stretch_fills_only_children_without_a_size_of_their_own() {
                         } else {
                             px(40.0, 10.0)
                         }
-                    })
-                })
+                    });
+                });
             });
         });
         ["a", "b"].map(|key| at(&context, &["p", key]).height)
@@ -231,9 +231,9 @@ fn tracks_size_as_their_documentation_says() {
                 |ui| {
                     kids(ui, 2, |index| {
                         px(if index == 0 { 250.0 } else { 10.0 }, 10.0)
-                    })
+                    });
                 },
-            )
+            );
         });
     });
     assert_eq!(
@@ -299,13 +299,13 @@ fn aspect_ratio_follows_the_one_size_that_is_set() {
                     ui.container(
                         Style::default().width(Length::Px(100.0)).aspect_ratio(2.0),
                         |_| {},
-                    )
+                    );
                 });
                 ui.keyed("b", |ui| {
                     ui.container(
                         Style::default().height(Length::Px(100.0)).aspect_ratio(2.0),
                         |_| {},
-                    )
+                    );
                 });
                 ui.keyed("c", |ui| {
                     ui.container(
@@ -313,15 +313,15 @@ fn aspect_ratio_follows_the_one_size_that_is_set() {
                             .width(Length::Px(100.0))
                             .aspect_ratio(f32::NAN),
                         |_| {},
-                    )
+                    );
                 });
                 ui.keyed("d", |ui| {
                     ui.container(
                         Style::default().width(Length::Px(100.0)).aspect_ratio(-1.0),
                         |_| {},
-                    )
+                    );
                 });
-            })
+            });
         });
     });
     let size = |key: &str| {
@@ -353,9 +353,9 @@ fn a_grid_area_with_a_line_of_zero_still_spans() {
                         } else {
                             Style::default().area(GridArea::span(1, 3, 0, 0))
                         }
-                    })
+                    });
                 },
-            )
+            );
         });
     });
     let (a, b) = (at(&context, &["p", "a"]), at(&context, &["p", "b"]));
@@ -415,12 +415,12 @@ fn offsets_are_physical_and_measured_from_the_outer_corners() {
             ui.keyed("p", |ui| {
                 ui.container(px(200.0, 100.0).padding(20.0).border(5.0), |ui| {
                     ui.keyed("a", |ui| {
-                        ui.container(px(10.0, 10.0).offset(3.0, 4.0), |_| {})
+                        ui.container(px(10.0, 10.0).offset(3.0, 4.0), |_| {});
                     });
                     ui.keyed("b", |ui| {
-                        ui.container(px(10.0, 10.0).offset_end(3.0, 4.0), |_| {})
+                        ui.container(px(10.0, 10.0).offset_end(3.0, 4.0), |_| {});
                     });
-                })
+                });
             });
         });
         let parent = at(&context, &["p"]);
@@ -453,7 +453,7 @@ fn the_shrink_of_a_web_container_is_not_given_to_its_children() {
                     .width(Length::Px(200.0))
                     .height(Length::Px(50.0)),
                 |ui| kids(ui, 3, |_| px(100.0, 10.0)),
-            )
+            );
         });
     });
     assert_eq!(widths(&context), [100.0, 100.0]);
@@ -475,7 +475,7 @@ fn a_hover_paint_needs_a_node_that_takes_the_pointer() {
                         .blocks_pointer(blocks)
                         .on_hover(Paint::background(HOVER)),
                     |_| {},
-                )
+                );
             });
         };
         run(&mut context, Size::new(500.0, 400.0), view);
@@ -597,8 +597,8 @@ fn shrinking_is_in_proportion_to_the_factor_and_the_size() {
             ui.row(px(200.0, 50.0).gap(0.0), |ui| {
                 kids(ui, 2, |index| {
                     px(if index == 0 { 100.0 } else { 300.0 }, 10.0).shrink(1.0)
-                })
-            })
+                });
+            });
         });
     });
     assert_eq!(widths(&context), [50.0, 150.0]);
@@ -646,11 +646,11 @@ fn justify_self_places_a_grid_item_in_its_cell() {
                                             Length::Px(40.0)
                                         }),
                                     |_| {},
-                                )
+                                );
                             });
                         }
                     },
-                )
+                );
             });
         };
         run(&mut context, Size::new(500.0, 400.0), view);
@@ -675,9 +675,9 @@ fn justify_self_is_for_grid_items_only() {
                     kids(ui, 1, |_| px(40.0, 10.0).justify_self(Align::End));
                 };
                 if row {
-                    ui.row(px(300.0, 100.0), body)
+                    ui.row(px(300.0, 100.0), body);
                 } else {
-                    ui.column(px(300.0, 100.0), body)
+                    ui.column(px(300.0, 100.0), body);
                 }
             });
         });
@@ -700,7 +700,7 @@ fn unset_align_content_stretches_the_lines_of_a_wrapping_row() {
                 };
                 ui.row(style, |ui| {
                     kids(ui, 4, |_| px(40.0, 10.0));
-                })
+                });
             });
         });
         ["a", "c"].map(|key| at(&context, &["p", key]).y)

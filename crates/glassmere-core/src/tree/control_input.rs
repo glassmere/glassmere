@@ -1032,6 +1032,10 @@ impl Context {
     }
 
     /// A key for the focused control, after an open popup has had it.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     fn control_key_down(&mut self, key: Key, shift: bool) -> Option<bool> {
         if let Some(handled) = self.popup_key(key) {
             return Some(handled);

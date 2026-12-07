@@ -82,6 +82,7 @@ impl Theme {
     /// changed to a colour too close to its background fails there and not
     /// for the people who have to read it. Disabled text is not checked: WCAG
     /// asks no contrast of it.
+    #[must_use]
     pub fn contrast_issues(&self) -> Vec<ContrastIssue> {
         PAIRS
             .iter()

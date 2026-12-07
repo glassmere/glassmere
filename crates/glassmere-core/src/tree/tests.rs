@@ -649,7 +649,7 @@ fn the_chunks_of_a_painted_tree_count_what_they_flatten_to() {
                     for row in 0..3 {
                         ui.keyed(format!("row{row}"), |ui| ui.label("row"));
                     }
-                })
+                });
             });
         },
     );
@@ -1061,7 +1061,7 @@ fn a_label_painted_again_has_the_room_its_text_had_but_not_much_more_than_it_nee
             ui.keyed("label", |ui| ui.label(text.to_owned()));
             // A bold label draws its text as a styled text.
             ui.keyed("bold", |ui| {
-                ui.label(crate::Label::new(text).style(Style::default().font_weight(700)))
+                ui.label(crate::Label::new(text).style(Style::default().font_weight(700)));
             });
         });
         [text_room(&context, "label"), text_room(&context, "bold")]
@@ -1113,7 +1113,7 @@ fn placing_the_children_of_many_nodes_keeps_a_list_for_each_level() {
                 ui.column(Style::default(), |ui| {
                     ui.label("one");
                     ui.label("two");
-                })
+                });
             });
         }
     });
@@ -1123,23 +1123,23 @@ fn placing_the_children_of_many_nodes_keeps_a_list_for_each_level() {
 
 #[test]
 fn the_lists_kept_for_copying_children_hold_nothing_whatever_the_frames_were() {
-    let mut context = Context::new();
-    let kept = |context: &Context| {
-        assert!(context.id_spare.len() <= 256);
-        assert!(context.id_spare.iter().all(|list| list.is_empty()));
-        assert!(context.id_spare.iter().all(|list| list.capacity() <= 4096));
-        context.id_spare.len()
-    };
     fn nested(ui: &mut Ui<'_>, depth: usize, width: usize) {
         for at in 0..width {
             ui.keyed(format!("label{at}"), |ui| ui.label("a label"));
         }
         if depth > 0 {
             ui.keyed("deeper", |ui| {
-                ui.column(Style::default(), |ui| nested(ui, depth - 1, width))
+                ui.column(Style::default(), |ui| nested(ui, depth - 1, width));
             });
         }
     }
+    let mut context = Context::new();
+    let kept = |context: &Context| {
+        assert!(context.id_spare.len() <= 256);
+        assert!(context.id_spare.iter().all(alloc::vec::Vec::is_empty));
+        assert!(context.id_spare.iter().all(|list| list.capacity() <= 4096));
+        context.id_spare.len()
+    };
     for (depth, width) in [(10, 3), (10, 30), (4, 1), (0, 0), (10, 3)] {
         frame(&mut context, |ui| nested(ui, depth, width));
         frame(&mut context, |ui| nested(ui, depth, width));

@@ -29,13 +29,13 @@ fn frame(context: &mut Context, unclipped: bool) {
                                         |ui| {
                                             ui.keyed("press", |ui| ui.button("Press me"));
                                         },
-                                    )
+                                    );
                                 });
                             },
-                        )
+                        );
                     });
                 },
-            )
+            );
         });
     });
 }
@@ -50,7 +50,7 @@ fn clip_of_text(context: &Context, text: &str) -> Option<Rect> {
     for primitive in &context.scene().primitives {
         match primitive {
             Primitive::PushClip(rect) => {
-                stack.push(stack.last().map_or(*rect, |outer| outer.intersect(*rect)))
+                stack.push(stack.last().map_or(*rect, |outer| outer.intersect(*rect)));
             }
             Primitive::PopClip => {
                 stack.pop();

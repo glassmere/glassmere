@@ -29,6 +29,10 @@
 //! Bodies, documentation and behaviour are not recorded, and neither is
 //! anything a macro from outside this workspace generates, other than
 //! `bitflags!`.
+#![expect(
+    clippy::let_underscore_must_use,
+    reason = "writing to a String cannot fail, and an attribute that does not parse is skipped"
+)]
 
 use glassmere_testing::assert_snapshot;
 use proc_macro2::{Delimiter, Group, Spacing, TokenStream, TokenTree};
@@ -861,6 +865,10 @@ fn last_segment(path: &syn::Path) -> String {
 
 impl Crate {
     /// One definition, under the name an application reaches it by.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     fn describe(&self, def: Def, name: &str, out: &mut Vec<String>) {
         let module = &self.modules[def.0];
         let gates = &module.gates;

@@ -98,7 +98,7 @@ fn scopes_page(_: &Scopes, ui: &mut Ui<'_, Handler<Scopes>>) {
             ui.keyed("only", |ui| {
                 ui.command_button(&only, act(|s: &mut Scopes| s.fired.push("only")));
             });
-        })
+        });
     });
 }
 

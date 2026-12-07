@@ -18,7 +18,10 @@ fn run(context: &mut Context, size: Size, view: impl FnOnce(&mut Ui<'_>)) -> Fra
 /// A column with an inherited colour and font size, a container with a
 /// background, a radius and a width that holds a label with a font size of
 /// its own, and `others` labels after it.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "one argument for each input the test varies"
+)]
 fn page(
     ui: &mut Ui<'_>,
     background: Color,
@@ -57,6 +60,10 @@ fn page(
 
 /// The "Invalidation" table of the architecture guide, one row at a time.
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "to be split, see docs/architecture.md"
+)]
 fn each_change_asks_for_the_work_the_invalidation_table_lists() {
     let (red, blue) = (Color::rgb(200, 0, 0), Color::rgb(0, 0, 200));
     let mut context = Context::new();
@@ -71,7 +78,7 @@ fn each_change_asks_for_the_work_the_invalidation_table_lists() {
         run(context, ROOT, |ui| {
             page(
                 ui, background, radius, width, text, label_size, others, inherited,
-            )
+            );
         })
     };
     let none = (None, None);
@@ -164,7 +171,7 @@ fn each_change_asks_for_the_work_the_invalidation_table_lists() {
             16.0,
             2,
             (Some(red), Some(20.0)),
-        )
+        );
     };
     let stats = run(&mut context, narrow, view);
     assert!(stats.dirty.contains(Dirty::LAYOUT | Dirty::PAINT) && stats.layout_passes == 1);

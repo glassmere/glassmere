@@ -148,6 +148,7 @@ impl<'a, M: 'static> Ui<'a, M> {
 
 /// A drag source as [`Ui::drag_source`] declares it: what it drags, and
 /// the message sent when a drag it started ends outside the window.
+#[must_use]
 pub struct DragSourceBuilder<M = ()> {
     label: String,
     payload: crate::DragPayload,
@@ -181,6 +182,7 @@ impl<M> DragSourceBuilder<M> {
 }
 
 /// A drop target as [`Ui::drop_target`] declares it.
+#[must_use]
 pub struct DropTargetBuilder<M = ()> {
     label: String,
     accepts: crate::DropKind,
@@ -214,6 +216,7 @@ impl<M> DropTargetBuilder<M> {
 }
 
 /// A gesture area as [`Ui::gesture_area`] declares it.
+#[must_use]
 pub struct GestureBuilder<M = ()> {
     on_gesture: Option<Box<dyn Fn(crate::GestureResponse) -> M>>,
 }
@@ -247,6 +250,7 @@ impl<M> GestureBuilder<M> {
 
 /// An event area as [`Ui::event_area`] declares it: what it watches, and
 /// the message its events send.
+#[must_use]
 pub struct AreaBuilder<M = ()> {
     area: crate::EventArea,
     on_event: Option<Box<dyn Fn(crate::UiEvent) -> Option<M>>>,
@@ -276,7 +280,7 @@ impl<M> AreaBuilder<M> {
     }
 }
 
-impl<'a, M: 'static> Ui<'a, M> {
+impl<M: 'static> Ui<'_, M> {
     /// Content that drags `source`'s payload. Drags inside the window are
     /// delivered to a `drop_target`. A host that can hands a drag that leaves
     /// the window to the operating system (files only); how that ended

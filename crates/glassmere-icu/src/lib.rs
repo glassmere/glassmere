@@ -36,6 +36,11 @@ impl IcuFormat {
     /// `th-u-nu-thai`; `_` is accepted for `-`. Text that is not a locale tag
     /// is an error. A language the data does not have is not: its formats are
     /// those of the root locale.
+    ///
+    /// # Errors
+    ///
+    /// Returns the reason as text when `locale` is not a locale tag, or when a
+    /// formatter cannot be built for it.
     pub fn new(locale: &str) -> Result<Self, String> {
         let tag = locale.replace('_', "-");
         let parsed: Locale = tag
@@ -43,8 +48,11 @@ impl IcuFormat {
             .map_err(|error| format!("`{locale}` is not a locale: {error}"))?;
         let failed =
             |what: &str, error: &dyn std::fmt::Display| format!("{what} for {tag}: {error}");
-        let decimal = DecimalFormatter::try_new(parsed.clone().into(), Default::default())
-            .map_err(|error| failed("no number format", &error))?;
+        let decimal = DecimalFormatter::try_new(
+            parsed.clone().into(),
+            icu::decimal::options::DecimalFormatterOptions::default(),
+        )
+        .map_err(|error| failed("no number format", &error))?;
         let date = |set: YMD| {
             DateTimeFormatter::try_new(parsed.clone().into(), set)
                 .map_err(|error| failed("no date format", &error))
@@ -79,6 +87,7 @@ impl IcuFormat {
 
     /// The locale tag this format was made for: the text given to
     /// [`IcuFormat::new`] with each `_` replaced by `-`.
+    #[must_use]
     pub fn locale(&self) -> &str {
         &self.locale
     }

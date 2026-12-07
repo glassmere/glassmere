@@ -5,6 +5,10 @@
 use super::*;
 
 impl Default for Context {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     fn default() -> Self {
         let mut layout = taffy::TaffyTree::new();
         layout.disable_rounding();
@@ -19,7 +23,7 @@ impl Default for Context {
             kind: Kind::Column,
             parent: None,
             children: Vec::new(),
-            children_by_key: Default::default(),
+            children_by_key: HashMap::default(),
             text: String::new(),
             style,
             enabled: true,
@@ -68,7 +72,7 @@ impl Default for Context {
             pending: Dirty::all(),
             scene: Scene::default(),
             assembly: 1,
-            spare_chunks: Default::default(),
+            spare_chunks: HashMap::default(),
             stats: FrameStats::default(),
             geometry_dirty: false,
             hidden_changed: false,
@@ -175,14 +179,14 @@ impl Default for Context {
             handlers: None,
             handler_moves: Vec::new(),
             freed_handlers: Vec::new(),
-            grid_filters: Default::default(),
+            grid_filters: core::cell::RefCell::default(),
             grid_timers: HashMap::new(),
-            grid_nodes: Default::default(),
-            grid_pending: Default::default(),
+            grid_nodes: core::cell::RefCell::default(),
+            grid_pending: core::cell::RefCell::default(),
             text_typed: HashSet::new(),
-            revealed: Default::default(),
-            list_anchors: Default::default(),
-            lost_selections: Default::default(),
+            revealed: core::cell::RefCell::default(),
+            list_anchors: core::cell::RefCell::default(),
+            lost_selections: core::cell::RefCell::default(),
             queued: Vec::new(),
             observed_new: core::cell::RefCell::new(Vec::new()),
             bound_new: core::cell::RefCell::new(Vec::new()),
@@ -191,7 +195,7 @@ impl Default for Context {
             view_stale_handled: false,
             reading_scroll: core::cell::Cell::new(false),
             view_reads_scroll: false,
-            viewports: Default::default(),
+            viewports: core::cell::RefCell::default(),
             last_viewports: Vec::new(),
             wheel_moved_plain: false,
             wheel_moved_other: false,
@@ -204,6 +208,7 @@ impl Default for Context {
 
 impl Context {
     /// An empty context with the dark theme and one root node.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -304,6 +309,11 @@ impl Context {
 
     /// The direction of the whole window; subtrees override it with
     /// `Style::direction`. Layout, text alignment and widget internals follow.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the root has no layout node, which would be a bug in this
+    /// crate.
     pub fn set_direction(&mut self, direction: crate::Direction) {
         if self.direction == direction {
             return;

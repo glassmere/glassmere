@@ -491,7 +491,13 @@ impl WindowState {
         };
         surface.configure(device, &config);
         #[cfg(feature = "diagnostics")]
-        eprintln!("GPU_SHARED_DEVICE window={:?}", window.id());
+        #[expect(
+            clippy::print_stderr,
+            reason = "diagnostics output, read by hand when measuring"
+        )]
+        {
+            eprintln!("GPU_SHARED_DEVICE window={:?}", window.id());
+        }
         Ok(Self {
             surfaces: Surfaces::Gpu {
                 instance: instance.clone(),
@@ -713,6 +719,10 @@ impl Desktop {
         WindowKey(self.next.fetch_add(1, Ordering::AcqRel))
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     fn attach(
         &self,
         event_loop: &ActiveEventLoop,
@@ -846,9 +856,9 @@ impl Desktop {
             let mut shared = state.renderer.borrow_mut();
             for font in &options.fonts {
                 if shared.renderer.text_system().add_font(font) == 0 {
-                    eprintln!(
+                    crate::report(format_args!(
                         "glassmere: a font in AppOptions::fonts is not a font file that can be read"
-                    );
+                    ));
                 }
             }
             drop(shared);

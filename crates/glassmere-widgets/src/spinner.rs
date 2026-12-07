@@ -23,6 +23,7 @@ use glassmere_scene::{Color, Primitive, Rect, Scene};
 /// `Spinner::new("Loading")`; the label is what a screen reader announces,
 /// and is not drawn.
 #[derive(Clone, Debug, Default)]
+#[must_use]
 pub struct Spinner {
     label: String,
     style: Option<Style>,
@@ -51,7 +52,7 @@ from_text!(Spinner);
 /// A busy indicator: dots that turn while the work goes on, still when
 /// motion is reduced. It is read as a progress bar without a value.
 #[track_caller]
-pub(crate) fn spinner<'a, M: 'static>(ui: &mut Ui<'a, M>, spinner: impl Into<Spinner>) {
+pub(crate) fn spinner<M: 'static>(ui: &mut Ui<'_, M>, spinner: impl Into<Spinner>) {
     let spinner = spinner.into();
     let key = ui.next_key();
     ui.push(Element {

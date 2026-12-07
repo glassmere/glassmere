@@ -630,7 +630,10 @@ fn search_occurrences_vertical_cursors_and_brackets() {
 }
 
 #[test]
-#[allow(clippy::single_range_in_vec_init)]
+#[allow(
+    clippy::single_range_in_vec_init,
+    reason = "the expected value is a list of one range"
+)]
 fn plain_search_matches_across_line_breaks() {
     let document = TextDocument::from_text("xa\nb\nA\nB\na\nb\nbb");
     assert_eq!(document.find_all("a\nb", true, false), [1..4, 9..12]);
@@ -645,7 +648,10 @@ fn plain_search_matches_across_line_breaks() {
 
 #[cfg(feature = "regex")]
 #[test]
-#[allow(clippy::single_range_in_vec_init)]
+#[allow(
+    clippy::single_range_in_vec_init,
+    reason = "the expected value is a list of one range"
+)]
 fn regex_matches_are_char_ranges_and_may_cross_line_breaks() {
     // Ranges count chars, not bytes, on the first line and after it.
     let document = TextDocument::from_text("é a\nçç a");

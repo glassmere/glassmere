@@ -150,7 +150,7 @@ fn tabs_view(icon: &bool, ui: &mut Ui<'_, Msg<bool>>) {
             &[tab, Tab::new("Search")],
             |_| act(|_: &mut bool| ()),
             |_, _| (),
-        )
+        );
     });
 }
 
@@ -190,7 +190,7 @@ fn tree_view(_: &(), ui: &mut Ui<'_, Msg<()>>) {
             &ListState::default(),
             VirtualListOptions::default(),
             |_| act(|_: &mut ()| ()),
-        )
+        );
     });
 }
 

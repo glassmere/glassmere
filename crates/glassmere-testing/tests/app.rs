@@ -1,3 +1,7 @@
+#![expect(
+    clippy::let_underscore_must_use,
+    reason = "a test ignores a send that fails only when the receiver is gone"
+)]
 use glassmere_core::{
     Action, App, Button, Component, Effects, Event, Key, MessageSender, Style, TextEdit, TextInput,
     Ui,
@@ -43,7 +47,7 @@ impl App for Log {
     fn update(&mut self, message: Msg, _: &mut Effects<'_, Msg>) {
         match &message {
             Msg::Increase => self.count += 1,
-            Msg::Text(text) => self.text = text.clone(),
+            Msg::Text(text) => self.text.clone_from(text),
             Msg::Toggle(checked) => self.checked = *checked,
             Msg::Value(value) => self.value = *value,
             _ => {}

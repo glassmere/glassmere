@@ -1,7 +1,15 @@
 //! Compiles the Rust snippets of docs/state.md and docs/widgets.md as they are
 //! written there (with the items they leave out declared beside them), and runs
 //! the ones whose behaviour the text states.
-#![allow(dead_code, unused_variables)]
+#![allow(
+    dead_code,
+    unused_variables,
+    reason = "the snippets are compiled as the docs show them, with what they leave unused"
+)]
+#![expect(
+    clippy::let_underscore_must_use,
+    reason = "a send fails only when the receiver is gone, and the sender has nothing left to do then"
+)]
 use glassmere::UiWidgets;
 use glassmere::app::{Action, bind, change};
 use glassmere::{
@@ -551,8 +559,8 @@ mod compact {
             on_count,
         );
         // No buttons at all; the arrow keys and the wheel still step it.
-        NumberOptions::default().without_steppers();
+        let _no_steppers = NumberOptions::default().without_steppers();
         // The autocomplete's field.
-        let _ = Autocomplete::<f64>::new().style(compact);
+        let _autocomplete = Autocomplete::<f64>::new().style(compact);
     }
 }

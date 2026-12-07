@@ -119,6 +119,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A frame that declares nothing no longer builds a text style for each text field: a field is prepared against the style it was last shaped with until the next declaration, which is the only time a node's style changes. An idle frame of 300 fields is about 15% faster than in 0.1.8.
 - The light theme's `accent`, `focus` and `thumb` are darker (`#0f766e`, was `#0d9488`), so they can be told from what they lie on.
 - CI runs the kernel's tests in a release build, the GPU tests on a software Vulkan adapter (not required yet) and `cargo publish --workspace --dry-run`, which caught the dev-dependency of `glassmere-core` that closed a cycle with `glassmere-widgets` and is gone from its published manifest. [docs/releasing.md](docs/releasing.md) describes how a release is made.
+- The clippy lint table is stricter: `must_use` on pure results, no `let _ =` on a `#[must_use]` value, no printing from library code, `# Errors` and `# Panics` sections, a reason on every `#[allow]`, and a 100-line limit per function (`clippy.toml`). Behaviour is unchanged; `#[must_use]` is added to many public functions, which `crates/glassmere/tests/api.rs` records. [CONTRIBUTING.md](CONTRIBUTING.md#lints) lists the rest.
 
 ### Removed
 

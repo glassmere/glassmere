@@ -248,16 +248,19 @@ pub struct Font(std::sync::Arc<dyn AsRef<[u8]> + Send + Sync>);
 impl Font {
     /// A font compiled into the program, as `include_bytes!` gives it. The
     /// bytes are not copied.
+    #[must_use]
     pub fn from_static(bytes: &'static [u8]) -> Self {
         Self(std::sync::Arc::new(bytes))
     }
 
     /// A font read at run time, such as from a file next to the executable.
+    #[must_use]
     pub fn from_bytes(bytes: Vec<u8>) -> Self {
         Self(std::sync::Arc::new(bytes))
     }
 
     /// The font file's bytes.
+    #[must_use]
     pub fn bytes(&self) -> &[u8] {
         (*self.0).as_ref()
     }
@@ -339,6 +342,10 @@ impl Default for TextSystem {
 impl TextSystem {
     /// Shaping over exactly these font files and no system fonts; every generic
     /// family resolves to the first font. Intended for deterministic snapshots.
+    ///
+    /// # Panics
+    ///
+    /// Panics when none of the fonts parses.
     pub fn with_fonts(fonts: impl IntoIterator<Item = Vec<u8>>) -> Self {
         let mut db = cosmic_text::fontdb::Database::new();
         for font in fonts {
@@ -517,6 +524,10 @@ impl TextSystem {
         (key, font_size, width)
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     fn shape(
         fonts: &mut FontSystem,
         text: &str,
@@ -784,6 +795,10 @@ impl TextSystem {
     /// Grapheme clusters and caret stops of a shaped buffer over `text`. A
     /// buffer shaped with a forced direction has a mark at the start of each
     /// line that `text` does not; offsets are those of `text`.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     fn extract(buffer: &Buffer, text: &str, forced: bool) -> TextGeometry {
         let mut result = TextGeometry {
             size: Self::size(buffer),

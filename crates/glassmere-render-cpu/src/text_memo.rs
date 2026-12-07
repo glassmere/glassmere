@@ -63,7 +63,13 @@ fn roomy(held: usize, needed: usize) -> bool {
 /// than the copy needs.
 fn copy_text(held: &mut String, text: &str) {
     if roomy(held.capacity(), text.len()) {
-        *held = text.to_owned();
+        #[expect(
+            clippy::assigning_clones,
+            reason = "a new string gives back the room `held` has far too much of"
+        )]
+        {
+            *held = text.to_owned();
+        }
     } else {
         text.clone_into(held);
     }

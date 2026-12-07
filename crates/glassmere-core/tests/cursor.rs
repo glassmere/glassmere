@@ -28,20 +28,20 @@ fn view(ui: &mut Ui<'_>) {
             ui.keyed("input", |ui| ui.text_input("Name", "", |_: String| ()));
             ui.keyed("plain", |ui| {
                 ui.container(Style::default().height(Length::Px(20.0)), |ui| {
-                    ui.keyed("note", |ui| ui.label("note"))
-                })
+                    ui.keyed("note", |ui| ui.label("note"));
+                });
             });
             ui.keyed("fits", |ui| {
                 ui.scroll(Style::default().height(Length::Px(60.0)), |ui| {
-                    ui.keyed("inside", |ui| ui.label("short"))
-                })
+                    ui.keyed("inside", |ui| ui.label("short"));
+                });
             });
             ui.keyed("scrolls", |ui| {
                 ui.scroll(Style::default().height(Length::Px(60.0)), |ui| {
                     ui.keyed("tall", |ui| {
-                        ui.container(Style::default().height(Length::Px(500.0)), |_| {})
-                    })
-                })
+                        ui.container(Style::default().height(Length::Px(500.0)), |_| {});
+                    });
+                });
             });
             ui.keyed("pill", |ui| {
                 ui.container(Style::default().cursor(Cursor::Grab), |ui| {
@@ -51,9 +51,9 @@ fn view(ui: &mut Ui<'_>) {
                             Button::new("x").style(Style::button().cursor(Cursor::NotAllowed)),
                         )
                     });
-                })
+                });
             });
-        })
+        });
     });
 }
 
@@ -77,7 +77,7 @@ fn a_disabled_text_field_does_not_ask_for_the_i_beam() {
                 ui.enabled(false, |ui| {
                     ui.keyed("off", |ui| ui.text_input("Off", "", |_: String| ()));
                 });
-            })
+            });
         });
     };
     context.run(ROOT, &mut MonospaceMeasurer, view);
@@ -138,9 +138,9 @@ fn a_divider_shows_the_resize_pointer_of_its_direction() {
                             |_| (),
                             |ui| ui.label("a"),
                             |ui| ui.label("b"),
-                        )
-                    })
-                })
+                        );
+                    });
+                });
             });
         }
     };

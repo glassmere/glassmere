@@ -76,7 +76,7 @@ fn popovers(state: &Page, ui: &mut Ui<'_, Handler<Page>>) {
                     },
                 );
             });
-        })
+        });
     });
     ui.keyed("below", |ui| ui.button("Below"));
 }
@@ -244,14 +244,14 @@ fn nested(ui: &mut Ui<'_>) {
             ui.keyed("inner", |ui| {
                 ui.scroll(sized(200.0, 100.0), |ui| {
                     ui.keyed("long", |ui| {
-                        ui.label(Label::new("").style(sized(180.0, 200.0)))
+                        ui.label(Label::new("").style(sized(180.0, 200.0)));
                     });
-                })
+                });
             });
             ui.keyed("rest", |ui| {
-                ui.label(Label::new("").style(sized(280.0, 600.0)))
+                ui.label(Label::new("").style(sized(280.0, 600.0)));
             });
-        })
+        });
     });
 }
 
@@ -322,7 +322,7 @@ fn strip_in_scroll(count: usize) -> Driven<Tabs> {
                             |ui, _| ui.label(Label::new("").style(sized(100.0, 600.0))),
                         );
                     });
-                })
+                });
             });
         },
     )
@@ -374,9 +374,9 @@ fn rich_in_scroll(document: &RichDocument, ui: &mut Ui<'_, Handler<RichDocument>
                 );
             });
             ui.keyed("rest", |ui| {
-                ui.label(Label::new("").style(sized(380.0, 600.0)))
+                ui.label(Label::new("").style(sized(380.0, 600.0)));
             });
-        })
+        });
     });
 }
 
@@ -408,9 +408,9 @@ fn combo(_: &Page, ui: &mut Ui<'_, Handler<Page>>) {
                 ui.combo_box("Pick", 0, &items, on(|_: &mut Page, _: usize| ()));
             });
             ui.keyed("rest", |ui| {
-                ui.label(Label::new("").style(sized(280.0, 600.0)))
+                ui.label(Label::new("").style(sized(280.0, 600.0)));
             });
-        })
+        });
     });
 }
 
@@ -470,12 +470,12 @@ fn strips(_: &Tabs, ui: &mut Ui<'_, Handler<Tabs>>) {
                             |ui, _| ui.label(Label::new("").style(sized(10.0, 10.0))),
                         );
                     });
-                })
+                });
             });
             ui.keyed("rest", |ui| {
-                ui.label(Label::new("").style(sized(280.0, 600.0)))
+                ui.label(Label::new("").style(sized(280.0, 600.0)));
             });
-        })
+        });
     });
 }
 
@@ -507,7 +507,7 @@ fn combo_over_strip(_: &Page, ui: &mut Ui<'_, Handler<Page>>) {
     });
     ui.keyed("tabs", |ui| {
         ui.tabs(0, &tabs, on(|_: &mut Page, _: usize| ()), |ui, _| {
-            ui.label(Label::new("").style(sized(10.0, 10.0)))
+            ui.label(Label::new("").style(sized(10.0, 10.0)));
         });
     });
 }
@@ -566,7 +566,7 @@ fn rows(ui: &mut Ui<'_, Handler<Covered>>) {
             for n in 0..40 {
                 ui.keyed(n.to_string(), |ui| ui.button(format!("Row {n}")));
             }
-        })
+        });
     });
 }
 
@@ -582,7 +582,7 @@ fn covered(state: &Covered, ui: &mut Ui<'_, Handler<Covered>>) {
                     ui.button(Button::new("Inside").style(sized(200.0, 120.0)))
                 });
             },
-        )
+        );
     });
     rows(ui);
     ui.dialog(
@@ -709,13 +709,13 @@ fn a_wheel_over_a_floating_dock_panel_does_not_reach_the_panel_under_it() {
                                 for n in 0..40 {
                                     ui.keyed(n.to_string(), |ui| ui.button(format!("Row {n}")));
                                 }
-                            })
+                            });
                         });
                     } else {
                         ui.label("Nothing to scroll here");
                     }
                 },
-            )
+            );
         });
     }
     let mut layout = DockLayout::new(DockNode::tabs(["back", "over"]));
@@ -768,7 +768,7 @@ fn a_list_inside_a_dialog_still_scrolls_and_the_page_behind_it_stays() {
                 for n in 0..20 {
                     ui.keyed(n.to_string(), |ui| ui.button(format!("{key} {n}")));
                 }
-            })
+            });
         });
     }
     let mut driven = Driven::new(ROOT, Page::default(), view);
@@ -795,7 +795,7 @@ fn a_sideways_wheel_over_a_toast_does_not_reach_a_view_under_it() {
         ui.keyed("wide", |ui| {
             ui.scroll(sized(700.0, 400.0), |ui| {
                 ui.label(Label::new("wide").style(sized(2000.0, 400.0)));
-            })
+            });
         });
     }
     let mut driven = Driven::new(ROOT, Page::default(), view);

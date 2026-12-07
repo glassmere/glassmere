@@ -1,4 +1,8 @@
 //! Chapter 5: work on another thread, answered with a message.
+#![expect(
+    clippy::let_underscore_must_use,
+    reason = "a send fails only when the receiver is gone, and the sender has nothing left to do then"
+)]
 use glassmere::UiWidgets;
 use glassmere::{App, AppOptions, Button, Effects, Length, Size, Style, TextInput, Toast, Ui, run};
 use std::{path::PathBuf, time::Duration};

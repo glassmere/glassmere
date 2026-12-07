@@ -94,6 +94,10 @@ impl Context {
         self.pending |= Dirty::ACCESSIBILITY;
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     pub(super) fn update_bounds(&mut self, id: NodeId, origin: Point, clip: Rect) {
         #[cfg(test)]
         if self.reference_walk {
@@ -356,6 +360,10 @@ impl Context {
 
     /// Background, text color and radius for the node's current interaction
     /// state: theme defaults for the widget kind, then the style's overrides.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     pub(super) fn appearance(&self, id: NodeId, node: &Node) -> crate::animation::Shown {
         let theme = &self.theme;
         // A menu is held down while its dropdown is open.
@@ -477,6 +485,10 @@ impl Context {
         }
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     pub(super) fn paint(&mut self, id: NodeId) -> Rc<PaintChunk> {
         if let Some(chunk) = &self.nodes[&id].paint_cache {
             self.stats.paint_cache_hits += 1;

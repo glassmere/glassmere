@@ -25,7 +25,7 @@ fn drawn(room: f32) -> (String, TextSystem) {
                         .width(Length::Px(room))
                         .text_overflow(TextOverflow::Ellipsis),
                 ),
-            )
+            );
         });
     });
     let text = context

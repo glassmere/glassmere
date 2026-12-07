@@ -116,6 +116,7 @@ impl StyleSheet {
     /// The style of the class called `name`, or `None` when the sheet has no
     /// such class. A nested block `&.selected` in `card` is the class
     /// `card.selected`.
+    #[must_use]
     pub fn class(&self, name: &str) -> Option<&Style> {
         self.classes.get(name)
     }
@@ -147,6 +148,7 @@ impl StyleSheet {
     }
 
     /// The sheet's base theme, or `current`, with the sheet's tokens applied.
+    #[must_use]
     pub fn apply_to(&self, current: &Theme) -> Theme {
         let mut theme = self.theme.clone().unwrap_or_else(|| current.clone());
         for (name, color) in &self.tokens {
@@ -165,6 +167,15 @@ impl StyleSheet {
     /// 65,536 bytes once its `var()` calls are replaced, variables that hold
     /// more than 1 MiB together, or rules or `var()` fallbacks nested more
     /// than 16 levels deep.
+    ///
+    /// # Panics
+    ///
+    /// Panics only through a bug in this crate: it closes a block it has just
+    /// seen open.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     pub fn parse(text: &str) -> Result<Self, StyleSheetError> {
         // An editor may save a UTF-8 byte order mark that is not part of the text.
         let text = text.strip_prefix('\u{feff}').unwrap_or(text);
@@ -792,7 +803,7 @@ fn apply_size(style: &mut Style, key: &str, value: &str) -> Result<bool, String>
                 "space-around" => Justify::SpaceAround,
                 "space-evenly" => Justify::SpaceEvenly,
                 _ => return Err(format!("unknown align-content `{value}`")),
-            })
+            });
         }
         _ => return Ok(false),
     }
@@ -1097,6 +1108,10 @@ fn apply_paint(style: &mut Style, key: &str, value: &str) -> Result<bool, String
 }
 
 /// Fonts, text layout, overflow and visibility. Returns whether `key` is one of them.
+#[expect(
+    clippy::too_many_lines,
+    reason = "to be split, see docs/architecture.md"
+)]
 fn apply_text(style: &mut Style, key: &str, value: &str) -> Result<bool, String> {
     match key {
         "font-size" => style.font_size = Some(number(value)?),
@@ -1130,7 +1145,7 @@ fn apply_text(style: &mut Style, key: &str, value: &str) -> Result<bool, String>
                 "true" => true,
                 "false" => false,
                 _ => return Err(format!("italic must be true or false, got `{value}`")),
-            })
+            });
         }
         "text-decoration" => {
             style.text_decoration = match value {
@@ -1166,7 +1181,7 @@ fn apply_text(style: &mut Style, key: &str, value: &str) -> Result<bool, String>
                         "text-align is `start`, `center`, `end` or `justify`, got `{value}`"
                     ));
                 }
-            })
+            });
         }
         "overflow" => {
             style.unclipped = match value {

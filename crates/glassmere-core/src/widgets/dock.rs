@@ -145,7 +145,7 @@ fn find_by_key<'e>(element: &'e mut Element, key: &WidgetKey) -> Option<&'e mut 
         .find_map(|child| find_by_key(child, key))
 }
 
-impl<'a, M: 'static> Ui<'a, M> {
+impl<M: 'static> Ui<'_, M> {
     /// The main dock: the layout's split tree with tab groups, plus its
     /// floating groups. Tabs drag onto drop indicators, other tab strips or
     /// empty space (floating), and every group has a panel menu that offers
@@ -172,7 +172,7 @@ impl<'a, M: 'static> Ui<'a, M> {
         on: impl Fn(DockAction) -> M + 'static,
         content: impl FnMut(&mut Ui<'_, M>, &str),
     ) {
-        self.dock_message_area(layout, DockArea::Main, panels, options, on, content)
+        self.dock_message_area(layout, DockArea::Main, panels, options, on, content);
     }
 
     /// The dock of one detached window, sending what [`Ui::dock`] sends.
@@ -195,7 +195,7 @@ impl<'a, M: 'static> Ui<'a, M> {
             options,
             on,
             content,
-        )
+        );
     }
 
     #[track_caller]
@@ -237,6 +237,10 @@ impl<'a, M: 'static> Ui<'a, M> {
     #[expect(
         clippy::too_many_arguments,
         reason = "every dock area is declared through this one function, with its own part of the layout"
+    )]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
     )]
     fn declare_dock(
         &mut self,
@@ -461,7 +465,7 @@ fn group<M: 'static>(
                     pass,
                     float,
                     count,
-                )
+                );
             },
             |ui, current| {
                 let mut pass = pass.borrow_mut();

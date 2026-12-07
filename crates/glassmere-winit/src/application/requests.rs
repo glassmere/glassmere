@@ -26,10 +26,14 @@ impl Application {
             };
             match command {
                 glassmere_core::WindowCommand::Drag => {
-                    let _ = state.window.drag_window();
+                    if let Err(error) = state.window.drag_window() {
+                        tracing::warn!("window drag not started: {error}");
+                    }
                 }
                 glassmere_core::WindowCommand::Resize(edge) => {
-                    let _ = state.window.drag_resize_window(direction(edge));
+                    if let Err(error) = state.window.drag_resize_window(direction(edge)) {
+                        tracing::warn!("window resize drag not started: {error}");
+                    }
                 }
                 glassmere_core::WindowCommand::Minimize => state.window.set_minimized(true),
                 glassmere_core::WindowCommand::ToggleMaximize => {
@@ -134,6 +138,10 @@ impl Application {
             state.window.set_corner_preference(CornerPreference::Round);
         }
         if !state.window.is_maximized() {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "a resize that is not applied at once arrives as a `Resized` event"
+            )]
             let _ = state.window.request_inner_size(size);
             if let Ok(at) = at {
                 state.window.set_outer_position(at);

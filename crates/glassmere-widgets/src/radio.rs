@@ -16,6 +16,7 @@ use glassmere_scene::Scene;
 /// One of a set of choices. `ui.radio("Quiet", mode, 0, Msg::Mode)` is the
 /// short form of [`UiWidgets::radio_with`](crate::UiWidgets::radio_with) with `Radio::new("Quiet")`.
 #[derive(Clone, Debug, Default)]
+#[must_use]
 pub struct Radio {
     label: String,
     style: Option<Style>,

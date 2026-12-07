@@ -22,6 +22,10 @@ pub(crate) fn start(window: &Window, payload: &DragPayload) -> Option<Receiver<D
         drag::DragItem::Files(files.clone()),
         drag::Image::Raw(include_bytes!("drag-icon.png").to_vec()),
         move |result, _| {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the receiver is gone once nobody waits for the outcome"
+            )]
             let _ = sender.send(match result {
                 drag::DragResult::Dropped => DragOutcome::Dropped,
                 drag::DragResult::Cancel => DragOutcome::Cancelled,

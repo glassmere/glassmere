@@ -7,8 +7,10 @@ use std::time::Duration;
 
 const TARGET: Size = Size::new(400.0, 300.0);
 
-// `FrameStats` is `non_exhaustive`, so it is filled in field by field.
-#[allow(clippy::field_reassign_with_default)]
+#[allow(
+    clippy::field_reassign_with_default,
+    reason = "`FrameStats` is `non_exhaustive`, so it is filled in field by field"
+)]
 fn stats(frame: u64, dirty: Dirty) -> FrameStats {
     let mut stats = FrameStats::default();
     stats.frame = frame;
@@ -129,7 +131,7 @@ fn recorder_is_bounded() {
 #[cfg(debug_assertions)]
 #[should_panic(expected = "recorder capacity must be positive")]
 fn zero_capacity_panics_in_debug() {
-    Recorder::new(0);
+    let _recorder = Recorder::new(0);
 }
 
 /// A GPU time is stored on the newest record with the frame number it comes
@@ -162,7 +164,7 @@ fn capture_and_paths() {
         ui.keyed("page", |ui| {
             ui.column(Style::default(), |ui| {
                 ui.label("anonymous");
-            })
+            });
         });
     });
     let model = InspectorModel::capture(&context, "Target", TARGET, &Recorder::new(1));
@@ -207,10 +209,10 @@ fn layer_rows() {
                             |ui| {
                                 ui.label("x");
                             },
-                        )
+                        );
                     });
                 },
-            )
+            );
         });
     });
     let model = InspectorModel::capture(&context, "Target", TARGET, &Recorder::new(1));

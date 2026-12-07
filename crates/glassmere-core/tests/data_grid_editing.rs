@@ -114,7 +114,7 @@ fn table_view(state: &Table, ui: &mut Ui<'_, Message<Table>>) {
             &state.grid,
             VirtualListOptions::default(),
             grid_msg,
-        )
+        );
     });
     ui.button("after");
 }
@@ -801,7 +801,7 @@ mod filtering {
                 &state.grid,
                 VirtualListOptions::default(),
                 fruit_msg,
-            )
+            );
         });
     }
 
@@ -925,7 +925,7 @@ mod filtering {
                     &state.grid,
                     VirtualListOptions::default(),
                     |_| act(|_: &mut Fruits| {}),
-                )
+                );
             });
         });
         driven.state_mut().grid.filters.insert(1, "red".into());

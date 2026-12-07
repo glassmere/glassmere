@@ -31,7 +31,7 @@ struct Run {
     characters: Range<usize>,
 }
 
-/// The finalizer of SplitMix64, which spreads every bit of `value` over the
+/// The finalizer of `SplitMix64`, which spreads every bit of `value` over the
 /// result.
 fn mix(value: u64) -> u64 {
     let value = (value ^ value >> 30).wrapping_mul(0xbf58_476d_1ce4_e5b9);
@@ -198,7 +198,7 @@ fn text_runs(
             node.set_character_positions(
                 characters
                     .iter()
-                    .map(|c| ((c.position - first) as f64 * scale) as f32)
+                    .map(|c| (f64::from(c.position - first) * scale) as f32)
                     .collect::<Vec<_>>(),
             );
             node.set_character_widths(
@@ -249,6 +249,10 @@ fn text_runs(
 /// The whole accessibility tree of a window as it is now, with bounds in
 /// physical pixels (`scale` times the logical ones) and the focus on the
 /// focused node or its active descendant.
+#[expect(
+    clippy::too_many_lines,
+    reason = "to be split, see docs/architecture.md"
+)]
 pub(crate) fn tree(context: &Context, title: &str, scale: f64) -> TreeUpdate {
     let root = context.root();
     let snapshots = context.snapshots();

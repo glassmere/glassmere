@@ -72,7 +72,7 @@ pub enum GridMsg {
     FreezeColumns(usize),
 }
 
-/// Application identity. Independent of a realized widget's short-lived NodeId.
+/// Application identity. Independent of a realized widget's short-lived `NodeId`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ItemId(pub u64);
 
@@ -159,16 +159,19 @@ impl RowHeights {
     }
 
     /// The number of rows this index covers. For a list or tree it must equal the model's `len`, or the collection reports a misuse.
+    #[must_use]
     pub fn len(&self) -> usize {
         self.rows.len()
     }
 
     /// Whether the index covers no rows.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.rows.is_empty()
     }
 
     /// The height of row `index`, or `None` for the fixed height.
+    #[must_use]
     pub fn get(&self, index: usize) -> Option<f32> {
         self.rows.get(index).copied().flatten()
     }
@@ -236,6 +239,10 @@ pub struct ItemOrder {
 
 impl ItemOrder {
     /// Builds the order from `ids`, first to last. Fails with [`ModelError::Duplicate`] when an identity occurs twice.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ModelError::Duplicate`] when an identity occurs twice.
     pub fn new(ids: impl IntoIterator<Item = ItemId>) -> Result<Self, ModelError> {
         let ids: Vec<_> = ids.into_iter().collect();
         let mut indices = HashMap::with_capacity(ids.len());
@@ -247,10 +254,12 @@ impl ItemOrder {
         Ok(Self { ids, indices })
     }
     /// The identities in order.
+    #[must_use]
     pub fn ids(&self) -> &[ItemId] {
         &self.ids
     }
     /// The position of `id` in the order, or `None` when it is not in it.
+    #[must_use]
     pub fn index_of(&self, id: ItemId) -> Option<usize> {
         self.indices.get(&id).copied()
     }
@@ -282,6 +291,7 @@ impl core::error::Error for ModelError {}
 /// is smaller than its header, filter and footer rows is not a misuse: its
 /// body is then 1 logical pixel high.
 #[derive(Clone, Debug)]
+#[must_use]
 pub struct VirtualListOptions {
     /// The accessible name of the collection, as an assistive technology announces it.
     pub label: String,
@@ -338,6 +348,7 @@ pub struct ListState {
 }
 impl ListState {
     /// The identity of the selected row, or `None`.
+    #[must_use]
     pub fn selected(&self) -> Option<ItemId> {
         self.selected
     }
@@ -377,6 +388,7 @@ impl ListState {
     /// when there has been none. It is what a collection starts from when it is
     /// first declared. It does not follow scrolling by the user or the
     /// scrolling that [`select`](Self::select) and [`reveal`](Self::reveal) cause.
+    #[must_use]
     pub fn scroll_offset(&self) -> f32 {
         self.offset
     }
@@ -496,6 +508,7 @@ impl VirtualListOptions {
 /// that ends with `..TreeItem::default()`, so that a later release can add a
 /// field without breaking it.
 #[derive(Clone, Debug, Default)]
+#[must_use]
 pub struct TreeItem {
     /// The identity of the row. It must be unique in the tree.
     pub id: ItemId,
@@ -566,6 +579,11 @@ impl core::fmt::Debug for TreeModel {
 }
 impl TreeModel {
     /// Builds a tree from `items`, in any order; siblings keep the order they have in `items`. Every row starts closed, so only top-level rows are visible. Fails with [`ModelError`] when an identity is used twice, a parent is missing from the items, or the parents form a cycle.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`ModelError`] when an identity is used twice, a parent is
+    /// missing from the items, or the parents form a cycle.
     pub fn new(items: Vec<TreeItem>) -> Result<Self, ModelError> {
         let mut map = HashMap::with_capacity(items.len());
         let mut children: HashMap<_, Vec<_>> = HashMap::new();
@@ -649,6 +667,7 @@ impl TreeModel {
         );
     }
     /// The item with this identity, whether or not it is visible now.
+    #[must_use]
     pub fn item(&self, id: ItemId) -> Option<&TreeItem> {
         self.items.get(&id)
     }
@@ -758,6 +777,7 @@ pub enum CellEditor {
 
 impl CellEditor {
     /// A number editor with these options, as [`CellEditor::Number`] holds them.
+    #[must_use]
     pub fn number(options: crate::NumberOptions) -> Self {
         Self::Number(Box::new(options))
     }
@@ -765,6 +785,7 @@ impl CellEditor {
 
 /// Describes one column of a [`GridModel`].
 #[derive(Clone, Debug)]
+#[must_use]
 pub struct GridColumn {
     /// The text of the column's header.
     pub label: String,
@@ -826,6 +847,11 @@ pub trait GridModel: ListModel {
     }
     /// Called from `update` on [`GridMsg::Edit`]. An error keeps the editor
     /// open and is shown to the user, so say what is wrong with the value.
+    ///
+    /// # Errors
+    ///
+    /// Returns the text to show beside the editor when the value is rejected.
+    /// The default rejects every edit.
     fn set_cell(&mut self, row: usize, column: usize, value: CellValue) -> Result<(), String> {
         let _ = (row, column, value);
         Err("This grid is read-only.".into())
@@ -854,6 +880,7 @@ pub trait GridModel: ListModel {
 
 /// Whether `cell` contains `filter`, ignoring case: the usual test for
 /// `GridModel::filter`.
+#[must_use]
 pub fn text_matches(cell: &str, filter: &str) -> bool {
     cell.to_lowercase().contains(&filter.to_lowercase())
 }
@@ -963,7 +990,7 @@ impl GridState {
         match message {
             GridMsg::Sort(column, direction) => self.sort = Some((*column, *direction)),
             GridMsg::ResizeColumn(column, width) => self.columns.set_width(*column, *width),
-            GridMsg::MoveColumn(order) => self.columns.order = order.clone(),
+            GridMsg::MoveColumn(order) => self.columns.order.clone_from(order),
             GridMsg::Filter { column, text } => {
                 self.filters.insert(*column, text.clone());
             }
@@ -1000,6 +1027,7 @@ impl GridState {
 
     /// The filters last applied by `FiltersApplied`, as the `(column, text)`
     /// pairs `GridModel::filter` takes.
+    #[must_use]
     pub fn applied_filters(&self) -> &[(usize, String)] {
         &self.applied_filters
     }
@@ -1032,6 +1060,7 @@ impl GridColumns {
     pub const MAX_WIDTH: f32 = 2000.0;
 
     /// All `count` model columns in display order, hidden ones included.
+    #[must_use]
     pub fn arranged(&self, count: usize) -> Vec<usize> {
         let mut arranged: Vec<usize> = Vec::with_capacity(count);
         for column in self.order.iter().copied().chain(0..count) {
@@ -1045,6 +1074,7 @@ impl GridColumns {
     /// The columns on screen, in display order. Never empty for a model with
     /// columns: hiding the last one is refused by `hide`, and a state that
     /// hides everything anyway shows the first.
+    #[must_use]
     pub fn visible(&self, count: usize) -> Vec<usize> {
         let arranged = self.arranged(count);
         let visible: Vec<usize> = arranged
@@ -1060,6 +1090,7 @@ impl GridColumns {
     }
 
     /// The width of model column `column` in logical pixels: the width the user set, or `default` when there is none, limited to [`MIN_WIDTH`](Self::MIN_WIDTH) through [`MAX_WIDTH`](Self::MAX_WIDTH).
+    #[must_use]
     pub fn width(&self, column: usize, default: f32) -> f32 {
         self.widths
             .get(&column)

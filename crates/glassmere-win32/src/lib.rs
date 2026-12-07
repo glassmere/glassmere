@@ -115,6 +115,7 @@ pub struct Caption {
 /// Whether the user has switched off animations in Windows (Settings,
 /// Accessibility, Visual effects), `Some(true)` meaning they have. `None`
 /// when Windows would not say.
+#[must_use]
 pub fn animations_disabled() -> Option<bool> {
     let mut enabled: i32 = 1;
     // SAFETY: for `SPI_GETCLIENTAREAANIMATION`, `pvParam` points to a `BOOL`
@@ -181,6 +182,7 @@ pub fn frame_shadow(window: isize) {
 /// Where the cursor is now, in a window's client pixels, or `None` when
 /// Windows would not say. For a file drop: no pointer message arrives while
 /// another program's drag is over the window.
+#[must_use]
 pub fn cursor_position(window: isize) -> Option<(i32, i32)> {
     let mut point = POINT { x: 0, y: 0 };
     // SAFETY: `point` is a live local that Windows writes.
@@ -265,6 +267,7 @@ impl Caption {
     }
 
     /// What the window procedure saw since the last call, in order.
+    #[must_use]
     pub fn take_input(&self) -> Vec<CaptionInput> {
         self.shared
             .seen
@@ -352,8 +355,8 @@ unsafe extern "system" fn caption(
 /// The screen point a non-client message carries, in client pixels.
 fn client_point(window: HWND, lparam: LPARAM) -> Option<(i32, i32)> {
     let point = POINT {
-        x: (lparam & 0xffff) as i16 as i32,
-        y: ((lparam >> 16) & 0xffff) as i16 as i32,
+        x: i32::from((lparam & 0xffff) as i16),
+        y: i32::from(((lparam >> 16) & 0xffff) as i16),
     };
     to_client(window, point)
 }

@@ -1,5 +1,9 @@
 //! A job's thread is named, and a job that panics is reported on the
 //! `glassmere::diagnostics` log target instead of ending unnoticed.
+#![expect(
+    clippy::let_underscore_must_use,
+    reason = "a test ignores a send that fails only when the receiver is gone"
+)]
 use glassmere_core::{App, AppDriver, Context, Effects, MonospaceMeasurer, Tasks, Ui};
 use glassmere_scene::Size;
 use std::sync::{Mutex, OnceLock};

@@ -67,6 +67,7 @@ pub struct GpuSnapshot {
 
 impl GpuSnapshot {
     /// Total bytes across the categories in [`GpuSnapshot::memory`].
+    #[must_use]
     pub fn memory_total(&self) -> u64 {
         self.memory.iter().map(|(_, bytes)| bytes).sum()
     }
@@ -187,6 +188,7 @@ impl Recorder {
     /// A recorder that keeps at most `capacity` frames and `capacity` events,
     /// dropping the oldest first. `capacity` must be positive; zero is treated as
     /// one, and panics in debug builds.
+    #[must_use]
     pub fn new(capacity: usize) -> Self {
         debug_assert!(capacity > 0, "recorder capacity must be positive");
         let capacity = capacity.max(1);
@@ -239,6 +241,7 @@ impl Recorder {
 
     /// The report most recently passed to [`Recorder::gpu`], or `None` before the
     /// first.
+    #[must_use]
     pub fn gpu_snapshot(&self) -> Option<&GpuSnapshot> {
         self.gpu.as_ref()
     }
@@ -260,17 +263,20 @@ impl Recorder {
     }
 
     /// The recorded frames, oldest first.
+    #[must_use]
     pub fn frames(&self) -> &VecDeque<FrameRecord> {
         &self.frames
     }
 
     /// The recorded events, oldest first.
+    #[must_use]
     pub fn events(&self) -> &VecDeque<EventRecord> {
         &self.events
     }
 
     /// The recorded frames as CSV: [`FrameRecord::CSV_HEADER`], then one
     /// [`FrameRecord::csv_row`] per frame, each line ending in a newline.
+    #[must_use]
     pub fn csv(&self) -> String {
         let mut out = String::from(FrameRecord::CSV_HEADER);
         out.push('\n');

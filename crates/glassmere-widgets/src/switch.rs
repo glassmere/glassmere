@@ -15,6 +15,7 @@ use glassmere_scene::{Primitive, Rect, Scene};
 /// `Switch::new("Wi-Fi")`; the label is written beside the switch and is its
 /// accessible name.
 #[derive(Clone, Debug, Default)]
+#[must_use]
 pub struct Switch {
     label: String,
     style: Option<Style>,

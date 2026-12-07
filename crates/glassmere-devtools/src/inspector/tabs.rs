@@ -65,10 +65,10 @@ impl Inspector {
                                     font_size: Some(13.0),
                                     foreground: changed.then_some(Color::rgb(255, 196, 96)),
                                     ..Style::default()
-                                }))
+                                }));
                             });
                         },
-                    )
+                    );
                 });
                 let side = Style::default()
                     .gap(4.0)
@@ -77,7 +77,7 @@ impl Inspector {
                     ui.column(side, |ui| match selected.and_then(|id| model.node(id)) {
                         Some(node) => details(ui, model, node),
                         None => ui.keyed("hint", |ui| ui.label(hint)),
-                    })
+                    });
                 });
             });
         });
@@ -116,10 +116,10 @@ impl Inspector {
                         ui.label(Label::new(text).style(Style {
                             foreground: Some(shade),
                             ..mono.clone()
-                        }))
+                        }));
                     });
                 },
-            )
+            );
         });
     }
 
@@ -168,16 +168,16 @@ impl Inspector {
                             font_size: Some(13.0),
                             foreground: Some(MUTED),
                             ..Style::default()
-                        }))
+                        }));
                     });
                 }
-            })
+            });
         });
         ui.keyed("columns", |ui| {
             ui.label(Label::new(FrameRecord::SUMMARY_HEADER).style(Style {
                 foreground: Some(MUTED),
                 ..mono.clone()
-            }))
+            }));
         });
         let rows = FrameRows(&model.frames);
         let options = VirtualListOptions {
@@ -194,10 +194,10 @@ impl Inspector {
                 InspectorMsg::Frames,
                 |ui, rows, index, _| {
                     ui.keyed("label", |ui| {
-                        ui.label(Label::new(rows.0[index].summary()).style(mono.clone()))
+                        ui.label(Label::new(rows.0[index].summary()).style(mono.clone()));
                     });
                 },
-            )
+            );
         });
     }
 }
@@ -215,7 +215,7 @@ pub(super) fn diagnostics_tab(
                     foreground: Some(MUTED),
                     ..mono.clone()
                 }),
-            )
+            );
         });
     }
     let list = Style {
@@ -260,7 +260,7 @@ pub(super) fn diagnostics_tab(
                 });
                 ui.keyed(format!("message-{index}"), |ui| ui.label(message));
             }
-        })
+        });
     });
 }
 
@@ -302,7 +302,7 @@ pub(super) fn scene_tab(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, m
                 width: Length::Percent(1.0),
                 wrap: TextWrap::Word,
                 ..mono.clone()
-            }))
+            }));
         });
     }
     if model.layers.is_empty() {
@@ -315,7 +315,7 @@ pub(super) fn scene_tab(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, m
                     foreground: Some(MUTED),
                     ..mono.clone()
                 }),
-            )
+            );
         });
         return;
     }
@@ -341,11 +341,11 @@ pub(super) fn scene_tab(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, m
                         layer.primitives,
                         layer.opacity,
                         if moved { "  ·  transformed" } else { "" }
-                    )).style(mono.clone()))
+                    )).style(mono.clone()));
                     });
                 }
             },
-        )
+        );
     });
 }
 
@@ -362,7 +362,7 @@ pub(super) fn state_tab(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, m
                     foreground: Some(MUTED),
                     ..mono.clone()
                 }),
-            )
+            );
         });
         return;
     }
@@ -418,11 +418,11 @@ pub(super) fn state_tab(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, m
                         ui.label(Label::new(row).style(Style {
                             foreground: Some(if changed { ACCENT } else { MUTED }),
                             ..mono.clone()
-                        }))
+                        }));
                     });
                 }
             },
-        )
+        );
     });
 }
 
@@ -453,10 +453,10 @@ fn bar_row(
             },
             |ui| {
                 ui.keyed("label", |ui| {
-                    ui.label(Label::new(label).style(mono.clone().width(Length::Px(190.0))))
+                    ui.label(Label::new(label).style(mono.clone().width(Length::Px(190.0))));
                 });
                 ui.keyed("value", |ui| {
-                    ui.label(Label::new(value).style(mono.clone().width(Length::Px(110.0))))
+                    ui.label(Label::new(value).style(mono.clone().width(Length::Px(110.0))));
                 });
                 ui.keyed("track", |ui| {
                     ui.container(Style::default().grow(1.0).height(Length::Px(8.0)), |ui| {
@@ -469,15 +469,19 @@ fn bar_row(
                                     .radius(3.0)
                                     .background(accent),
                                 |_| {},
-                            )
+                            );
                         });
-                    })
+                    });
                 });
             },
-        )
+        );
     });
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "to be split, see docs/architecture.md"
+)]
 pub(super) fn gpu_tab(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, mono: &Style) {
     let muted = Style {
         font_size: Some(13.0),
@@ -486,7 +490,7 @@ pub(super) fn gpu_tab(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, mon
     };
     let Some(gpu) = &model.gpu else {
         ui.keyed("none", |ui| {
-            ui.label(Label::new("This host does not report GPU statistics.").style(muted))
+            ui.label(Label::new("This host does not report GPU statistics.").style(muted));
         });
         return;
     };
@@ -503,7 +507,7 @@ pub(super) fn gpu_tab(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, mon
                     width: Length::Percent(1.0),
                     ..muted
                 }),
-            )
+            );
         });
         return;
     }
@@ -518,7 +522,7 @@ pub(super) fn gpu_tab(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, mon
                     .last()
                     .map_or_else(|| "-".to_owned(), |last| format!("{:.2} ms", millis(*last))),
                 timed.len()
-            ))
+            ));
         });
     } else {
         let note = Label::new(
@@ -536,11 +540,11 @@ pub(super) fn gpu_tab(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, mon
         ui.label(format!(
             "{} draw calls  ·  {} quads  ·  {} text batches  ·  {} render passes",
             gpu.draw_calls, gpu.quads, gpu.text_batches, gpu.render_passes
-        ))
+        ));
     });
     if !gpu.passes.is_empty() {
         ui.keyed("passes-title", |ui| {
-            ui.label(Label::new("Passes of the last timed frame").style(muted.clone()))
+            ui.label(Label::new("Passes of the last timed frame").style(muted.clone()));
         });
         let longest = gpu
             .passes
@@ -562,7 +566,7 @@ pub(super) fn gpu_tab(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, mon
                         );
                     }
                 },
-            )
+            );
         });
     }
     let total = gpu.memory_total();
@@ -574,7 +578,7 @@ pub(super) fn gpu_tab(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, mon
                 mebibytes(gpu.memory_peak)
             ))
             .style(muted.clone()),
-        )
+        );
     });
     ui.keyed("memory", |ui| {
         ui.column(
@@ -591,7 +595,7 @@ pub(super) fn gpu_tab(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, mon
                     );
                 }
             },
-        )
+        );
     });
     ui.keyed("driver", |ui| {
         ui.label(Label::new(match gpu.driver {
@@ -601,6 +605,6 @@ pub(super) fn gpu_tab(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, mon
                 mebibytes(reserved)
             ),
             None => "This backend does not report the driver's allocator.".to_owned(),
-        }).style(muted))
+        }).style(muted));
     });
 }

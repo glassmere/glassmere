@@ -243,7 +243,7 @@ fn a_scope_of_names_chosen_to_collide_costs_a_few_comparisons_each() {
                 digest_of
             ));
         }
-        let compared = KEY_COMPARISONS.with(|count| count.get());
+        let compared = KEY_COMPARISONS.with(core::cell::Cell::get);
         assert!(compared < 20_000, "{label}: {compared} comparisons");
     }
 }
@@ -382,6 +382,10 @@ fn declared_as(
 }
 
 /// One of each widget that is built in one of the five builders.
+#[expect(
+    clippy::too_many_lines,
+    reason = "to be split, see docs/architecture.md"
+)]
 fn declare_every_builder(ui: &mut Ui<'_>) {
     let own = Style::default().width(Length::Px(300.0)).gap(3.0);
     let mut seen = 0;
@@ -529,7 +533,7 @@ fn declare_every_builder(ui: &mut Ui<'_>) {
             ui.row(own.clone(), |ui| {
                 ui.label("a");
                 ui.label("b");
-            })
+            });
         },
     );
     declared_as(

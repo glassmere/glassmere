@@ -40,6 +40,7 @@ impl From<&String> for MessageArg {
 macro_rules! number_arg {
     ($($type:ty),*) => {$(
         impl From<$type> for MessageArg {
+            #[allow(clippy::cast_lossless, reason = "not every type here has a `From` for `f64`")]
             fn from(number: $type) -> Self {
                 Self::Number(number as f64)
             }
@@ -160,6 +161,10 @@ pub(crate) fn substitute(pattern: &str, args: &[(&str, MessageArg)]) -> String {
         {
             Some((_, MessageArg::Text(value))) => text.push_str(value),
             Some((_, MessageArg::Number(value))) => {
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "writing to a String cannot fail"
+                )]
                 let _ = write!(text, "{value}");
             }
             None => text.push_str(&rest[open..=open + close]),
@@ -216,18 +221,21 @@ impl crate::Context {
     }
 }
 
-impl<'a, M: 'static> crate::Ui<'a, M> {
+impl<M: 'static> crate::Ui<'_, M> {
     /// Locale of the installed messages; `en` without any.
+    #[must_use]
     pub fn locale(&self) -> &str {
         self.context.locale()
     }
 
     /// Localized text for `key`; see `Context::tr`.
+    #[must_use]
     pub fn tr(&self, key: &str) -> String {
         self.context.tr(key, &[])
     }
 
     /// Localized text with arguments: `ui.tr_args("files", &[("count", 3.into())])`.
+    #[must_use]
     pub fn tr_args(&self, key: &str, args: &[(&str, MessageArg)]) -> String {
         self.context.tr(key, args)
     }

@@ -164,6 +164,10 @@ impl Timestamps {
     /// Collects readbacks the GPU has finished, without waiting for any.
     pub fn collect(&mut self, device: &wgpu::Device) {
         // Runs map callbacks of finished submissions; never blocks.
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "a failed poll only finds no readback ready; each slot's own state says so"
+        )]
         let _ = device.poll(wgpu::PollType::Poll);
         for readback in &mut self.ring {
             match readback.state.load(Ordering::Acquire) {

@@ -31,7 +31,7 @@ fn stage(zs: [i32; 3]) -> Context {
                             ui.keyed(name, |ui| ui.button(Button::new(name).style(piece(z, x))));
                         }
                     },
-                )
+                );
             });
         },
     );
@@ -96,8 +96,8 @@ fn a_change_of_z_index_restacks_without_moving_anything() {
                             ui.keyed("a", |ui| ui.button(Button::new("a").style(piece(z, 0.0))));
                             ui.keyed("b", |ui| ui.button(Button::new("b").style(piece(0, 40.0))));
                         },
-                    )
-                })
+                    );
+                });
             },
         );
     };

@@ -57,7 +57,7 @@ fn tooltips_appear_after_a_dwell_request_a_wake_and_hide_on_movement_or_input() 
                 ui.keyed("save", |ui| ui.button("Save"));
                 ui.tooltip("Saves the document");
                 ui.keyed("plain", |ui| ui.button("Plain"));
-            })
+            });
         });
     };
     context.set_now(Duration::ZERO);
@@ -422,7 +422,7 @@ fn pop_page(state: &Pops, ui: &mut Ui<'_, Handler<Pops>>) {
                 );
             });
             ui.keyed("other", |ui| ui.button("Other"));
-        })
+        });
     });
 }
 

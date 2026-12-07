@@ -28,7 +28,7 @@ fn a_spacer_pushes_what_follows_to_the_end_and_is_not_reported() {
                 ui.keyed("start", |ui| ui.label("Start"));
                 ui.keyed("gap", |ui| ui.spacer(Style::default().grow(1.0)));
                 ui.keyed("end", |ui| ui.label("End"));
-            })
+            });
         });
     });
     let bounds = |key| {

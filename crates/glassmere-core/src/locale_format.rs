@@ -24,6 +24,7 @@ pub struct Date {
 impl Date {
     /// The date, or `None` when it does not exist, such as 30 February or
     /// 29 February of a year that is not a leap year.
+    #[must_use]
     pub fn new(year: i32, month: u8, day: u8) -> Option<Date> {
         ((1..=12).contains(&month) && (1..=days_in_month(year, month)).contains(&day))
             .then_some(Date { year, month, day })
@@ -31,6 +32,7 @@ impl Date {
 
     /// The day of the week. A date written with a month or day that does not
     /// exist is read as the nearest one that does.
+    #[must_use]
     pub fn weekday(&self) -> Weekday {
         // 1970-01-01, day zero, was a Thursday.
         Weekday::ALL[(self.days() + 3).rem_euclid(7) as usize]
@@ -39,6 +41,7 @@ impl Date {
     /// The same date with a month and day that exist: an impossible one is
     /// read as the nearest that does.
     #[doc(hidden)]
+    #[must_use]
     pub fn normalized(self) -> Date {
         let month = self.month.clamp(1, 12);
         Date {
@@ -49,12 +52,14 @@ impl Date {
     }
 
     #[doc(hidden)]
+    #[must_use]
     pub fn first_of_month(self) -> Date {
         Date { day: 1, ..self }
     }
 
     /// How many days this date is after `earlier`, or before it when negative.
     #[doc(hidden)]
+    #[must_use]
     pub fn days_from(self, earlier: Date) -> i64 {
         self.days() - earlier.days()
     }
@@ -62,6 +67,7 @@ impl Date {
     /// The date `delta` days later, or earlier when it is negative. Dates
     /// stay inside what `i32` years can write.
     #[doc(hidden)]
+    #[must_use]
     pub fn plus_days(self, delta: i64) -> Date {
         Date::from_days(self.days().saturating_add(delta))
     }
@@ -69,6 +75,7 @@ impl Date {
     /// The date `delta` months later at the same day of the month, or at the
     /// last day of a month that is shorter.
     #[doc(hidden)]
+    #[must_use]
     pub fn plus_months(self, delta: i32) -> Date {
         let date = self.normalized();
         let months = i64::from(date.year) * 12 + i64::from(date.month) - 1 + i64::from(delta);
@@ -147,6 +154,7 @@ pub enum Weekday {
 impl Weekday {
     /// From Monday, which is 0, to Sunday.
     #[doc(hidden)]
+    #[must_use]
     pub fn index(self) -> usize {
         self as usize
     }
@@ -193,6 +201,7 @@ pub struct Time {
 impl Time {
     /// The time, or `None` for an hour past 23 or a minute or second past
     /// 59.
+    #[must_use]
     pub fn new(hour: u8, minute: u8, second: u8) -> Option<Time> {
         (hour < 24 && minute < 60 && second < 60).then_some(Time {
             hour,
@@ -301,20 +310,23 @@ impl crate::Context {
     }
 }
 
-impl<'a, M: 'static> crate::Ui<'a, M> {
+impl<M: 'static> crate::Ui<'_, M> {
     /// The number with exactly `decimals` digits, formatted as
     /// [`crate::Context::format_number`] does.
+    #[must_use]
     pub fn format_number(&self, value: f64, decimals: usize) -> String {
         self.context.format_number(value, decimals)
     }
 
     /// The date in the given style, as [`crate::Context::format_date`] writes it.
+    #[must_use]
     pub fn format_date(&self, date: Date, style: DateStyle) -> String {
         self.context.format_date(date, style)
     }
 
     /// The time of day, with seconds when `seconds` is true, as
     /// [`crate::Context::format_time`] writes it.
+    #[must_use]
     pub fn format_time(&self, time: Time, seconds: bool) -> String {
         self.context.format_time(time, seconds)
     }

@@ -179,7 +179,13 @@ impl Document {
     /// `selected` if it still names the element it did: a change to the file
     /// renumbers the elements, so it is kept only where the same element is.
     fn load(&mut self, text: &str, selected: Option<usize>) -> Option<usize> {
-        self.source = text.to_owned();
+        #[expect(
+            clippy::assigning_clones,
+            reason = "a new string gives back the room the old text had"
+        )]
+        {
+            self.source = text.to_owned();
+        }
         self.unsaved = None;
         match Markup::parse(text) {
             Ok(markup) => {
@@ -220,7 +226,7 @@ fn write_atomically(path: &Path, text: &str) -> std::io::Result<()> {
     let permissions = std::fs::metadata(&path).ok().map(|file| file.permissions());
     if permissions
         .as_ref()
-        .is_some_and(|permissions| permissions.readonly())
+        .is_some_and(std::fs::Permissions::readonly)
     {
         return Err(std::io::ErrorKind::PermissionDenied.into());
     }
@@ -234,6 +240,10 @@ fn write_atomically(path: &Path, text: &str) -> std::io::Result<()> {
         })
         .and_then(|()| std::fs::rename(&temporary, &path));
     if written.is_err() {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the save already failed and that error is returned; this is cleanup"
+        )]
         let _ = std::fs::remove_file(&temporary);
     }
     written
@@ -265,6 +275,10 @@ pub struct Designer {
 
 impl Designer {
     /// Opens `path`, which must exist.
+    ///
+    /// # Errors
+    ///
+    /// Returns the I/O error when the file cannot be read.
     pub fn open(path: impl Into<PathBuf>) -> std::io::Result<Self> {
         let path = path.into();
         let mut document = Document {
@@ -382,6 +396,10 @@ fn weight(node: &Node) -> usize {
 impl App for Designer {
     type Message = Msg;
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     fn update(&mut self, message: Msg, _effects: &mut Effects<'_, Msg>) {
         match message {
             Msg::View(event) => {

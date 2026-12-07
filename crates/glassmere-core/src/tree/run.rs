@@ -27,6 +27,10 @@ impl Context {
 
     /// Runs the view once and brings the tree, layout and scene up to date
     /// with it. The handlers it declares are left in `handlers`.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     pub(super) fn declare<M: 'static>(
         &mut self,
         size: Size,
@@ -83,9 +87,9 @@ impl Context {
             pending_key: None,
             clicks: &mut clicks,
             elements: self.take_spare(),
-            keys: Default::default(),
+            keys: crate::ui::Keys::default(),
             declared: None,
-            sites: Default::default(),
+            sites: crate::ui::Sites::default(),
             updates: &mut updates,
             warnings: &mut warnings,
             observed: &mut observed,
@@ -222,7 +226,7 @@ impl Context {
         if let Some(tray) = host.tray
             && self.tray_shown != tray
         {
-            self.tray_shown = tray.clone();
+            self.tray_shown.clone_from(&tray);
             self.tray_out = Some(tray);
         }
         #[cfg(feature = "std")]
@@ -513,6 +517,10 @@ impl Context {
         self.stats.paint = paint_started.elapsed();
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     pub(super) fn reconcile(
         &mut self,
         parent: NodeId,
@@ -736,6 +744,10 @@ impl Context {
     /// noting what changed. Returns the element's children. The kind, style
     /// and editor are changed only here and in `create_node`, and only by a
     /// declaration: see `Preparing::valid`.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     fn update_node(
         &mut self,
         id: NodeId,
@@ -949,6 +961,10 @@ impl Context {
     /// Creates the node for an element declared for the first time.
     /// Returns its identity and the element's children. Only a declaration
     /// does this: see `Preparing::valid`.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     fn create_node(
         &mut self,
         parent: NodeId,
@@ -1030,7 +1046,7 @@ impl Context {
                 kind: element.kind,
                 parent: Some(parent),
                 children: Vec::new(),
-                children_by_key: Default::default(),
+                children_by_key: HashMap::default(),
                 text: element.text,
                 style: element.style,
                 enabled: element.enabled,

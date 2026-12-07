@@ -97,6 +97,7 @@ fn next_id() -> u64 {
 impl Image {
     /// From straight (not premultiplied) RGBA8, as decoders produce. `None`
     /// when the buffer does not hold `width * height` pixels or a side is zero.
+    #[must_use]
     pub fn from_rgba8(width: u32, height: u32, mut rgba: Vec<u8>) -> Option<Self> {
         for pixel in rgba.as_chunks_mut::<4>().0 {
             let alpha = u16::from(pixel[3]);
@@ -109,6 +110,7 @@ impl Image {
 
     /// From premultiplied RGBA8, as renderers take it. `None` when the buffer
     /// does not hold `width * height` pixels or a side is zero.
+    #[must_use]
     pub fn from_premultiplied(width: u32, height: u32, rgba: Vec<u8>) -> Option<Self> {
         let expected = (width as usize)
             .checked_mul(height as usize)?
@@ -142,6 +144,7 @@ impl Image {
     /// Everything that is not an animation player sees the first frame: the
     /// size and `pixels` are its own, and a renderer asked to draw this image
     /// draws it. `Ui::image` plays the animation.
+    #[must_use]
     pub fn animated(frames: Vec<ImageFrame>, loops: Option<NonZeroU32>) -> Option<Self> {
         let size = |frame: &ImageFrame| match &frame.image.0.source {
             Source::Pixels { width, height, .. } => Some((*width, *height)),
@@ -159,6 +162,7 @@ impl Image {
     }
 
     /// The frames of an animated image in play order; empty for any other.
+    #[must_use]
     pub fn frames(&self) -> &[ImageFrame] {
         match &self.0.source {
             Source::Animated { frames, .. } => frames,
@@ -168,6 +172,7 @@ impl Image {
 
     /// How many times an animated image plays through; `None` when it plays
     /// forever, and for an image that is not animated.
+    #[must_use]
     pub fn loops(&self) -> Option<NonZeroU32> {
         match &self.0.source {
             Source::Animated { loops, .. } => *loops,
@@ -177,12 +182,14 @@ impl Image {
 
     /// Taken from a counter when the image is made, so it differs from image to
     /// image and is shared by the clones of one; renderers key their caches on it.
+    #[must_use]
     pub fn id(&self) -> u64 {
         self.0.id
     }
 
     /// Natural size: one logical pixel per image pixel, or the vector's size, or
     /// the size of the first frame of an animated image.
+    #[must_use]
     pub fn size(&self) -> Size {
         match &self.0.source {
             Source::Pixels { width, height, .. } => Size::new(*width as f32, *height as f32),
@@ -193,12 +200,14 @@ impl Image {
 
     /// Whether the image is drawn from a vector source, rather than from pixels
     /// or frames.
+    #[must_use]
     pub fn is_vector(&self) -> bool {
         matches!(self.0.source, Source::Vector(_))
     }
 
     /// Width, height and premultiplied RGBA8 of a raster image; the first
     /// frame of an animated one.
+    #[must_use]
     pub fn pixels(&self) -> Option<(u32, u32, &[u8])> {
         match &self.0.source {
             Source::Pixels {
@@ -212,6 +221,7 @@ impl Image {
     }
 
     /// The vector source, or `None` for a raster or animated image.
+    #[must_use]
     pub fn vector(&self) -> Option<&dyn VectorImage> {
         match &self.0.source {
             Source::Vector(vector) => Some(vector.as_ref()),

@@ -50,10 +50,10 @@ impl App for Counter {
                                     Button::new("Reset").enabled(false).style(Style::button()),
                                 )
                             });
-                        })
+                        });
                     });
                 },
-            )
+            );
         });
     }
 }
@@ -67,7 +67,7 @@ impl<V: Fn(&mut Ui<'_>) + 'static> App for Static<V> {
     fn update(&mut self, _: (), _: &mut Effects<'_, ()>) {}
 
     fn view(&self, ui: &mut Ui<'_>) {
-        (self.0)(ui)
+        (self.0)(ui);
     }
 }
 
@@ -126,12 +126,12 @@ fn ambiguous_labels_report_both_key_paths() {
             ui.keyed("a", |ui| {
                 ui.row(Style::default(), |ui| {
                     ui.keyed("x", |ui| ui.button("Same"));
-                })
+                });
             });
             ui.keyed("b", |ui| {
                 ui.row(Style::default(), |ui| {
                     ui.keyed("y", |ui| ui.button("Same"));
-                })
+                });
             });
         }),
     );

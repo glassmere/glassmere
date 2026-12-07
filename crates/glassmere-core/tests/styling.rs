@@ -70,15 +70,15 @@ fn page(ui: &mut Ui<'_>, size: Option<f32>, family: Option<FontFamily>) {
                         font_size: Some(30.0),
                         foreground: Some(Color::rgb(10, 200, 10)),
                         ..Style::default()
-                    }))
+                    }));
                 });
                 ui.keyed("nested", |ui| {
                     ui.row(Style::default(), |ui| {
                         ui.keyed("deep", |ui| ui.label("deep"));
-                    })
+                    });
                 });
             },
-        )
+        );
     });
 }
 
@@ -114,7 +114,7 @@ fn text_properties_inherit_from_ancestors_then_the_theme() {
     assert_eq!(details(&context, &["page", "overrides"]).font_size, 30.0);
     // A family change is a text change too.
     let stats = frame(&mut context, |ui| {
-        page(ui, Some(24.0), Some(FontFamily::Monospace))
+        page(ui, Some(24.0), Some(FontFamily::Monospace));
     });
     assert!(stats.text_measures >= 2);
     assert_eq!(
@@ -123,7 +123,7 @@ fn text_properties_inherit_from_ancestors_then_the_theme() {
     );
     // Unchanged declaration: no work.
     let stats = frame(&mut context, |ui| {
-        page(ui, Some(24.0), Some(FontFamily::Monospace))
+        page(ui, Some(24.0), Some(FontFamily::Monospace));
     });
     assert_eq!((stats.text_measures, stats.layout_passes), (0, 0));
     assert!(!stats.scene_rebuilt);
@@ -140,7 +140,7 @@ fn theme_switch_repaints_without_layout_and_controls_follow_tokens() {
                 ui.enabled(false, |ui| {
                     ui.keyed("off", |ui| ui.button("Off"));
                 });
-            })
+            });
         });
     };
     frame(&mut context, view);
@@ -213,7 +213,7 @@ fn state_overrides_apply_per_interaction_state_and_stay_repaint_only() {
                 ui.keyed("stop", |ui| {
                     ui.button(Button::new("Stop").enabled(false).style(style))
                 });
-            })
+            });
         });
     };
     frame(&mut context, view);
@@ -376,7 +376,7 @@ fn installed_classes_style_widgets_and_unknown_classes_warn_once() {
                 ui.keyed("plain2", |ui| {
                     ui.button(Button::new("Plain").enabled(true).style(missing))
                 });
-            })
+            });
         });
     };
     frame(&mut context, view);

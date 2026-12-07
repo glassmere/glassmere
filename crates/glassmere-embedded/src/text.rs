@@ -180,7 +180,7 @@ pub(crate) fn place<I>(
 {
     lines.clear();
     break_lines(Clusters::new(chars.clone()), max_cols, |line| {
-        lines.push(line)
+        lines.push(line);
     });
     let (mut line, mut col) = (0, 0);
     for cluster in Clusters::new(chars) {
@@ -236,6 +236,7 @@ pub struct EmbeddedMeasurer {
 
 impl EmbeddedMeasurer {
     /// A measurer for `fonts`, which should be the renderer's.
+    #[must_use]
     pub const fn new(fonts: FontSet) -> Self {
         Self { fonts }
     }

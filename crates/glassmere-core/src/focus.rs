@@ -21,6 +21,7 @@ pub struct FocusScope {
 /// and wheel input to content behind them and trap Tab; non-modal dialogs
 /// float over content, and only their panel takes the pointer.
 #[derive(Clone, Debug, PartialEq)]
+#[must_use]
 pub struct DialogOptions {
     /// Heading shown at the top of the panel, in bold text with a font size of
     /// 20 logical pixels. An empty title shows no heading.

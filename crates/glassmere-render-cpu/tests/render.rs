@@ -1634,6 +1634,10 @@ fn identical_whole_frames_repeat_exactly() {
 }
 
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "to be split, see docs/architecture.md"
+)]
 fn a_changed_input_gets_its_own_buffer() {
     let spans = |edit: fn(&mut [TextSpan])| {
         let mut spans = vec![TextSpan::new("ab"), TextSpan::new("c")];
@@ -2051,6 +2055,7 @@ fn a_partial_frame_that_adds_text_is_cleaned_by_the_next_whole_frame() {
 
 #[test]
 fn the_text_cache_may_be_edited_between_whole_frames() {
+    type Edit = fn(&mut CpuRenderer, &[Primitive]);
     let scene = vec![
         text_at(0.0, "first", 8.0),
         styled_at(10.0, "second words", &wrapped(|_| {}), 40.0),
@@ -2062,10 +2067,9 @@ fn the_text_cache_may_be_edited_between_whole_frames() {
         ),
         text_at(30.0, "first", 8.0),
     ];
-    type Edit = fn(&mut CpuRenderer, &[Primitive]);
     let edits: [(&str, Edit); 9] = [
         ("cleared", |renderer, _| {
-            renderer.text_system().buffers.clear()
+            renderer.text_system().buffers.clear();
         }),
         ("one active text removed", |renderer, _| {
             let key = first_key(renderer);
@@ -2077,7 +2081,7 @@ fn the_text_cache_may_be_edited_between_whole_frames() {
             stray(renderer.text_system());
         }),
         ("a stray put in", |renderer, _| {
-            stray(renderer.text_system())
+            stray(renderer.text_system());
         }),
         ("replaced by an empty system", |renderer, _| {
             *renderer.text_system() = fira_system();

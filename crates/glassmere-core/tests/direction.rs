@@ -34,7 +34,7 @@ fn layout(ui: &mut Ui<'_>) {
                 ui.keyed("a", |ui| ui.label(Label::new("a").style(boxed(100.0))));
                 ui.keyed("b", |ui| ui.label(Label::new("b").style(boxed(50.0))));
             },
-        )
+        );
     });
     ui.keyed("column", |ui| {
         ui.column(
@@ -42,7 +42,7 @@ fn layout(ui: &mut Ui<'_>) {
                 .width(Length::Percent(1.0))
                 .align_items(Align::Start),
             |ui| ui.keyed("start", |ui| ui.label(Label::new("s").style(boxed(80.0)))),
-        )
+        );
     });
     ui.keyed("grid", |ui| {
         ui.grid(
@@ -52,13 +52,13 @@ fn layout(ui: &mut Ui<'_>) {
                 .gap(0.0),
             |ui| {
                 ui.keyed("one", |ui| {
-                    ui.label(Label::new("1").style(Style::default().height(Length::Px(20.0))))
+                    ui.label(Label::new("1").style(Style::default().height(Length::Px(20.0))));
                 });
                 ui.keyed("two", |ui| {
-                    ui.label(Label::new("2").style(Style::default().height(Length::Px(20.0))))
+                    ui.label(Label::new("2").style(Style::default().height(Length::Px(20.0))));
                 });
             },
-        )
+        );
     });
     // A subtree keeps its own direction.
     ui.keyed("ltr", |ui| {
@@ -67,7 +67,7 @@ fn layout(ui: &mut Ui<'_>) {
                 .width(Length::Percent(1.0))
                 .direction(Direction::Ltr),
             |ui| ui.keyed("first", |ui| ui.label(Label::new("f").style(boxed(60.0)))),
-        )
+        );
     });
 }
 
@@ -107,7 +107,7 @@ fn text_aligns_to_the_right_in_stretched_and_wrapped_leaves() {
     context.set_direction(Direction::Rtl);
     let view = |ui: &mut Ui<'_>| {
         ui.keyed("single", |ui| {
-            ui.label(Label::new("abc").style(Style::default().width(Length::Px(300.0))))
+            ui.label(Label::new("abc").style(Style::default().width(Length::Px(300.0))));
         });
         ui.keyed("wrapped", |ui| {
             ui.label(
@@ -116,7 +116,7 @@ fn text_aligns_to_the_right_in_stretched_and_wrapped_leaves() {
                         .width(Length::Px(100.0))
                         .wrap(TextWrap::Word),
                 ),
-            )
+            );
         });
     };
     frame(&mut context, view);
@@ -319,7 +319,7 @@ fn form_view(state: &Form, ui: &mut Ui<'_, Msg<Form>>) {
                 ..CodeEditorOptions::default()
             },
             on(|s: &mut Form, op: TextOp| s.document.apply(op)),
-        )
+        );
     });
 }
 

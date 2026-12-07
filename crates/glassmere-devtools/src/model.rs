@@ -137,6 +137,7 @@ impl InspectorModel {
     }
 
     /// The captured node with this id, or `None` if it was not captured.
+    #[must_use]
     pub fn node(&self, id: NodeId) -> Option<&InspectedNode> {
         self.index.get(&id).map(|position| &self.nodes[*position])
     }
@@ -145,6 +146,7 @@ impl InspectorModel {
     /// `page/actions/save`. The root's own key is left out, a node without an
     /// explicit key contributes its call site (`file.rs:line:column`), and an id
     /// that was not captured gives an empty string.
+    #[must_use]
     pub fn path(&self, id: NodeId) -> String {
         let mut keys = Vec::new();
         let mut next = Some(id);

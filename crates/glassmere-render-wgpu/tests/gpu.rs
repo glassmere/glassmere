@@ -20,6 +20,10 @@ fn turn() -> std::sync::MutexGuard<'static, ()> {
 /// with graphics drivers: cargo test -p glassmere-render-wgpu --test gpu -- --ignored
 #[test]
 #[ignore = "requires a graphics adapter"]
+#[expect(
+    clippy::too_many_lines,
+    reason = "to be split, see docs/architecture.md"
+)]
 fn renders_ordered_clipped_quads_and_shaped_text_at_two_x_scale() {
     let _turn = turn();
     pollster::block_on(async {
@@ -105,7 +109,7 @@ fn renders_ordered_clipped_quads_and_shaped_text_at_two_x_scale() {
             .render(
                 &device,
                 &queue,
-                &texture.create_view(&Default::default()),
+                &texture.create_view(&wgpu::TextureViewDescriptor::default()),
                 [128, 128],
                 2.0,
                 &scene,
@@ -117,7 +121,7 @@ fn renders_ordered_clipped_quads_and_shaped_text_at_two_x_scale() {
                 .render_cached(
                     &device,
                     &queue,
-                    &texture.create_view(&Default::default()),
+                    &texture.create_view(&wgpu::TextureViewDescriptor::default()),
                     [128, 128],
                     2.0,
                     &scene,
@@ -142,7 +146,7 @@ fn renders_ordered_clipped_quads_and_shaped_text_at_two_x_scale() {
                 .render_cached(
                     &device,
                     &queue,
-                    &texture.create_view(&Default::default()),
+                    &texture.create_view(&wgpu::TextureViewDescriptor::default()),
                     [128, 128],
                     scale,
                     &scene,
@@ -160,7 +164,7 @@ fn renders_ordered_clipped_quads_and_shaped_text_at_two_x_scale() {
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
-        let mut encoder = device.create_command_encoder(&Default::default());
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         encoder.copy_texture_to_buffer(
             texture.as_image_copy(),
             wgpu::TexelCopyBufferInfo {
@@ -243,14 +247,14 @@ fn renders_ordered_clipped_quads_and_shaped_text_at_two_x_scale() {
             .render(
                 &device,
                 &queue,
-                &texture.create_view(&Default::default()),
+                &texture.create_view(&wgpu::TextureViewDescriptor::default()),
                 [128, 128],
                 2.0,
                 &wrapped,
                 Color::rgb(0, 0, 0),
             )
             .unwrap();
-        let mut encoder = device.create_command_encoder(&Default::default());
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         encoder.copy_texture_to_buffer(
             texture.as_image_copy(),
             wgpu::TexelCopyBufferInfo {
@@ -268,7 +272,7 @@ fn renders_ordered_clipped_quads_and_shaped_text_at_two_x_scale() {
         output
             .slice(..)
             .map_async(wgpu::MapMode::Read, move |result| {
-                sender.send(result).unwrap()
+                sender.send(result).unwrap();
             });
         device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
         receiver.recv().unwrap().unwrap();
@@ -312,7 +316,7 @@ fn readback(
         usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
         mapped_at_creation: false,
     });
-    let mut encoder = device.create_command_encoder(&Default::default());
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
     encoder.copy_texture_to_buffer(
         texture.as_image_copy(),
         wgpu::TexelCopyBufferInfo {
@@ -330,7 +334,7 @@ fn readback(
     output
         .slice(..)
         .map_async(wgpu::MapMode::Read, move |result| {
-            sender.send(result).unwrap()
+            sender.send(result).unwrap();
         });
     device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
     receiver.recv().unwrap().unwrap();
@@ -348,9 +352,13 @@ fn readback(
 }
 
 /// Uses only the bundled font, so the reference is stable across machines.
-/// Regenerate with UPDATE_SNAPSHOTS=1 after intentional rendering changes.
+/// Regenerate with `UPDATE_SNAPSHOTS=1` after intentional rendering changes.
 #[test]
 #[ignore = "requires a graphics adapter"]
+#[expect(
+    clippy::too_many_lines,
+    reason = "to be split, see docs/architecture.md"
+)]
 fn pixel_snapshot_matches_reference_with_bundled_font() {
     const WIDTH: usize = 96;
     const HEIGHT: usize = 64;
@@ -417,7 +425,7 @@ fn pixel_snapshot_matches_reference_with_bundled_font() {
             .render(
                 &device,
                 &queue,
-                &texture.create_view(&Default::default()),
+                &texture.create_view(&wgpu::TextureViewDescriptor::default()),
                 [WIDTH as u32, HEIGHT as u32],
                 1.0,
                 &scene,
@@ -554,7 +562,9 @@ impl Gpu {
             .render_cached(
                 &self.device,
                 &self.queue,
-                &self.texture.create_view(&Default::default()),
+                &self
+                    .texture
+                    .create_view(&wgpu::TextureViewDescriptor::default()),
                 [SIDE as u32; 2],
                 scale,
                 &scene,
@@ -868,7 +878,7 @@ fn oversized_layers_render_at_a_capped_resolution() {
     assert_eq!(gpu.renderer.stats().layer_texture_bytes, 256 * 256 * 4);
 }
 
-/// Four red then four blue 9.6 px FiraMono cells starting at x = 8, over a
+/// Four red then four blue 9.6 px `FiraMono` cells starting at x = 8, over a
 /// green default colour that no glyph should use.
 fn two_colour_block() -> Primitive {
     Primitive::RichText {
@@ -1417,7 +1427,6 @@ fn without_profiling_there_is_no_profile_and_replays_stay_identical() {
 #[test]
 #[ignore = "requires a graphics adapter"]
 fn memory_is_counted_by_category_and_the_peak_survives_eviction() {
-    let mut gpu = Gpu::new();
     #[track_caller]
     fn consistent(gpu: &Gpu) -> glassmere_render_wgpu::MemoryStats {
         let memory = gpu.renderer.stats().memory;
@@ -1434,6 +1443,7 @@ fn memory_is_counted_by_category_and_the_peak_survives_eviction() {
         assert!(memory.peak >= memory.total);
         memory
     }
+    let mut gpu = Gpu::new();
     gpu.render(1.0, &[quad(rect(0.0, 0.0, 8.0, 8.0), RED)], true);
     let quads = consistent(&gpu);
     assert!(quads.buffers > 0);
@@ -1693,7 +1703,7 @@ fn a_resized_target_redraws_in_full_however_small_the_damage() {
         .render_cached(
             &gpu.device,
             &gpu.queue,
-            &small.create_view(&Default::default()),
+            &small.create_view(&wgpu::TextureViewDescriptor::default()),
             [SMALL as u32; 2],
             1.0,
             &scene,
@@ -2077,13 +2087,13 @@ fn solid_pipeline(device: &wgpu::Device) -> wgpu::RenderPipeline {
         vertex: wgpu::VertexState {
             module: &shader,
             entry_point: Some("vs_main"),
-            compilation_options: Default::default(),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
             buffers: &[],
         },
         fragment: Some(wgpu::FragmentState {
             module: &shader,
             entry_point: Some("fs_main"),
-            compilation_options: Default::default(),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
             targets: &[Some(wgpu::TextureFormat::Rgba8UnormSrgb.into())],
         }),
         primitive: wgpu::PrimitiveState::default(),

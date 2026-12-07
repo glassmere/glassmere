@@ -1,5 +1,9 @@
 //! Grids, lists and trees send `GridMsg`s through `Harness::app`, and the
 //! application applies them in `update`.
+#![expect(
+    clippy::let_underscore_must_use,
+    reason = "a rejected edit leaves the model as it was, which is what the test app wants"
+)]
 
 use glassmere_core::{
     Action, App, CellEditor, CellValue, Effects, Event, FILTER_DELAY, GridColumn, GridModel,
@@ -178,7 +182,7 @@ impl App for Table {
                 &self.state,
                 VirtualListOptions::default(),
                 Msg::Grid,
-            )
+            );
         });
     }
 }
@@ -598,7 +602,7 @@ impl App for Outline {
                 &self.state,
                 VirtualListOptions::default(),
                 Msg::Grid,
-            )
+            );
         });
     }
 }

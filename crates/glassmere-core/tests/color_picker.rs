@@ -33,7 +33,7 @@ fn view(state: &State, ui: &mut Ui<'_, Msg<State>>) {
                 .swatches([Color::rgb(0, 0, 255), Color::rgb(0, 128, 0)]),
             state.color,
             on(|s: &mut State, color| s.color = color),
-        )
+        );
     });
 }
 
@@ -160,7 +160,7 @@ fn an_opaque_picker_has_no_opacity_and_drops_alpha() {
                 "Ink",
                 state.color,
                 on(|s: &mut State, color| s.color = color),
-            )
+            );
         });
     };
     let mut app = Driven::new(ROOT, State::default(), view);

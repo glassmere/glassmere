@@ -258,7 +258,7 @@ impl Context {
     /// The window's title, for an app bar that is not given one.
     pub fn set_window_title(&mut self, title: &str) {
         if self.window_title != title {
-            self.window_title = title.to_owned();
+            title.clone_into(&mut self.window_title);
             self.view_stale = true;
         }
     }

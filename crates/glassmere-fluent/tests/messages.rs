@@ -258,11 +258,14 @@ impl App for Form {
                 |message| message,
                 |grid| {
                     grid.group("Rozměry", |grid| {
-                        grid.default(2.0)
-                            .number("Šířka", self.width, Default::default());
+                        grid.default(2.0).number(
+                            "Šířka",
+                            self.width,
+                            glassmere_core::NumberOptions::default(),
+                        );
                     });
                 },
-            )
+            );
         });
     }
 }

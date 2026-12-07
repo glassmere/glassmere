@@ -17,6 +17,7 @@ import pathlib
 import re
 import subprocess
 import sys
+import tomllib
 
 metadata = json.loads(
     subprocess.check_output(["cargo", "metadata", "--no-deps", "--format-version", "1"])
@@ -92,6 +93,22 @@ for source in sorted(root.glob("crates/*/src/**/*.rs")):
                 f"{source.relative_to(root)}:{number}: a documentation link by relative path "
                 "does not resolve on docs.rs; use an intra-doc link or a full address"
             )
+
+# The two crates that hold unsafe code cannot inherit the workspace lint
+# table, so each carries a copy of its clippy list.
+workspace_lints = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))[
+    "workspace"
+]["lints"]["clippy"]
+for package in metadata["packages"]:
+    manifest = tomllib.loads(
+        pathlib.Path(package["manifest_path"]).read_text(encoding="utf-8")
+    )
+    lints = manifest.get("lints", {})
+    if "clippy" in lints and lints["clippy"] != workspace_lints:
+        failures.append(
+            f"{package['name']}: `[lints.clippy]` differs from "
+            "`[workspace.lints.clippy]` in the root Cargo.toml"
+        )
 
 if failures:
     print("\n".join(failures))

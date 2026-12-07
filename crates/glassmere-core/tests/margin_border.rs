@@ -34,10 +34,10 @@ fn a_margin_keeps_neighbours_away_and_is_not_part_of_the_box() {
             ui.column(column(), |ui| {
                 ui.keyed("a", |ui| ui.container(panel(100.0, 30.0), |_| {}));
                 ui.keyed("b", |ui| {
-                    ui.container(panel(100.0, 30.0).margin(12.0), |_| {})
+                    ui.container(panel(100.0, 30.0).margin(12.0), |_| {});
                 });
                 ui.keyed("c", |ui| ui.container(panel(100.0, 30.0), |_| {}));
-            })
+            });
         });
     });
     let (a, b, c) = (
@@ -70,9 +70,9 @@ fn a_margin_can_differ_per_side() {
                     ui.container(
                         panel(50.0, 20.0).margin_edges(Edges::new(5.0, 0.0, 0.0, 30.0)),
                         |_| {},
-                    )
+                    );
                 });
-            })
+            });
         });
     });
     let (a, b) = (
@@ -92,7 +92,7 @@ fn a_press_in_the_margin_reaches_nothing() {
                 ui.keyed("button", |ui| {
                     ui.button(Button::new("Go").style(Style::button().margin(20.0)))
                 });
-            })
+            });
         });
     };
     run(&mut context, view);
@@ -126,9 +126,9 @@ fn a_border_takes_room_inside_the_box_and_the_content_starts_inside_it() {
                         |ui| {
                             ui.keyed("child", |ui| ui.container(panel(50.0, 20.0), |_| {}));
                         },
-                    )
+                    );
                 });
-            })
+            });
         });
     });
     let (outer, child) = (
@@ -204,7 +204,7 @@ fn a_square_border_is_four_bars_and_a_rounded_one_a_stroked_path() {
                         .border_color(BORDER)
                         .radius(radius),
                     |_| {},
-                )
+                );
             });
         });
         strokes(&context, BORDER)
@@ -231,7 +231,7 @@ fn a_border_without_a_colour_takes_the_themes() {
     let mut context = Context::new();
     run(&mut context, |ui| {
         ui.keyed("box", |ui| {
-            ui.container(panel(80.0, 40.0).border(2.0), |_| {})
+            ui.container(panel(80.0, 40.0).border(2.0), |_| {});
         });
     });
     let track = context.theme().track;

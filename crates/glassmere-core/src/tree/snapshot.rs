@@ -22,6 +22,10 @@ impl Context {
     /// [`Context::snapshots`] does. Dock panel content that is parked, because
     /// its tab is not the selected one, is found here with no parent, though
     /// `snapshots` leaves it out.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     pub fn node(&self, id: NodeId) -> Option<NodeSnapshot> {
         self.nodes.get(&id).map(|node| NodeSnapshot {
             id,

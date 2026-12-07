@@ -1,4 +1,8 @@
 //! Reproducible headless declaration/layout/paint benchmark, without GPU/font costs.
+#![expect(
+    clippy::print_stdout,
+    reason = "a benchmark reports on standard output"
+)]
 use glassmere_core::Label;
 use glassmere_core::{Context, FrameStats, Length, MonospaceMeasurer, Style, Ui};
 use glassmere_scene::{Color, Size};
@@ -18,14 +22,14 @@ fn declare(ui: &mut Ui<'_>, count: usize, color: Color, extra: bool) {
                             ui.label(Label::new(format!("Item {item:05}")).style(Style {
                                 foreground: Some(if item == 0 { color } else { Color::WHITE }),
                                 ..Style::default()
-                            }))
+                            }));
                         });
                     }
                     if extra && group == 0 {
                         ui.keyed("extra", |ui| ui.label("Temporary row"));
                     }
                 },
-            )
+            );
         });
     }
 }
@@ -46,7 +50,7 @@ fn main() {
                 let extra = phase == "toggle_child" && iteration % 2 == 0;
                 let start = Instant::now();
                 stats = context.run(Size::new(800.0, 600.0), &mut MonospaceMeasurer, |ui| {
-                    declare(ui, count, color, extra)
+                    declare(ui, count, color, extra);
                 });
                 times.push(start.elapsed().as_secs_f64() * 1_000_000.0);
             }

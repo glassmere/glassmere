@@ -41,7 +41,7 @@ impl App for Notes {
                 .padding(12.0);
             style.line_height = self.text.line_height;
             style.letter_spacing = self.text.letter_spacing;
-            style.font_family = self.text.family.clone();
+            style.font_family.clone_from(&self.text.family);
             style.text_align = self.text.align;
             ui.rich_editor(
                 &self.document,

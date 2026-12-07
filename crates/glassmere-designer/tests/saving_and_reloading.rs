@@ -1,6 +1,10 @@
 //! What the designer does with the file it writes and the file it reads again: it
 //! replaces the file instead of rewriting it, says so while a write fails, and does
 //! not act on an element it has lost track of after another program changed the file.
+#![expect(
+    clippy::let_underscore_must_use,
+    reason = "cleanup of a scratch file that may not exist"
+)]
 use glassmere::markup::{Markup, Node};
 use glassmere::{AppDriver, Context, MonospaceMeasurer, Role, Size};
 use glassmere_designer::{Designer, Msg};

@@ -21,6 +21,7 @@ use alloc::vec::Vec;
 /// );
 /// ```
 #[derive(Clone, Debug, Default, PartialEq)]
+#[must_use]
 pub struct FormField {
     pub(crate) label: String,
     pub(crate) help: Option<String>,
@@ -89,7 +90,7 @@ impl FieldNote {
     }
 }
 
-impl<'a, M: 'static> Ui<'a, M> {
+impl<M: 'static> Ui<'_, M> {
     /// A form field: `field`'s label, then the control `content` declares,
     /// then the error or the help, one under the other. The first control
     /// inside `content` (a text input or area, a combo box, a date picker, a
@@ -134,7 +135,7 @@ impl<'a, M: 'static> Ui<'a, M> {
                     ..Style::default()
                 };
                 ui.keyed("$note", |ui| {
-                    ui.label(Label::new(text.clone()).style(style))
+                    ui.label(Label::new(text.clone()).style(style));
                 });
             }
         });

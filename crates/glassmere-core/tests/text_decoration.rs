@@ -14,7 +14,7 @@ fn label(style: Style) -> Context {
         &mut MonospaceMeasurer,
         |ui: &mut Ui<'_>| {
             ui.keyed("text", |ui| {
-                ui.label(Label::new("Total").style(style.clone().foreground(INK)))
+                ui.label(Label::new("Total").style(style.clone().foreground(INK)));
             });
         },
     );

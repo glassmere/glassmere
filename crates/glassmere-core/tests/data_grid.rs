@@ -95,7 +95,7 @@ fn grid_view(state: &Grid, ui: &mut Ui<'_, Message<Grid>>) {
             &state.grid,
             VirtualListOptions::default(),
             grid_msg,
-        )
+        );
     });
     ui.button("after");
 }

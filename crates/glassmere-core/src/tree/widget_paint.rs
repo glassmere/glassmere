@@ -24,76 +24,95 @@ impl<'a> PaintCx<'a> {
     }
 
     /// The node being painted, to read it and the nodes around it.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the node is no longer in the tree, which cannot happen while
+    /// it is painted.
+    #[must_use]
     pub fn this(&self) -> NodeRef<'a> {
         NodeRef::new(self.context, self.id).expect("the painted node is in the tree")
     }
 
     /// The node's box, in window coordinates.
+    #[must_use]
     pub fn bounds(&self) -> Rect {
         self.node.bounds
     }
 
     /// The node's box inside its padding.
+    #[must_use]
     pub fn content_box(&self) -> Rect {
         self.node.content_box()
     }
 
     /// Whether the node is laid out right to left, so that what sits at its
     /// start edge sits on the right.
+    #[must_use]
     pub fn rtl(&self) -> bool {
         self.node.resolved.rtl()
     }
 
     /// Whether the node takes input; a disabled widget is drawn muted.
+    #[must_use]
     pub fn enabled(&self) -> bool {
         self.node.enabled
     }
 
     /// Whether the node shows the focus ring: it has the focus, and the
     /// keyboard brought it there.
+    #[must_use]
     pub fn focus_ring_shown(&self) -> bool {
         self.context.ring_shown(self.id)
     }
 
     /// Whether the pointer is over the node.
+    #[must_use]
     pub fn hovered(&self) -> bool {
         self.context.pointer.hovered == Some(self.id)
     }
 
     /// Whether the node holds the pointer: a press on it is still down,
     /// wherever the pointer has gone since.
+    #[must_use]
     pub fn captured(&self) -> bool {
         self.context.pointer.captured == Some(self.id)
     }
 
     /// The window's theme.
+    #[must_use]
     pub fn theme(&self) -> &crate::Theme {
         &self.context.theme
     }
 
     /// Whether the window skips animations.
+    #[must_use]
     pub fn reduced_motion(&self) -> bool {
         self.context.reduced_motion
     }
 
     /// The corner radius as it is shown, mid-transition included.
+    #[must_use]
     pub fn radius(&self) -> f32 {
         self.shown.radius
     }
 
     /// The text colour as it is shown, mid-transition included.
+    #[must_use]
     pub fn foreground(&self) -> Color {
         self.shown.foreground
     }
 
     /// How far an animated thumb has travelled toward
     /// [`WidgetKind::knob`](crate::widget_kind::WidgetKind::knob), 0 to 1.
+    #[must_use]
     pub fn knob(&self) -> f32 {
         self.shown.knob
     }
 
     /// What a busy indicator is drawn in: the style's foreground or the
     /// theme's accent, or the disabled text colour.
+    #[must_use]
     pub fn busy_color(&self) -> Color {
         self.context.busy_color(self.node)
     }
@@ -101,6 +120,7 @@ impl<'a> PaintCx<'a> {
     /// How far through a loop of `period` the clock is, from 0 to 1; always
     /// 0 while motion is reduced or `period` is zero, so what loops stands
     /// still.
+    #[must_use]
     pub fn busy_phase(&self, period: Duration) -> f32 {
         self.context.busy_phase(period)
     }

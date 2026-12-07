@@ -53,7 +53,7 @@ fn toolbar_style(theme: &Theme, active: bool) -> Style {
     style
 }
 
-impl<'a, M: 'static> Ui<'a, M> {
+impl<M: 'static> Ui<'_, M> {
     /// A WYSIWYG editor over an app-owned `RichDocument`: wrapped paragraphs,
     /// headings, lists, quotes and code blocks with bold, italic, underline,
     /// strikethrough, inline code and links. Each edit, mark or block change

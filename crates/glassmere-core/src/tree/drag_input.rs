@@ -109,7 +109,13 @@ impl Context {
             return false;
         }
         // Hosts report one file per drop event; merge them into one delivery.
-        #[cfg_attr(not(feature = "std"), allow(clippy::match_single_binding))]
+        #[cfg_attr(
+            not(feature = "std"),
+            allow(
+                clippy::match_single_binding,
+                reason = "the file-merging arm needs the `std` feature"
+            )
+        )]
         match (self.updates.get_mut(&target), payload) {
             #[cfg(feature = "std")]
             (

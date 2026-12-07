@@ -15,7 +15,7 @@ const CAPACITY: usize = 40;
 fn declare(context: &mut Context, recorder: &mut Recorder) {
     let stats = context.run(TARGET, &mut MonospaceMeasurer, |ui| {
         ui.keyed("page", |ui| {
-            ui.column(Style::default(), |ui| ui.label("Hello"))
+            ui.column(Style::default(), |ui| ui.label("Hello"));
         });
     });
     recorder.frame(

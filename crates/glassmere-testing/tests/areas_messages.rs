@@ -69,14 +69,14 @@ impl App for Areas {
                 sized(200.0, 200.0),
                 GestureBuilder::new().on_gesture(Msg::Gesture),
                 |_| {},
-            )
+            );
         });
         ui.keyed("bin", |ui| {
             ui.drop_target(
                 sized(120.0, 40.0),
                 DropTargetBuilder::new("Bin", DropKind::Text).on_drop(Msg::Dropped),
                 |_| {},
-            )
+            );
         });
         ui.keyed("source", |ui| {
             ui.drag_source(
@@ -84,7 +84,7 @@ impl App for Areas {
                 DragSourceBuilder::new("Card", DragPayload::Text("card".into()))
                     .on_drag_end(Msg::Ended),
                 |ui| ui.label("Card"),
-            )
+            );
         });
     }
 }

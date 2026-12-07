@@ -75,6 +75,7 @@ pub struct WidgetInput {
 /// A custom widget declared with `Ui::widget`: how it is built, and the
 /// messages it sends. With neither [`WidgetBuilder::on_click`] nor
 /// [`WidgetBuilder::on_event`] it sends nothing.
+#[must_use]
 pub struct WidgetBuilder<F, M = ()> {
     pub(crate) build: F,
     pub(crate) on_event: Option<Box<dyn Fn(crate::UiEvent) -> Option<M>>>,
@@ -205,6 +206,7 @@ impl CustomWidget {
 /// well, and a press on it holds the pointer until it is released: the moves
 /// and the release that follow are heard wherever the pointer goes, with
 /// positions that then lie outside the view.
+#[must_use]
 pub struct GpuView<M = ()> {
     pub(crate) id: u64,
     pub(crate) label: String,

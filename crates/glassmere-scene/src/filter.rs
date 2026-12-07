@@ -8,6 +8,7 @@ use core::array;
 
 /// `side` halved, rounding up, for as long as the result still covers `drawn`
 /// pixels: what is left is under twice what is drawn.
+#[must_use]
 pub fn halved_side(mut side: u32, drawn: f32) -> u32 {
     while side > 1 && side.div_ceil(2) as f32 >= drawn {
         side = side.div_ceil(2);
@@ -16,6 +17,7 @@ pub fn halved_side(mut side: u32, drawn: f32) -> u32 {
 }
 
 /// A linear light as the byte of its sRGB encoding.
+#[must_use]
 pub fn encoded(linear: f32) -> u8 {
     let encoded = if linear <= 0.003_130_8 {
         linear * 12.92
@@ -26,11 +28,13 @@ pub fn encoded(linear: f32) -> u8 {
 }
 
 /// Linear light of each sRGB byte, in 12 bits.
+#[must_use]
 pub fn decode_table() -> [u16; 256] {
     array::from_fn(|byte| (Color(byte as u8, 0, 0, 255).linear()[0] * 4095.0).round() as u16)
 }
 
 /// The sRGB byte of each 12-bit linear light.
+#[must_use]
 pub fn encode_table() -> [u8; 4096] {
     array::from_fn(|light| encoded(light as f32 / 4095.0))
 }
@@ -65,6 +69,7 @@ const UNKNOWN: u16 = u16::MAX;
 
 impl Premultiply {
     /// Nothing worked out yet, and nothing allocated.
+    #[must_use]
     pub const fn new() -> Self {
         Self {
             bytes: Vec::new(),

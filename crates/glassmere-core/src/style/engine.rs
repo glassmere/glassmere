@@ -68,6 +68,10 @@ pub(crate) fn template_areas(
 }
 
 impl Style {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     pub(crate) fn layout(&self, flow: Flow) -> taffy::Style {
         use taffy::prelude::*;
         use taffy::style::{
@@ -241,15 +245,12 @@ impl Style {
             },
             align_items: align(self.align_items),
             // `Start` keeps the engine's normal behavior, which lets grid tracks fill.
-            justify_content: if self.justify_content != Justify::Start {
-                justify(self.justify_content)
-            } else {
+            justify_content: if self.justify_content == Justify::Start {
                 AlignContent::NORMAL
+            } else {
+                justify(self.justify_content)
             },
-            align_content: self
-                .align_content
-                .map(justify)
-                .unwrap_or(AlignContent::NORMAL),
+            align_content: self.align_content.map_or(AlignContent::NORMAL, justify),
             align_self: self.align_self.map(align),
             justify_self: self.justify_self.map(align),
             flex_wrap: if self.wrap_items {
@@ -276,12 +277,12 @@ impl Style {
             grid_column: match (&self.area_name, self.area) {
                 (Some(name), _) => named(name),
                 (None, Some(area)) => placement(area.column, area.column_span),
-                (None, None) => Default::default(),
+                (None, None) => Line::default(),
             },
             grid_row: match (&self.area_name, self.area) {
                 (Some(name), _) => named(name),
                 (None, Some(area)) => placement(area.row, area.row_span),
-                (None, None) => Default::default(),
+                (None, None) => Line::default(),
             },
             position: if self.offset.is_some() || self.offset_end.is_some() {
                 Position::Absolute

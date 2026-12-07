@@ -20,9 +20,9 @@ fn build(outer: Style) -> Context {
                                 .width(Length::Px(50.0))
                                 .height(Length::Px(20.0)),
                             |_| {},
-                        )
+                        );
                     });
-                })
+                });
             });
         },
     );

@@ -1,4 +1,8 @@
 //! Unit tests for the parent module, kept in their own file so the module itself stays short.
+#![expect(
+    clippy::let_underscore_must_use,
+    reason = "cleanup of a scratch directory that may not exist"
+)]
 
 use super::*;
 use glassmere_core::{App, AppDriver, Effects, MonospaceMeasurer, Ui};
@@ -383,6 +387,10 @@ fn stamp(seconds: u64, len: u64) -> Stamp {
 }
 
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "to be split, see docs/architecture.md"
+)]
 fn settle_decides_by_stamp_and_time() {
     let t0 = Instant::now();
     let at = |milliseconds| t0 + ms(milliseconds);

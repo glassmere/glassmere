@@ -30,6 +30,7 @@ pub struct Cancel(Arc<AtomicBool>);
 
 impl Cancel {
     /// A flag that has not been set.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -41,6 +42,7 @@ impl Cancel {
     }
 
     /// Whether [`Cancel::cancel`] was called.
+    #[must_use]
     pub fn cancelled(&self) -> bool {
         self.0.load(Ordering::Acquire)
     }

@@ -43,7 +43,7 @@ impl App for Controls {
             Msg::Pick(index) => self.choice = *index,
             Msg::Menu(index) => self.menu = *index,
             Msg::Save => self.saved = true,
-            Msg::Query(text) => self.query = text.clone(),
+            Msg::Query(text) => self.query.clone_from(text),
             Msg::Window(command) => {
                 self.window = Some(*command);
                 effects.window_command(*command);

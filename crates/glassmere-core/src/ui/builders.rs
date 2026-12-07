@@ -16,6 +16,7 @@ use alloc::string::String;
 
 /// Text. `ui.label("Ready")` is the short form of `Label::new("Ready")`.
 #[derive(Clone, Debug, Default)]
+#[must_use]
 pub struct Label {
     pub(crate) text: String,
     pub(crate) style: Option<Style>,
@@ -54,6 +55,7 @@ impl Label {
 /// and `Button::new("Save").on_click(Msg::Save)` sends a message when it is
 /// clicked.
 #[derive(Clone, Debug)]
+#[must_use]
 pub struct Button<M = ()> {
     pub(crate) text: String,
     pub(crate) style: Option<Style>,
@@ -111,6 +113,7 @@ impl<M> Button<M> {
 /// .on_click(Msg::Open)` sends a message when it is clicked. Opening an
 /// address is the application's to do in that message.
 #[derive(Clone, Debug)]
+#[must_use]
 pub struct Link<M = ()> {
     pub(crate) text: String,
     pub(crate) style: Option<Style>,
@@ -168,6 +171,7 @@ impl<M> Link<M> {
 /// form of `TextInput::new("Name")`; the string it edits stays a separate
 /// argument, so the builder can be reused and the borrow ends with the call.
 #[derive(Clone, Debug)]
+#[must_use]
 pub struct TextInput<M = ()> {
     pub(crate) label: String,
     pub(crate) placeholder: String,
@@ -237,6 +241,7 @@ impl<M> TextInput<M> {
 /// A drop-down. `ui.combo_box("Theme", &mut choice, &items)` is the short form
 /// of `ComboBox::new("Theme")`.
 #[derive(Clone, Debug, Default)]
+#[must_use]
 pub struct ComboBox {
     pub(crate) label: String,
     pub(crate) style: Option<Style>,
@@ -309,6 +314,7 @@ from_text!(Link<M>);
 /// ui.menu_bar(&other); // a second bar, in the body
 /// ```
 #[derive(Clone, Debug, Default)]
+#[must_use]
 pub struct AppBar {
     pub(crate) title: Option<String>,
     pub(crate) menu: Option<crate::Menu>,

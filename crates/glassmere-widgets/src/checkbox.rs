@@ -11,6 +11,7 @@ use glassmere_core::{Response, Style, Ui};
 /// `Checkbox::new("Notify me")`; the label is written beside the box and is
 /// its accessible name.
 #[derive(Clone, Debug, Default)]
+#[must_use]
 pub struct Checkbox {
     label: String,
     style: Option<Style>,

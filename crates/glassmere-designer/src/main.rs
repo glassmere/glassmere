@@ -6,6 +6,11 @@
 //! `--style` a stylesheet of the same name beside the file is used. The
 //! designer itself is in the library crate; this file reads the arguments
 //! and runs it.
+#![expect(
+    clippy::print_stdout,
+    clippy::print_stderr,
+    reason = "a command line tool"
+)]
 use glassmere::{AppOptions, Size, run};
 use glassmere_designer::{Designer, STARTER};
 use std::path::PathBuf;

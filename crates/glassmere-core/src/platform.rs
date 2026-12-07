@@ -33,6 +33,7 @@ pub enum FileKind {
 /// dialog is modal and `update` cannot wait inside itself.
 #[cfg(feature = "std")]
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[must_use]
 pub struct FileRequest {
     /// Which dialog to show: open one file, open several, save, or pick a
     /// directory.
@@ -118,6 +119,7 @@ impl FileRequest {
 /// A message for the desktop's own notification area. Clicking one is the
 /// platform's business; nothing comes back.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[must_use]
 pub struct Notification {
     /// The title of the notification.
     pub title: String,
@@ -240,6 +242,7 @@ impl Menu {
     }
 
     /// Whether the menu has no entries.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
@@ -247,6 +250,7 @@ impl Menu {
 
 /// An icon in the desktop's notification area, with the menu it opens.
 #[derive(Clone, Debug, Default, PartialEq)]
+#[must_use]
 pub struct Tray {
     /// The tooltip text the winit host gives the platform's tray icon.
     pub tooltip: String,

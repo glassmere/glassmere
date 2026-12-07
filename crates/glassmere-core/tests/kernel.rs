@@ -25,7 +25,7 @@ fn buttons(ui: &mut Ui<'_>) {
                 )
             });
             ui.keyed("last", |ui| ui.button("Last"));
-        })
+        });
     });
 }
 
@@ -72,12 +72,12 @@ fn keys_are_scoped_to_parent_and_type_changes_replace_nodes() {
         ui.keyed("a", |ui| {
             ui.column(Style::default(), |ui| {
                 ui.keyed("child", |ui| ui.label("a"));
-            })
+            });
         });
         ui.keyed("b", |ui| {
             ui.column(Style::default(), |ui| {
                 ui.keyed("child", |ui| ui.label("b"));
-            })
+            });
         });
     });
     assert_ne!(context.find(&["a", "child"]), context.find(&["b", "child"]));
@@ -218,7 +218,7 @@ fn call_site_numbers_go_on_counting_past_the_eighth_line_of_a_container() {
     // The first widget the loop declares and the eight after it are the
     // first of their lines, so their keys are the lines themselves.
     let mut lines = vec![keys[0].as_str()];
-    lines.extend(keys[4..12].iter().map(|key| key.as_str()));
+    lines.extend(keys[4..12].iter().map(std::string::String::as_str));
     for (index, line) in lines.iter().enumerate() {
         assert!(line.starts_with("kernel.rs:"), "{line}");
         assert!(!lines[..index].contains(line), "{line} repeats a line");
@@ -293,14 +293,14 @@ fn paint_changes_skip_layout_and_text_changes_update_geometry() {
             ui.label(Label::new(text).style(Style {
                 foreground: Some(color),
                 ..Style::default()
-            }))
+            }));
         });
     };
     frame(&mut context, |ui| declare(ui, "Hello", Color::WHITE));
     let id = context.find(&["text"]).unwrap();
     let initial = context.node(id).unwrap().bounds;
     let stats = frame(&mut context, |ui| {
-        declare(ui, "Hello", Color::rgb(255, 0, 0))
+        declare(ui, "Hello", Color::rgb(255, 0, 0));
     });
     assert_eq!(stats.layout_passes, 0);
     assert_eq!(stats.text_measures, 0);
@@ -392,7 +392,7 @@ fn presses_view(_: &Presses, ui: &mut Ui<'_, Message<Presses>>) {
                 )
             });
             ui.keyed("last", |ui| ui.button("Last"));
-        })
+        });
     });
 }
 
@@ -446,7 +446,7 @@ fn removing_or_disabling_pressed_nodes_clears_focus_and_capture() {
                 ui.keyed("first", |ui| {
                     ui.button(Button::new("First").enabled(false).style(Style::button()))
                 });
-            })
+            });
         });
     });
     assert!(context.focused().is_none());
@@ -470,7 +470,7 @@ fn clipping_applies_to_hit_testing_and_resize_updates_layout() {
                 |ui| {
                     ui.keyed("wide", |ui| ui.button("A very wide button"));
                 },
-            )
+            );
         });
     };
     frame(&mut context, view);

@@ -20,7 +20,7 @@ fn the_label_names_the_filter_box_and_the_share_is_clamped() {
                 PropertyGridOptions::new("Shape"),
                 |_: PropertyMsg| (),
                 |_| {},
-            )
+            );
         });
         ui.keyed("bare", |ui| {
             ui.property_grid(
@@ -28,7 +28,7 @@ fn the_label_names_the_filter_box_and_the_share_is_clamped() {
                 PropertyGridOptions::new("Shape").filter(false),
                 |_: PropertyMsg| (),
                 |_| {},
-            )
+            );
         });
     });
     let filter = context.find(&["grid", "$filter"]).unwrap();

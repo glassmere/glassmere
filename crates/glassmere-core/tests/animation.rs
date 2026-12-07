@@ -99,7 +99,7 @@ fn transitions_interpolate_state_changes_retarget_from_the_current_value_and_set
                             .background(color)
                             .transition(Transition::new(100).easing(Easing::Linear)),
                     ),
-                )
+                );
             });
         }
     };
@@ -191,7 +191,7 @@ fn enter_effects_play_once_and_exit_effects_leave_a_fading_ghost() {
                                     ..Effect::fade(200)
                                 }),
                         ),
-                    )
+                    );
                 });
             }
         }
@@ -237,14 +237,16 @@ fn an_exiting_node_damages_where_its_ghost_is_and_not_the_window() {
                         ui.label("always");
                         if shown {
                             ui.keyed("toast", |ui| {
-                                ui.label(Label::new("Saved").style(Style::default().exit(Effect {
-                                    transition: Transition::new(200).easing(Easing::Linear),
-                                    ..Effect::slide(0.0, 20.0, 200)
-                                })))
+                                ui.label(Label::new("Saved").style(Style::default().exit(
+                                    Effect {
+                                        transition: Transition::new(200).easing(Easing::Linear),
+                                        ..Effect::slide(0.0, 20.0, 200)
+                                    },
+                                )));
                             });
                         }
                     },
-                )
+                );
             });
             ui.label("elsewhere");
         }
@@ -284,13 +286,13 @@ fn layout_transitions_draw_from_the_old_rectangle_toward_the_new_one() {
         move |ui: &mut Ui<'_>| {
             if spacer {
                 ui.keyed("spacer", |ui| {
-                    ui.label(Label::new("").style(Style::default().height(Length::Px(100.0))))
+                    ui.label(Label::new("").style(Style::default().height(Length::Px(100.0))));
                 });
             }
             ui.keyed("card", |ui| {
                 ui.label(Label::new("card").style(
                     Style::default().layout_transition(Transition::new(100).easing(Easing::Linear)),
-                ))
+                ));
             });
         }
     };
@@ -331,7 +333,7 @@ fn keyframes_loop_alternate_finish_and_freeze_under_reduced_motion() {
                             .alternate(true),
                         ),
                     ),
-                )
+                );
             });
         }
     };
@@ -379,7 +381,7 @@ fn reduced_motion_jumps_transitions_and_skips_enter_and_exit() {
                                 .enter(Effect::fade(100))
                                 .exit(Effect::fade(100)),
                         ),
-                    )
+                    );
                 });
             }
         }
@@ -514,7 +516,7 @@ fn fades(boxes: &[&Fade], times: &[u64]) -> (Vec<Vec<Color>>, bool) {
                                 .background(color)
                                 .transition(fade.transition),
                         ),
-                    )
+                    );
                 });
             }
         });
@@ -654,7 +656,7 @@ fn boxes_started_less_than_a_millisecond_apart_keep_their_own_progress() {
                         ui.label(
                             Label::new("x")
                                 .style(Style::default().background(color).transition(transition)),
-                        )
+                        );
                     });
                 }
             });

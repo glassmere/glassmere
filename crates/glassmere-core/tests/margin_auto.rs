@@ -27,7 +27,7 @@ fn row(styles: [Style; 3], align: glassmere_core::Align) -> [Rect; 3] {
                             ui.keyed(name, |ui| ui.container(style.clone(), |_| {}));
                         }
                     },
-                )
+                );
             });
         },
     );

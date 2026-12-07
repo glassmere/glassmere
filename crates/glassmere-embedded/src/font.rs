@@ -13,6 +13,7 @@ pub struct GlyphRange {
 impl GlyphRange {
     /// The code points `first..=last`, whose glyphs are numbers `index`,
     /// `index + 1` and on in the font's data, in code point order.
+    #[must_use]
     pub const fn new(first: u32, last: u32, index: u32) -> Self {
         Self { first, last, index }
     }
@@ -52,6 +53,13 @@ impl BitmapFont {
     /// `ranges` must be sorted, not overlap, and number the glyphs in `data`
     /// one after the other from 0. Anything else is a compile error when the
     /// font is a `static`.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the arguments break the rules above, when `width` or
+    /// `height` is zero, or when `ascent` is larger than `height`. In a
+    /// `static` that is a compile error.
+    #[must_use]
     pub const fn new(
         width: u8,
         height: u8,
@@ -85,21 +93,25 @@ impl BitmapFont {
     }
 
     /// Cell width, which is every glyph's advance.
+    #[must_use]
     pub const fn width(&self) -> u32 {
         self.width as u32
     }
 
     /// Cell height, which is the line height.
+    #[must_use]
     pub const fn height(&self) -> u32 {
         self.height as u32
     }
 
     /// Rows from the top of the cell to the baseline.
+    #[must_use]
     pub const fn ascent(&self) -> u32 {
         self.ascent as u32
     }
 
     /// The rows of `ch`, or `None` when the font has no glyph for it.
+    #[must_use]
     pub fn glyph(&self, ch: char) -> Option<&'static [u8]> {
         let code = ch as u32;
         let range = self
@@ -121,6 +133,7 @@ impl BitmapFont {
     }
 
     /// Bytes of font data, for budgeting flash.
+    #[must_use]
     pub fn data_len(&self) -> usize {
         self.data.len()
     }
@@ -136,6 +149,12 @@ pub struct FontFace {
 impl FontFace {
     /// The bold font must have the regular one's cell and baseline, so that
     /// text lays out the same in either.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the bold font's cell or baseline differs from the regular
+    /// one's. In a `static` that is a compile error.
+    #[must_use]
     pub const fn new(regular: &'static BitmapFont, bold: Option<&'static BitmapFont>) -> Self {
         if let Some(bold) = bold {
             assert!(
@@ -148,22 +167,26 @@ impl FontFace {
     }
 
     /// Cell width of the face, which is every glyph's advance.
+    #[must_use]
     pub const fn width(&self) -> u32 {
         self.regular.width()
     }
 
     /// Cell height of the face, which is the line height.
+    #[must_use]
     pub const fn height(&self) -> u32 {
         self.regular.height()
     }
 
     /// Rows from the top of the cell to the baseline.
+    #[must_use]
     pub const fn ascent(&self) -> u32 {
         self.regular.ascent()
     }
 
     /// The glyph of `ch`, from the bold font when asked and when it has one,
     /// else from the regular font.
+    #[must_use]
     pub fn glyph(&self, ch: char, bold: bool) -> Option<&'static [u8]> {
         if bold && let Some(font) = self.bold {
             font.glyph(ch).or_else(|| self.regular.glyph(ch))
@@ -193,6 +216,12 @@ impl FontSet {
     pub const BUILTIN: Self = Self::new(BUILTIN_FACES);
 
     /// `faces` must not be empty and must grow in cell height.
+    ///
+    /// # Panics
+    ///
+    /// Panics when `faces` is empty or does not grow in cell height. In a
+    /// `static` that is a compile error.
+    #[must_use]
     pub const fn new(faces: &'static [FontFace]) -> Self {
         assert!(!faces.is_empty());
         let mut at = 1;
@@ -204,12 +233,14 @@ impl FontSet {
     }
 
     /// The faces of the set, in order of growing cell height.
+    #[must_use]
     pub const fn faces(&self) -> &'static [FontFace] {
         self.faces
     }
 
     /// The face nearest `font_size` in height; the smaller one on a tie, and
     /// the smallest for a size that is not a number.
+    #[must_use]
     pub fn face_for(&self, font_size: f32) -> &'static FontFace {
         let mut best = &self.faces[0];
         let mut distance = f32::INFINITY;

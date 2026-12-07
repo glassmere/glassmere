@@ -78,9 +78,9 @@ impl App for Form {
                                 ui.keyed(format!("row{index}"), |ui| ui.label(row.clone()));
                             }
                         },
-                    )
+                    );
                 });
-            })
+            });
         });
     }
 }
@@ -288,16 +288,16 @@ fn closing_a_menu_by_its_own_button_leaves_nothing_of_it_behind() {
                 ui.title_bar(Style::default().padding(6.0).gap(8.0), |ui| {
                     ui.keyed("name", |ui| ui.label("Title bar"));
                     ui.keyed("menu", |ui| ui.menu_bar(&menu));
-                })
+                });
             });
             ui.keyed("page", |ui| {
                 ui.column(Style::default().padding(8.0).gap(6.0), |ui| {
                     for row in 0..6 {
                         ui.keyed(format!("row{row}"), |ui| {
-                            ui.label(format!("A line of text {row}"))
+                            ui.label(format!("A line of text {row}"));
                         });
                     }
-                })
+                });
             });
         });
         let damage: Vec<_> = context.damage_regions().to_vec();
@@ -342,6 +342,10 @@ fn closing_a_menu_by_its_own_button_leaves_nothing_of_it_behind() {
 /// expires on its own. Each covers part of the window and then goes, which
 /// is where stale pixels come from.
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "to be split, see docs/architecture.md"
+)]
 fn every_overlay_leaves_the_window_as_it_found_it() {
     use glassmere_core::{DialogOptions, MenuItem, PopoverOptions, TOOLTIP_DELAY, Toast};
     use std::time::Duration;
@@ -389,7 +393,7 @@ fn every_overlay_leaves_the_window_as_it_found_it() {
                                 .height(Length::Px(60.0)),
                             |_| OverMsg::Pick,
                             |ui| ui.keyed("inside", |ui| ui.label("Right click here")),
-                        )
+                        );
                     });
                     ui.keyed("popover", |ui| {
                         ui.popover(
@@ -399,11 +403,11 @@ fn every_overlay_leaves_the_window_as_it_found_it() {
                             |ui| {
                                 ui.keyed("note", |ui| ui.label("A popover over the page"));
                             },
-                        )
+                        );
                     });
                     for row in 0..4 {
                         ui.keyed(format!("row{row}"), |ui| {
-                            ui.label(format!("A line of text {row}"))
+                            ui.label(format!("A line of text {row}"));
                         });
                     }
                     ui.dialog(
@@ -413,7 +417,7 @@ fn every_overlay_leaves_the_window_as_it_found_it() {
                         OverMsg::Dialog,
                         |ui| ui.keyed("body", |ui| ui.label("Over everything")),
                     );
-                })
+                });
             });
         }
     }
@@ -567,10 +571,10 @@ fn changes_far_apart_repaint_two_regions_and_not_the_page_between_them() {
                             foreground: color,
                             height: Length::Px(height),
                             ..Style::default()
-                        }))
+                        }));
                     });
                 }
-            })
+            });
         });
     };
     let mut context = Context::new();
@@ -727,11 +731,11 @@ fn an_exiting_node_repaints_its_ghost_and_not_the_window() {
                                 ..Effect::slide(0.0, 12.0, 200)
                             })),
                             ..Style::default()
-                        }))
+                        }));
                     });
                 }
                 ui.keyed("rest", |ui| ui.label(Label::new("The rest of the page")));
-            })
+            });
         });
     };
     let mut context = Context::new();
@@ -774,7 +778,7 @@ fn busy_indicators_repaint_their_own_boxes_and_not_the_window() {
                 ui.keyed("bar", |ui| ui.progress(Progress::new("Sync"), None));
                 ui.keyed("spinner", |ui| ui.spinner("Loading"));
                 ui.keyed("rest", |ui| ui.label(Label::new("The rest of the page")));
-            })
+            });
         });
     };
     let mut context = Context::new();
@@ -816,7 +820,7 @@ fn a_switch_easing_repaints_its_own_box_and_not_the_window() {
                 ui.keyed("title", |ui| ui.label("Switch"));
                 ui.keyed("wifi", |ui| ui.switch(Switch::new("Wi-Fi"), on, |_| ()));
                 ui.keyed("rest", |ui| ui.label(Label::new("The rest of the page")));
-            })
+            });
         });
     };
     let mut context = Context::new();
@@ -876,7 +880,7 @@ fn dragging_a_range_slider_thumb_repaints_the_slider_and_not_the_window() {
                     ui.range_slider("Price", low..=high, 0.0..=100.0, 10.0, |_| ())
                 });
                 ui.keyed("rest", |ui| ui.label(Label::new("The rest of the page")));
-            })
+            });
         });
     };
     let mut context = Context::new();
@@ -949,10 +953,10 @@ fn selecting_label_text_repaints_the_label_and_not_the_window() {
             ui.column(Style::default().padding(8.0).gap(6.0), |ui| {
                 ui.keyed("title", |ui| ui.label("Selectable"));
                 ui.keyed("note", |ui| {
-                    ui.label(Label::new("Order 4711 shipped on Monday").selectable())
+                    ui.label(Label::new("Order 4711 shipped on Monday").selectable());
                 });
                 ui.keyed("rest", |ui| ui.label(Label::new("The rest of the page")));
-            })
+            });
         });
     };
     let mut context = Context::new();

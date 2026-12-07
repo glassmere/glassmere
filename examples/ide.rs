@@ -16,6 +16,7 @@
 //!
 //! Run it with `cargo run -p glassmere-examples --example ide`; add `--smoke`
 //! to draw three frames and exit.
+#![expect(clippy::print_stdout, reason = "an example reports on standard output")]
 use glassmere::syntax::SyntectHighlighter;
 use glassmere::{
     Align, App, AppOptions, Button, CodeEditorOptions, Color, Command, Diagnostic, DockAction,
@@ -787,7 +788,7 @@ impl Ide {
                             foreground: file.is_none().then_some(muted),
                             ..Style::default()
                         }),
-                    )
+                    );
                 });
             },
         );
@@ -834,7 +835,7 @@ impl Ide {
                                         offset: diagnostic.range.start,
                                     }),
                                 );
-                            })
+                            });
                         });
                     }
                 }

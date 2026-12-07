@@ -3,6 +3,10 @@
 //! on a microcontroller. This window shows that buffer as large as it fits,
 //! passes the mouse on as the touch panel, and plays the board's timer and
 //! temperature sensor.
+#![expect(
+    clippy::let_underscore_must_use,
+    reason = "a send fails only when the receiver is gone, and the sender has nothing left to do then"
+)]
 use embedded_firmware::{HEIGHT, Message, Thermostat, WIDTH};
 use glassmere::embedded::{EmbeddedUi, Framebuffer, Pixel, Rgb565};
 use glassmere::{

@@ -137,6 +137,7 @@ impl PropertyGridState {
 /// Options of `Ui::property_grid`: its accessible name, whether it has a
 /// filter box, whether its rows scroll, and its style.
 #[derive(Clone, Debug, PartialEq)]
+#[must_use]
 pub struct PropertyGridOptions {
     /// Names the grid in the accessible name of the filter box, which the
     /// default messages make `Filter` followed by this label. Unused while

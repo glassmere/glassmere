@@ -162,6 +162,10 @@ impl Context {
     }
 
     /// Advances one node's animation state toward `target` and returns what to paint.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     pub(super) fn displayed(&mut self, id: NodeId, target: Shown) -> Displayed {
         let now = self.now;
         let reduced = self.reduced_motion;
@@ -224,7 +228,7 @@ impl Context {
 
         // Keyframes overlay the state without feeding back into it.
         if anim.keyframes != animation {
-            anim.keyframes = animation.clone();
+            anim.keyframes.clone_from(&animation);
             anim.keyframes_start = animation.as_ref().map(|_| now);
         }
         if let (Some(animation), Some(start)) = (&animation, anim.keyframes_start) {

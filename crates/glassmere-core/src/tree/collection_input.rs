@@ -167,7 +167,7 @@ impl Context {
     pub(crate) fn due_grid_filters(&mut self) -> Vec<NodeId> {
         let now = self.now;
         let mut due = Vec::new();
-        for (id, timer) in self.grid_timers.iter_mut() {
+        for (id, timer) in &mut self.grid_timers {
             if !timer.fired && timer.due <= now {
                 timer.fired = true;
                 due.push(*id);
@@ -304,6 +304,10 @@ impl Context {
     /// Presses, context menus and keys that belong to a collection or one
     /// of its rows. `None` leaves the event to the handlers after this one
     /// in `handle_event`.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     pub(super) fn collection_event(&mut self, event: &Event) -> Option<bool> {
         match event {
             Event::PointerDown | Event::PointerDownWithShift => {

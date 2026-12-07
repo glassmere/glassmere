@@ -8,7 +8,10 @@ use std::path::PathBuf;
 pub(crate) struct ImageFiles {
     poller: Poller,
     pending: HashSet<PathBuf>,
-    #[cfg_attr(not(feature = "images"), allow(dead_code))]
+    #[cfg_attr(
+        not(feature = "images"),
+        allow(dead_code, reason = "used only with the `images` feature")
+    )]
     wake: WakeHandle,
     /// Started by the first image file.
     #[cfg(feature = "images")]
@@ -32,7 +35,7 @@ impl ImageFiles {
         if let Some(loader) = &self.loader {
             for (path, image) in loader.finished() {
                 if let Err(error) = &image {
-                    eprintln!("image not loaded: {error}");
+                    crate::report(format_args!("image not loaded: {error}"));
                 }
                 self.pending.remove(&path);
                 context.set_image_file(&path, image);

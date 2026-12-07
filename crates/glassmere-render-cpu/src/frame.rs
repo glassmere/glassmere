@@ -111,8 +111,7 @@ impl CpuRenderer {
             let data = root.pixmap.data_mut();
             for row in 0..cleared[3] {
                 let start = (cleared[1] + row) as usize * stride + cleared[0] as usize * 4;
-                for pixel in data[start..].as_chunks_mut::<4>().0[..cleared[2] as usize].iter_mut()
-                {
+                for pixel in &mut data[start..].as_chunks_mut::<4>().0[..cleared[2] as usize] {
                     *pixel = clear;
                 }
             }
@@ -152,6 +151,10 @@ impl CpuRenderer {
     /// A `partial` frame is painted over the last one. Text and paths
     /// outside the region are then not looked at, where a whole frame looks
     /// at every text to know which shaped text it can let go of.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     fn paint(&mut self, scene: &Scene, region: Rect, root: Surface, partial: bool) -> Surface {
         // Oversized layers render at a lower resolution, as on the GPU.
         let cap = root.size().map(|side| side.saturating_mul(2).min(MAX_SIDE));

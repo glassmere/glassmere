@@ -16,6 +16,7 @@ use glassmere_scene::{Primitive, Rect, Scene};
 /// `Progress::new("Upload")`; the label is what a screen reader announces, and
 /// is not drawn.
 #[derive(Clone, Debug, Default)]
+#[must_use]
 pub struct Progress {
     label: String,
     style: Option<Style>,
@@ -47,8 +48,8 @@ from_text!(Progress);
 /// that cannot say how far it is. It is read as a progress bar with a
 /// percentage in the first case and without a value in the second.
 #[track_caller]
-pub(crate) fn progress<'a, M: 'static>(
-    ui: &mut Ui<'a, M>,
+pub(crate) fn progress<M: 'static>(
+    ui: &mut Ui<'_, M>,
     progress: impl Into<Progress>,
     value: Option<f64>,
 ) {

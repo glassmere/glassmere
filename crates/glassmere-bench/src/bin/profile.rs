@@ -13,6 +13,11 @@
 //!
 //! Run it through `cargo run -p glassmere-bench --profile profiling --bin
 //! profile --`. See `docs/profiling.md`.
+#![expect(
+    clippy::print_stdout,
+    clippy::print_stderr,
+    reason = "a command line tool"
+)]
 use glassmere_bench::{Fingerprint, Scenario, scenarios};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
@@ -50,7 +55,7 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Option<Options> {
             "--fingerprint" => options.fingerprint = true,
             "--dump" => options.dump = Some(arguments.next()?),
             name if !name.starts_with('-') && options.scenario.is_empty() => {
-                options.scenario = name.to_owned();
+                name.clone_into(&mut options.scenario);
             }
             _ => return None,
         }

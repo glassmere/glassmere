@@ -50,6 +50,7 @@ pub enum FormMsg {
 }
 
 impl Form {
+    #[must_use]
     pub fn new(rows: usize, change: Change) -> Self {
         Self {
             rows,
@@ -191,6 +192,7 @@ pub enum TableMsg {
 }
 
 impl Table {
+    #[must_use]
     pub fn new() -> Self {
         let column = GridColumn::new;
         Self {
@@ -227,7 +229,7 @@ impl App for Table {
 
     fn view(&self, ui: &mut Ui<'_, TableMsg>) {
         ui.keyed("grid", |ui| {
-            ui.data_grid(&self.model, &self.state, viewport(), TableMsg::Grid)
+            ui.data_grid(&self.model, &self.state, viewport(), TableMsg::Grid);
         });
     }
 }
@@ -246,6 +248,12 @@ pub enum OutlineMsg {
 pub(crate) const NODES: usize = 100_000;
 
 impl Outline {
+    /// The outline of 100,000 rows with every parent open.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the generated tree repeats an identity, which it does not.
+    #[must_use]
     pub fn new() -> Self {
         let branch = 100;
         let items = (0..NODES)
@@ -289,7 +297,7 @@ impl App for Outline {
 
     fn view(&self, ui: &mut Ui<'_, OutlineMsg>) {
         ui.keyed("tree", |ui| {
-            ui.tree_view(&self.model, &self.state, viewport(), OutlineMsg::Tree)
+            ui.tree_view(&self.model, &self.state, viewport(), OutlineMsg::Tree);
         });
     }
 }
@@ -306,6 +314,7 @@ pub enum SourceMsg {
 }
 
 impl Source {
+    #[must_use]
     pub fn new(lines: usize) -> Self {
         let line = "let value = compute(index, offset) + adjust(previous, 3.14159); // a line";
         let text: String = (0..lines)
@@ -358,6 +367,7 @@ pub enum PickerMsg {
 }
 
 impl Picker {
+    #[must_use]
     pub fn new() -> Self {
         Self {
             selected: 0,
@@ -434,10 +444,10 @@ impl App for Wall {
                                     })
                                     .transition(Transition::new(300).easing(Easing::EaseInOut)),
                             ),
-                        )
+                        );
                     });
                 }
-            })
+            });
         });
     }
 }
@@ -448,6 +458,7 @@ pub struct Article {
 }
 
 impl Article {
+    #[must_use]
     pub fn new() -> Self {
         let sentence = "The quick brown fox jumps over the lazy dog, and the dog, \
                         being lazy, lets it; ";

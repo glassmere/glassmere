@@ -24,7 +24,7 @@ fn a_column_with_baseline_alignment_stacks_its_children_as_it_does_without() {
                     ui.keyed("a", |ui| ui.label(text(12.0)));
                     ui.keyed("b", |ui| ui.label(text(32.0)));
                 },
-            )
+            );
         });
     });
     let a = bounds(&context, &["column", "a"]);
@@ -45,7 +45,7 @@ fn a_row_with_baseline_alignment_still_lines_its_text_up() {
                     ui.keyed("a", |ui| ui.label(text(12.0)));
                     ui.keyed("b", |ui| ui.label(text(32.0)));
                 },
-            )
+            );
         });
     });
     let a = bounds(&context, &["row", "a"]);

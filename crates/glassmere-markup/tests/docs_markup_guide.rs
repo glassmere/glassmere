@@ -25,11 +25,17 @@ column { padding: 24; gap: 12
 fn the_example_of_the_page_parses_and_its_data_block_is_the_defaults() {
     let markup = Markup::parse(COUNTER).unwrap();
     assert_eq!(
-        markup.defaults().get("count").and_then(|v| v.number()),
+        markup
+            .defaults()
+            .get("count")
+            .and_then(glassmere_markup::Value::number),
         Some(3.0)
     );
     assert_eq!(
-        markup.defaults().get("name").map(|v| v.to_string()),
+        markup
+            .defaults()
+            .get("name")
+            .map(std::string::ToString::to_string),
         Some("Ada".into())
     );
 }
@@ -104,7 +110,11 @@ fn a_reloaded_view_keeps_the_focus_and_the_caret_of_a_field() {
     );
     harness.type_text("X");
     assert_eq!(
-        harness.app_mut().values.get("name").map(|v| v.to_string()),
+        harness
+            .app_mut()
+            .values
+            .get("name")
+            .map(std::string::ToString::to_string),
         Some("aXb".into())
     );
 }

@@ -9,7 +9,7 @@
 //! a theme, a window) is made with [`act_fx`], or sent with
 //! [`Driven::effects`]. The windows the app opens are kept like a host keeps
 //! them, each with a context of its own: see [`Driven::window`].
-#![allow(dead_code)]
+#![allow(dead_code, reason = "each test binary uses some of these helpers")]
 
 use glassmere_core::app::Action;
 use glassmere_core::{

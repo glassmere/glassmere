@@ -76,6 +76,7 @@ pub struct EmbeddedRenderer {
 
 impl EmbeddedRenderer {
     /// A renderer that sets text in `fonts`.
+    #[must_use]
     pub fn new(fonts: FontSet, options: RenderOptions) -> Self {
         Self {
             fonts,
@@ -90,6 +91,7 @@ impl EmbeddedRenderer {
 
     /// A measurer for the fonts this renderer draws with. Lay a scene out with
     /// it and the text fits where it is painted.
+    #[must_use]
     pub fn measurer(&self) -> EmbeddedMeasurer {
         EmbeddedMeasurer::new(self.fonts)
     }
@@ -272,6 +274,10 @@ impl<P: Pixel> Painter<'_, '_, P> {
         })
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     fn primitive(&mut self, primitive: &Primitive) {
         match primitive {
             Primitive::Quad {
@@ -388,7 +394,7 @@ impl<P: Pixel> Painter<'_, '_, P> {
             // The application draws these itself, in the buffer, after this.
             Primitive::Custom { .. } => {}
             Primitive::Path { path, fill, stroke } => {
-                self.path(path, fill.as_ref(), stroke.as_ref())
+                self.path(path, fill.as_ref(), stroke.as_ref());
             }
             // A kind of primitive this renderer does not know draws nothing.
             _ => {}

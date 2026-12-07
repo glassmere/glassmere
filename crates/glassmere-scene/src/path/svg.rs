@@ -28,6 +28,7 @@ impl Path {
     /// The point the next segment starts from: where the last one ended, or
     /// the start of the subpath after a `close`. `None` while the path has no
     /// point, such as an empty one.
+    #[must_use]
     pub fn current_point(&self) -> Option<Point> {
         let mut start = None;
         let mut current = None;
@@ -156,6 +157,10 @@ impl Path {
     /// let check = Path::from_svg_data("M4 12l5 5L20 6").unwrap();
     /// assert_eq!(check.bounds().width, 16.0);
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`SvgPathError`] saying where `data` stops being path data.
     pub fn from_svg_data(data: &str) -> Result<Self, SvgPathError> {
         Parser::new(data).run()
     }

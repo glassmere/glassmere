@@ -14,6 +14,11 @@
 //! Each glyph is `height` rows of `ceil(width / 8)` bytes, the leftmost pixel
 //! in the top bit, placed in the cell so that the baseline sits `ascent` rows
 //! from its top. Run `rustfmt` on the `.rs` output.
+#![expect(
+    clippy::print_stdout,
+    clippy::print_stderr,
+    reason = "a command line tool"
+)]
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::PathBuf;
@@ -71,6 +76,10 @@ fn main() {
     }
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "to be split, see docs/architecture.md"
+)]
 fn convert(input: &str, out_dir: &str, name: &str, ranges: &str) -> Result<(), String> {
     let wanted = parse_ranges(ranges)?;
     let source = fs::read_to_string(input).map_err(|error| format!("{input}: {error}"))?;

@@ -34,7 +34,7 @@ fn field_view(ui: &mut glassmere_core::Ui<'_>, text: &str) {
 
 fn run_fields(context: &mut Context, text: &str) {
     context.run(Size::new(600.0, 200.0), &mut MonospaceMeasurer, |ui| {
-        field_view(ui, text)
+        field_view(ui, text);
     });
 }
 
@@ -240,7 +240,7 @@ fn a_text_area_is_multiline_with_a_run_per_line_and_the_primary_selection() {
                     ..CodeEditorOptions::default()
                 },
                 |_| (),
-            )
+            );
         });
     };
     context.run(Size::new(600.0, 400.0), &mut MonospaceMeasurer, view);
@@ -303,7 +303,7 @@ fn run_long_area(context: &mut Context, document: &Rc<RefCell<TextDocument>>) {
                             ..CodeEditorOptions::default()
                         },
                         move |op| target.borrow_mut().apply(op),
-                    )
+                    );
                 });
             },
         );
@@ -548,7 +548,7 @@ fn expanded_state_reaches_combo_boxes_and_tree_rows_with_children() {
                         ..Default::default()
                     },
                     |_| (),
-                )
+                );
             });
         });
     };
@@ -874,12 +874,12 @@ fn a_view_that_overflows_sideways_reports_and_takes_horizontal_scrolling() {
                 ui.keyed("wide", |ui| {
                     ui.button(Button::new("Wide").enabled(true).style(sized(400.0, 30.0)))
                 });
-            })
+            });
         });
         ui.keyed("plain", |ui| {
             ui.scroll(sized(100.0, 60.0), |ui| {
                 ui.keyed("fits", |ui| ui.button("Fits"));
-            })
+            });
         });
     });
     let strip = context.find(&["strip"]).unwrap();
@@ -940,7 +940,7 @@ fn maps_stable_ids_disabled_state_scaled_bounds_and_scroll_actions() {
                     });
                     ui.keyed("active", |ui| ui.button("Active"));
                 },
-            )
+            );
         });
     });
     let disabled = context.find(&["list", "disabled"]).unwrap();

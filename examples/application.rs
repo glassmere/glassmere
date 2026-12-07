@@ -1,3 +1,4 @@
+#![expect(clippy::print_stdout, reason = "an example reports on standard output")]
 use glassmere::{
     App, AppOptions, Color, Command, DragPayload, DragSourceBuilder, DropKind, DropTargetBuilder,
     Effects, GridColumn, GridModel, GridMsg, GridState, ItemId, ItemOrder, Key, Label, Launch,
@@ -279,6 +280,10 @@ impl App for Application {
         }
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     fn view(&self, ui: &mut Ui<'_, Message>) {
         let muted = Style {
             font_size: Some(13.0),

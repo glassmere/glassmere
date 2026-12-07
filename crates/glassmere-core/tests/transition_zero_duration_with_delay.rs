@@ -18,7 +18,7 @@ fn frame_at(context: &mut Context, milliseconds: u64, color: Color, transition: 
         ui.keyed("box", |ui| {
             ui.label(
                 Label::new("x").style(Style::default().background(color).transition(transition)),
-            )
+            );
         });
     });
 }

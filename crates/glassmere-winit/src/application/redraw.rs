@@ -87,6 +87,10 @@ impl Application {
         }
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     pub(super) fn redraw(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
         self.follow_zoom();
         let Some(state) = self.state.as_mut() else {
@@ -151,10 +155,16 @@ impl Application {
         // lists them with their nodes. They are collected in debug builds.
         let diagnostics = self.context.diagnostics();
         for entry in diagnostics.iter().skip(self.diagnostics_seen) {
-            eprintln!(
-                "glassmere diagnostic: {:?} at `{}`: {}",
-                entry.kind, entry.path, entry.message
-            );
+            #[expect(
+                clippy::print_stderr,
+                reason = "diagnostics reach an app that collects no tracing events only this way"
+            )]
+            {
+                eprintln!(
+                    "glassmere diagnostic: {:?} at `{}`: {}",
+                    entry.kind, entry.path, entry.message
+                );
+            }
         }
         self.diagnostics_seen = diagnostics.len();
         self.images.request(&mut self.context, false);

@@ -62,7 +62,7 @@ pub use crate::widgets::dock::{DockOptions, DockPanel};
 /// What identifies a widget among its siblings from one declaration to
 /// the next.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[allow(
+#[expect(
     missing_docs,
     reason = "named only by the widgets crate, through `kernel`"
 )]
@@ -332,7 +332,7 @@ pub(crate) struct HostOutbox {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(
+#[expect(
     missing_docs,
     reason = "named only by the widgets crate, through `kernel`"
 )]
@@ -462,11 +462,11 @@ pub(crate) type MeasureFn<'a> =
 
 /// One declared widget with its children, as a view builds it; the tree
 /// reconciles its nodes against these after the declaration.
-#[allow(
+#[expect(
     missing_docs,
     reason = "named only by the widgets crate, through `kernel`"
 )]
-#[allow(
+#[expect(
     private_interfaces,
     reason = "only the widgets crate names it, through `kernel`"
 )]
@@ -495,6 +495,7 @@ impl Element {
     /// `control` and `text_field`) write every field themselves, so that no
     /// element is built only to have most of it replaced; they spell out
     /// these defaults and must be kept in step with them.
+    #[must_use]
     pub fn new(key: WidgetKey, kind: Kind) -> Self {
         Element {
             handler: None,
@@ -545,6 +546,7 @@ impl core::fmt::Debug for Response<'_> {
 impl Response<'_> {
     /// Whether the pointer is over the widget; the view is declared again
     /// when that changes.
+    #[must_use]
     pub fn hovered(&self) -> bool {
         self.observe();
         self.hovered
@@ -552,6 +554,7 @@ impl Response<'_> {
 
     /// Whether the widget is being held down, by pointer, touch or keyboard;
     /// the view is declared again when that changes.
+    #[must_use]
     pub fn pressed(&self) -> bool {
         self.observe();
         self.pressed
@@ -559,6 +562,7 @@ impl Response<'_> {
 
     /// Whether the widget has the keyboard; the view is declared again when
     /// that changes.
+    #[must_use]
     pub fn focused(&self) -> bool {
         self.observe();
         self.focused
@@ -644,11 +648,13 @@ pub struct Ui<'a, M: 'static = ()> {
 impl<'a, M: 'static> Ui<'a, M> {
     /// Design tokens of the active theme, for application-owned surfaces.
     #[track_caller]
+    #[must_use]
     pub fn theme(&self) -> &crate::Theme {
         self.context.theme()
     }
 
     /// The window's zoom, 1.0 at the system's scale; see `Effects::set_zoom`.
+    #[must_use]
     pub fn zoom(&self) -> f32 {
         self.context.zoom()
     }
@@ -665,6 +671,7 @@ impl<'a, M: 'static> Ui<'a, M> {
     ///
     /// Shaping costs time, so measure once and keep the answer when the text
     /// does not change.
+    #[must_use]
     pub fn measure_text(
         &self,
         text: &str,
@@ -674,6 +681,7 @@ impl<'a, M: 'static> Ui<'a, M> {
     }
 
     /// How big `text` is when it wraps at `width`.
+    #[must_use]
     pub fn measure_text_wrapped(
         &self,
         text: &str,
@@ -685,6 +693,7 @@ impl<'a, M: 'static> Ui<'a, M> {
 
     /// The text style the theme gives plain text: its size, family, weight
     /// and direction. Change what you need before measuring.
+    #[must_use]
     pub fn text_style(&self) -> glassmere_scene::TextStyle {
         self.context
             .base_text()
@@ -696,6 +705,7 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// without any.
     #[cfg(feature = "std")]
     #[track_caller]
+    #[must_use]
     pub fn opened_files(&self) -> &[std::path::PathBuf] {
         self.context.opened_files()
     }
@@ -1079,9 +1089,9 @@ impl<'a, M: 'static> Ui<'a, M> {
             pending_key: None,
             clicks: self.clicks,
             elements: self.context.take_spare(),
-            keys: Default::default(),
+            keys: Keys::default(),
             declared: None,
-            sites: Default::default(),
+            sites: Sites::default(),
             updates: self.updates,
             warnings: self.warnings,
             observed: self.observed,
@@ -1125,6 +1135,7 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// step a key and the kind declared under it last frame; none before
     /// the first frame that declared it.
     #[doc(hidden)]
+    #[must_use]
     pub fn node_under(&self, path: &[(&WidgetKey, Kind)]) -> Option<NodeId> {
         let mut parent = self.parent;
         for (key, kind) in path {
@@ -1135,12 +1146,14 @@ impl<'a, M: 'static> Ui<'a, M> {
 
     /// Whether the popup of the node `owner` is open.
     #[doc(hidden)]
+    #[must_use]
     pub fn popup_open(&self, owner: NodeId) -> bool {
         self.context.popup_of(owner).is_some()
     }
 
     /// The node `id` as a widget reads it, with the state it kept.
     #[doc(hidden)]
+    #[must_use]
     pub fn node_ref(&self, id: NodeId) -> Option<crate::widget_kind::NodeRef<'_>> {
         self.context.node_ref(id)
     }
@@ -1148,6 +1161,7 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// The text field `id`: its text, whether that is the user's typing,
     /// and whether it has focus.
     #[doc(hidden)]
+    #[must_use]
     pub fn field_state(&self, id: NodeId) -> Option<crate::tree::FieldState> {
         self.context.field_state(id)
     }
@@ -1155,6 +1169,7 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// Where the slider `id` has its thumb: the value it was declared with,
     /// or the one the user moved it to since.
     #[doc(hidden)]
+    #[must_use]
     pub fn slider_number(&self, id: NodeId) -> Option<f64> {
         self.context.slider_number(id)
     }
@@ -1162,6 +1177,7 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// What the user is typing into the text field `id` while it has focus,
     /// when that is not what the field was declared with.
     #[doc(hidden)]
+    #[must_use]
     pub fn field_draft(&self, id: NodeId) -> Option<String> {
         let state = self.context.field_state(id)?;
         (state.focused && state.draft).then_some(state.text)

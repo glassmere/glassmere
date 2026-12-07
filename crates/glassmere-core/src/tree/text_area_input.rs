@@ -64,7 +64,10 @@ impl AreaState {
 
 /// What a declaration needs to know about the previous frame.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(feature = "std"), allow(dead_code))]
+#[cfg_attr(
+    not(feature = "std"),
+    allow(dead_code, reason = "used only with the `std` feature")
+)]
 pub(crate) struct AreaView {
     pub scroll_y: f32,
     pub viewport: f32,
@@ -82,7 +85,10 @@ fn text_style(font_size: f32, base: Option<bool>) -> TextStyle {
 }
 
 impl Context {
-    #[cfg_attr(not(feature = "std"), allow(dead_code))]
+    #[cfg_attr(
+        not(feature = "std"),
+        allow(dead_code, reason = "used only with the `std` feature")
+    )]
     pub(crate) fn area_view(&self, id: NodeId) -> Option<AreaView> {
         let node = self.nodes.get(&id)?;
         Some(AreaView {
@@ -308,10 +314,10 @@ impl Context {
         let Some((byte, affinity)) = step else {
             // Leaving the line: its right end is the logical end only when LTR.
             return Some(TextOp::Move {
-                motion: if right != rtl_line {
-                    Motion::Right
-                } else {
+                motion: if right == rtl_line {
                     Motion::Left
+                } else {
+                    Motion::Right
                 },
                 select,
             });
@@ -338,6 +344,10 @@ impl Context {
         })
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     pub(super) fn text_area_event(&mut self, event: &Event) -> Option<bool> {
         match event {
             Event::PointerDown | Event::PointerDownWithShift => {
@@ -605,6 +615,10 @@ impl Context {
 
     /// Shapes the declared lines, sizes the gutter, keeps the primary caret in
     /// view horizontally and publishes the scroll range.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     pub(super) fn prepare_text_areas(&mut self, ids: &[NodeId], measurer: &mut impl TextMeasurer) {
         for id in ids.iter().copied() {
             // Operations still queued have not reached the document.

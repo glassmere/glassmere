@@ -138,10 +138,10 @@ impl App for Wall {
                                     })
                                     .transition(Transition::new(300).easing(Easing::EaseInOut)),
                             ),
-                        )
+                        );
                     });
                 }
-            })
+            });
         });
     }
 }

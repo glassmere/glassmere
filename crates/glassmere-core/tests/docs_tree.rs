@@ -47,10 +47,10 @@ fn dirty_view(
                         ui.label(Label::new("b").style(Style {
                             background,
                             ..Style::default()
-                        }))
+                        }));
                     });
                 },
-            )
+            );
         });
     }
 }
@@ -150,16 +150,16 @@ fn actions_report_whether_the_node_took_them() {
         ui.keyed("scroll", |ui| {
             ui.scroll(sized(200.0, 100.0), |ui| {
                 ui.keyed("tall", |ui| {
-                    ui.label(Label::new("").style(sized(10.0, 400.0)))
+                    ui.label(Label::new("").style(sized(10.0, 400.0)));
                 });
                 ui.keyed("top", |ui| ui.label("top"));
-            })
+            });
         });
         ui.keyed("button", |ui| ui.button("B"));
         ui.keyed("off", |ui| {
             ui.enabled(false, |ui| {
                 ui.button("D");
-            })
+            });
         });
         ui.keyed("field", |ui| {
             ui.text_input("Name", "text", |_| ());
@@ -241,7 +241,7 @@ fn list_view(state: &Lists, ui: &mut Ui<'_, Message<Lists>>) {
     ui.keyed("list", |ui| {
         ui.virtual_list(&Rows, &state.list, list_options(), |_| {
             act(|_: &mut Lists| {})
-        })
+        });
     });
 }
 
@@ -254,7 +254,7 @@ fn tree_view(state: &Trees, ui: &mut Ui<'_, Message<Trees>>) {
     ui.keyed("tree", |ui| {
         ui.tree_view(&state.tree, &state.list, list_options(), |_| {
             act(|_: &mut Trees| {})
-        })
+        });
     });
 }
 
@@ -369,7 +369,7 @@ fn grid_view(state: &Grid, ui: &mut Ui<'_, Message<Grid>>) {
             &state.grid,
             VirtualListOptions::default(),
             |_: GridMsg| act(|_: &mut Grid| {}),
-        )
+        );
     });
 }
 

@@ -5,7 +5,7 @@ use super::*;
 use alloc::format;
 use alloc::string::String;
 
-impl<'a, M: 'static> Ui<'a, M> {
+impl<M: 'static> Ui<'_, M> {
     /// A dialog layer over the whole window while `open`. Modal dialogs paint
     /// a scrim, block pointer and wheel input behind them and trap Tab; focus
     /// moves inside on open and returns to the previously focused node on

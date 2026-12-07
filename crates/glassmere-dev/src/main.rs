@@ -4,6 +4,7 @@
 //! rebuilds it. After a successful build the running app is asked to stop
 //! (it saves its state through `App::save_state`), and the new build starts
 //! where the previous one was. A failed build leaves the running app alone.
+#![expect(clippy::print_stderr, reason = "a command line tool")]
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitCode, Stdio};
@@ -146,25 +147,43 @@ fn start(executable: &Path, options: &Options, state: &Path, stop: &Path) -> Opt
             eprintln!(
                 "glassmere-dev: cannot start {}: {error}",
                 executable.display()
-            )
+            );
         })
         .ok()
 }
 
 /// Asks the app to save and exit, and kills it if it does not.
 fn stop(child: &mut Child, stop_file: &Path) {
-    let _ = std::fs::write(stop_file, "stop");
+    if let Err(error) = std::fs::write(stop_file, "stop") {
+        eprintln!("glassmere-dev: cannot ask the app to stop: {error}");
+    }
     let deadline = Instant::now() + STOP_TIMEOUT;
     while Instant::now() < deadline {
         if matches!(child.try_wait(), Ok(Some(_))) {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "a stop file that is already gone is fine"
+            )]
             let _ = std::fs::remove_file(stop_file);
             return;
         }
         std::thread::sleep(Duration::from_millis(50));
     }
     eprintln!("glassmere-dev: the app did not stop in time; its state may be stale");
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the app may have exited already"
+    )]
     let _ = child.kill();
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the app may have exited already"
+    )]
     let _ = child.wait();
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "a stop file that is already gone is fine"
+    )]
     let _ = std::fs::remove_file(stop_file);
 }
 
@@ -211,10 +230,18 @@ fn main() -> ExitCode {
         }
         child = start(&executable, &options, &state_file, &stop_file);
     };
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "a state directory left behind is harmless"
+    )]
     let _ = std::fs::remove_dir_all(&directory);
     ExitCode::from(u8::try_from(code).unwrap_or(1))
 }
 
+#[expect(
+    clippy::let_underscore_must_use,
+    reason = "cleanup of a scratch directory that may not exist"
+)]
 #[cfg(test)]
 mod tests {
     use super::*;

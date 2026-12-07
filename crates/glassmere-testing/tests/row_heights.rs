@@ -119,7 +119,7 @@ impl App for Lists {
 
     fn view(&self, ui: &mut Ui<'_, Msg>) {
         ui.keyed("list", |ui| {
-            ui.virtual_list(&self.model, &self.state, options(), Msg::Select)
+            ui.virtual_list(&self.model, &self.state, options(), Msg::Select);
         });
     }
 }
@@ -419,7 +419,7 @@ impl App for Grid {
 
     fn view(&self, ui: &mut Ui<'_, Msg>) {
         ui.keyed("grid", |ui| {
-            ui.data_grid(&self.model, &self.state, options(), Msg::Select)
+            ui.data_grid(&self.model, &self.state, options(), Msg::Select);
         });
     }
 }
@@ -459,7 +459,7 @@ impl App for Outline {
 
     fn view(&self, ui: &mut Ui<'_, Msg>) {
         ui.keyed("tree", |ui| {
-            ui.tree_view(&self.model, &self.state, options(), Msg::Select)
+            ui.tree_view(&self.model, &self.state, options(), Msg::Select);
         });
     }
 }

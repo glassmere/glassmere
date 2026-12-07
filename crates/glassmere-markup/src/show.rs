@@ -170,7 +170,7 @@ impl<M: 'static> Shower<'_, M> {
         for property in &element.properties {
             match &property.kind {
                 PropertyKind::Event { name: sent, args } if property.name == name => {
-                    event.name = sent.clone();
+                    event.name.clone_from(sent);
                     event.args = args.iter().map(|arg| self.scope.eval(arg)).collect();
                 }
                 PropertyKind::Bind(path) if bound => event.bind = Some(path.join(".")),
@@ -198,6 +198,10 @@ impl<M: 'static> Shower<'_, M> {
                 let mut style = ui.class(class);
                 for property in &element.properties {
                     if matches!(property.kind, PropertyKind::Style) {
+                        #[expect(
+                            clippy::let_underscore_must_use,
+                            reason = "fixed properties were checked when the file was parsed"
+                        )]
                         let _ = style.set_property(&property.name, &property.value);
                     }
                 }
@@ -285,6 +289,10 @@ impl<M: 'static> Shower<'_, M> {
         self.scope.locals = outer;
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     fn widget(&mut self, ui: &mut Ui<'_, M>, element: &Element) {
         let style = self.style(ui, element);
         let text = self.text(element);

@@ -32,6 +32,10 @@ impl App for Layout {
         }
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     fn view(&self, ui: &mut Ui<'_, Msg>) {
         let theme = ui.theme().clone();
         let heading = Style::default().font_weight(700);
@@ -112,7 +116,7 @@ impl App for Layout {
                     ui.keyed(format!("card-{index}"), |ui| {
                         ui.container(card.clone(), |ui| {
                             ui.label(format!("Card {index}"));
-                        })
+                        });
                     });
                 }
                 let spanning = card
@@ -143,7 +147,7 @@ impl App for Layout {
                     ui.keyed(name, |ui| {
                         ui.container(card.clone().area_name(name.to_owned()), |ui| {
                             ui.label(name);
-                        })
+                        });
                     });
                 }
             });
@@ -168,7 +172,7 @@ impl App for Layout {
                     ui.keyed(format!("tile-{index}"), |ui| {
                         ui.container(card.clone(), |ui| {
                             ui.label(format!("Tile {index}"));
-                        })
+                        });
                     });
                 }
             });
@@ -196,7 +200,7 @@ impl App for Layout {
                     ui.keyed(format!("packed-{index}"), |ui| {
                         ui.container(style, |ui| {
                             ui.label(format!("{index} · span {span}"));
-                        })
+                        });
                     });
                 }
             });
@@ -263,7 +267,7 @@ impl App for Layout {
                             ui.container(
                                 Style::default().padding(6.0).radius(6.0).border(1.0),
                                 |ui| ui.label(tag),
-                            )
+                            );
                         });
                     }
                 },
@@ -281,7 +285,7 @@ impl App for Layout {
                     ui.keyed(format!("ratio-{index}"), |ui| {
                         ui.container(ratio_card.clone().width(Length::Percent(share)), |ui| {
                             ui.label(format!("{:.0}% → 16:9", share * 100.0));
-                        })
+                        });
                     });
                 }
             });
@@ -321,7 +325,7 @@ impl App for Layout {
                         ui.keyed(format!("card-{index}"), |ui| {
                             ui.container(strip_card.clone(), |ui| {
                                 ui.label(format!("Card {index}"));
-                            })
+                            });
                         });
                     }
                 });

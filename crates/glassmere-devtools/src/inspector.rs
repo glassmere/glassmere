@@ -100,6 +100,7 @@ const ACCENT: Color = Color::rgb(103, 232, 206);
 
 impl Inspector {
     /// An inspector that opens on `tab`.
+    #[must_use]
     pub fn showing(tab: Tab) -> Self {
         Self {
             tab,
@@ -108,6 +109,7 @@ impl Inspector {
     }
 
     /// The node selected in the Tree and Accessibility tabs, if any.
+    #[must_use]
     pub fn selected(&self) -> Option<NodeId> {
         self.tree.selected().map(|id| NodeId(id.0))
     }
@@ -206,7 +208,7 @@ impl Inspector {
                         font_size: Some(14.0),
                         font_weight: Some(700),
                         ..Style::default()
-                    }))
+                    }));
                 });
                 if !model.warnings.is_empty() {
                     let warnings = format!("Style warnings: {}", model.warnings.join("; "));
@@ -217,7 +219,7 @@ impl Inspector {
                             width: Length::Percent(1.0),
                             wrap: TextWrap::Word,
                             ..Style::default()
-                        }))
+                        }));
                     });
                 }
                 self.tab_strip(ui, model);
@@ -231,7 +233,7 @@ impl Inspector {
                         ui.keyed("repaints", |ui| {
                             ui.checkbox("Repaints", self.show_repaints, InspectorMsg::Repaints)
                         });
-                    })
+                    });
                 });
                 match self.tab {
                     Tab::Tree | Tab::Accessibility => {
@@ -244,7 +246,7 @@ impl Inspector {
                     Tab::State => state_tab(ui, model, &mono),
                     Tab::Frames => self.frames_tab(ui, model, &mono, list_height),
                 }
-            })
+            });
         });
     }
 
@@ -274,7 +276,7 @@ impl Inspector {
                         .on_click(InspectorMsg::Tab(tab));
                     ui.keyed(format!("{tab:?}"), |ui| ui.button(button));
                 }
-            })
+            });
         });
     }
 
@@ -282,6 +284,7 @@ impl Inspector {
     /// scene: the damage regions and repainted nodes the toggles ask for, and an
     /// outline 2 logical pixels thick around the selected node whether or not
     /// they are on.
+    #[must_use]
     pub fn overlay(&self, model: &InspectorModel) -> Vec<Primitive> {
         let mut out = Vec::new();
         if self.show_damage {

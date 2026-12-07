@@ -11,7 +11,8 @@
     unused_variables,
     unused_mut,
     clippy::redundant_closure,
-    clippy::single_match
+    clippy::single_match,
+    reason = "the snippets are compiled as the docs show them, with what they leave unused"
 )]
 use glassmere::fluent::FluentMessages;
 use glassmere::markup::{LiveMarkup, Markup, MarkupEvent, Value, Values};

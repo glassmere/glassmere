@@ -25,6 +25,7 @@ pub enum Value {
 
 impl Value {
     /// `None`, `false`, zero, and empty text and lists are false.
+    #[must_use]
     pub fn truthy(&self) -> bool {
         match self {
             Self::None => false,
@@ -39,6 +40,7 @@ impl Value {
     /// The number this is. A boolean is 1 or 0, and text is read as Rust reads an
     /// `f64` after trimming white space. Anything else, and text that is not a
     /// number, has none.
+    #[must_use]
     pub fn number(&self) -> Option<f64> {
         match self {
             Self::Number(value) => Some(*value),
@@ -49,6 +51,7 @@ impl Value {
     }
 
     /// The items of a list. Any other value has none.
+    #[must_use]
     pub fn list(&self) -> &[Value] {
         match self {
             Self::List(items) => items,
@@ -57,6 +60,7 @@ impl Value {
     }
 
     /// The field of a record, or the item of a list when `name` is an index.
+    #[must_use]
     pub fn field(&self, name: &str) -> Option<&Value> {
         match self {
             Self::Record(fields) => fields.get(name),
@@ -155,6 +159,7 @@ impl<T: Into<Value>> From<Option<T>> for Value {
 macro_rules! number {
     ($($type:ty),*) => {$(
         impl From<$type> for Value {
+            #[allow(clippy::cast_lossless, reason = "not every type here has a `From` for `f64`")]
             fn from(value: $type) -> Self {
                 Self::Number(value as f64)
             }
@@ -172,6 +177,7 @@ pub struct Values {
 
 impl Values {
     /// No values.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -192,6 +198,7 @@ impl Values {
     /// The value at `path`, written as in [`Values::set`]: `a.b` is the field `b`
     /// of `a`, `a.0` the first item of the list `a`. `None` when any part of the
     /// path is missing.
+    #[must_use]
     pub fn get(&self, path: &str) -> Option<&Value> {
         path.split('.')
             .try_fold(&self.root, |value, name| value.field(name))

@@ -14,7 +14,7 @@ fn a_given_height_sets_the_width_and_opacity_fades_the_image() {
             ui.image(
                 &image,
                 ImageOptions::new("").style(Style::default().height(Length::Px(30.0)).opacity(0.5)),
-            )
+            );
         });
     });
     let bounds = context
@@ -35,7 +35,7 @@ fn a_given_height_sets_the_width_and_opacity_fades_the_image() {
                     aspect_ratio: Some(1.0),
                     ..Style::default()
                 }),
-            )
+            );
         });
     });
     let bounds = context

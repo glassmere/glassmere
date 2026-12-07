@@ -52,6 +52,7 @@ impl Tab {
     }
 
     /// Sets the picture before the label.
+    #[must_use]
     pub fn icon(mut self, icon: crate::Icon) -> Self {
         self.icon = Some(icon);
         self
@@ -74,6 +75,7 @@ pub struct TabStyle {
 impl TabStyle {
     /// A tab style from the style of every tab and the style of the selected
     /// one.
+    #[must_use]
     pub fn new(tab: Style, active: Style) -> Self {
         Self { tab, active }
     }
@@ -89,7 +91,7 @@ pub(crate) struct TabsExtra<'a, M> {
     pub(crate) style: Option<&'a crate::TabStyle>,
 }
 
-impl<'a, M: 'static> Ui<'a, M> {
+impl<M: 'static> Ui<'_, M> {
     /// A tab strip over one panel, showing tab `selected`. Clicking or
     /// Arrow/Home/End on the focused tab sends `on_select(index)`; only the
     /// selected tab is in the Tab order, and Tab moves on into the panel.
@@ -168,6 +170,10 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// id of the panel it shows: the panel then stretches over the parent's
     /// remaining height, and follows the dock panel when the dock moves it.
     #[track_caller]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     pub(crate) fn tabs_with(
         &mut self,
         selected: usize,

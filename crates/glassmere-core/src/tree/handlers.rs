@@ -128,6 +128,10 @@ impl Context {
     /// Turns what reached the nodes since the last frame into messages, in
     /// the order it arrived, through each node's handler. What reached a
     /// node without one stays where the declaration reads it.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     pub(crate) fn resolve<M: Clone + 'static>(&mut self, out: &mut Vec<M>) {
         self.text_typed.clear();
         self.flush_grid_pending();
@@ -356,10 +360,10 @@ impl Context {
         let drafting = *draft || text != *value;
         let typed = drafting.then(|| options.parse_in(self, &text)).flatten();
         let base = typed.unwrap_or(declared);
-        let next = if steps != 0.0 {
-            options.constrain(base + steps * options.step)
-        } else {
+        let next = if steps == 0.0 {
             base
+        } else {
+            options.constrain(base + steps * options.step)
         };
         if next != declared || (mixed && (typed.is_some() || steps != 0.0)) {
             out.push(on(next));
@@ -375,7 +379,7 @@ impl Context {
             ..
         } = &mut node.control
         {
-            *value = shown.clone();
+            value.clone_from(&shown);
             number.value = next;
             *draft = false;
         }

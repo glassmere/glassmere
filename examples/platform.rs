@@ -12,6 +12,7 @@
 //! cargo run -p glassmere-examples --example platform --features platform -- --separate-menu
 //! cargo run -p glassmere-examples --example platform --features platform -- --native-menu
 //! ```
+#![expect(clippy::print_stdout, reason = "an example reports on standard output")]
 use glassmere::{
     App, AppBar, AppOptions, Color, Command, Effects, FileRequest, Image, Label, Length, Menu,
     MenuEntry, Notification, Shortcut, Size, Style, TextWrap, Toast, Tray, Ui, WindowCommand,
@@ -196,6 +197,10 @@ impl App for Platform {
         false
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     fn view(&self, ui: &mut Ui<'_, Msg>) {
         if self.smoke {
             ui.request_redraw();
@@ -304,7 +309,7 @@ impl App for Platform {
                             wrap: TextWrap::Word,
                             ..Style::default()
                         }),
-                    )
+                    );
                 });
             }
             ui.label(format!("Notifications posted: {}", self.said));

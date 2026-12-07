@@ -22,11 +22,11 @@ fn row(parent: Style, child: impl Fn() -> Style) -> Context {
                     |ui| {
                         for name in ["a", "b", "c"] {
                             ui.keyed(name, |ui| {
-                                ui.container(child().width(Length::Px(100.0)), |_| {})
+                                ui.container(child().width(Length::Px(100.0)), |_| {});
                             });
                         }
                     },
-                )
+                );
             });
         },
     );

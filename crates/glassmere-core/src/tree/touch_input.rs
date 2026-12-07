@@ -168,6 +168,7 @@ impl GestureResponse {
     /// Whether anything moved, scaled or turned: a pan other than zero, a
     /// `scale` other than 1 or a `rotation` other than zero. Taps, swipes and
     /// `pressure` are not counted.
+    #[must_use]
     pub fn changed(&self) -> bool {
         self.pan_x != 0.0 || self.pan_y != 0.0 || self.scale != 1.0 || self.rotation != 0.0
     }

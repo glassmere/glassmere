@@ -60,10 +60,10 @@ impl App for Page {
                             &self.state,
                             VirtualListOptions::default().filling(),
                             Msg::Grid,
-                        )
+                        );
                     });
                 },
-            )
+            );
         });
     }
 }

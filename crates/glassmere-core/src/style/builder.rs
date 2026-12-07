@@ -213,6 +213,7 @@ impl Style {
     /// How far the content starts inside the box: `padding` and `border`,
     /// which both take room. A negative `padding` or `border` counts as 0. It
     /// does not see `padding_sides` or `border_sides`.
+    #[must_use]
     pub fn inset(&self) -> f32 {
         self.padding.max(0.0) + self.border.max(0.0)
     }

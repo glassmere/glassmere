@@ -8,6 +8,10 @@ use crate::{
 use glassmere_scene::Color;
 
 impl Renderer {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     pub(super) fn draw(
         &mut self,
         device: &wgpu::Device,

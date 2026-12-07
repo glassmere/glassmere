@@ -62,7 +62,7 @@ impl App for Probe {
     ) -> bool {
         self.asked.push(window);
         if self.keep {
-            self.second = Some(effects.open_window(Default::default()));
+            self.second = Some(effects.open_window(glassmere_core::WindowRequest::default()));
         }
         !self.keep
     }
@@ -73,7 +73,7 @@ impl App for Probe {
 
     fn window_closed(&mut self, window: AppWindow, effects: &mut Effects<'_, Msg>) {
         self.gone.push(window);
-        self.second = Some(effects.open_window(Default::default()));
+        self.second = Some(effects.open_window(glassmere_core::WindowRequest::default()));
     }
 
     fn view(&self, ui: &mut Ui<'_, Msg>) {

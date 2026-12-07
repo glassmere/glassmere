@@ -70,7 +70,11 @@ impl Application {
     /// Tells the source of a system drag how it ended, once that is known.
     fn poll_os_drag(&mut self) {
         use std::sync::mpsc::TryRecvError;
-        let outcome = match self.os_drag.as_ref().map(|done| done.try_recv()) {
+        let outcome = match self
+            .os_drag
+            .as_ref()
+            .map(std::sync::mpsc::Receiver::try_recv)
+        {
             None | Some(Err(TryRecvError::Empty)) => return,
             Some(Ok(outcome)) => outcome,
             Some(Err(TryRecvError::Disconnected)) => glassmere_core::DragOutcome::Cancelled,
@@ -155,6 +159,10 @@ impl Application {
         self.state = None;
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     pub(crate) fn window_event(&mut self, event_loop: &ActiveEventLoop, event: WindowEvent) {
         let Some(state) = self.state.as_mut() else {
             return;
@@ -354,7 +362,7 @@ impl Application {
                     self.input(Event::Text(TextEdit::CancelComposition));
                 }
                 Ime::Preedit(text, selection) => {
-                    self.input(Event::Text(TextEdit::Preedit { text, selection }))
+                    self.input(Event::Text(TextEdit::Preedit { text, selection }));
                 }
                 Ime::Commit(text) => self.input(Event::Text(TextEdit::Commit(text))),
             },

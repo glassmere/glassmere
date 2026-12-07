@@ -35,6 +35,7 @@ pub struct Shortcut {
 }
 impl Shortcut {
     /// Ctrl on Windows/Linux, Command on macOS.
+    #[must_use]
     pub fn primary(character: char) -> Self {
         Self {
             key: ShortcutKey::Character(character.to_ascii_lowercase()),
@@ -46,6 +47,7 @@ impl Shortcut {
     }
 
     /// How a menu writes it: `Ctrl+Shift+S`.
+    #[must_use]
     pub fn describe(&self) -> String {
         let mut text = String::new();
         for (held, name) in [
@@ -86,6 +88,7 @@ impl Shortcut {
 /// that ends with `..Command::default()`, so that a later release can add a
 /// field without breaking it.
 #[derive(Clone, Debug, PartialEq)]
+#[must_use]
 pub struct Command {
     /// Identity for binding overrides (`Effects::set_binding`) and for
     /// `Event::Command`, which a menu pick sends. Labels are translated; this

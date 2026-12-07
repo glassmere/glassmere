@@ -87,12 +87,14 @@ struct Widest {
 
 impl TextDocument {
     /// An empty document with a caret at its start.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Line endings are normalized to `\n` inside the document; `text` writes
     /// `\r\n` back when the source used it.
+    #[must_use]
     pub fn from_text(text: &str) -> Self {
         let crlf = text.contains("\r\n");
         Self {
@@ -217,6 +219,10 @@ impl TextDocument {
         }
         // A width counted for another tab width stays until the next edit
         // drops it; the answer is right either way.
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "a width that is already cached stays; the answer is right either way"
+        )]
         let _ = self.widest.set(Widest {
             line: widest,
             columns: most,
@@ -283,6 +289,10 @@ impl TextDocument {
             }
         };
         if let Some(updated) = updated {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "`take` emptied the cell, so the set cannot fail"
+            )]
             let _ = self.widest.set(updated);
         }
     }
@@ -527,7 +537,7 @@ impl TextDocument {
             for (old, new) in last.edits.iter_mut().zip(&recorded) {
                 old.inserted.push_str(&new.inserted);
             }
-            last.after = self.selections.clone();
+            last.after.clone_from(&self.selections);
         } else {
             self.undo.push_back(Transaction {
                 edits: recorded,
@@ -614,7 +624,7 @@ impl TextDocument {
             *selection = Selection::caret(selection.cursor - 1);
         }
         if let Some(last) = self.undo.back_mut() {
-            last.after = self.selections.clone();
+            last.after.clone_from(&self.selections);
         }
         changed
     }
@@ -746,7 +756,7 @@ impl TextDocument {
                 *selection = Selection::caret(selection.cursor - back);
             }
             if let Some(last) = self.undo.back_mut() {
-                last.after = self.selections.clone();
+                last.after.clone_from(&self.selections);
             }
         }
         changed
@@ -816,7 +826,7 @@ impl TextDocument {
             .collect();
         self.merge_selections(None);
         if let Some(last) = self.undo.back_mut() {
-            last.after = self.selections.clone();
+            last.after.clone_from(&self.selections);
         }
         changed
     }
@@ -1057,6 +1067,11 @@ impl TextDocument {
     /// Every match of a regular expression, ascending, as char ranges, or why
     /// the pattern could not be used. A match may cross lines, and `^` and `$`
     /// match at the edges of lines.
+    ///
+    /// # Errors
+    ///
+    /// Returns the reason as text when the pattern is not a valid regular
+    /// expression, or when the `regex` feature is off.
     pub fn find_all_regex(
         &self,
         pattern: &str,

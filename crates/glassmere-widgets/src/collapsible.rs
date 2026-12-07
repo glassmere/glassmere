@@ -17,6 +17,7 @@ use glassmere_scene::{Primitive, Scene};
 /// `Collapsible::new("Advanced")`; the label is written in the header and is
 /// its accessible name.
 #[derive(Clone, Debug, Default)]
+#[must_use]
 pub struct Collapsible {
     label: String,
     style: Option<Style>,
@@ -51,8 +52,8 @@ from_text!(Collapsible);
 /// [`Ui::tabs`]. The header is a button that reports whether it is
 /// expanded.
 #[track_caller]
-pub(crate) fn collapsible<'a, M: 'static>(
-    ui: &mut Ui<'a, M>,
+pub(crate) fn collapsible<M: 'static>(
+    ui: &mut Ui<'_, M>,
     section: impl Into<Collapsible>,
     open: bool,
     on_toggle: impl Fn(bool) -> M + 'static,

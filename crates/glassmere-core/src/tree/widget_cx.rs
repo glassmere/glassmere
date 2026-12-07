@@ -15,7 +15,7 @@ pub struct NodeRef<'a> {
     node: &'a Node,
 }
 
-#[allow(
+#[expect(
     missing_docs,
     reason = "named only by the widgets crate, through `kernel`"
 )]
@@ -25,21 +25,25 @@ impl<'a> NodeRef<'a> {
         Some(Self { context, id, node })
     }
 
+    #[must_use]
     pub fn id(&self) -> NodeId {
         self.id
     }
 
+    #[must_use]
     pub fn parent(&self) -> Option<NodeRef<'a>> {
         Self::new(self.context, self.node.parent?)
     }
 
     /// The child declared under the key `name`, such as `"$grid"`.
+    #[must_use]
     pub fn child(&self, name: &str) -> Option<NodeRef<'a>> {
         let id = *self.node.children_by_key.get(&WidgetKey::named(name))?;
         Self::new(self.context, id)
     }
 
     /// The child at `index`, in declaration order.
+    #[must_use]
     pub fn nth_child(&self, index: usize) -> Option<NodeRef<'a>> {
         Self::new(self.context, *self.node.children.get(index)?)
     }
@@ -53,28 +57,34 @@ impl<'a> NodeRef<'a> {
             .filter_map(move |id| Self::new(context, *id))
     }
 
+    #[must_use]
     pub fn kind(&self) -> Kind {
         self.node.kind
     }
 
+    #[must_use]
     pub fn enabled(&self) -> bool {
         self.node.enabled
     }
 
+    #[must_use]
     pub fn bounds(&self) -> Rect {
         self.node.bounds
     }
 
     /// The corner radius its style gives it.
+    #[must_use]
     pub fn radius(&self) -> f32 {
         self.node.style.radius
     }
 
+    #[must_use]
     pub fn rtl(&self) -> bool {
         self.node.resolved.rtl()
     }
 
     /// The widget the node holds, when it is a `T`.
+    #[must_use]
     pub fn widget<T: 'static>(&self) -> Option<&'a T> {
         match &self.node.control {
             Control::Widget(widget) => (widget.as_ref() as &dyn Any).downcast_ref::<T>(),
@@ -83,22 +93,26 @@ impl<'a> NodeRef<'a> {
     }
 
     /// What a widget kept on the node with [`InputCx::set_state`].
+    #[must_use]
     pub fn state<T: 'static>(&self) -> Option<&'a T> {
         self.context.widget_state(self.id)
     }
 
     /// Whether the popup the node owns is open.
+    #[must_use]
     pub fn popup_open(&self) -> bool {
         self.context.popup_of(self.id).is_some()
     }
 
     /// Whether the focus came to the node quietly, from a press that shows
     /// no ring, rather than from the keyboard.
+    #[must_use]
     pub fn quiet(&self) -> bool {
         self.context.focus.quiet == Some(self.id)
     }
 
     /// Whether the node holds the focus.
+    #[must_use]
     pub fn focused(&self) -> bool {
         self.context.focus.current == Some(self.id)
     }
@@ -130,7 +144,7 @@ impl Context {
 
     /// Asks the widget of `id` to answer a click; see [`WidgetKind::activate`].
     pub(super) fn widget_activate(&mut self, id: NodeId) -> Option<bool> {
-        self.with_widget(id, |widget, cx| widget.activate(cx))
+        self.with_widget(id, super::super::widget_kind::WidgetKind::activate)
             .flatten()
     }
 
@@ -221,17 +235,24 @@ pub struct InputCx<'a> {
     id: NodeId,
 }
 
-#[allow(
+#[expect(
     missing_docs,
     reason = "named only by the widgets crate, through `kernel`"
 )]
 impl InputCx<'_> {
     /// The node whose widget is answering.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the node is no longer in the tree, which cannot happen while
+    /// its widget is answering.
+    #[must_use]
     pub fn this(&self) -> NodeRef<'_> {
         self.node(self.id)
             .expect("the widget's node is in the tree")
     }
 
+    #[must_use]
     pub fn node(&self, id: NodeId) -> Option<NodeRef<'_>> {
         NodeRef::new(self.context, id)
     }

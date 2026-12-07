@@ -19,7 +19,7 @@ fn show(context: &mut Context, text: &str, width: f32, overflow: TextOverflow) {
                             .width(Length::Px(width))
                             .text_overflow(overflow),
                     ),
-                )
+                );
             });
         },
     );

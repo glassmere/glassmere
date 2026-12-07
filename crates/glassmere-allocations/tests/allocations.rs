@@ -1,6 +1,6 @@
 //! What a batch allocates, counted per thread by a global allocator of its
 //! own, so the tests of this binary do not count each other.
-#![allow(unsafe_code)]
+#![allow(unsafe_code, reason = "a counting global allocator is an unsafe impl")]
 use glassmere_core::app::{Action as Change, bind};
 use glassmere_core::{
     Action, App, AppDriver, Block, BlockKind, Button, Context, Effects, Event, FrameStats, Label,
@@ -23,6 +23,10 @@ thread_local! {
 // thread-local `Cell`, which does not allocate.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the counter may be gone while a thread ends"
+        )]
         let _ = ALLOCATIONS.try_with(|count| count.set(count.get() + 1));
         // SAFETY: the caller's contract is the one `System` needs.
         unsafe { System.alloc(layout) }
@@ -32,6 +36,10 @@ unsafe impl GlobalAlloc for Counting {
         unsafe { System.dealloc(ptr, layout) }
     }
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the counter may be gone while a thread ends"
+        )]
         let _ = ALLOCATIONS.try_with(|count| count.set(count.get() + 1));
         // SAFETY: as above.
         unsafe { System.realloc(ptr, layout, new_size) }

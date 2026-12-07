@@ -95,6 +95,7 @@ pub struct EventArea {
 
 impl EventArea {
     /// An area that watches pointer events only.
+    #[must_use]
     pub fn pointer() -> Self {
         Self {
             pointer: true,
@@ -103,6 +104,7 @@ impl EventArea {
     }
 
     /// An area that watches keys and typed text only.
+    #[must_use]
     pub fn keyboard() -> Self {
         Self {
             keyboard: true,
@@ -111,6 +113,7 @@ impl EventArea {
     }
 
     /// An area that watches scrolling only.
+    #[must_use]
     pub fn scroll() -> Self {
         Self {
             scroll: true,
@@ -119,6 +122,7 @@ impl EventArea {
     }
 
     /// An area that watches pointer, keyboard and scroll events.
+    #[must_use]
     pub fn all() -> Self {
         Self {
             pointer: true,
@@ -129,6 +133,7 @@ impl EventArea {
     }
 
     /// Before the widgets inside, so that consuming keeps it from them.
+    #[must_use]
     pub fn capturing(mut self) -> Self {
         self.capture = true;
         self
@@ -140,6 +145,7 @@ impl EventArea {
     /// the widgets inside it and from every area that does not capture, except
     /// `Tab` and `Escape`; and a capturing area that is itself a widget of the
     /// application's own (`Ui::widget`) keeps no pointer event from anything.
+    #[must_use]
     pub fn consuming(mut self) -> Self {
         self.consume = true;
         self

@@ -43,6 +43,7 @@ pub const DEFAULT_SWATCHES: [Color; 12] = [
 /// `ui.color_picker("Accent", ..)` is the short form of
 /// `ColorPicker::new("Accent")`.
 #[derive(Clone, Debug, PartialEq)]
+#[must_use]
 pub struct ColorPicker {
     label: String,
     alpha: bool,
@@ -130,8 +131,12 @@ fn from_hsv(hue: f64, saturation: f64, value: f64, alpha: u8) -> Color {
 }
 
 #[track_caller]
-pub(crate) fn color_picker<'a, M: 'static>(
-    ui: &mut Ui<'a, M>,
+#[expect(
+    clippy::too_many_lines,
+    reason = "to be split, see docs/architecture.md"
+)]
+pub(crate) fn color_picker<M: 'static>(
+    ui: &mut Ui<'_, M>,
     picker: impl Into<ColorPicker>,
     color: Color,
     on_change: impl Fn(Color) -> M + 'static,
@@ -203,7 +208,7 @@ pub(crate) fn color_picker<'a, M: 'static>(
                             ui.tooltip(swatch.hex());
                         });
                     }
-                })
+                });
             });
         }
         let sliders: [(&str, &str, f64, f64); 4] = [
@@ -269,7 +274,7 @@ pub(crate) fn color_picker<'a, M: 'static>(
                             ..Style::default()
                         },
                         |_| {},
-                    )
+                    );
                 });
                 // What was typed stays while the field has focus, whether
                 // or not it is a colour yet; leaving the field drops it.

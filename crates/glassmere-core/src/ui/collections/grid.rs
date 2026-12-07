@@ -25,7 +25,7 @@ use alloc::string::String;
 use alloc::string::ToString;
 use alloc::vec::Vec;
 
-impl<'a, Msg: 'static> Ui<'a, Msg> {
+impl<Msg: 'static> Ui<'_, Msg> {
     /// A virtual grid whose changes are sent as [`GridMsg`]s, shown from
     /// `state`, which the view does not change. Dragging a header's end edge
     /// sends `ResizeColumn`, a header clicked sends `Sort`, a header dropped
@@ -47,6 +47,10 @@ impl<'a, Msg: 'static> Ui<'a, Msg> {
     /// Messages that follow a commit (the edit itself, the move to the next
     /// row) are sent one batch later.
     #[track_caller]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     pub fn data_grid(
         &mut self,
         model: &impl GridModel,
@@ -519,6 +523,10 @@ struct GridParts<'g, Msg> {
 
 /// The header row: for each column a sort button that is also a drag source
 /// and a drop target for reordering, a resize handle, and a context menu.
+#[expect(
+    clippy::too_many_lines,
+    reason = "to be split, see docs/architecture.md"
+)]
 fn grid_header<Msg: 'static>(
     ui: &mut Ui<'_, Msg>,
     parts: &GridParts<'_, Msg>,

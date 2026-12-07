@@ -54,7 +54,7 @@ impl App for Chrome {
                     ui.keyed("gap", |ui| ui.container(Style::default().grow(1.0), |_| {}));
                     ui.keyed("buttons", |ui| ui.window_buttons(Msg::Window));
                 },
-            )
+            );
         });
         ui.keyed("body", |ui| ui.label("Content"));
         ui.keyed("edges", |ui| ui.resize_frame(6.0));

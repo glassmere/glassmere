@@ -688,6 +688,10 @@ impl<'s> Parser<'s> {
         }
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     fn element(&mut self, start: usize, name: &'s str) -> Res<Element> {
         let (line, _) = self.place(start);
         let (kind_name, class) = match name.split_once('.') {
@@ -974,6 +978,10 @@ impl<'s> Parser<'s> {
         self.primary()
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     fn primary(&mut self) -> Res<Expr> {
         let start = self.pos;
         match self.peek() {
