@@ -1182,7 +1182,10 @@ fn is_property_knows_the_names_set_property_accepts_whatever_the_value() {
         " padding ",
     ] {
         assert!(Style::is_property(name), "{name}");
-        let error = Style::default().set_property(name, "!").unwrap_err();
+        let error = Style::default()
+            .set_property(name, "!")
+            .unwrap_err()
+            .to_string();
         assert!(
             !error.contains("unknown") && !error.contains("cannot set"),
             "{name}: {error}"

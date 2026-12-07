@@ -3,7 +3,7 @@
 
 use super::LayerTexture;
 use crate::{
-    RenderResult, Renderer,
+    RenderError, RenderResult, Renderer,
     recording::{Draw, Recording, Surface, scissor},
     vertex::{UNIT_QUAD, Vertex},
 };
@@ -52,15 +52,17 @@ impl Renderer {
                 Some(texture) => &self.pool[texture].viewport,
                 None => &self.viewport,
             };
-            self.text_renderers[index].prepare(
-                device,
-                queue,
-                &mut self.text_system.fonts,
-                &mut self.atlas,
-                viewport,
-                areas,
-                &mut self.swash,
-            )?;
+            self.text_renderers[index]
+                .prepare(
+                    device,
+                    queue,
+                    &mut self.text_system.fonts,
+                    &mut self.atlas,
+                    viewport,
+                    areas,
+                    &mut self.swash,
+                )
+                .map_err(|error| RenderError::PrepareText(Box::new(error)))?;
         }
         // A bounded spare pool avoids recreating GPU buffers when small sections
         // appear/disappear; exceptionally large past scenes do not remain retained.

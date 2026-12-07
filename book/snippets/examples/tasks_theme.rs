@@ -73,5 +73,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ..AppOptions::default()
     };
     // ANCHOR_END: options
-    run(options, Themed)
+    run(options, Themed)?;
+    Ok(())
 }

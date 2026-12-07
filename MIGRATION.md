@@ -27,7 +27,8 @@ Then `cargo check` and look the compiler's message up in this table.
 | `no method named rope` / `state_mut`, or `no field changed` on `RichEditorResponse` | [6](#6-removed) |
 | `unresolved import glassmere::syntax` or `glassmere::fluent`, or `could not find syntax in glassmere`, with a note that the item is gated behind a feature | [9](#9-three-features-are-no-longer-on-by-default) |
 | `no method named switch` (or `radio`, `progress`, `spinner`, `collapsible`, `checkbox`, `slider`, `range_slider`, `color_picker`, `color_button`, `calendar`, `date_picker`, `date_input`, `time_input`) `found for mutable reference &mut Ui`, with a note that `UiWidgets` is implemented but not in scope | [10](#10-widgets-are-methods-of-uiwidgets) |
-| `expected value, found struct variant Event::PointerDown` (or `PointerUp`, `PointerMoved`, `Scroll`), `no variant named PointerDownWithShift`, ``missing field `modifiers` in initializer of `Event` ``, `expected unit struct, unit variant or constant, found struct variant`, or `expected tuple struct or tuple variant, found struct variant UiEvent::PointerDown` | [11](#11-pointer-events-carry-the-button-and-the-modifiers) |
+| `expected value, found struct variant Event::PointerDown` (or `PointerUp`, `PointerMoved`, `Scroll`), `no variant named PointerDownWithShift`, ``missing field `modifiers` in initializer of `Event` ``, `expected unit struct, unit variant or constant, found struct variant`, or `expected tuple struct or tuple variant, found struct variant UiEvent::PointerDown` | [12](#12-pointer-events-carry-the-button-and-the-modifiers) |
+| `mismatched types`, expected `Box<dyn Error>`, found `RunError`, or expected `String`, found `CoreError`, `ImageError` or `IcuError` | [11](#11-fallible-calls-return-error-types) |
 | Nothing: a test or a screenshot differs | [7](#7-behaviour-that-changed-without-an-error) |
 
 ## 1. `match` on an enum needs a `_` arm
@@ -252,7 +253,44 @@ use glassmere::UiWidgets;
 
 `use glassmere::*;` brings it in too. The builders keep their paths through the facade (`glassmere::Switch`, `glassmere::Checkbox`, `glassmere::ColorPicker`). Code that depends on `glassmere-core` without the facade, such as firmware, adds `glassmere-widgets` beside it and imports `glassmere_widgets::UiWidgets`.
 
-## 11. Pointer events carry the button and the modifiers
+## 11. Fallible calls return error types
+
+Every public function that can fail returns an error type of its crate, which implements `std::error::Error` and is `Send + Sync + 'static`. In 0.1 some returned a `String` or a `Box<dyn Error>`. The new enums are `#[non_exhaustive]`, so a `match` on one needs a `_` arm; a variant that wraps another error returns it from `Error::source`. `Display` prints the text 0.1 gave, with a short lead on the errors that wrap an error from another crate.
+
+| Function | 0.1 error | 0.2 error |
+| --- | --- | --- |
+| `run`, `run_with` | `Box<dyn Error>` | `RunError` |
+| `Renderer::render`, `Renderer::render_cached` (`RenderResult`) | `Box<dyn Error>` | `RenderError` |
+| `glassmere::image::decode`, `glassmere::image::load`, `Loader::finished` | `String` | `ImageError` |
+| `IcuFormat::new` | `String` | `IcuError` |
+| `Style::set_property` | `String` | `CoreError::Property` |
+| `TextDocument::find_all_regex` | `String` | `CoreError::Pattern` |
+| `GridModel::set_cell` (a method you implement) | `String` | `CoreError::Cell` |
+
+A `main` that returns `Box<dyn Error>` keeps working with `?`, but `run` can no longer be its last expression, because the types differ:
+
+```rust
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    run(AppOptions::default(), app)?;
+    Ok(())
+}
+```
+
+Where you read the message, call `to_string()`; where you wrote one, wrap it in the variant:
+
+```rust
+// `set_property` returned a `String`:
+let message: String = Style::default().set_property("padding", "x").unwrap_err().to_string();
+
+// `set_cell` is declared with `CoreError`:
+fn set_cell(&mut self, row: usize, column: usize, value: CellValue) -> Result<(), CoreError> {
+    Err(CoreError::Cell("This grid is read-only.".into()))
+}
+```
+
+`GridState::refuse_edit` still takes the text, so pass it `error.to_string()`. The errors that already had a type are as they were: `StyleSheetError`, `DockLayoutError`, `ModelError`, `SvgPathError`, `FluentError` and `MarkupError`. `Context::set_image_file` and `Context::set_watched_file` take the failure as text, which a host builds with `to_string()` from whatever failed, and are unchanged.
+
+## 12. Pointer events carry the button and the modifiers
 
 `Event::PointerMoved`, `PointerDown`, `PointerUp` and `Scroll`, and the `UiEvent`s an event area or a widget of your own hears, now carry the `Modifiers` held (Ctrl, Alt, Shift, super), and a press or release carries its `PointerButton` too. `Event::PointerDownWithShift` is gone: it is `PointerDown` with `modifiers.shift` set. Constructing them (a test, a host of your own) takes the new fields, or the shorthands for the primary button and no modifiers. Matching on them names the fields, and a handler that acts on a press or release names the button. `PointerButton` (`Primary`, `Secondary`, `Middle`, `Back`, `Forward`, `Other(n)`) is `#[non_exhaustive]`, so a `match` on it needs a `_` arm.
 
@@ -284,7 +322,6 @@ let clicked = match heard {
 ```
 
 Nothing but the primary button presses, focuses or clicks a widget, as before. What changed is who hears the others: the winit host now sends the middle button, Back, Forward and the secondary button as presses and releases that reach event areas and widgets of your own (`Event::ContextMenu` follows the secondary release as it did). A handler that matched `PointerDown { .. }` or `PointerUp { .. }` without a button now reacts to a middle click, so give it `button: PointerButton::Primary`. `Event::Scroll { delta_x, delta_y }` is `Event::scroll(delta_x, delta_y)` or takes a `modifiers` field. `Harness::click_with(id, button, modifiers)` clicks with a button and modifiers in a test.
-
 ## What 0.2 left alone
 
 `Style::default()` still has a 12 px `gap` and a `shrink` of 0. The notes of 0.1.9 said that changing them waited for 0.2.0, and they were not changed: every row and column you wrote is laid out with them, and other values would have moved them all without a compile error. There is nothing to do. For a container that should behave as `display: flex` does in a browser, start from `Style::web()`, which has `gap` 0, `shrink` 1 and stretching `align_items`; [Coming from the web](docs/from-the-web.md) lists the other defaults that differ.

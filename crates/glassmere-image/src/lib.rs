@@ -24,6 +24,8 @@ use glassmere_scene::{Image, ImageFrame, Size, VectorImage};
 use image::{DynamicImage, ImageBuffer};
 use moxcms::{ColorProfile, DataColorSpace, Layout, TransformExecutor, TransformOptions};
 use resvg::{tiny_skia, usvg};
+use std::error::Error;
+use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, OnceLock};
@@ -39,6 +41,57 @@ const MAX_IMAGE_SIDE: u32 = 16_384;
 const MAX_IMAGE_BYTES: u64 = 256 << 20;
 /// The largest SVG file that is parsed.
 const MAX_SVG_BYTES: usize = 16 << 20;
+
+/// Why an image could not be loaded or decoded.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum ImageError {
+    /// The file could not be opened or read.
+    Io(std::io::Error),
+    /// The file or the picture is over a limit in the [crate docs](crate); the
+    /// text says which.
+    TooLarge(String),
+    /// The raster decoder rejected the bytes.
+    Decode(Box<dyn Error + Send + Sync>),
+    /// The bytes are not a raster format, and the SVG parser rejected them too.
+    Svg(Box<dyn Error + Send + Sync>),
+    /// A decoder panicked on the bytes.
+    Panicked,
+    /// The image has no pixels.
+    Empty,
+    /// [`load`] failed on this file; `source` is why.
+    File {
+        /// The file that was asked for.
+        path: PathBuf,
+        /// What went wrong with it.
+        source: Box<ImageError>,
+    },
+}
+
+impl fmt::Display for ImageError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io(error) => error.fmt(f),
+            Self::TooLarge(text) => f.write_str(text),
+            Self::Decode(error) => error.fmt(f),
+            Self::Svg(error) => write!(f, "not a supported image: {error}"),
+            Self::Panicked => f.write_str("the image decoder panicked"),
+            Self::Empty => f.write_str("empty image"),
+            Self::File { path, source } => write!(f, "{}: {source}", path.display()),
+        }
+    }
+}
+
+impl Error for ImageError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Io(error) => Some(error),
+            Self::Decode(error) | Self::Svg(error) => Some(error.as_ref()),
+            Self::File { source, .. } => Some(source.as_ref()),
+            Self::TooLarge(_) | Self::Panicked | Self::Empty => None,
+        }
+    }
+}
 
 /// The decoder limits for every raster format.
 fn limits() -> image::Limits {
@@ -69,52 +122,55 @@ fn fits(width: u32, height: u32, bytes_per_pixel: u64) -> bool {
 /// # Errors
 ///
 /// An image over the limits in the [crate docs](crate), or one a decoder
-/// panics on, is an `Err`.
-pub fn decode(bytes: &[u8]) -> Result<Image, String> {
+/// panics on, is an [`ImageError`].
+pub fn decode(bytes: &[u8]) -> Result<Image, ImageError> {
     // The bytes are untrusted; a decoder that panics on them must not take
     // the caller, or the loader thread, down.
     std::panic::catch_unwind(|| match image::guess_format(bytes) {
         Ok(format) => animation(bytes, format).map_or_else(|| raster(bytes), Ok),
         Err(_) => svg(bytes),
     })
-    .unwrap_or_else(|_| Err("the image decoder panicked".to_owned()))
+    .unwrap_or_else(|_| Err(ImageError::Panicked))
 }
 
 /// Reads and decodes a file; errors name the path.
 ///
 /// # Errors
 ///
-/// Returns the reason as text, led by the path, when the file cannot be read or
-/// decoded.
-pub fn load(path: &Path) -> Result<Image, String> {
+/// Returns [`ImageError::File`], with the path and the reason, when the file
+/// cannot be read or decoded.
+pub fn load(path: &Path) -> Result<Image, ImageError> {
     read(path)
         .and_then(|bytes| decode(&bytes))
-        .map_err(|error| format!("{}: {error}", path.display()))
+        .map_err(|error| ImageError::File {
+            path: path.to_owned(),
+            source: Box::new(error),
+        })
 }
 
 /// Reads a file, but not past the byte limit: a video or a disk image handed
 /// over as a picture must be an `Err`, not an allocation that aborts.
-fn read(path: &Path) -> Result<Vec<u8>, String> {
+fn read(path: &Path) -> Result<Vec<u8>, ImageError> {
     use std::io::Read;
     let mut bytes = Vec::new();
     std::fs::File::open(path)
         .and_then(|file| file.take(MAX_IMAGE_BYTES + 1).read_to_end(&mut bytes))
-        .map_err(|error| error.to_string())?;
+        .map_err(ImageError::Io)?;
     if bytes.len() as u64 > MAX_IMAGE_BYTES {
-        return Err(format!(
+        return Err(ImageError::TooLarge(format!(
             "file is too large (over {} MiB)",
             MAX_IMAGE_BYTES >> 20
-        ));
+        )));
     }
     Ok(bytes)
 }
 
-fn raster(bytes: &[u8]) -> Result<Image, String> {
+fn raster(bytes: &[u8]) -> Result<Image, ImageError> {
     use image::ImageDecoder;
-    let text = |error: image::ImageError| error.to_string();
+    let text = |error: image::ImageError| ImageError::Decode(Box::new(error));
     let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
         .with_guessed_format()
-        .map_err(|error| error.to_string())?;
+        .map_err(ImageError::Io)?;
     reader.limits(limits());
     let mut decoder = reader.into_decoder().map_err(text)?;
     // `from_decoder` allocates the whole output without looking at `max_alloc`,
@@ -122,7 +178,9 @@ fn raster(bytes: &[u8]) -> Result<Image, String> {
     let (width, height) = decoder.dimensions();
     let bytes_per_pixel = u64::from(decoder.color_type().bytes_per_pixel()).max(4);
     if !fits(width, height, bytes_per_pixel) {
-        return Err(format!("image is too large ({width} by {height} pixels)"));
+        return Err(ImageError::TooLarge(format!(
+            "image is too large ({width} by {height} pixels)"
+        )));
     }
     // Cameras store rotation as metadata instead of rotating the pixels.
     let orientation = decoder.orientation().map_err(text)?;
@@ -135,7 +193,7 @@ fn raster(bytes: &[u8]) -> Result<Image, String> {
     decoded.apply_orientation(orientation);
     let rgba = decoded.into_rgba8();
     let (width, height) = rgba.dimensions();
-    Image::from_rgba8(width, height, rgba.into_raw()).ok_or_else(|| "empty image".to_owned())
+    Image::from_rgba8(width, height, rgba.into_raw()).ok_or(ImageError::Empty)
 }
 
 /// Converts pixels decoded in the embedded ICC profile `icc` to sRGB. `None`
@@ -359,12 +417,12 @@ impl VectorImage for Svg {
     }
 }
 
-fn svg(bytes: &[u8]) -> Result<Image, String> {
+fn svg(bytes: &[u8]) -> Result<Image, ImageError> {
     if bytes.len() > MAX_SVG_BYTES {
-        return Err(format!(
+        return Err(ImageError::TooLarge(format!(
             "not a supported image: an SVG file is at most {} MiB",
             MAX_SVG_BYTES >> 20
-        ));
+        )));
     }
     let mut options = usvg::Options::default();
     // System fonts are scanned once, and only for SVGs with text;
@@ -380,8 +438,8 @@ fn svg(bytes: &[u8]) -> Result<Image, String> {
             })
             .clone();
     }
-    let tree = usvg::Tree::from_data(bytes, &options)
-        .map_err(|error| format!("not a supported image: {error}"))?;
+    let tree =
+        usvg::Tree::from_data(bytes, &options).map_err(|error| ImageError::Svg(Box::new(error)))?;
     Ok(Image::from_vector(Svg(tree)))
 }
 
@@ -390,7 +448,7 @@ fn svg(bytes: &[u8]) -> Result<Image, String> {
 // One worker; a pool if photo galleries need parallel decoding.
 pub struct Loader {
     requests: Sender<PathBuf>,
-    results: Receiver<(PathBuf, Result<Image, String>)>,
+    results: Receiver<(PathBuf, Result<Image, ImageError>)>,
 }
 
 impl Loader {
@@ -440,7 +498,7 @@ impl Loader {
 
     /// The files the worker has finished since the last call, in request
     /// order, each with its path and the decoded image or the error.
-    pub fn finished(&self) -> impl Iterator<Item = (PathBuf, Result<Image, String>)> + '_ {
+    pub fn finished(&self) -> impl Iterator<Item = (PathBuf, Result<Image, ImageError>)> + '_ {
         self.results.try_iter()
     }
 }

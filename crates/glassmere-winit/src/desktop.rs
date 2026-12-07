@@ -4,7 +4,7 @@
 //! them: the windows an `App` opens from `update`, native modal dialogs,
 //! inspector windows and drags carried from one window to another.
 use crate::{
-    AppOptions, Declare, Placement, Result, ThemeChoice,
+    AppOptions, Declare, Placement, Result, RunError, ThemeChoice,
     application::Application,
     diagnostics,
     graphics::{self, GraphicsOptions, LossLadder},
@@ -15,7 +15,7 @@ use crate::{
 use glassmere_core::{App, Context, Event, FrameStats, Ui};
 use glassmere_render_wgpu::TextSystem;
 use glassmere_scene::Size;
-use std::{cell::RefCell, error::Error, rc::Rc, sync::Arc};
+use std::{cell::RefCell, rc::Rc, sync::Arc};
 use winit::{
     application::ApplicationHandler,
     dpi::LogicalSize,
@@ -61,7 +61,9 @@ pub(crate) fn run_single(
         Some(crate::instance::Claim::First(instance)) => Some(instance),
         None => None,
     };
-    let event_loop = EventLoop::<UserEvent>::with_user_event().build()?;
+    let event_loop = EventLoop::<UserEvent>::with_user_event()
+        .build()
+        .map_err(RunError::event_loop)?;
     let proxy = event_loop.create_proxy();
     if let Some(instance) = instance {
         let proxy = proxy.clone();
@@ -97,7 +99,7 @@ fn run(event_loop: EventLoop<UserEvent>, mut desktop: Desktop) -> Result<()> {
     event_loop.set_control_flow(ControlFlow::Wait);
     let result = event_loop.run_app(&mut desktop);
     desktop.wake.close();
-    result?;
+    result.map_err(RunError::event_loop)?;
     match desktop.error {
         Some(error) => Err(error),
         None => Ok(()),
@@ -453,7 +455,7 @@ struct Desktop {
     /// which belong to the application rather than to a window.
     focused: Option<WindowKey>,
     clipboard: Rc<RefCell<input::HostClipboard>>,
-    error: Option<Box<dyn Error>>,
+    error: Option<RunError>,
     /// The application's windows, when `run` runs one.
     hosting: Option<Box<dyn Hosting>>,
     /// Application window → the window it is shown in.
@@ -477,12 +479,14 @@ impl WindowState {
             };
             return Self::cpu(window, context.clone(), Some(source.renderer.clone()));
         };
-        let surface = instance.create_surface(window.clone())?;
+        let surface = instance
+            .create_surface(window.clone())
+            .map_err(RunError::gpu)?;
         let capabilities = surface.get_capabilities(adapter);
         if !capabilities.formats.contains(&config.format) {
-            return Err(
+            return Err(RunError::Graphics(
                 "new window cannot present using the shared graphics device and format".into(),
-            );
+            ));
         }
         let size = window.inner_size();
         let [width, height] = graphics::surface_extent(
@@ -790,7 +794,11 @@ impl Desktop {
         }
         #[cfg(not(target_os = "windows"))]
         let _ = owner;
-        let window = Arc::new(event_loop.create_window(attributes)?);
+        let window = Arc::new(
+            event_loop
+                .create_window(attributes)
+                .map_err(|error| RunError::Window(Box::new(error)))?,
+        );
         #[cfg(target_os = "windows")]
         if !options.decorations {
             crate::application::frame_shadow(&window);
@@ -957,7 +965,7 @@ impl Desktop {
                     }
                 }
                 if let Err(error) = app.load_stylesheet() {
-                    self.error = Some(error.into());
+                    self.error = Some(RunError::Stylesheet(error));
                     event_loop.exit();
                     return false;
                 }

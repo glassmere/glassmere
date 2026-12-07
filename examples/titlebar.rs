@@ -136,5 +136,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..AppOptions::default()
         },
         TitleBar { news: 0, smoke },
-    )
+    )?;
+    Ok(())
 }

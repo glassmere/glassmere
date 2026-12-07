@@ -38,7 +38,7 @@ impl ImageFiles {
                     crate::report(format_args!("image not loaded: {error}"));
                 }
                 self.pending.remove(&path);
-                context.set_image_file(&path, image);
+                context.set_image_file(&path, image.map_err(|error| error.to_string()));
             }
         }
         #[cfg(not(feature = "images"))]

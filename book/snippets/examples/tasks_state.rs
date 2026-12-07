@@ -90,5 +90,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         draft: String::new(),
         next_id: 1,
     };
-    run(AppOptions::default(), app)
+    run(AppOptions::default(), app)?;
+    Ok(())
 }

@@ -4,7 +4,7 @@
 //! [`GridColumns`]); the views send [`GridMsg`] and declare only the rows in
 //! the viewport.
 use crate::collections::{HashMap, HashSet};
-use crate::{Length, Style};
+use crate::{CoreError, Length, Style};
 use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
 use alloc::string::String;
@@ -851,11 +851,11 @@ pub trait GridModel: ListModel {
     ///
     /// # Errors
     ///
-    /// Returns the text to show beside the editor when the value is rejected.
-    /// The default rejects every edit.
-    fn set_cell(&mut self, row: usize, column: usize, value: CellValue) -> Result<(), String> {
+    /// Returns a [`CoreError::Cell`] with the text to show beside the editor
+    /// when the value is rejected. The default rejects every edit.
+    fn set_cell(&mut self, row: usize, column: usize, value: CellValue) -> Result<(), CoreError> {
         let _ = (row, column, value);
-        Err("This grid is read-only.".into())
+        Err(CoreError::Cell("This grid is read-only.".into()))
     }
     /// Narrows the rows to the ones matching every `(column, text)` pair; an
     /// empty slice shows everything again. The model filters its own data, as

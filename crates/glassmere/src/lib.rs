@@ -76,7 +76,8 @@
 //! }
 //!
 //! fn main() -> Result<(), Box<dyn std::error::Error>> {
-//!     run(AppOptions::default(), Counter { count: 0 })
+//!     run(AppOptions::default(), Counter { count: 0 })?;
+//!     Ok(())
 //! }
 //! # }
 //! # fn main() {}
@@ -152,5 +153,5 @@ pub use glassmere_winit::hot;
 #[cfg(feature = "desktop")]
 pub use glassmere_winit::{
     AppOptions, DirectionChoice, Font, GpuMemoryPolicy, GpuSetup, GraphicsBackend, GraphicsOptions,
-    Placement, ThemeChoice, follow_system_reduced_motion, run, run_with,
+    Placement, RunError, ThemeChoice, follow_system_reduced_motion, run, run_with,
 };

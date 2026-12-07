@@ -2,10 +2,10 @@
 //! queries, accessibility requests and the wakeups between them.
 
 use super::Application;
-use crate::{accessibility, input, os_drag, reduced_motion::apply_system_motion};
+use crate::{RunError, accessibility, input, os_drag, reduced_motion::apply_system_motion};
 use glassmere_core::{DragPayload, Event, Modifiers, PointerButton, TextEdit};
 use glassmere_scene::Point;
-use std::{error::Error, time::Instant};
+use std::time::Instant;
 use winit::{
     event::{ElementState, Ime, MouseButton, MouseScrollDelta, StartCause, WindowEvent},
     event_loop::ActiveEventLoop,
@@ -111,7 +111,7 @@ impl Application {
         self.request_redraw();
     }
 
-    pub(super) fn fail(&mut self, event_loop: &ActiveEventLoop, error: Box<dyn Error>) {
+    pub(super) fn fail(&mut self, event_loop: &ActiveEventLoop, error: RunError) {
         self.error = Some(error);
         event_loop.exit();
     }

@@ -395,7 +395,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             notify: false,
             shrink: true,
         },
-    )
+    )?;
+    Ok(())
 }
 
 /// A pill with a label, drawn by the application. Its size is the label's, as
