@@ -107,6 +107,8 @@ fn update(&mut self, message: Msg, effects: &mut Effects<'_, Msg>) {
 
 A job can be cancelled (`Effects::cancel(key)`, or the `Cancel` that `spawn` returns), a newer job supersedes the one before it under the same key, and a superseded job's results are dropped before `update` sees them, which is what makes search-as-you-type correct. No executor is started: `spawn` runs the job on a thread of its own, and a future runs inside one (see below). `Effects::channel` is the plainer version when messages from elsewhere are all that is needed; it can be opened in `App::init`, which runs once before the first view.
 
+A key belongs to the `Effects` it is used on. A `Component` gets its own from `Effects::map`, so two components, or a component and the application that holds it, can each have a job under "load" without superseding, cancelling or seeing each other's. A component is told apart by the function or closure given to `map`, so the rows of a list that share one closure share their keys, and the row goes in the key.
+
 ### Futures
 
 A job is a closure on a thread, and a future runs inside one. That needs nothing from the framework, and works with whatever runtime the application already has:

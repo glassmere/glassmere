@@ -187,6 +187,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A text area, code editor or rich editor dropped its input-method composition neither when it lost the keyboard nor when it became read-only, and went on drawing the uncommitted text.
 - Rich text Markdown reads back what it writes: backticks in code spans and code blocks, parentheses and backslashes in link targets, bold next to italic, and underscores at the edge of a word, which are now escaped.
 - The software and embedded renderers no longer leave seams between rectangles that meet at a fractional position.
+- Task keys belong to the `Effects` they are used on. Two components, or a component and its parent, that spawned under one key such as "load" cancelled each other's jobs, and `Effects::cancel` and `Effects::running` in one component reached another's. `Effects::map` now gives a component keys of its own; see [MIGRATION.md](MIGRATION.md).
 - A progress bar with little progress no longer draws past the end of its track.
 - Muted text has more contrast in both themes, and a hint or date under the pointer stays readable.
 - Examples: the Theme box of `controls` changes the theme, and the focus ring of its custom toggle goes round the pill without the knob covering it; `theming.style` colours the slider thumb with its accent and its light theme is readable; the panel of `embedded` keeps the pointer.
