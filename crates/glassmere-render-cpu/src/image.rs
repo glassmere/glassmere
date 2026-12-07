@@ -68,16 +68,6 @@ impl CpuRenderer {
         };
         // Image units per pixel; 1 for a raster image.
         let (unit_x, unit_y) = (natural.width / width as f32, natural.height / height as f32);
-        // The texels the source rectangle covers. Nothing outside may be
-        // sampled, or the neighbours of a nine-slice piece would bleed in.
-        let span = |at: f32, length: f32, unit: f32, side: u32| {
-            let (from, to) = (at / unit, (at + length) / unit);
-            let low = from.min(to).floor().clamp(0.0, side as f32 - 1.0);
-            let high = from.max(to).ceil().clamp(low + 1.0, side as f32);
-            (low as i32, high as i32 - 1)
-        };
-        let horizontal = span(source.x, source.width, unit_x, width);
-        let vertical = span(source.y, source.height, unit_y, height);
         // A surface pixel's centre as a texel coordinate, one axis at a time:
         // the centre is a logical point, the logical point is a point of the
         // source rectangle, and that is a texel. A mirrored source slopes down.
@@ -108,6 +98,16 @@ impl CpuRenderer {
         {
             return;
         }
+        // The texels the source rectangle covers. Nothing outside may be
+        // sampled, or the neighbours of a nine-slice piece would bleed in.
+        let span = |at: f32, length: f32, unit: f32, side: u32| {
+            let (from, to) = (at / unit, (at + length) / unit);
+            let low = from.min(to).floor().clamp(0.0, side as f32 - 1.0);
+            let high = from.max(to).ceil().clamp(low + 1.0, side as f32);
+            (low as i32, high as i32 - 1)
+        };
+        let horizontal = span(source.x, source.width, unit_x, width);
+        let vertical = span(source.y, source.height, unit_y, height);
         // Rounded corners are anti-aliased and square ones are not, so that
         // nine-slice pieces and sprites meet without a seam, as on the GPU.
         let (Some(path), Some(mut mask)) =
