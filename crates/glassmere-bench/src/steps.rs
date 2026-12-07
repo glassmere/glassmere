@@ -92,6 +92,10 @@ fn hash_pixels(pixels: &[u8], width: usize) -> u64 {
     for row in pixels.chunks(width * 4) {
         let mut line = String::with_capacity(row.len() * 2);
         for byte in row {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "writing to a String cannot fail"
+            )]
             let _ = write!(line, "{byte:02x}");
         }
         hash.add(&line);
@@ -271,6 +275,10 @@ impl Step for Shapes {
         let mut out = String::new();
         for line in &self.lines {
             let size = self.text.measure_styled(line, &style, None);
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "writing to a String cannot fail"
+            )]
             let _ = writeln!(out, "{line}: {size:?}");
         }
         out

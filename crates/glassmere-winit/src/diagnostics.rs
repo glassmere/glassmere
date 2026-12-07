@@ -8,6 +8,10 @@ pub(crate) fn checkpoint(stage: &str, device: Option<&wgpu::Device>) {
             return;
         }
         if let Some(device) = device {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the memory trace is best effort"
+            )]
             let _ = device.poll(wgpu::PollType::wait_indefinitely());
             if let Some(report) = device.generate_allocator_report() {
                 eprintln!(
@@ -19,7 +23,15 @@ pub(crate) fn checkpoint(stage: &str, device: Option<&wgpu::Device>) {
             }
         }
         println!("MEMORY_STAGE {stage}");
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the memory trace is best effort"
+        )]
         let _ = io::stdout().flush();
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the memory trace is best effort"
+        )]
         let _ = io::stdin().read_line(&mut String::new());
     }
     #[cfg(not(feature = "diagnostics"))]

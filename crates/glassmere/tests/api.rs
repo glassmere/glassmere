@@ -29,6 +29,10 @@
 //! Bodies, documentation and behaviour are not recorded, and neither is
 //! anything a macro from outside this workspace generates, other than
 //! `bitflags!`.
+#![expect(
+    clippy::let_underscore_must_use,
+    reason = "writing to a String cannot fail, and an attribute that does not parse is skipped"
+)]
 
 use glassmere_testing::assert_snapshot;
 use proc_macro2::{Delimiter, Group, Spacing, TokenStream, TokenTree};

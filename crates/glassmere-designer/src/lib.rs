@@ -234,6 +234,10 @@ fn write_atomically(path: &Path, text: &str) -> std::io::Result<()> {
         })
         .and_then(|()| std::fs::rename(&temporary, &path));
     if written.is_err() {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the save already failed and that error is returned; this is cleanup"
+        )]
         let _ = std::fs::remove_file(&temporary);
     }
     written

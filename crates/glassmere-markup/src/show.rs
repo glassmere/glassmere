@@ -198,6 +198,10 @@ impl<M: 'static> Shower<'_, M> {
                 let mut style = ui.class(class);
                 for property in &element.properties {
                     if matches!(property.kind, PropertyKind::Style) {
+                        #[expect(
+                            clippy::let_underscore_must_use,
+                            reason = "fixed properties were checked when the file was parsed"
+                        )]
                         let _ = style.set_property(&property.name, &property.value);
                     }
                 }

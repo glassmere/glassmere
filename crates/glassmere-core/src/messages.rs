@@ -160,6 +160,10 @@ pub(crate) fn substitute(pattern: &str, args: &[(&str, MessageArg)]) -> String {
         {
             Some((_, MessageArg::Text(value))) => text.push_str(value),
             Some((_, MessageArg::Number(value))) => {
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "writing to a String cannot fail"
+                )]
                 let _ = write!(text, "{value}");
             }
             None => text.push_str(&rest[open..=open + close]),

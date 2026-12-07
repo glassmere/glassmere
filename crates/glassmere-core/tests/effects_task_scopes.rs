@@ -1,6 +1,10 @@
 //! Task keys belong to the `Effects` they are used on: components that spawn
 //! under one key do not supersede, cancel or see each other's jobs, nor their
 //! parent's.
+#![expect(
+    clippy::let_underscore_must_use,
+    reason = "a test ignores a send to a receiver that is gone and a wait that times out"
+)]
 use glassmere_core::{App, AppDriver, Component, Context, Effects, MonospaceMeasurer, Ui};
 use glassmere_scene::Size;
 use std::cell::RefCell;

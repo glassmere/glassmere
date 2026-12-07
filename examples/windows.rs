@@ -3,6 +3,10 @@
 //! one message queue. `--smoke` opens the second window, waits until it has
 //! been declared, sends a message from a worker thread, closes the window and
 //! exits; it fails unless each of those happened.
+#![expect(
+    clippy::let_underscore_must_use,
+    reason = "a send fails only when the receiver is gone, and the sender has nothing left to do then"
+)]
 
 use glassmere::{App, AppOptions, Button, Effects, Size, Ui, WindowId, WindowRequest, run};
 use std::{

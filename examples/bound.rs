@@ -6,6 +6,10 @@
 //! The "view ran" line counts declarations. Click Add and watch the count
 //! stay where it is while the total moves; the second row of buttons
 //! changes what the view lists, which does run it.
+#![expect(
+    clippy::let_underscore_must_use,
+    reason = "a send fails only when the receiver is gone, and the sender has nothing left to do then"
+)]
 use glassmere::{
     App, AppOptions, Button, Effects, Label, Memo, Signal, Size, Store, Style, Ui, run,
 };

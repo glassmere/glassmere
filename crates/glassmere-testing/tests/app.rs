@@ -1,3 +1,7 @@
+#![expect(
+    clippy::let_underscore_must_use,
+    reason = "a test ignores a send that fails only when the receiver is gone"
+)]
 use glassmere_core::{
     Action, App, Button, Component, Effects, Event, Key, MessageSender, Style, TextEdit, TextInput,
     Ui,

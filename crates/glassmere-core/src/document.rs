@@ -219,6 +219,10 @@ impl TextDocument {
         }
         // A width counted for another tab width stays until the next edit
         // drops it; the answer is right either way.
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "a width that is already cached stays; the answer is right either way"
+        )]
         let _ = self.widest.set(Widest {
             line: widest,
             columns: most,
@@ -285,6 +289,10 @@ impl TextDocument {
             }
         };
         if let Some(updated) = updated {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "`take` emptied the cell, so the set cannot fail"
+            )]
             let _ = self.widest.set(updated);
         }
     }

@@ -2,6 +2,10 @@
 //! and `view`, what identifies a widget, what `Effects::spawn` delivers, and
 //! what a stylesheet and a message catalog do. Each test names the chapter
 //! sentence it stands behind.
+#![expect(
+    clippy::let_underscore_must_use,
+    reason = "a test ignores a send that fails only when the receiver is gone"
+)]
 use glassmere::UiWidgets;
 use glassmere::fluent::{FluentError, FluentMessages};
 use glassmere::{

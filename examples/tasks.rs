@@ -3,6 +3,10 @@
 //! older query can never overtake the current one, and the worker stops at
 //! its next look rather than running to the end. Results and progress arrive
 //! as a stream, a few frames' worth at a time.
+#![expect(
+    clippy::let_underscore_must_use,
+    reason = "a send fails only when the receiver is gone, and the sender has nothing left to do then"
+)]
 use glassmere::{
     App, AppOptions, Button, Color, Effects, FontFamily, Label, Length, Size, Style, TextWrap, Ui,
     run,

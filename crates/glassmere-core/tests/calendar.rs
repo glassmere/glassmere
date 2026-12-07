@@ -121,7 +121,7 @@ fn a_date_written_with_an_impossible_day_never_panics() {
         (i32::MAX, 12, 31),
         (i32::MIN, 1, 1),
     ] {
-        let _ = Date { year, month, day }.weekday();
+        let _weekday = Date { year, month, day }.weekday();
     }
     // It is read as the nearest date that exists.
     assert_eq!(

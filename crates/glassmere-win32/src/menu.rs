@@ -90,6 +90,10 @@ impl MenuBar {
         // took; a window that has been destroyed since is refused by
         // `IsWindow`.
         if unsafe { IsWindow(self.window as HWND) } != 0 {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "a menu bar that cannot be themed keeps its colours"
+            )]
             // SAFETY: still a live window, the one this menu was attached to
             // in `attach_menu`, on the thread that owns it.
             let _ = unsafe { self.menu.set_theme_for_hwnd(self.window, theme(dark)) };
@@ -104,6 +108,10 @@ impl Drop for MenuBar {
         // left to detach from.
         // SAFETY: `IsWindow` takes any value and says whether it is a window.
         if unsafe { IsWindow(self.window as HWND) } != 0 {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the window is going away, so there is nothing to undo"
+            )]
             // SAFETY: still a live window, the one this menu was attached to
             // in `attach_menu`; the menu is dropped only after this.
             let _ = unsafe { self.menu.remove_for_hwnd(self.window) };

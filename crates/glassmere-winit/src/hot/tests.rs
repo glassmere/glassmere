@@ -1,4 +1,8 @@
 //! Unit tests for the parent module, kept in their own file so the module itself stays short.
+#![expect(
+    clippy::let_underscore_must_use,
+    reason = "cleanup of a scratch directory that may not exist"
+)]
 
 use super::*;
 use glassmere_core::{App, AppDriver, Effects, MonospaceMeasurer, Ui};

@@ -3,6 +3,10 @@
 //! comments say, the view runs again only when something it reads may have
 //! changed, and a widget declared again keeps its focus, scroll offset and
 //! selection while unchanged nodes reuse their paint.
+#![expect(
+    clippy::let_underscore_must_use,
+    reason = "a send fails only when the receiver is gone, and the sender has nothing left to do then"
+)]
 use glassmere::{
     Action, App, Button, Dirty, Effects, Event, Label, Size, Style, TextEdit, Theme, Toast, Ui,
 };

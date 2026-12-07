@@ -405,6 +405,10 @@ impl Loader {
                         break;
                     }
                     // The host's code must not end the worker either.
+                    #[expect(
+                        clippy::let_underscore_must_use,
+                        reason = "a panic in the host's callback must not end the worker"
+                    )]
                     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(&done));
                 }
             })
@@ -416,6 +420,10 @@ impl Loader {
     pub fn request(&self, path: PathBuf) {
         // The worker survives panics and stops only with the loader, so this
         // cannot fail.
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the worker outlives the loader, so the send cannot fail"
+        )]
         let _ = self.requests.send(path);
     }
 

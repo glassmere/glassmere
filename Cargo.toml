@@ -90,6 +90,7 @@ unsafe_code = "forbid"
 all = "warn"
 must_use_candidate = "warn"
 return_self_not_must_use = "warn"
+let_underscore_must_use = "warn"
 
 [profile.dev]
 debug = 1

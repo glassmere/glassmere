@@ -83,6 +83,10 @@ pub fn describe(context: &Context) -> String {
         &places,
         &mut out,
     );
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "writing to a String cannot fail"
+    )]
     let _ = write!(
         out,
         "\ndamage {:?}\n{:?}\n",
@@ -107,6 +111,10 @@ fn renumber(text: &str, places: &HashMap<NodeId, usize>, out: &mut String) {
             .and_then(|id| places.get(&NodeId(id)));
         match place {
             Some(place) => {
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "writing to a String cannot fail"
+                )]
                 let _ = write!(out, "#{place}");
             }
             // An identity that is not in the tree.

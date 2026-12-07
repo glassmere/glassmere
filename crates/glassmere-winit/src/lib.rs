@@ -421,6 +421,10 @@ mod devtools_tests {
 /// windows `Effects::open_window` opens declare with `App::view_window`. The
 /// app stops when its first window closes.
 pub fn run<A: App>(options: AppOptions, app: A) -> Result<()> {
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "a second run keeps the first start time"
+    )]
     let _ = STARTED.set(Instant::now());
     desktop::run_app(options, app)
 }

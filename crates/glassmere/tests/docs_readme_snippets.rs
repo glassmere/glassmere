@@ -4,6 +4,10 @@
 //! as written (with the context they leave out), so that a change to the API
 //! breaks this test instead of the README.
 #![allow(dead_code)]
+#![expect(
+    clippy::let_underscore_must_use,
+    reason = "the snippets are compiled as the README shows them"
+)]
 use glassmere::{
     App, AppOptions, Button, CodeEditorOptions, Effects, GpuSetup, TextDocument, TextOp, Ui, run,
 };

@@ -395,6 +395,10 @@ impl DockNode {
         };
     }
 
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "writing to a String cannot fail"
+    )]
     fn write(&self, out: &mut String, depth: usize) {
         let indent = "    ".repeat(depth);
         match self {
@@ -946,6 +950,10 @@ impl DockLayout {
     /// For a normalized layout whose panel ids contain no line break, parsing
     /// the result gives back an equal layout.
     #[must_use]
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "writing to a String cannot fail"
+    )]
     pub fn to_text(&self) -> String {
         let mut out = String::from("dock v1\n");
         out.push_str("main {\n");

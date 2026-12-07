@@ -169,7 +169,7 @@ fn the_stylesheet_parser_never_panics() {
         "gradient",
     ];
     never_panics("stylesheet", &seeds, &tokens, |text| {
-        let _ = glassmere_core::StyleSheet::parse(text);
+        let _parsed = glassmere_core::StyleSheet::parse(text);
     });
 }
 
@@ -206,7 +206,7 @@ fn the_markup_parser_never_panics() {
         "component",
     ];
     never_panics("markup", &seeds, &tokens, |text| {
-        let _ = glassmere_markup::Markup::parse(text);
+        let _parsed = glassmere_markup::Markup::parse(text);
     });
 }
 
@@ -224,6 +224,6 @@ fn the_svg_path_parser_never_panics() {
         "Z", "z", ",", "0", "1", "-1", ".5", "1e3", "01", "1.2.3",
     ];
     never_panics("SVG path", &seeds, &tokens, |data| {
-        let _ = glassmere_scene::Path::from_svg_data(data);
+        let _parsed = glassmere_scene::Path::from_svg_data(data);
     });
 }

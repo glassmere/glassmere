@@ -156,6 +156,10 @@ pub(crate) fn claim_in(
         Ok(()) => {
             // A crashed run's file could send a start to whatever has its
             // port now.
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the file is usually not there"
+            )]
             let _ = fs::remove_file(&port_path);
             let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).ok()?;
             let port = listener.local_addr().ok()?.port();
@@ -206,6 +210,10 @@ fn write_private(path: &Path, text: &str) -> io::Result<()> {
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     options.open(&partial)?.write_all(text.as_bytes())?;
     fs::rename(&partial, path).inspect_err(|_| {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "cleanup after the rename failed; that error is returned"
+        )]
         let _ = fs::remove_file(&partial);
     })
 }
@@ -269,6 +277,10 @@ fn send(port: u16, token: &str, args: &[OsString], directory: &Path) -> Sent {
         return Sent::NotDelivered;
     }
     // The end of the message: the listener reads parts until it sees it.
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "a failure shows when the answer is read next"
+    )]
     let _ = stream.shutdown(std::net::Shutdown::Write);
     let mut answer = [0];
     match stream.read_exact(&mut answer) {
@@ -384,7 +396,7 @@ impl Instance {
             token,
         } = self;
         let shared: std::sync::Arc<Taker> = std::sync::Arc::new((token, Box::new(arrived)));
-        let _ = thread::Builder::new()
+        if let Err(error) = thread::Builder::new()
             .name("glassmere-instance".into())
             .spawn(move || {
                 let (closed_tx, closed_rx) = std::sync::mpsc::channel::<()>();
@@ -394,17 +406,27 @@ impl Instance {
                     }
                     let shared = shared.clone();
                     let closed = closed_tx.clone();
-                    let _ = thread::Builder::new()
+                    if let Err(error) = thread::Builder::new()
                         .name("glassmere-instance-read".into())
                         .spawn(move || {
                             let (token, arrived) = &*shared;
                             if receive(stream, token, arrived.as_ref()) == Some(false) {
+                                #[expect(
+                                    clippy::let_underscore_must_use,
+                                    reason = "the listener loop has already ended"
+                                )]
                                 let _ = closed.send(());
                             }
-                        });
+                        })
+                    {
+                        tracing::warn!("instance reader not started: {error}");
+                    }
                 }
                 drop(lock);
-            });
+            })
+        {
+            tracing::warn!("instance listener not started: {error}");
+        }
     }
 
     #[cfg(test)]
@@ -452,6 +474,10 @@ impl Read for Deadline<'_> {
     }
 }
 
+#[expect(
+    clippy::let_underscore_must_use,
+    reason = "cleanup of a scratch directory that may not exist"
+)]
 #[cfg(test)]
 mod tests {
     use super::*;

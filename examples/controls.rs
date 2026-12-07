@@ -1,3 +1,7 @@
+#![expect(
+    clippy::let_underscore_must_use,
+    reason = "a send fails only when the receiver is gone, and the sender has nothing left to do then"
+)]
 use glassmere::UiWidgets;
 use glassmere::{
     Align, App, AppOptions, Button, Color, Cursor, CustomWidget, DirectionChoice, Effects,
