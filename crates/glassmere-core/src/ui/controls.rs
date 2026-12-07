@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::{
-    Length, MenuItem,
+    Align, Length, MenuItem,
     app::Handler,
     editor::{single_line, single_line_owned},
 };
@@ -27,6 +27,49 @@ pub struct FieldExtra {
     /// See `Control::TextInput::draft`.
     pub draft: bool,
     pub password: bool,
+}
+
+/// Splits the style of a password field that has a reveal button beside it,
+/// into the row and the field. The row takes the place the plain field would
+/// have had, so it gets what places, sizes and hides the control in its
+/// parent; the field keeps what styles it, and fills what the button leaves.
+fn reveal_styles(mut field: Style) -> (Style, Style) {
+    let (mut row, plain) = (Style::default(), Style::default());
+    macro_rules! lift {
+        ($($name:ident),+) => {
+            $(row.$name = core::mem::replace(&mut field.$name, plain.$name);)+
+        };
+    }
+    lift!(
+        width,
+        height,
+        min_width,
+        max_width,
+        min_height,
+        max_height,
+        aspect_ratio,
+        margin,
+        margin_auto,
+        grow,
+        shrink,
+        basis,
+        align_self,
+        justify_self,
+        area,
+        area_name,
+        hidden,
+        opacity,
+        transform,
+        offset,
+        offset_end,
+        blocks_pointer,
+        z_index
+    );
+    row.gap = 4.0;
+    // The field and the button take the height of the row.
+    row.align_items = Align::Stretch;
+    field.grow = 1.0;
+    (row, field)
 }
 
 impl<'a, M: 'static> Ui<'a, M> {
@@ -109,22 +152,7 @@ impl<'a, M: 'static> Ui<'a, M> {
             self.set_handler(handler);
             return response;
         }
-        // The row takes the place the field would have had; the field fills
-        // what the button leaves.
-        let row = Style {
-            width: style.width,
-            height: Length::Auto,
-            padding: 0.0,
-            gap: 4.0,
-            grow: style.grow,
-            shrink: style.shrink,
-            ..Style::default()
-        };
-        let field_style = Style {
-            width: Length::Auto,
-            grow: 1.0,
-            ..style
-        };
+        let (row, field_style) = reveal_styles(style);
         let mut result = Response::default();
         let context = self.context;
         self.group(key, Kind::Row, row, |ui| {
@@ -162,7 +190,6 @@ impl<'a, M: 'static> Ui<'a, M> {
             ui.push(Element {
                 text: ui.context.tr(text, &[]),
                 style: Style {
-                    height: field_style.height,
                     padding: 10.0,
                     ..Style::button()
                 },

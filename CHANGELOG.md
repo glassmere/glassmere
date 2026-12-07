@@ -192,6 +192,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Examples: the Theme box of `controls` changes the theme, and the focus ring of its custom toggle goes round the pill without the knob covering it; `theming.style` colours the slider thumb with its accent and its light theme is readable; the panel of `embedded` keeps the pointer.
 - A press outside an open popover closes it also when it lands on a text field, slider, split divider, dock handle, list row, scroll bar, text area or rich editor. Only a press that no widget took for itself closed it.
 - A rich editor lays its blocks out again when its inherited font family, line height, letter spacing or text alignment changes, for instance with a theme switch. It kept the old layouts, so the caret, selection and hit testing disagreed with the text that was drawn.
+- A password field with a reveal button (`TextInput::password_with_reveal`) takes the place the plain field would have had: its margin, `align_self`, minimum and maximum size, aspect ratio, basis, offset, `z_index`, opacity, transform and `hidden` apply to the row around the field and its button, where they applied to the field alone. A hidden field left its button on screen, and a field with a maximum width was narrower than its row.
 
 ## [0.1.9] - 2026-11-29
 
