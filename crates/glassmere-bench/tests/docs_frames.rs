@@ -44,12 +44,9 @@ fn a_message_declares_the_form_and_an_idle_frame_does_not() {
 fn a_wheel_step_over_a_scroll_area_declares_nothing() {
     let mut run = form(Change::Heading);
     run.context
-        .event(Event::PointerMoved(Point { x: 600.0, y: 400.0 }));
+        .event(Event::pointer_moved(Point { x: 600.0, y: 400.0 }));
     run.frame([]);
-    run.context.event(Event::Scroll {
-        delta_x: 0.0,
-        delta_y: 120.0,
-    });
+    run.context.event(Event::scroll(0.0, 120.0));
     let stats = run.frame([]);
     assert!(!stats.declared);
     assert_eq!(stats.elements, 0);
@@ -64,7 +61,7 @@ fn hover_between_unobserved_widgets_only_repaints() {
     let mut run = form(Change::Heading);
     for at in 1..8usize {
         let over = part(&run.context, at / 3 % 10, 1 + at % 3);
-        run.context.event(Event::PointerMoved(Point {
+        run.context.event(Event::pointer_moved(Point {
             x: over.x + over.width / 2.0,
             y: over.y + over.height / 2.0,
         }));
@@ -238,11 +235,8 @@ fn a_changing_key_recreates_the_node_and_its_scroll_and_focus() {
             MonospaceMeasurer,
         );
         run.context
-            .event(Event::PointerMoved(Point { x: 50.0, y: 50.0 }));
-        run.context.event(Event::Scroll {
-            delta_x: 0.0,
-            delta_y: 120.0,
-        });
+            .event(Event::pointer_moved(Point { x: 50.0, y: 50.0 }));
+        run.context.event(Event::scroll(0.0, 120.0));
         run.frame([]);
         let input = run.context.find(&[&path(0), "input"]).expect("the field");
         assert!(run.context.action(input, Action::Focus));

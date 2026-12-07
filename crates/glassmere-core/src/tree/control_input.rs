@@ -927,9 +927,9 @@ impl Context {
                 self.pointer.position = Some(*point);
                 return Some(self.open_context_menu_at(*point));
             }
-            Event::PointerMoved(position) => return self.control_pointer_moved(*position),
-            Event::PointerDown | Event::PointerDownWithShift => {
-                return self.control_pointer_down(matches!(event, Event::PointerDownWithShift));
+            Event::PointerMoved { position, .. } => return self.control_pointer_moved(*position),
+            Event::PointerDown { .. } => {
+                return self.control_pointer_down(event.extends_selection());
             }
             Event::KeyDown { key, shift, .. } => return self.control_key_down(*key, *shift),
             _ => {}
@@ -1359,7 +1359,7 @@ mod tests {
         context.focus_control(a);
         preedit(editor(&mut context, a));
 
-        assert!(context.event(Event::PointerDown));
+        assert!(context.event(Event::pointer_down()));
         assert_eq!(context.focus.current, None);
         assert!(!editor(&mut context, a).composing());
     }

@@ -158,13 +158,13 @@ fn the_grip_moves_a_float_and_the_other_handle_resizes_it_in_dock_coordinates() 
         Role::Group,
         "Move floating panel",
     ));
-    driven.context.event(Event::PointerMoved(grip));
-    driven.context.event(Event::PointerDown);
-    driven.context.event(Event::PointerMoved(Point {
+    driven.context.event(Event::pointer_moved(grip));
+    driven.context.event(Event::pointer_down());
+    driven.context.event(Event::pointer_moved(Point {
         x: grip.x + 20.0,
         y: grip.y + 10.0,
     }));
-    driven.context.event(Event::PointerUp);
+    driven.context.event(Event::pointer_up());
     driven.frame();
     let Some(DockAction::FloatRect {
         float,
@@ -187,13 +187,13 @@ fn the_grip_moves_a_float_and_the_other_handle_resizes_it_in_dock_coordinates() 
         Role::Group,
         "Resize floating panel",
     ));
-    driven.context.event(Event::PointerMoved(resize));
-    driven.context.event(Event::PointerDown);
-    driven.context.event(Event::PointerMoved(Point {
+    driven.context.event(Event::pointer_moved(resize));
+    driven.context.event(Event::pointer_down());
+    driven.context.event(Event::pointer_moved(Point {
         x: resize.x + 40.0,
         y: resize.y + 30.0,
     }));
-    driven.context.event(Event::PointerUp);
+    driven.context.event(Event::pointer_up());
     driven.frame();
     let Some(DockAction::FloatRect {
         x,
@@ -231,9 +231,9 @@ fn a_pinned_panel_has_no_close_button_and_a_closable_one_is_closed_by_delete() {
     assert!(!closes.iter().any(|label| label.contains("Files")));
 
     let editor = center(labelled(&driven.context, Role::Tab, "Editor"));
-    driven.context.event(Event::PointerMoved(editor));
-    driven.context.event(Event::PointerDown);
-    driven.context.event(Event::PointerUp);
+    driven.context.event(Event::pointer_moved(editor));
+    driven.context.event(Event::pointer_down());
+    driven.context.event(Event::pointer_up());
     driven.frame();
     driven.context.event(Event::KeyDown {
         key: Key::Delete,

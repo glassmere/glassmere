@@ -338,7 +338,7 @@ impl Context {
                 self.keyboard_pressed = None;
                 Some(self.dismiss(target))
             }
-            Event::PointerDown | Event::PointerDownWithShift => {
+            Event::PointerDown { .. } => {
                 let id = self.pointer.hovered?;
                 if self.nodes[&id].kind != Kind::Dialog {
                     return None;
@@ -347,7 +347,7 @@ impl Context {
                 self.keyboard_pressed = None;
                 Some(true)
             }
-            Event::PointerUp => {
+            Event::PointerUp { .. } => {
                 let id = self.pointer.captured?;
                 if self
                     .nodes

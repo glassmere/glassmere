@@ -107,18 +107,18 @@ impl<A: App> EmbeddedUi<A> {
 
     /// A press of a single-touch panel, in pixels.
     pub fn press(&mut self, x: f32, y: f32) {
-        self.context.event(Event::PointerMoved(Point { x, y }));
-        self.context.event(Event::PointerDown);
+        self.context.event(Event::pointer_moved(Point { x, y }));
+        self.context.event(Event::pointer_down());
     }
 
     /// The pressed point moved.
     pub fn drag(&mut self, x: f32, y: f32) {
-        self.context.event(Event::PointerMoved(Point { x, y }));
+        self.context.event(Event::pointer_moved(Point { x, y }));
     }
 
     /// The panel is no longer pressed.
     pub fn release(&mut self) {
-        self.context.event(Event::PointerUp);
+        self.context.event(Event::pointer_up());
         // Nothing hovers once the finger is gone.
         self.context.event(Event::PointerLeft);
     }

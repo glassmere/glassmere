@@ -345,7 +345,7 @@ impl Context {
     /// release. `None` leaves the event to everything else.
     pub(super) fn scrollbar_event(&mut self, event: &Event) -> Option<bool> {
         match event {
-            Event::PointerDown | Event::PointerDownWithShift => {
+            Event::PointerDown { .. } => {
                 let point = self.pointer.position?;
                 let hit = self.hit_test(point);
                 // A tab strip's scroll buttons page like a track, and a
@@ -372,7 +372,9 @@ impl Context {
                     (along > start) != (!bar.vertical && self.nodes[&id].scrolls_x_from_end());
                 Some(self.press_track(id, bar.vertical, toward_end))
             }
-            Event::PointerMoved(point) => {
+            Event::PointerMoved {
+                position: point, ..
+            } => {
                 if let Some(hold) = self.pointer.track_hold
                     && self.hold_direction(&hold, *point).is_none()
                 {
@@ -424,7 +426,7 @@ impl Context {
                     self.set_scroll_x(grab.node, fraction * node.scroll.maximum_x)
                 })
             }
-            Event::PointerUp => {
+            Event::PointerUp { .. } => {
                 self.pointer.track_hold = None;
                 let grab = self.pointer.scrollbar_grab.take()?;
                 self.invalidate_paint(grab.node);

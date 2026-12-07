@@ -261,7 +261,7 @@ fn controls_inside_are_pressed_and_touches_outside_pan_the_page() {
 fn a_trackpad_pinch_or_ctrl_wheel_scales_about_the_pointer_and_falls_through_elsewhere() {
     let mut driven = Driven::new(ROOT, Canvas::default(), view);
     assert!(!driven.context.event(Event::Zoom(1.1)), "no pointer yet");
-    driven.context.event(Event::PointerMoved(at(120.0, 140.0)));
+    driven.context.event(Event::pointer_moved(at(120.0, 140.0)));
     assert!(driven.context.event(Event::Zoom(1.1)));
     assert!(driven.context.event(Event::Zoom(1.1)));
     assert!(driven.context.event(Event::Rotate(0.5)));
@@ -274,7 +274,7 @@ fn a_trackpad_pinch_or_ctrl_wheel_scales_about_the_pointer_and_falls_through_els
     assert!(!driven.context.event(Event::Zoom(0.0)));
     assert!(!driven.context.event(Event::Zoom(f32::NAN)));
     // Outside the canvas the host keeps the wheel for scrolling.
-    driven.context.event(Event::PointerMoved(at(450.0, 20.0)));
+    driven.context.event(Event::pointer_moved(at(450.0, 20.0)));
     assert!(!driven.context.event(Event::Zoom(1.1)));
     let gesture = frame(&mut driven);
     assert!(!gesture.changed());

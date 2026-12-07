@@ -140,16 +140,13 @@ fn a_reloaded_view_keeps_how_far_a_scroll_view_is_scrolled() {
     let column = context.node(context.root()).unwrap().children[0];
     let scroll = context.node(column).unwrap().children[1];
     let center = harness.context().node(scroll).unwrap().bounds;
-    harness.event(glassmere_core::Event::PointerMoved(
+    harness.event(glassmere_core::Event::pointer_moved(
         glassmere_scene::Point {
             x: center.x + 20.0,
             y: center.y + 20.0,
         },
     ));
-    harness.event(glassmere_core::Event::Scroll {
-        delta_x: 0.0,
-        delta_y: 120.0,
-    });
+    harness.event(glassmere_core::Event::scroll(0.0, 120.0));
     harness.run();
     let offset = |harness: &Harness<View>| {
         harness

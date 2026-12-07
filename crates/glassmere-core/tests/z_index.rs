@@ -75,7 +75,7 @@ fn a_lifted_sibling_is_painted_last_and_a_click_reaches_it() {
             .unwrap()
     };
     assert!(order(a) > order(c), "a is painted after c");
-    context.event(Event::PointerMoved(Point { x: 70.0, y: 30.0 }));
+    context.event(Event::pointer_moved(Point { x: 70.0, y: 30.0 }));
     assert_eq!(context.hovered(), Some(a));
 }
 

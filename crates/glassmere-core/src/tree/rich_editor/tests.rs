@@ -196,7 +196,7 @@ fn what_is_read_of_a_block_is_made_once_and_put_in_place_at_every_read() {
     // blocks leave every reading as it is.
     window
         .context
-        .event(Event::PointerMoved(Point { x: 100.0, y: 100.0 }));
+        .event(Event::pointer_moved(Point { x: 100.0, y: 100.0 }));
     window.frame();
     window.read();
     let editor = window.editor();
@@ -282,11 +282,8 @@ fn scrolling_moves_the_lines_that_are_kept_and_reads_no_block_again() {
     let from = window.scrolled();
     window
         .context
-        .event(Event::PointerMoved(Point { x: 100.0, y: 100.0 }));
-    window.context.event(Event::Scroll {
-        delta_x: 0.0,
-        delta_y: 140.0,
-    });
+        .event(Event::pointer_moved(Point { x: 100.0, y: 100.0 }));
+    window.context.event(Event::scroll(0.0, 140.0));
     window.frame();
     let after = window.text();
     let moved = window.scrolled() - from;

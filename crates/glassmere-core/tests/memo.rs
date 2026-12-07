@@ -52,9 +52,9 @@ fn click(context: &mut glassmere_core::Context, path: &[&str]) {
         x: bounds.x + bounds.width / 2.0,
         y: bounds.y + bounds.height / 2.0,
     };
-    context.event(Event::PointerMoved(centre));
-    context.event(Event::PointerDown);
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_moved(centre));
+    context.event(Event::pointer_down());
+    context.event(Event::pointer_up());
 }
 
 fn labels(context: &glassmere_core::Context) -> Vec<String> {

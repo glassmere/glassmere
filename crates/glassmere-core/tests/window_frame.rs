@@ -70,9 +70,9 @@ fn centre(context: &Context, path: &[&str]) -> Point {
 }
 
 fn press(context: &mut Context, at: Point) {
-    context.event(Event::PointerMoved(at));
-    context.event(Event::PointerDown);
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_moved(at));
+    context.event(Event::pointer_down());
+    context.event(Event::pointer_up());
 }
 
 #[test]

@@ -2,8 +2,8 @@ mod support;
 
 use glassmere_core::app::Action as Msg;
 use glassmere_core::{
-    Action, Button, Context, Direction, Dirty, Event, Key, Label, Length, Link, MonospaceMeasurer,
-    Role, Style, TextEdit, TextWrap, Transition, Ui,
+    Action, Button, Context, Direction, Dirty, Event, Key, Label, Length, Link, Modifiers,
+    MonospaceMeasurer, PointerButton, Role, Style, TextEdit, TextWrap, Transition, Ui,
 };
 use glassmere_scene::{Color, Point, Primitive, Rect, Segment, Size};
 use glassmere_widgets::{Collapsible, Progress, Spinner, Switch, UiWidgets};
@@ -850,7 +850,7 @@ fn hovering_the_header_paints_a_background_and_a_header_style_replaces_the_defau
     let mut app = sections(false);
     assert!(quads(&app.context, app.context.theme().control_hover).is_empty());
     let at = center(&app.context, &HEADER);
-    app.context.event(Event::PointerMoved(at));
+    app.context.event(Event::pointer_moved(at));
     app.frame();
     let header = bounds(&app.context, &HEADER);
     assert_eq!(
@@ -1288,16 +1288,16 @@ fn halfway_between_the_thumbs_a_press_takes_the_greater_and_on_both_the_one_that
 fn a_drag_follows_the_pointer_and_stops_at_the_other_thumb() {
     let mut app = prices(20.0, 80.0);
     let (from, to) = (along(&app.context, 0.2), along(&app.context, 0.95));
-    app.context.event(Event::PointerMoved(from));
-    app.context.event(Event::PointerDown);
+    app.context.event(Event::pointer_moved(from));
+    app.context.event(Event::pointer_down());
     app.context
-        .event(Event::PointerMoved(along(&app.context, 0.5)));
+        .event(Event::pointer_moved(along(&app.context, 0.5)));
     app.frame();
     assert_eq!(pressed(&app), (50.0, 80.0));
-    app.context.event(Event::PointerMoved(to));
+    app.context.event(Event::pointer_moved(to));
     app.frame();
     assert_eq!(pressed(&app), (80.0, 80.0));
-    app.context.event(Event::PointerUp);
+    app.context.event(Event::pointer_up());
     app.frame();
     assert!(app.state().changes.iter().all(|(low, high)| low <= high));
     assert_eq!(app.state().changes.last(), Some(&(80.0, 80.0)));
@@ -1310,10 +1310,10 @@ fn a_drag_repaints_only_the_slider() {
     let mut app = prices(20.0, 80.0);
     let node = bounds(&app.context, &["price"]);
     let from = along(&app.context, 0.2);
-    app.context.event(Event::PointerMoved(from));
-    app.context.event(Event::PointerDown);
+    app.context.event(Event::pointer_moved(from));
+    app.context.event(Event::pointer_down());
     app.context
-        .event(Event::PointerMoved(along(&app.context, 0.5)));
+        .event(Event::pointer_moved(along(&app.context, 0.5)));
     app.frame();
     let regions = app.context.damage_regions();
     assert!(!regions.is_empty());
@@ -1525,10 +1525,10 @@ fn glyph(context: &Context, label: &str, line: usize, column: usize) -> Point {
 }
 
 fn drag(context: &mut Context, from: Point, to: Point) {
-    context.event(Event::PointerMoved(from));
-    context.event(Event::PointerDown);
-    context.event(Event::PointerMoved(to));
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_moved(from));
+    context.event(Event::pointer_down());
+    context.event(Event::pointer_moved(to));
+    context.event(Event::pointer_up());
 }
 
 fn drag_over(context: &mut Context, label: &str, from: (usize, usize), to: (usize, usize)) {
@@ -1644,9 +1644,9 @@ fn a_press_selects_nothing_and_a_shifted_press_extends_the_selection() {
     let start = glyph(&context, ORDER, 0, 6);
     click(&mut context, start);
     assert_eq!(selected(&context).as_deref(), Some(""));
-    context.event(Event::PointerMoved(glyph(&context, ORDER, 0, 10)));
-    context.event(Event::PointerDownWithShift);
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_moved(glyph(&context, ORDER, 0, 10)));
+    context.event(shift_down());
+    context.event(Event::pointer_up());
     assert_eq!(selected(&context).as_deref(), Some("4711"));
 }
 
@@ -1943,8 +1943,8 @@ fn hold_second_press(context: &mut Context, at: Point) {
 fn hold_second_press_at(context: &mut Context, at: Point, milliseconds: u64) {
     click_at(context, at, milliseconds);
     context.set_now(Duration::from_millis(milliseconds + 100));
-    context.event(Event::PointerMoved(at));
-    context.event(Event::PointerDown);
+    context.event(Event::pointer_moved(at));
+    context.event(Event::pointer_down());
 }
 
 #[test]
@@ -1954,15 +1954,15 @@ fn a_drag_after_a_double_click_keeps_the_word_and_extends_by_character_either_wa
     hold_second_press(&mut context, word);
     assert_eq!(selected(&context).as_deref(), Some("4711"));
     // After the word: from its start to the character under the pointer.
-    context.event(Event::PointerMoved(glyph(&context, ORDER, 0, 15)));
+    context.event(Event::pointer_moved(glyph(&context, ORDER, 0, 15)));
     assert_eq!(selected(&context).as_deref(), Some("4711 ship"));
     // Before the word: from that character to the end of the word.
-    context.event(Event::PointerMoved(glyph(&context, ORDER, 0, 2)));
+    context.event(Event::pointer_moved(glyph(&context, ORDER, 0, 2)));
     assert_eq!(selected(&context).as_deref(), Some("der 4711"));
     // Back inside it: the word again.
-    context.event(Event::PointerMoved(glyph(&context, ORDER, 0, 7)));
+    context.event(Event::pointer_moved(glyph(&context, ORDER, 0, 7)));
     assert_eq!(selected(&context).as_deref(), Some("4711"));
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_up());
     assert_eq!(selected(&context).as_deref(), Some("4711"));
 }
 
@@ -1975,12 +1975,12 @@ fn a_small_move_while_the_second_press_is_held_keeps_the_whole_word() {
         let mut context = shown_notes();
         let word = glyph(&context, ORDER, 0, 8);
         hold_second_press(&mut context, word);
-        context.event(Event::PointerMoved(Point {
+        context.event(Event::pointer_moved(Point {
             x: word.x + dx,
             y: word.y + dy,
         }));
         assert_eq!(selected(&context).as_deref(), Some("4711"), "case {turn}");
-        context.event(Event::PointerUp);
+        context.event(Event::pointer_up());
         assert_eq!(selected(&context).as_deref(), Some("4711"), "case {turn}");
     }
 }
@@ -1994,15 +1994,15 @@ fn a_small_move_while_the_third_press_is_held_keeps_the_whole_paragraph() {
         click_at(&mut context, at, 0);
         click_at(&mut context, at, 100);
         context.set_now(Duration::from_millis(200));
-        context.event(Event::PointerMoved(at));
-        context.event(Event::PointerDown);
-        context.event(Event::PointerMoved(Point { x: at.x + dx, ..at }));
+        context.event(Event::pointer_moved(at));
+        context.event(Event::pointer_down());
+        context.event(Event::pointer_moved(Point { x: at.x + dx, ..at }));
         assert_eq!(
             selected(&context).as_deref(),
             Some("second line is long"),
             "case {turn}"
         );
-        context.event(Event::PointerUp);
+        context.event(Event::pointer_up());
         assert_eq!(
             selected(&context).as_deref(),
             Some("second line is long"),
@@ -2017,20 +2017,20 @@ fn a_drag_held_past_the_end_of_a_label_keeps_the_word_it_started_in() {
     let rect = label_rect(&context, ORDER);
     let first = glyph(&context, ORDER, 0, 2);
     hold_second_press(&mut context, first);
-    context.event(Event::PointerMoved(Point {
+    context.event(Event::pointer_moved(Point {
         x: rect.x - 60.0,
         y: first.y,
     }));
     assert_eq!(selected(&context).as_deref(), Some("Order"));
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_up());
     let last = glyph(&context, ORDER, 0, 14);
     hold_second_press_at(&mut context, last, 1000);
-    context.event(Event::PointerMoved(Point {
+    context.event(Event::pointer_moved(Point {
         x: rect.x + rect.width + 60.0,
         y: last.y,
     }));
     assert_eq!(selected(&context).as_deref(), Some("shipped"));
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_up());
 }
 
 #[test]
@@ -2038,16 +2038,16 @@ fn a_new_press_and_drag_after_a_double_click_extends_by_character_from_the_press
     let mut context = shown_notes();
     let word = glyph(&context, ORDER, 0, 8);
     hold_second_press(&mut context, word);
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_up());
     // Too late to be part of the row.
     context.set_now(Duration::from_millis(2000));
-    context.event(Event::PointerMoved(glyph(&context, ORDER, 0, 12)));
-    context.event(Event::PointerDown);
-    context.event(Event::PointerMoved(glyph(&context, ORDER, 0, 14)));
+    context.event(Event::pointer_moved(glyph(&context, ORDER, 0, 12)));
+    context.event(Event::pointer_down());
+    context.event(Event::pointer_moved(glyph(&context, ORDER, 0, 14)));
     assert_eq!(selected(&context).as_deref(), Some("hi"));
-    context.event(Event::PointerMoved(glyph(&context, ORDER, 0, 11)));
+    context.event(Event::pointer_moved(glyph(&context, ORDER, 0, 11)));
     assert_eq!(selected(&context).as_deref(), Some("s"));
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_up());
 }
 
 #[test]
@@ -2055,13 +2055,13 @@ fn a_press_on_another_label_does_not_inherit_the_word_of_a_double_click() {
     let mut context = shown_notes();
     let word = glyph(&context, ORDER, 0, 8);
     hold_second_press(&mut context, word);
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_up());
     context.set_now(Duration::from_millis(2000));
-    context.event(Event::PointerMoved(glyph(&context, LONG, 0, 1)));
-    context.event(Event::PointerDown);
-    context.event(Event::PointerMoved(glyph(&context, LONG, 0, 3)));
+    context.event(Event::pointer_moved(glyph(&context, LONG, 0, 1)));
+    context.event(Event::pointer_down());
+    context.event(Event::pointer_moved(glyph(&context, LONG, 0, 3)));
     assert_eq!(selected(&context).as_deref(), Some("lp"));
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_up());
 }
 
 #[test]
@@ -2072,22 +2072,22 @@ fn a_drag_after_a_triple_click_keeps_the_paragraph_and_extends_by_character_eith
     click_at(&mut context, paragraph, 0);
     click_at(&mut context, paragraph, 100);
     context.set_now(Duration::from_millis(200));
-    context.event(Event::PointerMoved(paragraph));
-    context.event(Event::PointerDown);
+    context.event(Event::pointer_moved(paragraph));
+    context.event(Event::pointer_down());
     assert_eq!(selected(&context).as_deref(), Some("second line is long"));
     // Back into the paragraph above, the end of the second is the anchor.
-    context.event(Event::PointerMoved(glyph(&context, TEXT, 0, 3)));
+    context.event(Event::pointer_moved(glyph(&context, TEXT, 0, 3)));
     assert_eq!(
         selected(&context).as_deref(),
         Some("st line\nsecond line is long")
     );
     // And on into the one below.
-    context.event(Event::PointerMoved(glyph(&context, TEXT, 3, 2)));
+    context.event(Event::pointer_moved(glyph(&context, TEXT, 3, 2)));
     assert_eq!(
         selected(&context).as_deref(),
         Some("second line is long\nth")
     );
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_up());
 }
 
 #[test]
@@ -2097,23 +2097,23 @@ fn a_shifted_press_in_a_quick_row_extends_the_selection_like_any_other() {
     click_glyph_at(&mut context, ORDER, 0, 2, 0);
     for (turn, milliseconds) in [1000, 1100, 1200].into_iter().enumerate() {
         context.set_now(Duration::from_millis(milliseconds));
-        context.event(Event::PointerMoved(word));
-        context.event(Event::PointerDownWithShift);
+        context.event(Event::pointer_moved(word));
+        context.event(shift_down());
         assert_eq!(
             selected(&context).as_deref(),
             Some("der 47"),
             "press {turn}"
         );
-        context.event(Event::PointerUp);
+        context.event(Event::pointer_up());
     }
     // A move while a shifted press of the row is held goes on from the
     // anchor by character.
     context.set_now(Duration::from_millis(1300));
-    context.event(Event::PointerMoved(word));
-    context.event(Event::PointerDownWithShift);
-    context.event(Event::PointerMoved(glyph(&context, ORDER, 0, 12)));
+    context.event(Event::pointer_moved(word));
+    context.event(shift_down());
+    context.event(Event::pointer_moved(glyph(&context, ORDER, 0, 12)));
     assert_eq!(selected(&context).as_deref(), Some("der 4711 s"));
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_up());
 }
 
 #[test]
@@ -2124,14 +2124,14 @@ fn a_shifted_press_after_a_double_click_extends_from_the_anchor_of_the_word() {
     assert_eq!(selected(&context).as_deref(), Some("4711"));
     let later = glyph(&context, ORDER, 0, 14);
     context.set_now(Duration::from_millis(200));
-    context.event(Event::PointerMoved(later));
-    context.event(Event::PointerDownWithShift);
+    context.event(Event::pointer_moved(later));
+    context.event(shift_down());
     assert_eq!(selected(&context).as_deref(), Some("4711 shi"));
     // A drag from it extends by character from the same anchor, and nothing
     // of the word that was taken is held.
-    context.event(Event::PointerMoved(glyph(&context, ORDER, 0, 8)));
+    context.event(Event::pointer_moved(glyph(&context, ORDER, 0, 8)));
     assert_eq!(selected(&context).as_deref(), Some("47"));
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_up());
 }
 
 #[test]
@@ -2610,13 +2610,13 @@ fn a_slider_answers_the_pointer_and_mutes_when_disabled() {
         x: slider.x + slider.width / 2.0,
         y: slider.y + slider.height - 15.0,
     };
-    context.event(Event::PointerMoved(thumb));
+    context.event(Event::pointer_moved(thumb));
     frame_at(&mut context, 16, view);
     assert_eq!(halo(&context, 0x33), 1, "hovered");
-    context.event(Event::PointerDown);
+    context.event(Event::pointer_down());
     frame_at(&mut context, 32, view);
     assert_eq!(halo(&context, 0x59), 1, "dragged");
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_up());
     context.event(Event::PointerLeft);
     frame_at(&mut context, 48, view);
     assert_eq!(halo(&context, 0x33) + halo(&context, 0x59), 0);
@@ -2635,4 +2635,15 @@ fn a_light_switch_that_is_off_has_no_accent_knob() {
     assert_eq!(theme.thumb, theme.accent);
     assert!(quads(&context, theme.accent).is_empty());
     assert_eq!(quads(&context, theme.window).len(), 1);
+}
+
+/// A press of the primary button with Shift held.
+fn shift_down() -> Event {
+    Event::PointerDown {
+        button: PointerButton::Primary,
+        modifiers: Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        },
+    }
 }

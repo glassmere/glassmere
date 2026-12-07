@@ -1166,31 +1166,28 @@ fn run(spec: &Value, out: &Path) -> Value {
                     step["fx"].as_f64().unwrap_or(0.5) as f32,
                     step["fy"].as_f64().unwrap_or(0.5) as f32,
                 );
-                rig.event(Event::PointerMoved(at));
-                rig.event(Event::PointerDown);
-                rig.event(Event::PointerUp);
+                rig.event(Event::pointer_moved(at));
+                rig.event(Event::pointer_down());
+                rig.event(Event::pointer_up());
             }
             "hover" => {
                 let at = rig.centre(target, 0.5, 0.5);
-                rig.event(Event::PointerMoved(at));
+                rig.event(Event::pointer_moved(at));
             }
             "dragOff" => {
                 let at = rig.centre(target, 0.5, 0.5);
-                rig.event(Event::PointerMoved(at));
-                rig.event(Event::PointerDown);
-                rig.event(Event::PointerMoved(Point {
+                rig.event(Event::pointer_moved(at));
+                rig.event(Event::pointer_down());
+                rig.event(Event::pointer_moved(Point {
                     x: at.x + 150.0,
                     y: at.y,
                 }));
-                rig.event(Event::PointerUp);
+                rig.event(Event::pointer_up());
             }
             "wheel" => {
                 let at = rig.centre(target, 0.5, 0.5);
-                rig.event(Event::PointerMoved(at));
-                rig.event(Event::Scroll {
-                    delta_x: 0.0,
-                    delta_y: step["dy"].as_f64().unwrap() as f32,
-                });
+                rig.event(Event::pointer_moved(at));
+                rig.event(Event::scroll(0.0, step["dy"].as_f64().unwrap() as f32));
             }
             "press" => {
                 let name = step["key"].as_str().unwrap();

@@ -1,6 +1,6 @@
 # Testing without a window
 
-`glassmere-testing` runs your `App` on a real framework context, with synthetic text metrics, and no window, GPU or font files. Input goes through the same paths as on a desktop: a click moves the pointer to the centre of the node and presses and releases the primary button, and a key goes to the focused widget. Each helper is one batch, so `update` runs on its messages and the view runs at most once.
+`glassmere-testing` runs your `App` on a real framework context, with synthetic text metrics, and no window, GPU or font files. Input goes through the same paths as on a desktop: a click moves the pointer to the centre of the node and presses and releases the primary button (`click_with` takes the button and the modifiers, for a middle click or Ctrl and click), and a key goes to the focused widget. Each helper is one batch, so `update` runs on its messages and the view runs at most once.
 
 Add it as a dev-dependency:
 

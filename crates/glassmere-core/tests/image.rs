@@ -505,11 +505,8 @@ fn an_animation_scrolled_out_of_view_does_not_wake_the_host() {
     let mut context = Context::new();
     context.run(ROOT, &mut MonospaceMeasurer, view);
     assert_eq!(context.next_wake(), None);
-    context.event(Event::PointerMoved(Point { x: 50.0, y: 50.0 }));
-    context.event(Event::Scroll {
-        delta_x: 0.0,
-        delta_y: 380.0,
-    });
+    context.event(Event::pointer_moved(Point { x: 50.0, y: 50.0 }));
+    context.event(Event::scroll(0.0, 380.0));
     context.run(ROOT, &mut MonospaceMeasurer, view);
     assert_eq!(context.next_wake(), Some(Duration::from_millis(100)));
 }

@@ -153,18 +153,18 @@ fn links_follow_by_click_and_keyboard_and_plain_blocks_take_no_focus() {
         x: 13.0 * ADVANCE,
         y: LINE / 2.0,
     };
-    app.context.event(Event::PointerMoved(point));
-    app.context.event(Event::PointerDown);
-    app.context.event(Event::PointerUp);
+    app.context.event(Event::pointer_moved(point));
+    app.context.event(Event::pointer_down());
+    app.context.event(Event::pointer_up());
     app.frame();
     assert_eq!(app.state().followed, ["https://example.test/src"]);
     app.frame();
     assert_eq!(app.state().followed.len(), 1, "one click, one message");
     // A click beside the links follows nothing.
     app.context
-        .event(Event::PointerMoved(Point { x: 2.0, y: 5.0 }));
-    app.context.event(Event::PointerDown);
-    app.context.event(Event::PointerUp);
+        .event(Event::pointer_moved(Point { x: 2.0, y: 5.0 }));
+    app.context.event(Event::pointer_down());
+    app.context.event(Event::pointer_up());
     app.frame();
     assert_eq!(app.state().followed.len(), 1);
 

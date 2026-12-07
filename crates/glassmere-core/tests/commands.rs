@@ -401,7 +401,7 @@ fn the_shortcut_of_the_palette_row_under_the_pointer_takes_the_text_colour() {
     let bounds = driven.context.node(row).unwrap().bounds;
     driven
         .context
-        .event(Event::PointerMoved(glassmere_scene::Point {
+        .event(Event::pointer_moved(glassmere_scene::Point {
             x: bounds.x + bounds.width / 2.0,
             y: bounds.y + bounds.height / 2.0,
         }));

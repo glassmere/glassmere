@@ -72,12 +72,12 @@ fn texts(context: &Context) -> Vec<String> {
 
 fn click(context: &mut Context, id: NodeId) {
     let bounds = context.node(id).unwrap().bounds;
-    context.event(Event::PointerMoved(Point {
+    context.event(Event::pointer_moved(Point {
         x: bounds.x + bounds.width / 2.0,
         y: bounds.y + bounds.height / 2.0,
     }));
-    context.event(Event::PointerDown);
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_down());
+    context.event(Event::pointer_up());
 }
 
 #[test]
@@ -159,7 +159,7 @@ fn the_pointer_holds_toasts_and_gives_them_a_moment_more_afterwards() {
         .node(h.context.find(&["$toasts"]).unwrap())
         .unwrap();
     let panel = h.context.node(stack.children[0]).unwrap().bounds;
-    h.context.event(Event::PointerMoved(Point {
+    h.context.event(Event::pointer_moved(Point {
         x: panel.x + 40.0,
         y: panel.y + panel.height / 2.0,
     }));
@@ -169,7 +169,7 @@ fn the_pointer_holds_toasts_and_gives_them_a_moment_more_afterwards() {
     assert_eq!(texts(&h.context), ["Reading this"]);
 
     h.context
-        .event(Event::PointerMoved(Point { x: 5.0, y: 5.0 }));
+        .event(Event::pointer_moved(Point { x: 5.0, y: 5.0 }));
     h.at(61_000);
     assert_eq!(texts(&h.context), ["Reading this"], "a moment more");
     assert_eq!(h.context.next_wake(), Some(Duration::from_millis(62_500)));

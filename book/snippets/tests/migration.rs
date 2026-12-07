@@ -7,9 +7,10 @@
 )]
 
 use glassmere::{
-    App, AppOptions, Button, Cap, CellValue, Color, CoreError, CustomWidget, Dash, Effects,
-    EventArea, Fill, FrameStats, Join, Key, Path, Point, Primitive, Role, Semantics, Size, Stroke,
-    Style, TextDocument, TextStyle, Transition, Ui, WidgetBuilder,
+    App, AppOptions, Button, Cap, CellValue, Color, CoreError, CustomWidget, Dash, Effects, Event,
+    EventArea, Fill, FrameStats, Join, Key, Modifiers, Path, Point, PointerButton, Primitive, Role,
+    Semantics, Size, Stroke, Style, TextDocument, TextStyle, Transition, Ui, UiEvent,
+    WidgetBuilder,
 };
 use glassmere_testing::Harness;
 
@@ -128,6 +129,41 @@ fn painted_checkbox<M: Clone + 'static>(
 }
 // ANCHOR_END: pressed
 
+// ANCHOR: pointer_events
+fn pointer_events(point: Point) -> (Vec<Event>, Option<Point>) {
+    // 0.1.9: Event::PointerMoved(point), Event::PointerDown, Event::PointerUp,
+    // and Event::PointerDownWithShift for a press with Shift held.
+    let sent = vec![
+        Event::pointer_moved(point),
+        Event::pointer_down(),
+        Event::PointerDown {
+            button: PointerButton::Middle,
+            modifiers: Modifiers {
+                control: true,
+                ..Modifiers::default()
+            },
+        },
+        Event::pointer_up(),
+    ];
+    // 0.1.9: UiEvent::PointerUp(at)
+    let heard = UiEvent::PointerUp {
+        position: point,
+        button: PointerButton::Primary,
+        modifiers: Modifiers::default(),
+    };
+    let clicked = match heard {
+        // Name the button, or a middle click counts as a click too.
+        UiEvent::PointerUp {
+            position,
+            button: PointerButton::Primary,
+            ..
+        } => Some(position),
+        _ => None,
+    };
+    (sent, clicked)
+}
+// ANCHOR_END: pointer_events
+
 // ANCHOR: errors
 fn start() -> Result<(), Box<dyn std::error::Error>> {
     glassmere::run(AppOptions::default(), Nothing)?;
@@ -175,6 +211,8 @@ fn the_snippets_do_what_the_guide_says() {
     };
     assert_eq!(stroke.unwrap().cap, Cap::Round);
     assert!(fills().is_some());
+    let at = Point { x: 3.0, y: 4.0 };
+    assert_eq!(pointer_events(at).1, Some(at));
 
     let mut harness = Harness::app(Size::new(200.0, 100.0), Nothing);
     removed(&TextDocument::default(), &mut harness);

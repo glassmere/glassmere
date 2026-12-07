@@ -333,7 +333,7 @@ impl Twins {
     fn pointer_at(&mut self, path: &[&str]) {
         self.each(|context| {
             let bounds = context.nodes[&context.find(path).unwrap()].bounds;
-            context.event(Event::PointerMoved(Point {
+            context.event(Event::pointer_moved(Point {
                 x: bounds.x + bounds.width / 2.0,
                 y: bounds.y + bounds.height / 2.0,
             }))
@@ -341,7 +341,7 @@ impl Twins {
     }
 
     fn wheel(&mut self, delta_x: f32, delta_y: f32) {
-        self.each(|context| context.event(Event::Scroll { delta_x, delta_y }));
+        self.each(|context| context.event(Event::scroll(delta_x, delta_y)));
     }
 
     fn press(&mut self, key: Key) {

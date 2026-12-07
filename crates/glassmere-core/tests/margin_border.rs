@@ -98,7 +98,7 @@ fn a_press_in_the_margin_reaches_nothing() {
     run(&mut context, view);
     let at = bounds(&context, &["page", "button"]);
     // 10 px outside the box, inside its margin.
-    context.event(Event::PointerMoved(Point {
+    context.event(Event::pointer_moved(Point {
         x: at.x - 10.0,
         y: at.y + at.height / 2.0,
     }));

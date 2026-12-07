@@ -437,18 +437,18 @@ fn center(rect: Rect) -> Point {
 }
 
 fn press(context: &mut Context, point: Point) {
-    context.event(Event::PointerMoved(point));
-    context.event(Event::PointerDown);
+    context.event(Event::pointer_moved(point));
+    context.event(Event::pointer_down());
 }
 
 fn drag(context: &mut Context, from: Point, to: Point) {
     press(context, from);
-    context.event(Event::PointerMoved(Point {
+    context.event(Event::pointer_moved(Point {
         x: from.x + 20.0,
         y: from.y + 20.0,
     }));
-    context.event(Event::PointerMoved(to));
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_moved(to));
+    context.event(Event::pointer_up());
 }
 
 /// The group (tab strip plus panel) showing `content:<panel>`.
@@ -501,7 +501,7 @@ fn the_dock_declares_active_panels_switches_tabs_and_closes_them() {
 
     let preview = center(labelled(app.context(), Role::Tab, "Preview"));
     press(app.context(), preview);
-    app.context().event(Event::PointerUp);
+    app.context().event(Event::pointer_up());
     assert!(app.frame());
     assert!(shows(app.context(), "content:preview") && !shows(app.context(), "content:editor"));
 
@@ -528,12 +528,12 @@ fn dragging_a_tab_onto_indicators_strips_and_empty_space_docks_reorders_and_floa
         y: output.y + output.height / 2.0,
     };
     press(app.context(), preview);
-    app.context().event(Event::PointerMoved(left));
+    app.context().event(Event::pointer_moved(left));
     assert!(app.context().dock_dragging());
     app.frame();
     // The overlay shows the dragged title next to the pointer.
     assert!(shows(app.context(), "Preview"));
-    app.context().event(Event::PointerUp);
+    app.context().event(Event::pointer_up());
     assert!(!app.context().dock_dragging());
     assert!(app.frame());
     let moved = group_bounds(app.context(), "preview");
@@ -543,13 +543,13 @@ fn dragging_a_tab_onto_indicators_strips_and_empty_space_docks_reorders_and_floa
     // Escape cancels a drag.
     let editor = center(labelled(app.context(), Role::Tab, "Editor"));
     press(app.context(), editor);
-    app.context().event(Event::PointerMoved(center(output)));
+    app.context().event(Event::pointer_moved(center(output)));
     app.context().event(Event::KeyDown {
         key: Key::Escape,
         shift: false,
         repeat: false,
     });
-    app.context().event(Event::PointerUp);
+    app.context().event(Event::pointer_up());
     assert!(!app.frame());
 
     // Onto another strip, before its first tab.
@@ -619,7 +619,7 @@ fn floating_groups_move_resize_by_pointer_and_keys_block_clicks_and_rise_to_the_
 
     // Pressing inside the back float raises it.
     press(app.context(), Point { x: 110.0, y: 250.0 });
-    app.context().event(Event::PointerUp);
+    app.context().event(Event::pointer_up());
     app.frame();
     assert_eq!(app.layout().floating[1].tabs.panels, ["preview"]);
     // Its surface swallows the press instead of reaching the editor tab below.
@@ -628,11 +628,11 @@ fn floating_groups_move_resize_by_pointer_and_keys_block_clicks_and_rise_to_the_
     app.frame();
     let grip = center(labelled(app.context(), Role::Group, "Move floating panel"));
     press(app.context(), grip);
-    app.context().event(Event::PointerMoved(Point {
+    app.context().event(Event::pointer_moved(Point {
         x: grip.x + 50.0,
         y: grip.y + 30.0,
     }));
-    app.context().event(Event::PointerUp);
+    app.context().event(Event::pointer_up());
     app.frame();
     let moved = app.layout().floating.last().unwrap();
     assert_eq!((moved.x, moved.y), (150.0, 130.0));
@@ -653,8 +653,8 @@ fn floating_groups_move_resize_by_pointer_and_keys_block_clicks_and_rise_to_the_
     ));
     press(app.context(), resize);
     app.context()
-        .event(Event::PointerMoved(Point { x: 0.0, y: 0.0 }));
-    app.context().event(Event::PointerUp);
+        .event(Event::pointer_moved(Point { x: 0.0, y: 0.0 }));
+    app.context().event(Event::pointer_up());
     app.frame();
     let float = app.layout().floating.last().unwrap();
     assert_eq!(float.tabs.panels, ["output"]);
@@ -679,7 +679,7 @@ fn choose(app: &mut App, downs: usize) {
 fn refocus(app: &mut App) {
     let tab = center(labelled(app.context(), Role::Tab, "Editor"));
     press(app.context(), tab);
-    app.context().event(Event::PointerUp);
+    app.context().event(Event::pointer_up());
     app.frame();
 }
 
@@ -688,7 +688,7 @@ fn the_panel_menu_docks_floats_and_detaches_panels_from_the_keyboard() {
     let mut app = App::start(true);
     let editor = center(labelled(app.context(), Role::Tab, "Editor"));
     press(app.context(), editor);
-    app.context().event(Event::PointerUp);
+    app.context().event(Event::pointer_up());
     app.frame();
 
     // Float, new window, (main window: disabled), dock left, dock right.
@@ -855,7 +855,7 @@ mod detached {
         // Alone in its window, the panel's first enabled item is "Move to main window".
         let tab = center(labelled(&app.window(id).context, Role::Tab, "Editor"));
         press(&mut app.window(id).context, tab);
-        app.window(id).context.event(Event::PointerUp);
+        app.window(id).context.event(Event::pointer_up());
         app.frame();
         key(&mut app.window(id).context, Key::ContextMenu);
         app.frame();
@@ -1013,11 +1013,8 @@ fn a_tab_strip_with_more_tabs_than_fit_scrolls_and_keeps_its_menu_in_place() {
     let menu = in_strip(&app.context, "$menu");
 
     // A wheel turned over the strip moves the tabs, not the menu.
-    app.context.event(Event::PointerMoved(center(strip)));
-    app.context.event(Event::Scroll {
-        delta_x: 0.0,
-        delta_y: 120.0,
-    });
+    app.context.event(Event::pointer_moved(center(strip)));
+    app.context.event(Event::scroll(0.0, 120.0));
     app.frame();
     assert_eq!(in_strip(&app.context, "0").x, strip.x - 120.0);
     assert_eq!(in_strip(&app.context, "$menu"), menu);
@@ -1035,18 +1032,12 @@ fn a_tab_strip_with_more_tabs_than_fit_scrolls_and_keeps_its_menu_in_place() {
     assert!((shown.width - close.width).abs() < 0.01, "{shown:?}");
     // The range ends a gap further on, and the wheel stops there.
     for _ in 0..2 {
-        app.context.event(Event::Scroll {
-            delta_x: 0.0,
-            delta_y: 500.0,
-        });
+        app.context.event(Event::scroll(0.0, 500.0));
         app.frame();
     }
     let end_of_range = in_strip(&app.context, "29");
     assert!(last.x - end_of_range.x <= 4.5, "{end_of_range:?}");
-    app.context.event(Event::Scroll {
-        delta_x: 0.0,
-        delta_y: 500.0,
-    });
+    app.context.event(Event::scroll(0.0, 500.0));
     app.frame();
     assert_eq!(in_strip(&app.context, "29"), end_of_range);
 
@@ -1103,7 +1094,7 @@ fn a_dock_group_strip_has_scroll_buttons_beside_its_menu_that_leave_the_layout_a
     // moves, and the menu stays where it was.
     let point = center(end);
     press(&mut app.context, point);
-    app.context.event(Event::PointerUp);
+    app.context.event(Event::pointer_up());
     app.frame();
     assert!(in_strip(&app.context, "0").x < before);
     assert_eq!(*app.state(), layout);
@@ -1126,11 +1117,8 @@ fn a_tab_strip_whose_tabs_fit_does_not_scroll() {
     let strip = app.context().find(&path).unwrap();
     let before = app.context().node(strip).unwrap().bounds;
     let context = app.context();
-    context.event(Event::PointerMoved(center(before)));
-    context.event(Event::Scroll {
-        delta_x: 0.0,
-        delta_y: 120.0,
-    });
+    context.event(Event::pointer_moved(center(before)));
+    context.event(Event::scroll(0.0, 120.0));
     app.frame();
     let first = app.context().node(strip).unwrap().children[0];
     assert_eq!(app.context().node(first).unwrap().bounds.x, before.x);
@@ -1329,11 +1317,8 @@ mod retained {
         let nodes = content(&app.context);
         for id in [nodes.scroll, nodes.area] {
             let bounds = app.context.node(id).unwrap().bounds;
-            app.context.event(Event::PointerMoved(center(bounds)));
-            app.context.event(Event::Scroll {
-                delta_x: 0.0,
-                delta_y: 60.0,
-            });
+            app.context.event(Event::pointer_moved(center(bounds)));
+            app.context.event(Event::scroll(0.0, 60.0));
             app.frame();
         }
         assert!(scrolled(&app.context, nodes.scroll) > 0.0);

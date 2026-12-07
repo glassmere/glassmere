@@ -4,7 +4,8 @@ mod support;
 
 use glassmere_core::app::Action;
 use glassmere_core::{
-    CustomWidget, Event, EventArea, Key, Role, Semantics, Style, Ui, WidgetBuilder, WidgetInput,
+    CustomWidget, Event, EventArea, Key, Modifiers, PointerButton, Role, Semantics, Style, Ui,
+    UiEvent, WidgetBuilder, WidgetInput,
 };
 use glassmere_scene::{Point, Size};
 use support::{Driven, act, center, misuse_reported};
@@ -46,13 +47,13 @@ fn view(role: Role) -> impl Fn(&Pills, &mut Ui<'_, Action<Pills>>) {
 }
 
 fn press(driven: &mut Driven<Pills>, at: Point) {
-    driven.context.event(Event::PointerMoved(at));
-    driven.context.event(Event::PointerDown);
+    driven.context.event(Event::pointer_moved(at));
+    driven.context.event(Event::pointer_down());
 }
 
 fn release(driven: &mut Driven<Pills>, at: Point) {
-    driven.context.event(Event::PointerMoved(at));
-    driven.context.event(Event::PointerUp);
+    driven.context.event(Event::pointer_moved(at));
+    driven.context.event(Event::pointer_up());
     driven.frame();
 }
 
@@ -213,7 +214,7 @@ fn a_widget_with_events_and_a_click_gets_both() {
                     ..CustomWidget::default()
                 })
                 .on_event(|event| match event {
-                    glassmere_core::UiEvent::PointerDown(_) => {
+                    glassmere_core::UiEvent::PointerDown { .. } => {
                         Some(act(|s: &mut Pills| s.events += 1))
                     }
                     _ => None,
@@ -226,4 +227,46 @@ fn a_widget_with_events_and_a_click_gets_both() {
     press(&mut driven, at);
     release(&mut driven, at);
     assert_eq!((driven.state().events, driven.state().clicks), (1, 1));
+}
+
+#[test]
+fn a_middle_click_on_a_widget_with_events_and_a_click_gets_only_the_event() {
+    let mut driven = Driven::new(ROOT, Pills::default(), |_, ui| {
+        ui.keyed("pill", |ui| {
+            ui.widget(
+                Style::default(),
+                WidgetBuilder::new(|input: &WidgetInput| CustomWidget {
+                    input: EventArea {
+                        pointer: true,
+                        ..EventArea::default()
+                    },
+                    ..pill(Role::Button, None)(input)
+                })
+                .on_event(|event| match event {
+                    UiEvent::PointerUp {
+                        button: PointerButton::Middle,
+                        modifiers: Modifiers { control: true, .. },
+                        ..
+                    } => Some(act(|s: &mut Pills| s.events += 1)),
+                    _ => None,
+                })
+                .on_click(act(|s: &mut Pills| s.clicks += 1)),
+            );
+        });
+    });
+    let at = center(&driven.context, &["pill"]);
+    let (button, modifiers) = (
+        PointerButton::Middle,
+        Modifiers {
+            control: true,
+            ..Modifiers::default()
+        },
+    );
+    driven.context.event(Event::pointer_moved(at));
+    driven
+        .context
+        .event(Event::PointerDown { button, modifiers });
+    driven.context.event(Event::PointerUp { button, modifiers });
+    driven.frame();
+    assert_eq!((driven.state().events, driven.state().clicks), (1, 0));
 }

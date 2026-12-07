@@ -357,16 +357,16 @@ fn click_view(_: &Clicks, ui: &mut Ui<'_, Message<Clicks>>) {
 fn click_is_delivered_once_and_release_outside_cancels_activation() {
     let mut app = Driven::new(ROOT, Clicks::default(), click_view);
     let position = center(&app.context, &["click"]);
-    app.context.event(Event::PointerMoved(position));
-    app.context.event(Event::PointerDown);
+    app.context.event(Event::pointer_moved(position));
+    app.context.event(Event::pointer_down());
     assert_eq!(app.context.captured(), app.context.find(&["click"]));
     app.context.event(Event::PointerLeft);
-    app.context.event(Event::PointerUp);
+    app.context.event(Event::pointer_up());
     app.frame();
     assert_eq!(app.state().count, 0);
-    app.context.event(Event::PointerMoved(position));
-    app.context.event(Event::PointerDown);
-    app.context.event(Event::PointerUp);
+    app.context.event(Event::pointer_moved(position));
+    app.context.event(Event::pointer_down());
+    app.context.event(Event::pointer_up());
     app.frame();
     app.frame();
     assert_eq!(app.state().count, 1);
@@ -438,8 +438,11 @@ fn tab_skips_disabled_buttons_and_keyboard_repeat_does_not_double_activate() {
 fn removing_or_disabling_pressed_nodes_clears_focus_and_capture() {
     let mut context = Context::new();
     frame(&mut context, buttons);
-    context.event(Event::PointerMoved(center(&context, &["actions", "first"])));
-    context.event(Event::PointerDown);
+    context.event(Event::pointer_moved(center(
+        &context,
+        &["actions", "first"],
+    )));
+    context.event(Event::pointer_down());
     frame(&mut context, |ui| {
         ui.keyed("actions", |ui| {
             ui.row(Style::default(), |ui| {
@@ -485,10 +488,13 @@ fn clipping_applies_to_hit_testing_and_resize_updates_layout() {
 fn focus_loss_cancels_pending_activation() {
     let mut context = Context::new();
     frame(&mut context, buttons);
-    context.event(Event::PointerMoved(center(&context, &["actions", "first"])));
-    context.event(Event::PointerDown);
+    context.event(Event::pointer_moved(center(
+        &context,
+        &["actions", "first"],
+    )));
+    context.event(Event::pointer_down());
     context.event(Event::FocusLost);
-    assert!(!context.event(Event::PointerUp));
+    assert!(!context.event(Event::pointer_up()));
     assert!(context.focused().is_none());
     assert!(context.captured().is_none());
 }

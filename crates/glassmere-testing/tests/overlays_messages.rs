@@ -178,11 +178,11 @@ fn a_scrim_click_dismisses_with_a_frame_between_press_and_release() {
     let mut harness = harness();
     harness.click(harness.by_label("Open dialog"));
     let scrim = Point { x: 5.0, y: 595.0 };
-    harness.event(Event::PointerMoved(scrim));
+    harness.event(Event::pointer_moved(scrim));
     harness.run();
-    harness.event(Event::PointerDown);
+    harness.event(Event::pointer_down());
     harness.run();
-    harness.event(Event::PointerUp);
+    harness.event(Event::pointer_up());
     harness.run();
     assert!(!harness.state().dialog);
 }

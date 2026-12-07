@@ -71,9 +71,9 @@ fn a_styled_checkbox_and_radio_still_send_their_messages() {
     let mut driven = Driven::new(ROOT, Page::default(), view(true));
     for key in ["box", "radio"] {
         let at = center(&driven.context, &[key]);
-        driven.context.event(Event::PointerMoved(at));
-        driven.context.event(Event::PointerDown);
-        driven.context.event(Event::PointerUp);
+        driven.context.event(Event::pointer_moved(at));
+        driven.context.event(Event::pointer_down());
+        driven.context.event(Event::pointer_up());
         driven.frame();
     }
     assert!(driven.state().on);

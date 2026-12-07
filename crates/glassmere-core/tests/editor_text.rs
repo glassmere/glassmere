@@ -270,14 +270,11 @@ fn a_selection_end_outside_the_declared_lines_is_not_reported_or_accepted() {
     assert_eq!(selection_of(&text), (point(0, 0), point(0, 0)));
 
     app.context
-        .event(Event::PointerMoved(glassmere_scene::Point {
+        .event(Event::pointer_moved(glassmere_scene::Point {
             x: 100.0,
             y: 100.0,
         }));
-    app.context.event(Event::Scroll {
-        delta_x: 0.0,
-        delta_y: 20.0 * 100.0,
-    });
+    app.context.event(Event::scroll(0.0, 20.0 * 100.0));
     app.frame();
     let text = app.context.editor_text(editor).unwrap();
     let first = text.lines[0].paragraph;
@@ -513,14 +510,11 @@ fn change(app: &mut Driven<Pages>, step: usize) {
         }
         4 => {
             app.context
-                .event(Event::PointerMoved(glassmere_scene::Point {
+                .event(Event::pointer_moved(glassmere_scene::Point {
                     x: 100.0,
                     y: 100.0,
                 }));
-            app.context.event(Event::Scroll {
-                delta_x: 0.0,
-                delta_y: 140.0,
-            });
+            app.context.event(Event::scroll(0.0, 140.0));
         }
         5 => {
             app.size = Size::new(300.0, 480.0);

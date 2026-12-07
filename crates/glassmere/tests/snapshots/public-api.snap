@@ -399,6 +399,10 @@ glassmere-core   field MenuItem::enabled: bool
 glassmere-core   field MenuItem::hint: String
 glassmere-core   field MenuItem::icon: Option<crate::Icon>
 glassmere-core   field MenuItem::label: String
+glassmere-core   field Modifiers::alt: bool
+glassmere-core   field Modifiers::control: bool
+glassmere-core   field Modifiers::shift: bool
+glassmere-core   field Modifiers::super_key: bool
 glassmere-core   field NodeDetails::changed: Dirty
 glassmere-core   field NodeDetails::explicit: bool
 glassmere-core   field NodeDetails::key: String
@@ -951,6 +955,10 @@ glassmere-core   fn Effects::spawn<T: Send + 'static>(&mut self, key: impl Into<
 glassmere-core   fn Effects::toast(&mut self, toast: Toast) [impl<M: 'static> Effects<'_, M>]
 glassmere-core   fn Effects::toast_with(&mut self, toast: Toast, message: impl Fn(ToastAction) -> M + 'static) [impl<M: 'static> Effects<'_, M>]
 glassmere-core   fn Effects::window_command(&mut self, command: WindowCommand) [impl<M: 'static> Effects<'_, M>]
+glassmere-core   fn Event::pointer_down() -> Self #[must_use]
+glassmere-core   fn Event::pointer_moved(position: Point) -> Self #[must_use]
+glassmere-core   fn Event::pointer_up() -> Self #[must_use]
+glassmere-core   fn Event::scroll(delta_x: f32, delta_y: f32) -> Self #[must_use]
 glassmere-core   fn EventArea::all() -> Self #[must_use]
 glassmere-core   fn EventArea::capturing(mut self) -> Self #[must_use]
 glassmere-core   fn EventArea::consuming(mut self) -> Self #[must_use]
@@ -1662,13 +1670,12 @@ glassmere-core   variant Event::Editor(crate::EditorCommand)
 glassmere-core   variant Event::FocusLost
 glassmere-core   variant Event::KeyDown { key: Key, shift: bool, repeat: bool }
 glassmere-core   variant Event::KeyUp(Key)
-glassmere-core   variant Event::PointerDown
-glassmere-core   variant Event::PointerDownWithShift
+glassmere-core   variant Event::PointerDown { button: PointerButton, modifiers: Modifiers }
 glassmere-core   variant Event::PointerLeft
-glassmere-core   variant Event::PointerMoved(Point)
-glassmere-core   variant Event::PointerUp
+glassmere-core   variant Event::PointerMoved { position: Point, modifiers: Modifiers }
+glassmere-core   variant Event::PointerUp { button: PointerButton, modifiers: Modifiers }
 glassmere-core   variant Event::Rotate(f32)
-glassmere-core   variant Event::Scroll { delta_x: f32, delta_y: f32 }
+glassmere-core   variant Event::Scroll { delta_x: f32, delta_y: f32, modifiers: Modifiers }
 glassmere-core   variant Event::Shortcut(crate::Shortcut)
 glassmere-core   variant Event::Text(TextEdit)
 glassmere-core   variant Event::Touch { id: u64, phase: TouchPhase, position: Point, force: Option<f32>, pen: Option<Pen> }
@@ -1762,6 +1769,12 @@ glassmere-core   variant Motion::Right
 glassmere-core   variant Motion::Up
 glassmere-core   variant Motion::WordLeft
 glassmere-core   variant Motion::WordRight
+glassmere-core   variant PointerButton::Back
+glassmere-core   variant PointerButton::Forward
+glassmere-core   variant PointerButton::Middle
+glassmere-core   variant PointerButton::Other(u16)
+glassmere-core   variant PointerButton::Primary
+glassmere-core   variant PointerButton::Secondary
 glassmere-core   variant PropertyMsg::Bool { path: String, value: bool }
 glassmere-core   variant PropertyMsg::Choice { path: String, value: usize }
 glassmere-core   variant PropertyMsg::Color { path: String, value: glassmere_scene::Color }
@@ -1918,10 +1931,10 @@ glassmere-core   variant TrackSize::Percent(f32)
 glassmere-core   variant TrackSize::Px(f32)
 glassmere-core   variant UiEvent::Activate
 glassmere-core   variant UiEvent::Key { key: Key, shift: bool }
-glassmere-core   variant UiEvent::PointerDown(Point)
-glassmere-core   variant UiEvent::PointerMoved(Point)
-glassmere-core   variant UiEvent::PointerUp(Point)
-glassmere-core   variant UiEvent::Scroll { delta_x: f32, delta_y: f32 }
+glassmere-core   variant UiEvent::PointerDown { position: Point, button: PointerButton, modifiers: Modifiers }
+glassmere-core   variant UiEvent::PointerMoved { position: Point, modifiers: Modifiers }
+glassmere-core   variant UiEvent::PointerUp { position: Point, button: PointerButton, modifiers: Modifiers }
+glassmere-core   variant UiEvent::Scroll { delta_x: f32, delta_y: f32, modifiers: Modifiers }
 glassmere-core   variant UiEvent::SetNumber(f64)
 glassmere-core   variant UiEvent::Text(String)
 glassmere-core   variant Weekday::Friday
@@ -1997,6 +2010,7 @@ glassmere-core enum MenuEntry #[derive(Clone, Debug, PartialEq)] #[non_exhaustiv
 glassmere-core enum MessageArg #[derive(Clone, Debug, PartialEq)]
 glassmere-core enum ModelError #[derive(Clone, Debug, Eq, PartialEq)] #[non_exhaustive]
 glassmere-core enum Motion #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+glassmere-core enum PointerButton #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)] #[non_exhaustive]
 glassmere-core enum PropertyMsg #[derive(Clone, Debug, PartialEq)] #[non_exhaustive]
 glassmere-core enum Repeat #[derive(Clone, Copy, Debug, Eq, PartialEq)] #[non_exhaustive]
 glassmere-core enum ResizeEdge #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -2227,6 +2241,7 @@ glassmere-core struct MemoryReport #[derive(Clone, Copy, Debug, Default, Eq, Par
 glassmere-core struct Menu #[derive(Clone, Debug, Default, PartialEq)]
 glassmere-core struct MenuItem #[derive(Clone, Debug, Eq, PartialEq)] #[must_use]
 glassmere-core struct MessageSender<T> #[cfg(feature = "std")] (private fields)
+glassmere-core struct Modifiers #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 glassmere-core struct NodeDetails #[derive(Clone, Debug)] #[non_exhaustive]
 glassmere-core struct NodeId #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 glassmere-core struct NodeSnapshot #[derive(Clone, Debug)] #[non_exhaustive]
@@ -2434,6 +2449,7 @@ glassmere-core use MessageArg = messages::MessageArg
 glassmere-core use MessageSender = mailbox::MessageSender #[cfg(feature = "std")]
 glassmere-core use Messages = messages::Messages
 glassmere-core use ModelError = collection::ModelError
+glassmere-core use Modifiers = tree::Modifiers
 glassmere-core use MonospaceMeasurer = glassmere_scene::MonospaceMeasurer
 glassmere-core use Motion = selection::Motion
 glassmere-core use NodeDetails = tree::NodeDetails
@@ -2445,6 +2461,7 @@ glassmere-core use NumericValue = tree::NumericValue
 glassmere-core use Pacing = app::Pacing
 glassmere-core use Paint = style::Paint
 glassmere-core use Pen = tree::Pen
+glassmere-core use PointerButton = tree::PointerButton
 glassmere-core use PopoverOptions = panes::PopoverOptions
 glassmere-core use PropertyChoice = property_grid::PropertyChoice
 glassmere-core use PropertyGrid = ui::PropertyGrid
@@ -3126,6 +3143,7 @@ glassmere-testing   fn Harness::app(size: Size, app: A) -> Self [impl<A: App> Ha
 glassmere-testing   fn Harness::app_mut(&mut self) -> &mut A [impl<A: App> Harness<A>]
 glassmere-testing   fn Harness::by_label(&self, label: &str) -> NodeId [impl<S> Harness<S>]
 glassmere-testing   fn Harness::click(&mut self, id: NodeId) -> FrameStats [impl<S> Harness<S>]
+glassmere-testing   fn Harness::click_with(&mut self, id: NodeId, button: PointerButton, modifiers: Modifiers) -> FrameStats [impl<S> Harness<S>]
 glassmere-testing   fn Harness::context(&self) -> &Context [impl<S> Harness<S>]
 glassmere-testing   fn Harness::event(&mut self, event: Event) -> bool [impl<S> Harness<S>]
 glassmere-testing   fn Harness::find(&self, path: &[&str]) -> NodeId [impl<S> Harness<S>]

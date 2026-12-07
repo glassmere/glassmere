@@ -134,12 +134,12 @@ impl Rig {
     fn click_go(&mut self, window: WindowId) {
         let context = self.context(window);
         let bounds = context.node(context.find(&["go"]).unwrap()).unwrap().bounds;
-        context.event(Event::PointerMoved(Point {
+        context.event(Event::pointer_moved(Point {
             x: bounds.x + bounds.width / 2.0,
             y: bounds.y + bounds.height / 2.0,
         }));
-        context.event(Event::PointerDown);
-        context.event(Event::PointerUp);
+        context.event(Event::pointer_down());
+        context.event(Event::pointer_up());
     }
 
     fn toasts(&mut self, window: WindowId) -> Vec<String> {

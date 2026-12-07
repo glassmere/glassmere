@@ -218,15 +218,15 @@ fn controls_look_as_they_did() {
         let mut rig = Rig::new("controls", theme);
         // The pointer on the first slider's thumb, then the tooltip shown.
         let thumb = rig.at(Role::Slider, "Volume", 0.31);
-        rig.event(Event::PointerMoved(thumb));
+        rig.event(Event::pointer_moved(thumb));
         snapshot(&format!("gallery-controls-{name}"), &rig.pixels());
         let tip = rig.at(Role::Button, "Tip", 0.5);
-        rig.event(Event::PointerMoved(tip));
+        rig.event(Event::pointer_moved(tip));
         snapshot(&format!("gallery-tooltip-{name}"), &rig.pixels());
         // The drop-down list open.
-        rig.event(Event::PointerMoved(rig.at(Role::ComboBox, "Theme", 0.5)));
-        rig.event(Event::PointerDown);
-        rig.event(Event::PointerUp);
+        rig.event(Event::pointer_moved(rig.at(Role::ComboBox, "Theme", 0.5)));
+        rig.event(Event::pointer_down());
+        rig.event(Event::pointer_up());
         snapshot(&format!("gallery-list-{name}"), &rig.pixels());
         rig.event(Event::KeyDown {
             key: Key::Escape,
@@ -240,12 +240,9 @@ fn controls_look_as_they_did() {
 fn scroll_areas_and_dialogs_look_as_they_did() {
     for (name, theme) in [("dark", Theme::dark()), ("light", Theme::light())] {
         let mut rig = Rig::new("surfaces", theme);
-        rig.event(Event::PointerMoved(Point { x: 60.0, y: 60.0 }));
+        rig.event(Event::pointer_moved(Point { x: 60.0, y: 60.0 }));
         for _ in 0..3 {
-            rig.event(Event::Scroll {
-                delta_x: 0.0,
-                delta_y: 37.0,
-            });
+            rig.event(Event::scroll(0.0, 37.0));
         }
         snapshot(&format!("gallery-scroll-{name}"), &rig.pixels());
         rig.app.dialog = true;

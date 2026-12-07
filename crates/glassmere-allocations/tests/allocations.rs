@@ -521,10 +521,10 @@ fn hover_cost<A: App>(app: A) -> usize {
     let first = middle(&running, "0");
     let second = middle(&running, "1");
     running.allocated_by(|running| {
-        running.context.event(Event::PointerMoved(first));
+        running.context.event(Event::pointer_moved(first));
     });
     running.allocated_by(|running| {
-        running.context.event(Event::PointerMoved(second));
+        running.context.event(Event::pointer_moved(second));
     })
 }
 
@@ -540,7 +540,7 @@ fn repaint_of(key: &str, focus: bool) -> usize {
     }
     let bounds = running.context.node(button).unwrap().bounds;
     running.allocated_by(|running| {
-        running.context.event(Event::PointerMoved(Point {
+        running.context.event(Event::pointer_moved(Point {
             x: bounds.x + bounds.width / 2.0,
             y: bounds.y + bounds.height / 2.0,
         }));
@@ -590,7 +590,7 @@ fn an_idle_batch_with_a_text_input_allocates_nothing() {
 fn a_pointer_over_an_unobserved_button_does_not_declare() {
     let mut running = Running::new(Counter::new(20, true));
     let bounds = running.context.node(running.button()).unwrap().bounds;
-    running.context.event(Event::PointerMoved(Point {
+    running.context.event(Event::pointer_moved(Point {
         x: bounds.x + bounds.width / 2.0,
         y: bounds.y + bounds.height / 2.0,
     }));
@@ -875,14 +875,11 @@ fn notch_cost(count: usize) -> usize {
         .node(running.context.find(&["list"]).unwrap())
         .unwrap()
         .bounds;
-    running.context.event(Event::PointerMoved(Point {
+    running.context.event(Event::pointer_moved(Point {
         x: bounds.x + bounds.width / 2.0,
         y: bounds.y + bounds.height / 2.0,
     }));
-    let notch = Event::Scroll {
-        delta_x: 0.0,
-        delta_y: 120.0,
-    };
+    let notch = Event::scroll(0.0, 120.0);
     running.context.event(notch.clone());
     running.frame();
     let before = allocations();

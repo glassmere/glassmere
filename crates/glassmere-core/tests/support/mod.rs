@@ -16,7 +16,7 @@ use glassmere_core::{
     App, AppDriver, Context, DiagnosticKind, Effects, FrameStats, MonospaceMeasurer, Pacing, Ui,
     WindowId, WindowRequest,
 };
-use glassmere_core::{Event, Role};
+use glassmere_core::{Event, Modifiers, PointerButton, Role, UiEvent};
 use glassmere_scene::{
     Point, Primitive, Rect, Size, TextGeometry, TextMeasurer, TextSpan, TextStyle,
 };
@@ -360,9 +360,9 @@ impl<A: App> Host<A> {
 
 /// Moves the pointer to `point` and presses and releases.
 pub fn click(context: &mut Context, point: Point) {
-    context.event(Event::PointerMoved(point));
-    context.event(Event::PointerDown);
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_moved(point));
+    context.event(Event::pointer_down());
+    context.event(Event::pointer_up());
 }
 
 /// Bounds of the first node with this role and label.
@@ -400,5 +400,31 @@ pub fn center(context: &Context, path: &[&str]) -> Point {
     Point {
         x: bounds.x + bounds.width / 2.0,
         y: bounds.y + bounds.height / 2.0,
+    }
+}
+
+/// What an area hears of a press of the primary button with no modifier held.
+pub fn heard_down(position: Point) -> UiEvent {
+    UiEvent::PointerDown {
+        position,
+        button: PointerButton::Primary,
+        modifiers: Modifiers::default(),
+    }
+}
+
+/// What an area hears of the release of the primary button.
+pub fn heard_up(position: Point) -> UiEvent {
+    UiEvent::PointerUp {
+        position,
+        button: PointerButton::Primary,
+        modifiers: Modifiers::default(),
+    }
+}
+
+/// What an area hears of the pointer moving, with no modifier held.
+pub fn heard_moved(position: Point) -> UiEvent {
+    UiEvent::PointerMoved {
+        position,
+        modifiers: Modifiers::default(),
     }
 }

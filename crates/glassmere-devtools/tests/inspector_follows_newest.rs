@@ -40,14 +40,11 @@ fn settle(shown: &mut Shown) {
 fn scroll_to_the_start(shown: &mut Shown, list: &str) {
     let list = shown.context.find(&["inspector", list]).unwrap();
     let bounds = shown.context.node(list).unwrap().bounds;
-    shown.context.event(Event::PointerMoved(Point {
+    shown.context.event(Event::pointer_moved(Point {
         x: bounds.x + 20.0,
         y: bounds.y + 20.0,
     }));
-    shown.context.event(Event::Scroll {
-        delta_x: 0.0,
-        delta_y: -100_000.0,
-    });
+    shown.context.event(Event::scroll(0.0, -100_000.0));
     shown.frame();
 }
 

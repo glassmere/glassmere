@@ -58,12 +58,9 @@ fn driven() -> (Driven<State>, Rc<Cell<u32>>) {
 fn wheel(driven: &mut Driven<State>, delta: f32) -> glassmere_core::FrameStats {
     driven
         .context
-        .event(Event::PointerMoved(Point { x: 100.0, y: 50.0 }));
+        .event(Event::pointer_moved(Point { x: 100.0, y: 50.0 }));
     driven.frame();
-    driven.context.event(Event::Scroll {
-        delta_x: 0.0,
-        delta_y: delta,
-    });
+    driven.context.event(Event::scroll(0.0, delta));
     driven.frame()
 }
 
@@ -136,12 +133,12 @@ fn a_row_scrolled_into_view_can_be_clicked() {
         .find(&["view", &format!("row{target}")])
         .unwrap();
     let bounds = driven.context.node(id).unwrap().bounds;
-    driven.context.event(Event::PointerMoved(Point {
+    driven.context.event(Event::pointer_moved(Point {
         x: bounds.x + bounds.width / 2.0,
         y: bounds.y + bounds.height / 2.0,
     }));
-    driven.context.event(Event::PointerDown);
-    driven.context.event(Event::PointerUp);
+    driven.context.event(Event::pointer_down());
+    driven.context.event(Event::pointer_up());
     driven.frame();
     assert_eq!(driven.state().clicked, 1, "row {target}");
 }
@@ -193,13 +190,10 @@ fn a_virtual_list_is_still_declared_for_a_wheel_step() {
     let before = views.get();
     driven
         .context
-        .event(Event::PointerMoved(Point { x: 100.0, y: 80.0 }));
+        .event(Event::pointer_moved(Point { x: 100.0, y: 80.0 }));
     driven.frame();
     for _ in 0..10 {
-        driven.context.event(Event::Scroll {
-            delta_x: 0.0,
-            delta_y: 120.0,
-        });
+        driven.context.event(Event::scroll(0.0, 120.0));
         driven.frame();
     }
     assert!(

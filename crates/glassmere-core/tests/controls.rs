@@ -135,11 +135,11 @@ fn ime_preedit_is_uncommitted_cancels_on_disable_and_external_edits_reset_histor
 fn pointer_selection_uses_shaped_grapheme_boundaries_and_horizontal_reveal() {
     let mut app = input("a👩‍💻bc");
     app.context
-        .event(Event::PointerMoved(Point { x: 11.0, y: 18.0 }));
-    app.context.event(Event::PointerDown);
+        .event(Event::pointer_moved(Point { x: 11.0, y: 18.0 }));
+    app.context.event(Event::pointer_down());
     app.context
-        .event(Event::PointerMoved(Point { x: 30.0, y: 18.0 }));
-    app.context.event(Event::PointerUp);
+        .event(Event::pointer_moved(Point { x: 30.0, y: 18.0 }));
+    app.context.event(Event::pointer_up());
     assert_eq!(app.context.selected_text(), Some("a👩‍💻"));
     app.context.event(Event::Text(TextEdit::Move {
         direction: TextMove::End,
@@ -295,11 +295,11 @@ fn slider_drag_keys_and_accessibility_snap_and_clamp() {
     app.frame();
     assert_eq!(app.state().value, -5.0);
     app.context
-        .event(Event::PointerMoved(Point { x: 140.0, y: 50.0 }));
-    app.context.event(Event::PointerDown);
+        .event(Event::pointer_moved(Point { x: 140.0, y: 50.0 }));
+    app.context.event(Event::pointer_down());
     app.context
-        .event(Event::PointerMoved(Point { x: 600.0, y: 50.0 }));
-    app.context.event(Event::PointerUp);
+        .event(Event::pointer_moved(Point { x: 600.0, y: 50.0 }));
+    app.context.event(Event::pointer_up());
     app.frame();
     assert_eq!(app.state().value, 6.0);
     assert_eq!(app.context.captured(), None);
@@ -346,14 +346,11 @@ fn combo_popup_overlays_later_siblings_scrolls_highlight_and_restores_focus() {
         }),
         Some(first)
     );
-    app.context.event(Event::PointerMoved(Point {
+    app.context.event(Event::pointer_moved(Point {
         x: bounds.x + 10.0,
         y: bounds.y + 10.0,
     }));
-    app.context.event(Event::Scroll {
-        delta_x: 0.0,
-        delta_y: 80.0,
-    });
+    app.context.event(Event::scroll(0.0, 80.0));
     app.frame();
     assert_eq!(
         app.context.node(panel).unwrap().scroll.unwrap().offset,
@@ -415,8 +412,8 @@ fn menus_skip_disabled_items_emit_once_and_close_on_outside_click() {
     app.context.action(owner, Action::Expand);
     app.frame();
     app.context
-        .event(Event::PointerMoved(Point { x: 450.0, y: 450.0 }));
-    app.context.event(Event::PointerDown);
+        .event(Event::pointer_moved(Point { x: 450.0, y: 450.0 }));
+    app.context.event(Event::pointer_down());
     app.frame();
     assert_eq!(app.context.node(owner).unwrap().expanded, Some(false));
 }
@@ -470,11 +467,8 @@ fn popup_wheel_targets_overlay_and_short_viewports_keep_last_choice_reachable() 
     let bounds = app.context.node(panel).unwrap().bounds;
     assert!(bounds.x >= 0.0 && bounds.y >= 0.0 && bounds.width <= 220.0 && bounds.height <= 180.0);
     app.context
-        .event(Event::PointerMoved(Point { x: 20.0, y: 80.0 }));
-    app.context.event(Event::Scroll {
-        delta_x: 0.0,
-        delta_y: 80.0,
-    });
+        .event(Event::pointer_moved(Point { x: 20.0, y: 80.0 }));
+    app.context.event(Event::scroll(0.0, 80.0));
     app.frame();
     assert_eq!(
         app.context.node(background).unwrap().scroll.unwrap().offset,

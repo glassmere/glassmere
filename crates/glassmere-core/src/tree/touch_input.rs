@@ -279,7 +279,7 @@ impl Context {
         self.as_touch(touch, |context| {
             // An area that heard the press must hear that it ended.
             if drives {
-                context.travelled(&Event::PointerUp);
+                context.travelled(&Event::pointer_up());
             }
             context.release_press()
         });
@@ -294,7 +294,7 @@ impl Context {
     /// What a press held back until it was known not to be a pan.
     fn land(&mut self, waits: bool, focus: Option<Option<NodeId>>) {
         if waits {
-            self.handle_event(Event::PointerDown);
+            self.handle_event(Event::pointer_down());
         }
         if let Some(focus) = focus {
             self.give_keyboard(focus.filter(|id| self.nodes.contains_key(id)));
@@ -403,13 +403,13 @@ impl Context {
             });
         let (mut follows, mut focus) = (drives, None);
         self.as_touch(&mut touch, |context| {
-            context.finger_event(drives, Event::PointerMoved(position));
+            context.finger_event(drives, Event::pointer_moved(position));
             if waits {
                 return true;
             }
             let before = context.focus.current;
             context.may_pan = true;
-            context.finger_event(drives, Event::PointerDown);
+            context.finger_event(drives, Event::pointer_down());
             context.may_pan = false;
             follows |= context.pointer.scrollbar_grab.is_some()
                 || context.pointer.track_hold.is_some()
@@ -484,7 +484,7 @@ impl Context {
             Mode::Dragging => {
                 let drives = touch.drives.is_some();
                 self.as_touch(&mut touch, |context| {
-                    context.finger_event(drives, Event::PointerMoved(position))
+                    context.finger_event(drives, Event::pointer_moved(position))
                 })
             }
             Mode::Panning => {
@@ -514,8 +514,8 @@ impl Context {
         let (waits, focus) = (core::mem::take(&mut touch.waits), touch.focus.take());
         let hear_tap = |context: &mut Self| {
             if tap && !drives {
-                context.travelled(&Event::PointerMoved(position));
-                context.travelled(&Event::PointerDown);
+                context.travelled(&Event::pointer_moved(position));
+                context.travelled(&Event::pointer_down());
             }
         };
         match touch.mode {
@@ -525,7 +525,7 @@ impl Context {
                 self.as_touch(&mut touch, |context| {
                     context.land(waits, focus);
                     hear_tap(context);
-                    context.finger_event(true, Event::PointerUp);
+                    context.finger_event(true, Event::pointer_up());
                     context.select_word_at(position)
                 });
             }
@@ -534,10 +534,10 @@ impl Context {
                 self.as_touch(&mut touch, |context| {
                     context.land(waits, focus);
                     if dragging {
-                        context.finger_event(drives, Event::PointerMoved(position));
+                        context.finger_event(drives, Event::pointer_moved(position));
                     }
                     hear_tap(context);
-                    context.finger_event(drives || tap, Event::PointerUp);
+                    context.finger_event(drives || tap, Event::pointer_up());
                     true
                 });
             }

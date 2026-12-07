@@ -94,10 +94,10 @@ fn a_third_finger_is_not_ignored() {
 fn the_mouse_does_not_pan_a_gesture_area() {
     let mut driven = Driven::new(ROOT, Canvas::default(), canvas);
     report(&mut driven);
-    driven.context.event(Event::PointerMoved(at(100.0, 100.0)));
-    driven.context.event(Event::PointerDown);
-    driven.context.event(Event::PointerMoved(at(180.0, 160.0)));
-    driven.context.event(Event::PointerUp);
+    driven.context.event(Event::pointer_moved(at(100.0, 100.0)));
+    driven.context.event(Event::pointer_down());
+    driven.context.event(Event::pointer_moved(at(180.0, 160.0)));
+    driven.context.event(Event::pointer_up());
     let gesture = report(&mut driven);
     assert!(
         !gesture.changed() && gesture.tapped.is_none(),
@@ -144,7 +144,7 @@ fn a_touch_never_brings_up_a_tooltip() {
     run(&mut context);
     assert!(!shown(&context));
 
-    context.event(Event::PointerMoved(at(150.0, 120.0)));
+    context.event(Event::pointer_moved(at(150.0, 120.0)));
     context.set_now(TOOLTIP_DELAY * 20);
     run(&mut context);
     assert!(shown(&context), "the mouse does");
