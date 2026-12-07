@@ -291,7 +291,8 @@ impl<A: App> Hosting for AppHost<A> {
     }
 
     fn exiting(&mut self) {
-        self.shared.borrow_mut().app.exiting();
+        let shared = &mut *self.shared.borrow_mut();
+        shared.driver.exiting(&mut shared.app);
     }
 }
 

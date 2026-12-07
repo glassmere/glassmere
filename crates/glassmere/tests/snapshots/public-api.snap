@@ -704,6 +704,7 @@ glassmere-core   fn AppDriver::batch<A: App<Message = M>>(&mut self, app: &mut A
 glassmere-core   fn AppDriver::batch_in<A: App<Message = M>>(&mut self, window: WindowId, app: &mut A, context: &mut Context) -> (usize, bool) [impl<M: Clone + 'static> AppDriver<M>]
 glassmere-core   fn AppDriver::close_requested<A: App<Message = M>>(&mut self, app: &mut A, window: WindowId) -> bool [impl<M: Clone + 'static> AppDriver<M>]
 glassmere-core   fn AppDriver::declare<A: App<Message = M>>(&mut self, app: &A, context: &mut Context, size: Size, measurer: &mut impl TextMeasurer, window: Option<WindowId>, pacing: &mut Pacing, messages: usize) -> FrameStats [impl<M: Clone + 'static> AppDriver<M>]
+glassmere-core   fn AppDriver::exiting<A: App<Message = M>>(&mut self, app: &mut A) [impl<M: Clone + 'static> AppDriver<M>]
 glassmere-core   fn AppDriver::frame<A: App<Message = M>>(&mut self, app: &mut A, context: &mut Context, size: Size, measurer: &mut impl TextMeasurer) -> FrameStats [impl<M: Clone + 'static> AppDriver<M>]
 glassmere-core   fn AppDriver::has_messages(&self) -> bool [impl<M: Clone + 'static> AppDriver<M>]
 glassmere-core   fn AppDriver::invalidate(&mut self) [impl<M: Clone + 'static> AppDriver<M>]

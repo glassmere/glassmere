@@ -327,6 +327,12 @@ fn the_host_forwards_the_end_of_the_event_loop_to_the_app() {
     let mut host = AppHost {
         shared: shared.clone(),
     };
+    // An app whose first frame never ran was not started, and is not told.
+    host.exiting();
+    assert_eq!(shared.borrow().app.exited, 0);
+    shared
+        .borrow_mut()
+        .frame(MAIN, &mut Context::new(), SIZE, &mut MonospaceMeasurer);
     host.exiting();
     assert_eq!(shared.borrow().app.exited, 1);
 }

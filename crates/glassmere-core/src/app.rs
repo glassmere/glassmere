@@ -88,8 +88,8 @@ pub trait App: 'static {
         true
     }
     /// Once, when the event loop ends and every window is gone, before the
-    /// process does: save what has to outlive it. It runs after `init` on every
-    /// end of the loop, one caused by an error included. Not called when the process
+    /// process does: save what has to outlive it. It runs on every end of the
+    /// loop, one caused by an error included, unless `init` never ran. Not called when the process
     /// is killed, or ends through `std::process::exit`.
     fn exiting(&mut self) {}
     /// The application was started again while this one ran, with
@@ -905,6 +905,14 @@ impl<M: Clone + 'static> AppDriver<M> {
             (window != WindowId::MAIN).then_some(window),
             &mut Effects::new(&mut self.effects),
         )
+    }
+
+    /// Tells the app the event loop ended, see [`App::exiting`]. An app that
+    /// never started, because the first window failed, is not told.
+    pub fn exiting<A: App<Message = M>>(&mut self, app: &mut A) {
+        if self.started {
+            app.exiting();
+        }
     }
 
     /// Tells the app it was started again, see [`App::launched_again`].
