@@ -261,11 +261,13 @@ impl Application {
         }
     }
 
-    /// Installs the configured stylesheet when it is new or changed on disk.
+    /// Installs the configured stylesheet when it is new or changed on disk,
+    /// or the one built into the program when there is no file.
     /// Returns whether a sheet was installed; parse errors keep the previous sheet.
     pub(crate) fn load_stylesheet(&mut self) -> std::result::Result<bool, String> {
-        hot::install_stylesheet(
-            self.options.stylesheet.as_deref(),
+        hot::start_stylesheet(
+            &mut self.options.stylesheet,
+            self.options.stylesheet_text,
             &mut self.poller,
             &mut self.context,
             Instant::now(),

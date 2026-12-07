@@ -3025,6 +3025,7 @@ glassmere-winit   field AppOptions::resizable: bool
 glassmere-winit   field AppOptions::single_instance: bool
 glassmere-winit   field AppOptions::size: Size
 glassmere-winit   field AppOptions::stylesheet: Option<PathBuf>
+glassmere-winit   field AppOptions::stylesheet_text: Option<&'static str>
 glassmere-winit   field AppOptions::theme: ThemeChoice
 glassmere-winit   field AppOptions::title: String
 glassmere-winit   field AppOptions::window_state: Option<PathBuf>
