@@ -82,6 +82,10 @@ fn collect(mut child: Child, limit: Duration) -> Option<String> {
     let started = Instant::now();
     let (sender, receiver) = mpsc::channel();
     if let Some(stdout) = child.stdout.take() {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "without the reader the tool just times out"
+        )]
         let _ = thread::Builder::new()
             .name("glassmere-motion-read".into())
             .spawn(move || forward(stdout, sender));
@@ -92,7 +96,15 @@ fn collect(mut child: Child, limit: Duration) -> Option<String> {
             Ok(None) if started.elapsed() < limit => thread::sleep(TOOL_POLL),
             _ => {
                 // Reaped as well, so a hung tool leaves no zombie behind.
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "the tool may have ended already"
+                )]
                 let _ = child.kill();
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "the tool may have ended already"
+                )]
                 let _ = child.wait();
                 return None;
             }
@@ -133,6 +145,10 @@ fn forward(mut stdout: impl Read, sender: mpsc::Sender<Vec<u8>>) {
         }
     }
     drop(sender);
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "draining is best effort; the tool ends anyway"
+    )]
     let _ = io::copy(&mut stdout, &mut io::sink());
 }
 
@@ -777,6 +793,10 @@ mod tests {
     #[test]
     fn the_environment_can_switch_the_tool_off() {
         let marker = std::env::temp_dir().join(format!("glassmere-ran-{}", std::process::id()));
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the marker may not exist yet"
+        )]
         let _ = std::fs::remove_file(&marker);
         let script = format!("touch '{}'; echo false", marker.display());
         let command: &'static [&'static str] = Box::leak(

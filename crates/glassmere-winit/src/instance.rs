@@ -81,6 +81,10 @@ fn private_directory(parent: &Path) -> Option<PathBuf> {
         .or_else(|_| std::env::var("LOGNAME"))
         .unwrap_or_else(|_| "user".into());
     let dir = parent.join(format!("glassmere-{}", file_safe(&user)));
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "an existing directory is fine, and the checks below judge it"
+    )]
     let _ = fs::DirBuilder::new().mode(0o700).create(&dir);
     let meta = fs::symlink_metadata(&dir).ok()?;
     if !meta.is_dir() || meta.mode() & 0o077 != 0 {
@@ -97,6 +101,10 @@ fn private_directory(parent: &Path) -> Option<PathBuf> {
         .and_then(|file| file.metadata())
         .ok()
         .map(|file| file.uid());
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the probe is a stray file at worst"
+    )]
     let _ = fs::remove_file(&probe);
     (mine == Some(meta.uid())).then_some(dir)
 }
