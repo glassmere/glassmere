@@ -269,7 +269,13 @@ pub(super) fn refill(into: &mut String, from: &str) {
         into.clear();
         into.push_str(from);
     } else {
-        from.clone_into(into);
+        #[expect(
+            clippy::assigning_clones,
+            reason = "a new string gives back the room `into` has far too much of"
+        )]
+        {
+            *into = from.to_owned();
+        }
     }
 }
 
