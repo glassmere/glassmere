@@ -26,10 +26,6 @@ fn button(ui: &mut Ui<'_>, key: &'static str, style: Style, enabled: bool) {
 /// Overlapping siblings, nested scroll views, two popovers (one over the
 /// anchor of the next), a context menu, a floating dock group and, when
 /// asked, a modal dialog or a dialog that is not modal.
-#[expect(
-    clippy::too_many_lines,
-    reason = "to be split, see docs/architecture.md"
-)]
 fn page(ui: &mut Ui<'_>, dialog: Dialog) {
     ui.keyed("page", |ui| {
         ui.column(Style::default().gap(0.0), |ui| {
@@ -77,38 +73,7 @@ fn page(ui: &mut Ui<'_>, dialog: Dialog) {
                 );
             });
             ui.keyed("later", |ui| ui.button("Later"));
-            ui.keyed("dock", |ui| {
-                let layout = DockLayout {
-                    root: Some(DockNode::Tabs(DockTabs {
-                        panels: vec!["main".into()],
-                        active: 0,
-                    })),
-                    floating: vec![DockFloat {
-                        x: 60.0,
-                        y: 20.0,
-                        width: 140.0,
-                        height: 90.0,
-                        tabs: DockTabs {
-                            panels: vec!["tools".into()],
-                            active: 0,
-                        },
-                    }],
-                    windows: Vec::new(),
-                };
-                ui.dock(
-                    &layout,
-                    &[
-                        DockPanel::new("main", "Main"),
-                        DockPanel::new("tools", "Tools"),
-                    ],
-                    DockOptions {
-                        style: sized(260.0, 150.0).offset(0.0, 0.0),
-                        ..DockOptions::default()
-                    },
-                    |_| (),
-                    |ui, id| ui.label(id),
-                );
-            });
+            ui.keyed("dock", dock_page);
             ui.keyed("pop2", |ui| {
                 ui.popover(
                     true,
@@ -134,6 +99,40 @@ fn page(ui: &mut Ui<'_>, dialog: Dialog) {
         DialogOptions::new("Note").modal(false),
         |_| (),
         |ui| button(ui, "ok", sized(50.0, 24.0), true),
+    );
+}
+
+/// A dock with a main panel and a floating group over it.
+fn dock_page(ui: &mut Ui<'_>) {
+    let layout = DockLayout {
+        root: Some(DockNode::Tabs(DockTabs {
+            panels: vec!["main".into()],
+            active: 0,
+        })),
+        floating: vec![DockFloat {
+            x: 60.0,
+            y: 20.0,
+            width: 140.0,
+            height: 90.0,
+            tabs: DockTabs {
+                panels: vec!["tools".into()],
+                active: 0,
+            },
+        }],
+        windows: Vec::new(),
+    };
+    ui.dock(
+        &layout,
+        &[
+            DockPanel::new("main", "Main"),
+            DockPanel::new("tools", "Tools"),
+        ],
+        DockOptions {
+            style: sized(260.0, 150.0).offset(0.0, 0.0),
+            ..DockOptions::default()
+        },
+        |_| (),
+        |ui, id| ui.label(id),
     );
 }
 
