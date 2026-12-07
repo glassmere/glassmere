@@ -161,8 +161,12 @@ impl StyleSheet {
     ///
     /// Returns the first error, with its line, and no partial sheet: an
     /// unknown property or state, a value that does not parse, an unclosed
-    /// block, or a variable used before it is declared.
+    /// block, a variable used before it is declared, a value of more than
+    /// 65,536 bytes once its `var()` calls are replaced, or rules or `var()`
+    /// fallbacks nested more than 16 levels deep.
     pub fn parse(text: &str) -> Result<Self, StyleSheetError> {
+        // An editor may save a UTF-8 byte order mark that is not part of the text.
+        let text = text.strip_prefix('\u{feff}').unwrap_or(text);
         let mut sheet = Self::default();
         let mut current: Option<Open> = None;
         let mut variables = Variables::new();
@@ -309,6 +313,13 @@ impl Style {
 /// Variables by name, with `--`, and their values with every `var()` resolved.
 type Variables = HashMap<String, String>;
 
+/// How deep nested rules, and the fallbacks of `var()`, may go.
+const MAX_DEPTH: usize = 16;
+
+/// The longest a value may be once its `var()` calls are replaced. A variable
+/// that uses another twice doubles it, so a short sheet could ask for gigabytes.
+const MAX_VALUE: usize = 64 * 1024;
+
 /// The states a nested `&:state` block can set, as in `hover.background`.
 const STATES: [&str; 4] = ["hover", "pressed", "focused", "disabled"];
 
@@ -421,6 +432,11 @@ impl Open {
         let fail = |message: String| Err(StyleSheetError { line, message });
         if let Some(Scope::State(state)) = self.scopes.last() {
             return fail(format!("`&:{state}` cannot contain nested rules"));
+        }
+        if self.scopes.len() >= MAX_DEPTH {
+            return fail(format!(
+                "rules are nested more than {MAX_DEPTH} levels deep"
+            ));
         }
         let scope = if let Some(state) = header.strip_prefix("&:") {
             if !STATES.contains(&state) {
@@ -583,6 +599,16 @@ fn substitute(
     variables: &Variables,
     declaring: Option<&str>,
 ) -> Result<String, String> {
+    expand(value, variables, declaring, 0)
+}
+
+/// [`substitute`] for a fallback that is `depth` fallbacks deep.
+fn expand(
+    value: &str,
+    variables: &Variables,
+    declaring: Option<&str>,
+    depth: usize,
+) -> Result<String, String> {
     let mut out = String::new();
     let mut rest = value;
     while let Some(at) = var_call(rest) {
@@ -603,17 +629,35 @@ fn substitute(
         }
         match (variables.get(name), fallback) {
             (Some(found), _) => out.push_str(found),
-            (None, Some(fallback)) => out.push_str(&substitute(fallback, variables, declaring)?),
+            (None, Some(_)) if depth >= MAX_DEPTH => {
+                return Err(format!(
+                    "var() fallbacks are nested more than {MAX_DEPTH} levels deep"
+                ));
+            }
+            (None, Some(fallback)) => {
+                out.push_str(&expand(fallback, variables, declaring, depth + 1)?);
+            }
             (None, None) => {
                 return Err(format!(
                     "unknown variable `{name}`; variables must be declared before use"
                 ));
             }
         }
+        too_long(&out)?;
         rest = &inside[end + 1..];
     }
     out.push_str(rest);
+    too_long(&out)?;
     Ok(out)
+}
+
+fn too_long(value: &str) -> Result<(), String> {
+    if value.len() > MAX_VALUE {
+        return Err(format!(
+            "a value is longer than {MAX_VALUE} bytes once var() is replaced"
+        ));
+    }
+    Ok(())
 }
 
 /// Where the first `var(` outside quotes starts.
