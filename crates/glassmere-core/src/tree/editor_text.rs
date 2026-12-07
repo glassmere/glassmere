@@ -65,12 +65,41 @@ fn word_starts(text: &str) -> Vec<usize> {
         .collect()
 }
 
+/// For each character of `line`, whose text is `text`: its length, and where
+/// it starts and ends on screen.
+fn character_spans(
+    text: &str,
+    line: &TextLine,
+    geometry: &TextGeometry,
+    clusters: &[&TextCluster],
+) -> Vec<(usize, f32, f32)> {
+    let mut spans = Vec::new();
+    let mut end = None;
+    for (offset, grapheme) in text.grapheme_indices(true) {
+        let start = line.bytes.start + offset;
+        let found = extent(clusters, &(start..start + grapheme.len()));
+        let (from, to) = found.unwrap_or_else(|| {
+            let x = end.unwrap_or_else(|| geometry.caret(line.bytes.start).x);
+            (x, x)
+        });
+        end = Some(to);
+        // A cluster longer than a length can say is split.
+        let mut piece = 0;
+        while piece < grapheme.len() {
+            let mut stop = (piece + LONGEST_CHARACTER).min(grapheme.len());
+            while !grapheme.is_char_boundary(stop) {
+                stop -= 1;
+            }
+            let (from, to) = if piece == 0 { (from, to) } else { (to, to) };
+            spans.push((stop - piece, from, to));
+            piece = stop;
+        }
+    }
+    spans
+}
+
 /// The shaped lines of `paragraphs`, which are numbered from `first`. The
 /// selection is left out when an end of it is in another paragraph.
-#[expect(
-    clippy::too_many_lines,
-    reason = "to be split, see docs/architecture.md"
-)]
 pub(super) fn build(
     first: usize,
     paragraphs: &[Paragraph],
@@ -105,28 +134,7 @@ pub(super) fn build(
         for (position, line) in shaped.iter().enumerate() {
             let text = paragraph.text.get(line.bytes.clone())?;
             // Length, and where it starts and ends on screen.
-            let mut spans = Vec::new();
-            let mut end = None;
-            for (offset, grapheme) in text.grapheme_indices(true) {
-                let start = line.bytes.start + offset;
-                let found = extent(&clusters, &(start..start + grapheme.len()));
-                let (from, to) = found.unwrap_or_else(|| {
-                    let x = end.unwrap_or_else(|| geometry.caret(line.bytes.start).x);
-                    (x, x)
-                });
-                end = Some(to);
-                // A cluster longer than a length can say is split.
-                let mut piece = 0;
-                while piece < grapheme.len() {
-                    let mut stop = (piece + LONGEST_CHARACTER).min(grapheme.len());
-                    while !grapheme.is_char_boundary(stop) {
-                        stop -= 1;
-                    }
-                    let (from, to) = if piece == 0 { (from, to) } else { (to, to) };
-                    spans.push((stop - piece, from, to));
-                    piece = stop;
-                }
-            }
+            let spans = character_spans(text, line, geometry, &clusters);
             let (left, right) = if spans.is_empty() {
                 let x = geometry.caret(line.bytes.start).x;
                 (x, x)
