@@ -31,6 +31,37 @@ fn the_built_in_themes_meet_the_minimums() {
 }
 
 #[test]
+fn the_track_and_the_thumb_of_the_built_in_themes_show_on_the_window_and_surface() {
+    for theme in [Theme::dark(), Theme::light()] {
+        for (name, token) in [("track", theme.track), ("thumb", theme.thumb)] {
+            for background in [theme.window, theme.surface] {
+                let ratio = token.contrast_ratio(background);
+                assert!(
+                    ratio >= MIN_NON_TEXT_CONTRAST,
+                    "{} {name}: {ratio:.2}",
+                    theme.name
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_track_or_thumb_the_colour_of_the_window_is_reported() {
+    for token in ["track", "thumb"] {
+        let mut theme = Theme::light();
+        theme.set_token(token, theme.window);
+        let pairs: Vec<_> = theme
+            .contrast_issues()
+            .iter()
+            .map(|issue| (issue.foreground, issue.background))
+            .collect();
+        assert!(pairs.contains(&(token, "window")), "{pairs:?}");
+        assert!(pairs.contains(&(token, "surface")), "{pairs:?}");
+    }
+}
+
+#[test]
 fn a_token_too_close_to_its_background_is_reported() {
     let sheet =
         StyleSheet::parse("theme light\ntoken text-muted #b0b8c4\ntoken focus #eef0f3").unwrap();

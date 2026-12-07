@@ -80,7 +80,7 @@ harness.run(); // an action is handled by the next batch
 assert_eq!(my_theme.contrast_issues(), []);
 ```
 
-`Theme::contrast_issues` checks the token pairs the built-in controls draw one on the other against the WCAG 2 AA minimums: text on every background it appears on and a link's `accent` at 4.5:1, the focus ring at 3:1. Each `ContrastIssue` names the two tokens, their ratio and the minimum. The built-in themes have none; a test like the one above keeps a custom theme or a stylesheet's `token` lines from drifting below them. For colours of your own, `Color::contrast_ratio` gives the ratio of any two.
+`Theme::contrast_issues` checks the token pairs the built-in controls draw one on the other against the WCAG 2 AA minimums: text on every background it appears on, a link's `accent` at 4.5:1, the focus ring and the `track` and `thumb` on the window and surfaces (the groove of a slider or progress bar, an off switch, a knob) at 3:1. Each `ContrastIssue` names the two tokens, their ratio and the minimum. The built-in themes have none; a test like the one above keeps a custom theme or a stylesheet's `token` lines from drifting below them. For colours of your own, `Color::contrast_ratio` gives the ratio of any two.
 
 ## A widget of your own
 

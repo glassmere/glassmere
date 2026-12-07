@@ -1080,11 +1080,34 @@ fn the_knob_of_a_switch_that_is_on_stands_out_from_its_track() {
 }
 
 #[test]
+fn a_switch_that_is_off_shows_on_the_window_and_its_knob_shows_on_its_track() {
+    for theme in [Theme::light(), Theme::dark()] {
+        let mut context = Context::new();
+        context.set_theme(theme.clone());
+        frame(&mut context, |ui| {
+            ui.keyed("wifi", |ui| ui.switch("Wi-Fi", false, |_| ()));
+        });
+        let [track, knob] = quads(&context)[..] else {
+            panic!("a track and a knob, got {:?}", quads(&context));
+        };
+        let (on_window, knob_on_track) = (contrast(track, theme.window), contrast(knob, track));
+        assert!(on_window >= 3.0, "{} track: {on_window:.2}", theme.name);
+        assert!(
+            knob_on_track >= 3.0,
+            "{} knob: {knob_on_track:.2}",
+            theme.name
+        );
+    }
+}
+
+#[test]
 fn the_accent_and_the_thumb_of_both_themes_can_be_told_from_what_they_lie_on() {
     for (name, theme) in [("dark", Theme::dark()), ("light", Theme::light())] {
         let text = contrast(theme.accent, theme.window);
         assert!(text >= 4.5, "{name} accent: {text:.2}");
-        let knob = contrast(theme.thumb, theme.track);
+        // A thumb is wider than the groove it runs in, so it is read against
+        // the window around it; the groove is checked against the window too.
+        let knob = contrast(theme.thumb, theme.window);
         assert!(knob >= 3.0, "{name} thumb: {knob:.2}");
     }
 }

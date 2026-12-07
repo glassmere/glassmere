@@ -146,7 +146,7 @@ impl Theme {
             selection_inactive: Color::rgb(226, 232, 240),
             row: Color::rgb(255, 255, 255),
             row_alternate: Color::rgb(241, 245, 249),
-            track: Color::rgb(203, 213, 225),
+            track: Color::rgb(128, 143, 165),
             thumb: Color::rgb(15, 118, 110),
             scrollbar: Color::rgb(148, 163, 184),
             scrim: Color(15, 23, 42, 90),
