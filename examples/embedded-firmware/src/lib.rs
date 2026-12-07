@@ -59,11 +59,8 @@ impl App for Thermostat {
     fn view(&self, ui: &mut Ui<'_, Message>) {
         let degrees = |tenths: i32| {
             let sign = if tenths < 0 { "-" } else { "" };
-            format!(
-                "{sign}{}.{} °C",
-                tenths.unsigned_abs() / 10,
-                tenths.unsigned_abs() % 10
-            )
+            let magnitude = tenths.unsigned_abs();
+            format!("{sign}{}.{} °C", magnitude / 10, magnitude % 10)
         };
         let fill = Style::default().width(Length::Percent(1.0));
         ui.column(fill.clone().padding(12.0).gap(10.0), |ui| {
@@ -97,8 +94,7 @@ pub trait Board {
     fn flush(&mut self, x: u16, y: u16, width: u16, pixels: &[Rgb565]);
     /// Sleeps until an interrupt or until `until`, whichever is first. An
     /// interrupt that fired since the last poll must make it return at once,
-    /// not wait for the next one: mask interrupts, check for a pending one,
-    /// then `wfi`, which wakes on a pending interrupt even while masked.
+    /// not wait for the next one.
     fn sleep(&mut self, until: Option<Duration>);
 }
 
