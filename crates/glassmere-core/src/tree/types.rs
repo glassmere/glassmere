@@ -719,8 +719,8 @@ impl Event {
         )
     }
 
-    /// A press of the primary button with Shift held, which extends a
-    /// selection.
+    /// A press with Shift held, which extends a selection. Only presses of
+    /// the primary button get this far.
     pub(crate) fn extends_selection(&self) -> bool {
         matches!(
             self,

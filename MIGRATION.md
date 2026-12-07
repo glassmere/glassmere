@@ -27,7 +27,7 @@ Then `cargo check` and look the compiler's message up in this table.
 | `no method named rope` / `state_mut`, or `no field changed` on `RichEditorResponse` | [6](#6-removed) |
 | `unresolved import glassmere::syntax` or `glassmere::fluent`, or `could not find syntax in glassmere`, with a note that the item is gated behind a feature | [9](#9-three-features-are-no-longer-on-by-default) |
 | `no method named switch` (or `radio`, `progress`, `spinner`, `collapsible`, `checkbox`, `slider`, `range_slider`, `color_picker`, `color_button`, `calendar`, `date_picker`, `date_input`, `time_input`) `found for mutable reference &mut Ui`, with a note that `UiWidgets` is implemented but not in scope | [10](#10-widgets-are-methods-of-uiwidgets) |
-| `expected value, found struct variant Event::PointerDown` (or `PointerUp`, `PointerMoved`, `Scroll`), `no variant named PointerDownWithShift`, or `expected tuple struct or tuple variant, found struct variant UiEvent::PointerDown` | [11](#11-pointer-events-carry-the-button-and-the-modifiers) |
+| `expected value, found struct variant Event::PointerDown` (or `PointerUp`, `PointerMoved`, `Scroll`), `no variant named PointerDownWithShift`, ``missing field `modifiers` in initializer of `Event` ``, `expected unit struct, unit variant or constant, found struct variant`, or `expected tuple struct or tuple variant, found struct variant UiEvent::PointerDown` | [11](#11-pointer-events-carry-the-button-and-the-modifiers) |
 | Nothing: a test or a screenshot differs | [7](#7-behaviour-that-changed-without-an-error) |
 
 ## 1. `match` on an enum needs a `_` arm
