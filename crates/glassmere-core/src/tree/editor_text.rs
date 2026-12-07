@@ -67,6 +67,10 @@ fn word_starts(text: &str) -> Vec<usize> {
 
 /// The shaped lines of `paragraphs`, which are numbered from `first`. The
 /// selection is left out when an end of it is in another paragraph.
+#[expect(
+    clippy::too_many_lines,
+    reason = "to be split, see docs/architecture.md"
+)]
 pub(super) fn build(
     first: usize,
     paragraphs: &[Paragraph],

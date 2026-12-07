@@ -18,6 +18,10 @@ impl Renderer {
     }
 
     /// Like `new`, with a caller-provided font system (see `TextSystem::with_fonts`).
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     pub fn with_text_system(
         device: &wgpu::Device,
         queue: &wgpu::Queue,

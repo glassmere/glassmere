@@ -172,6 +172,10 @@ impl StyleSheet {
     ///
     /// Panics only through a bug in this crate: it closes a block it has just
     /// seen open.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     pub fn parse(text: &str) -> Result<Self, StyleSheetError> {
         // An editor may save a UTF-8 byte order mark that is not part of the text.
         let text = text.strip_prefix('\u{feff}').unwrap_or(text);
@@ -1104,6 +1108,10 @@ fn apply_paint(style: &mut Style, key: &str, value: &str) -> Result<bool, String
 }
 
 /// Fonts, text layout, overflow and visibility. Returns whether `key` is one of them.
+#[expect(
+    clippy::too_many_lines,
+    reason = "to be split, see docs/architecture.md"
+)]
 fn apply_text(style: &mut Style, key: &str, value: &str) -> Result<bool, String> {
     match key {
         "font-size" => style.font_size = Some(number(value)?),

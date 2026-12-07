@@ -719,6 +719,10 @@ impl Desktop {
         WindowKey(self.next.fetch_add(1, Ordering::AcqRel))
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     fn attach(
         &self,
         event_loop: &ActiveEventLoop,

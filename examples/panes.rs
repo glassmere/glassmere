@@ -79,6 +79,10 @@ impl App for Panes {
         }
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     fn view(&self, ui: &mut Ui<'_, Msg>) {
         let theme = ui.theme().clone();
         let muted = Style::default()

@@ -170,6 +170,10 @@ impl<M: 'static> Ui<'_, M> {
     /// id of the panel it shows: the panel then stretches over the parent's
     /// remaining height, and follows the dock panel when the dock moves it.
     #[track_caller]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     pub(crate) fn tabs_with(
         &mut self,
         selected: usize,

@@ -342,6 +342,10 @@ fn closing_a_menu_by_its_own_button_leaves_nothing_of_it_behind() {
 /// expires on its own. Each covers part of the window and then goes, which
 /// is where stale pixels come from.
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "to be split, see docs/architecture.md"
+)]
 fn every_overlay_leaves_the_window_as_it_found_it() {
     use glassmere_core::{DialogOptions, MenuItem, PopoverOptions, TOOLTIP_DELAY, Toast};
     use std::time::Duration;

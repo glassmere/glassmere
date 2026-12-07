@@ -128,6 +128,10 @@ impl Context {
     /// Turns what reached the nodes since the last frame into messages, in
     /// the order it arrived, through each node's handler. What reached a
     /// node without one stays where the declaration reads it.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     pub(crate) fn resolve<M: Clone + 'static>(&mut self, out: &mut Vec<M>) {
         self.text_typed.clear();
         self.flush_grid_pending();

@@ -249,6 +249,10 @@ fn text_runs(
 /// The whole accessibility tree of a window as it is now, with bounds in
 /// physical pixels (`scale` times the logical ones) and the focus on the
 /// focused node or its active descendant.
+#[expect(
+    clippy::too_many_lines,
+    reason = "to be split, see docs/architecture.md"
+)]
 pub(crate) fn tree(context: &Context, title: &str, scale: f64) -> TreeUpdate {
     let root = context.root();
     let snapshots = context.snapshots();

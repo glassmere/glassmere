@@ -414,6 +414,10 @@ fn min_max_and_aspect_ratio_constrain_sizes() {
 }
 
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "to be split, see docs/architecture.md"
+)]
 fn alignment_and_distribution_apply_to_rows_columns_and_children() {
     let mut context = Context::new();
     frame(&mut context, |ui| {

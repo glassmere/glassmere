@@ -60,6 +60,10 @@ fn page(
 
 /// The "Invalidation" table of the architecture guide, one row at a time.
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "to be split, see docs/architecture.md"
+)]
 fn each_change_asks_for_the_work_the_invalidation_table_lists() {
     let (red, blue) = (Color::rgb(200, 0, 0), Color::rgb(0, 0, 200));
     let mut context = Context::new();

@@ -27,6 +27,10 @@ impl Context {
 
     /// Runs the view once and brings the tree, layout and scene up to date
     /// with it. The handlers it declares are left in `handlers`.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     pub(super) fn declare<M: 'static>(
         &mut self,
         size: Size,
@@ -513,6 +517,10 @@ impl Context {
         self.stats.paint = paint_started.elapsed();
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     pub(super) fn reconcile(
         &mut self,
         parent: NodeId,
@@ -736,6 +744,10 @@ impl Context {
     /// noting what changed. Returns the element's children. The kind, style
     /// and editor are changed only here and in `create_node`, and only by a
     /// declaration: see `Preparing::valid`.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     fn update_node(
         &mut self,
         id: NodeId,
@@ -949,6 +961,10 @@ impl Context {
     /// Creates the node for an element declared for the first time.
     /// Returns its identity and the element's children. Only a declaration
     /// does this: see `Preparing::valid`.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     fn create_node(
         &mut self,
         parent: NodeId,

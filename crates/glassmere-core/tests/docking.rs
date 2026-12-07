@@ -932,6 +932,10 @@ fn clip_in_strip(context: &Context, key: &str) -> Rect {
 }
 
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "to be split, see docs/architecture.md"
+)]
 fn a_tab_strip_with_more_tabs_than_fit_scrolls_and_keeps_its_menu_in_place() {
     let mut app = crowded();
     let strip = app

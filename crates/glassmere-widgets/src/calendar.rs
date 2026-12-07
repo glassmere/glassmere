@@ -325,6 +325,10 @@ fn calendar_month<M: 'static>(
 /// is the scope of. `on_pick` is what a pick sends; a calendar without
 /// one is in the popup of a date picker, which is told of a pick instead.
 #[track_caller]
+#[expect(
+    clippy::too_many_lines,
+    reason = "to be split, see docs/architecture.md"
+)]
 fn calendar_body<M: 'static>(
     ui: &mut Ui<'_, M>,
     label: &str,

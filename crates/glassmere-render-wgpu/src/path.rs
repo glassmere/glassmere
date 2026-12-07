@@ -316,6 +316,10 @@ fn polylines(path: &Path, pixel: f32) -> Vec<(Vec<Point>, bool)> {
 /// dash of no length is a dot for caps that draw one, and nothing for a butt
 /// cap. A stroke that would be cut into more than `Dash::MAX_COUNT` dashes, or
 /// whose length is not a number, is left whole.
+#[expect(
+    clippy::too_many_lines,
+    reason = "to be split, see docs/architecture.md"
+)]
 fn dashed(
     lines: Vec<(Vec<Point>, bool)>,
     pattern: &[f32],

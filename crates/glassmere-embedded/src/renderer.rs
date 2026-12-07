@@ -274,6 +274,10 @@ impl<P: Pixel> Painter<'_, '_, P> {
         })
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     fn primitive(&mut self, primitive: &Primitive) {
         match primitive {
             Primitive::Quad {

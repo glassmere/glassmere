@@ -32,6 +32,10 @@ impl App for Layout {
         }
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     fn view(&self, ui: &mut Ui<'_, Msg>) {
         let theme = ui.theme().clone();
         let heading = Style::default().font_weight(700);

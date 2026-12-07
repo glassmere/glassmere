@@ -51,6 +51,10 @@ impl VectorImage for Rings {
 }
 
 /// A dark page with everything a scene can hold.
+#[expect(
+    clippy::too_many_lines,
+    reason = "to be split, see docs/architecture.md"
+)]
 fn scene(scale: f32) -> Scene {
     // Opaque at the top and nearly clear at the bottom, so that translucent
     // pixels are laid over the page as well as over the card.
@@ -457,6 +461,10 @@ fn paths_look_the_same_on_both_renderers() {
 
 /// Joins and caps of every kind, a dashed curve and a dotted ring, an
 /// even-odd fill and linear and radial gradient fills.
+#[expect(
+    clippy::too_many_lines,
+    reason = "to be split, see docs/architecture.md"
+)]
 fn path_styles() -> Scene {
     let at = |x: f32, y: f32| Point { x, y };
     let corner = |x: f32, y: f32| {

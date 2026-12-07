@@ -323,6 +323,10 @@ impl Context {
     }
 
     /// Paints the visible tooltip after all content and overlays.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     pub(super) fn paint_tooltip(&mut self, scene: &mut Scene, measurer: &mut impl TextMeasurer) {
         let Some((owner, by)) = self.tooltip else {
             return;

@@ -478,6 +478,10 @@ fn bar_row(
     });
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "to be split, see docs/architecture.md"
+)]
 pub(super) fn gpu_tab(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, mono: &Style) {
     let muted = Style {
         font_size: Some(13.0),

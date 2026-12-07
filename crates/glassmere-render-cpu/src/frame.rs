@@ -151,6 +151,10 @@ impl CpuRenderer {
     /// A `partial` frame is painted over the last one. Text and paths
     /// outside the region are then not looked at, where a whole frame looks
     /// at every text to know which shaped text it can let go of.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     fn paint(&mut self, scene: &Scene, region: Rect, root: Surface, partial: bool) -> Surface {
         // Oversized layers render at a lower resolution, as on the GPU.
         let cap = root.size().map(|side| side.saturating_mul(2).min(MAX_SIDE));

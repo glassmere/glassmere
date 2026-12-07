@@ -293,6 +293,10 @@ impl Context {
     /// Where a tab dragged to `point` would land if released there: the
     /// group under the pointer, and the target with the rectangle that
     /// previews it.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     fn dock_target(
         &self,
         dock: NodeId,

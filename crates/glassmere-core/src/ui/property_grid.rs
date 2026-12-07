@@ -667,6 +667,10 @@ impl<M: 'static> Ui<'_, M> {
     /// content still runs for every property, so it should only name them.
     /// Rows and group headers are all one height for that.
     #[track_caller]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     pub fn property_grid(
         &mut self,
         state: &PropertyGridState,

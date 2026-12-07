@@ -235,6 +235,10 @@ fn dialog_page(state: &Dialogs, ui: &mut Ui<'_, Handler<Dialogs>>) {
 }
 
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "to be split, see docs/architecture.md"
+)]
 fn modal_dialogs_take_focus_trap_tab_block_pointer_and_wheel_and_restore_on_close() {
     let mut driven = Driven::new(
         ROOT,

@@ -289,6 +289,10 @@ impl<M: 'static> Shower<'_, M> {
         self.scope.locals = outer;
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     fn widget(&mut self, ui: &mut Ui<'_, M>, element: &Element) {
         let style = self.style(ui, element);
         let text = self.text(element);

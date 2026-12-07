@@ -7,6 +7,10 @@ use glassmere_core::{Button, Label};
 use glassmere_core::{Length, Style, TextWrap, Ui};
 use glassmere_scene::Color;
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "to be split, see docs/architecture.md"
+)]
 pub(super) fn details(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, node: &InspectedNode) {
     let snapshot = &node.snapshot;
     let details = &node.details;

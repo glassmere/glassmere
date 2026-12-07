@@ -197,6 +197,10 @@ impl App for Platform {
         false
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     fn view(&self, ui: &mut Ui<'_, Msg>) {
         if self.smoke {
             ui.request_redraw();

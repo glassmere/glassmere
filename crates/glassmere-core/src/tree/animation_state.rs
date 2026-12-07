@@ -162,6 +162,10 @@ impl Context {
     }
 
     /// Advances one node's animation state toward `target` and returns what to paint.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     pub(super) fn displayed(&mut self, id: NodeId, target: Shown) -> Displayed {
         let now = self.now;
         let reduced = self.reduced_motion;

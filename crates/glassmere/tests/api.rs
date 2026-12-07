@@ -865,6 +865,10 @@ fn last_segment(path: &syn::Path) -> String {
 
 impl Crate {
     /// One definition, under the name an application reaches it by.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     fn describe(&self, def: Def, name: &str, out: &mut Vec<String>) {
         let module = &self.modules[def.0];
         let gates = &module.gates;

@@ -198,6 +198,10 @@ impl App for Controls {
         }
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     fn view(&self, ui: &mut Ui<'_, Msg>) {
         let (muted, accent) = (ui.theme().text_muted, ui.theme().accent);
         let bold = Style {

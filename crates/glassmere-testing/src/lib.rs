@@ -330,6 +330,10 @@ impl<S> Harness<S> {
     }
     /// The scene's primitives, one per line in paint order, indented one level
     /// for each enclosing `PushClip` or `PushLayer`.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     pub fn snapshot_scene(&self) -> String {
         let mut out = String::new();
         let mut depth = 0usize;

@@ -5,6 +5,10 @@
 use super::*;
 
 impl Default for Context {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     fn default() -> Self {
         let mut layout = taffy::TaffyTree::new();
         layout.disable_rounding();

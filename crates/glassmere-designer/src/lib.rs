@@ -390,6 +390,10 @@ fn weight(node: &Node) -> usize {
 impl App for Designer {
     type Message = Msg;
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     fn update(&mut self, message: Msg, _effects: &mut Effects<'_, Msg>) {
         match message {
             Msg::View(event) => {

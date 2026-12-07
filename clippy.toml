@@ -1,2 +1,5 @@
 # A test may print; production code goes through `tracing`.
 allow-print-in-tests = true
+
+# A function over this many lines gets `#[expect(clippy::too_many_lines)]` until it is split.
+too-many-lines-threshold = 100

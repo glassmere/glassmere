@@ -524,6 +524,10 @@ impl TextSystem {
         (key, font_size, width)
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     fn shape(
         fonts: &mut FontSystem,
         text: &str,
@@ -791,6 +795,10 @@ impl TextSystem {
     /// Grapheme clusters and caret stops of a shaped buffer over `text`. A
     /// buffer shaped with a forced direction has a mark at the start of each
     /// line that `text` does not; offsets are those of `text`.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     fn extract(buffer: &Buffer, text: &str, forced: bool) -> TextGeometry {
         let mut result = TextGeometry {
             size: Self::size(buffer),

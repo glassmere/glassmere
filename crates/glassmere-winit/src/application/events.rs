@@ -159,6 +159,10 @@ impl Application {
         self.state = None;
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     pub(crate) fn window_event(&mut self, event_loop: &ActiveEventLoop, event: WindowEvent) {
         let Some(state) = self.state.as_mut() else {
             return;

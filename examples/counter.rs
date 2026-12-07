@@ -70,6 +70,10 @@ impl App for Counter {
         }
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     fn view(&self, ui: &mut Ui<'_, Msg>) {
         if self.hook {
             // A leaf that says "the application draws this part".

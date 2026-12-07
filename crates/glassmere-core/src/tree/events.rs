@@ -307,6 +307,10 @@ impl Context {
         }
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     fn deliver_event(&mut self, event: Event) -> bool {
         if self.escape_tooltip(&event) {
             return true;
@@ -452,6 +456,10 @@ impl Context {
         handled || arrived
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     pub(super) fn handle_event(&mut self, event: Event) -> bool {
         // Before the handlers below, which take a press for their own widget.
         if matches!(event, Event::PointerDown | Event::PointerDownWithShift) {

@@ -420,6 +420,10 @@ impl Context {
         Some(target)
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     pub(super) fn rich_editor_event(&mut self, event: &Event) -> Option<bool> {
         match event {
             Event::PointerDown | Event::PointerDownWithShift => {
@@ -622,6 +626,10 @@ impl Context {
     // The first frame and a change of width shape every block, not just the
     // visible ones, so documents of thousands of paragraphs would need
     // per-block virtualization.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     pub(super) fn prepare_rich_editors(
         &mut self,
         ids: &[NodeId],
@@ -778,6 +786,10 @@ impl Context {
         }
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     pub(super) fn paint_rich_editor(&self, id: NodeId, scene: &mut Scene) {
         let node = &self.nodes[&id];
         let (

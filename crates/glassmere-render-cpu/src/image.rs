@@ -17,6 +17,10 @@ impl CpuRenderer {
         clippy::too_many_arguments,
         reason = "the fields of `Primitive::Image`, and where to draw them"
     )]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     pub(crate) fn image(
         &mut self,
         surface: &mut Surface,

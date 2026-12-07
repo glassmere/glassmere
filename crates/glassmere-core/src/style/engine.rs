@@ -68,6 +68,10 @@ pub(crate) fn template_areas(
 }
 
 impl Style {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     pub(crate) fn layout(&self, flow: Flow) -> taffy::Style {
         use taffy::prelude::*;
         use taffy::style::{

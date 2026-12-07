@@ -617,6 +617,10 @@ impl TextMeasurer for MonospaceMeasurer {
         Size::new(max_x, lines as f32 * line_height)
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     fn geometry(&mut self, text: &str, style: &TextStyle, width: Option<f32>) -> TextGeometry {
         let (advance, line_height) = style.monospace_cell();
         let limit = width

@@ -1634,6 +1634,10 @@ fn identical_whole_frames_repeat_exactly() {
 }
 
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "to be split, see docs/architecture.md"
+)]
 fn a_changed_input_gets_its_own_buffer() {
     let spans = |edit: fn(&mut [TextSpan])| {
         let mut spans = vec![TextSpan::new("ab"), TextSpan::new("c")];

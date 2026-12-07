@@ -150,6 +150,10 @@ pub(super) fn place_slice(source: &[Primitive], output: &mut Vec<Primitive>, at:
 /// instead of allocating it again, and the fields of a primitive that owns
 /// nothing one by one. No field is left alone for being equal already: 0.0
 /// and -0.0 are equal, and are not the same.
+#[expect(
+    clippy::too_many_lines,
+    reason = "to be split, see docs/architecture.md"
+)]
 pub(super) fn overwrite(slot: &mut Primitive, source: &Primitive) {
     match (slot, source) {
         (

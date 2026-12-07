@@ -387,6 +387,10 @@ fn stamp(seconds: u64, len: u64) -> Stamp {
 }
 
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "to be split, see docs/architecture.md"
+)]
 fn settle_decides_by_stamp_and_time() {
     let t0 = Instant::now();
     let at = |milliseconds| t0 + ms(milliseconds);

@@ -176,6 +176,10 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// there are several, and what it commits always sends. `value` is what
     /// the steppers step from.
     #[track_caller]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     pub(super) fn number_field(
         &mut self,
         label: impl Into<String>,

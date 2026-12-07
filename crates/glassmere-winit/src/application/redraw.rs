@@ -87,6 +87,10 @@ impl Application {
         }
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     pub(super) fn redraw(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
         self.follow_zoom();
         let Some(state) = self.state.as_mut() else {

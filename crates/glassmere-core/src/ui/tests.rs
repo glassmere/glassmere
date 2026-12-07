@@ -382,6 +382,10 @@ fn declared_as(
 }
 
 /// One of each widget that is built in one of the five builders.
+#[expect(
+    clippy::too_many_lines,
+    reason = "to be split, see docs/architecture.md"
+)]
 fn declare_every_builder(ui: &mut Ui<'_>) {
     let own = Style::default().width(Length::Px(300.0)).gap(3.0);
     let mut seen = 0;

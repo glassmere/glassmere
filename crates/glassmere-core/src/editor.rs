@@ -594,6 +594,10 @@ impl Editor {
         true
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     pub fn apply(&mut self, edit: TextEdit) -> bool {
         if matches!(edit, TextEdit::CancelComposition) {
             return self.cancel_composition();

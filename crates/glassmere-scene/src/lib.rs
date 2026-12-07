@@ -539,6 +539,10 @@ impl Primitive {
     /// A copy moved by `offset`. A layer's transform is adjusted so that its content
     /// moves by the same amount.
     #[must_use]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     pub fn translated(&self, offset: Point) -> Self {
         match self {
             Self::Quad {

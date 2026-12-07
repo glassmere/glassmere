@@ -159,6 +159,10 @@ impl<M: 'static> Ui<'_, M> {
     /// Declares the editor's node with what the document shows now.
     /// `handler` is what the node sends when the user edits it.
     #[track_caller]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     fn editor_view(
         &mut self,
         key: WidgetKey,

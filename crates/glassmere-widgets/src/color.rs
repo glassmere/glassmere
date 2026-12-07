@@ -131,6 +131,10 @@ fn from_hsv(hue: f64, saturation: f64, value: f64, alpha: u8) -> Color {
 }
 
 #[track_caller]
+#[expect(
+    clippy::too_many_lines,
+    reason = "to be split, see docs/architecture.md"
+)]
 pub(crate) fn color_picker<M: 'static>(
     ui: &mut Ui<'_, M>,
     picker: impl Into<ColorPicker>,

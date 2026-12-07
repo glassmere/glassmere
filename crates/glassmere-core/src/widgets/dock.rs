@@ -238,6 +238,10 @@ impl<M: 'static> Ui<'_, M> {
         clippy::too_many_arguments,
         reason = "every dock area is declared through this one function, with its own part of the layout"
     )]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     fn declare_dock(
         &mut self,
         key: WidgetKey,

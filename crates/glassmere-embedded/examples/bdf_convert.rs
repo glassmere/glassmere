@@ -76,6 +76,10 @@ fn main() {
     }
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "to be split, see docs/architecture.md"
+)]
 fn convert(input: &str, out_dir: &str, name: &str, ranges: &str) -> Result<(), String> {
     let wanted = parse_ranges(ranges)?;
     let source = fs::read_to_string(input).map_err(|error| format!("{input}: {error}"))?;

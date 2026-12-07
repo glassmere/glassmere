@@ -20,6 +20,10 @@ fn turn() -> std::sync::MutexGuard<'static, ()> {
 /// with graphics drivers: cargo test -p glassmere-render-wgpu --test gpu -- --ignored
 #[test]
 #[ignore = "requires a graphics adapter"]
+#[expect(
+    clippy::too_many_lines,
+    reason = "to be split, see docs/architecture.md"
+)]
 fn renders_ordered_clipped_quads_and_shaped_text_at_two_x_scale() {
     let _turn = turn();
     pollster::block_on(async {
@@ -351,6 +355,10 @@ fn readback(
 /// Regenerate with `UPDATE_SNAPSHOTS=1` after intentional rendering changes.
 #[test]
 #[ignore = "requires a graphics adapter"]
+#[expect(
+    clippy::too_many_lines,
+    reason = "to be split, see docs/architecture.md"
+)]
 fn pixel_snapshot_matches_reference_with_bundled_font() {
     const WIDTH: usize = 96;
     const HEIGHT: usize = 64;

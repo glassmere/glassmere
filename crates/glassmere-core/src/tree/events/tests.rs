@@ -26,6 +26,10 @@ fn button(ui: &mut Ui<'_>, key: &'static str, style: Style, enabled: bool) {
 /// Overlapping siblings, nested scroll views, two popovers (one over the
 /// anchor of the next), a context menu, a floating dock group and, when
 /// asked, a modal dialog or a dialog that is not modal.
+#[expect(
+    clippy::too_many_lines,
+    reason = "to be split, see docs/architecture.md"
+)]
 fn page(ui: &mut Ui<'_>, dialog: Dialog) {
     ui.keyed("page", |ui| {
         ui.column(Style::default().gap(0.0), |ui| {

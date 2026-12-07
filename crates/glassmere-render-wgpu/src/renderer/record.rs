@@ -150,6 +150,10 @@ impl Renderer {
 
     /// Opens a layer: inline as a clip where it is opaque and untransformed,
     /// otherwise as an offscreen surface composited at its pop.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/architecture.md"
+    )]
     fn record_push_layer(
         &mut self,
         device: &wgpu::Device,
