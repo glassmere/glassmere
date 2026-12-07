@@ -1025,6 +1025,61 @@ fn a_shadow_falls_around_its_rectangle_and_an_inset_one_stays_inside() {
 }
 
 #[test]
+fn an_image_source_or_a_shadow_that_is_not_a_number_draws_nothing() {
+    let mut renderer = renderer();
+    let blank = render(&mut renderer, 1.0, vec![]);
+    let (nan, inf) = (f32::NAN, f32::INFINITY);
+    let image = |image: Image, source: Rect| Primitive::Image {
+        rect: rect(8.0, 8.0, 32.0, 32.0),
+        image,
+        source,
+        tint: None,
+        radius: 0.0,
+    };
+    let shadow = |rect: Rect, blur: f32, offset: Point, inset: bool| Primitive::Shadow {
+        rect,
+        radius: 4.0,
+        color: Color(0, 0, 0, 255),
+        blur,
+        spread: 0.0,
+        offset,
+        inset,
+    };
+    let at = |x, y| Point { x, y };
+    let card = rect(8.0, 8.0, 48.0, 48.0);
+    let rounded = |radius, spread, inset| Primitive::Shadow {
+        rect: card,
+        radius,
+        color: Color(0, 0, 0, 255),
+        blur: 3.0,
+        spread,
+        offset: at(0.0, 0.0),
+        inset,
+    };
+    let primitives = [
+        image(four(), rect(nan, 0.0, 1.0, 1.0)),
+        image(four(), rect(0.0, nan, 1.0, 1.0)),
+        image(four(), rect(0.0, 0.0, nan, 1.0)),
+        image(four(), rect(inf, 0.0, 1.0, 1.0)),
+        image(Image::from_vector(Probe), rect(nan, 0.0, 5.0, 5.0)),
+        shadow(card, 3.0, at(0.0, nan), false),
+        shadow(card, 3.0, at(0.0, nan), true),
+        shadow(card, 3.0, at(nan, 0.0), false),
+        shadow(card, 0.0, at(0.0, nan), false),
+        shadow(card, 3.0, at(0.0, inf), false),
+        shadow(rect(8.0, nan, 48.0, 48.0), 3.0, at(0.0, 0.0), false),
+        rounded(nan, 0.0, false),
+        rounded(nan, 0.0, true),
+        rounded(4.0, nan, false),
+        rounded(4.0, nan, true),
+    ];
+    for primitive in primitives {
+        let scene = vec![primitive.clone()];
+        assert_eq!(render(&mut renderer, 1.0, scene), blank, "{primitive:?}");
+    }
+}
+
+#[test]
 fn paths_fill_by_the_non_zero_rule_and_stroke_over_the_fill() {
     let at = |x: f32, y: f32| Point { x, y };
     let mut square = Path::new();

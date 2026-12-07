@@ -813,6 +813,20 @@ fn brackets_pair_while_typing_and_the_partner_of_the_bracket_at_the_caret_is_mar
 }
 
 #[test]
+fn backspace_with_neighbouring_carets_in_a_run_of_quotes_takes_the_run() {
+    let mut app = started("\"\"\"");
+    app.state_mut().auto_close = true;
+    click(&mut app.context, cell(0, 0));
+    app.frame();
+    app.state_mut().document.set_selection(1, 1);
+    app.state_mut().document.add_selection(2, 2);
+    app.frame();
+    key(&mut app.context, Key::Backspace, false);
+    app.frame();
+    assert_eq!(app.state().document.text(), "");
+}
+
+#[test]
 fn diagnostics_underline_mark_the_gutter_and_show_their_message_on_hover() {
     let mut app = started("let x = 1;\nlet y = oops;\nlet z = 3;");
     app.state_mut().line_numbers = true;
