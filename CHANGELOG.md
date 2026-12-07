@@ -191,6 +191,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The software and embedded renderers no longer leave seams between rectangles that meet at a fractional position.
 - A progress bar with little progress no longer draws past the end of its track.
 - Muted text has more contrast in both themes, and a hint or date under the pointer stays readable.
+- The designer saves through a temporary file renamed over the file, so that a watcher or another editor never reads it empty. A failed write stays on screen until a write succeeds, where selecting another element hid it, and `Msg::Move` leaves the selection alone when the file would not parse. After the file is changed elsewhere the selection is kept only where the element with its number is the same kind, class and text; elements are renumbered by any change, so `Msg::Delete` and `Msg::Move` could act on another one.
 - Examples: the Theme box of `controls` changes the theme, and the focus ring of its custom toggle goes round the pill without the knob covering it; `theming.style` colours the slider thumb with its accent and its light theme is readable; the panel of `embedded` keeps the pointer.
 
 ## [0.1.9] - 2026-11-29
