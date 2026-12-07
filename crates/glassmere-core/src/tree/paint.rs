@@ -94,10 +94,6 @@ impl Context {
         self.pending |= Dirty::ACCESSIBILITY;
     }
 
-    #[expect(
-        clippy::too_many_lines,
-        reason = "one walk, whose steps share about twenty locals"
-    )]
     pub(super) fn update_bounds(&mut self, id: NodeId, origin: Point, clip: Rect) {
         #[cfg(test)]
         if self.reference_walk {
@@ -164,25 +160,13 @@ impl Context {
             node.clip.width = 0.0;
             node.clip.height = 0.0;
         }
-        if scrolls_down {
-            node.scroll.maximum =
-                (content_bottom + node.style.inset() - node.bounds.height).max(0.0);
-            node.scroll.offset = node.scroll.offset.clamp(0.0, node.scroll.maximum);
-        }
+        fit_scroll(
+            node,
+            scrolls_down,
+            scrolls_across,
+            (content_left, content_right, content_bottom),
+        );
         let rtl = node.resolved.rtl();
-        if scrolls_across {
-            // Content overflows at the end side: past the right edge, or past
-            // the left edge in a right-to-left container.
-            let padding = node.style.inset();
-            let overflow = if rtl {
-                padding - content_left
-            } else {
-                content_right + padding - node.bounds.width
-            };
-            // A fraction of a pixel from rounding is not worth a scrollbar.
-            node.scroll.maximum_x = if overflow >= 0.5 { overflow } else { 0.0 };
-            node.scroll.offset_x = node.scroll.offset_x.clamp(0.0, node.scroll.maximum_x);
-        }
         let origin = Point {
             x: node.bounds.x
                 + if rtl {
@@ -204,11 +188,34 @@ impl Context {
             self.id_spare.pop().unwrap_or_default()
         };
         children.extend_from_slice(&node.children);
-        // A tab strip that scrolls keeps its panel menu at the end edge, and
-        // the tabs stop where the menu starts.
         let bounds = node.bounds;
         let moved = old_bounds != bounds;
         let changed = moved || old_clip != node.clip || old_scroll != node.scroll;
+        if moved {
+            self.diagnostic.bounds_changed = true;
+        }
+        if changed {
+            // Where its shadow fell before is repainted too.
+            let reach = self
+                .shadow_of(&self.nodes[&id])
+                .map_or(0.0, |shadow| shadow_reach(&shadow));
+            self.add_damage(grown(old_clip, reach));
+            self.invalidate_paint(id);
+        }
+        self.note_layout_change(id, old_layout_rect, layout_rect);
+        self.place_children(id, &children, origin, clip);
+        self.give_ids(children);
+    }
+
+    /// Places the children of node `id`, which is placed. `origin` is where their
+    /// own origin is, and `clip` the clip they are cut by. A tab strip that
+    /// scrolls has its menu and scroll buttons placed too.
+    fn place_children(&mut self, id: NodeId, children: &[NodeId], origin: Point, clip: Rect) {
+        let node = &self.nodes[&id];
+        let bounds = node.bounds;
+        let rtl = node.resolved.rtl();
+        // A tab strip that scrolls keeps its panel menu at the end edge, and
+        // the tabs stop where the menu starts.
         let (offset_x, maximum_x) = (node.scroll.offset_x, node.scroll.maximum_x);
         let strip = node.kind == Kind::TabList;
         let pinned = (node.kind == Kind::TabList && node.scroll.maximum_x > 0.0)
@@ -229,19 +236,7 @@ impl Context {
             let menu = pinned.map_or(0.0, |(_, _, width)| width);
             strip_tabs_rect(bounds, rtl, offset_x, maximum_x, menu)
         });
-        if moved {
-            self.diagnostic.bounds_changed = true;
-        }
-        if changed {
-            // Where its shadow fell before is repainted too.
-            let reach = self
-                .shadow_of(&self.nodes[&id])
-                .map_or(0.0, |shadow| shadow_reach(&shadow));
-            self.add_damage(grown(old_clip, reach));
-            self.invalidate_paint(id);
-        }
-        self.note_layout_change(id, old_layout_rect, layout_rect);
-        for &child in &children {
+        for &child in children {
             // The scroll buttons sit over the edges of the part that shows
             // tabs, and only on a side with tabs hidden past it.
             if let Control::StripScroll { end } = self.nodes[&child].control {
@@ -297,7 +292,6 @@ impl Context {
                 _ => self.update_bounds(child, origin, clip),
             }
         }
-        self.give_ids(children);
     }
 
     /// An overlay painted into the scene rather than declared as a node:
@@ -1229,6 +1223,34 @@ impl Context {
             }
         }
         (clip.contains(at) && wanted(id, node)).then_some(id)
+    }
+}
+
+/// Works out how far a node scrolls from how far its children reach past its
+/// box, and keeps its offsets inside that.
+fn fit_scroll(
+    node: &mut Node,
+    scrolls_down: bool,
+    scrolls_across: bool,
+    (content_left, content_right, content_bottom): (f32, f32, f32),
+) {
+    if scrolls_down {
+        node.scroll.maximum = (content_bottom + node.style.inset() - node.bounds.height).max(0.0);
+        node.scroll.offset = node.scroll.offset.clamp(0.0, node.scroll.maximum);
+    }
+    let rtl = node.resolved.rtl();
+    if scrolls_across {
+        // Content overflows at the end side: past the right edge, or past
+        // the left edge in a right-to-left container.
+        let padding = node.style.inset();
+        let overflow = if rtl {
+            padding - content_left
+        } else {
+            content_right + padding - node.bounds.width
+        };
+        // A fraction of a pixel from rounding is not worth a scrollbar.
+        node.scroll.maximum_x = if overflow >= 0.5 { overflow } else { 0.0 };
+        node.scroll.offset_x = node.scroll.offset_x.clamp(0.0, node.scroll.maximum_x);
     }
 }
 
