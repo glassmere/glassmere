@@ -1070,10 +1070,7 @@ fn extents(geometry: &TextGeometry) -> Vec<(f32, f32)> {
 /// Only the bundled font, so that the lines break in the same places on
 /// every machine, whatever fonts it has installed.
 fn bundled() -> TextSystem {
-    TextSystem::with_fonts([include_bytes!(
-        "../../glassmere-render-wgpu/fonts/FiraMono-Regular.ttf"
-    )
-    .to_vec()])
+    TextSystem::with_fonts([include_bytes!("../fonts/FiraMono-Regular.ttf").to_vec()])
 }
 
 #[test]

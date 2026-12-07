@@ -14,10 +14,7 @@ const SIZE: Size = Size::new(320.0, 360.0);
 const CLEAR: Color = Color::rgb(16, 23, 34);
 
 fn fonts() -> TextSystem {
-    TextSystem::with_fonts([include_bytes!(
-        "../../glassmere-render-wgpu/fonts/FiraMono-Regular.ttf"
-    )
-    .to_vec()])
+    TextSystem::with_fonts([include_bytes!("../fonts/FiraMono-Regular.ttf").to_vec()])
 }
 
 #[derive(Default)]

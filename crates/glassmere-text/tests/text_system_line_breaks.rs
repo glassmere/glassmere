@@ -6,10 +6,8 @@ use glassmere_scene::{Affinity, Point, TextGeometry, TextMeasurer, TextStyle};
 use glassmere_text::TextSystem;
 
 fn geometry(text: &str) -> TextGeometry {
-    let mut system = TextSystem::with_fonts([include_bytes!(
-        "../../glassmere-render-wgpu/fonts/FiraMono-Regular.ttf"
-    )
-    .to_vec()]);
+    let mut system =
+        TextSystem::with_fonts([include_bytes!("../fonts/FiraMono-Regular.ttf").to_vec()]);
     system.geometry(text, &style(), None)
 }
 

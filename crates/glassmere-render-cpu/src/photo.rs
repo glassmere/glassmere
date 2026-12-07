@@ -104,7 +104,7 @@ mod tests {
 
     fn renderer() -> CpuRenderer {
         CpuRenderer::with_text_system(TextSystem::with_fonts([include_bytes!(
-            "../../glassmere-render-wgpu/fonts/FiraMono-Regular.ttf"
+            "../fonts/FiraMono-Regular.ttf"
         )
         .to_vec()]))
     }
