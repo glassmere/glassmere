@@ -582,7 +582,7 @@ impl Dashboard {
                                 .width(Length::Percent(1.0))
                                 .height(Length::Px(6.0))
                                 .radius(3.0)
-                                .background(theme.track)
+                                .background(theme.control)
                                 .foreground(color),
                         ),
                         Some(fraction),
@@ -738,7 +738,7 @@ impl Dashboard {
                                             .grow(1.0)
                                             .height(Length::Px(8.0))
                                             .radius(4.0)
-                                            .background(theme.track)
+                                            .background(theme.control)
                                             .foreground(color),
                                     ),
                                     Some(value),
