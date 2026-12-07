@@ -115,6 +115,10 @@ name = "platform"
 required-features = ["std"]
 
 [[test]]
+name = "popover_outside_press"
+required-features = ["std"]
+
+[[test]]
 name = "prepare_reuse"
 required-features = ["std"]
 

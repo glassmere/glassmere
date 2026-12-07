@@ -447,6 +447,10 @@ impl Context {
     }
 
     pub(super) fn handle_event(&mut self, event: Event) -> bool {
+        // Before the handlers below, which take a press for their own widget.
+        if matches!(event, Event::PointerDown | Event::PointerDownWithShift) {
+            self.dismiss_outside_popovers(self.pointer.hovered);
+        }
         if let Some(handled) = self.scrollbar_event(&event) {
             return handled;
         }
