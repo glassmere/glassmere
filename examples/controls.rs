@@ -198,10 +198,6 @@ impl App for Controls {
         }
     }
 
-    #[expect(
-        clippy::too_many_lines,
-        reason = "to be split, see docs/architecture.md"
-    )]
     fn view(&self, ui: &mut Ui<'_, Msg>) {
         let (muted, accent) = (ui.theme().text_muted, ui.theme().accent);
         let bold = Style {
@@ -231,16 +227,63 @@ impl App for Controls {
             gap: 12.0,
             ..Style::default()
         };
+        let wrapped = Style {
+            width: Length::Px(340.0),
+            wrap: TextWrap::Word,
+            ..Style::default()
+        };
+        let choice_column = Style {
+            width: Length::Px(340.0),
+            gap: 12.0,
+            ..Style::default()
+        };
+        let footer = Style {
+            font_size: Some(13.0),
+            foreground: Some(muted),
+            ..Style::default()
+        };
+        ui.scroll(page, |ui| {
+            ui.label(Label::new("Text & controls").style(Style {
+                font_size: Some(30.0),
+                ..bold.clone()
+            }));
+            ui.label(
+                Label::new(
+                    "Native text editing and standard controls. Tab moves focus; arrow keys adjust \
+                 values and navigate choices. Resize the window to see this paragraph wrap.",
+                )
+                .style(intro),
+            );
+            ui.row(columns, |ui| {
+                ui.column(text_column, |ui| {
+                    self.text_editing(ui, &bold, &wrapped, muted, accent);
+                });
+                ui.column(choice_column, |ui| {
+                    self.choices_and_actions(ui, bold, muted, &wrapped);
+                });
+            });
+            ui.label(
+                Label::new("Event-driven rendering · system fonts · native accessibility")
+                    .style(footer),
+            );
+        });
+    }
+}
+
+impl Controls {
+    fn text_editing(
+        &self,
+        ui: &mut Ui<'_, Msg>,
+        bold: &Style,
+        wrapped: &Style,
+        muted: Color,
+        accent: Color,
+    ) {
         let name_field = Style {
             width: Length::Px(340.0),
             height: Length::Px(46.0),
             padding: 10.0,
             ..Style::button()
-        };
-        let wrapped = Style {
-            width: Length::Px(340.0),
-            wrap: TextWrap::Word,
-            ..Style::default()
         };
         let hint = Style {
             font_size: Some(14.0),
@@ -259,153 +302,129 @@ impl App for Controls {
             foreground: Some(accent),
             ..Style::default()
         };
-        let choice_column = Style {
-            width: Length::Px(340.0),
+        ui.label(Label::new("01 / Text editing").style(bold.clone()));
+        // A required field: its error shows once a submit found it empty.
+        let missing = (self.submissions > 0 && self.name.trim().is_empty())
+            .then(|| "Enter a name".to_owned());
+        let name = FormField::new("Name")
+            .required(true)
+            .help("Enter submits it")
+            .error(missing);
+        ui.form_field(name, |ui| {
+            ui.text_input(
+                TextInput::new("")
+                    .placeholder("Type a name")
+                    .style(name_field)
+                    .on_submit(Msg::Submitted),
+                &self.name,
+                Msg::Name,
+            );
+        });
+        ui.label(Label::new(format!("Text: {}", self.name)).style(wrapped.clone()));
+        ui.label(format!("Submissions: {}", self.submissions));
+        ui.label("Password");
+        ui.text_input(
+            TextInput::new("Password")
+                .password_with_reveal()
+                .placeholder("Hidden until you show it"),
+            &self.password,
+            Msg::Password,
+        );
+        ui.label(
+            Label::new(
+                "Select with Shift + arrows or drag. Ctrl/Cmd + A, C, X, V and Z \
+                             handle selection, clipboard and undo. Enter submits.",
+            )
+            .style(hint),
+        );
+        // A drag, a double click (a word), a triple click (a paragraph) or Shift + arrows select it,
+        // and Ctrl/Cmd + C copies it; nothing edits it.
+        ui.label(
+            Label::new(
+                "Order 4711 shipped on Monday. Drag across this text, double click a word \
+                             or triple click the paragraph, then copy it.",
+            )
+            .selectable()
+            .style(wrapped.clone()),
+        );
+        ui.label(Label::new("Shaped serif · bold italic").style(serif));
+        ui.label(Label::new("let native = true;").style(mono));
+        // Disabled, so it never sends: the name's message is only a placeholder here.
+        ui.enabled(false, |ui| {
+            ui.text_input("Unavailable field", "Unavailable field", Msg::Name);
+        });
+        // Busy indicators only while the export runs, so the window is idle after.
+        let centered = Style {
             gap: 12.0,
+            align_items: Align::Center,
             ..Style::default()
         };
-        let footer = Style {
-            font_size: Some(13.0),
-            foreground: Some(muted),
-            ..Style::default()
-        };
+        ui.row(centered, |ui| {
+            ui.button(Button::new("Export in the background").on_click(Msg::Export));
+            if self.exporting {
+                ui.spinner("Exporting");
+            }
+        });
+        if self.exporting {
+            ui.progress("Export progress", None);
+        }
+        // Enter activates a focused link; opening the page is the application's to do.
+        ui.link(Link::new("Read the documentation").on_click(Msg::Documentation));
+        if self.opened > 0 {
+            ui.label(format!("Documentation opened: {}", self.opened));
+        }
+    }
+
+    fn choices_and_actions(
+        &self,
+        ui: &mut Ui<'_, Msg>,
+        bold: Style,
+        muted: Color,
+        wrapped: &Style,
+    ) {
         let quantity = NumberOptions::default()
             .range(0.0, 20.0)
             .step(0.5)
             .suffix(" kg");
-        ui.scroll(page, |ui| {
-            ui.label(Label::new("Text & controls").style(Style {
-                font_size: Some(30.0),
-                ..bold.clone()
-            }));
+        ui.label(Label::new("02 / Choices & actions").style(bold));
+        // The readout sits above the controls so it stays in view, and in the
+        // accessibility tree, on a short screen: the desktop scripts read it.
+        ui.label(format!(
+            "State: {} / {} / {:.0} / {}",
+            self.notifications, self.mode, self.volume, self.theme
+        ));
+        ui.label(format!("Fields: {} kg / {}", self.quantity, self.city));
+        ui.checkbox("Notifications", self.notifications, Msg::Notify);
+        ui.switch("Airplane mode", self.airplane, Msg::Airplane);
+        pill(ui, "Notify on mention", self.notifications, Msg::Notify);
+        ui.row(Style::default().gap(8.0), |ui| {
+            ui.radio("Quiet", self.mode, 0, Msg::Mode);
+            ui.radio("Balanced", self.mode, 1, Msg::Mode);
+        });
+        ui.slider("Volume", self.volume, 0.0..=100.0, 5.0, Msg::Volume);
+        ui.progress("Volume level", Some(self.volume / 100.0));
+        // Two thumbs that never cross; each is a slider of its own for the keyboard.
+        ui.range_slider("Budget", self.budget.clone(), 0.0..=100.0, 5.0, Msg::Budget);
+        // The application owns whether it is open; Right opens it and Left closes it.
+        ui.collapsible("Advanced", self.advanced, Msg::Advanced, |ui| {
             ui.label(
-                Label::new(
-                    "Native text editing and standard controls. Tab moves focus; arrow keys adjust \
-                 values and navigate choices. Resize the window to see this paragraph wrap.",
-                )
-                .style(intro),
-            );
-            ui.row(columns, |ui| {
-                ui.column(text_column, |ui| {
-                    ui.label(Label::new("01 / Text editing").style(bold.clone()));
-                    // A required field: its error shows once a submit found it empty.
-                    let missing = (self.submissions > 0 && self.name.trim().is_empty())
-                        .then(|| "Enter a name".to_owned());
-                    let name = FormField::new("Name")
-                        .required(true)
-                        .help("Enter submits it")
-                        .error(missing);
-                    ui.form_field(name, |ui| {
-                        ui.text_input(
-                            TextInput::new("")
-                                .placeholder("Type a name")
-                                .style(name_field)
-                                .on_submit(Msg::Submitted),
-                            &self.name,
-                            Msg::Name,
-                        );
-                    });
-                    ui.label(Label::new(format!("Text: {}", self.name)).style(wrapped.clone()));
-                    ui.label(format!("Submissions: {}", self.submissions));
-                    ui.label("Password");
-                    ui.text_input(
-                        TextInput::new("Password")
-                            .password_with_reveal()
-                            .placeholder("Hidden until you show it"),
-                        &self.password,
-                        Msg::Password,
-                    );
-                    ui.label(
-                        Label::new(
-                            "Select with Shift + arrows or drag. Ctrl/Cmd + A, C, X, V and Z \
-                             handle selection, clipboard and undo. Enter submits.",
-                        )
-                        .style(hint),
-                    );
-                    // A drag, a double click (a word), a triple click (a paragraph) or Shift + arrows select it,
-                    // and Ctrl/Cmd + C copies it; nothing edits it.
-                    ui.label(
-                        Label::new(
-                            "Order 4711 shipped on Monday. Drag across this text, double click a word \
-                             or triple click the paragraph, then copy it.",
-                        )
-                        .selectable()
-                        .style(wrapped.clone()),
-                    );
-                    ui.label(Label::new("Shaped serif · bold italic").style(serif));
-                    ui.label(Label::new("let native = true;").style(mono));
-                    // Disabled, so it never sends: the name's message is only a placeholder here.
-                    ui.enabled(false, |ui| {
-                        ui.text_input("Unavailable field", "Unavailable field", Msg::Name);
-                    });
-                    // Busy indicators only while the export runs, so the window is idle after.
-                    let centered = Style {
-                        gap: 12.0,
-                        align_items: Align::Center,
-                        ..Style::default()
-                    };
-                    ui.row(centered, |ui| {
-                        ui.button(Button::new("Export in the background").on_click(Msg::Export));
-                        if self.exporting {
-                            ui.spinner("Exporting");
-                        }
-                    });
-                    if self.exporting {
-                        ui.progress("Export progress", None);
-                    }
-                    // Enter activates a focused link; opening the page is the application's to do.
-                    ui.link(Link::new("Read the documentation").on_click(Msg::Documentation));
-                    if self.opened > 0 {
-                        ui.label(format!("Documentation opened: {}", self.opened));
-                    }
-                });
-                ui.column(choice_column, |ui| {
-                    ui.label(Label::new("02 / Choices & actions").style(bold));
-                    // The readout sits above the controls so it stays in view, and in the
-                    // accessibility tree, on a short screen: the desktop scripts read it.
-                    ui.label(format!(
-                        "State: {} / {} / {:.0} / {}",
-                        self.notifications, self.mode, self.volume, self.theme
-                    ));
-                    ui.label(format!("Fields: {} kg / {}", self.quantity, self.city));
-                    ui.checkbox("Notifications", self.notifications, Msg::Notify);
-                    ui.switch("Airplane mode", self.airplane, Msg::Airplane);
-                    pill(ui, "Notify on mention", self.notifications, Msg::Notify);
-                    ui.row(Style::default().gap(8.0), |ui| {
-                        ui.radio("Quiet", self.mode, 0, Msg::Mode);
-                        ui.radio("Balanced", self.mode, 1, Msg::Mode);
-                    });
-                    ui.slider("Volume", self.volume, 0.0..=100.0, 5.0, Msg::Volume);
-                    ui.progress("Volume level", Some(self.volume / 100.0));
-                    // Two thumbs that never cross; each is a slider of its own for the keyboard.
-                    ui.range_slider("Budget", self.budget.clone(), 0.0..=100.0, 5.0, Msg::Budget);
-                    // The application owns whether it is open; Right opens it and Left closes it.
-                    ui.collapsible("Advanced", self.advanced, Msg::Advanced, |ui| {
-                        ui.label(
-                            Label::new("Only declared while the section is open.").style(Style {
-                                foreground: Some(muted),
-                                ..wrapped.clone()
-                            }),
-                        );
-                    });
-                    ui.label("Theme");
-                    ui.combo_box("Theme", self.theme, &["Dark", "Light"], Msg::Theme);
-                    // Type, then Enter or Tab commits; arrows, PageUp/PageDown and the buttons step.
-                    ui.label("Quantity");
-                    ui.number_input("Quantity", self.quantity, quantity, Msg::Quantity);
-                    // The app decides what matches; `suggest` is the simple substring source.
-                    let matches = suggest(&self.city, &CITIES, 6);
-                    ui.label("City");
-                    ui.autocomplete("City", &self.city, &matches, Msg::City);
-                    ui.menu("Actions", &actions(), Msg::Action);
-                    ui.label(format!("Last action: {}", self.action));
-                });
-            });
-            ui.label(
-                Label::new("Event-driven rendering · system fonts · native accessibility")
-                    .style(footer),
+                Label::new("Only declared while the section is open.").style(Style {
+                    foreground: Some(muted),
+                    ..wrapped.clone()
+                }),
             );
         });
+        ui.label("Theme");
+        ui.combo_box("Theme", self.theme, &["Dark", "Light"], Msg::Theme);
+        // Type, then Enter or Tab commits; arrows, PageUp/PageDown and the buttons step.
+        ui.label("Quantity");
+        ui.number_input("Quantity", self.quantity, quantity, Msg::Quantity);
+        // The app decides what matches; `suggest` is the simple substring source.
+        let matches = suggest(&self.city, &CITIES, 6);
+        ui.label("City");
+        ui.autocomplete("City", &self.city, &matches, Msg::City);
+        ui.menu("Actions", &actions(), Msg::Action);
+        ui.label(format!("Last action: {}", self.action));
     }
 }
 
