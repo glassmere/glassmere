@@ -129,6 +129,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - The light theme's `track` was 1.4:1 against the window, so an off switch, the groove of a slider or progress bar, a field's border and a divider were hard to see. It is `#808fa5` now, 3.1:1. `Theme::contrast_issues` also checks the `track` and the `thumb` on the window and surfaces (3:1), which it did not look at.
+- The data grid paints a refused edit in the theme's `danger` with the window's colour for the text, where it was a dark red literal under the theme's text, 1.8:1 in the light theme.
 - Drop-down lists, menus, popovers, tooltips and dialogs cast a shadow and have a 1 px edge in `popup_border`, and drop-down lists and menus are rounded, with rounded highlights. They were flat, so a white menu or tooltip in the light theme had no visible edge, and a popover over a dialog blended into it. A style's own shadow or border replaces them.
 - Changing a node that casts a shadow repaints as far as the shadow reaches. Only its box was repainted, so a shadow that changed or moved could leave a stale edge behind.
 - What a scroll area with a border scrolls is cut inside the border, as CSS cuts overflow at the padding box. It was cut at the outside of the box, so rows slid over the border at the top and bottom.

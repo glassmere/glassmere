@@ -238,9 +238,12 @@ impl<'a, Msg: 'static> Ui<'a, Msg> {
         );
         let rows_focused = rows.is_some_and(|rows| self.context.focused() == Some(rows));
         let theme = self.context.theme();
-        let (cursor_fill, error_fill, footer_fill) = (
+        // The text of a refused edit is read on `danger` in the colour the
+        // contrast checker pairs with it.
+        let (cursor_fill, error_fill, error_text, footer_fill) = (
             theme.control_hover,
-            glassmere_scene::Color::rgb(120, 40, 48),
+            theme.danger,
+            theme.window,
             theme.control,
         );
         let footer = model.footer();
@@ -361,6 +364,7 @@ impl<'a, Msg: 'static> Ui<'a, Msg> {
                                     .height(Length::Px(options.row_height));
                                     if edit.error.is_some() {
                                         style.background = Some(error_fill);
+                                        style.foreground = Some(error_text);
                                     }
                                     let response = match &descriptor.editor {
                                         Some(crate::CellEditor::Choice(choices)) => {

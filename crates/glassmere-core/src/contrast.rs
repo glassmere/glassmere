@@ -14,7 +14,7 @@ pub const MIN_NON_TEXT_CONTRAST: f32 = 3.0;
 
 /// The token pairs the built-in controls draw one on the other: the
 /// foreground token, the background token and the contrast it needs.
-const PAIRS: [(&str, &str, f32); 26] = [
+const PAIRS: [(&str, &str, f32); 27] = [
     ("text", "window", MIN_TEXT_CONTRAST),
     ("text", "surface", MIN_TEXT_CONTRAST),
     ("text", "popup", MIN_TEXT_CONTRAST),
@@ -45,6 +45,8 @@ const PAIRS: [(&str, &str, f32); 26] = [
     // The knob of a slider.
     ("thumb", "window", MIN_NON_TEXT_CONTRAST),
     ("thumb", "surface", MIN_NON_TEXT_CONTRAST),
+    // The text of a grid cell whose edit was refused, over `danger`.
+    ("window", "danger", MIN_TEXT_CONTRAST),
 ];
 
 /// A pair of theme tokens whose colours are too alike for one to be read on
@@ -69,9 +71,9 @@ impl Theme {
     /// contrast is below the WCAG 2 AA minimum: text on every background it
     /// appears on (4.5:1), a link's `accent` on the window, surfaces and
     /// popups (4.5:1), the focus ring on the window, surfaces and controls
-    /// (3:1), and the `track` and the `thumb` on the window and surfaces
-    /// (3:1). Empty for the built-in themes. Colours are compared as if
-    /// opaque.
+    /// (3:1), the `track` and the `thumb` on the window and surfaces (3:1),
+    /// and `window` on `danger` (4.5:1). Empty for the built-in themes.
+    /// Colours are compared as if opaque.
     ///
     /// Use it in a test of a custom theme or stylesheet, so that a token
     /// changed to a colour too close to its background fails there and not
