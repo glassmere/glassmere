@@ -18,6 +18,51 @@ use icu::datetime::{DateTimeFormatter, NoCalendarFormatter};
 use icu::decimal::DecimalFormatter;
 use icu::decimal::input::Decimal;
 use icu::locale::Locale;
+use std::error::Error;
+use std::fmt;
+
+/// Why [`IcuFormat::new`] could not make a format.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum IcuError {
+    /// The text is not a locale tag.
+    Locale {
+        /// The text as it was given.
+        locale: String,
+        /// Why it does not parse.
+        source: Box<dyn Error + Send + Sync>,
+    },
+    /// The data cannot build a formatter for the locale.
+    Format {
+        /// Which formatter: "no number format", "no date format" or "no time
+        /// format".
+        what: &'static str,
+        /// The locale tag, with `-` for `_`.
+        locale: String,
+        /// Why it cannot be built.
+        source: Box<dyn Error + Send + Sync>,
+    },
+}
+
+impl fmt::Display for IcuError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Locale { locale, source } => write!(f, "`{locale}` is not a locale: {source}"),
+            Self::Format {
+                what,
+                locale,
+                source,
+            } => write!(f, "{what} for {locale}: {source}"),
+        }
+    }
+}
+
+impl Error for IcuError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        let (Self::Locale { source, .. } | Self::Format { source, .. }) = self;
+        Some(source.as_ref())
+    }
+}
 
 /// Number, date and time formatting for one locale, from CLDR data compiled in. Install it with `Effects::set_format`.
 pub struct IcuFormat {
@@ -39,27 +84,31 @@ impl IcuFormat {
     ///
     /// # Errors
     ///
-    /// Returns the reason as text when `locale` is not a locale tag, or when a
-    /// formatter cannot be built for it.
-    pub fn new(locale: &str) -> Result<Self, String> {
+    /// Returns [`IcuError::Locale`] when `locale` is not a locale tag, and
+    /// [`IcuError::Format`] when a formatter cannot be built for it.
+    pub fn new(locale: &str) -> Result<Self, IcuError> {
         let tag = locale.replace('_', "-");
-        let parsed: Locale = tag
-            .parse()
-            .map_err(|error| format!("`{locale}` is not a locale: {error}"))?;
-        let failed =
-            |what: &str, error: &dyn std::fmt::Display| format!("{what} for {tag}: {error}");
+        let parsed: Locale = tag.parse().map_err(|error| IcuError::Locale {
+            locale: locale.to_owned(),
+            source: Box::new(error),
+        })?;
+        let failed = |what: &'static str, error: Box<dyn Error + Send + Sync>| IcuError::Format {
+            what,
+            locale: tag.clone(),
+            source: error,
+        };
         let decimal = DecimalFormatter::try_new(
             parsed.clone().into(),
             icu::decimal::options::DecimalFormatterOptions::default(),
         )
-        .map_err(|error| failed("no number format", &error))?;
+        .map_err(|error| failed("no number format", Box::new(error)))?;
         let date = |set: YMD| {
             DateTimeFormatter::try_new(parsed.clone().into(), set)
-                .map_err(|error| failed("no date format", &error))
+                .map_err(|error| failed("no date format", Box::new(error)))
         };
         let time = |set: T| {
             NoCalendarFormatter::try_new(parsed.clone().into(), set)
-                .map_err(|error| failed("no time format", &error))
+                .map_err(|error| failed("no time format", Box::new(error)))
         };
         let mut format = Self {
             locale: tag.clone(),

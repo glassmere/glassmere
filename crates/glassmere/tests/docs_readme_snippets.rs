@@ -69,7 +69,8 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
         document: TextDocument::from_text(""),
         highlighter: RefCell::new(glassmere::syntax::SyntectHighlighter::new("rs", true)),
     };
-    run(AppOptions::default(), counter)
+    run(AppOptions::default(), counter)?;
+    Ok(())
 }
 
 /// `crates/glassmere-render-wgpu/README.md`.
@@ -112,7 +113,7 @@ fn images() -> Result<(), Box<dyn std::error::Error>> {
     let loader = Loader::new(|| { /* request a redraw */ });
     loader.request("photo.jpg".into());
     for (_path, result) in loader.finished() {
-        let _: Result<glassmere::Image, String> = result;
+        let _: Result<glassmere::Image, glassmere::image::ImageError> = result;
     }
     Ok(())
 }

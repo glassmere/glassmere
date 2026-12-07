@@ -6,8 +6,8 @@
 //! under the body. The grid is wider than its window: Id and Name stay while
 //! the rest scrolls sideways.
 use glassmere::{
-    App, AppOptions, CellEditor, CellValue, Effects, GridColumn, GridModel, GridMsg, GridState,
-    ItemId, Label, Length, ListModel, NumberOptions, Size, SortDirection, Style, Ui,
+    App, AppOptions, CellEditor, CellValue, CoreError, Effects, GridColumn, GridModel, GridMsg,
+    GridState, ItemId, Label, Length, ListModel, NumberOptions, Size, SortDirection, Style, Ui,
     VirtualListOptions, run, text_matches,
 };
 
@@ -136,18 +136,18 @@ impl GridModel for People {
             _ => CellValue::Text(self.cell(row, column)),
         }
     }
-    fn set_cell(&mut self, row: usize, column: usize, value: CellValue) -> Result<(), String> {
+    fn set_cell(&mut self, row: usize, column: usize, value: CellValue) -> Result<(), CoreError> {
         let person = &mut self.everyone[self.rows[row]];
         match (column, value) {
             (1, CellValue::Text(name)) if name.trim().is_empty() => {
-                return Err("A name is required.".into());
+                return Err(CoreError::Cell("A name is required.".into()));
             }
             (1, CellValue::Text(name)) => person.name = name.trim().into(),
             (2, CellValue::Choice(city)) => person.city = city,
             (3, CellValue::Number(age)) => person.age = age,
             (4, CellValue::Number(salary)) => person.salary = salary,
             (5, CellValue::Bool(active)) => person.active = active,
-            _ => return Err("This cell cannot be edited.".into()),
+            _ => return Err(CoreError::Cell("This cell cannot be edited.".into())),
         }
         Ok(())
     }
@@ -251,6 +251,7 @@ impl App for Directory {
                             );
                         }
                         Err(error) => {
+                            let error = error.to_string();
                             self.grid.refuse_edit(row, column, error.clone());
                             self.error = Some(error);
                         }
@@ -315,5 +316,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             last: String::from("nothing yet"),
             error: None,
         },
-    )
+    )?;
+    Ok(())
 }

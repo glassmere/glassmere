@@ -107,8 +107,7 @@ impl Renderer {
     ///
     /// # Errors
     ///
-    /// Returns the error of the text renderer when glyphs cannot be prepared or
-    /// drawn.
+    /// Returns a [`crate::RenderError`] when glyphs cannot be prepared or drawn.
     #[expect(
         clippy::too_many_arguments,
         reason = "the wgpu objects a host owns, and what to draw with them"
@@ -150,8 +149,7 @@ impl Renderer {
     ///
     /// # Errors
     ///
-    /// Returns the error of the text renderer when glyphs cannot be prepared or
-    /// drawn.
+    /// Returns a [`crate::RenderError`] when glyphs cannot be prepared or drawn.
     #[expect(
         clippy::too_many_arguments,
         reason = "the wgpu objects a host owns, and what to draw with them"

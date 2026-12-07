@@ -61,5 +61,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..AppOptions::default()
         },
         Designer::open(path)?,
-    )
+    )?;
+    Ok(())
 }

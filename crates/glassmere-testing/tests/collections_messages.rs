@@ -6,9 +6,9 @@
 )]
 
 use glassmere_core::{
-    Action, App, CellEditor, CellValue, Effects, Event, FILTER_DELAY, GridColumn, GridModel,
-    GridMsg, GridState, ItemId, Key, ListModel, ListState, SortDirection, TreeItem, TreeModel, Ui,
-    VirtualListOptions,
+    Action, App, CellEditor, CellValue, CoreError, Effects, Event, FILTER_DELAY, GridColumn,
+    GridModel, GridMsg, GridState, ItemId, Key, ListModel, ListState, SortDirection, TreeItem,
+    TreeModel, Ui, VirtualListOptions,
 };
 use glassmere_scene::{Point, Size};
 use glassmere_testing::Harness;
@@ -101,14 +101,16 @@ impl GridModel for Rows {
     fn value(&self, row: usize, column: usize) -> CellValue {
         CellValue::Text(self.cell(row, column))
     }
-    fn set_cell(&mut self, row: usize, column: usize, value: CellValue) -> Result<(), String> {
+    fn set_cell(&mut self, row: usize, column: usize, value: CellValue) -> Result<(), CoreError> {
         match (column, value) {
-            (1, CellValue::Text(text)) if text == "bad" => Err("not a quantity".into()),
+            (1, CellValue::Text(text)) if text == "bad" => {
+                Err(CoreError::Cell("not a quantity".into()))
+            }
             (1, CellValue::Text(text)) => {
                 self.data[self.shown[row]].1 = text;
                 Ok(())
             }
-            _ => Err("read-only".into()),
+            _ => Err(CoreError::Cell("read-only".into())),
         }
     }
     fn filter(&mut self, filters: &[(usize, &str)]) -> bool {

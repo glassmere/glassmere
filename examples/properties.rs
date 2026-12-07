@@ -236,5 +236,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             selected: [true, true, false],
             last: String::from("nothing yet"),
         },
-    )
+    )?;
+    Ok(())
 }

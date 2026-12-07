@@ -159,7 +159,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..AppOptions::default()
         },
         PriceList::new(),
-    )
+    )?;
+    Ok(())
 }
 
 #[cfg(test)]
