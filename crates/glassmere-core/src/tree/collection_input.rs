@@ -304,10 +304,6 @@ impl Context {
     /// Presses, context menus and keys that belong to a collection or one
     /// of its rows. `None` leaves the event to the handlers after this one
     /// in `handle_event`.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "to be split, see docs/architecture.md"
-    )]
     pub(super) fn collection_event(&mut self, event: &Event) -> Option<bool> {
         match event {
             Event::PointerDown | Event::PointerDownWithShift => {
@@ -341,45 +337,7 @@ impl Context {
                     return Some(true);
                 }
             }
-            Event::PointerUp => {
-                let id = self.pointer.captured?;
-                // A contact that lifts where it landed was a tap.
-                if self.touching
-                    && self.pointer.hovered == Some(id)
-                    && let Some(point) = self.pointer.position
-                {
-                    self.grid_press(id, point);
-                }
-                let node = &self.nodes[&id];
-                if let Control::CollectionRow {
-                    item,
-                    kind: CollectionKind::Tree,
-                    depth,
-                    expanded: Some(expanded),
-                    ..
-                } = node.control
-                    && self.pointer.hovered == Some(id)
-                    && self.pointer.position.is_some_and(|point| {
-                        // The expander sits at the start of the row, after its indent.
-                        let reach = (depth.min(100) * 18 + 28) as f32;
-                        if node.resolved.rtl() {
-                            point.x > node.bounds.x + node.bounds.width - reach
-                        } else {
-                            point.x < node.bounds.x + reach
-                        }
-                    })
-                {
-                    let owner = node.parent.unwrap();
-                    self.pointer.captured = None;
-                    return Some(self.collection_queue(
-                        owner,
-                        CollectionInput::SetExpanded {
-                            item,
-                            open: !expanded,
-                        },
-                    ));
-                }
-            }
+            Event::PointerUp => return self.collection_pointer_up(),
             Event::KeyDown { key, shift, .. }
                 if matches!(key, Key::Enter | Key::Tab | Key::Escape)
                     && self.popup.is_none()
@@ -411,56 +369,97 @@ impl Context {
                 return typed
                     .then(|| self.collection_queue(id, CollectionInput::Type(text.clone())));
             }
-            Event::KeyDown { key, repeat, .. } => {
-                let id = self.focus.current?;
-                let node = &self.nodes[&id];
-                let Control::Collection {
-                    kind,
-                    row_height,
-                    pages,
-                    selected,
-                    ..
-                } = node.control
-                else {
-                    return None;
-                };
-                if !node.enabled {
-                    return Some(false);
-                }
-                let page = (node.bounds.height / row_height).floor().max(1.0) as isize;
-                let (up, down) =
-                    pages.map_or((page, page), |(up, down)| (up as isize, down as isize));
-                let input = match key {
-                    Key::ArrowUp => CollectionInput::Move(-1),
-                    Key::ArrowDown => CollectionInput::Move(1),
-                    Key::PageUp => CollectionInput::Move(-up),
-                    Key::PageDown => CollectionInput::Move(down),
-                    Key::Home => CollectionInput::First,
-                    Key::End => CollectionInput::Last,
-                    Key::Enter if !repeat => CollectionInput::Activate,
-                    Key::Space if !repeat && kind == CollectionKind::Tree => {
-                        CollectionInput::Toggle(selected?)
-                    }
-                    // Sideways moves the current cell the way the arrow points.
-                    Key::ArrowLeft | Key::ArrowRight if kind == CollectionKind::Grid => {
-                        let forward = (*key == Key::ArrowRight) != node.resolved.rtl();
-                        CollectionInput::Column(if forward { 1 } else { -1 })
-                    }
-                    Key::F2 | Key::Space if !repeat && kind == CollectionKind::Grid => {
-                        CollectionInput::Edit
-                    }
-                    Key::ArrowRight if kind == CollectionKind::Tree => {
-                        CollectionInput::Expand(true)
-                    }
-                    Key::ArrowLeft if kind == CollectionKind::Tree => {
-                        CollectionInput::Expand(false)
-                    }
-                    _ => return None,
-                };
-                return Some(self.collection_queue(id, input));
-            }
+            Event::KeyDown { key, repeat, .. } => return self.collection_key_down(key, *repeat),
             _ => {}
         }
         None
+    }
+
+    /// A release after a press on a collection row. A tap on a tree row's
+    /// expander toggles it.
+    fn collection_pointer_up(&mut self) -> Option<bool> {
+        let id = self.pointer.captured?;
+        // A contact that lifts where it landed was a tap.
+        if self.touching
+            && self.pointer.hovered == Some(id)
+            && let Some(point) = self.pointer.position
+        {
+            self.grid_press(id, point);
+        }
+        let node = &self.nodes[&id];
+        if let Control::CollectionRow {
+            item,
+            kind: CollectionKind::Tree,
+            depth,
+            expanded: Some(expanded),
+            ..
+        } = node.control
+            && self.pointer.hovered == Some(id)
+            && self.pointer.position.is_some_and(|point| {
+                // The expander sits at the start of the row, after its indent.
+                let reach = (depth.min(100) * 18 + 28) as f32;
+                if node.resolved.rtl() {
+                    point.x > node.bounds.x + node.bounds.width - reach
+                } else {
+                    point.x < node.bounds.x + reach
+                }
+            })
+        {
+            let owner = node.parent.unwrap();
+            self.pointer.captured = None;
+            return Some(self.collection_queue(
+                owner,
+                CollectionInput::SetExpanded {
+                    item,
+                    open: !expanded,
+                },
+            ));
+        }
+        None
+    }
+
+    /// A key press while a collection has focus.
+    fn collection_key_down(&mut self, key: &Key, repeat: bool) -> Option<bool> {
+        let id = self.focus.current?;
+        let node = &self.nodes[&id];
+        let Control::Collection {
+            kind,
+            row_height,
+            pages,
+            selected,
+            ..
+        } = node.control
+        else {
+            return None;
+        };
+        if !node.enabled {
+            return Some(false);
+        }
+        let page = (node.bounds.height / row_height).floor().max(1.0) as isize;
+        let (up, down) = pages.map_or((page, page), |(up, down)| (up as isize, down as isize));
+        let input = match key {
+            Key::ArrowUp => CollectionInput::Move(-1),
+            Key::ArrowDown => CollectionInput::Move(1),
+            Key::PageUp => CollectionInput::Move(-up),
+            Key::PageDown => CollectionInput::Move(down),
+            Key::Home => CollectionInput::First,
+            Key::End => CollectionInput::Last,
+            Key::Enter if !repeat => CollectionInput::Activate,
+            Key::Space if !repeat && kind == CollectionKind::Tree => {
+                CollectionInput::Toggle(selected?)
+            }
+            // Sideways moves the current cell the way the arrow points.
+            Key::ArrowLeft | Key::ArrowRight if kind == CollectionKind::Grid => {
+                let forward = (*key == Key::ArrowRight) != node.resolved.rtl();
+                CollectionInput::Column(if forward { 1 } else { -1 })
+            }
+            Key::F2 | Key::Space if !repeat && kind == CollectionKind::Grid => {
+                CollectionInput::Edit
+            }
+            Key::ArrowRight if kind == CollectionKind::Tree => CollectionInput::Expand(true),
+            Key::ArrowLeft if kind == CollectionKind::Tree => CollectionInput::Expand(false),
+            _ => return None,
+        };
+        Some(self.collection_queue(id, input))
     }
 }
