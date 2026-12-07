@@ -44,6 +44,8 @@ IME preedit is shown inline and committed as one undo step; the host tells the p
 
 Texts come from a `Messages` source the application installs with `Effects::set_messages(Some(Box::new(..)))`; installing `None` goes back to the built-in English. Lookup order for `ui.tr(key)` and `ui.tr_args(key, &[("count", 3.into())])` is the installed messages, then the framework's own English, then the key itself, which `Context::missing_messages` then lists.
 
+The framework's own texts are the keys of `BUILTIN_MESSAGES`, all starting with `glassmere-`, with their English: the names and tooltips of its controls (such as the find bar and the rich editor's toolbar, the dock's panel menu, the data grid, the property grid, the calendar and the colour picker), the window buttons, and what a screen reader says about dragging. `glassmere::fluent::FRAMEWORK_CATALOGS` translates every one into Czech and German. The accessible name of a list or an editor is its `label`, and a property grid's `label` is the name its filter box carries. The options' `Default` leaves the label empty, which is the built-in name (`Items`, `Editor`, `Rich text`, `Properties` in English).
+
 With the `fluent` feature, `glassmere::fluent::FluentMessages` reads Fluent catalogs:
 
 ```rust

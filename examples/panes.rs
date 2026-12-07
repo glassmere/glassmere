@@ -299,5 +299,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             wrap: true,
             find_icon: icon(include_bytes!("assets/search.svg")),
         },
-    )
+    )?;
+    Ok(())
 }

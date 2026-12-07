@@ -3,7 +3,7 @@
 //! frame. `Application` decides what a frame holds; this puts it on screen.
 
 use crate::{
-    Result, diagnostics,
+    Result, RunError, diagnostics,
     graphics::{self, GraphicsOptions, LossLadder, Recovery},
     startup::startup_stage,
     wakeup::WakeHandle,
@@ -182,7 +182,7 @@ impl WindowState {
     fn display(event_loop: &ActiveEventLoop) -> Result<CpuContext> {
         softbuffer::Context::new(event_loop.owned_display_handle())
             .map(Rc::new)
-            .map_err(|error| format!("no software presentation: {error}").into())
+            .map_err(|error| RunError::Graphics(format!("no software presentation: {error}")))
     }
 
     /// A window painted by `CpuRenderer`, sharing the renderer of the windows
@@ -193,7 +193,7 @@ impl WindowState {
         renderer: Option<Rc<RefCell<SharedRenderer>>>,
     ) -> Result<Self> {
         let surface = softbuffer::Surface::new(&context, window.clone())
-            .map_err(|error| format!("no software presentation: {error}"))?;
+            .map_err(|error| RunError::Graphics(format!("no software presentation: {error}")))?;
         Ok(Self {
             surfaces: Surfaces::Cpu {
                 context,
@@ -232,7 +232,9 @@ impl WindowState {
         let instance = wgpu::Instance::new(descriptor);
         startup_stage("gpu_instance");
         diagnostics::checkpoint("gpu_instance", None);
-        let surface = instance.create_surface(window.clone())?;
+        let surface = instance
+            .create_surface(window.clone())
+            .map_err(RunError::gpu)?;
         startup_stage("surface_created");
         diagnostics::checkpoint("surface_created", None);
         let adapter = instance
@@ -241,7 +243,8 @@ impl WindowState {
                 power_preference: wgpu::PowerPreference::LowPower,
                 ..Default::default()
             })
-            .await?;
+            .await
+            .map_err(RunError::gpu)?;
         #[cfg(feature = "diagnostics")]
         #[expect(
             clippy::print_stderr,
@@ -263,7 +266,8 @@ impl WindowState {
                 required_limits: options.limits(&adapter.limits()),
                 ..Default::default()
             })
-            .await?;
+            .await
+            .map_err(RunError::gpu)?;
         startup_stage("gpu_device");
         diagnostics::checkpoint("gpu_device", Some(&device));
         // Every window is woken: those that share this device are lost with
@@ -281,13 +285,13 @@ impl WindowState {
         );
         let mut config = surface
             .get_default_config(&adapter, width, height)
-            .ok_or("No compatible surface configuration")?;
+            .ok_or_else(|| RunError::Graphics("No compatible surface configuration".into()))?;
         config.format = surface
             .get_capabilities(&adapter)
             .formats
             .into_iter()
             .find(wgpu::TextureFormat::is_srgb)
-            .ok_or("No sRGB surface format")?;
+            .ok_or_else(|| RunError::Graphics("No sRGB surface format".into()))?;
         config.present_mode = wgpu::PresentMode::Fifo;
         config.desired_maximum_frame_latency = options.maximum_frame_latency.max(1);
         surface.configure(&device, &config);
@@ -505,9 +509,9 @@ impl WindowState {
         };
         let started = Instant::now();
         if *size != [physical.width, physical.height] {
-            surface
-                .resize(width, height)
-                .map_err(|error| format!("software surface not resized: {error}"))?;
+            surface.resize(width, height).map_err(|error| {
+                RunError::Graphics(format!("software surface not resized: {error}"))
+            })?;
             *size = [physical.width, physical.height];
         }
         let pixels = renderer.render_damaged(
@@ -519,14 +523,14 @@ impl WindowState {
         );
         let mut buffer = surface
             .buffer_mut()
-            .map_err(|error| format!("no software buffer: {error}"))?;
+            .map_err(|error| RunError::Graphics(format!("no software buffer: {error}")))?;
         for (out, pixel) in buffer.iter_mut().zip(pixels.as_chunks::<4>().0) {
             *out = u32::from(pixel[0]) << 16 | u32::from(pixel[1]) << 8 | u32::from(pixel[2]);
         }
         self.window.pre_present_notify();
-        buffer
-            .present()
-            .map_err(|error| format!("software frame not presented: {error}"))?;
+        buffer.present().map_err(|error| {
+            RunError::Graphics(format!("software frame not presented: {error}"))
+        })?;
         Ok(Presented::Drawn(started.elapsed()))
     }
 }

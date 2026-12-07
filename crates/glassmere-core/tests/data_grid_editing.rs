@@ -2,9 +2,9 @@ mod support;
 
 use glassmere_core::app::Action as Message;
 use glassmere_core::{
-    Action, CellEditor, CellValue, Event, GridColumn, GridModel, GridMsg, GridState, ItemId, Key,
-    ListModel, MIN_TEXT_CONTRAST, MenuItem, NodeId, NumberOptions, SortDirection, Style, TextEdit,
-    Theme, Ui, VirtualListOptions,
+    Action, CellEditor, CellValue, CoreError, Event, GridColumn, GridModel, GridMsg, GridState,
+    ItemId, Key, ListModel, MIN_TEXT_CONTRAST, MenuItem, NodeId, NumberOptions, SortDirection,
+    Style, TextEdit, Theme, Ui, VirtualListOptions,
 };
 use glassmere_scene::{Point, Primitive, Size};
 use support::{Driven, act};
@@ -65,17 +65,21 @@ impl GridModel for People {
             _ => CellValue::Text(self.cell(row, column)),
         }
     }
-    fn set_cell(&mut self, row: usize, column: usize, value: CellValue) -> Result<(), String> {
+    fn set_cell(&mut self, row: usize, column: usize, value: CellValue) -> Result<(), CoreError> {
         let person = &mut self.rows[row];
         match (column, value) {
             (0, CellValue::Text(name)) if name.trim().is_empty() => {
-                return Err("A name is required.".into());
+                return Err(CoreError::Cell("A name is required.".into()));
             }
             (0, CellValue::Text(name)) => person.name = name,
             (1, CellValue::Choice(city)) => person.city = city,
             (2, CellValue::Number(age)) => person.age = age,
             (3, CellValue::Bool(active)) => person.active = active,
-            (column, value) => return Err(format!("column {column} cannot take {value:?}")),
+            (column, value) => {
+                return Err(CoreError::Cell(format!(
+                    "column {column} cannot take {value:?}"
+                )));
+            }
         }
         Ok(())
     }
@@ -101,7 +105,7 @@ fn grid_msg(message: GridMsg) -> Message<Table> {
         {
             match s.model.set_cell(index, *column, value.clone()) {
                 Ok(()) => s.edited.push((*row, *column)),
-                Err(message) => s.grid.refuse_edit(*row, *column, message),
+                Err(error) => s.grid.refuse_edit(*row, *column, error.to_string()),
             }
         }
     })
@@ -504,6 +508,41 @@ fn numbers_parse_clamp_and_refuse_what_is_not_a_number() {
     app.retype("999");
     app.key(Key::Enter);
     assert_eq!(app.model().rows[0].age, 150.0);
+}
+
+#[test]
+fn a_draft_that_parses_to_the_value_the_cell_holds_ends_the_edit_without_a_message() {
+    let mut app = App::new();
+    app.edit_age();
+    app.retype("30.0");
+    app.key(Key::Enter);
+    assert!(app.editor(0).is_none(), "the editor closes");
+    assert_eq!(app.selected(), Some(ItemId(1)), "and Enter moves on");
+    assert!(app.driven.state().edited.is_empty(), "nothing was sent");
+
+    // A value clamped to the maximum the cell already holds.
+    app.driven.state_mut().model.rows[1].age = 150.0;
+    app.key(Key::F2);
+    app.retype("999");
+    app.key(Key::Enter);
+    assert!(app.editor(1).is_none(), "the editor closes");
+    assert!(app.driven.state().edited.is_empty(), "nothing was sent");
+}
+
+#[test]
+fn typing_on_a_bool_cell_toggles_nothing() {
+    let mut app = App::new();
+    for _ in 0..3 {
+        app.key(Key::ArrowRight);
+    }
+    app.driven
+        .context
+        .event(Event::Text(TextEdit::Insert("yes".into())));
+    app.frame();
+    app.frame();
+    assert!(!app.model().rows[0].active);
+    assert!(app.driven.state().edited.is_empty());
+    assert!(app.editor(0).is_none());
 }
 
 impl App {

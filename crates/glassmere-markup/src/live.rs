@@ -10,8 +10,8 @@ use std::sync::Arc;
 /// A markup file that is read again whenever it changes, through
 /// [`Ui::watched_text`]: save the file and the running app shows it.
 ///
-/// A file that no longer parses keeps showing its last good version, under
-/// a line that says what is wrong.
+/// A file that no longer parses, or that is not UTF-8 text, keeps showing its
+/// last good version, under a line that says what is wrong.
 #[derive(Debug)]
 pub struct LiveMarkup {
     path: PathBuf,
@@ -56,6 +56,15 @@ impl LiveMarkup {
     #[track_caller]
     pub fn refresh<M: 'static>(&self, ui: &mut Ui<'_, M>) {
         let Some(text) = ui.watched_text(&self.path) else {
+            // A file that is there but is not UTF-8 text, as a UTF-16 save is:
+            // the last good version stays, with the reason over it.
+            if ui.watched_bytes(&self.path).is_some() {
+                self.state.borrow_mut().error = Some(MarkupError {
+                    line: 1,
+                    column: 1,
+                    message: "the file is not UTF-8 text; save it as UTF-8".to_owned(),
+                });
+            }
             return;
         };
         let mut state = self.state.borrow_mut();

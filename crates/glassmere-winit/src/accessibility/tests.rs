@@ -589,6 +589,53 @@ fn a_menu_button_is_named_without_its_arrow() {
     assert_eq!(node.label(), Some("Actions"));
 }
 
+/// A language with a text for every key: the key in brackets.
+struct Keys;
+
+impl glassmere_core::Messages for Keys {
+    fn locale(&self) -> &str {
+        "xx"
+    }
+
+    fn text(&self, key: &str, _: &[(&str, glassmere_core::MessageArg)]) -> Option<String> {
+        Some(format!("[{key}]"))
+    }
+}
+
+#[test]
+fn the_pick_up_action_is_described_in_the_installed_language() {
+    let mut context = Context::new();
+    let view = |context: &mut Context| {
+        context.run(Size::new(600.0, 200.0), &mut MonospaceMeasurer, |ui| {
+            ui.keyed("card", |ui| {
+                ui.drag_source(
+                    Style::default(),
+                    glassmere_core::DragSourceBuilder::new(
+                        "Card",
+                        glassmere_core::DragPayload::Item {
+                            domain: "card".into(),
+                            id: ItemId(1),
+                        },
+                    ),
+                    |ui| ui.label("Card"),
+                );
+            });
+        });
+    };
+    let description = |context: &Context| {
+        let update = tree(context, "Cards", 1.0);
+        let id = NodeId(context.find(&["card"]).unwrap().0);
+        let actions = node_in(&update, id).custom_actions().to_vec();
+        assert_eq!(actions.len(), 1);
+        actions[0].description.to_string()
+    };
+    view(&mut context);
+    assert_eq!(description(&context), "Pick up");
+    context.set_messages(Some(Box::new(Keys)));
+    view(&mut context);
+    assert_eq!(description(&context), "[glassmere-drag-pick-up]");
+}
+
 #[test]
 fn a_custom_widget_exposes_its_toggled_selected_and_expanded_state() {
     use glassmere_core::{CustomWidget, Role as CoreRole, Semantics, Style};

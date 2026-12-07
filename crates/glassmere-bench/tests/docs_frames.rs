@@ -2,24 +2,16 @@
 //! frames declare, lay out and paint, on the form the benchmark scenarios
 //! use and on two small applications of their own.
 
-use glassmere_bench::{Change, Form, FormMsg, Run};
+use glassmere_bench::{Change, Form, FormMsg, Run, part};
 use glassmere_core::{
     Action, App, Context, Dirty, Easing, Effects, Event, Label, Length, MonospaceMeasurer, NodeId,
     Style, Transition, Ui,
 };
-use glassmere_scene::{Color, Point, Rect};
+use glassmere_scene::{Color, Point};
 use std::time::Duration;
 
 fn form(change: Change) -> Run<Form, MonospaceMeasurer> {
     Run::new(Form::new(300, change), MonospaceMeasurer)
-}
-
-/// The box of one part of a row of the form: 0 the label, 1 the field, 2 the
-/// checkbox, 3 the button.
-fn part(context: &Context, row: usize, part: usize) -> Rect {
-    let row = context.find(&["form", &row.to_string()]).expect("the row");
-    let id = context.node(row).expect("the row").children[part];
-    context.node(id).expect("the part").bounds
 }
 
 /// A frame with no input declares nothing; a message declares the whole form

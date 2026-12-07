@@ -22,6 +22,7 @@ mod dock;
 mod document;
 mod drag;
 mod editor;
+mod error;
 #[cfg(not(feature = "std"))]
 mod float;
 mod focus;
@@ -75,6 +76,7 @@ pub use dock::{
 pub use document::TextDocument;
 pub use drag::{DragInfo, DragOutcome, DragPayload, DropKind};
 pub use editor::{CaretMovement, TextEdit, TextMove, TextSelection};
+pub use error::CoreError;
 pub use events::{EventArea, UiEvent};
 pub use focus::{DialogOptions, FocusScope};
 pub use glassmere_scene::{FontFamily, TextAlign, TextSpan, TextStyle, TextWrap};

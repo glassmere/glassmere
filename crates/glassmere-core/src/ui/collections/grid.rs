@@ -497,7 +497,7 @@ impl<Msg: 'static> Ui<'_, Msg> {
             self.request_redraw();
         }
         self.set_control(Control::Widget(Box::new(GridWidget {
-            label: options.label,
+            label: self.name_or(options.label, "glassmere-list-items"),
             rows: model.len() + footer.len(),
             columns: visible.len(),
         })));

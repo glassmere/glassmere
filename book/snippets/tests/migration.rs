@@ -7,9 +7,9 @@
 )]
 
 use glassmere::{
-    App, AppOptions, Button, Cap, Color, CustomWidget, Dash, Effects, EventArea, Fill, FrameStats,
-    Join, Key, Path, Point, Primitive, Role, Semantics, Size, Stroke, Style, TextDocument,
-    TextStyle, Transition, Ui, WidgetBuilder,
+    App, AppOptions, Button, Cap, CellValue, Color, CoreError, CustomWidget, Dash, Effects,
+    EventArea, Fill, FrameStats, Join, Key, Path, Point, Primitive, Role, Semantics, Size, Stroke,
+    Style, TextDocument, TextStyle, Transition, Ui, WidgetBuilder,
 };
 use glassmere_testing::Harness;
 
@@ -128,6 +128,26 @@ fn painted_checkbox<M: Clone + 'static>(
 }
 // ANCHOR_END: pressed
 
+// ANCHOR: errors
+fn start() -> Result<(), Box<dyn std::error::Error>> {
+    glassmere::run(AppOptions::default(), Nothing)?;
+    Ok(())
+}
+
+fn messages() -> String {
+    // `set_property` returned a `String`:
+    Style::default()
+        .set_property("padding", "x")
+        .unwrap_err()
+        .to_string()
+}
+
+// `set_cell` is declared with `CoreError`:
+fn set_cell(_row: usize, _column: usize, _value: CellValue) -> Result<(), CoreError> {
+    Err(CoreError::Cell("This grid is read-only.".into()))
+}
+// ANCHOR_END: errors
+
 struct Nothing;
 
 impl App for Nothing {
@@ -160,4 +180,12 @@ fn the_snippets_do_what_the_guide_says() {
     removed(&TextDocument::default(), &mut harness);
     harness.press(Key::Tab);
     let _ = EventArea::default();
+
+    assert!(!messages().is_empty());
+    assert_eq!(
+        set_cell(0, 0, CellValue::Bool(true))
+            .unwrap_err()
+            .to_string(),
+        "This grid is read-only."
+    );
 }

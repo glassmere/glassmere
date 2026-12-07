@@ -203,6 +203,8 @@ fn shipped_catalogs_translate_every_built_in_key_and_nothing_else() {
             ("name", "[name]".into()),
             ("month", "[month]".into()),
             ("year", "[year]".into()),
+            ("index", "[index]".into()),
+            ("total", "[total]".into()),
         ];
         for (key, english) in BUILTIN_MESSAGES {
             let text = messages

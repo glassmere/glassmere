@@ -34,7 +34,8 @@ fn save_state(&self) -> Option<String> {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let count = glassmere::hot::saved_state().and_then(|s| s.parse().ok()).unwrap_or(0);
-    run(AppOptions::default(), Counter { count })
+    run(AppOptions::default(), Counter { count })?;
+    Ok(())
 }
 ```
 
