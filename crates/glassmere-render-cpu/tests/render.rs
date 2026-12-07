@@ -1047,6 +1047,15 @@ fn an_image_source_or_a_shadow_that_is_not_a_number_draws_nothing() {
     };
     let at = |x, y| Point { x, y };
     let card = rect(8.0, 8.0, 48.0, 48.0);
+    let rounded = |radius, spread, inset| Primitive::Shadow {
+        rect: card,
+        radius,
+        color: Color(0, 0, 0, 255),
+        blur: 3.0,
+        spread,
+        offset: at(0.0, 0.0),
+        inset,
+    };
     let primitives = [
         image(four(), rect(nan, 0.0, 1.0, 1.0)),
         image(four(), rect(0.0, nan, 1.0, 1.0)),
@@ -1059,6 +1068,10 @@ fn an_image_source_or_a_shadow_that_is_not_a_number_draws_nothing() {
         shadow(card, 0.0, at(0.0, nan), false),
         shadow(card, 3.0, at(0.0, inf), false),
         shadow(rect(8.0, nan, 48.0, 48.0), 3.0, at(0.0, 0.0), false),
+        rounded(nan, 0.0, false),
+        rounded(nan, 0.0, true),
+        rounded(4.0, nan, false),
+        rounded(4.0, nan, true),
     ];
     for primitive in primitives {
         let scene = vec![primitive.clone()];
