@@ -1,8 +1,11 @@
 use core::error::Error as _;
 use glassmere_core::{CoreError, Style};
 
+fn is_send_sync<T: Send + Sync + 'static>() {}
+
 #[test]
 fn a_core_error_shows_its_message_and_has_no_cause() {
+    is_send_sync::<CoreError>();
     for (error, text) in [
         (
             CoreError::Property("unknown property `x`".into()),

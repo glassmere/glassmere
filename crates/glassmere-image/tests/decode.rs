@@ -587,8 +587,11 @@ fn frames_beyond_the_memory_cap_leave_the_first_frame_as_a_still() {
     assert!(too_long.pixels().unwrap().2[0] >= 254);
 }
 
+fn is_send_sync<T: Send + Sync + 'static>() {}
+
 #[test]
 fn an_image_error_says_what_failed_and_keeps_the_cause() {
+    is_send_sync::<ImageError>();
     let bad = decode(b"definitely not an image").unwrap_err();
     assert!(matches!(bad, ImageError::Svg(_)));
     assert!(bad.to_string().starts_with("not a supported image: "));
