@@ -337,6 +337,10 @@ mod disabled {
             None
         }
 
+        #[expect(
+            clippy::unused_self,
+            reason = "mirrors the menu bar of the `platform` feature"
+        )]
         pub(crate) fn set_theme(&mut self, _: &Theme) {}
     }
 

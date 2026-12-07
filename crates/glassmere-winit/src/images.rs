@@ -30,6 +30,10 @@ impl ImageFiles {
     }
 
     /// Hands finished loads to the context before a declaration.
+    #[cfg_attr(
+        not(feature = "images"),
+        expect(clippy::unused_self, reason = "only the `images` feature loads files")
+    )]
     pub fn deliver(&mut self, context: &mut Context) {
         #[cfg(feature = "images")]
         if let Some(loader) = &self.loader {
