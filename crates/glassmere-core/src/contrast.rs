@@ -100,3 +100,51 @@ impl Theme {
             .collect()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{MIN_NON_TEXT_CONTRAST, MIN_TEXT_CONTRAST, PAIRS};
+    use crate::Theme;
+
+    /// WCAG 2 success criterion 1.4.6, level AAA: what the high-contrast
+    /// themes give text instead of `MIN_TEXT_CONTRAST`.
+    const ENHANCED_TEXT_CONTRAST: f32 = 7.0;
+
+    /// Pairs that matter once controls have a border and the editors a
+    /// selection, on top of `PAIRS`: the border (`track`) on the control and
+    /// the popup's own on the popup, the focus ring on the popup and the rows,
+    /// the text a control shows in the colours it has, and the status colours
+    /// on the window.
+    const EXTRA: [(&str, &str, f32); 8] = [
+        ("track", "control", MIN_NON_TEXT_CONTRAST),
+        ("popup-border", "popup", MIN_NON_TEXT_CONTRAST),
+        ("focus", "popup", MIN_NON_TEXT_CONTRAST),
+        ("focus", "row", MIN_NON_TEXT_CONTRAST),
+        ("accent", "control", MIN_TEXT_CONTRAST),
+        ("text-muted", "control", MIN_TEXT_CONTRAST),
+        ("success", "window", MIN_TEXT_CONTRAST),
+        ("warning", "window", MIN_TEXT_CONTRAST),
+    ];
+
+    #[test]
+    fn the_high_contrast_themes_meet_the_enhanced_ratios() {
+        for theme in [Theme::high_contrast(), Theme::high_contrast_light()] {
+            for (foreground, background, minimum) in PAIRS.into_iter().chain(EXTRA) {
+                let minimum = if minimum == MIN_TEXT_CONTRAST {
+                    ENHANCED_TEXT_CONTRAST
+                } else {
+                    minimum
+                };
+                let ratio = theme
+                    .token(foreground)
+                    .unwrap()
+                    .contrast_ratio(theme.token(background).unwrap());
+                assert!(
+                    ratio >= minimum,
+                    "{} {foreground} on {background}: {ratio:.2}, needs {minimum}",
+                    theme.name
+                );
+            }
+        }
+    }
+}

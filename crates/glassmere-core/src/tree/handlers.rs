@@ -538,7 +538,9 @@ impl Context {
         let mut changed = false;
         if self.settings.0 != requests.theme.0 {
             self.settings.0 = requests.theme.0;
-            if let Some(theme) = requests.theme.1.clone() {
+            if let Some(theme) = requests.theme.1.clone()
+                && !self.high_contrast
+            {
                 self.set_theme(theme);
             }
             changed = true;

@@ -91,6 +91,13 @@ impl<'a> PaintCx<'a> {
         self.context.reduced_motion
     }
 
+    /// Whether the system asks for high contrast and the host follows it;
+    /// see [`Context::high_contrast`](crate::Context::high_contrast).
+    #[must_use]
+    pub fn high_contrast(&self) -> bool {
+        self.context.high_contrast
+    }
+
     /// The corner radius as it is shown, mid-transition included.
     #[must_use]
     pub fn radius(&self) -> f32 {

@@ -74,6 +74,7 @@ pub(crate) fn run_single(
     // Linux: ask the desktop in the background while the adapter is
     // enumerated, so the first frame is normally right.
     crate::reduced_motion::probe_system_motion(&wake, options.reduced_motion);
+    crate::high_contrast::probe_system_contrast(&wake);
     if options.follow_system_text_size {
         crate::system_motion::refresh_text(&wake);
     }
@@ -952,6 +953,7 @@ impl Desktop {
                     let theme = app.state.as_ref().and_then(|state| state.window.theme());
                     app.system_theme(theme);
                 }
+                app.contrast.take(&mut app.context);
                 // The new window opens at the zoom its owner, or else any
                 // window, has, so its first frame is not laid out at 100%.
                 let zoom = owner
@@ -1419,6 +1421,7 @@ impl ApplicationHandler<UserEvent> for Desktop {
             self.focused = Some(key);
             let reduced_motion = app.options.reduced_motion;
             crate::reduced_motion::probe_system_motion(&self.wake, reduced_motion);
+            crate::high_contrast::probe_system_contrast(&self.wake);
             if app.options.follow_system_text_size {
                 crate::system_motion::refresh_text(&self.wake);
             }

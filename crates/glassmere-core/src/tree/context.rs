@@ -172,6 +172,7 @@ impl Default for Context {
             new_popovers: Vec::new(),
             find_query_wanted: None,
             reduced_motion: false,
+            high_contrast: false,
             resizing: false,
             animating_nodes: Vec::new(),
             ghosts: Vec::new(),
@@ -246,7 +247,7 @@ impl Context {
     /// Switches design tokens at runtime. Paint is regenerated; layout only
     /// when the resolved fonts change.
     pub fn set_theme(&mut self, theme: Theme) {
-        let theme = self.stylesheet.apply_to(&theme);
+        let theme = self.styled(&theme);
         if self.theme == theme {
             return;
         }
@@ -262,6 +263,37 @@ impl Context {
         }
         self.theme = theme;
         self.repaint_all();
+    }
+
+    /// `theme` with the installed style sheet applied. While high contrast is
+    /// on the sheet's tokens apply but its base theme does not, which would
+    /// put the application's own colours back.
+    fn styled(&self, theme: &Theme) -> Theme {
+        if self.high_contrast {
+            self.stylesheet.apply_tokens_to(theme)
+        } else {
+            self.stylesheet.apply_to(theme)
+        }
+    }
+
+    /// Whether the system asks for high contrast and the host follows it:
+    /// the host shows a high-contrast theme then, and controls have a border.
+    /// A widget that paints itself reads it as `PaintCx::high_contrast`.
+    #[must_use]
+    pub fn high_contrast(&self) -> bool {
+        self.high_contrast
+    }
+
+    /// Turns the high-contrast look on or off: a border round every control
+    /// that has none of its own, and, while it is on, `Effects::set_theme` and
+    /// a style sheet's base theme leave the theme alone. The host sets it
+    /// together with `Theme::high_contrast`, as it sets
+    /// [`Context::set_reduced_motion`].
+    pub fn set_high_contrast(&mut self, on: bool) {
+        if self.high_contrast != on {
+            self.high_contrast = on;
+            self.repaint_all();
+        }
     }
 
     /// Everything repaints and the accessibility tree is rebuilt: what a new
@@ -356,7 +388,7 @@ impl Context {
     /// Installs named classes and, if the sheet declares one, its theme.
     pub fn set_stylesheet(&mut self, sheet: StyleSheet) {
         self.stylesheet = sheet;
-        let theme = self.stylesheet.apply_to(&self.theme);
+        let theme = self.styled(&self.theme);
         self.set_theme(theme);
         self.style_warnings.clear();
         self.pending |= Dirty::PAINT;

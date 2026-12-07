@@ -559,6 +559,10 @@ impl<M: 'static> Effects<'_, M> {
     }
 
     /// Switches design tokens; the view declares once, with the new theme.
+    /// It has no effect while the host shows the high-contrast theme because
+    /// the system asks for it, and the theme the host kept comes back when
+    /// that ends; an application that keeps its own theme calls
+    /// `follow_system_high_contrast(false)` in the winit host.
     pub fn set_theme(&mut self, theme: Theme) {
         let requests = self.requests();
         requests.theme = (requests.theme.0 + 1, Some(theme));

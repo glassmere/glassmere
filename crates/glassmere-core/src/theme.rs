@@ -1,6 +1,6 @@
 //! The theme: the colours and font the built-in controls paint with, the
-//! built-in dark and light themes, and the token names by which stylesheets
-//! refer to them.
+//! built-in dark, light and high-contrast themes, and the token names by
+//! which stylesheets refer to them.
 use alloc::string::String;
 use glassmere_scene::{Color, FontFamily};
 
@@ -9,7 +9,8 @@ use glassmere_scene::{Color, FontFamily};
 /// `Context::set_theme`; a switch invalidates paint, and layout only when fonts differ.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Theme {
-    /// The theme's name: `dark` and `light` for the built-in ones.
+    /// The theme's name: `dark`, `light`, `high-contrast` and
+    /// `high-contrast-light` for the built-in ones.
     pub name: String,
     /// The window's background: the winit host clears the window to it unless
     /// `AppOptions::background` is set.
@@ -157,6 +158,91 @@ impl Theme {
             success: Color::rgb(22, 163, 74),
             warning: Color::rgb(217, 119, 6),
             danger: Color::rgb(220, 38, 38),
+            font_family: FontFamily::SansSerif,
+            font_size: 16.0,
+        }
+    }
+
+    /// The high-contrast theme, the dark one, like High Contrast Black in
+    /// Windows: black and white with yellow links and a cyan focus ring, text
+    /// at 7:1 or better on every background and the groove, the knob and the
+    /// focus ring at 3:1 or better on the window. The host shows it in place
+    /// of the application's theme while the system asks for high contrast;
+    /// see `follow_system_high_contrast` in the winit host. Controls get a
+    /// border while [`Context::high_contrast`](crate::Context::high_contrast)
+    /// is on.
+    #[must_use]
+    pub fn high_contrast() -> Self {
+        Self {
+            name: "high-contrast".into(),
+            window: Color::rgb(0, 0, 0),
+            surface: Color::rgb(0, 0, 0),
+            popup: Color::rgb(0, 0, 0),
+            control: Color::rgb(0, 0, 0),
+            control_hover: Color::rgb(64, 64, 64),
+            control_pressed: Color::rgb(0, 80, 160),
+            control_disabled: Color::rgb(0, 0, 0),
+            text: Color::WHITE,
+            text_muted: Color::rgb(204, 204, 204),
+            text_disabled: Color::rgb(166, 166, 166),
+            accent: Color::rgb(255, 255, 0),
+            focus: Color::rgb(0, 255, 255),
+            selection: Color::rgb(0, 80, 160),
+            highlight: Color::rgb(0, 80, 160),
+            selection_inactive: Color::rgb(64, 64, 64),
+            row: Color::rgb(0, 0, 0),
+            row_alternate: Color::rgb(26, 26, 26),
+            track: Color::rgb(128, 128, 128),
+            thumb: Color::WHITE,
+            scrollbar: Color::rgb(180, 180, 180),
+            scrim: Color(0, 0, 0, 200),
+            popup_border: Color::WHITE,
+            shadow: Color(0, 0, 0, 0),
+            success: Color::rgb(0, 255, 0),
+            warning: Color::rgb(255, 170, 0),
+            danger: Color::rgb(255, 110, 110),
+            font_family: FontFamily::SansSerif,
+            font_size: 16.0,
+        }
+    }
+
+    /// The light variant of [`Theme::high_contrast`]: white and black with
+    /// dark blue links. The host shows it, in place of the dark one, while the
+    /// system's contrast theme is a light one (see
+    /// `follow_system_high_contrast` in the winit host); an application can
+    /// also set it with `Effects::set_theme`, which shows the colours only: the
+    /// border round controls comes with
+    /// [`Context::high_contrast`](crate::Context::high_contrast).
+    #[must_use]
+    pub fn high_contrast_light() -> Self {
+        Self {
+            name: "high-contrast-light".into(),
+            window: Color::WHITE,
+            surface: Color::WHITE,
+            popup: Color::WHITE,
+            control: Color::WHITE,
+            control_hover: Color::rgb(190, 215, 255),
+            control_pressed: Color::rgb(150, 190, 255),
+            control_disabled: Color::WHITE,
+            text: Color::rgb(0, 0, 0),
+            text_muted: Color::rgb(51, 51, 51),
+            text_disabled: Color::rgb(110, 110, 110),
+            accent: Color::rgb(0, 0, 160),
+            focus: Color::rgb(140, 0, 140),
+            selection: Color::rgb(150, 200, 255),
+            highlight: Color::rgb(100, 180, 255),
+            selection_inactive: Color::rgb(210, 210, 210),
+            row: Color::WHITE,
+            row_alternate: Color::rgb(235, 235, 235),
+            track: Color::rgb(110, 110, 110),
+            thumb: Color::rgb(0, 0, 0),
+            scrollbar: Color::rgb(80, 80, 80),
+            scrim: Color(255, 255, 255, 200),
+            popup_border: Color::rgb(0, 0, 0),
+            shadow: Color(0, 0, 0, 0),
+            success: Color::rgb(0, 100, 0),
+            warning: Color::rgb(130, 70, 0),
+            danger: Color::rgb(160, 0, 0),
             font_family: FontFamily::SansSerif,
             font_size: 16.0,
         }

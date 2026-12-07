@@ -376,6 +376,7 @@ pub struct Context {
     /// The find bar's query, to focus and select at the next declaration.
     find_query_wanted: Option<NodeId>,
     reduced_motion: bool,
+    high_contrast: bool,
     resizing: bool,
     animating_nodes: Vec<NodeId>,
     ghosts: Vec<animation_state::Ghost>,

@@ -759,6 +759,21 @@ impl Context {
                 0.0,
                 scene,
             );
+        } else if self.high_contrast
+            && node.style.border_color.is_none()
+            && matches!(
+                node.kind,
+                Kind::Button
+                    | Kind::TextInput
+                    | Kind::TextArea
+                    | Kind::RichEditor
+                    | Kind::ComboBox
+                    | Kind::MenuButton
+            )
+        {
+            // Over the edge of the padding, as a popup's: a control with no
+            // border of its own is set apart from the window by its edge.
+            stroke_inside(node.bounds, radius, 2.0, self.theme.track, 0.0, scene);
         }
     }
 
