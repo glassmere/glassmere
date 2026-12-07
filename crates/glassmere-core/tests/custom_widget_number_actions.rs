@@ -17,10 +17,17 @@ struct Dials {
     heard: Vec<UiEvent>,
     /// What the widget declares as its number: `Some((value, min, max, step))`.
     number: Option<(f64, f64, f64, f64)>,
+    /// Whether the widget asks for keyboard events; without it `input` is the default.
+    keyboard: bool,
 }
 
 fn dials(state: &Dials, ui: &mut Ui<'_, Msg<Dials>>) {
     let number = state.number;
+    let input = if state.keyboard {
+        EventArea::keyboard()
+    } else {
+        EventArea::default()
+    };
     ui.keyed("dial", |ui| {
         ui.widget(
             Style::default(),
@@ -38,7 +45,7 @@ fn dials(state: &Dials, ui: &mut Ui<'_, Msg<Dials>>) {
                     }),
                     ..Semantics::default()
                 },
-                input: EventArea::keyboard(),
+                input,
                 ..CustomWidget::default()
             })
             .on_event(|event| Some(act(move |s: &mut Dials| s.heard.push(event.clone())))),
@@ -52,6 +59,7 @@ fn driven(number: Option<(f64, f64, f64, f64)>) -> Driven<Dials> {
         Dials {
             heard: Vec::new(),
             number,
+            keyboard: true,
         },
         dials,
     )
@@ -68,6 +76,17 @@ fn ask(driven: &mut Driven<Dials>, action: Action) -> (bool, Vec<UiEvent>) {
 #[test]
 fn a_number_set_by_assistive_technology_reaches_the_widget() {
     let mut driven = driven(Some((50.0, 0.0, 100.0, 5.0)));
+    assert_eq!(
+        ask(&mut driven, Action::SetNumber(70.0)),
+        (true, vec![UiEvent::SetNumber(70.0)])
+    );
+}
+
+#[test]
+fn a_widget_that_asks_for_no_input_hears_the_number_too() {
+    let mut driven = driven(Some((50.0, 0.0, 100.0, 5.0)));
+    driven.state_mut().keyboard = false;
+    driven.frame();
     assert_eq!(
         ask(&mut driven, Action::SetNumber(70.0)),
         (true, vec![UiEvent::SetNumber(70.0)])
