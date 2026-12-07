@@ -739,7 +739,9 @@ impl Context {
             }
             state.width = area.width;
             state.font_size = *font_size;
-            state.style = Some(base.clone());
+            if state.style.as_ref() != Some(&base) {
+                state.style = Some(base);
+            }
             let maximum = (y - area.height).max(0.0);
             changed |= node.scroll.maximum != maximum;
             node.scroll.maximum = maximum;
