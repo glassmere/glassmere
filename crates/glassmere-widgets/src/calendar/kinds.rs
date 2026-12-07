@@ -457,12 +457,12 @@ impl WidgetKind for DatePickerField {
 }
 
 /// The grid of a day: a day is in a week, which is in the grid.
-fn day_grid<'a>(day: NodeRef<'a>) -> Option<NodeRef<'a>> {
+fn day_grid(day: NodeRef<'_>) -> Option<NodeRef<'_>> {
     day.parent()?.parent()
 }
 
 /// The grid beside the header a step button is in.
-fn step_grid<'a>(button: NodeRef<'a>) -> Option<NodeRef<'a>> {
+fn step_grid(button: NodeRef<'_>) -> Option<NodeRef<'_>> {
     button.parent()?.parent()?.child("$grid")
 }
 

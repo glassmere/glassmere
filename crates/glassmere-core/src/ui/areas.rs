@@ -280,7 +280,7 @@ impl<M> AreaBuilder<M> {
     }
 }
 
-impl<'a, M: 'static> Ui<'a, M> {
+impl<M: 'static> Ui<'_, M> {
     /// Content that drags `source`'s payload. Drags inside the window are
     /// delivered to a `drop_target`. A host that can hands a drag that leaves
     /// the window to the operating system (files only); how that ended

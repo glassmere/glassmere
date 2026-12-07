@@ -145,7 +145,7 @@ fn find_by_key<'e>(element: &'e mut Element, key: &WidgetKey) -> Option<&'e mut 
         .find_map(|child| find_by_key(child, key))
 }
 
-impl<'a, M: 'static> Ui<'a, M> {
+impl<M: 'static> Ui<'_, M> {
     /// The main dock: the layout's split tree with tab groups, plus its
     /// floating groups. Tabs drag onto drop indicators, other tab strips or
     /// empty space (floating), and every group has a panel menu that offers

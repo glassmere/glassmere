@@ -52,7 +52,7 @@ from_text!(Spinner);
 /// A busy indicator: dots that turn while the work goes on, still when
 /// motion is reduced. It is read as a progress bar without a value.
 #[track_caller]
-pub(crate) fn spinner<'a, M: 'static>(ui: &mut Ui<'a, M>, spinner: impl Into<Spinner>) {
+pub(crate) fn spinner<M: 'static>(ui: &mut Ui<'_, M>, spinner: impl Into<Spinner>) {
     let spinner = spinner.into();
     let key = ui.next_key();
     ui.push(Element {

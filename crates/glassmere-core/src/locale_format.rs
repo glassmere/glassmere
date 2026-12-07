@@ -310,7 +310,7 @@ impl crate::Context {
     }
 }
 
-impl<'a, M: 'static> crate::Ui<'a, M> {
+impl<M: 'static> crate::Ui<'_, M> {
     /// The number with exactly `decimals` digits, formatted as
     /// [`crate::Context::format_number`] does.
     #[must_use]

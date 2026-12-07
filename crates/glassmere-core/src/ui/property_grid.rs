@@ -651,7 +651,7 @@ impl<M: 'static> PropertyGrid<'_, '_, M> {
     }
 }
 
-impl<'a, M: 'static> Ui<'a, M> {
+impl<M: 'static> Ui<'_, M> {
     /// A two-column editor for named values: a filter box, a header whose
     /// divider sizes the name column, collapsible groups and one row per
     /// property, declared through the builder. The grid shows `state` and

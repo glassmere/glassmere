@@ -28,7 +28,7 @@ fn accent(kind: ToastKind, theme: &Theme) -> Color {
     }
 }
 
-impl<'a, M: 'static> Ui<'a, M> {
+impl<M: 'static> Ui<'_, M> {
     /// For raising toasts in this window from other threads.
     #[cfg(feature = "std")]
     #[track_caller]

@@ -16,7 +16,7 @@ use crate::{
 use alloc::borrow::ToOwned;
 use alloc::format;
 
-impl<'a, Msg: 'static> Ui<'a, Msg> {
+impl<Msg: 'static> Ui<'_, Msg> {
     /// Declares the rows of a collection. The caller gives the collection its
     /// handler right after, with `set_handler(rows_handler(..))`, since that
     /// applies to the element declared last.

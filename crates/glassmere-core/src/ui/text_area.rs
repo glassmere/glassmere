@@ -155,7 +155,7 @@ fn find_bar<M: 'static>(
     );
 }
 
-impl<'a, M: 'static> Ui<'a, M> {
+impl<M: 'static> Ui<'_, M> {
     /// Declares the editor's node with what the document shows now.
     /// `handler` is what the node sends when the user edits it.
     #[track_caller]
@@ -344,7 +344,7 @@ impl<'a, M: 'static> Ui<'a, M> {
     }
 }
 
-impl<'a, M: 'static> Ui<'a, M> {
+impl<M: 'static> Ui<'_, M> {
     /// A multi-line editor over an app-owned document, without the frame of
     /// [`Ui::code_editor`]. Each edit arrives as one `TextOp` through
     /// `on`, in order; `update` applies it with `TextDocument::apply_with`, and

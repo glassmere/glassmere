@@ -48,7 +48,7 @@ impl<M> CommandPalette<M> {
     }
 }
 
-impl<'a, M: 'static> Ui<'a, M> {
+impl<M: 'static> Ui<'_, M> {
     /// Attaches help to the previously declared widget. It appears after a
     /// short dwell of the pointer or of keyboard focus, and doubles as the
     /// widget's accessible description. The same as

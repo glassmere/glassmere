@@ -91,7 +91,7 @@ pub(crate) struct TabsExtra<'a, M> {
     pub(crate) style: Option<&'a crate::TabStyle>,
 }
 
-impl<'a, M: 'static> Ui<'a, M> {
+impl<M: 'static> Ui<'_, M> {
     /// A tab strip over one panel, showing tab `selected`. Clicking or
     /// Arrow/Home/End on the focused tab sends `on_select(index)`; only the
     /// selected tab is in the Tab order, and Tab moves on into the panel.

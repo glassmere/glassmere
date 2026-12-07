@@ -48,8 +48,8 @@ from_text!(Progress);
 /// that cannot say how far it is. It is read as a progress bar with a
 /// percentage in the first case and without a value in the second.
 #[track_caller]
-pub(crate) fn progress<'a, M: 'static>(
-    ui: &mut Ui<'a, M>,
+pub(crate) fn progress<M: 'static>(
+    ui: &mut Ui<'_, M>,
     progress: impl Into<Progress>,
     value: Option<f64>,
 ) {

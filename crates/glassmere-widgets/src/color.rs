@@ -131,8 +131,8 @@ fn from_hsv(hue: f64, saturation: f64, value: f64, alpha: u8) -> Color {
 }
 
 #[track_caller]
-pub(crate) fn color_picker<'a, M: 'static>(
-    ui: &mut Ui<'a, M>,
+pub(crate) fn color_picker<M: 'static>(
+    ui: &mut Ui<'_, M>,
     picker: impl Into<ColorPicker>,
     color: Color,
     on_change: impl Fn(Color) -> M + 'static,

@@ -25,7 +25,7 @@ use alloc::string::String;
 use alloc::string::ToString;
 use alloc::vec::Vec;
 
-impl<'a, Msg: 'static> Ui<'a, Msg> {
+impl<Msg: 'static> Ui<'_, Msg> {
     /// A virtual grid whose changes are sent as [`GridMsg`]s, shown from
     /// `state`, which the view does not change. Dragging a header's end edge
     /// sends `ResizeColumn`, a header clicked sends `Sort`, a header dropped

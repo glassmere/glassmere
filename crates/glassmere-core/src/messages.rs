@@ -221,7 +221,7 @@ impl crate::Context {
     }
 }
 
-impl<'a, M: 'static> crate::Ui<'a, M> {
+impl<M: 'static> crate::Ui<'_, M> {
     /// Locale of the installed messages; `en` without any.
     #[must_use]
     pub fn locale(&self) -> &str {

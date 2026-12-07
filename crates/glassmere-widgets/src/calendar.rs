@@ -267,8 +267,8 @@ pub(crate) fn date_picker_shown<'a, M: 'static>(
 
 /// The month the popup of the date picker `key` shows while it is open:
 /// a calendar that leaves a pick to the field. None while it is closed.
-fn date_popup_month<'a, M: 'static>(
-    ui: &mut Ui<'a, M>,
+fn date_popup_month<M: 'static>(
+    ui: &mut Ui<'_, M>,
     key: &WidgetKey,
     picker: &DatePicker,
     value: Option<Date>,
@@ -325,8 +325,8 @@ fn calendar_month<M: 'static>(
 /// is the scope of. `on_pick` is what a pick sends; a calendar without
 /// one is in the popup of a date picker, which is told of a pick instead.
 #[track_caller]
-fn calendar_body<'a, M: 'static>(
-    ui: &mut Ui<'a, M>,
+fn calendar_body<M: 'static>(
+    ui: &mut Ui<'_, M>,
     label: &str,
     month: &Month,
     on_pick: Option<Box<dyn Fn(Date) -> M>>,
