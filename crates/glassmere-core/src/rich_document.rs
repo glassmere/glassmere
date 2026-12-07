@@ -669,8 +669,12 @@ impl RichDocument {
     }
 
     /// Replaces the selection with plain text; line breaks start new blocks
-    /// (or stay inside a code block).
+    /// (or stay inside a code block). Empty text with nothing selected changes
+    /// nothing: no undo step, the redo steps stay and the revision stands.
     pub fn insert_text(&mut self, text: &str) {
+        if text.is_empty() && !self.has_selection() {
+            return;
+        }
         let text = text.replace("\r\n", "\n").replace('\r', "\n");
         let typing = text.chars().count() == 1 && text != "\n" && !self.has_selection();
         self.record(typing);
