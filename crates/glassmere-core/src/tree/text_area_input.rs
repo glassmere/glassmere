@@ -60,6 +60,46 @@ impl AreaState {
     pub(super) fn drop_preedit(&mut self) -> bool {
         self.preedit.take().is_some()
     }
+
+    /// The caret of the primary cursor, in its line's own coordinates, when that
+    /// line is among the shaped ones.
+    fn primary_caret(&self, first_line: usize, primary: (usize, usize)) -> Option<Rect> {
+        let affinity = self.affinity;
+        primary
+            .0
+            .checked_sub(first_line)
+            .and_then(|index| self.layouts.get(index))
+            .map(|layout| match layout.preedit {
+                Some((_, len)) => layout.geometry.caret(primary.1 + len),
+                None => layout.geometry.caret_at(primary.1, affinity),
+            })
+    }
+
+    /// The width of the widest line, shaped or kept from the document.
+    fn widest_line_width(
+        &mut self,
+        widest: &String,
+        font_size: f32,
+        style: &TextStyle,
+        measurer: &mut impl TextMeasurer,
+    ) -> f32 {
+        // Lines are not wrapped; the widest one sets the range, with room
+        // for the caret after its last character. The widest of the whole
+        // document is shaped too, so that the range does not depend on
+        // which lines are declared; a declared line wider still counts.
+        let document_widest = match &self.widest {
+            Some((text, size, width)) if text == widest && *size == font_size => *width,
+            _ => {
+                let width = measurer.measure_styled(widest, style, None).width;
+                self.widest = Some((widest.clone(), font_size, width));
+                width
+            }
+        };
+        self.layouts
+            .iter()
+            .map(|layout| layout.geometry.size.width)
+            .fold(document_widest, f32::max)
+    }
 }
 
 /// What a declaration needs to know about the previous frame.
@@ -82,6 +122,51 @@ fn text_style(font_size: f32, base: Option<bool>) -> TextStyle {
         base,
         ..TextStyle::default()
     }
+}
+
+/// The shaped line for `line`, with the text being composed spliced in at byte
+/// `cursor_byte` when `preedit` is given.
+fn shape_line(
+    measurer: &mut impl TextMeasurer,
+    line: &AreaLine,
+    style: &TextStyle,
+    preedit: Option<&String>,
+    cursor_byte: usize,
+) -> LineLayout {
+    let mut spans = line.spans.clone();
+    let splice = preedit.map(|text| {
+        let at = cursor_byte.min(line.text.len());
+        insert_span(&mut spans, at, text);
+        (at, text.len())
+    });
+    LineLayout {
+        geometry: measurer.geometry_rich(&spans, style, None),
+        line: AreaLine {
+            text: line.text.clone(),
+            spans,
+        },
+        preedit: splice,
+    }
+}
+
+/// Takes the layout the last frame shaped for line `number` out of `old`, which
+/// starts at line `old_first`, when `line` is the same and nothing is composed.
+fn reusable_layout(
+    old: &mut [Option<LineLayout>],
+    number: usize,
+    old_first: usize,
+    line: &AreaLine,
+    same_base: bool,
+    preedit: Option<&String>,
+) -> Option<LineLayout> {
+    number
+        .checked_sub(old_first)
+        .and_then(|slot| old.get_mut(slot))
+        .and_then(|slot| {
+            slot.take_if(|layout| {
+                same_base && layout.line == *line && layout.preedit.is_none() && preedit.is_none()
+            })
+        })
 }
 
 impl Context {
@@ -344,55 +429,10 @@ impl Context {
         })
     }
 
-    #[expect(
-        clippy::too_many_lines,
-        reason = "to be split, see docs/architecture.md"
-    )]
     pub(super) fn text_area_event(&mut self, event: &Event) -> Option<bool> {
         match event {
             Event::PointerDown | Event::PointerDownWithShift => {
-                if self.text_area_count == 0 {
-                    return None;
-                }
-                let point = self.pointer.position?;
-                let id = self.hit_test(point)?;
-                let node = self.nodes.get(&id)?;
-                if node.kind != Kind::TextArea || !node.enabled {
-                    return None;
-                }
-                let (line, byte, affinity) = self.area_hit(id, point)?;
-                self.set_pending_affinity(id, affinity);
-                let now = self.now;
-                let area = self.nodes.get_mut(&id)?.area.as_mut()?;
-                let count = match area.last_click {
-                    Some((at, last, count))
-                        if now.saturating_sub(at) < Duration::from_millis(400)
-                            && (last.x - point.x).abs() < 4.0
-                            && (last.y - point.y).abs() < 4.0 =>
-                    {
-                        count % 3 + 1
-                    }
-                    _ => 1,
-                };
-                area.last_click = Some((now, point, count));
-                area.tab_escape = false;
-                self.focus_in_place(id);
-                self.pointer.captured = Some(id);
-                self.area_op(
-                    id,
-                    TextOp::Pointer {
-                        line,
-                        byte,
-                        select: matches!(event, Event::PointerDownWithShift),
-                        granularity: match count {
-                            2 => Granularity::Word,
-                            3 => Granularity::Line,
-                            _ => Granularity::Char,
-                        },
-                        add: false,
-                    },
-                );
-                Some(true)
+                self.area_pointer_down(matches!(event, Event::PointerDownWithShift))
             }
             Event::PointerMoved(point) => {
                 let id = self.pointer.captured?;
@@ -457,6 +497,53 @@ impl Context {
             }
             _ => None,
         }
+    }
+
+    /// A press in a text area: it takes focus and the pointer, and a second or
+    /// third click in the same place selects the word or the line.
+    fn area_pointer_down(&mut self, select: bool) -> Option<bool> {
+        if self.text_area_count == 0 {
+            return None;
+        }
+        let point = self.pointer.position?;
+        let id = self.hit_test(point)?;
+        let node = self.nodes.get(&id)?;
+        if node.kind != Kind::TextArea || !node.enabled {
+            return None;
+        }
+        let (line, byte, affinity) = self.area_hit(id, point)?;
+        self.set_pending_affinity(id, affinity);
+        let now = self.now;
+        let area = self.nodes.get_mut(&id)?.area.as_mut()?;
+        let count = match area.last_click {
+            Some((at, last, count))
+                if now.saturating_sub(at) < Duration::from_millis(400)
+                    && (last.x - point.x).abs() < 4.0
+                    && (last.y - point.y).abs() < 4.0 =>
+            {
+                count % 3 + 1
+            }
+            _ => 1,
+        };
+        area.last_click = Some((now, point, count));
+        area.tab_escape = false;
+        self.focus_in_place(id);
+        self.pointer.captured = Some(id);
+        self.area_op(
+            id,
+            TextOp::Pointer {
+                line,
+                byte,
+                select,
+                granularity: match count {
+                    2 => Granularity::Word,
+                    3 => Granularity::Line,
+                    _ => Granularity::Char,
+                },
+                add: false,
+            },
+        );
+        Some(true)
     }
 
     /// The query field of the find bar over `area`, while the bar shows.
@@ -615,10 +702,6 @@ impl Context {
 
     /// Shapes the declared lines, sizes the gutter, keeps the primary caret in
     /// view horizontally and publishes the scroll range.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "to be split, see docs/architecture.md"
-    )]
     pub(super) fn prepare_text_areas(&mut self, ids: &[NodeId], measurer: &mut impl TextMeasurer) {
         for id in ids.iter().copied() {
             // Operations still queued have not reached the document.
@@ -663,33 +746,10 @@ impl Context {
                 let preedit = (number == primary.0)
                     .then_some(area.preedit.as_ref())
                     .flatten();
-                let reused = number
-                    .checked_sub(old_first)
-                    .and_then(|slot| old.get_mut(slot))
-                    .and_then(|slot| {
-                        slot.take_if(|layout| {
-                            same_base
-                                && layout.line == *line
-                                && layout.preedit.is_none()
-                                && preedit.is_none()
-                        })
-                    });
+                let reused = reusable_layout(&mut old, number, old_first, line, same_base, preedit);
                 area.layouts.push(reused.unwrap_or_else(|| {
                     changed = true;
-                    let mut spans = line.spans.clone();
-                    let splice = preedit.map(|text| {
-                        let at = primary.1.min(line.text.len());
-                        insert_span(&mut spans, at, text);
-                        (at, text.len())
-                    });
-                    LineLayout {
-                        geometry: measurer.geometry_rich(&spans, &style, None),
-                        line: AreaLine {
-                            text: line.text.clone(),
-                            spans,
-                        },
-                        preedit: splice,
-                    }
+                    shape_line(measurer, line, &style, preedit, primary.1)
                 }));
             }
             area.first_line = *first_line;
@@ -701,18 +761,10 @@ impl Context {
             if area.primary != Some(*primary) {
                 area.affinity = area.pending_affinity.take().unwrap_or_default();
             }
-            let affinity = area.affinity;
             let content = node.content_box();
             let text_width = (content.width - gutter).max(1.0);
             let mut offset_x = node.scroll.offset_x;
-            let caret = primary
-                .0
-                .checked_sub(*first_line)
-                .and_then(|index| area.layouts.get(index))
-                .map(|layout| match layout.preedit {
-                    Some((_, len)) => layout.geometry.caret(primary.1 + len),
-                    None => layout.geometry.caret_at(primary.1, affinity),
-                });
+            let caret = area.primary_caret(*first_line, *primary);
             if let Some(caret) = caret
                 && (area.primary != Some(*primary) || area.preedit.is_some())
             {
@@ -721,23 +773,7 @@ impl Context {
                     .max(caret.x - text_width + digit * 2.0)
                     .max(0.0);
             }
-            // Lines are not wrapped; the widest one sets the range, with room
-            // for the caret after its last character. The widest of the whole
-            // document is shaped too, so that the range does not depend on
-            // which lines are declared; a declared line wider still counts.
-            let document_widest = match &area.widest {
-                Some((text, size, width)) if text == widest && size == font_size => *width,
-                _ => {
-                    let width = measurer.measure_styled(widest, &style, None).width;
-                    area.widest = Some((widest.clone(), *font_size, width));
-                    width
-                }
-            };
-            let widest = area
-                .layouts
-                .iter()
-                .map(|layout| layout.geometry.size.width)
-                .fold(document_widest, f32::max);
+            let widest = area.widest_line_width(widest, *font_size, &style, measurer);
             let maximum_x = if widest > text_width {
                 widest + digit * 2.0 - text_width
             } else {
