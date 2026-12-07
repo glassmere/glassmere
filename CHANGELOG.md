@@ -191,6 +191,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A job started with `Effects::spawn` or `Tasks::spawn` runs on a thread named `glassmere-task` (with the key, for `Effects::spawn`). A panic in it is logged as an error on the `glassmere::diagnostics` target, and a thread the OS cannot make is logged instead of panicking the caller.
 - `TaskSender::send` and `send_blocking` hand the value back as an error once the job was cancelled or superseded, instead of queueing it, so a stale job no longer takes room in the mailbox from the one that replaced it.
 - `RichDocument::from_markdown` takes time in proportion to the text. Many openers with no closer in a line (`[`, `<u>`, `[x](`, backticks) made it quadratic; a closer that is not there is now looked for once per line.
+- Shaping text for `TextSystem::geometry` and `geometry_rich` takes time in proportion to the glyphs of a run. One very long line took 16 times as long for four times the text, and each line of a wrapped paragraph walked the whole paragraph.
 - A progress bar with little progress no longer draws past the end of its track.
 - Muted text has more contrast in both themes, and a hint or date under the pointer stays readable.
 - Examples: the Theme box of `controls` changes the theme, and the focus ring of its custom toggle goes round the pill without the knob covering it; `theming.style` colours the slider thumb with its accent and its light theme is readable; the panel of `embedded` keeps the pointer.
