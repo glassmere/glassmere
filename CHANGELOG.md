@@ -192,6 +192,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Examples: the Theme box of `controls` changes the theme, and the focus ring of its custom toggle goes round the pill without the knob covering it; `theming.style` colours the slider thumb with its accent and its light theme is readable; the panel of `embedded` keeps the pointer.
 - Backspace in an editor with auto-close and carets one character apart inside three quotes or backticks panicked, or deleted the text beside them. The pairs the carets share are now removed once.
 - A toast whose duration is too long to add to the clock, such as `Duration::MAX`, stays until it is dismissed. It panicked when it was first shown.
+- A window no longer panics when a toast lasts so long that its end cannot be a point in time, such as `Duration::from_secs(u64::MAX)`.
 - A busy indicator that asks `PaintCx::busy_phase` for a loop of zero length gets 0, where it divided by zero.
 - The software renderer no longer panics on an image whose source rectangle holds a NaN, or on a shadow whose rectangle, offset, spread or radius does. It draws nothing for them, as the embedded renderer does.
 
