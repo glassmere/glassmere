@@ -59,6 +59,16 @@ struct BlockLayout {
     reading: OnceCell<Reading>,
 }
 
+impl BlockLayout {
+    /// Spliced preedit text shifts everything after it.
+    fn shifted(&self, byte: usize) -> usize {
+        match self.preedit {
+            Some((at, len)) if byte > at => byte + len,
+            _ => byte,
+        }
+    }
+}
+
 /// Retained shaping and view state; the document stays with the app.
 #[derive(Default)]
 pub(super) struct RichEditorState {
@@ -91,6 +101,49 @@ impl RichEditorState {
     /// Forgets the text being composed; whether there was any.
     pub(super) fn drop_preedit(&mut self) -> bool {
         self.preedit.take().is_some()
+    }
+
+    /// Finds the caret in the stacked blocks, scrolls it into view when the cursor
+    /// moved or text is being composed, and publishes the scroll range for content
+    /// `y` tall. Whether anything that shows has changed.
+    fn place_caret(
+        &mut self,
+        scroll: &mut ScrollState,
+        cursor: RichPosition,
+        area: Rect,
+        y: f32,
+    ) -> bool {
+        let mut changed = false;
+        let maximum = (y - area.height).max(0.0);
+        changed |= scroll.maximum != maximum;
+        scroll.maximum = maximum;
+        if self.cursor != Some(cursor) {
+            self.affinity = self.pending_affinity.take().unwrap_or_default();
+        }
+        let affinity = self.affinity;
+        let caret = self.layouts.get(cursor.block).map(|layout| {
+            let caret = match layout.preedit {
+                Some((_, len)) => layout.geometry.caret(cursor.offset + len),
+                None => layout.geometry.caret_at(cursor.offset, affinity),
+            };
+            (layout.y + caret.y, caret.height, layout.left + caret.x)
+        });
+        if let Some((top, height, _)) = caret
+            && (self.cursor != Some(cursor) || self.preedit.is_some())
+        {
+            let offset = scroll.offset.min(top).max(top + height - area.height);
+            changed |= offset != scroll.offset;
+            scroll.offset = offset;
+        }
+        scroll.offset = scroll.offset.clamp(0.0, maximum);
+        self.caret = caret.map(|(top, height, x)| Rect {
+            x: area.x + x,
+            y: area.y + top - scroll.offset,
+            width: 2.0,
+            height,
+        });
+        self.cursor = Some(cursor);
+        changed
     }
 }
 
@@ -140,6 +193,40 @@ fn block_style(base: &TextStyle, kind: BlockKind, font_size: f32) -> TextStyle {
         line_height: base.line_height,
         letter_spacing: base.letter_spacing,
     }
+}
+
+/// How many layouts at the start and at the end of `old` carry over to `blocks`,
+/// when `composing` is the block whose text is being composed.
+fn carried_run(
+    old: &[BlockLayout],
+    blocks: &[RichBlockView],
+    same_frame: bool,
+    composing: Option<usize>,
+) -> (usize, usize) {
+    // What shapes a block is its kind and spans; the number and the
+    // rules are only painted, and come from the declared view again.
+    let fits = |layout: &BlockLayout, index: usize, view: &RichBlockView| {
+        same_frame
+            && layout.preedit.is_none()
+            && composing != Some(index)
+            && layout.view.kind == view.kind
+            && layout.view.spans == view.spans
+    };
+    // An edit touches one run of blocks, so the layouts before it and
+    // after it carry over even when blocks were inserted or removed.
+    let prefix = old
+        .iter()
+        .zip(blocks)
+        .enumerate()
+        .take_while(|(index, (layout, view))| fits(layout, *index, view))
+        .count();
+    let suffix = (0..old.len().min(blocks.len()) - prefix)
+        .take_while(|back| {
+            let (was, now) = (old.len() - 1 - back, blocks.len() - 1 - back);
+            fits(&old[was], now, &blocks[now])
+        })
+        .count();
+    (prefix, suffix)
 }
 
 impl Context {
@@ -420,53 +507,9 @@ impl Context {
         Some(target)
     }
 
-    #[expect(
-        clippy::too_many_lines,
-        reason = "to be split, see docs/architecture.md"
-    )]
     pub(super) fn rich_editor_event(&mut self, event: &Event) -> Option<bool> {
         match event {
-            Event::PointerDown { .. } => {
-                if self.rich_editor_count == 0 {
-                    return None;
-                }
-                let point = self.pointer.position?;
-                let id = self.hit_test(point)?;
-                let node = self.nodes.get(&id)?;
-                if node.kind != Kind::RichEditor || !node.enabled {
-                    return None;
-                }
-                let (position, affinity) = self.rich_position(id, point)?;
-                self.set_rich_affinity(id, affinity);
-                let now = self.now;
-                let state = self.nodes.get_mut(&id)?.rich_editor.as_mut()?;
-                let count = match state.last_click {
-                    Some((at, last, count))
-                        if now.saturating_sub(at) < Duration::from_millis(400)
-                            && (last.x - point.x).abs() < 4.0
-                            && (last.y - point.y).abs() < 4.0 =>
-                    {
-                        count % 3 + 1
-                    }
-                    _ => 1,
-                };
-                state.last_click = Some((now, point, count));
-                self.focus_in_place(id);
-                self.pointer.captured = Some(id);
-                self.rich_op(
-                    id,
-                    RichOp::SetCursor {
-                        position,
-                        select: event.extends_selection(),
-                        granularity: match count {
-                            2 => RichGranularity::Word,
-                            3 => RichGranularity::Block,
-                            _ => RichGranularity::Char,
-                        },
-                    },
-                );
-                Some(true)
-            }
+            Event::PointerDown { .. } => self.rich_pointer_down(event.extends_selection()),
             Event::PointerMoved {
                 position: point, ..
             } => {
@@ -498,49 +541,93 @@ impl Context {
                 let id = self.focused_rich()?;
                 Some(self.rich_text_edit(id, edit))
             }
-            Event::KeyDown { key, shift, .. } => {
-                let id = self.focused_rich()?;
-                let read_only = matches!(
-                    self.nodes[&id].control,
-                    Control::RichEditor {
-                        read_only: true,
-                        ..
-                    }
-                );
-                let motion = |motion| RichOp::Move {
-                    motion,
-                    select: *shift,
-                };
-                if matches!(key, Key::ArrowLeft | Key::ArrowRight)
-                    && let Some(op) =
-                        self.rich_horizontal(id, *key == Key::ArrowRight, *shift, false)
-                {
-                    self.rich_op(id, op);
-                    return Some(true);
-                }
-                let op = match key {
-                    Key::ArrowLeft => motion(RichMotion::Left),
-                    Key::ArrowRight => motion(RichMotion::Right),
-                    Key::ArrowUp
-                    | Key::ArrowDown
-                    | Key::Home
-                    | Key::End
-                    | Key::PageUp
-                    | Key::PageDown => RichOp::SetCursor {
-                        position: self.rich_visual(id, *key)?,
-                        select: *shift,
-                        granularity: RichGranularity::Char,
-                    },
-                    Key::Backspace => RichOp::Backspace { word: false },
-                    Key::Delete => RichOp::Delete { word: false },
-                    Key::Enter if !read_only => RichOp::Newline,
-                    _ => return None,
-                };
-                self.rich_op(id, op);
-                Some(true)
-            }
+            Event::KeyDown { key, shift, .. } => self.rich_key_down(*key, *shift),
             _ => None,
         }
+    }
+
+    /// A press in a rich editor: it takes focus and the pointer, and a second or
+    /// third click in the same place selects the word or the block.
+    fn rich_pointer_down(&mut self, select: bool) -> Option<bool> {
+        if self.rich_editor_count == 0 {
+            return None;
+        }
+        let point = self.pointer.position?;
+        let id = self.hit_test(point)?;
+        let node = self.nodes.get(&id)?;
+        if node.kind != Kind::RichEditor || !node.enabled {
+            return None;
+        }
+        let (position, affinity) = self.rich_position(id, point)?;
+        self.set_rich_affinity(id, affinity);
+        let now = self.now;
+        let state = self.nodes.get_mut(&id)?.rich_editor.as_mut()?;
+        let count = match state.last_click {
+            Some((at, last, count))
+                if now.saturating_sub(at) < Duration::from_millis(400)
+                    && (last.x - point.x).abs() < 4.0
+                    && (last.y - point.y).abs() < 4.0 =>
+            {
+                count % 3 + 1
+            }
+            _ => 1,
+        };
+        state.last_click = Some((now, point, count));
+        self.focus_in_place(id);
+        self.pointer.captured = Some(id);
+        self.rich_op(
+            id,
+            RichOp::SetCursor {
+                position,
+                select,
+                granularity: match count {
+                    2 => RichGranularity::Word,
+                    3 => RichGranularity::Block,
+                    _ => RichGranularity::Char,
+                },
+            },
+        );
+        Some(true)
+    }
+
+    /// A key pressed while a rich editor has focus: a motion, a deletion or a new
+    /// block.
+    fn rich_key_down(&mut self, key: Key, shift: bool) -> Option<bool> {
+        let id = self.focused_rich()?;
+        let read_only = matches!(
+            self.nodes[&id].control,
+            Control::RichEditor {
+                read_only: true,
+                ..
+            }
+        );
+        let motion = |motion| RichOp::Move {
+            motion,
+            select: shift,
+        };
+        if matches!(key, Key::ArrowLeft | Key::ArrowRight)
+            && let Some(op) = self.rich_horizontal(id, key == Key::ArrowRight, shift, false)
+        {
+            self.rich_op(id, op);
+            return Some(true);
+        }
+        let op = match key {
+            Key::ArrowLeft => motion(RichMotion::Left),
+            Key::ArrowRight => motion(RichMotion::Right),
+            Key::ArrowUp | Key::ArrowDown | Key::Home | Key::End | Key::PageUp | Key::PageDown => {
+                RichOp::SetCursor {
+                    position: self.rich_visual(id, key)?,
+                    select: shift,
+                    granularity: RichGranularity::Char,
+                }
+            }
+            Key::Backspace => RichOp::Backspace { word: false },
+            Key::Delete => RichOp::Delete { word: false },
+            Key::Enter if !read_only => RichOp::Newline,
+            _ => return None,
+        };
+        self.rich_op(id, op);
+        Some(true)
     }
 
     fn rich_text_edit(&mut self, id: NodeId, edit: &TextEdit) -> bool {
@@ -628,10 +715,6 @@ impl Context {
     // The first frame and a change of width shape every block, not just the
     // visible ones, so documents of thousands of paragraphs would need
     // per-block virtualization.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "to be split, see docs/architecture.md"
-    )]
     pub(super) fn prepare_rich_editors(
         &mut self,
         ids: &[NodeId],
@@ -661,30 +744,8 @@ impl Context {
                 && state.style.as_ref() == Some(&base);
             let old = core::mem::take(&mut state.layouts);
             let mut changed = !same_frame || old.len() != blocks.len();
-            // What shapes a block is its kind and spans; the number and the
-            // rules are only painted, and come from the declared view again.
             let composing = state.preedit.as_ref().map(|_| cursor.block);
-            let fits = |layout: &BlockLayout, index: usize, view: &RichBlockView| {
-                same_frame
-                    && layout.preedit.is_none()
-                    && composing != Some(index)
-                    && layout.view.kind == view.kind
-                    && layout.view.spans == view.spans
-            };
-            // An edit touches one run of blocks, so the layouts before it and
-            // after it carry over even when blocks were inserted or removed.
-            let prefix = old
-                .iter()
-                .zip(blocks)
-                .enumerate()
-                .take_while(|(index, (layout, view))| fits(layout, *index, view))
-                .count();
-            let suffix = (0..old.len().min(blocks.len()) - prefix)
-                .take_while(|back| {
-                    let (was, now) = (old.len() - 1 - back, blocks.len() - 1 - back);
-                    fits(&old[was], now, &blocks[now])
-                })
-                .count();
+            let (prefix, suffix) = carried_run(&old, blocks, same_frame, composing);
             let mut old: Vec<Option<BlockLayout>> = old.into_iter().map(Some).collect();
             let mut y = 0.0;
             for (index, view) in blocks.iter().enumerate() {
@@ -752,35 +813,7 @@ impl Context {
             if state.style.as_ref() != Some(&base) {
                 state.style = Some(base);
             }
-            let maximum = (y - area.height).max(0.0);
-            changed |= node.scroll.maximum != maximum;
-            node.scroll.maximum = maximum;
-            if state.cursor != Some(*cursor) {
-                state.affinity = state.pending_affinity.take().unwrap_or_default();
-            }
-            let affinity = state.affinity;
-            let caret = state.layouts.get(cursor.block).map(|layout| {
-                let caret = match layout.preedit {
-                    Some((_, len)) => layout.geometry.caret(cursor.offset + len),
-                    None => layout.geometry.caret_at(cursor.offset, affinity),
-                };
-                (layout.y + caret.y, caret.height, layout.left + caret.x)
-            });
-            if let Some((top, height, _)) = caret
-                && (state.cursor != Some(*cursor) || state.preedit.is_some())
-            {
-                let offset = node.scroll.offset.min(top).max(top + height - area.height);
-                changed |= offset != node.scroll.offset;
-                node.scroll.offset = offset;
-            }
-            node.scroll.offset = node.scroll.offset.clamp(0.0, maximum);
-            state.caret = caret.map(|(top, height, x)| Rect {
-                x: area.x + x,
-                y: area.y + top - node.scroll.offset,
-                width: 2.0,
-                height,
-            });
-            state.cursor = Some(*cursor);
+            changed |= state.place_caret(&mut node.scroll, *cursor, area, y);
             node.rich_editor = Some(state);
             if changed {
                 self.invalidate_paint(id);
@@ -788,10 +821,6 @@ impl Context {
         }
     }
 
-    #[expect(
-        clippy::too_many_lines,
-        reason = "to be split, see docs/architecture.md"
-    )]
     pub(super) fn paint_rich_editor(&self, id: NodeId, scene: &mut Scene) {
         let node = &self.nodes[&id];
         let (
@@ -823,99 +852,12 @@ impl Context {
                 x: area.x + layout.left,
                 y: top,
             };
-            match kind {
-                BlockKind::Code => scene.primitives.push(Primitive::Quad {
-                    rect: Rect {
-                        x: area.x,
-                        y: top - 4.0,
-                        width: area.width,
-                        height: layout.height + 8.0,
-                    },
-                    color: theme.track,
-                    radius: 6.0,
-                }),
-                BlockKind::Quote => scene.primitives.push(Primitive::Quad {
-                    rect: Rect {
-                        x: if base.rtl {
-                            area.x + area.width - 3.0
-                        } else {
-                            area.x
-                        },
-                        y: top,
-                        width: 3.0,
-                        height: layout.height,
-                    },
-                    color: theme.accent,
-                    radius: 1.5,
-                }),
-                BlockKind::Bullet | BlockKind::Numbered => {
-                    scene.primitives.push(Primitive::StyledText {
-                        rect: Rect {
-                            x: if base.rtl {
-                                area.x + area.width - layout.indent + 4.0
-                            } else {
-                                area.x + 4.0
-                            },
-                            y: top,
-                            width: layout.indent,
-                            height: style.font_size * style.line_height,
-                        },
-                        text: if kind == BlockKind::Bullet {
-                            "•".into()
-                        } else {
-                            format!("{}.", layout.view.number)
-                        },
-                        style: TextStyle {
-                            wrap: TextWrap::None,
-                            rtl: false,
-                            ..style.clone()
-                        },
-                        color: theme.text_muted,
-                    });
-                }
-                _ => {}
-            }
-            // Spliced preedit text shifts everything after it.
-            let shifted = |byte: usize| match layout.preedit {
-                Some((at, len)) if byte > at => byte + len,
-                _ => byte,
-            };
+            self.paint_block_marker(scene, layout, &style, base.rtl, area, top);
             if start != end && index >= start.block && index <= end.block {
-                let from = if index == start.block {
-                    start.offset
-                } else {
-                    0
-                };
-                let to = if index == end.block {
-                    end.offset
-                } else {
-                    layout.view.text.len()
-                };
-                let color = if focused {
-                    theme.highlight
-                } else {
-                    theme.selection_inactive
-                };
-                let mut rects = selection_boxes(&layout.geometry, shifted(from)..shifted(to));
-                if rects.is_empty() && index < end.block {
-                    // An empty block inside the selection still shows.
-                    rects.push(Rect {
-                        x: 0.0,
-                        y: 0.0,
-                        width: 6.0,
-                        height: layout.height,
-                    });
-                }
-                for rect in rects {
-                    scene.primitives.push(Primitive::Quad {
-                        rect: rect.translated(origin),
-                        color,
-                        radius: 0.0,
-                    });
-                }
+                self.paint_block_selection(scene, layout, index, (start, end), origin, focused);
             }
             for rule in layout.view.rules.iter().filter(|rule| rule.code) {
-                let range = shifted(rule.range.start)..shifted(rule.range.end);
+                let range = layout.shifted(rule.range.start)..layout.shifted(rule.range.end);
                 for rect in line_boxes(&layout.geometry, range) {
                     scene.primitives.push(Primitive::Quad {
                         rect: rect.translated(origin),
@@ -937,37 +879,7 @@ impl Context {
                     color: node.resolved.foreground,
                 });
             }
-            let mut rule = |range: core::ops::Range<usize>, at: f32, color: Color| {
-                for rect in line_boxes(&layout.geometry, range) {
-                    scene.primitives.push(Primitive::Quad {
-                        rect: Rect {
-                            y: rect.y + rect.height * at,
-                            height: 1.0,
-                            ..rect
-                        }
-                        .translated(origin),
-                        color,
-                        radius: 0.0,
-                    });
-                }
-            };
-            for decorated in &layout.view.rules {
-                let range = shifted(decorated.range.start)..shifted(decorated.range.end);
-                let color = if decorated.link {
-                    theme.accent
-                } else {
-                    node.resolved.foreground
-                };
-                if decorated.underline || decorated.link {
-                    rule(range.clone(), 0.88, color);
-                }
-                if decorated.strikethrough {
-                    rule(range, 0.55, color);
-                }
-            }
-            if let Some((at, len)) = layout.preedit {
-                rule(at..at + len, 0.92, theme.text);
-            }
+            self.paint_block_rules(scene, layout, origin, node.resolved.foreground);
         }
         if focused && let Some(caret) = state.caret {
             scene.primitives.push(Primitive::Quad {
@@ -987,6 +899,162 @@ impl Context {
             super::control_paint::caret_flag(scene, caret, direction, theme.text);
         }
         scene.primitives.push(Primitive::PopClip);
+    }
+
+    /// What stands beside a block: the panel behind code, the bar beside a quote, or
+    /// the bullet or number of a list item.
+    fn paint_block_marker(
+        &self,
+        scene: &mut Scene,
+        layout: &BlockLayout,
+        style: &TextStyle,
+        rtl: bool,
+        area: Rect,
+        top: f32,
+    ) {
+        let theme = &self.theme;
+        let kind = layout.view.kind;
+        match kind {
+            BlockKind::Code => scene.primitives.push(Primitive::Quad {
+                rect: Rect {
+                    x: area.x,
+                    y: top - 4.0,
+                    width: area.width,
+                    height: layout.height + 8.0,
+                },
+                color: theme.track,
+                radius: 6.0,
+            }),
+            BlockKind::Quote => scene.primitives.push(Primitive::Quad {
+                rect: Rect {
+                    x: if rtl {
+                        area.x + area.width - 3.0
+                    } else {
+                        area.x
+                    },
+                    y: top,
+                    width: 3.0,
+                    height: layout.height,
+                },
+                color: theme.accent,
+                radius: 1.5,
+            }),
+            BlockKind::Bullet | BlockKind::Numbered => {
+                scene.primitives.push(Primitive::StyledText {
+                    rect: Rect {
+                        x: if rtl {
+                            area.x + area.width - layout.indent + 4.0
+                        } else {
+                            area.x + 4.0
+                        },
+                        y: top,
+                        width: layout.indent,
+                        height: style.font_size * style.line_height,
+                    },
+                    text: if kind == BlockKind::Bullet {
+                        "•".into()
+                    } else {
+                        format!("{}.", layout.view.number)
+                    },
+                    style: TextStyle {
+                        wrap: TextWrap::None,
+                        rtl: false,
+                        ..style.clone()
+                    },
+                    color: theme.text_muted,
+                });
+            }
+            _ => {}
+        }
+    }
+
+    /// The highlight of the selection over the part of a block it covers. `index`
+    /// is the block's place in the document, `selection` its start and end.
+    fn paint_block_selection(
+        &self,
+        scene: &mut Scene,
+        layout: &BlockLayout,
+        index: usize,
+        (start, end): (RichPosition, RichPosition),
+        origin: Point,
+        focused: bool,
+    ) {
+        let theme = &self.theme;
+        let from = if index == start.block {
+            start.offset
+        } else {
+            0
+        };
+        let to = if index == end.block {
+            end.offset
+        } else {
+            layout.view.text.len()
+        };
+        let color = if focused {
+            theme.highlight
+        } else {
+            theme.selection_inactive
+        };
+        let mut rects = selection_boxes(&layout.geometry, layout.shifted(from)..layout.shifted(to));
+        if rects.is_empty() && index < end.block {
+            // An empty block inside the selection still shows.
+            rects.push(Rect {
+                x: 0.0,
+                y: 0.0,
+                width: 6.0,
+                height: layout.height,
+            });
+        }
+        for rect in rects {
+            scene.primitives.push(Primitive::Quad {
+                rect: rect.translated(origin),
+                color,
+                radius: 0.0,
+            });
+        }
+    }
+
+    /// The underlines, strikethroughs and link lines of a block, and the line under
+    /// the text being composed.
+    fn paint_block_rules(
+        &self,
+        scene: &mut Scene,
+        layout: &BlockLayout,
+        origin: Point,
+        foreground: Color,
+    ) {
+        let theme = &self.theme;
+        let mut rule = |range: core::ops::Range<usize>, at: f32, color: Color| {
+            for rect in line_boxes(&layout.geometry, range) {
+                scene.primitives.push(Primitive::Quad {
+                    rect: Rect {
+                        y: rect.y + rect.height * at,
+                        height: 1.0,
+                        ..rect
+                    }
+                    .translated(origin),
+                    color,
+                    radius: 0.0,
+                });
+            }
+        };
+        for decorated in &layout.view.rules {
+            let range = layout.shifted(decorated.range.start)..layout.shifted(decorated.range.end);
+            let color = if decorated.link {
+                theme.accent
+            } else {
+                foreground
+            };
+            if decorated.underline || decorated.link {
+                rule(range.clone(), 0.88, color);
+            }
+            if decorated.strikethrough {
+                rule(range, 0.55, color);
+            }
+        }
+        if let Some((at, len)) = layout.preedit {
+            rule(at..at + len, 0.92, theme.text);
+        }
     }
 }
 

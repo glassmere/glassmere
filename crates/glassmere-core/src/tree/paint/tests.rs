@@ -13,10 +13,6 @@ impl Context {
     /// The bounds walk written the plain way, which the walk the context
     /// runs by must give the same results as: it works out everything for
     /// every node and copies the children of each.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "to be split, see docs/architecture.md"
-    )]
     pub(super) fn update_bounds_reference(&mut self, id: NodeId, origin: Point, clip: Rect) {
         let viewport = self.nodes[&self.root].bounds;
         let node = &self.nodes[&id];
@@ -28,25 +24,7 @@ impl Context {
         let old_bounds = node.bounds;
         let old_clip = node.clip;
         let old_scroll = node.scroll;
-        // How far the children reach past the node's own box, per side.
-        let (content_left, content_right, content_bottom) = node
-            .children
-            .iter()
-            .filter(|child| {
-                !matches!(self.nodes[*child].kind, Kind::Popup | Kind::Popover)
-                    && !matches!(self.nodes[*child].control, Control::StripScroll { .. })
-            })
-            .map(|child| *self.layout.layout(self.nodes[child].layout_id).unwrap())
-            .fold(
-                (0.0_f32, 0.0_f32, 0.0_f32),
-                |(left, right, bottom), layout| {
-                    (
-                        left.min(layout.location.x),
-                        right.max(layout.location.x + layout.size.width),
-                        bottom.max(layout.location.y + layout.size.height),
-                    )
-                },
-            );
+        let (content_left, content_right, content_bottom) = self.children_reach_reference(node);
         // The row a submenu's panel opens beside.
         let beside = node
             .parent
@@ -77,47 +55,14 @@ impl Context {
         };
         let old_layout_rect = core::mem::replace(&mut node.layout_rect, layout_rect);
         let clip = if matches!(node.kind, Kind::Popup | Kind::Popover) {
-            // Context menus anchor at the request point instead of below the owner.
-            let anchored = (node.kind == Kind::Popup)
-                .then(|| {
-                    self.popup_parents
-                        .iter()
-                        .copied()
-                        .chain(self.popup)
-                        .find(|popup| Some(popup.owner) == node.parent)
-                        .and_then(|popup| popup.anchor)
-                })
-                .flatten();
-            if let Some(anchor) = anchored {
-                node.bounds.x = if node.resolved.rtl() {
-                    anchor.x - node.bounds.width
-                } else {
-                    anchor.x
-                };
-                node.bounds.y = anchor.y;
-            }
-            node.bounds.width = node.bounds.width.min(viewport.width);
-            node.bounds.height = node.bounds.height.min(viewport.height);
-            if let Some(opener) = beside {
-                let level = (opener.row.y - node.style.inset())
-                    .min(viewport.height - node.bounds.height)
-                    .max(0.0);
-                let size = Size {
-                    width: node.bounds.width,
-                    height: node.bounds.height,
-                };
-                let at = opener.place(size, level, viewport);
-                node.bounds.x = at.x;
-                node.bounds.y = at.y;
-            }
-            node.bounds.x = node
-                .bounds
-                .x
-                .clamp(0.0, (viewport.width - node.bounds.width).max(0.0));
-            if beside.is_none() && node.bounds.y + node.bounds.height > viewport.height {
-                let above = anchored.map_or(origin.y, |anchor| anchor.y);
-                node.bounds.y = (above - node.bounds.height).max(0.0);
-            }
+            place_popup_reference(
+                node,
+                &self.popup_parents,
+                self.popup,
+                beside,
+                viewport,
+                origin,
+            );
             viewport
         } else {
             clip
@@ -134,25 +79,8 @@ impl Context {
             node.clip.width = 0.0;
             node.clip.height = 0.0;
         }
-        if matches!(node.kind, Kind::Scroll | Kind::Popup | Kind::Collection) {
-            node.scroll.maximum =
-                (content_bottom + node.style.inset() - node.bounds.height).max(0.0);
-            node.scroll.offset = node.scroll.offset.clamp(0.0, node.scroll.maximum);
-        }
+        fit_scroll_reference(node, (content_left, content_right, content_bottom));
         let rtl = node.resolved.rtl();
-        if matches!(node.kind, Kind::Scroll | Kind::Collection | Kind::TabList) {
-            // Content overflows at the end side: past the right edge, or past
-            // the left edge in a right-to-left container.
-            let padding = node.style.inset();
-            let overflow = if rtl {
-                padding - content_left
-            } else {
-                content_right + padding - node.bounds.width
-            };
-            // A fraction of a pixel from rounding is not worth a scrollbar.
-            node.scroll.maximum_x = if overflow >= 0.5 { overflow } else { 0.0 };
-            node.scroll.offset_x = node.scroll.offset_x.clamp(0.0, node.scroll.maximum_x);
-        }
         let origin = Point {
             x: node.bounds.x
                 + if rtl {
@@ -165,9 +93,56 @@ impl Context {
         let clip = if unclipped { clip } else { node.clip };
         // Placing a child needs the tree mutably, so the children are copied.
         let children = node.children.clone();
+        let node = live_mut(&mut self.nodes, id);
+        if old_bounds != node.bounds {
+            self.diagnostic.bounds_changed = true;
+        }
+        if old_bounds != node.bounds || old_clip != node.clip || old_scroll != node.scroll {
+            let reach = self
+                .shadow_of(&self.nodes[&id])
+                .map_or(0.0, |shadow| super::shadow_reach(&shadow));
+            self.add_damage(super::grown(old_clip, reach));
+            self.invalidate_paint(id);
+        }
+        self.note_layout_change(id, old_layout_rect, layout_rect);
+        self.update_children_reference(id, &children, origin, clip);
+    }
+
+    /// How far the children reach past the node's own box, per side.
+    fn children_reach_reference(&self, node: &Node) -> (f32, f32, f32) {
+        node.children
+            .iter()
+            .filter(|child| {
+                !matches!(self.nodes[*child].kind, Kind::Popup | Kind::Popover)
+                    && !matches!(self.nodes[*child].control, Control::StripScroll { .. })
+            })
+            .map(|child| *self.layout.layout(self.nodes[child].layout_id).unwrap())
+            .fold(
+                (0.0_f32, 0.0_f32, 0.0_f32),
+                |(left, right, bottom), layout| {
+                    (
+                        left.min(layout.location.x),
+                        right.max(layout.location.x + layout.size.width),
+                        bottom.max(layout.location.y + layout.size.height),
+                    )
+                },
+            )
+    }
+
+    /// The children of node `id`, placed the plain way: a tab strip that scrolls has
+    /// its menu and scroll buttons placed too.
+    fn update_children_reference(
+        &mut self,
+        id: NodeId,
+        children: &[NodeId],
+        origin: Point,
+        clip: Rect,
+    ) {
+        let node = &self.nodes[&id];
+        let bounds = node.bounds;
+        let rtl = node.resolved.rtl();
         // A tab strip that scrolls keeps its panel menu at the end edge, and
         // the tabs stop where the menu starts.
-        let bounds = node.bounds;
         let (offset_x, maximum_x) = (node.scroll.offset_x, node.scroll.maximum_x);
         let strip = node.kind == Kind::TabList;
         let pinned = (node.kind == Kind::TabList && node.scroll.maximum_x > 0.0)
@@ -201,19 +176,7 @@ impl Context {
                 ..bounds
             }
         });
-        let node = live_mut(&mut self.nodes, id);
-        if old_bounds != node.bounds {
-            self.diagnostic.bounds_changed = true;
-        }
-        if old_bounds != node.bounds || old_clip != node.clip || old_scroll != node.scroll {
-            let reach = self
-                .shadow_of(&self.nodes[&id])
-                .map_or(0.0, |shadow| super::shadow_reach(&shadow));
-            self.add_damage(super::grown(old_clip, reach));
-            self.invalidate_paint(id);
-        }
-        self.note_layout_change(id, old_layout_rect, layout_rect);
-        for &child in &children {
+        for &child in children {
             // The scroll buttons sit over the edges of the part that shows
             // tabs, and only on a side with tabs hidden past it.
             if let Control::StripScroll { end } = self.nodes[&child].control {
@@ -271,6 +234,84 @@ impl Context {
                 _ => self.update_bounds_reference(child, origin, clip),
             }
         }
+    }
+}
+
+/// Where a popup or popover goes, the plain way: at the request point of a
+/// context menu or beside the row of a submenu, kept inside the window.
+fn place_popup_reference(
+    node: &mut Node,
+    popup_parents: &[PopupState],
+    popup: Option<PopupState>,
+    beside: Option<Opener>,
+    viewport: Rect,
+    origin: Point,
+) {
+    // Context menus anchor at the request point instead of below the owner.
+    let anchored = (node.kind == Kind::Popup)
+        .then(|| {
+            popup_parents
+                .iter()
+                .copied()
+                .chain(popup)
+                .find(|popup| Some(popup.owner) == node.parent)
+                .and_then(|popup| popup.anchor)
+        })
+        .flatten();
+    if let Some(anchor) = anchored {
+        node.bounds.x = if node.resolved.rtl() {
+            anchor.x - node.bounds.width
+        } else {
+            anchor.x
+        };
+        node.bounds.y = anchor.y;
+    }
+    node.bounds.width = node.bounds.width.min(viewport.width);
+    node.bounds.height = node.bounds.height.min(viewport.height);
+    if let Some(opener) = beside {
+        let level = (opener.row.y - node.style.inset())
+            .min(viewport.height - node.bounds.height)
+            .max(0.0);
+        let size = Size {
+            width: node.bounds.width,
+            height: node.bounds.height,
+        };
+        let at = opener.place(size, level, viewport);
+        node.bounds.x = at.x;
+        node.bounds.y = at.y;
+    }
+    node.bounds.x = node
+        .bounds
+        .x
+        .clamp(0.0, (viewport.width - node.bounds.width).max(0.0));
+    if beside.is_none() && node.bounds.y + node.bounds.height > viewport.height {
+        let above = anchored.map_or(origin.y, |anchor| anchor.y);
+        node.bounds.y = (above - node.bounds.height).max(0.0);
+    }
+}
+
+/// How far a node scrolls, the plain way, from how far its children reach.
+fn fit_scroll_reference(
+    node: &mut Node,
+    (content_left, content_right, content_bottom): (f32, f32, f32),
+) {
+    if matches!(node.kind, Kind::Scroll | Kind::Popup | Kind::Collection) {
+        node.scroll.maximum = (content_bottom + node.style.inset() - node.bounds.height).max(0.0);
+        node.scroll.offset = node.scroll.offset.clamp(0.0, node.scroll.maximum);
+    }
+    let rtl = node.resolved.rtl();
+    if matches!(node.kind, Kind::Scroll | Kind::Collection | Kind::TabList) {
+        // Content overflows at the end side: past the right edge, or past
+        // the left edge in a right-to-left container.
+        let padding = node.style.inset();
+        let overflow = if rtl {
+            padding - content_left
+        } else {
+            content_right + padding - node.bounds.width
+        };
+        // A fraction of a pixel from rounding is not worth a scrollbar.
+        node.scroll.maximum_x = if overflow >= 0.5 { overflow } else { 0.0 };
+        node.scroll.offset_x = node.scroll.offset_x.clamp(0.0, node.scroll.maximum_x);
     }
 }
 
@@ -471,39 +512,8 @@ fn menu() -> Menu {
 
 /// Nested scrolling containers that overflow on both axes, a list, a
 /// tab strip that overflows, and every kind of overlay.
-#[expect(
-    clippy::too_many_lines,
-    reason = "to be split, see docs/architecture.md"
-)]
 fn view(ui: &mut Ui<'_>, page: &Page) {
-    ui.keyed("outer", |ui| {
-        ui.scroll(
-            Style::default().height(Length::Px(220.0)).padding(8.0),
-            |ui| {
-                for row in 0..page.rows {
-                    ui.keyed(format!("row{row}"), |ui| {
-                        ui.row(Style::default().gap(30.0), |ui| {
-                            for column in 0..6 {
-                                ui.keyed(format!("button{column}"), |ui| {
-                                    ui.button(
-                                        Button::new("Open")
-                                            .style(Style::button().width(Length::Px(110.0))),
-                                    );
-                                });
-                            }
-                        });
-                    });
-                }
-                ui.keyed("inner", |ui| {
-                    ui.scroll(Style::default().height(Length::Px(90.0)), |ui| {
-                        for row in 0..8 {
-                            ui.keyed(format!("n{row}"), |ui| ui.label("nested row"));
-                        }
-                    });
-                });
-            },
-        );
-    });
+    ui.keyed("outer", |ui| outer_scroll(ui, page.rows));
     // Boxes that stay apart wherever they are: more of them move than
     // damage has room for regions. They glide to where layout puts them.
     ui.keyed("boxes", |ui| {
@@ -590,14 +600,40 @@ fn view(ui: &mut Ui<'_>, page: &Page) {
     });
 }
 
+/// Rows of buttons that overflow across, and a scroll view nested in them.
+fn outer_scroll(ui: &mut Ui<'_>, rows: usize) {
+    ui.scroll(
+        Style::default().height(Length::Px(220.0)).padding(8.0),
+        |ui| {
+            for row in 0..rows {
+                ui.keyed(format!("row{row}"), |ui| {
+                    ui.row(Style::default().gap(30.0), |ui| {
+                        for column in 0..6 {
+                            ui.keyed(format!("button{column}"), |ui| {
+                                ui.button(
+                                    Button::new("Open")
+                                        .style(Style::button().width(Length::Px(110.0))),
+                                );
+                            });
+                        }
+                    });
+                });
+            }
+            ui.keyed("inner", |ui| {
+                ui.scroll(Style::default().height(Length::Px(90.0)), |ui| {
+                    for row in 0..8 {
+                        ui.keyed(format!("n{row}"), |ui| ui.label("nested row"));
+                    }
+                });
+            });
+        },
+    );
+}
+
 const BIG: Size = Size::new(480.0, 900.0);
 
 /// Walks the bounds of the same tree through every kind of change, in
 /// the direction given.
-#[expect(
-    clippy::too_many_lines,
-    reason = "to be split, see docs/architecture.md"
-)]
 fn gallery(direction: Direction) {
     let mut twins = Twins::new(direction);
     let mut page = Page {
@@ -639,43 +675,7 @@ fn gallery(direction: Direction) {
         twins.frame(size, &page);
     }
 
-    // A context menu, taller than a small window, anchored at the pointer.
-    twins.pointer_at(&["area"]);
-    twins.each(|context| {
-        let at = context.pointer.position.unwrap();
-        context.event(Event::ContextMenu(at))
-    });
-    twins.frame(BIG, &page);
-    twins.pointer_at(&["area", "$popup"]);
-    twins.wheel(0.0, 100.0);
-    // The window shrinks while the menu is open.
-    twins.frame(Size::new(300.0, 260.0), &page);
-    twins.wheel(0.0, 100.0);
-    twins.press(Key::Escape);
-    twins.frame(BIG, &page);
-
-    // A popover, and the window shrinking under it.
-    page.popover = true;
-    twins.frame(BIG, &page);
-    twins.frame(Size::new(260.0, 400.0), &page);
-    page.popover = false;
-    twins.frame(BIG, &page);
-
-    // A menu and its submenus, in a window with room and in one without.
-    twins.each(|context| {
-        let button = context.find(&["bar", "file"]).unwrap();
-        context.action(button, Action::Activate)
-    });
-    twins.frame(BIG, &page);
-    twins.press(Key::ArrowDown);
-    twins.press(Key::ArrowRight);
-    twins.frame(BIG, &page);
-    twins.press(Key::ArrowDown);
-    twins.press(Key::Enter);
-    twins.frame(BIG, &page);
-    twins.frame(Size::new(400.0, 300.0), &page);
-    twins.press(Key::Escape);
-    twins.frame(BIG, &page);
+    gallery_overlays(&mut twins, &mut page);
 
     // Content that shrinks, so that offsets are clamped, and grows again.
     twins.pointer_at(&["outer"]);
@@ -694,6 +694,54 @@ fn gallery(direction: Direction) {
         twins.frame(BIG, &page);
     }
 
+    gallery_stale_state(&mut twins, &page);
+}
+
+/// A context menu, a popover, and a menu with its submenus, in windows that
+/// have room and in ones that have not.
+fn gallery_overlays(twins: &mut Twins, page: &mut Page) {
+    // A context menu, taller than a small window, anchored at the pointer.
+    twins.pointer_at(&["area"]);
+    twins.each(|context| {
+        let at = context.pointer.position.unwrap();
+        context.event(Event::ContextMenu(at))
+    });
+    twins.frame(BIG, page);
+    twins.pointer_at(&["area", "$popup"]);
+    twins.wheel(0.0, 100.0);
+    // The window shrinks while the menu is open.
+    twins.frame(Size::new(300.0, 260.0), page);
+    twins.wheel(0.0, 100.0);
+    twins.press(Key::Escape);
+    twins.frame(BIG, page);
+
+    // A popover, and the window shrinking under it.
+    page.popover = true;
+    twins.frame(BIG, page);
+    twins.frame(Size::new(260.0, 400.0), page);
+    page.popover = false;
+    twins.frame(BIG, page);
+
+    // A menu and its submenus, in a window with room and in one without.
+    twins.each(|context| {
+        let button = context.find(&["bar", "file"]).unwrap();
+        context.action(button, Action::Activate)
+    });
+    twins.frame(BIG, page);
+    twins.press(Key::ArrowDown);
+    twins.press(Key::ArrowRight);
+    twins.frame(BIG, page);
+    twins.press(Key::ArrowDown);
+    twins.press(Key::Enter);
+    twins.frame(BIG, page);
+    twins.frame(Size::new(400.0, 300.0), page);
+    twins.press(Key::Escape);
+    twins.frame(BIG, page);
+}
+
+/// Nodes whose old clip or scroll, or whose place in layout, is not where the
+/// walk finds it.
+fn gallery_stale_state(twins: &mut Twins, page: &Page) {
     // Nodes whose old clip or scroll differs from what the walk finds
     // while their boxes are where they were.
     twins.each(|context| {
@@ -702,7 +750,7 @@ fn gallery(direction: Direction) {
         }
         context.refresh_bounds(context.size);
     });
-    twins.frame(BIG, &page);
+    twins.frame(BIG, page);
     for path in [&["outer"][..], &["list"], &["tabs", "$strip"]] {
         twins.each(|context| {
             let id = context.find(path).unwrap();
@@ -711,7 +759,7 @@ fn gallery(direction: Direction) {
             scroll.maximum_x = 99.0;
             context.refresh_bounds(context.size);
         });
-        twins.frame(BIG, &page);
+        twins.frame(BIG, page);
     }
     // Twelve boxes whose old clips are clear of the new ones and whose
     // places in layout have moved, so that each starts to glide: the damage
@@ -725,7 +773,7 @@ fn gallery(direction: Direction) {
         }
         context.refresh_bounds(context.size);
     });
-    twins.frame(BIG, &page);
+    twins.frame(BIG, page);
 }
 
 #[test]

@@ -125,6 +125,36 @@ fn side(bounds: Rect, zone: DockZone, share: f32) -> Rect {
     }
 }
 
+/// Where a tab released over no indicator lands: floating in the main window,
+/// or torn off again from a detached one.
+fn drop_loose(
+    area: DockArea,
+    native: bool,
+    window: &DockTarget,
+    point: Point,
+    bounds: Rect,
+) -> Option<(DockTarget, Rect)> {
+    if area != DockArea::Main {
+        return native.then_some((window.clone(), Rect::default()));
+    }
+    let x = (point.x - bounds.x - 40.0).clamp(0.0, (bounds.width - FLOAT_SIZE.0).max(0.0));
+    let y = (point.y - bounds.y - 10.0).clamp(0.0, (bounds.height - FLOAT_SIZE.1).max(0.0));
+    Some((
+        DockTarget::Float {
+            x,
+            y,
+            width: FLOAT_SIZE.0,
+            height: FLOAT_SIZE.1,
+        },
+        Rect {
+            x: bounds.x + x,
+            y: bounds.y + y,
+            width: FLOAT_SIZE.0.min(bounds.width),
+            height: FLOAT_SIZE.1.min(bounds.height),
+        },
+    ))
+}
+
 impl Context {
     /// Whether a docking drag is showing its indicators.
     pub fn dock_dragging(&self) -> bool {
@@ -295,10 +325,6 @@ impl Context {
     /// Where a tab dragged to `point` would land if released there: the
     /// group under the pointer, and the target with the rectangle that
     /// previews it.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "to be split, see docs/architecture.md"
-    )]
     fn dock_target(
         &self,
         dock: NodeId,
@@ -320,27 +346,7 @@ impl Context {
         }
         // Released over no indicator: float in the main window, or tear off again
         // from a detached one.
-        let loose = || {
-            if area != DockArea::Main {
-                return native.then_some((window.clone(), Rect::default()));
-            }
-            let x = (point.x - bounds.x - 40.0).clamp(0.0, (bounds.width - FLOAT_SIZE.0).max(0.0));
-            let y = (point.y - bounds.y - 10.0).clamp(0.0, (bounds.height - FLOAT_SIZE.1).max(0.0));
-            Some((
-                DockTarget::Float {
-                    x,
-                    y,
-                    width: FLOAT_SIZE.0,
-                    height: FLOAT_SIZE.1,
-                },
-                Rect {
-                    x: bounds.x + x,
-                    y: bounds.y + y,
-                    width: FLOAT_SIZE.0.min(bounds.width),
-                    height: FLOAT_SIZE.1.min(bounds.height),
-                },
-            ))
-        };
+        let loose = || drop_loose(area, native, &window, point, bounds);
         if !bounds.contains(point) {
             return (None, loose());
         }
@@ -393,53 +399,7 @@ impl Context {
             })
             .map(|strip| &self.nodes[strip]);
         if let Some(strip) = strip.filter(|strip| strip.bounds.contains(point)) {
-            let rtl = strip.resolved.rtl();
-            let tabs: Vec<Rect> = strip
-                .children
-                .iter()
-                .filter(|id| self.nodes[*id].kind == Kind::Tab)
-                .map(|id| self.nodes[id].bounds)
-                .collect();
-            // The tabs whose middle the pointer has passed, in reading order.
-            let passed = tabs
-                .iter()
-                .filter(|tab| {
-                    let middle = tab.x + tab.width / 2.0;
-                    if rtl {
-                        middle > point.x
-                    } else {
-                        middle < point.x
-                    }
-                })
-                .count();
-            // The strip shows the tabs of declared panels; the layout's list
-            // also holds the others. The drop goes right after the tab it
-            // follows, or first when it follows none.
-            let index = match passed {
-                0 => 0,
-                passed => slots.get(passed - 1).map_or(panels.len(), |slot| slot + 1),
-            };
-            let start = |tab: &Rect| if rtl { tab.x + tab.width } else { tab.x };
-            let end = |tab: &Rect| if rtl { tab.x } else { tab.x + tab.width };
-            let x = tabs.get(passed).map_or_else(
-                || {
-                    tabs.last().map_or(
-                        if rtl {
-                            strip.bounds.x + strip.bounds.width
-                        } else {
-                            strip.bounds.x
-                        },
-                        end,
-                    )
-                },
-                start,
-            );
-            let bar = Rect {
-                x: x - 2.0,
-                y: strip.bounds.y,
-                width: 4.0,
-                height: strip.bounds.height,
-            };
+            let (index, bar) = self.tab_drop(strip, slots, panels, point);
             return (Some(group), Some((DockTarget::Tab { anchor, index }, bar)));
         }
         let target = compass(node.bounds, *float)
@@ -454,6 +414,65 @@ impl Context {
             })
             .or_else(loose);
         (Some(group), target)
+    }
+
+    /// Where a tab dragged to `point` over a tab strip would be inserted, and
+    /// the bar that marks the place.
+    fn tab_drop(
+        &self,
+        strip: &Node,
+        slots: &[usize],
+        panels: &[String],
+        point: Point,
+    ) -> (usize, Rect) {
+        let rtl = strip.resolved.rtl();
+        let tabs: Vec<Rect> = strip
+            .children
+            .iter()
+            .filter(|id| self.nodes[*id].kind == Kind::Tab)
+            .map(|id| self.nodes[id].bounds)
+            .collect();
+        // The tabs whose middle the pointer has passed, in reading order.
+        let passed = tabs
+            .iter()
+            .filter(|tab| {
+                let middle = tab.x + tab.width / 2.0;
+                if rtl {
+                    middle > point.x
+                } else {
+                    middle < point.x
+                }
+            })
+            .count();
+        // The strip shows the tabs of declared panels; the layout's list
+        // also holds the others. The drop goes right after the tab it
+        // follows, or first when it follows none.
+        let index = match passed {
+            0 => 0,
+            passed => slots.get(passed - 1).map_or(panels.len(), |slot| slot + 1),
+        };
+        let start = |tab: &Rect| if rtl { tab.x + tab.width } else { tab.x };
+        let end = |tab: &Rect| if rtl { tab.x } else { tab.x + tab.width };
+        let x = tabs.get(passed).map_or_else(
+            || {
+                tabs.last().map_or(
+                    if rtl {
+                        strip.bounds.x + strip.bounds.width
+                    } else {
+                        strip.bounds.x
+                    },
+                    end,
+                )
+            },
+            start,
+        );
+        let bar = Rect {
+            x: x - 2.0,
+            y: strip.bounds.y,
+            width: 4.0,
+            height: strip.bounds.height,
+        };
+        (index, bar)
     }
 
     /// Drop preview, indicators and the dragged tab's label. Painted above content.

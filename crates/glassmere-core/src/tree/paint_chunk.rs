@@ -150,10 +150,6 @@ pub(super) fn place_slice(source: &[Primitive], output: &mut Vec<Primitive>, at:
 /// instead of allocating it again, and the fields of a primitive that owns
 /// nothing one by one. No field is left alone for being equal already: 0.0
 /// and -0.0 are equal, and are not the same.
-#[expect(
-    clippy::too_many_lines,
-    reason = "to be split, see docs/architecture.md"
-)]
 pub(super) fn overwrite(slot: &mut Primitive, source: &Primitive) {
     match (slot, source) {
         (
@@ -212,6 +208,14 @@ pub(super) fn overwrite(slot: &mut Primitive, source: &Primitive) {
         }
         (Primitive::PushClip(rect), Primitive::PushClip(source_rect)) => *rect = *source_rect,
         (Primitive::PopClip, Primitive::PopClip) | (Primitive::PopLayer, Primitive::PopLayer) => {}
+        (slot, source) => overwrite_effect(slot, source),
+    }
+}
+
+/// The rest of `overwrite`: a layer and a shadow have their fields written one
+/// by one, and any other pair, which is not of one kind, is cloned.
+fn overwrite_effect(slot: &mut Primitive, source: &Primitive) {
+    match (slot, source) {
         (
             Primitive::PushLayer {
                 bounds,

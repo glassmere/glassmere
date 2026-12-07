@@ -350,10 +350,6 @@ impl Context {
         }
     }
 
-    #[expect(
-        clippy::too_many_lines,
-        reason = "to be split, see docs/architecture.md"
-    )]
     fn deliver_event(&mut self, event: Event) -> bool {
         if self.escape_tooltip(&event) {
             return true;
@@ -462,6 +458,24 @@ impl Context {
         self.track_hover(&event);
         self.note_focus();
         self.track_focus(&event, focus, queued);
+        let unchanged = self.leaves_view_unchanged(&event, queued, menus, arrived);
+        if handled && !unchanged {
+            self.note_handled(queued);
+        }
+        handled || arrived
+    }
+
+    /// Whether the event just handled changed nothing the view reads, so that the
+    /// view need not be declared again: a pointer that only moved, a draft
+    /// number, a wheel step over plain areas or a press that only holds a button.
+    /// It takes the plain-scroll flag, so call it once per event, always.
+    fn leaves_view_unchanged(
+        &mut self,
+        event: &Event,
+        queued: usize,
+        menus: usize,
+        arrived: bool,
+    ) -> bool {
         // Moving the pointer changes what is hovered, which only repaints
         // unless the view observed it; holding something while moving it
         // (a scrollbar, a drag) changes what the view reads.
@@ -494,64 +508,16 @@ impl Context {
             && self.queued.len() == queued
             && self.popup_levels().count() == menus
             && self.holds_handler_button(held);
-        if handled && !moved && !draft && !wheel_alone && !press_alone {
-            self.note_handled(queued);
-        }
-        handled || arrived
+        moved || draft || wheel_alone || press_alone
     }
 
-    #[expect(
-        clippy::too_many_lines,
-        reason = "to be split, see docs/architecture.md"
-    )]
     pub(super) fn handle_event(&mut self, event: Event) -> bool {
         // Before the handlers below, which take a press for their own widget.
         if matches!(event, Event::PointerDown { .. }) {
             self.dismiss_outside_popovers(self.pointer.hovered);
         }
-        if let Some(handled) = self.scrollbar_event(&event) {
+        if let Some(handled) = self.widget_event(&event) {
             return handled;
-        }
-        if let Some(handled) = self.drag_event(&event) {
-            return handled;
-        }
-        if let Some(handled) = self.dock_event(&event) {
-            return handled;
-        }
-        if let Some(handled) = self.rich_editor_event(&event) {
-            return handled;
-        }
-        if let Some(handled) = self.text_area_event(&event) {
-            return handled;
-        }
-        if let Some(handled) = self.rich_text_event(&event) {
-            return handled;
-        }
-        if let Event::Command(wanted) = &event {
-            return self
-                .command_target(wanted)
-                .is_some_and(|id| self.activate(id));
-        }
-        if let Event::Shortcut(shortcut) = &event {
-            return match self.shortcut_target(shortcut) {
-                Some(id) => self.activate(id),
-                None => self.widget_shortcut(shortcut),
-            };
-        }
-        if let Some(handled) = self.collection_event(&event) {
-            return handled;
-        }
-        if let Some(handled) = self.control_event(&event) {
-            return handled;
-        }
-        if let Some(handled) = self.dialog_event(&event) {
-            return handled;
-        }
-        if let Event::Scroll {
-            delta_x, delta_y, ..
-        } = event
-        {
-            return self.wheel(delta_x, delta_y);
         }
         let before = (
             self.pointer.hovered,
@@ -571,34 +537,8 @@ impl Context {
                 self.pointer.position = None;
                 self.pointer.hovered = None;
             }
-            Event::PointerDown { .. } => {
-                self.pointer.captured = self.pointer.hovered;
-                self.focus.current = self
-                    .pointer.hovered
-                    // A press on a reveal button leaves the keyboard with
-                    // its password field, so typing goes on.
-                    .map(|id| {
-                        self.reveal_field(id)
-                            .or_else(|| self.widget_keyboard_owner(id))
-                            .unwrap_or(id)
-                    })
-                    .filter(|id| self.nodes[id].focusable());
-                self.focus.quiet = self.focus.current.filter(|&id| self.in_title_bar(id));
-                self.keyboard_pressed = None;
-                self.press_window_frame();
-            }
-            Event::PointerUp { .. } => {
-                if let Some(id) = self
-                    .pointer.captured
-                    .take()
-                    .filter(|id| self.pointer.hovered == Some(*id) && self.nodes[id].activatable())
-                {
-                    activated = self.activate(id);
-                    if activated {
-                        self.pointer_clicks.insert(id);
-                    }
-                }
-            }
+            Event::PointerDown { .. } => self.press_at_pointer(),
+            Event::PointerUp { .. } => activated = self.release_pointer(),
             Event::KeyDown {
                 key: Key::Escape, ..
             } => {
@@ -609,18 +549,7 @@ impl Context {
                 key: key @ (Key::Enter | Key::Space),
                 repeat: false,
                 ..
-            } => {
-                if self.keyboard_pressed.is_none() {
-                    self.keyboard_pressed = self
-                        .focus.current
-                        // A link answers Enter, as one on a page does, and not Space.
-                        .filter(|id| {
-                            self.nodes[id].activatable()
-                                && !(key == Key::Space && self.nodes[id].kind == Kind::Link)
-                        })
-                        .map(|id| (id, key));
-                }
-            }
+            } => self.press_key(key),
             Event::KeyDown { key, .. }
                 if matches!(
                     key,
@@ -639,16 +568,7 @@ impl Context {
                 }
             }
             Event::KeyDown { .. } => {}
-            Event::KeyUp(key) => {
-                if let Some((id, pressed_key)) = self.keyboard_pressed
-                    && pressed_key == key
-                {
-                    self.keyboard_pressed = None;
-                    if self.focus.current == Some(id) {
-                        activated = self.activate(id);
-                    }
-                }
-            }
+            Event::KeyUp(key) => activated = self.release_key(key),
             Event::FocusLost => {
                 self.pointer.captured = None;
                 self.keyboard_pressed = None;
@@ -678,6 +598,125 @@ impl Context {
             self.keyboard_pressed,
         );
         self.interaction_changed(before, after, activated, pressed)
+    }
+
+    /// Offers the event to the engines and widgets that take their own events,
+    /// one after the other. `None` leaves it to the plain pointer and keyboard
+    /// handling.
+    fn widget_event(&mut self, event: &Event) -> Option<bool> {
+        if let Some(handled) = self.scrollbar_event(event) {
+            return Some(handled);
+        }
+        if let Some(handled) = self.drag_event(event) {
+            return Some(handled);
+        }
+        if let Some(handled) = self.dock_event(event) {
+            return Some(handled);
+        }
+        if let Some(handled) = self.rich_editor_event(event) {
+            return Some(handled);
+        }
+        if let Some(handled) = self.text_area_event(event) {
+            return Some(handled);
+        }
+        if let Some(handled) = self.rich_text_event(event) {
+            return Some(handled);
+        }
+        if let Event::Command(wanted) = event {
+            return Some(
+                self.command_target(wanted)
+                    .is_some_and(|id| self.activate(id)),
+            );
+        }
+        if let Event::Shortcut(shortcut) = event {
+            return Some(match self.shortcut_target(shortcut) {
+                Some(id) => self.activate(id),
+                None => self.widget_shortcut(shortcut),
+            });
+        }
+        if let Some(handled) = self.collection_event(event) {
+            return Some(handled);
+        }
+        if let Some(handled) = self.control_event(event) {
+            return Some(handled);
+        }
+        if let Some(handled) = self.dialog_event(event) {
+            return Some(handled);
+        }
+        if let Event::Scroll {
+            delta_x, delta_y, ..
+        } = *event
+        {
+            return Some(self.wheel(delta_x, delta_y));
+        }
+        None
+    }
+
+    /// A press captures and focuses what is under the pointer.
+    fn press_at_pointer(&mut self) {
+        self.pointer.captured = self.pointer.hovered;
+        self.focus.current = self
+            .pointer
+            .hovered
+            // A press on a reveal button leaves the keyboard with
+            // its password field, so typing goes on.
+            .map(|id| {
+                self.reveal_field(id)
+                    .or_else(|| self.widget_keyboard_owner(id))
+                    .unwrap_or(id)
+            })
+            .filter(|id| self.nodes[id].focusable());
+        self.focus.quiet = self.focus.current.filter(|&id| self.in_title_bar(id));
+        self.keyboard_pressed = None;
+        self.press_window_frame();
+    }
+
+    /// A release activates what the press captured when the pointer is still
+    /// over it. Returns whether it did.
+    fn release_pointer(&mut self) -> bool {
+        let mut activated = false;
+        if let Some(id) = self
+            .pointer
+            .captured
+            .take()
+            .filter(|id| self.pointer.hovered == Some(*id) && self.nodes[id].activatable())
+        {
+            activated = self.activate(id);
+            if activated {
+                self.pointer_clicks.insert(id);
+            }
+        }
+        activated
+    }
+
+    /// Enter or Space presses the focused control until the key is released.
+    fn press_key(&mut self, key: Key) {
+        if self.keyboard_pressed.is_none() {
+            self.keyboard_pressed = self
+                .focus
+                .current
+                // A link answers Enter, as one on a page does, and not Space.
+                .filter(|id| {
+                    self.nodes[id].activatable()
+                        && !(key == Key::Space && self.nodes[id].kind == Kind::Link)
+                })
+                .map(|id| (id, key));
+        }
+    }
+
+    /// The release of the key that pressed a control activates it. Returns
+    /// whether it did.
+    fn release_key(&mut self, key: Key) -> bool {
+        let mut activated = false;
+        if let Some((id, pressed_key)) = self.keyboard_pressed
+            && pressed_key == key
+        {
+            self.keyboard_pressed = None;
+            if self.focus.current == Some(id) {
+                activated = self.activate(id);
+            }
+        }
+        activated
     }
 
     /// The innermost enabled command with that id, wherever the focus is: a
