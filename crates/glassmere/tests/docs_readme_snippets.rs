@@ -157,7 +157,7 @@ column { padding: 24; gap: 12
         let count = markup
             .defaults()
             .get("count")
-            .and_then(|value| value.number());
+            .and_then(glassmere::markup::Value::number);
         assert_eq!(count, Some(3.0));
     }
 }

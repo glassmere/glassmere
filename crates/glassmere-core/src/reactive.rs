@@ -168,7 +168,9 @@ mod declaration {
         pub(super) fn enter() -> Entered {
             DEPTH.with(|depth| {
                 if depth.get() == 0 {
-                    let guard = LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                    let guard = LOCK
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
                     HELD.with(|held| *held.borrow_mut() = Some(guard));
                 }
                 depth.set(depth.get() + 1);

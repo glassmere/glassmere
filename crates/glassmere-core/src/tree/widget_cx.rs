@@ -144,7 +144,7 @@ impl Context {
 
     /// Asks the widget of `id` to answer a click; see [`WidgetKind::activate`].
     pub(super) fn widget_activate(&mut self, id: NodeId) -> Option<bool> {
-        self.with_widget(id, |widget, cx| widget.activate(cx))
+        self.with_widget(id, super::super::widget_kind::WidgetKind::activate)
             .flatten()
     }
 

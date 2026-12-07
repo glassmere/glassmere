@@ -691,7 +691,7 @@ fn a_drag_held_past_the_edge_of_a_field_keeps_scrolling_it_until_release() {
     let field = app.context.find(&["field"]).unwrap();
     let bounds = app.context.node(field).unwrap().bounds;
     let middle = bounds.y + bounds.height / 2.0;
-    let selected = |app: &Driven<Form>| app.context.selected_text().map_or(0, |text| text.len());
+    let selected = |app: &Driven<Form>| app.context.selected_text().map_or(0, str::len);
     let at = |app: &mut Driven<Form>, milliseconds: u64| {
         app.context
             .set_now(std::time::Duration::from_millis(milliseconds));

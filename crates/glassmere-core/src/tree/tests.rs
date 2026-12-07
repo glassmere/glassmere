@@ -1126,7 +1126,7 @@ fn the_lists_kept_for_copying_children_hold_nothing_whatever_the_frames_were() {
     let mut context = Context::new();
     let kept = |context: &Context| {
         assert!(context.id_spare.len() <= 256);
-        assert!(context.id_spare.iter().all(|list| list.is_empty()));
+        assert!(context.id_spare.iter().all(alloc::vec::Vec::is_empty));
         assert!(context.id_spare.iter().all(|list| list.capacity() <= 4096));
         context.id_spare.len()
     };

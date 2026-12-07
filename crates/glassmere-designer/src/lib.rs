@@ -220,7 +220,7 @@ fn write_atomically(path: &Path, text: &str) -> std::io::Result<()> {
     let permissions = std::fs::metadata(&path).ok().map(|file| file.permissions());
     if permissions
         .as_ref()
-        .is_some_and(|permissions| permissions.readonly())
+        .is_some_and(std::fs::Permissions::readonly)
     {
         return Err(std::io::ErrorKind::PermissionDenied.into());
     }

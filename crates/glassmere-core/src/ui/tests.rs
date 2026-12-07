@@ -243,7 +243,7 @@ fn a_scope_of_names_chosen_to_collide_costs_a_few_comparisons_each() {
                 digest_of
             ));
         }
-        let compared = KEY_COMPARISONS.with(|count| count.get());
+        let compared = KEY_COMPARISONS.with(core::cell::Cell::get);
         assert!(compared < 20_000, "{label}: {compared} comparisons");
     }
 }

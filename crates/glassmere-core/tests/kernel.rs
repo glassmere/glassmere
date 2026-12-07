@@ -218,7 +218,7 @@ fn call_site_numbers_go_on_counting_past_the_eighth_line_of_a_container() {
     // The first widget the loop declares and the eight after it are the
     // first of their lines, so their keys are the lines themselves.
     let mut lines = vec![keys[0].as_str()];
-    lines.extend(keys[4..12].iter().map(|key| key.as_str()));
+    lines.extend(keys[4..12].iter().map(std::string::String::as_str));
     for (index, line) in lines.iter().enumerate() {
         assert!(line.starts_with("kernel.rs:"), "{line}");
         assert!(!lines[..index].contains(line), "{line} repeats a line");
