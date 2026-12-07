@@ -7,6 +7,64 @@ use glassmere_core::{Button, Label};
 use glassmere_core::{Length, Style, TextWrap, Ui};
 use glassmere_scene::Color;
 
+/// The properties that differ from the default and that `details` does not
+/// print line by line (the box model, paint, the pointer and the rest).
+fn also_set(style: &Style) -> String {
+    let default = Style::default();
+    let mut set = Vec::new();
+    macro_rules! differs {
+        ($($field:ident),+ $(,)?) => {$(
+            if style.$field != default.$field {
+                set.push(format!("{} {:?}", stringify!($field), style.$field));
+            }
+        )+};
+    }
+    differs!(
+        padding_sides,
+        margin,
+        margin_auto,
+        border,
+        border_color,
+        border_sides,
+        row_gap,
+        column_gap,
+        wrap_items,
+        reverse,
+        basis,
+        align_content,
+        auto_flow,
+        areas,
+        area_name,
+        gradient,
+        shadow,
+        background_image,
+        text_align,
+        line_height,
+        letter_spacing,
+        text_decoration,
+        text_overflow,
+        hidden,
+        unclipped,
+        opacity,
+        transform,
+        transition,
+        layout_transition,
+        enter,
+        exit,
+        animation,
+        offset,
+        offset_end,
+        blocks_pointer,
+        focusable,
+        cursor,
+        z_index,
+        focus_ring,
+        direction,
+        base_direction,
+    );
+    set.join(" · ")
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "to be split, see docs/architecture.md"
@@ -132,6 +190,10 @@ pub(super) fn details(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, nod
                 style.columns, style.rows, style.auto_columns, style.auto_rows, style.area
             ),
         );
+    }
+    let also = also_set(style);
+    if !also.is_empty() {
+        line(ui, "also", format!("Also set: {also}"));
     }
     let resolved = &details.resolved;
     line(

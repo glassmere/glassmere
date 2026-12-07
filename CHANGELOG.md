@@ -227,6 +227,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A label whose `text_overflow` changes from `Ellipsis` to `Clip`, or that starts to wrap, draws its whole text again; it kept drawing the cut it had.
 - A data grid editor closes when the draft parses to the value the cell already holds (`30.0` over `30`, a number clamped to the maximum it is at); it stayed open and ignored Enter and Tab until Escape. Typing text while the cursor is on a bool cell no longer toggles it.
 - After a frame was skipped or has to be retried (occluded, outdated or lost surface, a timeout), the next frame redraws the whole window; it redrew only its own damage and left what the skipped frame changed stale.
+- The inspector's details panel lists the rest of the node's style that differs from the default (margin, border, opacity, z-index, hidden, offset, transform, cursor and the like); it showed 29 of the 70 fields, and none of those that tell why a box is where it is.
 
 ## [0.1.9] - 2026-11-29
 
