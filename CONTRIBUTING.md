@@ -123,4 +123,4 @@ git push -u origin hotfix/clipboard-crash
 # open a PR into main, then a merge/main-into-release-v0.3.0 PR for each open release
 ```
 
-Finish a release: open a PR from `release/vX.Y.Z` into `main`, merge it with a merge commit, tag it, publish, move `latest` and `rollback`, and propagate `main` into the remaining release branches.
+Finish a release: open a PR from `release/vX.Y.Z` into `main`, merge it with a merge commit, tag it, publish, move `latest` and `rollback`, and propagate `main` into the remaining release branches. The steps are in [docs/releasing.md](docs/releasing.md).
