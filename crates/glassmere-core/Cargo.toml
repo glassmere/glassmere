@@ -99,6 +99,10 @@ name = "effects_supersede_across_types"
 required-features = ["std"]
 
 [[test]]
+name = "effects_task_scopes"
+required-features = ["std"]
+
+[[test]]
 name = "granularity_exports"
 required-features = ["std"]
 
@@ -128,6 +132,10 @@ required-features = ["std"]
 
 [[test]]
 name = "reconcile_reuse"
+required-features = ["std"]
+
+[[test]]
+name = "task_threads"
 required-features = ["std"]
 
 [[test]]

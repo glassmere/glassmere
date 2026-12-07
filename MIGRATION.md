@@ -177,6 +177,9 @@ let app = harness.app_mut();
 These compile unchanged. Look at them when a test, a snapshot or a screenshot differs.
 
 - **A newer `Effects::spawn` job supersedes the older one under the same key whatever types they send.** Only jobs that sent the same type did. Code that ran two jobs of different result types under one key and wanted both results must give them different keys.
+- **Task keys belong to the `Effects` they are used on.** A component's `effects.map(..)` has keys of its own, so `spawn`, `cancel` and `running` in it no longer reach a job the parent or a sibling started under the same key. A parent that cancelled or checked a component's job through its own `effects` must do it through `effects.map(Msg::Child)`, the same function it forwards with. Components that share one closure, such as the rows of a list wrapped as `move |message| Msg::Row(id, message)`, still share their keys; put the row in the key.
+- **`TaskSender::send` and `send_blocking` fail once the job was cancelled or superseded.** They queued the value, which was then dropped. A job that unwrapped the result of a send after being cancelled now panics there; look at `out.cancelled()`, or stop when a send fails.
+- **`RichDocument::insert_text("")` with nothing selected is not an edit.** It no longer adds an undo step, drops the redo steps or advances `revision()`.
 - **`Ui::data_grid` checks `VirtualListOptions::height` as the other collections do.** A height of 0, a negative one or NaN is a misuse (a panic in a debug build). Give it a finite positive height, or `.filling()`.
 - **`TextDocument` lines end at `\n` only.** U+000B, U+000C, U+0085, U+2028 and U+2029 are ordinary characters inside a line in every method of the document; `len_lines` used to count them.
 - **`DockLayout::apply` returns false when a `Raise` or a `FloatRect` changes nothing.** If you save or redraw on true, expect fewer calls.

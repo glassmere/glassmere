@@ -15,7 +15,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::hash::{BuildHasher, Hash, Hasher};
 use std::sync::OnceLock;
-use unicode_segmentation::UnicodeSegmentation;
+use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
 /// Identifies one shaped block: its text and everything that shapes it.
 ///
@@ -727,6 +727,59 @@ impl TextMeasurer for TextSystem {
     }
 }
 
+/// The glyphs of one cluster of a run: the bytes they shape, how far they
+/// reach and which way the first of them runs.
+struct GlyphCluster {
+    start: usize,
+    end: usize,
+    left: f32,
+    right: f32,
+    rtl: bool,
+}
+
+/// The clusters of a run's glyphs, ordered by the bytes they cover, in
+/// `clusters`. Glyphs of one cluster, such as the parts of a ligature, share
+/// their bytes; the glyphs are not in byte order in right-to-left text.
+fn glyph_clusters(glyphs: &[cosmic_text::LayoutGlyph], clusters: &mut Vec<GlyphCluster>) {
+    clusters.clear();
+    clusters.extend(
+        glyphs
+            .iter()
+            .filter(|glyph| glyph.start < glyph.end)
+            .map(|glyph| GlyphCluster {
+                start: glyph.start,
+                end: glyph.end,
+                left: glyph.x,
+                right: glyph.x + glyph.w,
+                rtl: glyph.level.is_rtl(),
+            }),
+    );
+    // A stable sort keeps the first glyph of a cluster first, and a cluster
+    // is the bytes it covers: those of two clusters do not overlap.
+    clusters.sort_by_key(|cluster| (cluster.start, cluster.end));
+    clusters.dedup_by(|part, cluster| {
+        let same = (part.start, part.end) == (cluster.start, cluster.end);
+        if same {
+            cluster.left = cluster.left.min(part.left);
+            cluster.right = cluster.right.max(part.right);
+        }
+        same
+    });
+}
+
+/// The first grapheme boundary of `text` at or after `at`.
+fn grapheme_boundary_from(text: &str, at: usize) -> usize {
+    let mut cursor = GraphemeCursor::new(at, text.len(), true);
+    match cursor.is_boundary(text, 0) {
+        Ok(false) => cursor
+            .next_boundary(text, 0)
+            .ok()
+            .flatten()
+            .unwrap_or(text.len()),
+        _ => at,
+    }
+}
+
 impl TextSystem {
     /// Grapheme clusters and caret stops of a shaped buffer over `text`. A
     /// buffer shaped with a forced direction has a mark at the start of each
@@ -737,6 +790,7 @@ impl TextSystem {
             ..TextGeometry::default()
         };
         let bases = line_starts(text);
+        let mut clusters = Vec::new();
         for run in buffer.layout_runs() {
             let base = bases.get(run.line_i).copied().unwrap_or(0);
             let lead = if forced && run.line_i < bases.len() {
@@ -764,31 +818,32 @@ impl TextSystem {
                 rtl: run.rtl,
                 bytes: base + start..base + end,
             });
-            for (inner, grapheme) in run.text[lead..].grapheme_indices(true) {
+            glyph_clusters(run.glyphs, &mut clusters);
+            // Only the graphemes this line's glyphs cover: a wrapped line's
+            // `run.text` is its whole paragraph.
+            let text_of_line = &run.text[lead..];
+            let from = grapheme_boundary_from(text_of_line, start);
+            for (inner, grapheme) in text_of_line[from..]
+                .grapheme_indices(true)
+                .map(|(inner, grapheme)| (from + inner, grapheme))
+                .take_while(|(inner, _)| *inner < end)
+            {
                 let byte = lead + inner;
-                let Some(glyph) = run
-                    .glyphs
-                    .iter()
-                    .find(|glyph| glyph.start <= byte && byte < glyph.end)
+                let Some(cluster) = clusters
+                    .partition_point(|cluster| cluster.start <= byte)
+                    .checked_sub(1)
+                    .map(|found| &clusters[found])
+                    .filter(|cluster| byte < cluster.end)
                 else {
                     continue;
                 };
-                let mut left = glyph.x;
-                let mut right = glyph.x + glyph.w;
-                for part in run
-                    .glyphs
-                    .iter()
-                    .filter(|part| part.start == glyph.start && part.end == glyph.end)
-                {
-                    left = left.min(part.x);
-                    right = right.max(part.x + part.w);
-                }
-                let first = glyph.start.max(lead);
-                let cluster_text = &run.text[first..glyph.end];
+                let (left, right) = (cluster.left, cluster.right);
+                let first = cluster.start.max(lead);
+                let cluster_text = &run.text[first..cluster.end];
                 let count = cluster_text.graphemes(true).count().max(1);
                 let offset = run.text[first..byte].graphemes(true).count();
                 let advance = (right - left) / count as f32;
-                let rtl = glyph.level.is_rtl();
+                let rtl = cluster.rtl;
                 let x = if rtl {
                     right - advance * (offset + 1) as f32
                 } else {

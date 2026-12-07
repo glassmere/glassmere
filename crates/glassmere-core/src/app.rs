@@ -490,6 +490,17 @@ pub struct Effects<'a, M> {
     sink: SinkRef<'a, M>,
     /// The window [`Effects::in_window`] named, for what is asked after it.
     window: Option<WindowId>,
+    /// The component these effects were mapped for, which task keys are
+    /// scoped by; 0 for the application's own.
+    #[cfg(feature = "std")]
+    scope: u64,
+}
+
+/// The type of a value, which is all a closure or a function item has to tell
+/// it apart by.
+#[cfg(feature = "std")]
+fn type_id_of<T: 'static>(_: &T) -> TypeId {
+    TypeId::of::<T>()
 }
 
 impl<'a, M> Effects<'a, M> {
@@ -497,6 +508,8 @@ impl<'a, M> Effects<'a, M> {
         Self {
             sink: SinkRef::Borrowed(sink),
             window: None,
+            #[cfg(feature = "std")]
+            scope: 0,
         }
     }
 }
@@ -667,6 +680,16 @@ impl<M: 'static> Effects<'_, M> {
     /// for it, and nothing it sends arrives, including what it had already
     /// sent. The same holds after [`Effects::cancel`]. The returned
     /// [`Cancel`] stops this job alone.
+    ///
+    /// A key belongs to the `Effects` it is used on: the ones [`Effects::map`]
+    /// gives a component have keys of their own, so two components, or a
+    /// component and its parent, can each have a job under `"load"` without
+    /// superseding each other.
+    ///
+    /// The job's thread is named `glassmere-task:` and the key. A job that
+    /// panics ends like one that returned, and the panic is logged as an
+    /// error on the `glassmere::diagnostics` target; a job the application
+    /// must hear a failure from catches it and sends it.
     #[cfg(feature = "std")]
     pub fn spawn<T: Send + 'static>(
         &mut self,
@@ -675,6 +698,9 @@ impl<M: 'static> Effects<'_, M> {
         message: impl Fn(T) -> M + 'static,
     ) -> Cancel {
         let key = key.into();
+        // The thread builder panics on a NUL in a name.
+        let name = alloc::format!("glassmere-task:{}", key.replace('\0', " "));
+        let key = self.scoped(key);
         let kind = TypeId::of::<T>();
         let requests = self.requests();
         // Jobs live in one table per result type, and a table only supersedes
@@ -693,7 +719,7 @@ impl<M: 'static> Effects<'_, M> {
             .as_any()
             .downcast_mut::<Tasks<String, T>>()
             .expect("one task table per value type");
-        let cancel = tasks.spawn(key.clone(), job);
+        let cancel = tasks.spawn_named(name, key.clone(), job);
         self.sink().task(
             kind,
             key,
@@ -707,8 +733,9 @@ impl<M: 'static> Effects<'_, M> {
     /// before. [`Effects::running`] is false for the key from then on.
     #[cfg(feature = "std")]
     pub fn cancel(&mut self, key: &str) {
+        let key = self.scoped(key.to_owned());
         for tasks in self.requests().tasks.values_mut() {
-            tasks.cancel(key);
+            tasks.cancel(&key);
         }
     }
 
@@ -717,11 +744,12 @@ impl<M: 'static> Effects<'_, M> {
     /// yet dropped its [`TaskSender`], whatever type it sends.
     #[cfg(feature = "std")]
     pub fn running(&self, key: &str) -> bool {
+        let key = self.scoped(key.to_owned());
         self.sink_ref()
             .requests_ref()
             .tasks
             .values()
-            .any(|tasks| tasks.running(key))
+            .any(|tasks| tasks.running(&key))
     }
 
     /// A channel for values from anywhere: each arrives as `message(value)`
@@ -745,14 +773,43 @@ impl<M: 'static> Effects<'_, M> {
     }
 
     /// The effects of a component, whose messages `f` turns into this one's.
+    ///
+    /// The component has task keys of its own: what it passes to
+    /// [`Effects::spawn`], [`Effects::cancel`] and [`Effects::running`] means
+    /// something else to its parent and to a sibling, and a level that maps
+    /// again has its own again. The component is told apart by the type of `f`,
+    /// which is the same on every call, so a variant of the parent's message
+    /// (`effects.map(Msg::Search)`) or a closure is one component wherever the
+    /// parent calls `map` with it. Components that share one closure, such as
+    /// the rows of a list wrapped as `move |m| Msg::Row(id, m)`, share their
+    /// keys too; put the row in the key.
     pub fn map<N: 'static>(&mut self, f: impl Fn(N) -> M + 'static) -> Effects<'_, N> {
         let window = self.window;
+        #[cfg(feature = "std")]
+        let scope = {
+            use core::hash::{Hash, Hasher};
+            let mut hasher = std::hash::DefaultHasher::new();
+            (self.scope, type_id_of(&f)).hash(&mut hasher);
+            hasher.finish()
+        };
         Effects {
             sink: SinkRef::Owned(Box::new(Mapped {
                 inner: self.sink(),
                 f: Rc::new(f),
             })),
             window,
+            #[cfg(feature = "std")]
+            scope,
+        }
+    }
+
+    /// `key` as the tables hold it: as it is for the application's own
+    /// effects, and tagged with the component for the ones `map` made.
+    #[cfg(feature = "std")]
+    fn scoped(&self, key: String) -> String {
+        match self.scope {
+            0 => key,
+            scope => alloc::format!("{scope:016x}/{key}"),
         }
     }
 }

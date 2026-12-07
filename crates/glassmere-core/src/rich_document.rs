@@ -1,6 +1,7 @@
 //! The app-owned model of the WYSIWYG editor: blocks of marked runs, one
 //! selection, snapshot undo and a Markdown subset for loading and saving.
 use alloc::borrow::ToOwned;
+use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec;
@@ -668,8 +669,12 @@ impl RichDocument {
     }
 
     /// Replaces the selection with plain text; line breaks start new blocks
-    /// (or stay inside a code block).
+    /// (or stay inside a code block). Empty text with nothing selected changes
+    /// nothing: no undo step, the redo steps stay and the revision stands.
     pub fn insert_text(&mut self, text: &str) {
+        if text.is_empty() && !self.has_selection() {
+            return;
+        }
         let text = text.replace("\r\n", "\n").replace('\r', "\n");
         let typing = text.chars().count() == 1 && text != "\n" && !self.has_selection();
         self.record(typing);
@@ -1201,12 +1206,46 @@ fn push_code(out: &mut String, code: &str) {
     }
 }
 
+/// What a search of the text of one `inline` call has looked for.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Search {
+    /// A closer, past escapes and code spans.
+    Closer(&'static str),
+    /// A run of this many backticks.
+    Fence(usize),
+}
+
+/// The searches that found nothing, as the length of the longest rest of the
+/// text each was run on. Every search starts where the text is read, so one
+/// that found nothing in a rest finds nothing in any shorter one, and a line
+/// of unmatched openers is scanned once instead of once for each.
+#[derive(Default)]
+struct Misses(BTreeMap<Search, usize>);
+
+impl Misses {
+    fn known(&self, search: Search, rest: usize) -> bool {
+        self.0.get(&search).is_some_and(|longest| rest <= *longest)
+    }
+
+    fn note(&mut self, search: Search, rest: usize) {
+        let longest = self.0.entry(search).or_default();
+        *longest = (*longest).max(rest);
+    }
+}
+
 /// The code of the span `text` starts with, and the span's length.
-fn code_span(text: &str) -> Option<(&str, usize)> {
+fn code_span<'a>(text: &'a str, misses: &mut Misses) -> Option<(&'a str, usize)> {
     let fence = backticks(text);
+    let search = Search::Fence(fence);
+    if misses.known(search, text.len()) {
+        return None;
+    }
     let mut at = fence;
     while fence > 0 && at < text.len() {
-        let next = at + text[at..].find('`')?;
+        let Some(found) = text[at..].find('`') else {
+            break;
+        };
+        let next = at + found;
         let run = backticks(&text[next..]);
         if run == fence {
             let code = &text[fence..next];
@@ -1220,11 +1259,16 @@ fn code_span(text: &str) -> Option<(&str, usize)> {
         }
         at = next + run;
     }
+    misses.note(search, text.len());
     None
 }
 
 /// Where `close` is next in `text`, past escaped characters and code spans.
-fn find_closer(text: &str, close: &str) -> Option<usize> {
+fn find_closer(text: &str, close: &'static str, misses: &mut Misses) -> Option<usize> {
+    let search = Search::Closer(close);
+    if misses.known(search, text.len()) {
+        return None;
+    }
     let mut at = 0;
     while at < text.len() {
         let rest = &text[at..];
@@ -1235,10 +1279,11 @@ fn find_closer(text: &str, close: &str) -> Option<usize> {
         let first = chars.next()?;
         at += match first {
             '\\' => 1 + chars.next().map_or(0, char::len_utf8),
-            '`' => code_span(rest).map_or(backticks(rest), |(_, length)| length),
+            '`' => code_span(rest, misses).map_or(backticks(rest), |(_, length)| length),
             _ => first.len_utf8(),
         };
     }
+    misses.note(search, text.len());
     None
 }
 
@@ -1246,7 +1291,8 @@ fn find_closer(text: &str, close: &str) -> Option<usize> {
 fn italic_is_open(text: &str) -> bool {
     let mut open = false;
     let mut rest = text;
-    while let Some(at) = find_closer(rest, "*") {
+    let mut misses = Misses::default();
+    while let Some(at) = find_closer(rest, "*", &mut misses) {
         open = !open;
         rest = &rest[at + 1..];
     }
@@ -1276,6 +1322,7 @@ type Delimiter = (&'static str, &'static str, fn(&mut Marks));
 fn inline(text: &str, marks: &Marks, out: &mut Vec<InlineRun>) {
     let mut plain = String::new();
     let mut rest = text;
+    let mut misses = Misses::default();
     let flush = |plain: &mut String, out: &mut Vec<InlineRun>| {
         if !plain.is_empty() {
             out.push(InlineRun {
@@ -1292,7 +1339,9 @@ fn inline(text: &str, marks: &Marks, out: &mut Vec<InlineRun>) {
             continue;
         }
         if ch == '`' {
-            if let Some((code, length)) = code_span(rest).filter(|(code, _)| !code.is_empty()) {
+            if let Some((code, length)) =
+                code_span(rest, &mut misses).filter(|(code, _)| !code.is_empty())
+            {
                 flush(&mut plain, out);
                 let mut inner = marks.clone();
                 inner.code = true;
@@ -1319,7 +1368,7 @@ fn inline(text: &str, marks: &Marks, out: &mut Vec<InlineRun>) {
             let Some(body) = rest.strip_prefix(open) else {
                 continue;
             };
-            let Some(mut end) = find_closer(body, close).filter(|end| *end > 0) else {
+            let Some(mut end) = find_closer(body, close, &mut misses).filter(|end| *end > 0) else {
                 continue;
             };
             // In `**bold *both***` the first `*` of the run closes the italic.
@@ -1338,8 +1387,8 @@ fn inline(text: &str, marks: &Marks, out: &mut Vec<InlineRun>) {
             continue;
         }
         if ch == '['
-            && let Some(label_end) = find_closer(rest, "](")
-            && let Some(target_end) = find_closer(&rest[label_end..], ")")
+            && let Some(label_end) = find_closer(rest, "](", &mut misses)
+            && let Some(target_end) = find_closer(&rest[label_end..], ")", &mut misses)
         {
             flush(&mut plain, out);
             let mut inner = marks.clone();
