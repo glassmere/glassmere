@@ -33,6 +33,7 @@ pub struct FieldExtra {
 /// into the row and the field. The row takes the place the plain field would
 /// have had, so it gets what places, sizes and hides the control in its
 /// parent; the field keeps what styles it, and fills what the button leaves.
+/// Its enter, exit, animation and transition effects stay on the field.
 fn reveal_styles(mut field: Style) -> (Style, Style) {
     let (mut row, plain) = (Style::default(), Style::default());
     macro_rules! lift {
