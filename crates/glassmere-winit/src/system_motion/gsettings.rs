@@ -4,6 +4,7 @@
 //! it runs on a thread of its own and the window only ever reads the answer
 //! that was kept. A tool that is still running when the application exits is
 //! left to end by itself.
+use super::SystemContrast;
 use crate::wakeup::WakeHandle;
 use std::{
     ffi::{OsStr, OsString},
@@ -30,13 +31,23 @@ const MAX_OUTPUT: usize = 1024;
 
 static PROBE: Probe = Probe::new();
 static TEXT_PROBE: Probe<f32> = Probe::new();
-static CONTRAST_PROBE: Probe = Probe::new();
+static CONTRAST_PROBE: Probe<SystemContrast> = Probe::new();
 
 /// `high-contrast` is on or off; on is a contrast theme.
 fn contrast_from_high_contrast(stdout: &str) -> Option<bool> {
     match stdout.trim() {
         "true" => Some(true),
         "false" => Some(false),
+        _ => None,
+    }
+}
+
+/// `color-scheme`: `'prefer-dark'` is a dark ground, and `'default'` and
+/// `'prefer-light'` a light one, as GNOME draws them.
+fn light_from_color_scheme(stdout: &str) -> Option<bool> {
+    match stdout.trim() {
+        "'prefer-dark'" => Some(false),
+        "'default'" | "'prefer-light'" => Some(true),
         _ => None,
     }
 }
@@ -352,8 +363,27 @@ pub(crate) fn refresh_text(wake: &WakeHandle) {
 /// What `gsettings` is asked for high contrast.
 const CONTRAST_QUESTION: [&str; 3] = ["get", "org.gnome.desktop.a11y.interface", "high-contrast"];
 
+/// What `gsettings` is asked for the colour scheme: the ground of a contrast
+/// theme is the scheme's.
+const SCHEME_QUESTION: [&str; 3] = ["get", "org.gnome.desktop.interface", "color-scheme"];
+
+/// Whether the tool `command` says a contrast theme is on, and then whether
+/// the colour scheme is a light one. The scheme is asked only while contrast
+/// is on; one that cannot be read, as on a GNOME without the key, is dark.
+fn ask_contrast(command: &[&str]) -> Option<SystemContrast> {
+    if !ask_with(command, CONTRAST_QUESTION, contrast_from_high_contrast)? {
+        return Some(SystemContrast::Off);
+    }
+    let light = ask_with(command, SCHEME_QUESTION, light_from_color_scheme);
+    Some(if light == Some(true) {
+        SystemContrast::Light
+    } else {
+        SystemContrast::Dark
+    })
+}
+
 /// The high-contrast setting kept and the generation it has, together.
-pub(crate) fn contrast_snapshot() -> (usize, Option<bool>) {
+pub(crate) fn contrast_snapshot() -> (usize, Option<SystemContrast>) {
     CONTRAST_PROBE.snapshot()
 }
 
@@ -372,13 +402,7 @@ pub(crate) fn refresh_contrast(wake: &WakeHandle) {
     let wake = wake.clone();
     CONTRAST_PROBE.refresh(
         Instant::now(),
-        || {
-            ask_with(
-                &["gsettings"],
-                CONTRAST_QUESTION,
-                contrast_from_high_contrast,
-            )
-        },
+        || ask_contrast(&["gsettings"]),
         move || {
             wake.request_redraw();
         },
@@ -473,6 +497,56 @@ mod tests {
         let command = ["sh", "-c", script, "sh"];
         let asked = ask_with(&command, CONTRAST_QUESTION, contrast_from_high_contrast);
         assert_eq!(asked, Some(true));
+    }
+
+    #[test]
+    fn color_scheme_answers_map_to_light_or_dark() {
+        assert_eq!(light_from_color_scheme("'prefer-dark'\n"), Some(false));
+        assert_eq!(light_from_color_scheme("'default'\n"), Some(true));
+        assert_eq!(light_from_color_scheme(" 'prefer-light' "), Some(true));
+        for text in [
+            "",
+            "prefer-dark",
+            "'dark'",
+            "(true,)",
+            "No such key ?color-scheme?",
+        ] {
+            assert_eq!(light_from_color_scheme(text), None, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_contrast_theme_is_light_or_dark_by_the_colour_scheme() {
+        // A stand-in that answers `contrast` for the high-contrast key and
+        // `scheme` for the colour scheme: a command, or nothing.
+        let answers = |contrast: &str, scheme: &str| {
+            let script = format!(
+                "case \"$3\" in high-contrast) {contrast};; color-scheme) {scheme};; *) exit 1;; esac"
+            );
+            ask_contrast(&["sh", "-c", &script, "sh"])
+        };
+        let on = "echo true";
+        assert_eq!(answers("echo false", "exit 1"), Some(SystemContrast::Off));
+        assert_eq!(
+            answers("echo false", "echo \"'prefer-dark'\""),
+            Some(SystemContrast::Off)
+        );
+        assert_eq!(
+            answers(on, "echo \"'prefer-dark'\""),
+            Some(SystemContrast::Dark)
+        );
+        assert_eq!(
+            answers(on, "echo \"'default'\""),
+            Some(SystemContrast::Light)
+        );
+        assert_eq!(
+            answers(on, "echo \"'prefer-light'\""),
+            Some(SystemContrast::Light)
+        );
+        // No colour scheme to read: dark, as before it was asked.
+        assert_eq!(answers(on, "exit 1"), Some(SystemContrast::Dark));
+        // No answer about contrast is no answer.
+        assert_eq!(answers("exit 1", "echo \"'default'\""), None);
     }
 
     #[test]

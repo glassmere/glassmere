@@ -3,7 +3,11 @@
 //! The probe that asks the system is `system_motion`, as for reduced motion;
 //! this is what the host does with its answer.
 
-use crate::{reduced_motion::system_motion_switched_off, system_motion, wakeup::WakeHandle};
+use crate::{
+    reduced_motion::system_motion_switched_off,
+    system_motion::{self, SystemContrast},
+    wakeup::WakeHandle,
+};
 use glassmere_core::{Context, Theme};
 use std::{
     ffi::OsStr,
@@ -41,21 +45,24 @@ pub(crate) fn probe_system_contrast(wake: &WakeHandle) {
 }
 
 /// The generation of the system's answer and the theme that takes the
-/// application's place: the high-contrast one when `followed` and the system
-/// asks for it, none otherwise. `read` is not called when the setting is not
-/// followed, so that nothing is asked of the system.
+/// application's place: the high-contrast one, light or dark as the system's
+/// contrast theme is, when `followed` and the system asks for it, none
+/// otherwise. `read` is not called when the setting is not followed, so that
+/// nothing is asked of the system.
 fn contrast_theme(
     followed: bool,
-    read: impl FnOnce() -> (usize, Option<bool>),
+    read: impl FnOnce() -> (usize, Option<SystemContrast>),
 ) -> (usize, Option<Theme>) {
     if !followed {
         return (0, None);
     }
     let (generation, system) = read();
-    (
-        generation,
-        (system == Some(true)).then(Theme::high_contrast),
-    )
+    let theme = match system {
+        Some(SystemContrast::Dark) => Some(Theme::high_contrast()),
+        Some(SystemContrast::Light) => Some(Theme::high_contrast_light()),
+        Some(SystemContrast::Off) | None => None,
+    };
+    (generation, theme)
 }
 
 /// What a window keeps of the system's high-contrast setting.
@@ -70,8 +77,9 @@ pub(crate) struct Contrast {
 
 impl Contrast {
     /// Takes the system's setting as it is known now: the high-contrast theme
-    /// takes the window's place while the system asks for it, and the
-    /// window's own theme comes back when it stops. On Windows that is asking
+    /// takes the window's place while the system asks for it, the light one
+    /// or the dark one as its contrast theme is, and the window's own theme
+    /// comes back when it stops. On Windows that is asking
     /// the system, so it is done when a window opens, gains focus or hears of
     /// a theme change, and not in every frame. It takes the context and not
     /// the window because its callers hold a borrow of the window state.
@@ -85,7 +93,7 @@ impl Contrast {
         &mut self,
         context: &mut Context,
         followed: bool,
-        read: impl FnOnce() -> (usize, Option<bool>),
+        read: impl FnOnce() -> (usize, Option<SystemContrast>),
     ) {
         let (generation, shown) = contrast_theme(followed, read);
         self.seen = generation;
@@ -95,7 +103,13 @@ impl Contrast {
                 context.set_high_contrast(true);
                 context.set_theme(theme);
             }
-            (Some(_), own) => self.own = own,
+            // Shown already: the system may have gone from a dark contrast
+            // theme to a light one, or back. A theme that is not new changes
+            // nothing.
+            (Some(theme), own) => {
+                self.own = own;
+                context.set_theme(theme);
+            }
             (None, Some(own)) => {
                 context.set_high_contrast(false);
                 context.set_theme(own);
@@ -130,14 +144,19 @@ mod tests {
     use super::{
         Contrast, FOLLOW_SYSTEM_CONTRAST, contrast_theme, system_contrast_followed, system_motion,
     };
-    use crate::follow_system_high_contrast;
+    use crate::{follow_system_high_contrast, system_motion::SystemContrast};
     use glassmere_core::{Context, Theme};
     use std::{ffi::OsStr, sync::atomic::Ordering};
 
     #[test]
     fn the_high_contrast_theme_is_shown_when_the_system_asks_and_the_application_follows() {
         for followed in [false, true] {
-            for system in [None, Some(false), Some(true)] {
+            for system in [
+                None,
+                Some(SystemContrast::Off),
+                Some(SystemContrast::Dark),
+                Some(SystemContrast::Light),
+            ] {
                 let mut asked = false;
                 let (generation, theme) = contrast_theme(followed, || {
                     asked = true;
@@ -146,7 +165,11 @@ mod tests {
                 assert_eq!(asked, followed, "{followed} {system:?}");
                 assert_eq!(generation, if followed { 4 } else { 0 });
                 let shown = theme.map(|theme| theme.name);
-                let expected = (followed && system == Some(true)).then_some("high-contrast");
+                let expected = match system {
+                    Some(SystemContrast::Dark) if followed => Some("high-contrast"),
+                    Some(SystemContrast::Light) if followed => Some("high-contrast-light"),
+                    _ => None,
+                };
                 assert_eq!(shown.as_deref(), expected, "{followed} {system:?}");
             }
         }
@@ -179,32 +202,52 @@ mod tests {
         let mut contrast = Contrast::default();
 
         // Not followed: nothing changes, whatever the system says.
-        contrast.take_from(&mut context, false, || (1, Some(true)));
+        contrast.take_from(&mut context, false, || (1, Some(SystemContrast::Dark)));
         assert_eq!(context.theme().name, "light");
         assert!(!context.high_contrast());
 
-        contrast.take_from(&mut context, true, || (2, Some(true)));
+        contrast.take_from(&mut context, true, || (2, Some(SystemContrast::Dark)));
         assert_eq!(contrast.seen, 2);
         assert_eq!(context.theme().name, "high-contrast");
         assert!(context.high_contrast());
 
         // Taken again, or the OS theme changing, leaves it shown; the OS
         // theme is kept for when it ends.
-        contrast.take_from(&mut context, true, || (2, Some(true)));
+        contrast.take_from(&mut context, true, || (2, Some(SystemContrast::Dark)));
         assert_eq!(contrast.keep(Theme::dark()), None);
         assert_eq!(context.theme().name, "high-contrast");
 
-        contrast.take_from(&mut context, true, || (3, Some(false)));
+        contrast.take_from(&mut context, true, || (3, Some(SystemContrast::Off)));
         assert_eq!(context.theme().name, "dark");
         assert!(!context.high_contrast());
         assert_eq!(contrast.keep(Theme::light()).unwrap().name, "light");
     }
 
     #[test]
+    fn a_window_follows_the_system_from_a_dark_contrast_theme_to_a_light_one() {
+        let mut context = Context::new();
+        let mut contrast = Contrast::default();
+        contrast.take_from(&mut context, true, || (1, Some(SystemContrast::Light)));
+        assert_eq!(context.theme().name, "high-contrast-light");
+        assert!(context.high_contrast());
+
+        // The system changes theme without ever turning contrast off.
+        contrast.take_from(&mut context, true, || (2, Some(SystemContrast::Dark)));
+        assert_eq!(context.theme().name, "high-contrast");
+        contrast.take_from(&mut context, true, || (3, Some(SystemContrast::Light)));
+        assert_eq!(context.theme().name, "high-contrast-light");
+
+        // The theme it goes back to is the one it had before the first.
+        contrast.take_from(&mut context, true, || (4, Some(SystemContrast::Off)));
+        assert_eq!(context.theme().name, "dark");
+        assert!(!context.high_contrast());
+    }
+
+    #[test]
     fn a_window_that_stops_following_goes_back_to_its_own_theme() {
         let mut context = Context::new();
         let mut contrast = Contrast::default();
-        contrast.take_from(&mut context, true, || (1, Some(true)));
+        contrast.take_from(&mut context, true, || (1, Some(SystemContrast::Dark)));
         assert!(context.high_contrast());
         contrast.take_from(&mut context, false, || unreachable!("not asked"));
         assert_eq!(context.theme().name, "dark");
@@ -217,6 +260,11 @@ mod tests {
         let (generation, system) = system_motion::contrast_snapshot();
         let (taken, theme) = contrast_theme(true, system_motion::contrast_snapshot);
         assert_eq!(taken, generation);
-        assert_eq!(theme.is_some(), system == Some(true));
+        let expected = match system {
+            Some(SystemContrast::Dark) => Some("high-contrast"),
+            Some(SystemContrast::Light) => Some("high-contrast-light"),
+            Some(SystemContrast::Off) | None => None,
+        };
+        assert_eq!(theme.map(|theme| theme.name).as_deref(), expected);
     }
 }

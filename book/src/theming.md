@@ -1,6 +1,6 @@
 # Themes, tokens and stylesheets
 
-Colours are not written into widgets. They are *tokens*, held by a `Theme`: 21 of them, among them `surface`, `text`, `accent`, `control` and `focus`. Two themes are built in, `Theme::dark()` and `Theme::light()`, and the window follows the operating system's choice until you say otherwise. A third, `Theme::high_contrast()`, takes the place of either while the system's high-contrast setting is on.
+Colours are not written into widgets. They are *tokens*, held by a `Theme`: 21 of them, among them `surface`, `text`, `accent`, `control` and `focus`. Two themes are built in, `Theme::dark()` and `Theme::light()`, and the window follows the operating system's choice until you say otherwise. A third, `Theme::high_contrast()`, and its light twin, `Theme::high_contrast_light()`, take the place of either while the system's high-contrast setting is on.
 
 ```rust,ignore
 {{#include ../snippets/examples/tasks_theme.rs:view}}
@@ -12,7 +12,7 @@ Colours are not written into widgets. They are *tokens*, held by a `Theme`: 21 o
 
 `effects.set_theme(Theme::light())` changes the theme at run time. `AppOptions::theme` chooses what the window starts with and follows: `ThemeChoice::System` is the OS's light or dark preference, applied again when the OS switches, and `ThemeChoice::Fixed(theme)` is that theme whatever the OS prefers about light or dark.
 
-While the system asks for high contrast (a Windows contrast theme, GNOME's high-contrast setting), the host shows `Theme::high_contrast()` with a border round controls, your stylesheet's tokens on top. `effects.set_theme` does nothing then, and the window's own theme comes back when the setting ends. An app with a high-contrast look of its own calls `follow_system_high_contrast(false)` before `run`, or sets `GLASSMERE_SYSTEM_CONTRAST=off`.
+While the system asks for high contrast (a Windows contrast theme, GNOME's high-contrast setting), the host shows `Theme::high_contrast()`, or `Theme::high_contrast_light()` for a light contrast theme, with a border round controls, your stylesheet's tokens on top. `effects.set_theme` does nothing then, and the window's own theme comes back when the setting ends. An app with a high-contrast look of its own calls `follow_system_high_contrast(false)` before `run`, or sets `GLASSMERE_SYSTEM_CONTRAST=off`.
 
 ## Stylesheets
 

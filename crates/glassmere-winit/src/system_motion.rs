@@ -4,6 +4,17 @@
 //! keep the answer; its generation changes whenever the answer does, and the
 //! thread then wakes the event loop. Elsewhere there is no preference.
 
+/// What the system's high-contrast setting asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SystemContrast {
+    /// No contrast theme.
+    Off,
+    /// A contrast theme on a dark ground.
+    Dark,
+    /// A contrast theme on a light ground, such as High Contrast White.
+    Light,
+}
+
 #[cfg(all(
     unix,
     not(any(target_os = "macos", target_os = "ios", target_os = "android"))
@@ -23,6 +34,8 @@ pub(crate) use gsettings::{
     not(any(target_os = "macos", target_os = "ios", target_os = "android"))
 )))]
 mod elsewhere {
+    use super::SystemContrast;
+
     /// The generation of the answer and the answer itself.
     #[cfg(windows)]
     pub(crate) fn snapshot() -> (usize, Option<bool>) {
@@ -62,17 +75,22 @@ mod elsewhere {
 
     pub(crate) fn refresh_text(_wake: &crate::wakeup::WakeHandle) {}
 
-    /// Whether a contrast theme is on in Windows, read on the spot like the
-    /// animation setting.
+    /// Whether a contrast theme is on in Windows, and if so whether its window
+    /// colour is a light one, read on the spot like the animation setting.
     #[cfg(windows)]
-    pub(crate) fn contrast_snapshot() -> (usize, Option<bool>) {
-        (0, glassmere_win32::high_contrast())
+    pub(crate) fn contrast_snapshot() -> (usize, Option<SystemContrast>) {
+        let contrast = glassmere_win32::high_contrast().map(|on| match on {
+            false => SystemContrast::Off,
+            true if glassmere_win32::high_contrast_is_light() => SystemContrast::Light,
+            true => SystemContrast::Dark,
+        });
+        (0, contrast)
     }
 
     /// macOS has a setting, but reading it takes calls this crate does not
     /// make.
     #[cfg(not(windows))]
-    pub(crate) fn contrast_snapshot() -> (usize, Option<bool>) {
+    pub(crate) fn contrast_snapshot() -> (usize, Option<SystemContrast>) {
         (0, None)
     }
 

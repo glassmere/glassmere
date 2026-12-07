@@ -113,7 +113,8 @@ pub enum Placement {
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 /// Which theme a window starts with and follows. While the system asks for
-/// high contrast, either is replaced by `Theme::high_contrast`, see
+/// high contrast, either is replaced by `Theme::high_contrast` or, for a light
+/// contrast theme, `Theme::high_contrast_light`, see
 /// [`follow_system_high_contrast`].
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
@@ -213,8 +214,12 @@ pub fn follow_system_reduced_motion(follow: bool) {
 /// By default they do, where the framework can read it: on Windows, when a
 /// contrast theme is on, and on Linux and the BSDs where `gsettings` reports
 /// `org.gnome.desktop.a11y.interface high-contrast`. macOS is not read. While
-/// the system asks for it, a window shows [`Theme::high_contrast`] in place of
-/// its own theme, with the tokens of an installed stylesheet on top, and
+/// the system asks for it, a window shows [`Theme::high_contrast`], or
+/// [`Theme::high_contrast_light`] when the system's contrast theme is a light
+/// one (on Windows, the window colour of the system's colours; elsewhere
+/// `org.gnome.desktop.interface color-scheme`, light unless it is
+/// `prefer-dark`), in place of its own theme, with the tokens of an installed
+/// stylesheet on top, and
 /// `Context::high_contrast` is true, which gives controls a border;
 /// `Effects::set_theme` does not change the theme until the setting ends. On
 /// Linux and the BSDs reading it starts the `gsettings` tool, on a background

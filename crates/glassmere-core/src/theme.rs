@@ -163,13 +163,14 @@ impl Theme {
         }
     }
 
-    /// The high-contrast theme, dark like Windows' own: black and white with
-    /// yellow links and a cyan focus ring, text at 7:1 or better on every
-    /// background and the groove, the knob and the focus ring at 3:1 or better
-    /// on the window. The host shows it in place of the application's theme
-    /// while the system asks for high contrast; see `follow_system_high_contrast`
-    /// in the winit host. Controls get a border while
-    /// [`Context::high_contrast`](crate::Context::high_contrast) is on.
+    /// The high-contrast theme, the dark one, like High Contrast Black in
+    /// Windows: black and white with yellow links and a cyan focus ring, text
+    /// at 7:1 or better on every background and the groove, the knob and the
+    /// focus ring at 3:1 or better on the window. The host shows it in place
+    /// of the application's theme while the system asks for high contrast;
+    /// see `follow_system_high_contrast` in the winit host. Controls get a
+    /// border while [`Context::high_contrast`](crate::Context::high_contrast)
+    /// is on.
     #[must_use]
     pub fn high_contrast() -> Self {
         Self {
@@ -206,10 +207,12 @@ impl Theme {
     }
 
     /// The light variant of [`Theme::high_contrast`]: white and black with
-    /// dark blue links. The host does not pick it, since the system does not
-    /// say which a contrast theme is; an application sets it with
-    /// `Effects::set_theme`, which shows the colours only: the border round
-    /// controls comes with [`Context::high_contrast`](crate::Context::high_contrast).
+    /// dark blue links. The host shows it, in place of the dark one, while the
+    /// system's contrast theme is a light one (see
+    /// `follow_system_high_contrast` in the winit host); an application can
+    /// also set it with `Effects::set_theme`, which shows the colours only: the
+    /// border round controls comes with
+    /// [`Context::high_contrast`](crate::Context::high_contrast).
     #[must_use]
     pub fn high_contrast_light() -> Self {
         Self {
