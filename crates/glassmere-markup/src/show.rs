@@ -378,13 +378,9 @@ impl<M: 'static> Shower<'_, M> {
                 let step = self.number(element, "step").unwrap_or(1.0);
                 let value = self.current(element, "value").number().unwrap_or(minimum);
                 boxed(ui, style, |ui| {
-                    ui.slider(
-                        text,
-                        value.clamp(minimum, maximum),
-                        minimum..=maximum,
-                        step,
-                        move |value| send(value.into()),
-                    );
+                    ui.slider(text, value, minimum..=maximum, step, move |value| {
+                        send(value.into())
+                    });
                 });
             }
             "input" => {
