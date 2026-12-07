@@ -1633,22 +1633,9 @@ fn identical_whole_frames_repeat_exactly() {
     assert!(kept.stats().glyphs > 0);
 }
 
-#[test]
-#[expect(
-    clippy::too_many_lines,
-    reason = "to be split, see docs/architecture.md"
-)]
-fn a_changed_input_gets_its_own_buffer() {
-    let spans = |edit: fn(&mut [TextSpan])| {
-        let mut spans = vec![TextSpan::new("ab"), TextSpan::new("c")];
-        edit(&mut spans);
-        spans
-    };
-    let rich = |spans: &[TextSpan]| rich_at(2.0, spans, &wrapped(|_| {}), 40.0);
-    let styled = |style: &TextStyle, width: f32| styled_at(2.0, "ab ab ab", style, width);
-    let base_style = wrapped(|_| {});
-    // Each case is a text, then the same with one input changed.
-    let cases: Vec<(&str, Primitive, Primitive)> = vec![
+/// Each case is a text, then the same with one input changed.
+fn plain_cases() -> Vec<(&'static str, Primitive, Primitive)> {
+    vec![
         (
             "plain text",
             text_at(2.0, "ab", 14.0),
@@ -1664,6 +1651,14 @@ fn a_changed_input_gets_its_own_buffer() {
             text_at(2.0, "ab", 1.0),
             text_at(2.0, "ab", 0.5),
         ),
+    ]
+}
+
+/// The same for styled text.
+fn styled_cases() -> Vec<(&'static str, Primitive, Primitive)> {
+    let styled = |style: &TextStyle, width: f32| styled_at(2.0, "ab ab ab", style, width);
+    let base_style = wrapped(|_| {});
+    vec![
         (
             "styled text",
             styled(&base_style, 40.0),
@@ -1739,6 +1734,19 @@ fn a_changed_input_gets_its_own_buffer() {
             styled(&base_style, 1.0),
             styled(&base_style, 0.25),
         ),
+    ]
+}
+
+/// The same for rich text, and for a text that changes its kind.
+fn rich_cases() -> Vec<(&'static str, Primitive, Primitive)> {
+    let spans = |edit: fn(&mut [TextSpan])| {
+        let mut spans = vec![TextSpan::new("ab"), TextSpan::new("c")];
+        edit(&mut spans);
+        spans
+    };
+    let rich = |spans: &[TextSpan]| rich_at(2.0, spans, &wrapped(|_| {}), 40.0);
+    let base_style = wrapped(|_| {});
+    vec![
         (
             "rich text, text of a span",
             rich(&spans(|_| {})),
@@ -1794,7 +1802,14 @@ fn a_changed_input_gets_its_own_buffer() {
             styled_at(2.0, "abc", &base_style, 40.0),
             rich(&spans(|_| {})),
         ),
-    ];
+    ]
+}
+
+#[test]
+fn a_changed_input_gets_its_own_buffer() {
+    let mut cases = plain_cases();
+    cases.extend(styled_cases());
+    cases.extend(rich_cases());
     for (name, base, changed) in cases {
         let mut kept = renderer();
         for primitive in [&base, &changed, &base, &base, &changed, &changed] {
