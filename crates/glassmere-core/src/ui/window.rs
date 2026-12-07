@@ -13,6 +13,7 @@ use alloc::vec::Vec;
 /// The size of the caption buttons [`Ui::window_buttons_with`] draws. The
 /// default is 46 logical pixels wide and 30 tall.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[must_use]
 pub struct WindowButtons {
     pub(crate) width: f32,
     pub(crate) height: crate::Length,
@@ -64,6 +65,7 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// whether it has the keyboard focus, as it set them before this
     /// declaration.
     #[track_caller]
+    #[must_use]
     pub fn window(&self) -> crate::WindowInfo {
         self.context.window_info()
     }
@@ -71,6 +73,7 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// The tree as the previous frame left it: bounds, hit testing and
     /// snapshots of what was declared then. Nothing declared in this view is
     /// in it yet.
+    #[must_use]
     pub fn context(&self) -> &'a crate::Context {
         self.context
     }
@@ -78,6 +81,7 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// The window's logical size, which is what `Ui::resize_frame` places
     /// its grips by.
     #[track_caller]
+    #[must_use]
     pub fn window_size(&self) -> glassmere_scene::Size {
         self.context.size()
     }

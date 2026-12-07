@@ -137,7 +137,7 @@ impl App for Nothing {
 
 #[test]
 fn the_snippets_do_what_the_guide_says() {
-    boxed_style_fields();
+    let _style = boxed_style_fields();
     assert_eq!(describe(Role::Button), "a button");
     let (options, semantics, text) = literals();
     assert_eq!(options.title, "My app");

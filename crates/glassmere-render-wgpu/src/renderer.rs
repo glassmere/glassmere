@@ -61,6 +61,7 @@ impl Renderer {
     /// The driver allocator's figures for the whole device, where the backend
     /// has such an allocator; show it beside `RenderStats::memory`, which is
     /// this renderer alone.
+    #[must_use]
     pub fn driver_memory(device: &wgpu::Device) -> Option<DriverMemory> {
         let report = device.generate_allocator_report()?;
         Some(DriverMemory {

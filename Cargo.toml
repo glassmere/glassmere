@@ -88,6 +88,8 @@ unsafe_code = "forbid"
 
 [workspace.lints.clippy]
 all = "warn"
+must_use_candidate = "warn"
+return_self_not_must_use = "warn"
 
 [profile.dev]
 debug = 1

@@ -79,6 +79,7 @@ impl IcuFormat {
 
     /// The locale tag this format was made for: the text given to
     /// [`IcuFormat::new`] with each `_` replaced by `-`.
+    #[must_use]
     pub fn locale(&self) -> &str {
         &self.locale
     }

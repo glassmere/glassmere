@@ -17,6 +17,7 @@ use glassmere_scene::{Primitive, Scene};
 /// `Collapsible::new("Advanced")`; the label is written in the header and is
 /// its accessible name.
 #[derive(Clone, Debug, Default)]
+#[must_use]
 pub struct Collapsible {
     label: String,
     style: Option<Style>,

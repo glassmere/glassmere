@@ -101,6 +101,7 @@ fn load() -> Option<(Option<SavedWindow>, String)> {
 /// process was started by the development runner after a restart. An `App`
 /// reads it itself, before `run`, as `counter.rs` does; the runner only passes
 /// the file on.
+#[must_use]
 pub fn saved_state() -> Option<String> {
     load().map(|(_, state)| state)
 }

@@ -204,6 +204,7 @@ impl Default for Context {
 
 impl Context {
     /// An empty context with the dark theme and one root node.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }

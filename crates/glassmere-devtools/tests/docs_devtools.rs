@@ -129,7 +129,7 @@ fn recorder_is_bounded() {
 #[cfg(debug_assertions)]
 #[should_panic(expected = "recorder capacity must be positive")]
 fn zero_capacity_panics_in_debug() {
-    Recorder::new(0);
+    let _recorder = Recorder::new(0);
 }
 
 /// A GPU time is stored on the newest record with the frame number it comes

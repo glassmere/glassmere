@@ -28,6 +28,7 @@ impl Path {
     /// The point the next segment starts from: where the last one ended, or
     /// the start of the subpath after a `close`. `None` while the path has no
     /// point, such as an empty one.
+    #[must_use]
     pub fn current_point(&self) -> Option<Point> {
         let mut start = None;
         let mut current = None;

@@ -33,6 +33,7 @@ pub enum TooltipPlacement {
 /// Hover and focus help for a widget; see [`Ui::tooltip_with`](crate::Ui::tooltip_with).
 /// Text alone converts into one, so `ui.tooltip_with("Save")` works.
 #[derive(Clone, Debug, Default, PartialEq)]
+#[must_use]
 pub struct Tooltip {
     pub(crate) text: String,
     pub(crate) placement: TooltipPlacement,

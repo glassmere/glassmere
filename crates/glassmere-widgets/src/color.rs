@@ -43,6 +43,7 @@ pub const DEFAULT_SWATCHES: [Color; 12] = [
 /// `ui.color_picker("Accent", ..)` is the short form of
 /// `ColorPicker::new("Accent")`.
 #[derive(Clone, Debug, PartialEq)]
+#[must_use]
 pub struct ColorPicker {
     label: String,
     alpha: bool,

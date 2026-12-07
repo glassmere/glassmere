@@ -43,6 +43,7 @@ pub struct Dial {
 }
 
 impl Dial {
+    #[must_use]
     pub fn new(value: f64) -> Self {
         Self {
             value: value.clamp(0.0, 1.0),
@@ -50,6 +51,7 @@ impl Dial {
         }
     }
 
+    #[must_use]
     pub fn value(&self) -> f64 {
         self.value
     }

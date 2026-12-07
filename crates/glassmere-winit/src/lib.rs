@@ -128,6 +128,7 @@ impl DirectionChoice {
     /// The direction to lay out with: the one chosen, or for `Auto` the one
     /// `locale_direction` gives for the OS locale, left-to-right when the
     /// locale cannot be read.
+    #[must_use]
     pub fn resolve(self) -> glassmere_core::Direction {
         match self {
             Self::Ltr => glassmere_core::Direction::Ltr,
@@ -141,6 +142,7 @@ impl DirectionChoice {
 }
 
 /// Direction of a BCP 47 locale such as `he-IL` or `ar`, by its language.
+#[must_use]
 pub fn locale_direction(locale: &str) -> glassmere_core::Direction {
     let language = locale
         .split(['-', '_'])
@@ -346,6 +348,7 @@ pub struct AppOptions {
 
 impl AppOptions {
     /// `app_id`, or the executable's file name when it is not set.
+    #[must_use]
     pub fn resolved_app_id(&self) -> String {
         self.app_id
             .clone()

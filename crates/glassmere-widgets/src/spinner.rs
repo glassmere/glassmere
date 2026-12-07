@@ -23,6 +23,7 @@ use glassmere_scene::{Color, Primitive, Rect, Scene};
 /// `Spinner::new("Loading")`; the label is what a screen reader announces,
 /// and is not drawn.
 #[derive(Clone, Debug, Default)]
+#[must_use]
 pub struct Spinner {
     label: String,
     style: Option<Style>,

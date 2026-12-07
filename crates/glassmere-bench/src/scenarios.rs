@@ -26,6 +26,7 @@ fn form(change: Change) -> Box<dyn Step> {
 }
 
 /// Every scenario, in the order they are listed and run.
+#[must_use]
 pub fn scenarios() -> Vec<Scenario> {
     vec![
         Scenario {

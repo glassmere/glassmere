@@ -116,6 +116,7 @@ impl StyleSheet {
     /// The style of the class called `name`, or `None` when the sheet has no
     /// such class. A nested block `&.selected` in `card` is the class
     /// `card.selected`.
+    #[must_use]
     pub fn class(&self, name: &str) -> Option<&Style> {
         self.classes.get(name)
     }
@@ -147,6 +148,7 @@ impl StyleSheet {
     }
 
     /// The sheet's base theme, or `current`, with the sheet's tokens applied.
+    #[must_use]
     pub fn apply_to(&self, current: &Theme) -> Theme {
         let mut theme = self.theme.clone().unwrap_or_else(|| current.clone());
         for (name, color) in &self.tokens {

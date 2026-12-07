@@ -46,6 +46,7 @@ pub enum DragPayload {
 }
 impl DragPayload {
     /// The [`DropKind`] a drop target must accept to receive this payload.
+    #[must_use]
     pub fn kind(&self) -> DropKind {
         match self {
             Self::Text(_) => DropKind::Text,

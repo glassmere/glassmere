@@ -5,6 +5,7 @@ use super::*;
 
 impl Style {
     /// Fills unset text properties from the parent's resolved values.
+    #[must_use]
     pub fn resolve_text(&self, inherited: &ResolvedText) -> ResolvedText {
         ResolvedText {
             foreground: self.foreground.unwrap_or(inherited.foreground),
@@ -57,6 +58,7 @@ impl ResolvedText {
     /// font size and family, regular weight, no italic, aligned to the start, a
     /// line height of 1.4, no letter spacing, left to right and no forced
     /// paragraph direction.
+    #[must_use]
     pub fn from_theme(theme: &Theme) -> Self {
         Self {
             foreground: theme.text,
@@ -73,6 +75,7 @@ impl ResolvedText {
     }
 
     /// Whether the reading direction is right to left.
+    #[must_use]
     pub fn rtl(&self) -> bool {
         self.direction == Direction::Rtl
     }
@@ -85,6 +88,7 @@ impl ResolvedText {
 
     /// The text style for shaping a run with these properties, wrapped as
     /// `wrap` says.
+    #[must_use]
     pub fn text_style(&self, wrap: TextWrap) -> TextStyle {
         TextStyle {
             font_size: self.font_size,

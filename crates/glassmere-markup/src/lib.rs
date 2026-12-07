@@ -136,6 +136,7 @@ impl std::error::Error for MarkupError {}
 /// What [`Markup::show_with`] does besides showing.
 #[derive(Clone, Debug, Default)]
 #[non_exhaustive]
+#[must_use]
 pub struct ShowOptions {
     /// The element to draw a ring around, by [`Element::id`].
     pub selected: Option<usize>,
@@ -229,18 +230,21 @@ impl Markup {
 
     /// The values of the file's `data` block: what it is previewed with, and
     /// a starting point for the application's own.
+    #[must_use]
     pub fn defaults(&self) -> &Values {
         &self.defaults
     }
 
     /// The top-level elements, conditions and loops. Components are not
     /// among them.
+    #[must_use]
     pub fn nodes(&self) -> &[Node] {
         &self.nodes
     }
 
     /// The element with this [`Element::id`], wherever it is, components
     /// included.
+    #[must_use]
     pub fn element(&self, id: usize) -> Option<&Element> {
         fn find(nodes: &[Node], id: usize) -> Option<&Element> {
             nodes.iter().find_map(|node| match node {
@@ -293,6 +297,7 @@ impl Markup {
 
     /// The names the file reads from [`Values`]: the first part of every
     /// path that is not a loop variable or a component's parameter.
+    #[must_use]
     pub fn references(&self) -> BTreeSet<String> {
         let mut names = BTreeSet::new();
         references(&self.nodes, &mut Vec::new(), &mut names);

@@ -76,6 +76,7 @@ pub struct EmbeddedRenderer {
 
 impl EmbeddedRenderer {
     /// A renderer that sets text in `fonts`.
+    #[must_use]
     pub fn new(fonts: FontSet, options: RenderOptions) -> Self {
         Self {
             fonts,
@@ -90,6 +91,7 @@ impl EmbeddedRenderer {
 
     /// A measurer for the fonts this renderer draws with. Lay a scene out with
     /// it and the text fits where it is painted.
+    #[must_use]
     pub fn measurer(&self) -> EmbeddedMeasurer {
         EmbeddedMeasurer::new(self.fonts)
     }

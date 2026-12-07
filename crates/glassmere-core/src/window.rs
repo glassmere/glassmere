@@ -43,6 +43,7 @@ impl ResizeEdge {
     ];
 
     /// A short name, which is also the key each grip is declared under.
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Self::North => "north",
@@ -87,6 +88,7 @@ pub const ZOOM_STEPS: [f32; 13] = [
 /// The zoom one step in from `zoom`, bigger when `bigger`: the next of
 /// [`ZOOM_STEPS`], or the last one at either end. A zoom that is not a
 /// finite number steps from 1.0, as `Context::set_zoom` takes it to be.
+#[must_use]
 pub fn zoom_step(zoom: f32, bigger: bool) -> f32 {
     let zoom = if zoom.is_finite() { zoom } else { 1.0 };
     if bigger {
@@ -211,6 +213,7 @@ pub struct Launch {
 impl Launch {
     /// A launch with these arguments, run in `directory`. `files` are the
     /// arguments that, joined to `directory`, exist.
+    #[must_use]
     pub fn new(args: alloc::vec::Vec<std::ffi::OsString>, directory: std::path::PathBuf) -> Self {
         let files = args
             .iter()

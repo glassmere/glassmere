@@ -26,6 +26,7 @@ pub struct Paint {
 
 impl Paint {
     /// A `Paint` that overrides only the opacity, 0..=1.
+    #[must_use]
     pub fn opacity(opacity: f32) -> Self {
         Self {
             opacity: Some(opacity),
@@ -33,6 +34,7 @@ impl Paint {
         }
     }
     /// A `Paint` that overrides only the transform.
+    #[must_use]
     pub fn transform(transform: Transform) -> Self {
         Self {
             transform: Some(transform),
@@ -40,6 +42,7 @@ impl Paint {
         }
     }
     /// A `Paint` that overrides only the background colour.
+    #[must_use]
     pub fn background(color: Color) -> Self {
         Self {
             background: Some(color),
@@ -47,6 +50,7 @@ impl Paint {
         }
     }
     /// A `Paint` that overrides only the foreground colour.
+    #[must_use]
     pub fn foreground(color: Color) -> Self {
         Self {
             foreground: Some(color),
@@ -149,6 +153,7 @@ impl Edges {
     pub const ZERO: Self = Self::all(0.0);
 
     /// The same on every side.
+    #[must_use]
     pub const fn all(value: f32) -> Self {
         Self {
             top: value,
@@ -159,6 +164,7 @@ impl Edges {
     }
 
     /// `horizontal` on the left and right, `vertical` on the top and bottom.
+    #[must_use]
     pub const fn xy(horizontal: f32, vertical: f32) -> Self {
         Self {
             top: vertical,
@@ -169,6 +175,7 @@ impl Edges {
     }
 
     /// In the order CSS gives them: top, right, bottom, left.
+    #[must_use]
     pub const fn new(top: f32, right: f32, bottom: f32, left: f32) -> Self {
         Self {
             top,
@@ -211,6 +218,7 @@ pub enum TextOverflow {
 /// click, as a browser does, except in widgets that take typed text, which
 /// always show it.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[must_use]
 pub struct FocusRing {
     /// Stroke width in logical pixels. Zero or less draws no ring.
     pub width: f32,
@@ -256,6 +264,7 @@ impl FocusRing {
 /// A ramp of colours filling a node. `from` and `to` are in the node's own
 /// units, where (0, 0) is its top left corner and (1, 1) its bottom right.
 #[derive(Clone, Debug, PartialEq)]
+#[must_use]
 pub struct Gradient {
     /// Where the ramp starts, in the node's own units: (0, 0) is its top left
     /// corner and (1, 1) its bottom right. For a radial gradient, the centre.
@@ -313,6 +322,7 @@ impl Gradient {
 
 /// A blurred rounded rectangle behind a node, or inside its edges.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[must_use]
 pub struct Shadow {
     /// The colour of the shadow, with its own alpha.
     pub color: Color,

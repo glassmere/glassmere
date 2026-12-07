@@ -375,6 +375,7 @@ impl core::fmt::Debug for Store {
 
 impl Store {
     /// An empty store.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -409,12 +410,14 @@ impl Store {
     /// Bumps on every change to a signal, so a view can ask in one
     /// comparison whether anything at all has moved. It also passes straight
     /// to `Ui::memo` as the state of a subtree.
+    #[must_use]
     pub fn version(&self) -> u64 {
         self.0.version.get()
     }
 
     /// Every value, in the order they were created, with what each one read
     /// when it last computed.
+    #[must_use]
     pub fn graph(&self) -> Vec<GraphNode> {
         self.0
             .slots
@@ -497,6 +500,7 @@ impl<T> Signal<T> {
     }
 
     /// Bumps on every change. Hashable state for `Ui::memo`.
+    #[must_use]
     pub fn version(&self) -> u64 {
         self.store.version_of(self.id)
     }
@@ -558,6 +562,7 @@ impl<T> Memo<T> {
 
     /// Bumps whenever it recomputes, which is what makes it hashable state
     /// for `Ui::memo`. Computes first, so it answers about the value now.
+    #[must_use]
     pub fn version(&self) -> u64 {
         self.refresh();
         self.store.version_of(self.id)

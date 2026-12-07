@@ -59,6 +59,7 @@ impl SyntectHighlighter {
     /// or `Rust`, matched without regard to case; an unknown language
     /// highlights as plain text. The theme is `base16-ocean.dark` when `dark`
     /// is true and `InspiredGitHub` when it is false.
+    #[must_use]
     pub fn new(language: &str, dark: bool) -> Self {
         let theme = if dark {
             "base16-ocean.dark"
@@ -69,6 +70,7 @@ impl SyntectHighlighter {
     }
 
     /// `None` when the theme name is not one of `themes()`.
+    #[must_use]
     pub fn with_theme(language: &str, theme: &str) -> Option<Self> {
         let theme = themes().themes.get(theme)?;
         let mut highlighter = Self {
@@ -105,11 +107,13 @@ impl SyntectHighlighter {
     }
 
     /// The name of the language in use, such as `Rust`.
+    #[must_use]
     pub fn language(&self) -> &'static str {
         &syntaxes().syntaxes()[self.syntax].name
     }
 
     /// The names of every bundled language, `Plain Text` included.
+    #[must_use]
     pub fn languages() -> Vec<&'static str> {
         syntaxes()
             .syntaxes()

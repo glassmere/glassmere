@@ -118,6 +118,7 @@ impl Default for CpuRenderer {
 
 impl CpuRenderer {
     /// A renderer with a default `TextSystem`.
+    #[must_use]
     pub fn new() -> Self {
         Self::with_text_system(TextSystem::default())
     }

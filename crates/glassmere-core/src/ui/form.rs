@@ -21,6 +21,7 @@ use alloc::vec::Vec;
 /// );
 /// ```
 #[derive(Clone, Debug, Default, PartialEq)]
+#[must_use]
 pub struct FormField {
     pub(crate) label: String,
     pub(crate) help: Option<String>,

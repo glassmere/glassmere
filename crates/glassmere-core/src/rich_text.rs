@@ -5,6 +5,7 @@ use glassmere_scene::Color;
 
 /// One run of a rich text block. Font size and wrapping belong to the block.
 #[derive(Clone, Debug, Default, PartialEq)]
+#[must_use]
 pub struct RichRun {
     /// The text of the run.
     pub text: String,
@@ -82,6 +83,7 @@ impl RichRun {
 /// A block of runs, built fluently:
 /// `RichText::new().text("See ").link("the docs", "https://…").text(".")`.
 #[derive(Clone, Debug, Default, PartialEq)]
+#[must_use]
 pub struct RichText {
     /// The runs in order. They share one paragraph: the text is the runs' text
     /// joined.
@@ -122,6 +124,7 @@ impl RichText {
         self.run(RichRun::new(text).link(target))
     }
     /// The text without any styling.
+    #[must_use]
     pub fn plain(&self) -> String {
         self.runs.iter().map(|run| run.text.as_str()).collect()
     }

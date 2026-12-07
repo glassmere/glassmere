@@ -52,6 +52,7 @@ impl Tab {
     }
 
     /// Sets the picture before the label.
+    #[must_use]
     pub fn icon(mut self, icon: crate::Icon) -> Self {
         self.icon = Some(icon);
         self
@@ -74,6 +75,7 @@ pub struct TabStyle {
 impl TabStyle {
     /// A tab style from the style of every tab and the style of the selected
     /// one.
+    #[must_use]
     pub fn new(tab: Style, active: Style) -> Self {
         Self { tab, active }
     }

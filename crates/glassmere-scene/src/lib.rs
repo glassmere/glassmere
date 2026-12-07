@@ -52,6 +52,7 @@ pub struct Size {
 
 impl Size {
     /// A size of `width` by `height` logical pixels. Usable in constants.
+    #[must_use]
     pub const fn new(width: f32, height: f32) -> Self {
         Self { width, height }
     }
@@ -74,6 +75,7 @@ pub struct Rect {
 
 impl Rect {
     /// The rectangle moved by `offset`, with the same size.
+    #[must_use]
     pub fn translated(self, offset: Point) -> Self {
         Self {
             x: self.x + offset.x,
@@ -85,6 +87,7 @@ impl Rect {
     /// The smallest rectangle that contains both. A rectangle with no width or
     /// height still counts by its position, so the union with an empty one can be
     /// larger than the other rectangle.
+    #[must_use]
     pub fn union(self, other: Self) -> Self {
         let x = self.x.min(other.x);
         let y = self.y.min(other.y);
@@ -99,6 +102,7 @@ impl Rect {
     /// Whether `p` is inside the rectangle. The left and top edges are inside, the
     /// right and bottom edges are not, so a rectangle with no width or no height
     /// contains no point.
+    #[must_use]
     pub fn contains(self, p: Point) -> bool {
         p.x >= self.x && p.y >= self.y && p.x < self.x + self.width && p.y < self.y + self.height
     }
@@ -107,6 +111,7 @@ impl Rect {
     /// edge, the result has no width, no height, or neither. Its `x` and `y` are
     /// still the larger of the two left edges and the larger of the two top
     /// edges.
+    #[must_use]
     pub fn intersect(self, other: Self) -> Self {
         let x = self.x.max(other.x);
         let y = self.y.max(other.y);
@@ -170,6 +175,7 @@ impl Color {
     pub const WHITE: Self = Self(255, 255, 255, 255);
 
     /// An opaque colour from its red, green and blue channels, each `0..=255`.
+    #[must_use]
     pub const fn rgb(r: u8, g: u8, b: u8) -> Self {
         Self(r, g, b, 255)
     }
@@ -177,6 +183,7 @@ impl Color {
     /// `#rrggbb`, or `#rrggbbaa` when not opaque. For the framework's own
     /// tools; not part of the public API.
     #[doc(hidden)]
+    #[must_use]
     pub fn hex(self) -> String {
         let Self(r, g, b, a) = self;
         if a == 255 {
@@ -190,6 +197,7 @@ impl Color {
     /// decoded from the sRGB encoding to linear values in `0.0..=1.0`, and alpha
     /// as `alpha / 255` with no transfer curve applied. The result is not
     /// premultiplied.
+    #[must_use]
     pub fn linear(self) -> [f32; 4] {
         let convert = |c: u8| {
             let c = f32::from(c) / 255.0;
@@ -209,6 +217,7 @@ impl Color {
 
     /// How bright the colour looks, as WCAG 2 defines relative luminance:
     /// `0.0` for black and `1.0` for white. Alpha is ignored.
+    #[must_use]
     pub fn relative_luminance(self) -> f32 {
         let [r, g, b, _] = self.linear();
         0.2126 * r + 0.7152 * g + 0.0722 * b
@@ -219,6 +228,7 @@ impl Color {
     /// 4.5 against its background (3.0 when large), and the parts of a control
     /// that show its state need 3.0. Alpha is ignored, so blend a translucent
     /// colour over what is under it first.
+    #[must_use]
     pub fn contrast_ratio(self, other: Color) -> f32 {
         let (a, b) = (self.relative_luminance(), other.relative_luminance());
         (a.max(b) + 0.05) / (a.min(b) + 0.05)
@@ -261,6 +271,7 @@ impl Affine {
     };
 
     /// A move by `x` to the right and `y` down, in logical pixels.
+    #[must_use]
     pub fn translate(x: f32, y: f32) -> Self {
         Self {
             e: x,
@@ -271,6 +282,7 @@ impl Affine {
 
     /// A scale by `x` horizontally and `y` vertically, about the origin. Negative
     /// values mirror.
+    #[must_use]
     pub fn scale(x: f32, y: f32) -> Self {
         Self {
             a: x,
@@ -280,6 +292,7 @@ impl Affine {
     }
 
     /// Clockwise rotation in degrees (y grows downward).
+    #[must_use]
     pub fn rotate(degrees: f32) -> Self {
         let (sin, cos) = degrees.to_radians().sin_cos();
         Self {
@@ -293,6 +306,7 @@ impl Affine {
     }
 
     /// `self` applied first, then `next`.
+    #[must_use]
     pub fn then(self, next: Self) -> Self {
         Self {
             a: next.a * self.a + next.c * self.b,
@@ -305,6 +319,7 @@ impl Affine {
     }
 
     /// The same transform applied around `pivot` instead of the origin.
+    #[must_use]
     pub fn about(self, pivot: Point) -> Self {
         Self::translate(-pivot.x, -pivot.y)
             .then(self)
@@ -312,6 +327,7 @@ impl Affine {
     }
 
     /// The point after the transform.
+    #[must_use]
     pub fn apply(self, point: Point) -> Point {
         Point {
             x: self.a * point.x + self.c * point.y + self.e,
@@ -321,6 +337,7 @@ impl Affine {
 
     /// Whether the transform changes nothing, within a tolerance of `1e-5` on each
     /// coefficient.
+    #[must_use]
     pub fn is_identity(self) -> bool {
         const EPSILON: f32 = 1e-5;
         (self.a - 1.0).abs() < EPSILON
@@ -521,6 +538,7 @@ pub struct GradientStop {
 impl Primitive {
     /// A copy moved by `offset`. A layer's transform is adjusted so that its content
     /// moves by the same amount.
+    #[must_use]
     pub fn translated(&self, offset: Point) -> Self {
         match self {
             Self::Quad {

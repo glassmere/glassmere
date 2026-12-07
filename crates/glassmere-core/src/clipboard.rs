@@ -38,6 +38,7 @@ impl Clip {
     /// A clip that carries only an image. A text form can be added with
     /// [`Clip::with_text`]; the winit host writes the image and not the text
     /// when the image has pixels and its `images` feature is on.
+    #[must_use]
     pub fn image(image: Image) -> Self {
         Self {
             image: Some(image),
@@ -55,18 +56,21 @@ impl Clip {
     }
 
     /// Sets the text form, replacing any text the clip already has.
+    #[must_use]
     pub fn with_text(mut self, text: impl Into<String>) -> Self {
         self.text = text.into();
         self
     }
 
     /// Sets the image, replacing any image the clip already has.
+    #[must_use]
     pub fn with_image(mut self, image: Image) -> Self {
         self.image = Some(image);
         self
     }
 
     /// The bytes of `format`, when that is what this clip carries.
+    #[must_use]
     pub fn bytes(&self, format: &str) -> Option<&[u8]> {
         self.custom
             .as_ref()
@@ -75,6 +79,7 @@ impl Clip {
     }
 
     /// Whether the clip has no text, no image and no custom bytes.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.text.is_empty() && self.image.is_none() && self.custom.is_none()
     }

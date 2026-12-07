@@ -20,6 +20,7 @@ use alloc::vec::Vec;
 /// ends with `..MenuItem::default()`, so that a later release can add a field
 /// without breaking it.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[must_use]
 pub struct MenuItem {
     /// The text of the item. A disabled item with an empty label and no hint is
     /// a separator.
@@ -121,6 +122,7 @@ impl MenuItem {
 
 /// Range, step and formatting of `Ui::number_input`.
 #[derive(Clone, Debug, PartialEq)]
+#[must_use]
 pub struct NumberOptions {
     /// Unbounded by default.
     pub min: f64,
@@ -238,6 +240,7 @@ impl NumberOptions {
 
     /// Clamps to the range, snaps to the step and drops floating-point dust:
     /// the result is rounded to nine decimal places before it is clamped.
+    #[must_use]
     pub fn constrain(&self, value: f64) -> f64 {
         let origin = if self.min.is_finite() { self.min } else { 0.0 };
         if !value.is_finite() {
@@ -259,6 +262,7 @@ impl NumberOptions {
 
     /// Plain notation: no grouping and a decimal point. Widgets show numbers
     /// in the locale installed on their context instead; see `format_in`.
+    #[must_use]
     pub fn format(&self, value: f64) -> String {
         format!(
             "{}{}",
@@ -288,6 +292,7 @@ impl NumberOptions {
 
     /// The constrained number in `text`, which may carry the suffix and use a
     /// decimal comma; `None` when it is not a number.
+    #[must_use]
     pub fn parse(&self, text: &str) -> Option<f64> {
         let text = text.trim();
         let text = text
@@ -685,6 +690,7 @@ pub(crate) struct PopupState {
 
 /// `value` clamped to `min..=max` and snapped to the nearest `step` from
 /// `min`; a value that is not finite is `min`.
+#[must_use]
 pub fn slider_value(value: f64, min: f64, max: f64, step: f64) -> f64 {
     let value = if value.is_finite() { value } else { min };
     if value <= min {
@@ -698,6 +704,7 @@ pub fn slider_value(value: f64, min: f64, max: f64, step: f64) -> f64 {
 
 /// How many decimals a slider's caption shows: as many as `step` has, so a
 /// step of 1 shows whole numbers and a step of 0.05 shows two, up to six.
+#[must_use]
 pub fn step_decimals(step: f64) -> usize {
     let mut scaled = step;
     for decimals in 0..6 {
@@ -712,6 +719,7 @@ pub fn step_decimals(step: f64) -> usize {
 /// Where a slider's track runs: along the bottom of its box, inset to leave
 /// room for the thumb at either end. The kernel maps a press on it to a
 /// value, and the slider paints on it.
+#[must_use]
 pub fn slider_track(bounds: glassmere_scene::Rect) -> glassmere_scene::Rect {
     glassmere_scene::Rect {
         x: bounds.x + 12.0,

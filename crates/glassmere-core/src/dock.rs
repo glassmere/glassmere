@@ -295,6 +295,7 @@ impl DockNode {
     }
     /// A horizontal split: `first` before `second`, which is `first` left of
     /// `second` in a left-to-right layout.
+    #[must_use]
     pub fn row(fraction: f32, first: Self, second: Self) -> Self {
         Self::Split {
             axis: Axis::Horizontal,
@@ -304,6 +305,7 @@ impl DockNode {
         }
     }
     /// A vertical split: `first` above `second`.
+    #[must_use]
     pub fn column(fraction: f32, first: Self, second: Self) -> Self {
         Self::Split {
             axis: Axis::Vertical,
@@ -429,6 +431,7 @@ fn quote(text: &str) -> String {
 impl DockLayout {
     /// A layout whose main dock holds `root`, with no floating groups and no
     /// detached windows.
+    #[must_use]
     pub fn new(root: DockNode) -> Self {
         Self {
             root: Some(root),
@@ -563,6 +566,7 @@ impl DockLayout {
     }
 
     /// Every panel id, main area first.
+    #[must_use]
     pub fn panels(&self) -> Vec<&str> {
         self.all_groups()
             .into_iter()
@@ -572,11 +576,13 @@ impl DockLayout {
 
     /// Whether the panel is anywhere in the layout: the main tree, a floating
     /// group or a detached window.
+    #[must_use]
     pub fn contains(&self, panel: &str) -> bool {
         self.panels().contains(&panel)
     }
 
     /// The ids sharing a tab group with `panel`, itself included.
+    #[must_use]
     pub fn group_of(&self, panel: &str) -> Option<&[String]> {
         self.all_groups()
             .into_iter()
@@ -585,6 +591,7 @@ impl DockLayout {
     }
 
     /// Where the panel currently is, or `None` when it is not in the layout.
+    #[must_use]
     pub fn place_of(&self, panel: &str) -> Option<DockPlace> {
         let has = |tabs: &DockTabs| tabs.panels.iter().any(|id| id == panel);
         let in_node = |node: &DockNode| {
@@ -606,6 +613,7 @@ impl DockLayout {
 
     /// The tab groups of one area in tab order; the main area's floating
     /// groups follow its tree.
+    #[must_use]
     pub fn groups_in(&self, area: DockArea) -> Vec<&[String]> {
         let mut groups = Vec::new();
         match area {
@@ -628,6 +636,7 @@ impl DockLayout {
     }
 
     /// The detached window with this id, if the layout has it.
+    #[must_use]
     pub fn window(&self, id: DockWindowId) -> Option<&DockWindow> {
         self.windows.iter().find(|window| window.id == id)
     }
@@ -936,6 +945,7 @@ impl DockLayout {
     /// Writes the layout in the text form that [`DockLayout::parse`] reads.
     /// For a normalized layout whose panel ids contain no line break, parsing
     /// the result gives back an equal layout.
+    #[must_use]
     pub fn to_text(&self) -> String {
         let mut out = String::from("dock v1\n");
         out.push_str("main {\n");

@@ -17,6 +17,7 @@ use model::{Month, WEEKS};
 /// A month to pick a day from. `ui.calendar("Departure", selected, Msg::Pick)`
 /// is the short form of `Calendar::new("Departure")`.
 #[derive(Clone, Debug, Default)]
+#[must_use]
 pub struct Calendar {
     pub(crate) label: String,
     pub(crate) style: Option<Style>,
@@ -72,6 +73,7 @@ impl Calendar {
 /// `ui.date_picker("Departure", value, Msg::Departure)` is the short form of
 /// `DatePicker::new("Departure")`.
 #[derive(Clone, Debug, Default)]
+#[must_use]
 pub struct DatePicker {
     pub(crate) label: String,
     pub(crate) style: Option<Style>,

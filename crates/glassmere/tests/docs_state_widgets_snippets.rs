@@ -551,7 +551,7 @@ mod compact {
             on_count,
         );
         // No buttons at all; the arrow keys and the wheel still step it.
-        NumberOptions::default().without_steppers();
+        let _no_steppers = NumberOptions::default().without_steppers();
         // The autocomplete's field.
         let _ = Autocomplete::<f64>::new().style(compact);
     }

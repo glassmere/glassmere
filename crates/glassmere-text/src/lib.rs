@@ -248,16 +248,19 @@ pub struct Font(std::sync::Arc<dyn AsRef<[u8]> + Send + Sync>);
 impl Font {
     /// A font compiled into the program, as `include_bytes!` gives it. The
     /// bytes are not copied.
+    #[must_use]
     pub fn from_static(bytes: &'static [u8]) -> Self {
         Self(std::sync::Arc::new(bytes))
     }
 
     /// A font read at run time, such as from a file next to the executable.
+    #[must_use]
     pub fn from_bytes(bytes: Vec<u8>) -> Self {
         Self(std::sync::Arc::new(bytes))
     }
 
     /// The font file's bytes.
+    #[must_use]
     pub fn bytes(&self) -> &[u8] {
         (*self.0).as_ref()
     }

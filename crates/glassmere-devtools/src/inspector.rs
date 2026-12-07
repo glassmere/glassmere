@@ -100,6 +100,7 @@ const ACCENT: Color = Color::rgb(103, 232, 206);
 
 impl Inspector {
     /// An inspector that opens on `tab`.
+    #[must_use]
     pub fn showing(tab: Tab) -> Self {
         Self {
             tab,
@@ -108,6 +109,7 @@ impl Inspector {
     }
 
     /// The node selected in the Tree and Accessibility tabs, if any.
+    #[must_use]
     pub fn selected(&self) -> Option<NodeId> {
         self.tree.selected().map(|id| NodeId(id.0))
     }
@@ -282,6 +284,7 @@ impl Inspector {
     /// scene: the damage regions and repainted nodes the toggles ask for, and an
     /// outline 2 logical pixels thick around the selected node whether or not
     /// they are on.
+    #[must_use]
     pub fn overlay(&self, model: &InspectorModel) -> Vec<Primitive> {
         let mut out = Vec::new();
         if self.show_damage {

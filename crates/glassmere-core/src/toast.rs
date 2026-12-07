@@ -34,6 +34,7 @@ pub enum ToastKind {
 /// with `..Toast::default()`, so that a later release can add a field without
 /// breaking it.
 #[derive(Clone, Debug, PartialEq)]
+#[must_use]
 pub struct Toast {
     /// What the toast says.
     pub text: String,

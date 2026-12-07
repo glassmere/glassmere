@@ -11,6 +11,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 /// What a command palette sends; see [`Ui::command_palette`].
+#[must_use]
 pub struct CommandPalette<M = ()> {
     on_query: Box<dyn Fn(String) -> M>,
     on_open: Option<Box<dyn Fn(bool) -> M>>,

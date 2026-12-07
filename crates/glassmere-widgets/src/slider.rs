@@ -20,6 +20,7 @@ use glassmere_scene::{Primitive, Rect, Scene};
 /// label is written above the track, and names each thumb as "Price minimum"
 /// and "Price maximum".
 #[derive(Clone, Debug, Default)]
+#[must_use]
 pub struct RangeSlider {
     label: String,
     style: Option<Style>,

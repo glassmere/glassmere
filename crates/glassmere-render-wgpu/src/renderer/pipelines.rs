@@ -12,6 +12,7 @@ impl Renderer {
     /// A renderer for targets of `format`, with a default `TextSystem`. Colours
     /// are drawn in linear light, which an sRGB `format` encodes; the desktop
     /// host picks the first sRGB surface format.
+    #[must_use]
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
         Self::with_text_system(device, queue, format, TextSystem::default())
     }

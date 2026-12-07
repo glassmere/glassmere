@@ -103,6 +103,7 @@ impl FluentMessages {
 
     /// Whether substituted arguments are wrapped in Unicode directional
     /// isolates (U+2068 before, U+2069 after). Off in a new `FluentMessages`.
+    #[must_use]
     pub fn isolating(mut self, isolating: bool) -> Self {
         for (_, bundle) in &mut self.chain {
             bundle.set_use_isolating(isolating);

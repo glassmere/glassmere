@@ -90,6 +90,7 @@ pub struct Theme {
 impl Theme {
     /// The dark theme, which `ThemeChoice::System` follows when the operating
     /// system is dark.
+    #[must_use]
     pub fn dark() -> Self {
         Self {
             name: "dark".into(),
@@ -126,6 +127,7 @@ impl Theme {
 
     /// The light theme, which `ThemeChoice::System` follows when the operating
     /// system is light.
+    #[must_use]
     pub fn light() -> Self {
         Self {
             name: "light".into(),

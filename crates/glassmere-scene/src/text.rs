@@ -222,6 +222,7 @@ impl TextGeometry {
     /// the end of its line. Any other offset, such as one inside a grapheme,
     /// gives the last stop in `carets`, and a block without any gives an empty
     /// rectangle.
+    #[must_use]
     pub fn caret(&self, byte: usize) -> Rect {
         self.carets
             .iter()
@@ -246,6 +247,7 @@ impl TextGeometry {
     /// line holds no grapheme: a point inside it, or nearer to it than to any
     /// grapheme, gives the start of that line. A block without graphemes gives
     /// the nearest caret stop.
+    #[must_use]
     pub fn hit(&self, point: Point) -> usize {
         let vertical =
             |y: f32, height: f32| (y - point.y).max(0.0) + (point.y - y - height).max(0.0);
@@ -309,6 +311,7 @@ impl TextGeometry {
     /// the trailing edge of the one that ends there for `Upstream`. Without a
     /// neighbour on the preferred side, the other side is used, and without
     /// either it is [`caret`](Self::caret).
+    #[must_use]
     pub fn caret_at(&self, byte: usize, affinity: Affinity) -> Rect {
         let after = self
             .clusters
@@ -331,6 +334,7 @@ impl TextGeometry {
     /// where the pointer went even at a direction boundary or a wrapped end:
     /// `Upstream` when the grapheme nearest to `point` among those that start or
     /// end at the returned offset ends there, `Downstream` otherwise.
+    #[must_use]
     pub fn hit_affinity(&self, point: Point) -> (usize, Affinity) {
         let byte = self.hit(point);
         let cluster = self
@@ -364,6 +368,7 @@ impl TextGeometry {
     /// the caret's line whose middle lies that way, with the affinity that
     /// keeps the caret drawn on that edge. `None` when no grapheme on the line
     /// lies that way.
+    #[must_use]
     pub fn visual_step(
         &self,
         byte: usize,
@@ -390,6 +395,7 @@ impl TextGeometry {
 
     /// The visual line a caret is drawn on: the one whose top is within half a
     /// pixel of the caret's, or `None` when there is none.
+    #[must_use]
     pub fn line_at(&self, byte: usize, affinity: Affinity) -> Option<&TextLine> {
         let caret = self.caret_at(byte, affinity);
         self.lines
@@ -401,6 +407,7 @@ impl TextGeometry {
     /// line. The start comes with `Downstream` and the end with `Upstream`, so
     /// that the end of a wrapped line is drawn on that line. Without such a
     /// line, `byte` and `affinity` come back unchanged.
+    #[must_use]
     pub fn line_edge(&self, byte: usize, affinity: Affinity, end: bool) -> (usize, Affinity) {
         match self.line_at(byte, affinity) {
             Some(line) if end => (line.bytes.end, Affinity::Upstream),
@@ -412,6 +419,7 @@ impl TextGeometry {
     /// Direction of the grapheme a caret belongs to (`Some(true)` for right to
     /// left), when its line mixes directions and the caret is therefore worth
     /// flagging. `None` when the line is all one direction.
+    #[must_use]
     pub fn mixed_direction(&self, byte: usize, affinity: Affinity) -> Option<bool> {
         let caret = self.caret_at(byte, affinity);
         let mut line = self.clusters_on(caret.y);
@@ -436,6 +444,7 @@ impl TextGeometry {
 
     /// One rectangle for each grapheme that overlaps `range`, in the order of
     /// `clusters` and not merged.
+    #[must_use]
     pub fn selection(&self, range: Range<usize>) -> Vec<Rect> {
         self.clusters
             .iter()
@@ -448,6 +457,7 @@ impl TextGeometry {
 /// One run of a rich text block. Unset properties fall back to the block's
 /// `TextStyle` and colour. Font size and wrapping are per block.
 #[derive(Clone, Debug, Default, PartialEq)]
+#[must_use]
 pub struct TextSpan {
     /// The text of the run.
     pub text: String,

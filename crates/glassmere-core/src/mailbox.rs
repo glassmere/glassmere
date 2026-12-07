@@ -74,6 +74,7 @@ impl<T> MessageSender<T> {
 
     /// Asks for a UI turn without sending anything, for a worker whose news
     /// is that it has stopped.
+    #[expect(clippy::must_use_candidate, reason = "called for its effect")]
     pub fn wake(&self) -> bool {
         (self.shared.wake)()
     }
@@ -88,6 +89,7 @@ impl<T> Mailbox<T> {
     /// one: a debug build panics on zero, and a release build takes one. When
     /// messages are left, it asks for another UI turn so they are not
     /// stranded.
+    #[must_use]
     pub fn drain(&self, limit: usize) -> Vec<T> {
         debug_assert!(limit > 0, "mailbox drain limit must be positive");
         let limit = limit.max(1);
@@ -102,6 +104,7 @@ impl<T> Mailbox<T> {
     }
 
     /// Messages sent and not yet drained.
+    #[must_use]
     pub fn pending(&self) -> usize {
         self.shared.pending.load(Ordering::Acquire)
     }

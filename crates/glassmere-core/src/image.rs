@@ -40,6 +40,7 @@ pub enum ImageTint {
 /// How `Ui::image` and `Ui::image_file` show an image: its accessible name,
 /// how it fits its box, its tint and its style.
 #[derive(Clone, Debug, Default, PartialEq)]
+#[must_use]
 pub struct ImageOptions {
     /// Accessible name. Empty marks the image as decorative: it reports as
     /// `Role::Group` instead of `Role::Image`.
@@ -98,6 +99,7 @@ impl ImageOptions {
 /// every view is a new icon each time, and the menu or tab that holds it is
 /// redrawn, and a native menu built again, on every frame.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[must_use]
 pub struct Icon {
     image: Image,
     tint: ImageTint,
@@ -120,11 +122,13 @@ impl Icon {
     }
 
     /// The image.
+    #[must_use]
     pub fn image(&self) -> &Image {
         &self.image
     }
 
     /// How the image is recoloured.
+    #[must_use]
     pub fn tint_mode(&self) -> ImageTint {
         self.tint
     }
@@ -145,6 +149,7 @@ pub enum ImageSource {
 /// An image painted over a node's background colour and under its content,
 /// across the node's whole bounds.
 #[derive(Clone, Debug, PartialEq)]
+#[must_use]
 pub struct BackgroundImage {
     /// Where the image comes from.
     pub source: ImageSource,

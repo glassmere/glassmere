@@ -59,6 +59,7 @@ fn theme(dark: bool) -> MenuTheme {
 /// Puts `menu` in the menu bar of `window`, dark or light as asked. `window`
 /// is a `HWND` as `raw-window-handle` reports it, of a window on the calling
 /// thread. `None` when Windows or muda would not take it.
+#[must_use]
 pub fn attach_menu(window: isize, menu: Menu, dark: bool) -> Option<MenuBar> {
     // SAFETY: `IsWindow` takes any value and says whether it is a window.
     if unsafe { IsWindow(window as HWND) } == 0 {

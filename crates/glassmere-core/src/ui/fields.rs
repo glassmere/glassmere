@@ -14,6 +14,7 @@ use alloc::vec::Vec;
 
 /// What an autocomplete field sends besides its edits; see
 /// [`Ui::autocomplete_with`].
+#[must_use]
 pub struct Autocomplete<M = ()> {
     on_pick: Option<Box<dyn Fn(usize) -> M>>,
     on_submit: Option<M>,
@@ -292,6 +293,7 @@ impl<'a, M: 'static> Ui<'a, M> {
 /// The entries of `candidates` that contain `typed`, ignoring case, at most
 /// `limit` of them; nothing for empty text. The simple source for
 /// `Ui::autocomplete`.
+#[must_use]
 pub fn suggest<'a>(typed: &str, candidates: &[&'a str], limit: usize) -> Vec<&'a str> {
     let typed = typed.trim().to_lowercase();
     if typed.is_empty() {

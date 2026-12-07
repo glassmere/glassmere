@@ -120,14 +120,17 @@ pub enum Track {
 
 impl Track {
     /// A [`Track::Repeat`] of `tracks`, `count` times.
+    #[must_use]
     pub fn repeat(count: u16, tracks: Vec<Track>) -> Self {
         Self::Repeat(count, tracks)
     }
     /// A [`Track::AutoFill`] of `tracks`.
+    #[must_use]
     pub fn auto_fill(tracks: Vec<Track>) -> Self {
         Self::AutoFill(tracks)
     }
     /// A [`Track::AutoFit`] of `tracks`.
+    #[must_use]
     pub fn auto_fit(tracks: Vec<Track>) -> Self {
         Self::AutoFit(tracks)
     }
@@ -169,6 +172,7 @@ pub struct GridArea {
 
 impl GridArea {
     /// The single cell at `column` and `row`, both counting from 1.
+    #[must_use]
     pub fn cell(column: u16, row: u16) -> Self {
         Self {
             column,
@@ -178,11 +182,13 @@ impl GridArea {
         }
     }
     /// Placed by auto-flow, covering the given number of tracks.
+    #[must_use]
     pub fn auto_span(column_span: u16, row_span: u16) -> Self {
         Self::span(0, 0, column_span, row_span)
     }
     /// An item starting at line `column` and `row` (1-based; 0 leaves that axis
     /// to auto-flow) and covering `column_span` columns and `row_span` rows.
+    #[must_use]
     pub fn span(column: u16, row: u16, column_span: u16, row_span: u16) -> Self {
         Self {
             column,

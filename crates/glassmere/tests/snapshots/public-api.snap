@@ -151,9 +151,9 @@ glassmere-core   const PropertyChoice::NAMES: &'static [&'static str]
 glassmere-core   const ResizeEdge::ALL: [Self; 8]
 glassmere-core   const Transform::IDENTITY: Self
 glassmere-core   const WindowId::MAIN: WindowId
-glassmere-core   const fn Edges::all(value: f32) -> Self
-glassmere-core   const fn Edges::new(top: f32, right: f32, bottom: f32, left: f32) -> Self
-glassmere-core   const fn Edges::xy(horizontal: f32, vertical: f32) -> Self
+glassmere-core   const fn Edges::all(value: f32) -> Self #[must_use]
+glassmere-core   const fn Edges::new(top: f32, right: f32, bottom: f32, left: f32) -> Self #[must_use]
+glassmere-core   const fn Edges::xy(horizontal: f32, vertical: f32) -> Self #[must_use]
 glassmere-core   const fn FocusRing::color(mut self, color: Color) -> Self
 glassmere-core   const fn FocusRing::inset(mut self, inset: f32) -> Self
 glassmere-core   const fn FocusRing::new(width: f32) -> Self
@@ -699,14 +699,14 @@ glassmere-core   fn App::window_closed(&mut self, _window: WindowId, _effects: &
 glassmere-core   fn AppBar::menu(mut self, menu: crate::Menu) -> Self
 glassmere-core   fn AppBar::new() -> Self
 glassmere-core   fn AppBar::title(mut self, title: impl Into<String>) -> Self
-glassmere-core   fn AppDriver::awaiting(&self) -> Vec<WindowId> [impl<M: Clone + 'static> AppDriver<M>]
+glassmere-core   fn AppDriver::awaiting(&self) -> Vec<WindowId> #[must_use] [impl<M: Clone + 'static> AppDriver<M>]
 glassmere-core   fn AppDriver::batch<A: App<Message = M>>(&mut self, app: &mut A, context: &mut Context) -> (usize, bool) [impl<M: Clone + 'static> AppDriver<M>]
 glassmere-core   fn AppDriver::batch_in<A: App<Message = M>>(&mut self, window: WindowId, app: &mut A, context: &mut Context) -> (usize, bool) [impl<M: Clone + 'static> AppDriver<M>]
 glassmere-core   fn AppDriver::close_requested<A: App<Message = M>>(&mut self, app: &mut A, window: WindowId) -> bool [impl<M: Clone + 'static> AppDriver<M>]
 glassmere-core   fn AppDriver::declare<A: App<Message = M>>(&mut self, app: &A, context: &mut Context, size: Size, measurer: &mut impl TextMeasurer, window: Option<WindowId>, pacing: &mut Pacing, messages: usize) -> FrameStats [impl<M: Clone + 'static> AppDriver<M>]
 glassmere-core   fn AppDriver::exiting<A: App<Message = M>>(&mut self, app: &mut A) [impl<M: Clone + 'static> AppDriver<M>]
 glassmere-core   fn AppDriver::frame<A: App<Message = M>>(&mut self, app: &mut A, context: &mut Context, size: Size, measurer: &mut impl TextMeasurer) -> FrameStats [impl<M: Clone + 'static> AppDriver<M>]
-glassmere-core   fn AppDriver::has_messages(&self) -> bool [impl<M: Clone + 'static> AppDriver<M>]
+glassmere-core   fn AppDriver::has_messages(&self) -> bool #[must_use] [impl<M: Clone + 'static> AppDriver<M>]
 glassmere-core   fn AppDriver::invalidate(&mut self) [impl<M: Clone + 'static> AppDriver<M>]
 glassmere-core   fn AppDriver::launched_again<A: App<Message = M>>(&mut self, app: &mut A, launch: crate::Launch) #[cfg(feature = "std")] [impl<M: Clone + 'static> AppDriver<M>]
 glassmere-core   fn AppDriver::new(wake: impl Fn() -> bool + Send + Sync + 'static) -> Self [impl<M: Clone + 'static> AppDriver<M>]
@@ -724,25 +724,25 @@ glassmere-core   fn BackgroundImage::fit(mut self, fit: ImageFit) -> Self
 glassmere-core   fn BackgroundImage::new(image: &Image) -> Self
 glassmere-core   fn BackgroundImage::slice(mut self, top: f32, right: f32, bottom: f32, left: f32) -> Self
 glassmere-core   fn BackgroundImage::tint(mut self, tint: ImageTint) -> Self
-glassmere-core   fn Block::is_empty(&self) -> bool
-glassmere-core   fn Block::len(&self) -> usize
-glassmere-core   fn Block::new(kind: BlockKind, text: &str) -> Self
-glassmere-core   fn Block::text(&self) -> String
+glassmere-core   fn Block::is_empty(&self) -> bool #[must_use]
+glassmere-core   fn Block::len(&self) -> usize #[must_use]
+glassmere-core   fn Block::new(kind: BlockKind, text: &str) -> Self #[must_use]
+glassmere-core   fn Block::text(&self) -> String #[must_use]
 glassmere-core   fn Button::enabled(mut self, enabled: bool) -> Self [impl<M> Button<M>]
 glassmere-core   fn Button::new(text: impl Into<String>) -> Self [impl<M> Button<M>]
 glassmere-core   fn Button::on_click(mut self, message: M) -> Self [impl<M> Button<M>]
 glassmere-core   fn Button::style(mut self, style: Style) -> Self [impl<M> Button<M>]
 glassmere-core   fn Cancel::cancel(&self) #[cfg(feature = "std")]
-glassmere-core   fn Cancel::cancelled(&self) -> bool #[cfg(feature = "std")]
-glassmere-core   fn Cancel::new() -> Self #[cfg(feature = "std")]
-glassmere-core   fn CellEditor::number(options: crate::NumberOptions) -> Self
-glassmere-core   fn Clip::bytes(&self, format: &str) -> Option<&[u8]>
+glassmere-core   fn Cancel::cancelled(&self) -> bool #[cfg(feature = "std")] #[must_use]
+glassmere-core   fn Cancel::new() -> Self #[cfg(feature = "std")] #[must_use]
+glassmere-core   fn CellEditor::number(options: crate::NumberOptions) -> Self #[must_use]
+glassmere-core   fn Clip::bytes(&self, format: &str) -> Option<&[u8]> #[must_use]
 glassmere-core   fn Clip::custom(format: impl Into<String>, bytes: Vec<u8>) -> Self
-glassmere-core   fn Clip::image(image: Image) -> Self
-glassmere-core   fn Clip::is_empty(&self) -> bool
+glassmere-core   fn Clip::image(image: Image) -> Self #[must_use]
+glassmere-core   fn Clip::is_empty(&self) -> bool #[must_use]
 glassmere-core   fn Clip::text(text: impl Into<String>) -> Self
-glassmere-core   fn Clip::with_image(mut self, image: Image) -> Self
-glassmere-core   fn Clip::with_text(mut self, text: impl Into<String>) -> Self
+glassmere-core   fn Clip::with_image(mut self, image: Image) -> Self #[must_use]
+glassmere-core   fn Clip::with_text(mut self, text: impl Into<String>) -> Self #[must_use]
 glassmere-core   fn ComboBox::new(label: impl Into<String>) -> Self
 glassmere-core   fn ComboBox::style(mut self, style: Style) -> Self
 glassmere-core   fn Command::checked(mut self, checked: bool) -> Self
@@ -798,7 +798,7 @@ glassmere-core   fn Context::memory(&self) -> MemoryReport
 glassmere-core   fn Context::menu_drawn(&self) -> bool
 glassmere-core   fn Context::minimize_button(&self) -> Option<Rect>
 glassmere-core   fn Context::missing_messages(&self) -> Vec<String>
-glassmere-core   fn Context::new() -> Self
+glassmere-core   fn Context::new() -> Self #[must_use]
 glassmere-core   fn Context::next_wake(&self) -> Option<Duration>
 glassmere-core   fn Context::node(&self, id: NodeId) -> Option<NodeSnapshot>
 glassmere-core   fn Context::node_count(&self) -> usize
@@ -860,13 +860,13 @@ glassmere-core   fn Context::watched_known(&self, path: &std::path::Path) -> boo
 glassmere-core   fn Context::watched_paths(&self) -> &[std::path::PathBuf] #[cfg(feature = "std")]
 glassmere-core   fn Context::withdraw_drag(&mut self) -> Option<DragPayload>
 glassmere-core   fn Context::zoom(&self) -> f32
-glassmere-core   fn Date::days_from(self, earlier: Date) -> i64 #[doc(hidden)]
-glassmere-core   fn Date::first_of_month(self) -> Date #[doc(hidden)]
-glassmere-core   fn Date::new(year: i32, month: u8, day: u8) -> Option<Date>
-glassmere-core   fn Date::normalized(self) -> Date #[doc(hidden)]
-glassmere-core   fn Date::plus_days(self, delta: i64) -> Date #[doc(hidden)]
-glassmere-core   fn Date::plus_months(self, delta: i32) -> Date #[doc(hidden)]
-glassmere-core   fn Date::weekday(&self) -> Weekday
+glassmere-core   fn Date::days_from(self, earlier: Date) -> i64 #[must_use] #[doc(hidden)]
+glassmere-core   fn Date::first_of_month(self) -> Date #[must_use] #[doc(hidden)]
+glassmere-core   fn Date::new(year: i32, month: u8, day: u8) -> Option<Date> #[must_use]
+glassmere-core   fn Date::normalized(self) -> Date #[must_use] #[doc(hidden)]
+glassmere-core   fn Date::plus_days(self, delta: i64) -> Date #[must_use] #[doc(hidden)]
+glassmere-core   fn Date::plus_months(self, delta: i32) -> Date #[must_use] #[doc(hidden)]
+glassmere-core   fn Date::weekday(&self) -> Weekday #[must_use]
 glassmere-core   fn DialogOptions::dismissible(mut self, dismissible: bool) -> Self
 glassmere-core   fn DialogOptions::modal(mut self, modal: bool) -> Self
 glassmere-core   fn DialogOptions::new(title: impl Into<String>) -> Self
@@ -897,35 +897,35 @@ glassmere-core   fn Dirty::union(self, other: Self) -> Self
 glassmere-core   fn DockLayout::activate(&mut self, panel: &str) -> bool
 glassmere-core   fn DockLayout::apply(&mut self, action: DockAction) -> bool
 glassmere-core   fn DockLayout::close(&mut self, panel: &str) -> bool
-glassmere-core   fn DockLayout::contains(&self, panel: &str) -> bool
-glassmere-core   fn DockLayout::group_of(&self, panel: &str) -> Option<&[String]>
-glassmere-core   fn DockLayout::groups_in(&self, area: DockArea) -> Vec<&[String]>
+glassmere-core   fn DockLayout::contains(&self, panel: &str) -> bool #[must_use]
+glassmere-core   fn DockLayout::group_of(&self, panel: &str) -> Option<&[String]> #[must_use]
+glassmere-core   fn DockLayout::groups_in(&self, area: DockArea) -> Vec<&[String]> #[must_use]
 glassmere-core   fn DockLayout::move_panel(&mut self, panel: &str, target: DockTarget) -> bool
-glassmere-core   fn DockLayout::new(root: DockNode) -> Self
+glassmere-core   fn DockLayout::new(root: DockNode) -> Self #[must_use]
 glassmere-core   fn DockLayout::normalize(&mut self)
-glassmere-core   fn DockLayout::panels(&self) -> Vec<&str>
+glassmere-core   fn DockLayout::panels(&self) -> Vec<&str> #[must_use]
 glassmere-core   fn DockLayout::parse(text: &str) -> Result<Self, DockLayoutError>
-glassmere-core   fn DockLayout::place_of(&self, panel: &str) -> Option<DockPlace>
+glassmere-core   fn DockLayout::place_of(&self, panel: &str) -> Option<DockPlace> #[must_use]
 glassmere-core   fn DockLayout::redock(&mut self, id: DockWindowId) -> bool
 glassmere-core   fn DockLayout::remove_window(&mut self, id: DockWindowId) -> Vec<String>
 glassmere-core   fn DockLayout::retain_panels(&mut self, mut keep: impl FnMut(&str) -> bool)
 glassmere-core   fn DockLayout::show(&mut self, panel: &str)
-glassmere-core   fn DockLayout::to_text(&self) -> String
-glassmere-core   fn DockLayout::window(&self, id: DockWindowId) -> Option<&DockWindow>
-glassmere-core   fn DockNode::column(fraction: f32, first: Self, second: Self) -> Self
-glassmere-core   fn DockNode::row(fraction: f32, first: Self, second: Self) -> Self
+glassmere-core   fn DockLayout::to_text(&self) -> String #[must_use]
+glassmere-core   fn DockLayout::window(&self, id: DockWindowId) -> Option<&DockWindow> #[must_use]
+glassmere-core   fn DockNode::column(fraction: f32, first: Self, second: Self) -> Self #[must_use]
+glassmere-core   fn DockNode::row(fraction: f32, first: Self, second: Self) -> Self #[must_use]
 glassmere-core   fn DockNode::tabs<S: Into<String>>(panels: impl IntoIterator<Item = S>) -> Self
 glassmere-core   fn DockPanel::new(id: impl Into<String>, title: impl Into<String>) -> Self
 glassmere-core   fn DockPanel::pinned(id: impl Into<String>, title: impl Into<String>) -> Self
-glassmere-core   fn DragPayload::kind(&self) -> DropKind
+glassmere-core   fn DragPayload::kind(&self) -> DropKind #[must_use]
 glassmere-core   fn DragSourceBuilder::new(label: impl Into<String>, payload: crate::DragPayload) -> Self [impl<M> DragSourceBuilder<M>]
 glassmere-core   fn DragSourceBuilder::on_drag_end(mut self, message: impl Fn(crate::DragOutcome) -> M + 'static) -> Self [impl<M> DragSourceBuilder<M>]
 glassmere-core   fn DropTargetBuilder::new(label: impl Into<String>, accepts: crate::DropKind) -> Self [impl<M> DropTargetBuilder<M>]
 glassmere-core   fn DropTargetBuilder::on_drop(mut self, message: impl Fn(crate::DragPayload) -> M + 'static) -> Self [impl<M> DropTargetBuilder<M>]
-glassmere-core   fn Easing::apply(self, t: f32) -> f32
-glassmere-core   fn Effect::fade(milliseconds: u64) -> Self
-glassmere-core   fn Effect::slide(x: f32, y: f32, milliseconds: u64) -> Self
-glassmere-core   fn Effect::zoom(factor: f32, milliseconds: u64) -> Self
+glassmere-core   fn Easing::apply(self, t: f32) -> f32 #[must_use]
+glassmere-core   fn Effect::fade(milliseconds: u64) -> Self #[must_use]
+glassmere-core   fn Effect::slide(x: f32, y: f32, milliseconds: u64) -> Self #[must_use]
+glassmere-core   fn Effect::zoom(factor: f32, milliseconds: u64) -> Self #[must_use]
 glassmere-core   fn Effects::cancel(&mut self, key: &str) #[cfg(feature = "std")] [impl<M: 'static> Effects<'_, M>]
 glassmere-core   fn Effects::channel<T: Send + 'static>(&mut self, capacity: usize, message: impl Fn(T) -> M + 'static) -> MessageSender<T> #[cfg(feature = "std")] [impl<M: 'static> Effects<'_, M>]
 glassmere-core   fn Effects::choose_files(&mut self, request: FileRequest, message: impl Fn(Vec<PathBuf>) -> M + 'static) #[cfg(feature = "std")] [impl<M: 'static> Effects<'_, M>]
@@ -937,7 +937,7 @@ glassmere-core   fn Effects::notify(&mut self, notification: Notification) [impl
 glassmere-core   fn Effects::open_window(&mut self, request: WindowRequest) -> WindowId [impl<M: 'static> Effects<'_, M>]
 glassmere-core   fn Effects::paste(&mut self, message: impl Fn(Clip) -> M + 'static) [impl<M: 'static> Effects<'_, M>]
 glassmere-core   fn Effects::request_focus(&mut self, key: impl Into<String>) [impl<M: 'static> Effects<'_, M>]
-glassmere-core   fn Effects::running(&self, key: &str) -> bool #[cfg(feature = "std")] [impl<M: 'static> Effects<'_, M>]
+glassmere-core   fn Effects::running(&self, key: &str) -> bool #[cfg(feature = "std")] #[must_use] [impl<M: 'static> Effects<'_, M>]
 glassmere-core   fn Effects::set_binding(&mut self, id: impl Into<String>, shortcut: Option<Shortcut>) [impl<M: 'static> Effects<'_, M>]
 glassmere-core   fn Effects::set_format(&mut self, format: Option<Box<dyn LocaleFormat>>) [impl<M: 'static> Effects<'_, M>]
 glassmere-core   fn Effects::set_messages(&mut self, messages: Option<Box<dyn Messages>>) [impl<M: 'static> Effects<'_, M>]
@@ -947,12 +947,12 @@ glassmere-core   fn Effects::spawn<T: Send + 'static>(&mut self, key: impl Into<
 glassmere-core   fn Effects::toast(&mut self, toast: Toast) [impl<M: 'static> Effects<'_, M>]
 glassmere-core   fn Effects::toast_with(&mut self, toast: Toast, message: impl Fn(ToastAction) -> M + 'static) [impl<M: 'static> Effects<'_, M>]
 glassmere-core   fn Effects::window_command(&mut self, command: WindowCommand) [impl<M: 'static> Effects<'_, M>]
-glassmere-core   fn EventArea::all() -> Self
-glassmere-core   fn EventArea::capturing(mut self) -> Self
-glassmere-core   fn EventArea::consuming(mut self) -> Self
-glassmere-core   fn EventArea::keyboard() -> Self
-glassmere-core   fn EventArea::pointer() -> Self
-glassmere-core   fn EventArea::scroll() -> Self
+glassmere-core   fn EventArea::all() -> Self #[must_use]
+glassmere-core   fn EventArea::capturing(mut self) -> Self #[must_use]
+glassmere-core   fn EventArea::consuming(mut self) -> Self #[must_use]
+glassmere-core   fn EventArea::keyboard() -> Self #[must_use]
+glassmere-core   fn EventArea::pointer() -> Self #[must_use]
+glassmere-core   fn EventArea::scroll() -> Self #[must_use]
 glassmere-core   fn FileRequest::directory(title: impl Into<String>) -> Self #[cfg(feature = "std")]
 glassmere-core   fn FileRequest::in_directory(mut self, directory: impl Into<PathBuf>) -> Self #[cfg(feature = "std")]
 glassmere-core   fn FileRequest::named(mut self, file_name: impl Into<String>) -> Self #[cfg(feature = "std")]
@@ -961,8 +961,8 @@ glassmere-core   fn FileRequest::open_many(title: impl Into<String>) -> Self #[c
 glassmere-core   fn FileRequest::save(title: impl Into<String>) -> Self #[cfg(feature = "std")]
 glassmere-core   fn FileRequest::with_filter(mut self, name: impl Into<String>, extensions: impl IntoIterator<Item = impl Into<String>>) -> Self #[cfg(feature = "std")]
 glassmere-core   fn FindState::apply<M: 'static>(&mut self, document: &mut TextDocument, op: TextOp, effects: &mut crate::Effects<'_, M>) #[cfg(feature = "std")]
-glassmere-core   fn FindState::error(&self) -> Option<&str> #[cfg(feature = "std")]
-glassmere-core   fn FindState::matches(&self) -> &[Range<usize>] #[cfg(feature = "std")]
+glassmere-core   fn FindState::error(&self) -> Option<&str> #[cfg(feature = "std")] #[must_use]
+glassmere-core   fn FindState::matches(&self) -> &[Range<usize>] #[cfg(feature = "std")] #[must_use]
 glassmere-core   fn FindState::refresh(&mut self, document: &TextDocument) #[cfg(feature = "std")]
 glassmere-core   fn FormField::error(mut self, error: impl Into<Option<String>>) -> Self
 glassmere-core   fn FormField::help(mut self, help: impl Into<String>) -> Self
@@ -970,7 +970,7 @@ glassmere-core   fn FormField::new(label: impl Into<String>) -> Self
 glassmere-core   fn FormField::required(mut self, required: bool) -> Self
 glassmere-core   fn GestureBuilder::new() -> Self [impl<M> GestureBuilder<M>]
 glassmere-core   fn GestureBuilder::on_gesture(mut self, message: impl Fn(crate::GestureResponse) -> M + 'static) -> Self [impl<M> GestureBuilder<M>]
-glassmere-core   fn GestureResponse::changed(&self) -> bool
+glassmere-core   fn GestureResponse::changed(&self) -> bool #[must_use]
 glassmere-core   fn GpuView::backdrop(mut self, color: glassmere_scene::Color) -> Self [impl<M> GpuView<M>]
 glassmere-core   fn GpuView::keyboard(mut self, keyboard: bool) -> Self [impl<M> GpuView<M>]
 glassmere-core   fn GpuView::label(mut self, label: impl Into<String>) -> Self [impl<M> GpuView<M>]
@@ -982,22 +982,22 @@ glassmere-core   fn Gradient::down(from: Color, to: Color) -> Self
 glassmere-core   fn Gradient::linear(from: (f32, f32), to: (f32, f32), start: Color, end: Color) -> Self
 glassmere-core   fn Gradient::radial(centre: Color, edge: Color) -> Self
 glassmere-core   fn Gradient::stops(mut self, stops: Vec<glassmere_scene::GradientStop>) -> Self
-glassmere-core   fn GridArea::auto_span(column_span: u16, row_span: u16) -> Self
-glassmere-core   fn GridArea::cell(column: u16, row: u16) -> Self
-glassmere-core   fn GridArea::span(column: u16, row: u16, column_span: u16, row_span: u16) -> Self
+glassmere-core   fn GridArea::auto_span(column_span: u16, row_span: u16) -> Self #[must_use]
+glassmere-core   fn GridArea::cell(column: u16, row: u16) -> Self #[must_use]
+glassmere-core   fn GridArea::span(column: u16, row: u16, column_span: u16, row_span: u16) -> Self #[must_use]
 glassmere-core   fn GridColumn::editor(mut self, editor: CellEditor) -> Self
 glassmere-core   fn GridColumn::filterable(mut self, filterable: bool) -> Self
 glassmere-core   fn GridColumn::new(label: impl Into<String>, width: f32) -> Self
 glassmere-core   fn GridColumn::sortable(mut self, sortable: bool) -> Self
-glassmere-core   fn GridColumns::arranged(&self, count: usize) -> Vec<usize>
+glassmere-core   fn GridColumns::arranged(&self, count: usize) -> Vec<usize> #[must_use]
 glassmere-core   fn GridColumns::hide(&mut self, count: usize, column: usize) -> bool
 glassmere-core   fn GridColumns::move_before(&mut self, count: usize, column: usize, before: Option<usize>)
 glassmere-core   fn GridColumns::reset(&mut self)
 glassmere-core   fn GridColumns::set_width(&mut self, column: usize, width: f32)
 glassmere-core   fn GridColumns::shift(&mut self, count: usize, column: usize, by: isize) -> bool
 glassmere-core   fn GridColumns::show_all(&mut self)
-glassmere-core   fn GridColumns::visible(&self, count: usize) -> Vec<usize>
-glassmere-core   fn GridColumns::width(&self, column: usize, default: f32) -> f32
+glassmere-core   fn GridColumns::visible(&self, count: usize) -> Vec<usize> #[must_use]
+glassmere-core   fn GridColumns::width(&self, column: usize, default: f32) -> f32 #[must_use]
 glassmere-core   fn GridModel::cell(&self, row: usize, column: usize) -> String
 glassmere-core   fn GridModel::columns(&self) -> &[GridColumn]
 glassmere-core   fn GridModel::filter(&mut self, filters: &[(usize, &str)]) -> bool (provided)
@@ -1005,23 +1005,23 @@ glassmere-core   fn GridModel::footer(&self) -> Vec<Vec<String>> (provided)
 glassmere-core   fn GridModel::set_cell(&mut self, row: usize, column: usize, value: CellValue) -> Result<(), String> (provided)
 glassmere-core   fn GridModel::sort(&mut self, column: usize, direction: SortDirection) -> bool
 glassmere-core   fn GridModel::value(&self, row: usize, column: usize) -> CellValue (provided)
-glassmere-core   fn GridState::applied_filters(&self) -> &[(usize, String)]
+glassmere-core   fn GridState::applied_filters(&self) -> &[(usize, String)] #[must_use]
 glassmere-core   fn GridState::apply(&mut self, message: &GridMsg)
 glassmere-core   fn GridState::refuse_edit(&mut self, row: ItemId, column: usize, message: impl Into<String>)
 glassmere-core   fn Highlighter::begin(&mut self, _document: &TextDocument) (provided)
 glassmere-core   fn Highlighter::highlight(&mut self, document: &TextDocument, line: usize) -> Vec<HighlightSpan>
 glassmere-core   fn Highlighter::pending(&self) -> bool (provided)
 glassmere-core   fn Highlighter::strings_and_comments(&mut self, _document: &TextDocument, _line: usize) -> Vec<Range<usize>> (provided)
-glassmere-core   fn Icon::image(&self) -> &Image
+glassmere-core   fn Icon::image(&self) -> &Image #[must_use]
 glassmere-core   fn Icon::new(image: Image) -> Self
 glassmere-core   fn Icon::tint(mut self, tint: ImageTint) -> Self
-glassmere-core   fn Icon::tint_mode(&self) -> ImageTint
+glassmere-core   fn Icon::tint_mode(&self) -> ImageTint #[must_use]
 glassmere-core   fn ImageOptions::fit(mut self, fit: ImageFit) -> Self
 glassmere-core   fn ImageOptions::new(alt: impl Into<String>) -> Self
 glassmere-core   fn ImageOptions::style(mut self, style: Style) -> Self
 glassmere-core   fn ImageOptions::tint(mut self, tint: ImageTint) -> Self
-glassmere-core   fn ItemOrder::ids(&self) -> &[ItemId]
-glassmere-core   fn ItemOrder::index_of(&self, id: ItemId) -> Option<usize>
+glassmere-core   fn ItemOrder::ids(&self) -> &[ItemId] #[must_use]
+glassmere-core   fn ItemOrder::index_of(&self, id: ItemId) -> Option<usize> #[must_use]
 glassmere-core   fn ItemOrder::new(ids: impl IntoIterator<Item = ItemId>) -> Result<Self, ModelError>
 glassmere-core   fn Keyframe::at(at: f32) -> Self
 glassmere-core   fn Keyframe::background(mut self, color: Color) -> Self
@@ -1031,7 +1031,7 @@ glassmere-core   fn Keyframe::transform(mut self, transform: Transform) -> Self
 glassmere-core   fn Label::new(text: impl Into<String>) -> Self
 glassmere-core   fn Label::selectable(mut self) -> Self
 glassmere-core   fn Label::style(mut self, style: Style) -> Self
-glassmere-core   fn Launch::new(args: alloc::vec::Vec<std::ffi::OsString>, directory: std::path::PathBuf) -> Self #[cfg(feature = "std")]
+glassmere-core   fn Launch::new(args: alloc::vec::Vec<std::ffi::OsString>, directory: std::path::PathBuf) -> Self #[cfg(feature = "std")] #[must_use]
 glassmere-core   fn Link::enabled(mut self, enabled: bool) -> Self [impl<M> Link<M>]
 glassmere-core   fn Link::new(text: impl Into<String>) -> Self [impl<M> Link<M>]
 glassmere-core   fn Link::on_click(mut self, message: M) -> Self [impl<M> Link<M>]
@@ -1048,21 +1048,21 @@ glassmere-core   fn ListModel::parent(&self, _id: ItemId) -> Option<ItemId> (pro
 glassmere-core   fn ListModel::row_heights(&self) -> Option<&RowHeights> (provided)
 glassmere-core   fn ListModel::set_expanded(&mut self, _id: ItemId, _expanded: bool) -> bool (provided)
 glassmere-core   fn ListState::reveal(&mut self, id: ItemId)
-glassmere-core   fn ListState::scroll_offset(&self) -> f32
+glassmere-core   fn ListState::scroll_offset(&self) -> f32 #[must_use]
 glassmere-core   fn ListState::scroll_to(&mut self, offset: f32)
 glassmere-core   fn ListState::select(&mut self, id: Option<ItemId>)
-glassmere-core   fn ListState::selected(&self) -> Option<ItemId>
+glassmere-core   fn ListState::selected(&self) -> Option<ItemId> #[must_use]
 glassmere-core   fn LocaleFormat::date(&self, date: Date, style: DateStyle) -> String
 glassmere-core   fn LocaleFormat::number(&self, value: f64, decimals: usize) -> String
 glassmere-core   fn LocaleFormat::parse_number(&self, text: &str) -> Option<f64>
 glassmere-core   fn LocaleFormat::time(&self, time: Time, seconds: bool) -> String
-glassmere-core   fn Mailbox::drain(&self, limit: usize) -> Vec<T> #[cfg(feature = "std")] [impl<T> Mailbox<T>]
-glassmere-core   fn Mailbox::pending(&self) -> usize #[cfg(feature = "std")] [impl<T> Mailbox<T>]
-glassmere-core   fn Marks::has(&self, mark: Mark) -> bool
+glassmere-core   fn Mailbox::drain(&self, limit: usize) -> Vec<T> #[cfg(feature = "std")] #[must_use] [impl<T> Mailbox<T>]
+glassmere-core   fn Mailbox::pending(&self) -> usize #[cfg(feature = "std")] #[must_use] [impl<T> Mailbox<T>]
+glassmere-core   fn Marks::has(&self, mark: Mark) -> bool #[must_use]
 glassmere-core   fn Memo::get(&self) -> T where T: Clone [impl<T> Memo<T>]
-glassmere-core   fn Memo::version(&self) -> u64 [impl<T> Memo<T>]
+glassmere-core   fn Memo::version(&self) -> u64 #[must_use] [impl<T> Memo<T>]
 glassmere-core   fn Memo::with<R>(&self, read: impl FnOnce(&T) -> R) -> R [impl<T> Memo<T>]
-glassmere-core   fn Menu::is_empty(&self) -> bool
+glassmere-core   fn Menu::is_empty(&self) -> bool #[must_use]
 glassmere-core   fn Menu::new(entries: impl IntoIterator<Item = MenuEntry>) -> Self
 glassmere-core   fn MenuEntry::submenu(label: impl Into<String>, entries: impl IntoIterator<Item = MenuEntry>) -> Self
 glassmere-core   fn MenuItem::checked(mut self, checked: bool) -> Self
@@ -1078,12 +1078,12 @@ glassmere-core   fn Messages::locale(&self) -> &str
 glassmere-core   fn Messages::text(&self, key: &str, args: &[(&str, MessageArg)]) -> Option<String>
 glassmere-core   fn Notification::new(title: impl Into<String>, body: impl Into<String>) -> Self
 glassmere-core   fn Notification::urgent(mut self) -> Self
-glassmere-core   fn NumberOptions::constrain(&self, value: f64) -> f64
+glassmere-core   fn NumberOptions::constrain(&self, value: f64) -> f64 #[must_use]
 glassmere-core   fn NumberOptions::decimals(mut self, decimals: usize) -> Self
 glassmere-core   fn NumberOptions::field_style(mut self, style: crate::Style) -> Self
-glassmere-core   fn NumberOptions::format(&self, value: f64) -> String
+glassmere-core   fn NumberOptions::format(&self, value: f64) -> String #[must_use]
 glassmere-core   fn NumberOptions::format_in(&self, context: &crate::Context, value: f64) -> String
-glassmere-core   fn NumberOptions::parse(&self, text: &str) -> Option<f64>
+glassmere-core   fn NumberOptions::parse(&self, text: &str) -> Option<f64> #[must_use]
 glassmere-core   fn NumberOptions::parse_in(&self, context: &crate::Context, text: &str) -> Option<f64>
 glassmere-core   fn NumberOptions::range(mut self, min: f64, max: f64) -> Self
 glassmere-core   fn NumberOptions::step(mut self, step: f64) -> Self
@@ -1092,11 +1092,11 @@ glassmere-core   fn NumberOptions::style(mut self, style: crate::Style) -> Self
 glassmere-core   fn NumberOptions::suffix(mut self, suffix: impl Into<String>) -> Self
 glassmere-core   fn NumberOptions::without_steppers(mut self) -> Self
 glassmere-core   fn Pacing::invalidate(&mut self)
-glassmere-core   fn Pacing::invalidated(&self) -> bool
-glassmere-core   fn Paint::background(color: Color) -> Self
-glassmere-core   fn Paint::foreground(color: Color) -> Self
-glassmere-core   fn Paint::opacity(opacity: f32) -> Self
-glassmere-core   fn Paint::transform(transform: Transform) -> Self
+glassmere-core   fn Pacing::invalidated(&self) -> bool #[must_use]
+glassmere-core   fn Paint::background(color: Color) -> Self #[must_use]
+glassmere-core   fn Paint::foreground(color: Color) -> Self #[must_use]
+glassmere-core   fn Paint::opacity(opacity: f32) -> Self #[must_use]
+glassmere-core   fn Paint::transform(transform: Transform) -> Self #[must_use]
 glassmere-core   fn PropertyChoice::from_index(index: usize) -> Self
 glassmere-core   fn PropertyChoice::index(&self) -> usize
 glassmere-core   fn PropertyGrid::bool(&mut self, name: &str, value: bool) [impl<M: 'static> PropertyGrid<'_, '_, M>]
@@ -1120,41 +1120,41 @@ glassmere-core   fn PropertyGridOptions::height(mut self, height: f32) -> Self
 glassmere-core   fn PropertyGridOptions::new(label: impl Into<String>) -> Self
 glassmere-core   fn PropertyGridOptions::style(mut self, style: Style) -> Self
 glassmere-core   fn PropertyGridState::apply(&mut self, message: &PropertyMsg)
-glassmere-core   fn ResizeEdge::name(self) -> &'static str
-glassmere-core   fn ResolvedText::from_theme(theme: &Theme) -> Self
-glassmere-core   fn ResolvedText::rtl(&self) -> bool
-glassmere-core   fn ResolvedText::text_style(&self, wrap: TextWrap) -> TextStyle
-glassmere-core   fn Response::focused(&self) -> bool
-glassmere-core   fn Response::hovered(&self) -> bool
-glassmere-core   fn Response::pressed(&self) -> bool
+glassmere-core   fn ResizeEdge::name(self) -> &'static str #[must_use]
+glassmere-core   fn ResolvedText::from_theme(theme: &Theme) -> Self #[must_use]
+glassmere-core   fn ResolvedText::rtl(&self) -> bool #[must_use]
+glassmere-core   fn ResolvedText::text_style(&self, wrap: TextWrap) -> TextStyle #[must_use]
+glassmere-core   fn Response::focused(&self) -> bool #[must_use]
+glassmere-core   fn Response::hovered(&self) -> bool #[must_use]
+glassmere-core   fn Response::pressed(&self) -> bool #[must_use]
 glassmere-core   fn Response::rebind(self, context: &Context) -> Response<'_> #[doc(hidden)]
-glassmere-core   fn RichDocument::anchor(&self) -> RichPosition
+glassmere-core   fn RichDocument::anchor(&self) -> RichPosition #[must_use]
 glassmere-core   fn RichDocument::apply(&mut self, op: RichOp)
 glassmere-core   fn RichDocument::apply_with<M: 'static>(&mut self, op: RichOp, effects: &mut crate::Effects<'_, M>)
 glassmere-core   fn RichDocument::backspace(&mut self, word: bool)
-glassmere-core   fn RichDocument::block_kind(&self) -> BlockKind
-glassmere-core   fn RichDocument::blocks(&self) -> &[Block]
-glassmere-core   fn RichDocument::can_redo(&self) -> bool
-glassmere-core   fn RichDocument::can_undo(&self) -> bool
-glassmere-core   fn RichDocument::cursor(&self) -> RichPosition
+glassmere-core   fn RichDocument::block_kind(&self) -> BlockKind #[must_use]
+glassmere-core   fn RichDocument::blocks(&self) -> &[Block] #[must_use]
+glassmere-core   fn RichDocument::can_redo(&self) -> bool #[must_use]
+glassmere-core   fn RichDocument::can_undo(&self) -> bool #[must_use]
+glassmere-core   fn RichDocument::cursor(&self) -> RichPosition #[must_use]
 glassmere-core   fn RichDocument::cut(&mut self) -> String
 glassmere-core   fn RichDocument::delete(&mut self, word: bool)
-glassmere-core   fn RichDocument::from_blocks(mut blocks: Vec<Block>) -> Self
-glassmere-core   fn RichDocument::from_markdown(text: &str) -> Self
-glassmere-core   fn RichDocument::has_selection(&self) -> bool
+glassmere-core   fn RichDocument::from_blocks(mut blocks: Vec<Block>) -> Self #[must_use]
+glassmere-core   fn RichDocument::from_markdown(text: &str) -> Self #[must_use]
+glassmere-core   fn RichDocument::has_selection(&self) -> bool #[must_use]
 glassmere-core   fn RichDocument::insert_text(&mut self, text: &str)
-glassmere-core   fn RichDocument::marks(&self) -> Marks
+glassmere-core   fn RichDocument::marks(&self) -> Marks #[must_use]
 glassmere-core   fn RichDocument::move_cursor(&mut self, motion: RichMotion, select: bool)
-glassmere-core   fn RichDocument::new() -> Self
+glassmere-core   fn RichDocument::new() -> Self #[must_use]
 glassmere-core   fn RichDocument::newline(&mut self)
 glassmere-core   fn RichDocument::plain_text(&self) -> String
 glassmere-core   fn RichDocument::redo(&mut self) -> bool
-glassmere-core   fn RichDocument::revision(&self) -> u64
+glassmere-core   fn RichDocument::revision(&self) -> u64 #[must_use]
 glassmere-core   fn RichDocument::select_all(&mut self)
 glassmere-core   fn RichDocument::select_block(&mut self, block: usize)
 glassmere-core   fn RichDocument::select_word(&mut self, position: RichPosition)
-glassmere-core   fn RichDocument::selected_text(&self) -> String
-glassmere-core   fn RichDocument::selection(&self) -> (RichPosition, RichPosition)
+glassmere-core   fn RichDocument::selected_text(&self) -> String #[must_use]
+glassmere-core   fn RichDocument::selection(&self) -> (RichPosition, RichPosition) #[must_use]
 glassmere-core   fn RichDocument::set_block_kind(&mut self, kind: BlockKind)
 glassmere-core   fn RichDocument::set_cursor(&mut self, position: RichPosition, select: bool)
 glassmere-core   fn RichDocument::set_link(&mut self, target: Option<&str>)
@@ -1175,33 +1175,33 @@ glassmere-core   fn RichText::code(self, text: impl Into<String>) -> Self
 glassmere-core   fn RichText::italic(self, text: impl Into<String>) -> Self
 glassmere-core   fn RichText::link(self, text: impl Into<String>, target: impl Into<String>) -> Self
 glassmere-core   fn RichText::new() -> Self
-glassmere-core   fn RichText::plain(&self) -> String
+glassmere-core   fn RichText::plain(&self) -> String #[must_use]
 glassmere-core   fn RichText::run(mut self, run: RichRun) -> Self
 glassmere-core   fn RichText::text(self, text: impl Into<String>) -> Self
-glassmere-core   fn RowHeights::get(&self, index: usize) -> Option<f32>
-glassmere-core   fn RowHeights::is_empty(&self) -> bool
-glassmere-core   fn RowHeights::len(&self) -> usize
+glassmere-core   fn RowHeights::get(&self, index: usize) -> Option<f32> #[must_use]
+glassmere-core   fn RowHeights::is_empty(&self) -> bool #[must_use]
+glassmere-core   fn RowHeights::len(&self) -> usize #[must_use]
 glassmere-core   fn RowHeights::new(rows: impl IntoIterator<Item = Option<f32>>) -> Self
 glassmere-core   fn RowHeights::set(&mut self, index: usize, height: Option<f32>)
-glassmere-core   fn Selection::caret(at: usize) -> Self
-glassmere-core   fn Selection::is_caret(self) -> bool
-glassmere-core   fn Selection::range(self) -> Range<usize>
+glassmere-core   fn Selection::caret(at: usize) -> Self #[must_use]
+glassmere-core   fn Selection::is_caret(self) -> bool #[must_use]
+glassmere-core   fn Selection::range(self) -> Range<usize> #[must_use]
 glassmere-core   fn Shadow::inset(mut self) -> Self
 glassmere-core   fn Shadow::lift(color: Color, blur: f32, down: f32) -> Self
 glassmere-core   fn Shadow::new(color: Color, blur: f32) -> Self
 glassmere-core   fn Shadow::spread(mut self, spread: f32) -> Self
-glassmere-core   fn Shortcut::describe(&self) -> String
-glassmere-core   fn Shortcut::primary(character: char) -> Self
+glassmere-core   fn Shortcut::describe(&self) -> String #[must_use]
+glassmere-core   fn Shortcut::primary(character: char) -> Self #[must_use]
 glassmere-core   fn Signal::get(&self) -> T where T: Clone [impl<T> Signal<T>]
 glassmere-core   fn Signal::set(&self, value: T) where T: PartialEq [impl<T> Signal<T>]
 glassmere-core   fn Signal::update(&self, change: impl FnOnce(&mut T)) [impl<T> Signal<T>]
-glassmere-core   fn Signal::version(&self) -> u64 [impl<T> Signal<T>]
+glassmere-core   fn Signal::version(&self) -> u64 #[must_use] [impl<T> Signal<T>]
 glassmere-core   fn Signal::with<R>(&self, read: impl FnOnce(&T) -> R) -> R [impl<T> Signal<T>]
-glassmere-core   fn Store::graph(&self) -> Vec<GraphNode>
+glassmere-core   fn Store::graph(&self) -> Vec<GraphNode> #[must_use]
 glassmere-core   fn Store::memo<T>(&self, name: impl Into<String>, compute: impl FnMut() -> T + 'static) -> Memo<T>
-glassmere-core   fn Store::new() -> Self
+glassmere-core   fn Store::new() -> Self #[must_use]
 glassmere-core   fn Store::signal<T>(&self, name: impl Into<String>, value: T) -> Signal<T>
-glassmere-core   fn Store::version(&self) -> u64
+glassmere-core   fn Store::version(&self) -> u64 #[must_use]
 glassmere-core   fn Style::align_content(mut self, value: Justify) -> Self
 glassmere-core   fn Style::align_items(mut self, value: Align) -> Self
 glassmere-core   fn Style::align_self(mut self, value: Align) -> Self
@@ -1240,7 +1240,7 @@ glassmere-core   fn Style::gradient(mut self, gradient: Gradient) -> Self
 glassmere-core   fn Style::grow(mut self, value: f32) -> Self
 glassmere-core   fn Style::height(mut self, value: Length) -> Self
 glassmere-core   fn Style::hidden(mut self, value: bool) -> Self
-glassmere-core   fn Style::inset(&self) -> f32
+glassmere-core   fn Style::inset(&self) -> f32 #[must_use]
 glassmere-core   fn Style::is_property(name: &str) -> bool
 glassmere-core   fn Style::italic(mut self, value: bool) -> Self
 glassmere-core   fn Style::justify_content(mut self, value: Justify) -> Self
@@ -1272,7 +1272,7 @@ glassmere-core   fn Style::opacity(mut self, value: f32) -> Self
 glassmere-core   fn Style::padding(mut self, value: f32) -> Self
 glassmere-core   fn Style::padding_sides(mut self, value: Edges) -> Self
 glassmere-core   fn Style::radius(mut self, value: f32) -> Self
-glassmere-core   fn Style::resolve_text(&self, inherited: &ResolvedText) -> ResolvedText
+glassmere-core   fn Style::resolve_text(&self, inherited: &ResolvedText) -> ResolvedText #[must_use]
 glassmere-core   fn Style::reverse(mut self, value: bool) -> Self
 glassmere-core   fn Style::row_gap(mut self, value: f32) -> Self
 glassmere-core   fn Style::rows(mut self, value: Vec<Track>) -> Self
@@ -1290,16 +1290,16 @@ glassmere-core   fn Style::width(mut self, value: Length) -> Self
 glassmere-core   fn Style::wrap(mut self, value: TextWrap) -> Self
 glassmere-core   fn Style::wrap_items(mut self, value: bool) -> Self
 glassmere-core   fn Style::z_index(mut self, value: i32) -> Self
-glassmere-core   fn StyleSheet::apply_to(&self, current: &Theme) -> Theme
-glassmere-core   fn StyleSheet::class(&self, name: &str) -> Option<&Style>
+glassmere-core   fn StyleSheet::apply_to(&self, current: &Theme) -> Theme #[must_use]
+glassmere-core   fn StyleSheet::class(&self, name: &str) -> Option<&Style> #[must_use]
 glassmere-core   fn StyleSheet::classes(&self) -> impl Iterator<Item = (&str, &Style)>
 glassmere-core   fn StyleSheet::insert(&mut self, name: impl Into<String>, style: Style)
 glassmere-core   fn StyleSheet::parse(text: &str) -> Result<Self, StyleSheetError>
 glassmere-core   fn StyleSheet::rebase(&mut self, directory: &std::path::Path) #[cfg(feature = "std")]
 glassmere-core   fn Tab::closable(label: impl Into<String>) -> Self
-glassmere-core   fn Tab::icon(mut self, icon: crate::Icon) -> Self
+glassmere-core   fn Tab::icon(mut self, icon: crate::Icon) -> Self #[must_use]
 glassmere-core   fn Tab::new(label: impl Into<String>) -> Self
-glassmere-core   fn TabStyle::new(tab: Style, active: Style) -> Self
+glassmere-core   fn TabStyle::new(tab: Style, active: Style) -> Self #[must_use]
 glassmere-core   fn TaskSender::cancelled(&self) -> bool #[cfg(feature = "std")] [impl<K: Clone, T> TaskSender<K, T>]
 glassmere-core   fn TaskSender::send(&self, value: T) -> Result<(), TrySendError<T>> #[cfg(feature = "std")] [impl<K: Clone, T> TaskSender<K, T>]
 glassmere-core   fn TaskSender::send_blocking(&self, value: T) -> Result<(), SendError<T>> #[cfg(feature = "std")] [impl<K: Clone, T> TaskSender<K, T>]
@@ -1326,7 +1326,7 @@ glassmere-core   fn TextDocument::cut(&mut self) -> String #[cfg(feature = "std"
 glassmere-core   fn TextDocument::delete(&mut self, word: bool) -> bool #[cfg(feature = "std")]
 glassmere-core   fn TextDocument::find_all(&self, query: &str, case_sensitive: bool, whole_word: bool) -> Vec<Range<usize>> #[cfg(feature = "std")]
 glassmere-core   fn TextDocument::find_all_regex(&self, pattern: &str, case_sensitive: bool) -> Result<Vec<Range<usize>>, String> #[cfg(feature = "std")]
-glassmere-core   fn TextDocument::from_text(text: &str) -> Self #[cfg(feature = "std")]
+glassmere-core   fn TextDocument::from_text(text: &str) -> Self #[cfg(feature = "std")] #[must_use]
 glassmere-core   fn TextDocument::indent(&mut self) -> bool #[cfg(feature = "std")]
 glassmere-core   fn TextDocument::insert(&mut self, text: &str) -> bool #[cfg(feature = "std")]
 glassmere-core   fn TextDocument::insert_paired(&mut self, text: &str) -> bool #[cfg(feature = "std")]
@@ -1339,7 +1339,7 @@ glassmere-core   fn TextDocument::mark_saved(&mut self) #[cfg(feature = "std")]
 glassmere-core   fn TextDocument::matching_bracket(&self, offset: usize) -> Option<(usize, usize)> #[cfg(feature = "std")]
 glassmere-core   fn TextDocument::matching_bracket_in(&self, offset: usize, quiet: &mut dyn FnMut(usize) -> Vec<Range<usize>>) -> Option<(usize, usize)> #[cfg(feature = "std")]
 glassmere-core   fn TextDocument::move_cursors(&mut self, motion: Motion, select: bool) #[cfg(feature = "std")]
-glassmere-core   fn TextDocument::new() -> Self #[cfg(feature = "std")]
+glassmere-core   fn TextDocument::new() -> Self #[cfg(feature = "std")] #[must_use]
 glassmere-core   fn TextDocument::newline(&mut self) -> bool #[cfg(feature = "std")]
 glassmere-core   fn TextDocument::offset(&self, line: usize, byte: usize) -> usize #[cfg(feature = "std")]
 glassmere-core   fn TextDocument::outdent(&mut self) -> bool #[cfg(feature = "std")]
@@ -1364,15 +1364,15 @@ glassmere-core   fn TextInput::password(mut self) -> Self [impl<M> TextInput<M>]
 glassmere-core   fn TextInput::password_with_reveal(mut self) -> Self [impl<M> TextInput<M>]
 glassmere-core   fn TextInput::placeholder(mut self, placeholder: impl Into<String>) -> Self [impl<M> TextInput<M>]
 glassmere-core   fn TextInput::style(mut self, style: Style) -> Self [impl<M> TextInput<M>]
-glassmere-core   fn TextSelection::range(self) -> Range<usize>
+glassmere-core   fn TextSelection::range(self) -> Range<usize> #[must_use]
 glassmere-core   fn TextSource::text(&self) -> String
 glassmere-core   fn TextSource::version(&self) -> u64
-glassmere-core   fn Theme::contrast_issues(&self) -> Vec<ContrastIssue>
-glassmere-core   fn Theme::dark() -> Self
-glassmere-core   fn Theme::light() -> Self
+glassmere-core   fn Theme::contrast_issues(&self) -> Vec<ContrastIssue> #[must_use]
+glassmere-core   fn Theme::dark() -> Self #[must_use]
+glassmere-core   fn Theme::light() -> Self #[must_use]
 glassmere-core   fn Theme::set_token(&mut self, name: &str, color: Color) -> bool
 glassmere-core   fn Theme::token(&self, name: &str) -> Option<Color>
-glassmere-core   fn Time::new(hour: u8, minute: u8, second: u8) -> Option<Time>
+glassmere-core   fn Time::new(hour: u8, minute: u8, second: u8) -> Option<Time> #[must_use]
 glassmere-core   fn Toast::action(mut self, label: impl Into<String>) -> Self
 glassmere-core   fn Toast::duration(mut self, duration: Duration) -> Self
 glassmere-core   fn Toast::error(text: impl Into<String>) -> Self
@@ -1387,13 +1387,13 @@ glassmere-core   fn Tooltip::delay(mut self, delay: Duration) -> Self
 glassmere-core   fn Tooltip::new(text: impl Into<String>) -> Self
 glassmere-core   fn Tooltip::placement(mut self, placement: TooltipPlacement) -> Self
 glassmere-core   fn Tooltip::style(mut self, style: Style) -> Self
-glassmere-core   fn Track::auto_fill(tracks: Vec<Track>) -> Self
-glassmere-core   fn Track::auto_fit(tracks: Vec<Track>) -> Self
-glassmere-core   fn Track::repeat(count: u16, tracks: Vec<Track>) -> Self
-glassmere-core   fn Transform::is_identity(&self) -> bool
-glassmere-core   fn Transform::rotate(degrees: f32) -> Self
-glassmere-core   fn Transform::scale(factor: f32) -> Self
-glassmere-core   fn Transform::translate(x: f32, y: f32) -> Self
+glassmere-core   fn Track::auto_fill(tracks: Vec<Track>) -> Self #[must_use]
+glassmere-core   fn Track::auto_fit(tracks: Vec<Track>) -> Self #[must_use]
+glassmere-core   fn Track::repeat(count: u16, tracks: Vec<Track>) -> Self #[must_use]
+glassmere-core   fn Transform::is_identity(&self) -> bool #[must_use]
+glassmere-core   fn Transform::rotate(degrees: f32) -> Self #[must_use]
+glassmere-core   fn Transform::scale(factor: f32) -> Self #[must_use]
+glassmere-core   fn Transform::translate(x: f32, y: f32) -> Self #[must_use]
 glassmere-core   fn Transition::delay(mut self, milliseconds: u64) -> Self
 glassmere-core   fn Transition::easing(mut self, easing: Easing) -> Self
 glassmere-core   fn Transition::new(milliseconds: u64) -> Self
@@ -1403,7 +1403,7 @@ glassmere-core   fn Tray::with_menu(mut self, menu: Menu) -> Self
 glassmere-core   fn TreeItem::icon(mut self, icon: crate::Icon) -> Self
 glassmere-core   fn TreeItem::new(id: ItemId, label: impl Into<String>) -> Self
 glassmere-core   fn TreeItem::parent(mut self, parent: ItemId) -> Self
-glassmere-core   fn TreeModel::item(&self, id: ItemId) -> Option<&TreeItem>
+glassmere-core   fn TreeModel::item(&self, id: ItemId) -> Option<&TreeItem> #[must_use]
 glassmere-core   fn TreeModel::new(items: Vec<TreeItem>) -> Result<Self, ModelError>
 glassmere-core   fn TreeModel::set_row_height(&mut self, id: ItemId, height: Option<f32>)
 glassmere-core   fn Ui::app_bar(&mut self, bar: AppBar) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
@@ -1423,7 +1423,7 @@ glassmere-core   fn Ui::command_menu(&mut self, label: impl Into<String>, menu: 
 glassmere-core   fn Ui::command_palette(&mut self, open: bool, query: &str, commands: &[crate::Command], palette: CommandPalette<M>) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::component<C: Component>(&mut self, style: Style, component: &C, f: impl Fn(C::Message) -> M + 'static) #[track_caller] [impl<M: 'static> Ui<'_, M>]
 glassmere-core   fn Ui::container(&mut self, style: Style, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
-glassmere-core   fn Ui::context(&self) -> &'a crate::Context [impl<'a, M: 'static> Ui<'a, M>]
+glassmere-core   fn Ui::context(&self) -> &'a crate::Context #[must_use] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::context_menu(&mut self, items: &[MenuItem], style: Style, on_pick: impl Fn(usize) -> M + 'static, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::control(&mut self, key: WidgetKey, kind: Kind, text: String, style: Style, control: Control) -> Response<'a> #[track_caller] #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::custom(&mut self, style: Style, widget: CustomWidget, on_click: M) -> Response<'a> #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
@@ -1436,14 +1436,14 @@ glassmere-core   fn Ui::drag_source(&mut self, style: Style, source: DragSourceB
 glassmere-core   fn Ui::drop_target(&mut self, style: Style, target: DropTargetBuilder<M>, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::enabled(&mut self, enabled: bool, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::event_area(&mut self, style: Style, area: AreaBuilder<M>, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
-glassmere-core   fn Ui::field_draft(&self, id: NodeId) -> Option<String> #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
-glassmere-core   fn Ui::field_state(&self, id: NodeId) -> Option<crate::tree::FieldState> #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
+glassmere-core   fn Ui::field_draft(&self, id: NodeId) -> Option<String> #[must_use] #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
+glassmere-core   fn Ui::field_state(&self, id: NodeId) -> Option<crate::tree::FieldState> #[must_use] #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::field_style() -> Style #[track_caller] #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::focus_scope(&mut self, scope: crate::FocusScope, style: Style, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::form_field(&mut self, field: impl Into<FormField>, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
-glassmere-core   fn Ui::format_date(&self, date: Date, style: DateStyle) -> String [impl<'a, M: 'static> crate::Ui<'a, M>]
-glassmere-core   fn Ui::format_number(&self, value: f64, decimals: usize) -> String [impl<'a, M: 'static> crate::Ui<'a, M>]
-glassmere-core   fn Ui::format_time(&self, time: Time, seconds: bool) -> String [impl<'a, M: 'static> crate::Ui<'a, M>]
+glassmere-core   fn Ui::format_date(&self, date: Date, style: DateStyle) -> String #[must_use] [impl<'a, M: 'static> crate::Ui<'a, M>]
+glassmere-core   fn Ui::format_number(&self, value: f64, decimals: usize) -> String #[must_use] [impl<'a, M: 'static> crate::Ui<'a, M>]
+glassmere-core   fn Ui::format_time(&self, time: Time, seconds: bool) -> String #[must_use] [impl<'a, M: 'static> crate::Ui<'a, M>]
 glassmere-core   fn Ui::gesture_area(&mut self, style: Style, gesture: GestureBuilder<M>, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::gpu_view(&mut self, style: Style, view: crate::GpuView<M>) -> Response<'a> #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::grid(&mut self, style: Style, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
@@ -1453,23 +1453,23 @@ glassmere-core   fn Ui::image_file(&mut self, path: impl AsRef<std::path::Path>,
 glassmere-core   fn Ui::keyed<R>(&mut self, key: impl Into<String>, content: impl FnOnce(&mut Ui<'a, M>) -> R) -> R #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::label(&mut self, label: impl Into<Label>) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::link(&mut self, link: impl Into<Link<M>>) -> Response<'a> #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
-glassmere-core   fn Ui::locale(&self) -> &str [impl<'a, M: 'static> crate::Ui<'a, M>]
+glassmere-core   fn Ui::locale(&self) -> &str #[must_use] [impl<'a, M: 'static> crate::Ui<'a, M>]
 glassmere-core   fn Ui::map<N: Clone + 'static>(&mut self, f: impl Fn(N) -> M + 'static, content: impl FnOnce(&mut Ui<'_, N>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
-glassmere-core   fn Ui::measure_text(&self, text: &str, style: &glassmere_scene::TextStyle) -> glassmere_scene::Size [impl<'a, M: 'static> Ui<'a, M>]
-glassmere-core   fn Ui::measure_text_wrapped(&self, text: &str, style: &glassmere_scene::TextStyle, width: f32) -> glassmere_scene::Size [impl<'a, M: 'static> Ui<'a, M>]
+glassmere-core   fn Ui::measure_text(&self, text: &str, style: &glassmere_scene::TextStyle) -> glassmere_scene::Size #[must_use] [impl<'a, M: 'static> Ui<'a, M>]
+glassmere-core   fn Ui::measure_text_wrapped(&self, text: &str, style: &glassmere_scene::TextStyle, width: f32) -> glassmere_scene::Size #[must_use] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::memo<S: core::hash::Hash>(&mut self, state: &S, style: Style, content: impl FnOnce(&mut Ui<'_, M>)) -> bool #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::menu(&mut self, label: impl Into<String>, items: &[MenuItem], on_pick: impl Fn(usize) -> M + 'static) -> Response<'a> #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::menu_bar(&mut self, menu: &crate::Menu) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::misuse(&mut self, message: String) #[track_caller] #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::next_key(&mut self) -> WidgetKey #[track_caller] #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
-glassmere-core   fn Ui::node_ref(&self, id: NodeId) -> Option<crate::widget_kind::NodeRef<'_>> #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
-glassmere-core   fn Ui::node_under(&self, path: &[(&WidgetKey, Kind)]) -> Option<NodeId> #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
+glassmere-core   fn Ui::node_ref(&self, id: NodeId) -> Option<crate::widget_kind::NodeRef<'_>> #[must_use] #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
+glassmere-core   fn Ui::node_under(&self, path: &[(&WidgetKey, Kind)]) -> Option<NodeId> #[must_use] #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::number_input(&mut self, label: impl Into<String>, value: f64, options: NumberOptions, on: impl Fn(f64) -> M + 'static) -> Response<'a> #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::observe(&mut self, store: &crate::Store) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
-glassmere-core   fn Ui::opened_files(&self) -> &[std::path::PathBuf] #[cfg(feature = "std")] #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
+glassmere-core   fn Ui::opened_files(&self) -> &[std::path::PathBuf] #[cfg(feature = "std")] #[must_use] #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::popover(&mut self, open: bool, options: PopoverOptions, on_open: impl Fn(bool) -> M + 'static, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::popup_children(&mut self, key: &WidgetKey, kind: Kind, items: &[MenuItem], selected: usize, menu: bool, width: Length) -> Vec<Element> #[track_caller] #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
-glassmere-core   fn Ui::popup_open(&self, owner: NodeId) -> bool #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
+glassmere-core   fn Ui::popup_open(&self, owner: NodeId) -> bool #[must_use] #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::property_grid(&mut self, state: &PropertyGridState, options: PropertyGridOptions, on: impl Fn(PropertyMsg) -> M + 'static, content: impl FnOnce(&mut PropertyGrid<'_, '_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::push(&mut self, element: Element) -> Response<'a> #[track_caller] #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::request_redraw(&mut self) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
@@ -1483,7 +1483,7 @@ glassmere-core   fn Ui::set_control(&mut self, control: Control) #[track_caller]
 glassmere-core   fn Ui::set_handler(&mut self, handler: crate::app::Handler<M>) #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::set_menu(&mut self, menu: crate::Menu) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::set_tray(&mut self, tray: Option<crate::Tray>) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
-glassmere-core   fn Ui::slider_number(&self, id: NodeId) -> Option<f64> #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
+glassmere-core   fn Ui::slider_number(&self, id: NodeId) -> Option<f64> #[must_use] #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::spacer(&mut self, style: Style) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::split(&mut self, ratio: f32, axis: Axis, options: SplitOptions, on: impl Fn(f32) -> M + 'static, first: impl FnOnce(&mut Ui<'_, M>), second: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::status_bar(&mut self, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
@@ -1494,17 +1494,17 @@ glassmere-core   fn Ui::tabs_styled(&mut self, selected: usize, tabs: &[Tab], st
 glassmere-core   fn Ui::text_area(&mut self, document: &TextDocument, options: CodeEditorOptions<'_>, on: impl Fn(TextOp) -> M + 'static) #[cfg(feature = "std")] #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::text_field(&mut self, key: WidgetKey, label: String, value: &str, placeholder: &str, mut style: Style, extra: FieldExtra) -> Response<'a> #[track_caller] #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::text_input(&mut self, input: impl Into<TextInput<M>>, value: &str, on_change: impl Fn(String) -> M + 'static) -> Response<'a> #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
-glassmere-core   fn Ui::text_style(&self) -> glassmere_scene::TextStyle [impl<'a, M: 'static> Ui<'a, M>]
-glassmere-core   fn Ui::theme(&self) -> &crate::Theme #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
+glassmere-core   fn Ui::text_style(&self) -> glassmere_scene::TextStyle #[must_use] [impl<'a, M: 'static> Ui<'a, M>]
+glassmere-core   fn Ui::theme(&self) -> &crate::Theme #[must_use] #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::title_bar(&mut self, style: Style, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
-glassmere-core   fn Ui::toast_sender(&self) -> ToastSender #[cfg(feature = "std")] #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
+glassmere-core   fn Ui::toast_sender(&self) -> ToastSender #[cfg(feature = "std")] #[must_use] #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::tool_button(&mut self, command: &crate::Command, message: M) -> Response<'a> #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::tool_separator(&mut self) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::toolbar(&mut self, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::tooltip(&mut self, text: impl Into<String>) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::tooltip_with(&mut self, tooltip: impl Into<Tooltip>) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
-glassmere-core   fn Ui::tr(&self, key: &str) -> String [impl<'a, M: 'static> crate::Ui<'a, M>]
-glassmere-core   fn Ui::tr_args(&self, key: &str, args: &[(&str, MessageArg)]) -> String [impl<'a, M: 'static> crate::Ui<'a, M>]
+glassmere-core   fn Ui::tr(&self, key: &str) -> String #[must_use] [impl<'a, M: 'static> crate::Ui<'a, M>]
+glassmere-core   fn Ui::tr_args(&self, key: &str, args: &[(&str, MessageArg)]) -> String #[must_use] [impl<'a, M: 'static> crate::Ui<'a, M>]
 glassmere-core   fn Ui::tree_view(&mut self, model: &impl ListModel, state: &ListState, options: VirtualListOptions, on: impl Fn(GridMsg) -> Msg + 'static) #[track_caller] [impl<'a, Msg: 'static> Ui<'a, Msg>]
 glassmere-core   fn Ui::tree_view_with<M: ListModel>(&mut self, model: &M, state: &ListState, options: VirtualListOptions, on: impl Fn(GridMsg) -> Msg + 'static, row: impl FnMut(&mut Ui<'_, Msg>, &M, usize, bool)) #[track_caller] [impl<'a, Msg: 'static> Ui<'a, Msg>]
 glassmere-core   fn Ui::virtual_list(&mut self, model: &impl ListModel, state: &ListState, options: VirtualListOptions, on: impl Fn(GridMsg) -> Msg + 'static) #[track_caller] [impl<'a, Msg: 'static> Ui<'a, Msg>]
@@ -1512,13 +1512,13 @@ glassmere-core   fn Ui::virtual_list_with<M: ListModel>(&mut self, model: &M, st
 glassmere-core   fn Ui::watched_bytes(&mut self, path: impl AsRef<std::path::Path>) -> Option<Arc<[u8]>> #[cfg(feature = "std")] #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::watched_text(&mut self, path: impl AsRef<std::path::Path>) -> Option<Arc<str>> #[cfg(feature = "std")] #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::widget<F>(&mut self, style: Style, widget: crate::WidgetBuilder<F, M>) -> Response<'a> where F: FnOnce(&crate::WidgetInput) -> CustomWidget #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
-glassmere-core   fn Ui::window(&self) -> crate::WindowInfo #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
+glassmere-core   fn Ui::window(&self) -> crate::WindowInfo #[must_use] #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::window_buttons(&mut self, on_command: impl Fn(crate::WindowCommand) -> M) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::window_buttons_with(&mut self, buttons: WindowButtons, on_command: impl Fn(crate::WindowCommand) -> M) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
-glassmere-core   fn Ui::window_size(&self) -> glassmere_scene::Size #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
-glassmere-core   fn Ui::zoom(&self) -> f32 [impl<'a, M: 'static> Ui<'a, M>]
+glassmere-core   fn Ui::window_size(&self) -> glassmere_scene::Size #[must_use] #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
+glassmere-core   fn Ui::zoom(&self) -> f32 #[must_use] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn VirtualListOptions::filling(mut self) -> Self
-glassmere-core   fn Weekday::index(self) -> usize #[doc(hidden)]
+glassmere-core   fn Weekday::index(self) -> usize #[must_use] #[doc(hidden)]
 glassmere-core   fn WidgetBuilder::new(build: F) -> Self where F: FnOnce(&WidgetInput) -> CustomWidget [impl<F, M> WidgetBuilder<F, M>]
 glassmere-core   fn WidgetBuilder::on_click(mut self, message: M) -> Self [impl<F, M> WidgetBuilder<F, M>]
 glassmere-core   fn WidgetBuilder::on_event(mut self, on_event: impl Fn(crate::UiEvent) -> Option<M> + 'static) -> Self [impl<F, M> WidgetBuilder<F, M>]
@@ -2015,9 +2015,9 @@ glassmere-core enum WindowCommand #[derive(Clone, Copy, Debug, Eq, PartialEq)] #
 glassmere-core fn app::bind<S, V, M>(set: impl Fn(&mut S, V) + Clone + 'static) -> impl Fn(V) -> M + 'static where S: 'static, V: Clone + 'static, M: From<Action<S>>
 glassmere-core fn app::change<S: 'static, M: From<Action<S>>>(change: impl Fn(&mut S) + 'static) -> M
 glassmere-core fn message_channel<T>(capacity: usize, wake: impl Fn() -> bool + Send + Sync + 'static) -> (MessageSender<T>, Mailbox<T>) #[cfg(feature = "std")]
-glassmere-core fn suggest<'a>(typed: &str, candidates: &[&'a str], limit: usize) -> Vec<&'a str>
-glassmere-core fn text_matches(cell: &str, filter: &str) -> bool
-glassmere-core fn zoom_step(zoom: f32, bigger: bool) -> f32
+glassmere-core fn suggest<'a>(typed: &str, candidates: &[&'a str], limit: usize) -> Vec<&'a str> #[must_use]
+glassmere-core fn text_matches(cell: &str, filter: &str) -> bool #[must_use]
+glassmere-core fn zoom_step(zoom: f32, bigger: bool) -> f32 #[must_use]
 glassmere-core impl ::core::fmt::Binary for Dirty
 glassmere-core impl ::core::fmt::LowerHex for Dirty
 glassmere-core impl ::core::fmt::Octal for Dirty
@@ -2137,28 +2137,28 @@ glassmere-core impl<T> core::fmt::Debug for Memo<T>
 glassmere-core impl<T> core::fmt::Debug for Signal<T>
 glassmere-core mod app
 glassmere-core mod kernel #[doc(hidden)]
-glassmere-core struct Animation #[derive(Clone, Debug, PartialEq)]
-glassmere-core struct AppBar #[derive(Clone, Debug, Default)] (private fields)
+glassmere-core struct Animation #[derive(Clone, Debug, PartialEq)] #[must_use]
+glassmere-core struct AppBar #[derive(Clone, Debug, Default)] #[must_use] (private fields)
 glassmere-core struct AppDriver<M: 'static> (private fields)
-glassmere-core struct AreaBuilder<M = ()> (private fields)
+glassmere-core struct AreaBuilder<M = ()> #[must_use] (private fields)
 glassmere-core struct AutoEdges #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-glassmere-core struct Autocomplete<M = ()> (private fields)
-glassmere-core struct BackgroundImage #[derive(Clone, Debug, PartialEq)]
+glassmere-core struct Autocomplete<M = ()> #[must_use] (private fields)
+glassmere-core struct BackgroundImage #[derive(Clone, Debug, PartialEq)] #[must_use]
 glassmere-core struct Block #[derive(Clone, Debug, Default, Eq, PartialEq)]
-glassmere-core struct Button<M = ()> #[derive(Clone, Debug)] (private fields)
+glassmere-core struct Button<M = ()> #[derive(Clone, Debug)] #[must_use] (private fields)
 glassmere-core struct Cancel #[cfg(feature = "std")] #[derive(Clone, Debug, Default)] (private fields)
 glassmere-core struct Clip #[derive(Clone, Debug, Default, PartialEq)]
 glassmere-core struct CodeEditorOptions<'a> #[cfg(feature = "std")]
 glassmere-core struct CollectionInfo #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)] #[non_exhaustive]
-glassmere-core struct ComboBox #[derive(Clone, Debug, Default)] (private fields)
-glassmere-core struct Command #[derive(Clone, Debug, PartialEq)]
-glassmere-core struct CommandPalette<M = ()> (private fields)
+glassmere-core struct ComboBox #[derive(Clone, Debug, Default)] #[must_use] (private fields)
+glassmere-core struct Command #[derive(Clone, Debug, PartialEq)] #[must_use]
+glassmere-core struct CommandPalette<M = ()> #[must_use] (private fields)
 glassmere-core struct Context (private fields)
 glassmere-core struct ContrastIssue #[derive(Clone, Debug, PartialEq)] #[non_exhaustive]
 glassmere-core struct CustomWidget #[derive(Clone, Debug, Default, PartialEq)]
 glassmere-core struct Date #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 glassmere-core struct Diagnostic #[derive(Clone, Debug, PartialEq)]
-glassmere-core struct DialogOptions #[derive(Clone, Debug, PartialEq)]
+glassmere-core struct DialogOptions #[derive(Clone, Debug, PartialEq)] #[must_use]
 glassmere-core struct Dirty #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)] (private fields)
 glassmere-core struct DockFloat #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq)]
 glassmere-core struct DockLayout #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, Default, PartialEq)]
@@ -2169,8 +2169,8 @@ glassmere-core struct DockTabs #[cfg_attr(feature = "serde", derive(serde::Seria
 glassmere-core struct DockWindow #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq)]
 glassmere-core struct DockWindowId #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 glassmere-core struct DragInfo #[derive(Clone, Copy, Debug)] #[non_exhaustive]
-glassmere-core struct DragSourceBuilder<M = ()> (private fields)
-glassmere-core struct DropTargetBuilder<M = ()> (private fields)
+glassmere-core struct DragSourceBuilder<M = ()> #[must_use] (private fields)
+glassmere-core struct DropTargetBuilder<M = ()> #[must_use] (private fields)
 glassmere-core struct Edges #[derive(Clone, Copy, Debug, Default, PartialEq)]
 glassmere-core struct EditorCharacter #[derive(Clone, Copy, Debug, PartialEq)] #[non_exhaustive]
 glassmere-core struct EditorLine #[derive(Clone, Debug, PartialEq)] #[non_exhaustive]
@@ -2180,53 +2180,53 @@ glassmere-core struct EditorText #[derive(Clone, Debug, PartialEq)] #[non_exhaus
 glassmere-core struct Effect #[derive(Clone, Copy, Debug, PartialEq)]
 glassmere-core struct Effects<'a, M> (private fields)
 glassmere-core struct EventArea #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-glassmere-core struct FileRequest #[cfg(feature = "std")] #[derive(Clone, Debug, Default, Eq, PartialEq)]
+glassmere-core struct FileRequest #[cfg(feature = "std")] #[derive(Clone, Debug, Default, Eq, PartialEq)] #[must_use]
 glassmere-core struct FindState #[cfg(feature = "std")] #[derive(Clone, Debug, Default)] (private fields)
-glassmere-core struct FocusRing #[derive(Clone, Copy, Debug, PartialEq)]
+glassmere-core struct FocusRing #[derive(Clone, Copy, Debug, PartialEq)] #[must_use]
 glassmere-core struct FocusScope #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-glassmere-core struct FormField #[derive(Clone, Debug, Default, PartialEq)] (private fields)
+glassmere-core struct FormField #[derive(Clone, Debug, Default, PartialEq)] #[must_use] (private fields)
 glassmere-core struct FrameDiagnostic #[derive(Clone, Debug, PartialEq)] #[non_exhaustive]
 glassmere-core struct FrameStats #[derive(Clone, Copy, Debug, Default)] #[non_exhaustive]
-glassmere-core struct GestureBuilder<M = ()> (private fields)
+glassmere-core struct GestureBuilder<M = ()> #[must_use] (private fields)
 glassmere-core struct GestureResponse #[derive(Clone, Copy, Debug, PartialEq)] #[non_exhaustive]
-glassmere-core struct GpuView<M = ()> (private fields)
-glassmere-core struct Gradient #[derive(Clone, Debug, PartialEq)]
+glassmere-core struct GpuView<M = ()> #[must_use] (private fields)
+glassmere-core struct Gradient #[derive(Clone, Debug, PartialEq)] #[must_use]
 glassmere-core struct GraphNode #[derive(Clone, Debug, Eq, PartialEq)] #[non_exhaustive]
 glassmere-core struct GridArea #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-glassmere-core struct GridColumn #[derive(Clone, Debug)]
+glassmere-core struct GridColumn #[derive(Clone, Debug)] #[must_use]
 glassmere-core struct GridColumns #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, Default, PartialEq)]
 glassmere-core struct GridState #[derive(Clone, Debug, Default)] (private fields)
 glassmere-core struct HighlightSpan #[derive(Clone, Debug, PartialEq)]
-glassmere-core struct Icon #[derive(Clone, Debug, Eq, PartialEq)] (private fields)
-glassmere-core struct ImageOptions #[derive(Clone, Debug, Default, PartialEq)]
+glassmere-core struct Icon #[derive(Clone, Debug, Eq, PartialEq)] #[must_use] (private fields)
+glassmere-core struct ImageOptions #[derive(Clone, Debug, Default, PartialEq)] #[must_use]
 glassmere-core struct Indentation #[derive(Clone, Debug, Eq, PartialEq)]
 glassmere-core struct InlineRun #[derive(Clone, Debug, Default, Eq, PartialEq)]
 glassmere-core struct ItemId #[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
 glassmere-core struct ItemOrder #[derive(Clone, Debug, Default)] (private fields)
-glassmere-core struct Keyframe #[derive(Clone, Copy, Debug, Default, PartialEq)]
-glassmere-core struct Label #[derive(Clone, Debug, Default)] (private fields)
+glassmere-core struct Keyframe #[derive(Clone, Copy, Debug, Default, PartialEq)] #[must_use]
+glassmere-core struct Label #[derive(Clone, Debug, Default)] #[must_use] (private fields)
 glassmere-core struct Launch #[cfg(feature = "std")] #[derive(Clone, Debug, Default, Eq, PartialEq)] #[non_exhaustive]
-glassmere-core struct Link<M = ()> #[derive(Clone, Debug)] (private fields)
+glassmere-core struct Link<M = ()> #[derive(Clone, Debug)] #[must_use] (private fields)
 glassmere-core struct ListState #[derive(Clone, Debug, Default)] (private fields)
 glassmere-core struct Mailbox<T> #[cfg(feature = "std")] (private fields)
 glassmere-core struct Marks #[derive(Clone, Debug, Default, Eq, PartialEq)]
 glassmere-core struct Memo<T> (private fields)
 glassmere-core struct MemoryReport #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)] #[non_exhaustive]
 glassmere-core struct Menu #[derive(Clone, Debug, Default, PartialEq)]
-glassmere-core struct MenuItem #[derive(Clone, Debug, Eq, PartialEq)]
+glassmere-core struct MenuItem #[derive(Clone, Debug, Eq, PartialEq)] #[must_use]
 glassmere-core struct MessageSender<T> #[cfg(feature = "std")] (private fields)
 glassmere-core struct NodeDetails #[derive(Clone, Debug)] #[non_exhaustive]
 glassmere-core struct NodeId #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 glassmere-core struct NodeSnapshot #[derive(Clone, Debug)] #[non_exhaustive]
-glassmere-core struct Notification #[derive(Clone, Debug, Default, Eq, PartialEq)]
-glassmere-core struct NumberOptions #[derive(Clone, Debug, PartialEq)]
+glassmere-core struct Notification #[derive(Clone, Debug, Default, Eq, PartialEq)] #[must_use]
+glassmere-core struct NumberOptions #[derive(Clone, Debug, PartialEq)] #[must_use]
 glassmere-core struct NumericValue #[derive(Clone, Copy, Debug, PartialEq)]
 glassmere-core struct Pacing #[derive(Default)] (private fields)
 glassmere-core struct Paint #[derive(Clone, Copy, Debug, Default, PartialEq)]
 glassmere-core struct Pen #[derive(Clone, Copy, Debug, Default, PartialEq)] #[non_exhaustive]
 glassmere-core struct PopoverOptions #[derive(Clone, Debug, PartialEq)]
 glassmere-core struct PropertyGrid<'a, 'u, M: 'static = ()> (private fields)
-glassmere-core struct PropertyGridOptions #[derive(Clone, Debug, PartialEq)]
+glassmere-core struct PropertyGridOptions #[derive(Clone, Debug, PartialEq)] #[must_use]
 glassmere-core struct PropertyGridState #[derive(Clone, Debug, PartialEq)]
 glassmere-core struct ResolvedText #[derive(Clone, Debug, PartialEq)] #[non_exhaustive]
 glassmere-core struct Response<'a> #[derive(Clone, Copy, Default)] (private fields)
@@ -2234,19 +2234,19 @@ glassmere-core struct RichDocument #[derive(Clone, Debug)] (private fields)
 glassmere-core struct RichEditorOptions #[derive(Clone, Debug, PartialEq)]
 glassmere-core struct RichEditorResponse #[derive(Clone, Debug, Default, Eq, PartialEq)] #[non_exhaustive]
 glassmere-core struct RichPosition #[derive(Clone, Copy, Debug, Default, Eq, Ord, PartialEq, PartialOrd)]
-glassmere-core struct RichRun #[derive(Clone, Debug, Default, PartialEq)]
-glassmere-core struct RichText #[derive(Clone, Debug, Default, PartialEq)]
+glassmere-core struct RichRun #[derive(Clone, Debug, Default, PartialEq)] #[must_use]
+glassmere-core struct RichText #[derive(Clone, Debug, Default, PartialEq)] #[must_use]
 glassmere-core struct RowHeights #[derive(Clone, Debug, Default)] (private fields)
 glassmere-core struct ScrollState #[derive(Clone, Copy, Debug, Default, PartialEq)]
 glassmere-core struct Selection #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 glassmere-core struct Semantics #[derive(Clone, Debug, Default, PartialEq)]
-glassmere-core struct Shadow #[derive(Clone, Copy, Debug, PartialEq)]
+glassmere-core struct Shadow #[derive(Clone, Copy, Debug, PartialEq)] #[must_use]
 glassmere-core struct Shortcut #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 glassmere-core struct Signal<T> (private fields)
 glassmere-core struct SplitOptions #[derive(Clone, Debug, PartialEq)]
 glassmere-core struct StateStyles #[derive(Clone, Debug, Default, PartialEq)]
 glassmere-core struct Store #[derive(Clone, Default)] (private fields)
-glassmere-core struct Style #[derive(Clone, Debug, PartialEq)]
+glassmere-core struct Style #[derive(Clone, Debug, PartialEq)] #[must_use]
 glassmere-core struct StyleSheet #[derive(Clone, Debug, Default, PartialEq)] (private fields)
 glassmere-core struct StyleSheetError #[derive(Clone, Debug, Eq, PartialEq)] #[non_exhaustive]
 glassmere-core struct Swipe #[derive(Clone, Copy, Debug, PartialEq)] #[non_exhaustive]
@@ -2255,25 +2255,25 @@ glassmere-core struct TabStyle #[derive(Clone, Debug, Default)]
 glassmere-core struct TaskSender<K, T> #[cfg(feature = "std")] (private fields)
 glassmere-core struct Tasks<K, T> #[cfg(feature = "std")] (private fields)
 glassmere-core struct TextDocument #[cfg(feature = "std")] #[derive(Clone, Debug)] (private fields)
-glassmere-core struct TextInput<M = ()> #[derive(Clone, Debug)] (private fields)
+glassmere-core struct TextInput<M = ()> #[derive(Clone, Debug)] #[must_use] (private fields)
 glassmere-core struct TextSelection #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 glassmere-core struct Theme #[derive(Clone, Debug, PartialEq)]
 glassmere-core struct Time #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-glassmere-core struct Toast #[derive(Clone, Debug, PartialEq)]
+glassmere-core struct Toast #[derive(Clone, Debug, PartialEq)] #[must_use]
 glassmere-core struct ToastAction #[derive(Clone, Debug, Eq, PartialEq)]
 glassmere-core struct ToastId #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)] (private fields)
 glassmere-core struct ToastSender #[cfg(feature = "std")] #[derive(Clone)] (private fields)
-glassmere-core struct Tooltip #[derive(Clone, Debug, Default, PartialEq)] (private fields)
+glassmere-core struct Tooltip #[derive(Clone, Debug, Default, PartialEq)] #[must_use] (private fields)
 glassmere-core struct Transform #[derive(Clone, Copy, Debug, PartialEq)]
-glassmere-core struct Transition #[derive(Clone, Copy, Debug, PartialEq)]
-glassmere-core struct Tray #[derive(Clone, Debug, Default, PartialEq)]
-glassmere-core struct TreeItem #[derive(Clone, Debug, Default)]
+glassmere-core struct Transition #[derive(Clone, Copy, Debug, PartialEq)] #[must_use]
+glassmere-core struct Tray #[derive(Clone, Debug, Default, PartialEq)] #[must_use]
+glassmere-core struct TreeItem #[derive(Clone, Debug, Default)] #[must_use]
 glassmere-core struct TreeModel (private fields)
 glassmere-core struct Ui<'a, M: 'static = ()> (private fields)
-glassmere-core struct VirtualListOptions #[derive(Clone, Debug)]
-glassmere-core struct WidgetBuilder<F, M = ()> (private fields)
+glassmere-core struct VirtualListOptions #[derive(Clone, Debug)] #[must_use]
+glassmere-core struct WidgetBuilder<F, M = ()> #[must_use] (private fields)
 glassmere-core struct WidgetInput #[derive(Clone, Debug, Default, PartialEq)] #[non_exhaustive] (private fields)
-glassmere-core struct WindowButtons #[derive(Clone, Copy, Debug, PartialEq)] (private fields)
+glassmere-core struct WindowButtons #[derive(Clone, Copy, Debug, PartialEq)] #[must_use] (private fields)
 glassmere-core struct WindowId #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 glassmere-core struct WindowInfo #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 glassmere-core struct WindowRequest #[derive(Clone, Debug, Default, PartialEq)]
@@ -2628,17 +2628,17 @@ glassmere-widgets impl From<alloc::string::String> for Spinner
 glassmere-widgets impl From<alloc::string::String> for Switch
 glassmere-widgets impl From<alloc::string::String> for TimeInput
 glassmere-widgets impl<'a, M: 'static> UiWidgets<'a, M> for Ui<'a, M>
-glassmere-widgets struct Calendar #[derive(Clone, Debug, Default)] (private fields)
-glassmere-widgets struct Checkbox #[derive(Clone, Debug, Default)] (private fields)
-glassmere-widgets struct Collapsible #[derive(Clone, Debug, Default)] (private fields)
-glassmere-widgets struct ColorPicker #[derive(Clone, Debug, PartialEq)] (private fields)
-glassmere-widgets struct DatePicker #[derive(Clone, Debug, Default)] (private fields)
-glassmere-widgets struct Progress #[derive(Clone, Debug, Default)] (private fields)
-glassmere-widgets struct Radio #[derive(Clone, Debug, Default)] (private fields)
-glassmere-widgets struct RangeSlider #[derive(Clone, Debug, Default)] (private fields)
-glassmere-widgets struct Spinner #[derive(Clone, Debug, Default)] (private fields)
-glassmere-widgets struct Switch #[derive(Clone, Debug, Default)] (private fields)
-glassmere-widgets struct TimeInput #[derive(Clone, Debug, PartialEq)] (private fields)
+glassmere-widgets struct Calendar #[derive(Clone, Debug, Default)] #[must_use] (private fields)
+glassmere-widgets struct Checkbox #[derive(Clone, Debug, Default)] #[must_use] (private fields)
+glassmere-widgets struct Collapsible #[derive(Clone, Debug, Default)] #[must_use] (private fields)
+glassmere-widgets struct ColorPicker #[derive(Clone, Debug, PartialEq)] #[must_use] (private fields)
+glassmere-widgets struct DatePicker #[derive(Clone, Debug, Default)] #[must_use] (private fields)
+glassmere-widgets struct Progress #[derive(Clone, Debug, Default)] #[must_use] (private fields)
+glassmere-widgets struct Radio #[derive(Clone, Debug, Default)] #[must_use] (private fields)
+glassmere-widgets struct RangeSlider #[derive(Clone, Debug, Default)] #[must_use] (private fields)
+glassmere-widgets struct Spinner #[derive(Clone, Debug, Default)] #[must_use] (private fields)
+glassmere-widgets struct Switch #[derive(Clone, Debug, Default)] #[must_use] (private fields)
+glassmere-widgets struct TimeInput #[derive(Clone, Debug, PartialEq)] #[must_use] (private fields)
 glassmere-widgets trait UiWidgets<'a, M>
 glassmere-widgets use Calendar = calendar::Calendar
 glassmere-widgets use Checkbox = checkbox::Checkbox
@@ -2656,8 +2656,8 @@ glassmere-scene   const Affine::IDENTITY: Self
 glassmere-scene   const Color::TRANSPARENT: Self
 glassmere-scene   const Color::WHITE: Self
 glassmere-scene   const Dash::MAX_COUNT: usize
-glassmere-scene   const fn Color::rgb(r: u8, g: u8, b: u8) -> Self
-glassmere-scene   const fn Size::new(width: f32, height: f32) -> Self
+glassmere-scene   const fn Color::rgb(r: u8, g: u8, b: u8) -> Self #[must_use]
+glassmere-scene   const fn Size::new(width: f32, height: f32) -> Self #[must_use]
 glassmere-scene   field Affine::a: f32
 glassmere-scene   field Affine::b: f32
 glassmere-scene   field Affine::c: f32
@@ -2722,57 +2722,57 @@ glassmere-scene   field TextStyle::line_height: f32
 glassmere-scene   field TextStyle::rtl: bool
 glassmere-scene   field TextStyle::weight: u16
 glassmere-scene   field TextStyle::wrap: TextWrap
-glassmere-scene   fn Affine::about(self, pivot: Point) -> Self
-glassmere-scene   fn Affine::apply(self, point: Point) -> Point
-glassmere-scene   fn Affine::is_identity(self) -> bool
-glassmere-scene   fn Affine::rotate(degrees: f32) -> Self
-glassmere-scene   fn Affine::scale(x: f32, y: f32) -> Self
-glassmere-scene   fn Affine::then(self, next: Self) -> Self
-glassmere-scene   fn Affine::translate(x: f32, y: f32) -> Self
-glassmere-scene   fn Color::contrast_ratio(self, other: Color) -> f32
-glassmere-scene   fn Color::hex(self) -> String #[doc(hidden)]
-glassmere-scene   fn Color::linear(self) -> [f32; 4]
-glassmere-scene   fn Color::relative_luminance(self) -> f32
+glassmere-scene   fn Affine::about(self, pivot: Point) -> Self #[must_use]
+glassmere-scene   fn Affine::apply(self, point: Point) -> Point #[must_use]
+glassmere-scene   fn Affine::is_identity(self) -> bool #[must_use]
+glassmere-scene   fn Affine::rotate(degrees: f32) -> Self #[must_use]
+glassmere-scene   fn Affine::scale(x: f32, y: f32) -> Self #[must_use]
+glassmere-scene   fn Affine::then(self, next: Self) -> Self #[must_use]
+glassmere-scene   fn Affine::translate(x: f32, y: f32) -> Self #[must_use]
+glassmere-scene   fn Color::contrast_ratio(self, other: Color) -> f32 #[must_use]
+glassmere-scene   fn Color::hex(self) -> String #[must_use] #[doc(hidden)]
+glassmere-scene   fn Color::linear(self) -> [f32; 4] #[must_use]
+glassmere-scene   fn Color::relative_luminance(self) -> f32 #[must_use]
 glassmere-scene   fn Dash::new(lengths: impl Into<Vec<f32>>) -> Self
-glassmere-scene   fn Dash::pattern(&self) -> Option<Vec<f32>>
-glassmere-scene   fn Image::animated(frames: Vec<ImageFrame>, loops: Option<NonZeroU32>) -> Option<Self>
-glassmere-scene   fn Image::frames(&self) -> &[ImageFrame]
-glassmere-scene   fn Image::from_premultiplied(width: u32, height: u32, rgba: Vec<u8>) -> Option<Self>
-glassmere-scene   fn Image::from_rgba8(width: u32, height: u32, mut rgba: Vec<u8>) -> Option<Self>
+glassmere-scene   fn Dash::pattern(&self) -> Option<Vec<f32>> #[must_use]
+glassmere-scene   fn Image::animated(frames: Vec<ImageFrame>, loops: Option<NonZeroU32>) -> Option<Self> #[must_use]
+glassmere-scene   fn Image::frames(&self) -> &[ImageFrame] #[must_use]
+glassmere-scene   fn Image::from_premultiplied(width: u32, height: u32, rgba: Vec<u8>) -> Option<Self> #[must_use]
+glassmere-scene   fn Image::from_rgba8(width: u32, height: u32, mut rgba: Vec<u8>) -> Option<Self> #[must_use]
 glassmere-scene   fn Image::from_vector(vector: impl VectorImage + 'static) -> Self
-glassmere-scene   fn Image::id(&self) -> u64
-glassmere-scene   fn Image::is_vector(&self) -> bool
-glassmere-scene   fn Image::loops(&self) -> Option<NonZeroU32>
-glassmere-scene   fn Image::pixels(&self) -> Option<(u32, u32, &[u8])>
-glassmere-scene   fn Image::size(&self) -> Size
-glassmere-scene   fn Image::vector(&self) -> Option<&dyn VectorImage>
+glassmere-scene   fn Image::id(&self) -> u64 #[must_use]
+glassmere-scene   fn Image::is_vector(&self) -> bool #[must_use]
+glassmere-scene   fn Image::loops(&self) -> Option<NonZeroU32> #[must_use]
+glassmere-scene   fn Image::pixels(&self) -> Option<(u32, u32, &[u8])> #[must_use]
+glassmere-scene   fn Image::size(&self) -> Size #[must_use]
+glassmere-scene   fn Image::vector(&self) -> Option<&dyn VectorImage> #[must_use]
 glassmere-scene   fn Path::arc_to(&mut self, radii: (f32, f32), rotation: f32, large: bool, sweep: bool, to: Point) -> &mut Self
-glassmere-scene   fn Path::bounds(&self) -> Rect
+glassmere-scene   fn Path::bounds(&self) -> Rect #[must_use]
 glassmere-scene   fn Path::close(&mut self) -> &mut Self
 glassmere-scene   fn Path::cubic_to(&mut self, first: Point, second: Point, to: Point) -> &mut Self
-glassmere-scene   fn Path::current_point(&self) -> Option<Point>
+glassmere-scene   fn Path::current_point(&self) -> Option<Point> #[must_use]
 glassmere-scene   fn Path::from_svg_data(data: &str) -> Result<Self, SvgPathError>
 glassmere-scene   fn Path::line_to(&mut self, to: Point) -> &mut Self
 glassmere-scene   fn Path::move_to(&mut self, to: Point) -> &mut Self
-glassmere-scene   fn Path::new() -> Self
+glassmere-scene   fn Path::new() -> Self #[must_use]
 glassmere-scene   fn Path::quad_to(&mut self, control: Point, to: Point) -> &mut Self
-glassmere-scene   fn Path::rounded_rect(rect: Rect, radius: f32) -> Self
-glassmere-scene   fn Path::segments(&self) -> &[Segment]
-glassmere-scene   fn Path::translated(&self, offset: Point) -> Self
-glassmere-scene   fn Primitive::translated(&self, offset: Point) -> Self
-glassmere-scene   fn Rect::contains(self, p: Point) -> bool
-glassmere-scene   fn Rect::intersect(self, other: Self) -> Self
-glassmere-scene   fn Rect::translated(self, offset: Point) -> Self
-glassmere-scene   fn Rect::union(self, other: Self) -> Self
-glassmere-scene   fn TextGeometry::caret(&self, byte: usize) -> Rect
-glassmere-scene   fn TextGeometry::caret_at(&self, byte: usize, affinity: Affinity) -> Rect
-glassmere-scene   fn TextGeometry::hit(&self, point: Point) -> usize
-glassmere-scene   fn TextGeometry::hit_affinity(&self, point: Point) -> (usize, Affinity)
-glassmere-scene   fn TextGeometry::line_at(&self, byte: usize, affinity: Affinity) -> Option<&TextLine>
-glassmere-scene   fn TextGeometry::line_edge(&self, byte: usize, affinity: Affinity, end: bool) -> (usize, Affinity)
-glassmere-scene   fn TextGeometry::mixed_direction(&self, byte: usize, affinity: Affinity) -> Option<bool>
-glassmere-scene   fn TextGeometry::selection(&self, range: Range<usize>) -> Vec<Rect>
-glassmere-scene   fn TextGeometry::visual_step(&self, byte: usize, affinity: Affinity, right: bool) -> Option<(usize, Affinity)>
+glassmere-scene   fn Path::rounded_rect(rect: Rect, radius: f32) -> Self #[must_use]
+glassmere-scene   fn Path::segments(&self) -> &[Segment] #[must_use]
+glassmere-scene   fn Path::translated(&self, offset: Point) -> Self #[must_use]
+glassmere-scene   fn Primitive::translated(&self, offset: Point) -> Self #[must_use]
+glassmere-scene   fn Rect::contains(self, p: Point) -> bool #[must_use]
+glassmere-scene   fn Rect::intersect(self, other: Self) -> Self #[must_use]
+glassmere-scene   fn Rect::translated(self, offset: Point) -> Self #[must_use]
+glassmere-scene   fn Rect::union(self, other: Self) -> Self #[must_use]
+glassmere-scene   fn TextGeometry::caret(&self, byte: usize) -> Rect #[must_use]
+glassmere-scene   fn TextGeometry::caret_at(&self, byte: usize, affinity: Affinity) -> Rect #[must_use]
+glassmere-scene   fn TextGeometry::hit(&self, point: Point) -> usize #[must_use]
+glassmere-scene   fn TextGeometry::hit_affinity(&self, point: Point) -> (usize, Affinity) #[must_use]
+glassmere-scene   fn TextGeometry::line_at(&self, byte: usize, affinity: Affinity) -> Option<&TextLine> #[must_use]
+glassmere-scene   fn TextGeometry::line_edge(&self, byte: usize, affinity: Affinity, end: bool) -> (usize, Affinity) #[must_use]
+glassmere-scene   fn TextGeometry::mixed_direction(&self, byte: usize, affinity: Affinity) -> Option<bool> #[must_use]
+glassmere-scene   fn TextGeometry::selection(&self, range: Range<usize>) -> Vec<Rect> #[must_use]
+glassmere-scene   fn TextGeometry::visual_step(&self, byte: usize, affinity: Affinity, right: bool) -> Option<(usize, Affinity)> #[must_use]
 glassmere-scene   fn TextMeasurer::ascent(&mut self, style: &TextStyle) -> f32 (provided)
 glassmere-scene   fn TextMeasurer::geometry(&mut self, text: &str, style: &TextStyle, width: Option<f32>) -> TextGeometry
 glassmere-scene   fn TextMeasurer::geometry_rich(&mut self, spans: &[TextSpan], style: &TextStyle, width: Option<f32>) -> TextGeometry (provided)
@@ -2868,7 +2868,7 @@ glassmere-scene struct SvgPathError #[derive(Clone, Debug, Eq, PartialEq)]
 glassmere-scene struct TextCluster #[derive(Clone, Debug, PartialEq)]
 glassmere-scene struct TextGeometry #[derive(Clone, Debug, Default, PartialEq)]
 glassmere-scene struct TextLine #[derive(Clone, Debug, PartialEq)]
-glassmere-scene struct TextSpan #[derive(Clone, Debug, Default, PartialEq)]
+glassmere-scene struct TextSpan #[derive(Clone, Debug, Default, PartialEq)] #[must_use]
 glassmere-scene struct TextStyle #[derive(Clone, Debug, PartialEq)]
 glassmere-scene trait TextMeasurer
 glassmere-scene trait VectorImage: Send + Sync
@@ -2899,9 +2899,9 @@ glassmere-scene use TextWrap = text::TextWrap
 glassmere-scene use VectorImage = image::VectorImage
 glassmere-text   field TextSystem::buffers: HashMap<TextKey, Buffer>
 glassmere-text   field TextSystem::fonts: FontSystem
-glassmere-text   fn Font::bytes(&self) -> &[u8]
-glassmere-text   fn Font::from_bytes(bytes: Vec<u8>) -> Self
-glassmere-text   fn Font::from_static(bytes: &'static [u8]) -> Self
+glassmere-text   fn Font::bytes(&self) -> &[u8] #[must_use]
+glassmere-text   fn Font::from_bytes(bytes: Vec<u8>) -> Self #[must_use]
+glassmere-text   fn Font::from_static(bytes: &'static [u8]) -> Self #[must_use]
 glassmere-text   fn TextSystem::add_font(&mut self, font: &Font) -> usize
 glassmere-text   fn TextSystem::ensure(&mut self, text: &str, font_size: f32) -> TextKey
 glassmere-text   fn TextSystem::ensure_rich(&mut self, spans: &[TextSpan], style: &TextStyle, width: Option<f32>) -> TextKey
@@ -2963,9 +2963,9 @@ glassmere-render-wgpu   field RenderStats::redrawn: u64
 glassmere-render-wgpu   field RenderStats::shadows: usize
 glassmere-render-wgpu   field RenderStats::text_batches: usize
 glassmere-render-wgpu   field RenderStats::text_renderer_allocations: u64
-glassmere-render-wgpu   fn Renderer::driver_memory(device: &wgpu::Device) -> Option<DriverMemory>
+glassmere-render-wgpu   fn Renderer::driver_memory(device: &wgpu::Device) -> Option<DriverMemory> #[must_use]
 glassmere-render-wgpu   fn Renderer::gpu_profile(&self) -> Option<&GpuProfile>
-glassmere-render-wgpu   fn Renderer::new(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self
+glassmere-render-wgpu   fn Renderer::new(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self #[must_use]
 glassmere-render-wgpu   fn Renderer::profiling(&self) -> bool
 glassmere-render-wgpu   fn Renderer::render(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, target: &wgpu::TextureView, physical_size: [u32; 2], scale: f32, scene: &Scene, clear: Color) -> RenderResult<()>
 glassmere-render-wgpu   fn Renderer::render_cached(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, target: &wgpu::TextureView, physical_size: [u32; 2], scale: f32, scene: &Scene, clear: Color, scene_changed: bool, damage: &[Rect]) -> RenderResult<()>
@@ -3001,7 +3001,7 @@ glassmere-render-cpu   field CpuStats::glyphs: usize
 glassmere-render-cpu   field CpuStats::layers: usize
 glassmere-render-cpu   field CpuStats::redrawn: u64
 glassmere-render-cpu   field CpuStats::render: Duration
-glassmere-render-cpu   fn CpuRenderer::new() -> Self
+glassmere-render-cpu   fn CpuRenderer::new() -> Self #[must_use]
 glassmere-render-cpu   fn CpuRenderer::render(&mut self, physical_size: [u32; 2], scale: f32, scene: &Scene, clear: Color) -> &[u8]
 glassmere-render-cpu   fn CpuRenderer::render_damaged(&mut self, physical_size: [u32; 2], scale: f32, scene: &Scene, clear: Color, damage: &[Rect]) -> &[u8]
 glassmere-render-cpu   fn CpuRenderer::stats(&self) -> CpuStats
@@ -3045,8 +3045,8 @@ glassmere-winit   field hot::SavedWindow::height: f32
 glassmere-winit   field hot::SavedWindow::width: f32
 glassmere-winit   field hot::SavedWindow::x: i32
 glassmere-winit   field hot::SavedWindow::y: i32
-glassmere-winit   fn AppOptions::resolved_app_id(&self) -> String
-glassmere-winit   fn DirectionChoice::resolve(self) -> glassmere_core::Direction
+glassmere-winit   fn AppOptions::resolved_app_id(&self) -> String #[must_use]
+glassmere-winit   fn DirectionChoice::resolve(self) -> glassmere_core::Direction #[must_use]
 glassmere-winit   fn GpuSetup::new(setup: impl FnMut(&mut Renderer) + Send + 'static) -> Self
 glassmere-winit   variant DirectionChoice::Auto
 glassmere-winit   variant DirectionChoice::Ltr
@@ -3073,8 +3073,8 @@ glassmere-winit enum GraphicsBackend #[derive(Clone, Copy, Debug, Default, Eq, P
 glassmere-winit enum Placement #[derive(Clone, Debug, Default, Eq, PartialEq)] #[non_exhaustive]
 glassmere-winit enum ThemeChoice #[derive(Clone, Debug, PartialEq)] #[non_exhaustive]
 glassmere-winit fn follow_system_reduced_motion(follow: bool)
-glassmere-winit fn hot::saved_state() -> Option<String>
-glassmere-winit fn locale_direction(locale: &str) -> glassmere_core::Direction
+glassmere-winit fn hot::saved_state() -> Option<String> #[must_use]
+glassmere-winit fn locale_direction(locale: &str) -> glassmere_core::Direction #[must_use]
 glassmere-winit fn run<A: App>(options: AppOptions, app: A) -> Result<()>
 glassmere-winit fn run_with<S: 'static>(options: AppOptions, state: S, view: impl Fn(&S, &mut Ui<'_, Action<S>>) + 'static) -> Result<()>
 glassmere-winit impl Default for AppOptions
@@ -3171,24 +3171,24 @@ glassmere-devtools   field LayerRow::opacity: f32
 glassmere-devtools   field LayerRow::primitives: usize
 glassmere-devtools   field LayerRow::transform: Affine
 glassmere-devtools   fn FrameRecord::csv_row(&self) -> String
-glassmere-devtools   fn GpuSnapshot::memory_total(&self) -> u64
-glassmere-devtools   fn Inspector::overlay(&self, model: &InspectorModel) -> Vec<Primitive>
-glassmere-devtools   fn Inspector::selected(&self) -> Option<NodeId>
-glassmere-devtools   fn Inspector::showing(tab: Tab) -> Self
+glassmere-devtools   fn GpuSnapshot::memory_total(&self) -> u64 #[must_use]
+glassmere-devtools   fn Inspector::overlay(&self, model: &InspectorModel) -> Vec<Primitive> #[must_use]
+glassmere-devtools   fn Inspector::selected(&self) -> Option<NodeId> #[must_use]
+glassmere-devtools   fn Inspector::showing(tab: Tab) -> Self #[must_use]
 glassmere-devtools   fn Inspector::sync(&mut self, model: &InspectorModel)
 glassmere-devtools   fn Inspector::update(&mut self, message: InspectorMsg, model: &InspectorModel) -> InspectorResponse
 glassmere-devtools   fn Inspector::view(&self, ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel) #[track_caller]
 glassmere-devtools   fn InspectorModel::capture(context: &Context, title: &str, size: Size, recorder: &Recorder) -> Self
-glassmere-devtools   fn InspectorModel::node(&self, id: NodeId) -> Option<&InspectedNode>
-glassmere-devtools   fn InspectorModel::path(&self, id: NodeId) -> String
-glassmere-devtools   fn Recorder::csv(&self) -> String
+glassmere-devtools   fn InspectorModel::node(&self, id: NodeId) -> Option<&InspectedNode> #[must_use]
+glassmere-devtools   fn InspectorModel::path(&self, id: NodeId) -> String #[must_use]
+glassmere-devtools   fn Recorder::csv(&self) -> String #[must_use]
 glassmere-devtools   fn Recorder::event(&mut self, frame: u64, description: String, handled: bool)
-glassmere-devtools   fn Recorder::events(&self) -> &VecDeque<EventRecord>
+glassmere-devtools   fn Recorder::events(&self) -> &VecDeque<EventRecord> #[must_use]
 glassmere-devtools   fn Recorder::frame(&mut self, stats: FrameStats, render: Duration, total: Duration)
-glassmere-devtools   fn Recorder::frames(&self) -> &VecDeque<FrameRecord>
+glassmere-devtools   fn Recorder::frames(&self) -> &VecDeque<FrameRecord> #[must_use]
 glassmere-devtools   fn Recorder::gpu(&mut self, snapshot: GpuSnapshot, completed: Option<(u64, Duration)>)
-glassmere-devtools   fn Recorder::gpu_snapshot(&self) -> Option<&GpuSnapshot>
-glassmere-devtools   fn Recorder::new(capacity: usize) -> Self
+glassmere-devtools   fn Recorder::gpu_snapshot(&self) -> Option<&GpuSnapshot> #[must_use]
+glassmere-devtools   fn Recorder::new(capacity: usize) -> Self #[must_use]
 glassmere-devtools   variant InspectorMsg::Damage(bool)
 glassmere-devtools   variant InspectorMsg::Events(GridMsg)
 glassmere-devtools   variant InspectorMsg::ExportCsv
@@ -3239,7 +3239,7 @@ glassmere-image struct Loader (private fields)
 glassmere-win32   fn Caption::set_close(&self, button: Option<(i32, i32, i32, i32)>)
 glassmere-win32   fn Caption::set_maximize(&self, button: Option<(i32, i32, i32, i32)>)
 glassmere-win32   fn Caption::set_minimize(&self, button: Option<(i32, i32, i32, i32)>)
-glassmere-win32   fn Caption::take_input(&self) -> Vec<CaptionInput>
+glassmere-win32   fn Caption::take_input(&self) -> Vec<CaptionInput> #[must_use]
 glassmere-win32   fn MenuBar::set_dark(&mut self, dark: bool) #[cfg(feature = "menu")]
 glassmere-win32   variant CaptionInput::Down(i32, i32)
 glassmere-win32   variant CaptionInput::Hover(i32, i32)
@@ -3247,10 +3247,10 @@ glassmere-win32   variant CaptionInput::Left
 glassmere-win32   variant CaptionInput::Up(i32, i32)
 glassmere-win32 enum CaptionInput #[derive(Clone, Copy, Debug, Eq, PartialEq)] #[non_exhaustive]
 glassmere-win32 fn allow_foreground()
-glassmere-win32 fn animations_disabled() -> Option<bool>
+glassmere-win32 fn animations_disabled() -> Option<bool> #[must_use]
 glassmere-win32 fn attach(window: isize) -> Option<Caption>
-glassmere-win32 fn attach_menu(window: isize, menu: Menu, dark: bool) -> Option<MenuBar> #[cfg(feature = "menu")]
-glassmere-win32 fn cursor_position(window: isize) -> Option<(i32, i32)>
+glassmere-win32 fn attach_menu(window: isize, menu: Menu, dark: bool) -> Option<MenuBar> #[cfg(feature = "menu")] #[must_use]
+glassmere-win32 fn cursor_position(window: isize) -> Option<(i32, i32)> #[must_use]
 glassmere-win32 fn frame_shadow(window: isize)
 glassmere-win32 fn register_app_id(app_id: &str, name: &str) -> bool
 glassmere-win32 fn text_scale() -> Option<f32>
@@ -3270,7 +3270,7 @@ glassmere-fluent   field FluentError::locale: String
 glassmere-fluent   field FluentError::message: String
 glassmere-fluent   fn FluentMessages::add(&mut self, locale: &str, source: &str) -> Result<bool, FluentError>
 glassmere-fluent   fn FluentMessages::chain(&self) -> impl Iterator<Item = &str>
-glassmere-fluent   fn FluentMessages::isolating(mut self, isolating: bool) -> Self
+glassmere-fluent   fn FluentMessages::isolating(mut self, isolating: bool) -> Self #[must_use]
 glassmere-fluent   fn FluentMessages::load_dir(&mut self, dir: impl AsRef<Path>) -> Result<usize, FluentError>
 glassmere-fluent   fn FluentMessages::new(locale: &str, fallback: &str) -> Result<Self, FluentError>
 glassmere-fluent const FRAMEWORK_CATALOGS: &[(&str, &str)]
@@ -3279,15 +3279,15 @@ glassmere-fluent impl std::error::Error for FluentError
 glassmere-fluent impl std::fmt::Display for FluentError
 glassmere-fluent struct FluentError #[derive(Clone, Debug, Eq, PartialEq)] #[non_exhaustive]
 glassmere-fluent struct FluentMessages (private fields)
-glassmere-icu   fn IcuFormat::locale(&self) -> &str
+glassmere-icu   fn IcuFormat::locale(&self) -> &str #[must_use]
 glassmere-icu   fn IcuFormat::new(locale: &str) -> Result<Self, String>
 glassmere-icu impl LocaleFormat for IcuFormat
 glassmere-icu struct IcuFormat (private fields)
-glassmere-syntax   fn SyntectHighlighter::language(&self) -> &'static str
-glassmere-syntax   fn SyntectHighlighter::languages() -> Vec<&'static str>
-glassmere-syntax   fn SyntectHighlighter::new(language: &str, dark: bool) -> Self
+glassmere-syntax   fn SyntectHighlighter::language(&self) -> &'static str #[must_use]
+glassmere-syntax   fn SyntectHighlighter::languages() -> Vec<&'static str> #[must_use]
+glassmere-syntax   fn SyntectHighlighter::new(language: &str, dark: bool) -> Self #[must_use]
 glassmere-syntax   fn SyntectHighlighter::set_language(&mut self, language: &str)
 glassmere-syntax   fn SyntectHighlighter::themes() -> Vec<&'static str>
-glassmere-syntax   fn SyntectHighlighter::with_theme(language: &str, theme: &str) -> Option<Self>
+glassmere-syntax   fn SyntectHighlighter::with_theme(language: &str, theme: &str) -> Option<Self> #[must_use]
 glassmere-syntax impl Highlighter for SyntectHighlighter
 glassmere-syntax struct SyntectHighlighter (private fields)

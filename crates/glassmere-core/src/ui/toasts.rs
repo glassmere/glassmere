@@ -32,6 +32,7 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// For raising toasts in this window from other threads.
     #[cfg(feature = "std")]
     #[track_caller]
+    #[must_use]
     pub fn toast_sender(&self) -> ToastSender {
         self.context.toast_sender()
     }

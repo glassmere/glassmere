@@ -50,6 +50,7 @@ pub enum FormMsg {
 }
 
 impl Form {
+    #[must_use]
     pub fn new(rows: usize, change: Change) -> Self {
         Self {
             rows,
@@ -191,6 +192,7 @@ pub enum TableMsg {
 }
 
 impl Table {
+    #[must_use]
     pub fn new() -> Self {
         let column = GridColumn::new;
         Self {
@@ -246,6 +248,7 @@ pub enum OutlineMsg {
 pub(crate) const NODES: usize = 100_000;
 
 impl Outline {
+    #[must_use]
     pub fn new() -> Self {
         let branch = 100;
         let items = (0..NODES)
@@ -306,6 +309,7 @@ pub enum SourceMsg {
 }
 
 impl Source {
+    #[must_use]
     pub fn new(lines: usize) -> Self {
         let line = "let value = compute(index, offset) + adjust(previous, 3.14159); // a line";
         let text: String = (0..lines)
@@ -358,6 +362,7 @@ pub enum PickerMsg {
 }
 
 impl Picker {
+    #[must_use]
     pub fn new() -> Self {
         Self {
             selected: 0,
@@ -448,6 +453,7 @@ pub struct Article {
 }
 
 impl Article {
+    #[must_use]
     pub fn new() -> Self {
         let sentence = "The quick brown fox jumps over the lazy dog, and the dog, \
                         being lazy, lets it; ";

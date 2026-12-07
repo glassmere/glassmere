@@ -13,6 +13,7 @@ use std::fmt::Write as _;
 pub const WINDOW: Size = Size::new(1200.0, 800.0);
 
 /// A text system over the workspace's own font and no system fonts.
+#[must_use]
 pub fn text_system() -> TextSystem {
     TextSystem::with_fonts([include_bytes!(
         "../../glassmere-render-wgpu/fonts/FiraMono-Regular.ttf"
@@ -40,6 +41,7 @@ impl Fingerprint {
         self.0 = (self.0 ^ 0xff).wrapping_mul(0x0100_0000_01b3);
     }
 
+    #[must_use]
     pub fn value(self) -> u64 {
         self.0
     }

@@ -14,6 +14,7 @@ pub struct Selection {
 
 impl Selection {
     /// A caret at char offset `at`: a selection with nothing selected.
+    #[must_use]
     pub fn caret(at: usize) -> Self {
         Self {
             anchor: at,
@@ -21,10 +22,12 @@ impl Selection {
         }
     }
     /// The selected chars as a range, whichever end is the anchor.
+    #[must_use]
     pub fn range(self) -> Range<usize> {
         self.anchor.min(self.cursor)..self.anchor.max(self.cursor)
     }
     /// Whether nothing is selected.
+    #[must_use]
     pub fn is_caret(self) -> bool {
         self.anchor == self.cursor
     }

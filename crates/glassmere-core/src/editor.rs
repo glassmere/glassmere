@@ -108,6 +108,7 @@ pub struct TextSelection {
 
 impl TextSelection {
     /// The selected bytes as a range, whichever end is the anchor.
+    #[must_use]
     pub fn range(self) -> Range<usize> {
         self.anchor.min(self.cursor)..self.anchor.max(self.cursor)
     }

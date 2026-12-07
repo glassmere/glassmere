@@ -236,6 +236,7 @@ pub struct EmbeddedMeasurer {
 
 impl EmbeddedMeasurer {
     /// A measurer for `fonts`, which should be the renderer's.
+    #[must_use]
     pub const fn new(fonts: FontSet) -> Self {
         Self { fonts }
     }

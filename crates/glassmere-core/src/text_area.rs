@@ -163,11 +163,13 @@ impl FindState {
     /// The matches found by the last search, as char ranges, ascending. Searching
     /// happens in [`refresh`](Self::refresh), which [`apply`](Self::apply) calls
     /// while the find bar is open.
+    #[must_use]
     pub fn matches(&self) -> &[Range<usize>] {
         &self.matches
     }
 
     /// Why the last search found nothing, when it was the query's fault.
+    #[must_use]
     pub fn error(&self) -> Option<&str> {
         self.error.as_deref()
     }

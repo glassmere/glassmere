@@ -218,16 +218,19 @@ impl crate::Context {
 
 impl<'a, M: 'static> crate::Ui<'a, M> {
     /// Locale of the installed messages; `en` without any.
+    #[must_use]
     pub fn locale(&self) -> &str {
         self.context.locale()
     }
 
     /// Localized text for `key`; see `Context::tr`.
+    #[must_use]
     pub fn tr(&self, key: &str) -> String {
         self.context.tr(key, &[])
     }
 
     /// Localized text with arguments: `ui.tr_args("files", &[("count", 3.into())])`.
+    #[must_use]
     pub fn tr_args(&self, key: &str, args: &[(&str, MessageArg)]) -> String {
         self.context.tr(key, args)
     }

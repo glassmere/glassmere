@@ -87,12 +87,14 @@ struct Widest {
 
 impl TextDocument {
     /// An empty document with a caret at its start.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Line endings are normalized to `\n` inside the document; `text` writes
     /// `\r\n` back when the source used it.
+    #[must_use]
     pub fn from_text(text: &str) -> Self {
         let crlf = text.contains("\r\n");
         Self {

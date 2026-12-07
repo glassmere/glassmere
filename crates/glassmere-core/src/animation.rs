@@ -39,6 +39,7 @@ pub enum Easing {
 impl Easing {
     /// Maps linear progress in 0..=1 to eased progress. A `t` outside 0..=1 is
     /// clamped to it first.
+    #[must_use]
     pub fn apply(self, t: f32) -> f32 {
         let t = t.clamp(0.0, 1.0);
         let (x1, y1, x2, y2) = match self {
@@ -68,6 +69,7 @@ impl Easing {
 
 /// How a property change is animated.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[must_use]
 pub struct Transition {
     /// How long the change takes once it starts, not counting `delay`. With a
     /// zero duration the new value appears all at once, when the delay has
@@ -146,6 +148,7 @@ impl Transform {
     };
 
     /// A transform that only moves the node by `x` and `y` logical pixels.
+    #[must_use]
     pub fn translate(x: f32, y: f32) -> Self {
         Self {
             translate: (x, y),
@@ -154,6 +157,7 @@ impl Transform {
     }
     /// A transform that scales the node by `factor` on both axes about its
     /// center.
+    #[must_use]
     pub fn scale(factor: f32) -> Self {
         Self {
             scale: (factor, factor),
@@ -162,6 +166,7 @@ impl Transform {
     }
     /// A transform that rotates the node by `degrees` clockwise about its
     /// center.
+    #[must_use]
     pub fn rotate(degrees: f32) -> Self {
         Self {
             rotate: degrees,
@@ -170,6 +175,7 @@ impl Transform {
     }
 
     /// Whether this equals [`Transform::IDENTITY`].
+    #[must_use]
     pub fn is_identity(&self) -> bool {
         *self == Self::IDENTITY
     }
@@ -234,6 +240,7 @@ pub struct Effect {
 impl Effect {
     /// Fades from or to fully transparent over `milliseconds`, with no
     /// movement.
+    #[must_use]
     pub fn fade(milliseconds: u64) -> Self {
         Self {
             opacity: 0.0,
@@ -242,6 +249,7 @@ impl Effect {
         }
     }
     /// Fades while moving from (or to) an offset.
+    #[must_use]
     pub fn slide(x: f32, y: f32, milliseconds: u64) -> Self {
         Self {
             transform: Transform::translate(x, y),
@@ -249,6 +257,7 @@ impl Effect {
         }
     }
     /// Fades while scaling from (or to) `factor`.
+    #[must_use]
     pub fn zoom(factor: f32, milliseconds: u64) -> Self {
         Self {
             transform: Transform::scale(factor),
@@ -262,6 +271,7 @@ impl Effect {
 /// the node's own value: between that stop and a neighbouring stop that sets it,
 /// the neighbour's value is held.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[must_use]
 pub struct Keyframe {
     /// Position in 0..=1 within an iteration, after the animation's easing.
     pub at: f32,
@@ -331,6 +341,7 @@ pub enum Repeat {
 /// ended (see [`Repeat`]). `Repeat::Forever` keeps the window redrawing while
 /// the node is painted, unless reduced motion is set.
 #[derive(Clone, Debug, PartialEq)]
+#[must_use]
 pub struct Animation {
     /// The stops of the animation, sorted by position. [`Animation::new`] sorts
     /// them; a value built by hand must be sorted too.
@@ -472,6 +483,7 @@ pub(crate) fn lerp(from: f32, to: f32, t: f32) -> f32 {
     missing_docs,
     reason = "named only by the widgets crate, through `kernel`"
 )]
+#[must_use]
 pub fn lerp_color(from: Color, to: Color, t: f32) -> Color {
     let channel = |a: u8, b: u8| {
         lerp(f32::from(a), f32::from(b), t)

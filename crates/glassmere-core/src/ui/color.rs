@@ -5,6 +5,7 @@ use glassmere_scene::Color;
 
 /// `#rgb`, `#rrggbb` or, with `alpha`, `#rrggbbaa`, with or without the `#`
 /// and in either case. A colour written without its alpha takes `opacity`.
+#[must_use]
 pub fn parse_hex(text: &str, alpha: bool, opacity: u8) -> Option<Color> {
     let digits = text.trim();
     let digits = digits.strip_prefix('#').unwrap_or(digits);

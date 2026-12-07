@@ -57,6 +57,7 @@ pub struct StateStyles {
 /// that sets one, and at the top the one [`ResolvedText::from_theme`] gives;
 /// `background` `None` paints the widget kind's theme default.
 #[derive(Clone, Debug, PartialEq)]
+#[must_use]
 pub struct Style {
     /// The node's width: logical pixels, a fraction of the parent's width (see
     /// [`Length::Percent`]), or `Auto` for the size of its content or what the
