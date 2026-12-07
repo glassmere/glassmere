@@ -21,7 +21,7 @@ column { padding: 24; gap: 12
 
 ## The language
 
-An element is its kind, an optional `.class` from the stylesheet, optional text, and optional braces holding `name: value` properties and child elements. Properties end at the end of the line or at `;`. A property the element does not know is a style property in the [stylesheet's](styling.md) syntax (`padding: 12`, `hover.background: #22b0a0`); a style value may hold `{expressions}`.
+An element is its kind, an optional `.class` from the stylesheet, optional text, and optional braces holding `name: value` properties and child elements. Properties end at the end of the line or at `;`. A property the element does not know is a style property in the [stylesheet's](styling.md) syntax (`padding: 12`, `hover.background: #22b0a0`); a style value may hold `{expressions}`. An unknown name is an error when the file is read, with or without `{}`; a value that the style refuses, which is only known when the view is shown, is reported in `Context::style_warnings`.
 
 | Element | Text | Properties | Events |
 |---|---|---|---|
@@ -115,3 +115,6 @@ The preview is the real widgets: buttons click, fields take text, and `bind` wor
 - The interpreter covers the elements in the table. Lists, trees, data grids, docking, editors and custom widgets are declared in Rust, beside the markup view.
 - Expressions read values and do not change them: logic lives in `App::update`.
 - The designer edits one file. A component is edited where it is defined, not through its uses.
+- Nesting is limited to 64 levels. Elements, `if` and `for`, `else if` branches, parentheses, brackets, signs, a run of operators and a text inside the `{}` of another text each count as one; deeper is an error that names the limit.
+- The limit keeps reading the file and dropping the result within a small stack, but showing needs more stack per level, and a stack overflow aborts the process. Measured for nested `column` elements in an unoptimised build, a show overflows at 10 levels on a 1 MiB stack, the main thread of a Windows program, and at 22 on 2 MiB, the default of a thread started with `std::thread`. An optimised build shows 63 levels on 1 MiB.
+- A show stops after 100,000 elements, conditions and loops, and leaves out a component that is used more than 32 levels deep. Each is reported in `Context::style_warnings`. A component that uses itself needs a condition to end it.
