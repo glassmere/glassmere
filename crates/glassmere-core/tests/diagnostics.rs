@@ -22,7 +22,8 @@ fn kinds(context: &Context) -> Vec<DiagnosticKind> {
 #[test]
 fn keys_that_change_every_frame_are_reported_once_with_their_container() {
     let mut context = Context::new();
-    assert!(context.diagnostics_enabled());
+    assert_eq!(context.diagnostics_enabled(), cfg!(debug_assertions));
+    context.set_diagnostics(true);
     for round in 0..u32::from(UNSTABLE_ID_FRAMES) + 5 {
         frame(&mut context, |ui| {
             ui.keyed("stable", |ui| {
@@ -52,6 +53,7 @@ fn keys_that_change_every_frame_are_reported_once_with_their_container() {
 
     // A list that really changes (one row added per frame) is not churn.
     let mut context = Context::new();
+    context.set_diagnostics(true);
     for round in 0..30 {
         frame(&mut context, |ui| {
             for item in 0..=round {
@@ -65,6 +67,7 @@ fn keys_that_change_every_frame_are_reported_once_with_their_container() {
 #[test]
 fn layout_that_never_moves_anything_and_wholesale_repaints_are_reported() {
     let mut context = Context::new();
+    context.set_diagnostics(true);
     for round in 0..RELAYOUT_FRAMES + 5 {
         frame(&mut context, |ui| {
             // A wrapped label re-measures whenever its text changes, even
@@ -85,6 +88,7 @@ fn layout_that_never_moves_anything_and_wholesale_repaints_are_reported() {
     assert_eq!(entries[0].path, "ticker");
 
     let mut context = Context::new();
+    context.set_diagnostics(true);
     for round in 0..REPAINT_FRAMES + 5 {
         frame(&mut context, |ui| {
             for item in 0..30 {
@@ -104,6 +108,7 @@ fn layout_that_never_moves_anything_and_wholesale_repaints_are_reported() {
 
     // A tree that settles is quiet.
     let mut context = Context::new();
+    context.set_diagnostics(true);
     for _ in 0..REPAINT_FRAMES + 5 {
         frame(&mut context, |ui| {
             for item in 0..30 {
@@ -117,6 +122,7 @@ fn layout_that_never_moves_anything_and_wholesale_repaints_are_reported() {
 #[test]
 fn controls_without_a_name_are_reported_and_tooltips_or_labels_fix_them() {
     let mut context = Context::new();
+    context.set_diagnostics(true);
     frame(&mut context, |ui| {
         ui.keyed("empty", |ui| ui.button(""));
         ui.keyed("symbol", |ui| ui.button("→"));
@@ -196,6 +202,7 @@ fn oversized_layers_and_huge_containers_are_reported_and_checks_can_be_turned_of
         });
     };
     let mut context = Context::new();
+    context.set_diagnostics(true);
     frame(&mut context, view);
     let mut found: Vec<(DiagnosticKind, String)> = context
         .diagnostics()

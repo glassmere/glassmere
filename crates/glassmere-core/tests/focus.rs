@@ -7,7 +7,7 @@ use glassmere_core::{
 };
 use glassmere_scene::{Color, Point, Primitive, Rect, Size};
 use glassmere_widgets::UiWidgets;
-use support::{Driven, act, center, click, on};
+use support::{Driven, act, center, click, misuse_reported, on};
 
 const ROOT: Size = Size::new(600.0, 400.0);
 
@@ -523,13 +523,14 @@ fn arrow_navigation_moves_between_scope_children_by_geometry_but_leaves_arrow_co
 }
 
 #[test]
-#[should_panic(expected = "duplicate dialog key")]
+#[cfg_attr(debug_assertions, should_panic(expected = "duplicate dialog key"))]
 fn duplicate_dialog_keys_are_rejected() {
     let mut context = Context::new();
     frame(&mut context, |ui| {
         ui.dialog("same", true, DialogOptions::new("A"), |_: bool| (), |_| {});
         ui.dialog("same", true, DialogOptions::new("B"), |_: bool| (), |_| {});
     });
+    assert!(misuse_reported(&context, "duplicate dialog key"));
 }
 
 /// What the scene draws in the theme's focus colour: bars and stroked paths.
