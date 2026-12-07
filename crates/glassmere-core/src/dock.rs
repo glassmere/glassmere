@@ -971,9 +971,9 @@ impl DockLayout {
     /// error. See the module documentation for an example. The result is
     /// normalized, so duplicate panel ids and out-of-range numbers are
     /// repaired. Splits may nest 64 levels deep. Returns a [`DockLayoutError`]
-    /// naming the line of the problem;
-    /// a problem in the characters (an unclosed string, a bad escape, a lone
-    /// `/`) is reported before any problem in the structure, wherever each is.
+    /// naming the line of the problem; a problem in the characters (an
+    /// unclosed string, a bad escape, a lone `/`) is reported before any
+    /// problem in the structure, wherever each is.
     pub fn parse(text: &str) -> Result<Self, DockLayoutError> {
         let mut parser = Parser {
             tokens: tokenize(text)?,

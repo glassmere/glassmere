@@ -295,31 +295,13 @@ fn the_text_format_round_trips_tolerates_damage_and_reports_lines() {
 /// `main { split { split { .. tabs "leaf" tabs "p0" } tabs "p1" } }` with
 /// `levels` splits.
 fn nested_splits(levels: usize) -> String {
-    let mut text = String::from(
-        "dock v1
-main {
-",
-    );
-    text.push_str(
-        &"split horizontal 0.5 {
-"
-        .repeat(levels),
-    );
-    text.push_str(
-        "tabs 0 \"leaf\"
-",
-    );
+    let mut text = String::from("dock v1\nmain {\n");
+    text.push_str(&"split horizontal 0.5 {\n".repeat(levels));
+    text.push_str("tabs 0 \"leaf\"\n");
     for level in 0..levels {
-        text.push_str(&format!(
-            "tabs 0 \"p{level}\"
-}}
-"
-        ));
+        text.push_str(&format!("tabs 0 \"p{level}\"\n}}\n"));
     }
-    text.push_str(
-        "}
-",
-    );
+    text.push_str("}\n");
     text
 }
 
@@ -347,12 +329,8 @@ fn splits_nest_at_most_64_levels_deep_in_the_text_form() {
 fn deeply_nested_splits_that_are_never_closed_are_an_error_not_an_overflow() {
     for levels in [1_000, 100_000] {
         let text = format!(
-            "dock v1
-main {{
-{}",
-            "split horizontal 0.5 {
-"
-            .repeat(levels)
+            "dock v1\nmain {{\n{}",
+            "split horizontal 0.5 {\n".repeat(levels)
         );
         let error = parse_on_small_stack(text).unwrap_err();
         assert_eq!(error.message, "splits are nested more than 64 levels deep");
@@ -363,40 +341,17 @@ main {{
 fn the_split_depth_limit_holds_in_window_blocks_and_siblings_do_not_add_up() {
     // Two sibling subtrees of 40 levels are 40 deep, not 80.
     let side = |levels: usize| {
-        let mut text = "split horizontal 0.5 {
-"
-        .repeat(levels);
-        text.push_str(
-            "tabs 0 \"x\"
-",
-        );
-        text.push_str(
-            &"tabs 0 \"y\"
-}
-"
-            .repeat(levels),
-        );
+        let mut text = "split horizontal 0.5 {\n".repeat(levels);
+        text.push_str("tabs 0 \"x\"\n");
+        text.push_str(&"tabs 0 \"y\"\n}\n".repeat(levels));
         text
     };
     let sibling = format!(
-        "dock v1
-main {{
-split vertical 0.5 {{
-{0}{0}}}
-}}
-",
+        "dock v1\nmain {{\nsplit vertical 0.5 {{\n{0}{0}}}\n}}\n",
         side(40)
     );
     assert!(parse_on_small_stack(sibling).is_ok());
-    let window = |levels| {
-        format!(
-            "dock v1
-window 1 640 480 {{
-{}}}
-",
-            side(levels)
-        )
-    };
+    let window = |levels| format!("dock v1\nwindow 1 640 480 {{\n{}}}\n", side(levels));
     assert!(parse_on_small_stack(window(64)).is_ok());
     let error = parse_on_small_stack(window(65)).unwrap_err();
     assert_eq!(error.message, "splits are nested more than 64 levels deep");
