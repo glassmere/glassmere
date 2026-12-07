@@ -510,7 +510,7 @@ fn app() -> Vec<Timing> {
     vec![
         measure("app", "idle", RUNS, |_| frame(&mut app, &mut context)),
         measure("app", "hover", RUNS, |run| {
-            context.event(Event::PointerMoved(Point {
+            context.event(Event::pointer_moved(Point {
                 x: 40.0,
                 y: (run % 20) as f32 * 30.0 + 10.0,
             }));

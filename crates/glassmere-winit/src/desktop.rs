@@ -577,7 +577,7 @@ impl Desktop {
                     // A window the pointer is merely over has no events of
                     // its own while another holds the pointer, so its moves
                     // come from here. The source window moved itself.
-                    app.input(Event::PointerMoved(local));
+                    app.input(Event::pointer_moved(local));
                 }
                 self.crossing = Some(crossing);
             }
@@ -588,7 +588,7 @@ impl Desktop {
                     && let Some(local) = app.local_pointer(at)
                 {
                     dropped = app.context.accepts_drop(local, &crossing.payload);
-                    app.input(Event::PointerUp);
+                    app.input(Event::pointer_up());
                 }
                 if let Some(source) = self.windows.get_mut(&crossing.source) {
                     source.context.finish_exported_drag(if dropped {

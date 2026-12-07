@@ -158,15 +158,15 @@ fn it_is_a_button_to_a_screen_reader_and_to_the_keyboard() {
 fn a_click_reaches_it_and_only_it() {
     let (mut driven, _, _) = page();
     let at = center(&driven.context, &["long"]);
-    driven.context.event(Event::PointerMoved(at));
-    driven.context.event(Event::PointerDown);
-    driven.context.event(Event::PointerUp);
+    driven.context.event(Event::pointer_moved(at));
+    driven.context.event(Event::pointer_down());
+    driven.context.event(Event::pointer_up());
     driven.frame();
     assert_eq!(driven.state().saves, 10);
     let outside = Point { x: 390.0, y: 290.0 };
-    driven.context.event(Event::PointerMoved(outside));
-    driven.context.event(Event::PointerDown);
-    driven.context.event(Event::PointerUp);
+    driven.context.event(Event::pointer_moved(outside));
+    driven.context.event(Event::pointer_down());
+    driven.context.event(Event::pointer_up());
     driven.frame();
     assert_eq!(driven.state().saves, 10);
 }

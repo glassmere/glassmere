@@ -109,7 +109,7 @@ fn an_unclipped_box_lets_it_show_and_be_hit() {
     };
     let press = context.find(&["page", "box", "wide", "press"]);
     assert_eq!(context.hit_test(beyond), press);
-    context.event(Event::PointerMoved(beyond));
+    context.event(Event::pointer_moved(beyond));
     assert_eq!(context.hovered(), press);
 }
 

@@ -2,7 +2,8 @@
 //! how it is sized, what it paints and in which order, what it hears and in
 //! whose coordinates, and that its first declaration asks for another frame.
 use glassmere_core::{
-    App, Effects, Event, GpuView, Key, Length, NodeId, Role, Style, TextEdit, Ui, UiEvent,
+    App, Effects, Event, GpuView, Key, Length, Modifiers, NodeId, PointerButton, Role, Style,
+    TextEdit, Ui, UiEvent,
 };
 use glassmere_scene::{Color, Point, Primitive, Rect, Size};
 use glassmere_testing::Harness;
@@ -157,7 +158,7 @@ fn point_in(ui: &Harness<Page>, node: NodeId, dx: f32, dy: f32) -> Point {
 /// Moves the pointer inside the view and returns the position it is at.
 fn hover_at(ui: &mut Harness<Page>, node: NodeId, dx: f32, dy: f32) -> Point {
     let at = point_in(ui, node, dx, dy);
-    ui.event(Event::PointerMoved(at));
+    ui.event(Event::pointer_moved(at));
     ui.run();
     at
 }
@@ -313,18 +314,14 @@ fn pointer_events_arrive_in_the_views_own_coordinates() {
     });
     let node = ui.by_label("Scene");
     hover_at(&mut ui, node, 30.0, 20.0);
-    ui.event(Event::PointerDown);
+    ui.event(Event::pointer_down());
     ui.run();
-    ui.event(Event::PointerUp);
+    ui.event(Event::pointer_up());
     ui.run();
     let at = Point { x: 30.0, y: 20.0 };
     assert_eq!(
         ui.state().heard,
-        [
-            UiEvent::PointerMoved(at),
-            UiEvent::PointerDown(at),
-            UiEvent::PointerUp(at)
-        ]
+        [heard_moved(at), heard_down(at), heard_up(at)]
     );
     assert!(bounds(&ui, node).x > 0.0, "the view is not at the origin");
 }
@@ -338,14 +335,11 @@ fn a_view_without_a_handler_hears_nothing_and_the_wheel_scrolls_what_it_is_in() 
     });
     let node = ui.by_label("Scene");
     hover_at(&mut ui, node, 30.0, 20.0);
-    ui.event(Event::Scroll {
-        delta_x: 0.0,
-        delta_y: 30.0,
-    });
+    ui.event(Event::scroll(0.0, 30.0));
     ui.run();
-    ui.event(Event::PointerDown);
+    ui.event(Event::pointer_down());
     ui.run();
-    ui.event(Event::PointerUp);
+    ui.event(Event::pointer_up());
     ui.run();
     assert!(ui.state().heard.is_empty());
     assert_eq!(scrolled(&ui), 30.0);
@@ -374,16 +368,14 @@ fn the_wheel_over_a_view_with_a_handler_reaches_it() {
     let node = ui.by_label("Scene");
     hover_at(&mut ui, node, 30.0, 20.0);
     ui.app_mut().heard.clear();
-    ui.event(Event::Scroll {
-        delta_x: 4.0,
-        delta_y: -12.0,
-    });
+    ui.event(Event::scroll(4.0, -12.0));
     ui.run();
     assert_eq!(
         ui.state().heard,
         [UiEvent::Scroll {
             delta_x: 4.0,
-            delta_y: -12.0
+            delta_y: -12.0,
+            modifiers: Modifiers::default(),
         }]
     );
 }
@@ -400,10 +392,7 @@ fn the_wheel_over_a_view_with_a_handler_does_not_scroll_what_it_is_in() {
     });
     let node = ui.by_label("Scene");
     hover_at(&mut ui, node, 30.0, 20.0);
-    ui.event(Event::Scroll {
-        delta_x: 0.0,
-        delta_y: 30.0,
-    });
+    ui.event(Event::scroll(0.0, 30.0));
     ui.run();
     assert_eq!(scrolled(&ui), 0.0);
 }
@@ -479,20 +468,20 @@ fn a_press_on_a_view_holds_the_pointer_until_it_is_released() {
     });
     let node = ui.by_label("Scene");
     hover_at(&mut ui, node, 30.0, 20.0);
-    ui.event(Event::PointerDown);
+    ui.event(Event::pointer_down());
     ui.run();
     ui.app_mut().heard.clear();
     // The press holds the pointer, so the release outside the view is the
     // view's too.
-    ui.event(Event::PointerMoved(Point { x: 790.0, y: 590.0 }));
+    ui.event(Event::pointer_moved(Point { x: 790.0, y: 590.0 }));
     ui.run();
-    ui.event(Event::PointerUp);
+    ui.event(Event::pointer_up());
     ui.run();
     assert!(
         ui.state()
             .heard
             .iter()
-            .any(|event| matches!(event, UiEvent::PointerUp(_))),
+            .any(|event| matches!(event, UiEvent::PointerUp { .. })),
         "{:?}",
         ui.state().heard
     );
@@ -518,4 +507,30 @@ fn changing_the_underlay_changes_the_scene_where_the_view_is() {
             && view.y < region.y + region.height),
         "{damage:?} does not touch {view:?}"
     );
+}
+
+/// What an area hears of a press of the primary button with no modifier held.
+fn heard_down(position: Point) -> UiEvent {
+    UiEvent::PointerDown {
+        position,
+        button: PointerButton::Primary,
+        modifiers: Modifiers::default(),
+    }
+}
+
+/// What an area hears of the release of the primary button.
+fn heard_up(position: Point) -> UiEvent {
+    UiEvent::PointerUp {
+        position,
+        button: PointerButton::Primary,
+        modifiers: Modifiers::default(),
+    }
+}
+
+/// What an area hears of the pointer moving, with no modifier held.
+fn heard_moved(position: Point) -> UiEvent {
+    UiEvent::PointerMoved {
+        position,
+        modifiers: Modifiers::default(),
+    }
 }

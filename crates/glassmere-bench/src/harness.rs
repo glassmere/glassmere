@@ -173,12 +173,12 @@ impl<A: App, T: TextMeasurer> Run<A, T> {
 
     /// A press and a release in the middle of `rect`.
     pub fn click(&mut self, rect: Rect) {
-        self.context.event(Event::PointerMoved(Point {
+        self.context.event(Event::pointer_moved(Point {
             x: rect.x + rect.width / 2.0,
             y: rect.y + rect.height / 2.0,
         }));
-        self.context.event(Event::PointerDown);
-        self.context.event(Event::PointerUp);
+        self.context.event(Event::pointer_down());
+        self.context.event(Event::pointer_up());
     }
 
     pub fn key(&mut self, key: Key) {

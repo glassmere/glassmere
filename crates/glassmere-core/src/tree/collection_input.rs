@@ -310,7 +310,7 @@ impl Context {
     )]
     pub(super) fn collection_event(&mut self, event: &Event) -> Option<bool> {
         match event {
-            Event::PointerDown | Event::PointerDownWithShift => {
+            Event::PointerDown { .. } => {
                 let point = self.pointer.position?;
                 let id = self.hit_test(point)?;
                 let node = &self.nodes[&id];
@@ -341,7 +341,7 @@ impl Context {
                     return Some(true);
                 }
             }
-            Event::PointerUp => {
+            Event::PointerUp { .. } => {
                 let id = self.pointer.captured?;
                 // A contact that lifts where it landed was a tap.
                 if self.touching

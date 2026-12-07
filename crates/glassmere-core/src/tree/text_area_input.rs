@@ -350,7 +350,7 @@ impl Context {
     )]
     pub(super) fn text_area_event(&mut self, event: &Event) -> Option<bool> {
         match event {
-            Event::PointerDown | Event::PointerDownWithShift => {
+            Event::PointerDown { .. } => {
                 if self.text_area_count == 0 {
                     return None;
                 }
@@ -383,7 +383,7 @@ impl Context {
                     TextOp::Pointer {
                         line,
                         byte,
-                        select: matches!(event, Event::PointerDownWithShift),
+                        select: event.extends_selection(),
                         granularity: match count {
                             2 => Granularity::Word,
                             3 => Granularity::Line,
@@ -394,7 +394,9 @@ impl Context {
                 );
                 Some(true)
             }
-            Event::PointerMoved(point) => {
+            Event::PointerMoved {
+                position: point, ..
+            } => {
                 let id = self.pointer.captured?;
                 if self.nodes.get(&id)?.kind != Kind::TextArea {
                     return None;

@@ -147,22 +147,22 @@ fn a_frame_painted_from_damage_is_the_frame_painted_in_full() {
     };
     // Hovering repaints one control.
     let check = at(&context, &["page", "check"]);
-    context.event(Event::PointerMoved(check));
+    context.event(Event::pointer_moved(check));
     let hover = frame(&mut context, &mut app, "hovering the checkbox");
     assert!(hover < area / 4, "hovering repainted {hover} of {area}");
 
     // Pressing, releasing and so toggling it.
-    context.event(Event::PointerDown);
+    context.event(Event::pointer_down());
     frame(&mut context, &mut app, "pressing the checkbox");
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_up());
     frame(&mut context, &mut app, "releasing on the checkbox");
     assert!(app.checked);
 
     // Focus and a caret, then typing into the field.
     let field = at(&context, &["page", "field"]);
-    context.event(Event::PointerMoved(field));
-    context.event(Event::PointerDown);
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_moved(field));
+    context.event(Event::pointer_down());
+    context.event(Event::pointer_up());
     frame(&mut context, &mut app, "clicking the field");
     for letter in ["a", "b", "c"] {
         context.event(Event::Text(TextEdit::Insert(letter.into())));
@@ -173,24 +173,24 @@ fn a_frame_painted_from_damage_is_the_frame_painted_in_full() {
 
     // Dragging the slider, which moves a thumb across the window.
     let volume = at(&context, &["page", "volume"]);
-    context.event(Event::PointerMoved(volume));
-    context.event(Event::PointerDown);
+    context.event(Event::pointer_moved(volume));
+    context.event(Event::pointer_down());
     for step in 1..4 {
-        context.event(Event::PointerMoved(Point {
+        context.event(Event::pointer_moved(Point {
             x: volume.x + 20.0 * step as f32,
             y: volume.y,
         }));
         frame(&mut context, &mut app, "dragging the slider");
     }
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_up());
     frame(&mut context, &mut app, "letting the slider go");
     assert!(app.volume > 50.0);
 
     // A popup that appears over the page and then closes.
     let combo = at(&context, &["page", "combo"]);
-    context.event(Event::PointerMoved(combo));
-    context.event(Event::PointerDown);
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_moved(combo));
+    context.event(Event::pointer_down());
+    context.event(Event::pointer_up());
     frame(&mut context, &mut app, "opening the combo");
     context.event(Event::KeyDown {
         key: Key::ArrowDown,
@@ -208,19 +208,16 @@ fn a_frame_painted_from_damage_is_the_frame_painted_in_full() {
 
     // Scrolling the list, which moves its content under a clip.
     let list = at(&context, &["page", "list"]);
-    context.event(Event::PointerMoved(list));
-    context.event(Event::Scroll {
-        delta_x: 0.0,
-        delta_y: 30.0,
-    });
+    context.event(Event::pointer_moved(list));
+    context.event(Event::scroll(0.0, 30.0));
     let scrolled = frame(&mut context, &mut app, "scrolling the list");
     assert!(scrolled < area, "scrolling repainted the window");
 
     // Adding a row, which moves everything below it.
     let add = at(&context, &["page", "add"]);
-    context.event(Event::PointerMoved(add));
-    context.event(Event::PointerDown);
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_moved(add));
+    context.event(Event::pointer_down());
+    context.event(Event::pointer_up());
     frame(&mut context, &mut app, "adding a row");
     assert_eq!(app.rows.len(), 9);
 
@@ -319,9 +316,9 @@ fn closing_a_menu_by_its_own_button_leaves_nothing_of_it_behind() {
         y: button.y + button.height / 2.0,
     };
     let click = |context: &mut Context| {
-        context.event(Event::PointerMoved(at));
-        context.event(Event::PointerDown);
-        context.event(Event::PointerUp);
+        context.event(Event::pointer_moved(at));
+        context.event(Event::pointer_down());
+        context.event(Event::pointer_up());
     };
     click(&mut context);
     frame(&mut context, "opening the menu");
@@ -467,7 +464,7 @@ fn every_overlay_leaves_the_window_as_it_found_it() {
     };
     // A tooltip appears after the dwell and goes when the pointer leaves.
     let hover = at(&context, &["page", "hover"]);
-    context.event(Event::PointerMoved(hover));
+    context.event(Event::pointer_moved(hover));
     frame(&mut context, &mut driver, &mut app, tick, "hovering");
     frame(
         &mut context,
@@ -483,7 +480,7 @@ fn every_overlay_leaves_the_window_as_it_found_it() {
         tick,
         "the tooltip settling",
     );
-    context.event(Event::PointerMoved(Point { x: 4.0, y: 4.0 }));
+    context.event(Event::pointer_moved(Point { x: 4.0, y: 4.0 }));
     frame(
         &mut context,
         &mut driver,
@@ -916,23 +913,23 @@ fn dragging_a_range_slider_thumb_repaints_the_slider_and_not_the_window() {
         x: bounds.x + 12.0 + (bounds.width - 24.0) * fraction,
         y: bounds.y + bounds.height - 15.0,
     };
-    context.event(Event::PointerMoved(at(0.2)));
-    context.event(Event::PointerDown);
+    context.event(Event::pointer_moved(at(0.2)));
+    context.event(Event::pointer_down());
     for step in [0.3, 0.4, 0.55, 0.9] {
-        context.event(Event::PointerMoved(at(step)));
+        context.event(Event::pointer_moved(at(step)));
         (low, high) = values(&context);
         let redrawn = frame(&mut context, low, high);
         assert!(redrawn < area / 4, "repainted {redrawn} of {area}");
     }
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_up());
     assert_eq!((low, high), (80.0, 80.0), "stopped at the other thumb");
     // The other thumb, and the ring that follows the keyboard.
-    context.event(Event::PointerMoved(at(0.8)));
-    context.event(Event::PointerDown);
-    context.event(Event::PointerMoved(at(0.4)));
+    context.event(Event::pointer_moved(at(0.8)));
+    context.event(Event::pointer_down());
+    context.event(Event::pointer_moved(at(0.4)));
     (low, high) = values(&context);
     frame(&mut context, low, high);
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_up());
     context.event(Event::KeyDown {
         key: Key::Tab,
         shift: false,
@@ -984,14 +981,14 @@ fn selecting_label_text_repaints_the_label_and_not_the_window() {
         x: bounds.x + column * 9.6 + 1.0,
         y: bounds.y + bounds.height / 2.0,
     };
-    context.event(Event::PointerMoved(at(0.0)));
-    context.event(Event::PointerDown);
+    context.event(Event::pointer_moved(at(0.0)));
+    context.event(Event::pointer_down());
     for column in [2.0, 6.0, 11.0, 5.0] {
-        context.event(Event::PointerMoved(at(column)));
+        context.event(Event::pointer_moved(at(column)));
         let redrawn = frame(&mut context);
         assert!(redrawn < area / 4, "repainted {redrawn} of {area}");
     }
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_up());
     // Tab moves on, and the selection it leaves is drawn dimmed.
     context.event(Event::KeyDown {
         key: Key::Tab,

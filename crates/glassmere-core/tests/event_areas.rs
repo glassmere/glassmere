@@ -2,12 +2,13 @@ mod support;
 
 use glassmere_core::app::Action;
 use glassmere_core::{
-    AreaBuilder, Button, Context, CustomWidget, Event, EventArea, Key, Label, Length, Role,
-    Semantics, Style, TextEdit, TouchPhase, Ui, UiEvent, WidgetBuilder, WidgetInput,
+    AreaBuilder, Button, Context, CustomWidget, Event, EventArea, Key, Label, Length, Modifiers,
+    PointerButton, Role, Semantics, Style, TextEdit, TouchPhase, Ui, UiEvent, WidgetBuilder,
+    WidgetInput,
 };
 use glassmere_scene::{Point, Primitive, Size};
 use std::time::Duration;
-use support::{Driven, act, click, on};
+use support::{Driven, act, click, heard_down, heard_moved, heard_up, on};
 
 const ROOT: Size = Size::new(300.0, 300.0);
 
@@ -95,11 +96,7 @@ fn an_area_sees_what_happened_inside_it_after_the_widgets_did() {
     assert_eq!(driven.state().clicks, 1);
     assert_eq!(
         driven.state().outer,
-        [
-            UiEvent::PointerMoved(button),
-            UiEvent::PointerDown(button),
-            UiEvent::PointerUp(button),
-        ]
+        [heard_moved(button), heard_down(button), heard_up(button),]
     );
     // An area that watches nothing hears nothing.
     assert!(driven.state().inner.is_empty());
@@ -173,11 +170,8 @@ fn keys_and_text_follow_the_focus_and_scrolling_follows_the_pointer() {
         .context
         .event(Event::Text(TextEdit::Insert("x".into())));
     let inside = centre(&driven.context, &["outer", "inner"]);
-    driven.context.event(Event::PointerMoved(inside));
-    driven.context.event(Event::Scroll {
-        delta_x: 0.0,
-        delta_y: 12.0,
-    });
+    driven.context.event(Event::pointer_moved(inside));
+    driven.context.event(Event::scroll(0.0, 12.0));
     driven.frame();
     assert_eq!(driven.state().typed, "x", "the field still got it");
     assert!(driven.state().outer.contains(&UiEvent::Key {
@@ -187,7 +181,8 @@ fn keys_and_text_follow_the_focus_and_scrolling_follows_the_pointer() {
     assert!(driven.state().outer.contains(&UiEvent::Text("x".into())));
     assert!(driven.state().outer.contains(&UiEvent::Scroll {
         delta_x: 0.0,
-        delta_y: 12.0
+        delta_y: 12.0,
+        modifiers: Modifiers::default(),
     }));
 }
 
@@ -214,7 +209,7 @@ fn tell(_: &Tell, ui: &mut Ui<'_, Action<Tell>>) {
                             ..CustomWidget::default()
                         })
                         .on_event(|event| match event {
-                            UiEvent::PointerDown(_) => Some(act(|s: &mut Tell| s.chose += 1)),
+                            UiEvent::PointerDown { .. } => Some(act(|s: &mut Tell| s.chose += 1)),
                             _ => None,
                         }),
                     );
@@ -301,7 +296,7 @@ fn keys_and_assistive_technology_send_activate_and_a_pointer_click_does_not() {
     click(&mut driven.context, point);
     driven.frame();
     let heard = &driven.state().heard;
-    assert!(heard.iter().any(|e| matches!(e, UiEvent::PointerUp(_))));
+    assert!(heard.iter().any(|e| matches!(e, UiEvent::PointerUp { .. })));
     assert!(!heard.contains(&UiEvent::Activate), "{heard:?}");
 }
 
@@ -333,7 +328,7 @@ fn pointer_moves_that_send_nothing_do_not_declare() {
     for path in ["area", "widget"] {
         let at = centre(&driven.context, &[path]);
         for dx in [0.0, 5.0, 10.0] {
-            driven.context.event(Event::PointerMoved(Point {
+            driven.context.event(Event::pointer_moved(Point {
                 x: at.x + dx,
                 y: at.y,
             }));
@@ -359,11 +354,11 @@ fn an_event_that_reaches_an_area_asks_for_a_frame() {
     let mut driven = Driven::new(ROOT, Seen::default(), view);
     driven
         .context
-        .event(Event::PointerMoved(Point { x: 50.0, y: 50.0 }));
+        .event(Event::pointer_moved(Point { x: 50.0, y: 50.0 }));
     driven.frame();
-    assert!(driven.context.event(Event::PointerDown));
+    assert!(driven.context.event(Event::pointer_down()));
     driven.frame();
-    assert!(driven.context.event(Event::PointerUp));
+    assert!(driven.context.event(Event::pointer_up()));
 }
 
 #[derive(Default)]
@@ -455,11 +450,7 @@ fn a_double_click_on_a_label_in_an_area_selects_the_word_and_the_area_hears_both
     let (_, slow, caret, slow_clicks) = two_clicks(1000);
 
     // The press ends at the label and the area still hears both presses.
-    let click = [
-        UiEvent::PointerMoved(at),
-        UiEvent::PointerDown(at),
-        UiEvent::PointerUp(at),
-    ];
+    let click = [heard_moved(at), heard_down(at), heard_up(at)];
     assert_eq!(quick, [click.clone(), click].concat());
     assert_eq!(quick, slow);
     assert_eq!(word.as_deref(), Some("4711"));
@@ -490,9 +481,179 @@ fn an_area_sees_a_tap_of_a_finger() {
     driven.frame();
     assert_eq!(driven.state().clicks, 1);
     assert!(
-        driven.state().outer.contains(&UiEvent::PointerDown(button))
-            && driven.state().outer.contains(&UiEvent::PointerUp(button)),
+        driven.state().outer.contains(&heard_down(button))
+            && driven.state().outer.contains(&heard_up(button)),
         "{:?}",
         driven.state().outer
     );
+}
+
+fn ctrl() -> Modifiers {
+    Modifiers {
+        control: true,
+        ..Modifiers::default()
+    }
+}
+
+/// Moves to `position`, then presses and releases `button`.
+fn click_with(context: &mut Context, position: Point, button: PointerButton, modifiers: Modifiers) {
+    context.event(Event::PointerMoved {
+        position,
+        modifiers,
+    });
+    context.event(Event::PointerDown { button, modifiers });
+    context.event(Event::PointerUp { button, modifiers });
+}
+
+#[test]
+fn an_area_hears_the_modifiers_held_for_a_click_a_move_and_a_wheel_step() {
+    let area = EventArea {
+        pointer: true,
+        scroll: true,
+        ..EventArea::default()
+    };
+    let mut driven = Driven::new(
+        ROOT,
+        Seen {
+            outer_area: area,
+            ..Seen::default()
+        },
+        page,
+    );
+    let button = centre(&driven.context, &["outer", "inner", "press"]);
+    click_with(&mut driven.context, button, PointerButton::Primary, ctrl());
+    driven.context.event(Event::Scroll {
+        delta_x: 0.0,
+        delta_y: 12.0,
+        modifiers: ctrl(),
+    });
+    driven.frame();
+
+    // Ctrl does not change what the button does.
+    assert_eq!(driven.state().clicks, 1);
+    let held = |position| UiEvent::PointerMoved {
+        position,
+        modifiers: ctrl(),
+    };
+    assert_eq!(
+        driven.state().outer,
+        [
+            held(button),
+            UiEvent::PointerDown {
+                position: button,
+                button: PointerButton::Primary,
+                modifiers: ctrl(),
+            },
+            UiEvent::PointerUp {
+                position: button,
+                button: PointerButton::Primary,
+                modifiers: ctrl(),
+            },
+            UiEvent::Scroll {
+                delta_x: 0.0,
+                delta_y: 12.0,
+                modifiers: ctrl(),
+            },
+        ]
+    );
+}
+
+#[test]
+fn a_middle_click_reaches_an_area_and_presses_nothing() {
+    let mut driven = Driven::new(
+        ROOT,
+        Seen {
+            outer_area: EventArea::pointer(),
+            ..Seen::default()
+        },
+        page,
+    );
+    let button = centre(&driven.context, &["outer", "inner", "press"]);
+    let field = centre(&driven.context, &["outer", "inner", "field"]);
+    click_with(
+        &mut driven.context,
+        button,
+        PointerButton::Middle,
+        Modifiers::default(),
+    );
+    // Nor does it take the focus, or the press away from a button.
+    click_with(
+        &mut driven.context,
+        field,
+        PointerButton::Secondary,
+        Modifiers::default(),
+    );
+    driven.frame();
+    assert_eq!(driven.state().clicks, 0);
+    assert_eq!(driven.context.focused(), None);
+
+    let down = |position, button| UiEvent::PointerDown {
+        position,
+        button,
+        modifiers: Modifiers::default(),
+    };
+    assert!(
+        driven
+            .state()
+            .outer
+            .contains(&down(button, PointerButton::Middle))
+    );
+    assert!(
+        driven
+            .state()
+            .outer
+            .contains(&down(field, PointerButton::Secondary))
+    );
+    assert!(driven.state().outer.contains(&UiEvent::PointerUp {
+        position: button,
+        button: PointerButton::Middle,
+        modifiers: Modifiers::default(),
+    }));
+
+    // The primary button works as before.
+    click(&mut driven.context, button);
+    driven.frame();
+    assert_eq!(driven.state().clicks, 1);
+}
+
+#[test]
+fn another_button_does_not_end_a_press_that_is_held() {
+    let mut driven = Driven::new(
+        ROOT,
+        Seen {
+            outer_area: EventArea::pointer(),
+            ..Seen::default()
+        },
+        page,
+    );
+    let button = centre(&driven.context, &["outer", "inner", "press"]);
+    driven.context.event(Event::pointer_moved(button));
+    driven.context.event(Event::pointer_down());
+    click_with(
+        &mut driven.context,
+        button,
+        PointerButton::Other(4),
+        Modifiers::default(),
+    );
+    driven.context.event(Event::pointer_up());
+    driven.frame();
+    assert_eq!(driven.state().clicks, 1);
+}
+
+#[test]
+fn a_button_other_than_the_primary_one_is_nothing_without_an_area() {
+    let mut driven = Driven::new(ROOT, Seen::default(), page);
+    let button = centre(&driven.context, &["outer", "inner", "press"]);
+    driven.context.event(Event::pointer_moved(button));
+    for event in [PointerButton::Middle, PointerButton::Secondary] {
+        let (button, modifiers) = (event, Modifiers::default());
+        assert!(
+            !driven
+                .context
+                .event(Event::PointerDown { button, modifiers })
+        );
+        assert!(!driven.context.event(Event::PointerUp { button, modifiers }));
+    }
+    driven.frame();
+    assert_eq!(driven.state().clicks, 0);
 }

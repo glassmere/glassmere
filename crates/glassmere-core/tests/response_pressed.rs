@@ -51,12 +51,12 @@ fn run(read: bool) -> (bool, bool, bool) {
         x: bounds.x + bounds.width / 2.0,
         y: bounds.y + bounds.height / 2.0,
     };
-    context.event(Event::PointerMoved(at));
+    context.event(Event::pointer_moved(at));
     let hovered = frame(&mut app, &mut context).declared;
-    context.event(Event::PointerDown);
+    context.event(Event::pointer_down());
     let pressed = frame(&mut app, &mut context).declared;
     let seen_pressed = app.seen.get();
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_up());
     frame(&mut app, &mut context);
     (hovered, pressed, seen_pressed && !app.seen.get())
 }

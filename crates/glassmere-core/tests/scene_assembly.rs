@@ -288,14 +288,14 @@ fn a_tooltip_stays_the_end_of_a_scene_that_shrinks_and_grows() {
     let mut context = Context::new();
     context.set_now(Duration::ZERO);
     frame(&mut context, |ui| tipped(ui, 12));
-    context.event(Event::PointerMoved(middle(&context, &["first"])));
+    context.event(Event::pointer_moved(middle(&context, &["first"])));
     context.set_now(due);
     for rows in [3, 9, 9, 2, 14, 14] {
         frame(&mut context, |ui| tipped(ui, rows));
         let mut reference = Context::new();
         reference.set_now(Duration::ZERO);
         frame(&mut reference, |ui| tipped(ui, rows));
-        reference.event(Event::PointerMoved(middle(&reference, &["first"])));
+        reference.event(Event::pointer_moved(middle(&reference, &["first"])));
         reference.set_now(due);
         frame(&mut reference, |ui| tipped(ui, rows));
         let step = format!("{rows} rows");
@@ -346,7 +346,7 @@ fn a_frame_that_unwinds_in_the_measurer_leaves_the_scene_there_was() {
     let mut context = Context::new();
     context.set_now(Duration::ZERO);
     context.run(WINDOW, &mut measurer, |ui| tipped(ui, 8));
-    context.event(Event::PointerMoved(middle(&context, &["first"])));
+    context.event(Event::pointer_moved(middle(&context, &["first"])));
     context.set_now(due);
     let before = context.scene().clone();
     // The frame that shows the tooltip measures its text, and fails.
@@ -370,7 +370,7 @@ fn a_frame_that_unwinds_in_the_measurer_leaves_the_scene_there_was() {
     let mut reference = Context::new();
     reference.set_now(Duration::ZERO);
     frame(&mut reference, |ui| tipped(ui, 5));
-    reference.event(Event::PointerMoved(middle(&reference, &["first"])));
+    reference.event(Event::pointer_moved(middle(&reference, &["first"])));
     reference.set_now(due);
     frame(&mut reference, |ui| tipped(ui, 5));
     assert_ne!(*reference.scene(), before);
@@ -674,7 +674,7 @@ fn a_frame_paints_the_nodes_that_changed_and_reuses_the_chunks_of_the_rest() {
     run(&mut context, 4, "one");
     run(&mut context, 4, "one");
     run(&mut context, 4, "two");
-    context.event(Event::PointerMoved(middle(&context, &["row1", "button"])));
+    context.event(Event::pointer_moved(middle(&context, &["row1", "button"])));
     run(&mut context, 4, "two");
     key(&mut context, Key::Tab);
     run(&mut context, 4, "two");

@@ -3,7 +3,7 @@
 
 use super::Application;
 use crate::{accessibility, input, os_drag, reduced_motion::apply_system_motion};
-use glassmere_core::{DragPayload, Event, TextEdit};
+use glassmere_core::{DragPayload, Event, Modifiers, PointerButton, TextEdit};
 use glassmere_scene::Point;
 use std::{error::Error, time::Instant};
 use winit::{
@@ -15,6 +15,38 @@ use winit::{
 impl Application {
     pub(crate) fn input(&mut self, event: Event) {
         self.offer(event);
+    }
+
+    /// A mouse button press or release, for event areas and widgets that hear
+    /// it, and for the secondary button a request for a context menu once it
+    /// is released.
+    fn mouse_button(&mut self, state: ElementState, button: MouseButton) {
+        let pressed = state == ElementState::Pressed;
+        let modifiers = self.held();
+        let button = pointer_button(button);
+        if !pressed {
+            self.input(Event::PointerUp { button, modifiers });
+            if button == PointerButton::Secondary {
+                self.input(Event::ContextMenu(self.pointer));
+            }
+        } else if button == PointerButton::Primary && modifiers.alt {
+            // Adds a caret in a code editor; elsewhere it does nothing.
+            self.input(Event::Editor(glassmere_core::EditorCommand::AddCursorAt(
+                self.pointer,
+            )));
+        } else {
+            self.input(Event::PointerDown { button, modifiers });
+        }
+    }
+
+    /// The modifiers held, as the context reads them.
+    pub(crate) fn held(&self) -> Modifiers {
+        Modifiers {
+            control: self.modifiers.control_key(),
+            alt: self.modifiers.alt_key(),
+            shift: self.modifiers.shift_key(),
+            super_key: self.modifiers.super_key(),
+        }
     }
 
     /// Where the pointer is on the desktop, in physical pixels, which is the
@@ -230,7 +262,10 @@ impl Application {
                     || position.x >= size.width
                     || position.y >= size.height;
                 self.pointer_inside = !outside;
-                self.input(Event::PointerMoved(self.pointer));
+                self.input(Event::PointerMoved {
+                    position: self.pointer,
+                    modifiers: self.held(),
+                });
                 // A drag that leaves the window becomes the system's, if the
                 // platform can carry its payload; otherwise it stays ours and
                 // may still come back.
@@ -317,31 +352,13 @@ impl Application {
                 if self.modifiers.shift_key() && delta_x == 0.0 {
                     (delta_x, delta_y) = (delta_y, 0.0);
                 }
-                self.input(Event::Scroll { delta_x, delta_y });
-            }
-            WindowEvent::MouseInput {
-                state: ElementState::Released,
-                button: MouseButton::Right,
-                ..
-            } => self.input(Event::ContextMenu(self.pointer)),
-            WindowEvent::MouseInput {
-                state,
-                button: MouseButton::Left,
-                ..
-            } => {
-                self.input(if state == ElementState::Pressed {
-                    if self.modifiers.alt_key() {
-                        // Adds a caret in a code editor; elsewhere it does nothing.
-                        Event::Editor(glassmere_core::EditorCommand::AddCursorAt(self.pointer))
-                    } else if self.modifiers.shift_key() {
-                        Event::PointerDownWithShift
-                    } else {
-                        Event::PointerDown
-                    }
-                } else {
-                    Event::PointerUp
+                self.input(Event::Scroll {
+                    delta_x,
+                    delta_y,
+                    modifiers: self.held(),
                 });
             }
+            WindowEvent::MouseInput { state, button, .. } => self.mouse_button(state, button),
             WindowEvent::ModifiersChanged(modifiers) => self.modifiers = modifiers.state(),
             // Focus synchronization reports already-held keys as synthetic
             // presses. They must not type characters or activate controls.
@@ -391,4 +408,38 @@ fn cursor_position(window: &winit::window::Window, scale: f64) -> Option<Point> 
 #[cfg(not(windows))]
 fn cursor_position(_: &winit::window::Window, _: f64) -> Option<Point> {
     None
+}
+
+/// A winit mouse button as the context names it. Back and Forward are 3 and
+/// 4, as on the web.
+fn pointer_button(button: MouseButton) -> PointerButton {
+    match button {
+        MouseButton::Left => PointerButton::Primary,
+        MouseButton::Right => PointerButton::Secondary,
+        MouseButton::Middle => PointerButton::Middle,
+        MouseButton::Back => PointerButton::Other(3),
+        MouseButton::Forward => PointerButton::Other(4),
+        MouseButton::Other(number) => PointerButton::Other(number),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mouse_buttons_keep_their_names() {
+        assert_eq!(pointer_button(MouseButton::Left), PointerButton::Primary);
+        assert_eq!(pointer_button(MouseButton::Right), PointerButton::Secondary);
+        assert_eq!(pointer_button(MouseButton::Middle), PointerButton::Middle);
+        assert_eq!(pointer_button(MouseButton::Back), PointerButton::Other(3));
+        assert_eq!(
+            pointer_button(MouseButton::Forward),
+            PointerButton::Other(4)
+        );
+        assert_eq!(
+            pointer_button(MouseButton::Other(9)),
+            PointerButton::Other(9)
+        );
+    }
 }

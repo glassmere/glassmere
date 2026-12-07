@@ -162,7 +162,7 @@ fn theme_switch_repaints_without_layout_and_controls_follow_tokens() {
     // Hover and focus use the theme's state tokens.
     let save = context.find(&["page", "save"]).unwrap();
     let bounds = context.node(save).unwrap().bounds;
-    context.event(Event::PointerMoved(Point {
+    context.event(Event::pointer_moved(Point {
         x: bounds.x + 2.0,
         y: bounds.y + 2.0,
     }));
@@ -225,15 +225,15 @@ fn state_overrides_apply_per_interaction_state_and_stay_repaint_only() {
         x: bounds.x + 3.0,
         y: bounds.y + 3.0,
     };
-    context.event(Event::PointerMoved(inside));
+    context.event(Event::pointer_moved(inside));
     let stats = frame(&mut context, view);
     assert_eq!(stats.layout_passes, 0);
     assert!(quads(&context).contains(&hover));
-    context.event(Event::PointerDown);
+    context.event(Event::pointer_down());
     frame(&mut context, view);
     assert!(quads(&context).contains(&pressed));
     assert!(!quads(&context).contains(&hover), "pressed wins over hover");
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_up());
     frame(&mut context, view);
     // The click focused the button: focused text color and radius override.
     assert!(text_colors(&context).contains(&focused));
@@ -479,9 +479,9 @@ fn a_theme_asked_for_in_one_window_reaches_every_window() {
         x: button.x + button.width / 2.0,
         y: button.y + button.height / 2.0,
     };
-    context.event(Event::PointerMoved(at));
-    context.event(Event::PointerDown);
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_moved(at));
+    context.event(Event::pointer_down());
+    context.event(Event::pointer_up());
     app.frame();
     // The first window applies it in its own next batch, which the host wakes.
     app.frame();
@@ -997,12 +997,12 @@ fn button_states(theme: &Theme, background: Color, foreground: Color) -> [(Color
     let rest = painted(&mut context);
     let go = context.find(&["go"]).unwrap();
     let bounds = context.node(go).unwrap().bounds;
-    context.event(Event::PointerMoved(Point {
+    context.event(Event::pointer_moved(Point {
         x: bounds.x + 2.0,
         y: bounds.y + bounds.height / 2.0,
     }));
     let hover = painted(&mut context);
-    context.event(Event::PointerDown);
+    context.event(Event::pointer_down());
     let pressed = painted(&mut context);
     [rest, hover, pressed]
 }

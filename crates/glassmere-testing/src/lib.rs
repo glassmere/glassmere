@@ -2,8 +2,8 @@
 #![warn(missing_docs)]
 
 use glassmere_core::{
-    Action, App, AppDriver, Context, Event, FrameStats, Key, MonospaceMeasurer, NodeId,
-    NodeSnapshot, TextEdit,
+    Action, App, AppDriver, Context, Event, FrameStats, Key, Modifiers, MonospaceMeasurer, NodeId,
+    NodeSnapshot, PointerButton, TextEdit,
 };
 use glassmere_scene::{Brush, Cap, FillRule, Join, Point, Primitive, Rect, Size};
 use std::{any::Any, path::Path};
@@ -188,16 +188,30 @@ impl<S> Harness<S> {
     /// Moves the pointer to the centre of the node's bounds, and runs one
     /// batch. Panics if `id` is not a live node.
     pub fn hover(&mut self, id: NodeId) -> FrameStats {
-        self.context.event(Event::PointerMoved(self.center(id)));
+        self.context.event(Event::pointer_moved(self.center(id)));
         self.run()
     }
     /// Moves the pointer to the centre of the node's bounds, presses and
     /// releases the primary button, and runs one batch. Panics if `id` is not
     /// a live node.
     pub fn click(&mut self, id: NodeId) -> FrameStats {
-        self.context.event(Event::PointerMoved(self.center(id)));
-        self.context.event(Event::PointerDown);
-        self.context.event(Event::PointerUp);
+        self.click_with(id, PointerButton::Primary, Modifiers::default())
+    }
+    /// [`click`](Self::click) with `button` and `modifiers`: a middle click,
+    /// or Ctrl and a click. Only event areas and widgets of the application's
+    /// own hear a button other than the primary one.
+    pub fn click_with(
+        &mut self,
+        id: NodeId,
+        button: PointerButton,
+        modifiers: Modifiers,
+    ) -> FrameStats {
+        self.context.event(Event::PointerMoved {
+            position: self.center(id),
+            modifiers,
+        });
+        self.context.event(Event::PointerDown { button, modifiers });
+        self.context.event(Event::PointerUp { button, modifiers });
         self.run()
     }
     /// Delivers a key down (not a repeat, Shift not held) and a key up for

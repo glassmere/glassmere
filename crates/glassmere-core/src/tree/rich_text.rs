@@ -208,7 +208,7 @@ impl Context {
 
     pub(super) fn rich_text_event(&mut self, event: &Event) -> Option<bool> {
         match event {
-            Event::PointerUp => {
+            Event::PointerUp { .. } => {
                 let id = self.pointer.captured?;
                 let point = self.pointer.position?;
                 let link = self.link_at(id, point)?;

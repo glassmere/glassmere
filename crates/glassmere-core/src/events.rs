@@ -4,7 +4,7 @@
 //! is for what is above them: a panel that wants to know what happened inside
 //! it, one that takes an event before the widgets do, or a widget that tells
 //! its container something without the application threading state through.
-use crate::Key;
+use crate::{Key, Modifiers, PointerButton};
 use alloc::string::String;
 use glassmere_scene::Point;
 
@@ -12,20 +12,43 @@ use glassmere_scene::Point;
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum UiEvent {
-    /// A pointer press, at its position measured from the top left corner of
-    /// the area (or widget) that receives it.
-    PointerDown(Point),
-    /// A pointer release, at its position measured from the receiver's top
-    /// left corner, which can be outside it. A press on a control that takes
-    /// the pointer, such as a button, holds the pointer, so the release
-    /// reaches an area around that control wherever the pointer has gone. A
-    /// press on content that takes no pointer holds nothing: its release goes
+    /// A mouse button press, at its position measured from the top left
+    /// corner of the area (or widget) that receives it. Only the primary
+    /// button presses widgets; a press of another one reaches areas and
+    /// widgets of the application's own and holds nothing, so a handler that
+    /// acts on a press should check `button`.
+    PointerDown {
+        /// Where the pointer is.
+        position: Point,
+        /// The button.
+        button: PointerButton,
+        /// The modifiers held.
+        modifiers: Modifiers,
+    },
+    /// A mouse button release, at its position measured from the receiver's
+    /// top left corner, which can be outside it. A press of the primary button
+    /// on a control that takes the pointer, such as a button, holds the
+    /// pointer, so the release reaches an area around that control wherever
+    /// the pointer has gone. A press on content that takes no pointer holds
+    /// nothing, and neither does a press of another button: the release goes
     /// to whatever is then under the pointer.
-    PointerUp(Point),
+    PointerUp {
+        /// Where the pointer is.
+        position: Point,
+        /// The button.
+        button: PointerButton,
+        /// The modifiers held.
+        modifiers: Modifiers,
+    },
     /// The pointer moved to this position, measured from the receiver's top
     /// left corner. While a press that landed on a control is held, moves
     /// keep reaching an area around that control.
-    PointerMoved(Point),
+    PointerMoved {
+        /// Where the pointer is.
+        position: Point,
+        /// The modifiers held.
+        modifiers: Modifiers,
+    },
     /// A wheel or trackpad scroll over the area, in logical pixels. Positive
     /// `delta_y` moves toward the end of the content and positive `delta_x`
     /// moves the view to the right.
@@ -34,6 +57,8 @@ pub enum UiEvent {
         delta_x: f32,
         /// How far to scroll vertically, in logical pixels.
         delta_y: f32,
+        /// The modifiers held.
+        modifiers: Modifiers,
     },
     /// A key pressed while focus is inside the area. A capturing area cannot
     /// keep `Tab` or `Escape` from the widgets, so it cannot trap the
@@ -65,7 +90,7 @@ impl UiEvent {
     pub(crate) fn pointer(&self) -> bool {
         matches!(
             self,
-            Self::PointerDown(_) | Self::PointerUp(_) | Self::PointerMoved(_)
+            Self::PointerDown { .. } | Self::PointerUp { .. } | Self::PointerMoved { .. }
         )
     }
 

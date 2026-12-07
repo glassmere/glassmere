@@ -421,14 +421,14 @@ fn a_repaint_that_reuses_chunks_is_the_scene_of_a_context_that_paints_every_node
         ["buttons", "b0"],
     ] {
         let at = middle(&context, &path);
-        context.event(Event::PointerMoved(at));
+        context.event(Event::pointer_moved(at));
         frame(&mut context, mixed);
         assert_ne!(*context.scene(), last, "{path:?} changed nothing");
         last = context.scene().clone();
         // A context with the pointer there from its first frame draws every
         // node once, the hover included.
         let mut fresh = Context::new();
-        fresh.event(Event::PointerMoved(at));
+        fresh.event(Event::pointer_moved(at));
         frame(&mut fresh, mixed);
         assert_eq!(fresh.hovered(), context.hovered(), "{path:?}");
         assert_same(context.scene(), fresh.scene(), &format!("{path:?}"));

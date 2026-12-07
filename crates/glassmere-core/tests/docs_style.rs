@@ -480,7 +480,7 @@ fn a_hover_paint_needs_a_node_that_takes_the_pointer() {
         };
         run(&mut context, Size::new(500.0, 400.0), view);
         let card = at(&context, &["card"]);
-        context.event(Event::PointerMoved(Point {
+        context.event(Event::pointer_moved(Point {
             x: card.x + 10.0,
             y: card.y + 10.0,
         }));

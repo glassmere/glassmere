@@ -116,9 +116,9 @@ impl Shown {
         for press in 0..times {
             self.context
                 .set_now(Duration::from_millis(self.clock + press * 100));
-            self.context.event(Event::PointerMoved(at));
-            self.context.event(Event::PointerDown);
-            self.context.event(Event::PointerUp);
+            self.context.event(Event::pointer_moved(at));
+            self.context.event(Event::pointer_down());
+            self.context.event(Event::pointer_up());
         }
         self.clock += 1000;
     }
@@ -236,16 +236,16 @@ fn a_double_click_with_a_pixel_of_movement_keeps_the_word() {
         y: shown.bounds.y + rect.y + rect.height / 2.0,
     };
     shown.context.set_now(Duration::from_millis(1000));
-    shown.context.event(Event::PointerMoved(at));
-    shown.context.event(Event::PointerDown);
-    shown.context.event(Event::PointerUp);
+    shown.context.event(Event::pointer_moved(at));
+    shown.context.event(Event::pointer_down());
+    shown.context.event(Event::pointer_up());
     shown.context.set_now(Duration::from_millis(1100));
-    shown.context.event(Event::PointerDown);
-    shown.context.event(Event::PointerMoved(Point {
+    shown.context.event(Event::pointer_down());
+    shown.context.event(Event::pointer_moved(Point {
         x: at.x + 1.0,
         ..at
     }));
     assert_eq!(shown.selected(), Some("4711"));
-    shown.context.event(Event::PointerUp);
+    shown.context.event(Event::pointer_up());
     assert_eq!(shown.selected(), Some("4711"));
 }

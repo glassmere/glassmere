@@ -43,7 +43,7 @@ fn frame(context: &mut Context) {
 }
 
 fn pointer(context: &mut Context, at: Point) {
-    context.event(Event::PointerMoved(at));
+    context.event(Event::pointer_moved(at));
 }
 
 const OVER: Point = Point { x: 80.0, y: 55.0 };

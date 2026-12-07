@@ -128,17 +128,17 @@ impl<F, M> WidgetBuilder<F, M> {
 
 impl WidgetInput {
     /// Moves an event into the widget's own coordinates.
-    pub(crate) fn local(event: UiEvent, bounds: Rect) -> UiEvent {
-        let shift = |at: Point| Point {
-            x: at.x - bounds.x,
-            y: at.y - bounds.y,
-        };
-        match event {
-            UiEvent::PointerDown(at) => UiEvent::PointerDown(shift(at)),
-            UiEvent::PointerUp(at) => UiEvent::PointerUp(shift(at)),
-            UiEvent::PointerMoved(at) => UiEvent::PointerMoved(shift(at)),
-            other => other,
+    pub(crate) fn local(mut event: UiEvent, bounds: Rect) -> UiEvent {
+        if let UiEvent::PointerDown { position, .. }
+        | UiEvent::PointerUp { position, .. }
+        | UiEvent::PointerMoved { position, .. } = &mut event
+        {
+            *position = Point {
+                x: position.x - bounds.x,
+                y: position.y - bounds.y,
+            };
         }
+        event
     }
 }
 

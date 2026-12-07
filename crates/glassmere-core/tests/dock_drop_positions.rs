@@ -68,14 +68,14 @@ fn center(rect: Rect) -> Point {
 /// Presses the tab, moves past the drag threshold, then to `to` and releases.
 fn drag(driven: &mut Driven<Docked>, from: Point, to: Point) {
     let context: &mut Context = &mut driven.context;
-    context.event(Event::PointerMoved(from));
-    context.event(Event::PointerDown);
-    context.event(Event::PointerMoved(Point {
+    context.event(Event::pointer_moved(from));
+    context.event(Event::pointer_down());
+    context.event(Event::pointer_moved(Point {
         x: from.x + 20.0,
         y: from.y + 20.0,
     }));
-    context.event(Event::PointerMoved(to));
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_moved(to));
+    context.event(Event::pointer_up());
     driven.frame();
     driven.frame();
 }
@@ -417,9 +417,9 @@ fn the_preview_and_the_result_of_a_left_drop_are_on_the_same_side_in_both_direct
         let group = group_bounds(&driven, "a");
         let middle = center(group);
         let context = &mut driven.context;
-        context.event(Event::PointerMoved(x));
-        context.event(Event::PointerDown);
-        context.event(Event::PointerMoved(Point {
+        context.event(Event::pointer_moved(x));
+        context.event(Event::pointer_down());
+        context.event(Event::pointer_moved(Point {
             x: middle.x - 36.0,
             y: middle.y,
         }));
@@ -428,7 +428,7 @@ fn the_preview_and_the_result_of_a_left_drop_are_on_the_same_side_in_both_direct
         // The left half of the group the pointer is over.
         assert!((shown.x - group.x).abs() < 0.5, "{direction:?}: {shown:?}");
         assert!((shown.width - group.width / 2.0).abs() < 0.5);
-        driven.context.event(Event::PointerUp);
+        driven.context.event(Event::pointer_up());
         driven.frame();
         driven.frame();
         let landed = group_bounds(&driven, "x");
@@ -461,9 +461,9 @@ fn the_panel_menu_docks_to_the_side_it_names_on_screen_in_both_directions() {
             ));
             let mut driven = start(layout, direction);
             let tab = center(tab(&driven, "X"));
-            driven.context.event(Event::PointerMoved(tab));
-            driven.context.event(Event::PointerDown);
-            driven.context.event(Event::PointerUp);
+            driven.context.event(Event::pointer_moved(tab));
+            driven.context.event(Event::pointer_down());
+            driven.context.event(Event::pointer_up());
             driven.frame();
             key(&mut driven.context, Key::ContextMenu);
             driven.frame();

@@ -156,7 +156,7 @@ fn focus_undo_history_and_scroll_offset_survive_redeclaration() {
     harness.type_text("b");
     assert_eq!(harness.state().text, "ab");
 
-    harness.event(glassmere::Event::PointerMoved(glassmere_scene::Point {
+    harness.event(glassmere::Event::pointer_moved(glassmere_scene::Point {
         x: 10.0,
         y: harness
             .context()
@@ -166,10 +166,7 @@ fn focus_undo_history_and_scroll_offset_survive_redeclaration() {
             .y
             + 5.0,
     }));
-    harness.event(glassmere::Event::Scroll {
-        delta_x: 0.0,
-        delta_y: 30.0,
-    });
+    harness.event(glassmere::Event::scroll(0.0, 30.0));
     harness.run();
     let scroll_of = |harness: &Harness<Notes>| {
         harness

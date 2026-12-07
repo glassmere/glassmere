@@ -426,7 +426,7 @@ impl Context {
     )]
     pub(super) fn rich_editor_event(&mut self, event: &Event) -> Option<bool> {
         match event {
-            Event::PointerDown | Event::PointerDownWithShift => {
+            Event::PointerDown { .. } => {
                 if self.rich_editor_count == 0 {
                     return None;
                 }
@@ -457,7 +457,7 @@ impl Context {
                     id,
                     RichOp::SetCursor {
                         position,
-                        select: matches!(event, Event::PointerDownWithShift),
+                        select: event.extends_selection(),
                         granularity: match count {
                             2 => RichGranularity::Word,
                             3 => RichGranularity::Block,
@@ -467,7 +467,9 @@ impl Context {
                 );
                 Some(true)
             }
-            Event::PointerMoved(point) => {
+            Event::PointerMoved {
+                position: point, ..
+            } => {
                 let id = self.pointer.captured?;
                 if self.nodes.get(&id)?.kind != Kind::RichEditor {
                     return None;

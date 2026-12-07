@@ -151,12 +151,12 @@ impl App {
 
     fn click(&mut self, id: NodeId) {
         let bounds = self.driven.context.node(id).unwrap().bounds;
-        self.driven.context.event(Event::PointerMoved(Point {
+        self.driven.context.event(Event::pointer_moved(Point {
             x: bounds.x + bounds.width / 2.0,
             y: bounds.y + bounds.height / 2.0,
         }));
-        self.driven.context.event(Event::PointerDown);
-        self.driven.context.event(Event::PointerUp);
+        self.driven.context.event(Event::pointer_down());
+        self.driven.context.event(Event::pointer_up());
     }
 
     fn retype(&mut self, id: NodeId, text: &str) {
@@ -885,12 +885,12 @@ fn retype_pair(driven: &mut Driven<Pair>, id: NodeId, text: &str) {
 
 fn click_pair(driven: &mut Driven<Pair>, id: NodeId) {
     let bounds = driven.context.node(id).unwrap().bounds;
-    driven.context.event(Event::PointerMoved(Point {
+    driven.context.event(Event::pointer_moved(Point {
         x: bounds.x + bounds.width / 2.0,
         y: bounds.y + bounds.height / 2.0,
     }));
-    driven.context.event(Event::PointerDown);
-    driven.context.event(Event::PointerUp);
+    driven.context.event(Event::pointer_down());
+    driven.context.event(Event::pointer_up());
     driven.frame();
 }
 
@@ -1098,12 +1098,12 @@ fn an_optional_row_has_a_toggle_and_an_editor_that_is_off_while_the_property_is_
 
     // A click on the box sends the opposite, and the editor goes off.
     let bounds = driven.context.node(set).unwrap().bounds;
-    driven.context.event(Event::PointerMoved(Point {
+    driven.context.event(Event::pointer_moved(Point {
         x: bounds.x + bounds.width / 2.0,
         y: bounds.y + bounds.height / 2.0,
     }));
-    driven.context.event(Event::PointerDown);
-    driven.context.event(Event::PointerUp);
+    driven.context.event(Event::pointer_down());
+    driven.context.event(Event::pointer_up());
     driven.frame();
     assert!(!driven.state().shape.visible);
     driven.frame();

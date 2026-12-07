@@ -14,7 +14,7 @@ use glassmere::markup::{
 };
 use glassmere::{
     App, AreaBuilder, Button, Color, ComboBox, Effects, EventArea, Label, Length, NumberOptions,
-    Point, Style, TextInput, Theme, Ui, UiEvent, suggest,
+    Point, PointerButton, Style, TextInput, Theme, Ui, UiEvent, suggest,
 };
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -763,7 +763,11 @@ impl Designer {
             }
             let pick = self.pick;
             let watch = AreaBuilder::new(area).on_event(move |event| match event {
-                UiEvent::PointerDown(point) if pick => Some(Msg::PickAt(point)),
+                UiEvent::PointerDown {
+                    position: point,
+                    button: PointerButton::Primary,
+                    ..
+                } if pick => Some(Msg::PickAt(point)),
                 _ => None,
             });
             ui.event_area(frame, watch, |ui| {

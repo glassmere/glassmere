@@ -136,11 +136,11 @@ fn hover_and_press_repaint_without_layout() {
         x: bounds.x + bounds.width / 2.0,
         y: bounds.y + bounds.height / 2.0,
     };
-    context.event(Event::PointerMoved(at));
+    context.event(Event::pointer_moved(at));
     let stats = run(&mut context, |ui| view(ui, &knobs));
     assert_eq!(stats.layout_passes, 0, "hover asked for layout");
     assert!(stats.scene_rebuilt);
-    context.event(Event::PointerDown);
+    context.event(Event::pointer_down());
     let stats = run(&mut context, |ui| view(ui, &knobs));
     assert_eq!(stats.layout_passes, 0, "press asked for layout");
     assert!(stats.scene_rebuilt);
@@ -203,15 +203,12 @@ fn scrolling_asks_for_paint_and_no_layout() {
     let mut context = settled(&knobs);
     let scroll = context.find(&["page", "scroll"]).unwrap();
     let bounds = context.node(scroll).unwrap().bounds;
-    context.event(Event::PointerMoved(Point {
+    context.event(Event::pointer_moved(Point {
         x: bounds.x + 10.0,
         y: bounds.y + 10.0,
     }));
     run(&mut context, |ui| view(ui, &knobs));
-    context.event(Event::Scroll {
-        delta_x: 0.0,
-        delta_y: 20.0,
-    });
+    context.event(Event::scroll(0.0, 20.0));
     let stats = run(&mut context, |ui| view(ui, &knobs));
     assert_eq!(stats.layout_passes, 0, "scrolling asked for layout");
     assert!(stats.scene_rebuilt);

@@ -189,18 +189,18 @@ impl App {
     }
 
     fn drag(&mut self, from: Point, to: Point) {
-        self.driven.context.event(Event::PointerMoved(from));
-        self.driven.context.event(Event::PointerDown);
+        self.driven.context.event(Event::pointer_moved(from));
+        self.driven.context.event(Event::pointer_down());
         // In steps, as a hand would: drags start after a threshold.
         for step in 1..=4 {
             let t = step as f32 / 4.0;
-            self.driven.context.event(Event::PointerMoved(Point {
+            self.driven.context.event(Event::pointer_moved(Point {
                 x: from.x + (to.x - from.x) * t,
                 y: from.y + (to.y - from.y) * t,
             }));
             self.frame();
         }
-        self.driven.context.event(Event::PointerUp);
+        self.driven.context.event(Event::pointer_up());
         self.frame();
         self.frame();
     }
@@ -347,9 +347,9 @@ fn dragging_a_header_onto_another_moves_the_column_and_a_click_still_sorts() {
     // A press and release without movement is still a click on the sort button.
     let button = app.sort_button(1);
     let at = app.centre(button);
-    app.driven.context.event(Event::PointerMoved(at));
-    app.driven.context.event(Event::PointerDown);
-    app.driven.context.event(Event::PointerUp);
+    app.driven.context.event(Event::pointer_moved(at));
+    app.driven.context.event(Event::pointer_down());
+    app.driven.context.event(Event::pointer_up());
     assert!(app.driven.context.node(button).is_some());
     app.frame();
     assert_eq!(

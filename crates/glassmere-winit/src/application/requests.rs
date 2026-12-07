@@ -211,11 +211,11 @@ impl Application {
                 glassmere_win32::CaptionInput::Left => self.input(Event::PointerLeft),
                 glassmere_win32::CaptionInput::Down(x, y) => {
                     self.caption_pointer(x, y, scale);
-                    self.input(Event::PointerDown);
+                    self.input(Event::pointer_down());
                 }
                 glassmere_win32::CaptionInput::Up(x, y) => {
                     self.caption_pointer(x, y, scale);
-                    self.input(Event::PointerUp);
+                    self.input(Event::pointer_up());
                 }
                 _ => {}
             }
@@ -231,7 +231,7 @@ impl Application {
             x: x as f32 / scale,
             y: y as f32 / scale,
         };
-        self.input(Event::PointerMoved(self.pointer));
+        self.input(Event::pointer_moved(self.pointer));
     }
 
     #[cfg(not(windows))]

@@ -156,14 +156,11 @@ fn measure(mode: Mode, rows: usize) -> Value {
     }
     let update = ms(start) / ROUNDS as f64;
 
-    context.event(Event::PointerMoved(Point { x: 200.0, y: 200.0 }));
+    context.event(Event::pointer_moved(Point { x: 200.0, y: 200.0 }));
     driver.frame(&mut app, &mut context, SIZE, &mut text);
     let start = Instant::now();
     for round in 0..ROUNDS {
-        context.event(Event::Scroll {
-            delta_x: 0.0,
-            delta_y: 120.0,
-        });
+        context.event(Event::scroll(0.0, 120.0));
         let stats = driver.frame(&mut app, &mut context, SIZE, &mut text);
         if std::env::var("PARITY_DIAG").is_ok() && round == ROUNDS - 1 {
             eprintln!(

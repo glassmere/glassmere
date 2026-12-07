@@ -254,9 +254,9 @@ impl App {
     }
 
     fn click(&mut self, at: Point) {
-        self.driven.context.event(Event::PointerMoved(at));
-        self.driven.context.event(Event::PointerDown);
-        self.driven.context.event(Event::PointerUp);
+        self.driven.context.event(Event::pointer_moved(at));
+        self.driven.context.event(Event::pointer_down());
+        self.driven.context.event(Event::pointer_up());
         self.frame();
         self.frame();
     }

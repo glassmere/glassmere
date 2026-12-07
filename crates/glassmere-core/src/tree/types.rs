@@ -535,6 +535,38 @@ pub enum Key {
     F2,
 }
 
+/// The keyboard modifiers held while a pointer event happened. A host that
+/// cannot tell leaves them all false, which is `Modifiers::default()`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Modifiers {
+    /// Whether Ctrl is held.
+    pub control: bool,
+    /// Whether Alt is held.
+    pub alt: bool,
+    /// Whether Shift is held.
+    pub shift: bool,
+    /// Whether the super modifier is held: the Windows key, or Command on a
+    /// Mac.
+    pub super_key: bool,
+}
+
+/// The mouse button of a press or release.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum PointerButton {
+    /// The left button for a right-handed mouse. It presses, selects and
+    /// drags; every widget acts on it alone.
+    #[default]
+    Primary,
+    /// The right button. The winit host sends `Event::ContextMenu` on its
+    /// release as well.
+    Secondary,
+    /// The wheel button.
+    Middle,
+    /// Any other button, as the host numbers it. The winit host sends 3 for
+    /// Back and 4 for Forward, as the web does.
+    Other(u16),
+}
+
 /// What a host feeds a context: pointer, keyboard, text, touch and window
 /// events, in logical pixels. `Context::event` delivers one and says whether
 /// a declaration or redraw is needed.
@@ -542,17 +574,34 @@ pub enum Key {
 #[non_exhaustive]
 pub enum Event {
     /// The mouse pointer moved to a point in logical window pixels.
-    PointerMoved(Point),
+    PointerMoved {
+        /// Where the pointer is.
+        position: Point,
+        /// The modifiers held.
+        modifiers: Modifiers,
+    },
     /// The mouse pointer left the window. Hover clears; a press that is held
     /// stays captured until release.
     PointerLeft,
-    /// The primary mouse button went down at the pointer's last position.
-    PointerDown,
-    /// The primary button went down with Shift held, which extends a
-    /// selection in a text field.
-    PointerDownWithShift,
-    /// The primary button was released.
-    PointerUp,
+    /// A mouse button went down at the pointer's last position. Only the
+    /// primary button presses widgets and moves the focus; another one
+    /// reaches event areas and widgets of the application's own as a
+    /// `UiEvent` and does nothing else. With Shift held, the primary button
+    /// extends a selection in a text field.
+    PointerDown {
+        /// The button.
+        button: PointerButton,
+        /// The modifiers held.
+        modifiers: Modifiers,
+    },
+    /// A mouse button was released. See `PointerDown` for what a button other
+    /// than the primary one does.
+    PointerUp {
+        /// The button.
+        button: PointerButton,
+        /// The modifiers held.
+        modifiers: Modifiers,
+    },
     /// A key went down.
     KeyDown {
         /// The key.
@@ -575,6 +624,8 @@ pub enum Event {
         delta_x: f32,
         /// Vertical scroll, positive toward the end of the content.
         delta_y: f32,
+        /// The modifiers held.
+        modifiers: Modifiers,
     },
     /// An edit for the focused text field, text area or rich editor: typed
     /// text, a deletion, a caret move or input method composition.
@@ -619,6 +670,66 @@ pub enum Event {
     /// A turn on a trackpad for the gesture area under the pointer, in
     /// clockwise radians.
     Rotate(f32),
+}
+
+impl Event {
+    /// A pointer move with no modifier held.
+    #[must_use]
+    pub fn pointer_moved(position: Point) -> Self {
+        Self::PointerMoved {
+            position,
+            modifiers: Modifiers::default(),
+        }
+    }
+
+    /// A press of the primary button with no modifier held.
+    #[must_use]
+    pub fn pointer_down() -> Self {
+        Self::PointerDown {
+            button: PointerButton::Primary,
+            modifiers: Modifiers::default(),
+        }
+    }
+
+    /// A release of the primary button with no modifier held.
+    #[must_use]
+    pub fn pointer_up() -> Self {
+        Self::PointerUp {
+            button: PointerButton::Primary,
+            modifiers: Modifiers::default(),
+        }
+    }
+
+    /// A wheel scroll with no modifier held.
+    #[must_use]
+    pub fn scroll(delta_x: f32, delta_y: f32) -> Self {
+        Self::Scroll {
+            delta_x,
+            delta_y,
+            modifiers: Modifiers::default(),
+        }
+    }
+
+    /// A press or release of a button other than the primary one.
+    pub(crate) fn other_button(&self) -> bool {
+        matches!(
+            self,
+            Self::PointerDown { button, .. } | Self::PointerUp { button, .. }
+                if *button != PointerButton::Primary
+        )
+    }
+
+    /// A press of the primary button with Shift held, which extends a
+    /// selection.
+    pub(crate) fn extends_selection(&self) -> bool {
+        matches!(
+            self,
+            Self::PointerDown {
+                modifiers: Modifiers { shift: true, .. },
+                ..
+            }
+        )
+    }
 }
 
 /// What the latest frame did and what it cost: nodes made, kept and

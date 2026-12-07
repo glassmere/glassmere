@@ -328,13 +328,10 @@ fn a_run_keeps_its_id_while_the_window_of_a_long_text_area_scrolls() {
     let before = id_of(&context, "line 20\n").unwrap();
     assert!(id_of(&context, "line 0\n").is_some());
 
-    context.event(glassmere_core::Event::PointerMoved(
+    context.event(glassmere_core::Event::pointer_moved(
         glassmere_scene::Point { x: 100.0, y: 100.0 },
     ));
-    context.event(glassmere_core::Event::Scroll {
-        delta_x: 0.0,
-        delta_y: 14.0 * 1.4 * 10.0,
-    });
+    context.event(glassmere_core::Event::scroll(0.0, 14.0 * 1.4 * 10.0));
     run_long_area(&mut context, &document);
     // Lines went out of the window, so the list of runs starts later, but
     // the line has the id it had.
@@ -391,13 +388,10 @@ fn change_notes(context: &mut Context, document: &Rc<RefCell<RichDocument>>, ste
             document.apply(RichOp::Newline);
         }
         2 => {
-            context.event(glassmere_core::Event::PointerMoved(
+            context.event(glassmere_core::Event::pointer_moved(
                 glassmere_scene::Point { x: 100.0, y: 100.0 },
             ));
-            context.event(glassmere_core::Event::Scroll {
-                delta_x: 0.0,
-                delta_y: 140.0,
-            });
+            context.event(glassmere_core::Event::scroll(0.0, 140.0));
         }
         3 => {}
         4 => {

@@ -83,7 +83,7 @@ impl Application {
             y: self.pointer.y * kept,
         };
         if self.pointer_inside {
-            self.input(Event::PointerMoved(self.pointer));
+            self.input(Event::pointer_moved(self.pointer));
         }
     }
 

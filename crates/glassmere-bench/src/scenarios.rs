@@ -107,7 +107,7 @@ pub fn scenarios() -> Vec<Scenario> {
                         // after another.
                         at += 1;
                         let over = part(&run.context, at / 3 % SHOWN, 1 + at % 3);
-                        run.context.event(Event::PointerMoved(Point {
+                        run.context.event(Event::pointer_moved(Point {
                             x: over.x + over.width / 2.0,
                             y: over.y + over.height / 2.0,
                         }));
@@ -127,15 +127,13 @@ pub fn scenarios() -> Vec<Scenario> {
                     move |run| {
                         if at == 0 {
                             run.context
-                                .event(Event::PointerMoved(Point { x: 600.0, y: 400.0 }));
+                                .event(Event::pointer_moved(Point { x: 600.0, y: 400.0 }));
                         }
                         // Down sixteen notches, then back up them.
                         let down = (at / 16).is_multiple_of(2);
                         at += 1;
-                        run.context.event(Event::Scroll {
-                            delta_x: 0.0,
-                            delta_y: if down { 120.0 } else { -120.0 },
-                        });
+                        run.context
+                            .event(Event::scroll(0.0, if down { 120.0 } else { -120.0 }));
                         run.frame([]);
                     },
                 )
