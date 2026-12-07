@@ -72,7 +72,7 @@ pub enum GridMsg {
     FreezeColumns(usize),
 }
 
-/// Application identity. Independent of a realized widget's short-lived NodeId.
+/// Application identity. Independent of a realized widget's short-lived `NodeId`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ItemId(pub u64);
 

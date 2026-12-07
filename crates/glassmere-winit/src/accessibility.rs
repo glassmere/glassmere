@@ -31,7 +31,7 @@ struct Run {
     characters: Range<usize>,
 }
 
-/// The finalizer of SplitMix64, which spreads every bit of `value` over the
+/// The finalizer of `SplitMix64`, which spreads every bit of `value` over the
 /// result.
 fn mix(value: u64) -> u64 {
     let value = (value ^ value >> 30).wrapping_mul(0xbf58_476d_1ce4_e5b9);

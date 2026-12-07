@@ -51,7 +51,7 @@ fn probe_due(running: bool, last_start: Option<Instant>, now: Instant) -> bool {
 }
 
 /// Without a session bus there is no desktop session whose setting could be
-/// followed. `gsettings` would still be started, and GLib would create its
+/// followed. `gsettings` would still be started, and `GLib` would create its
 /// dconf cache file, on every headless run, so it is not asked.
 fn session_bus_present(address: Option<&OsStr>, runtime_bus_exists: bool) -> bool {
     address.is_some_and(|address| !address.is_empty()) || runtime_bus_exists

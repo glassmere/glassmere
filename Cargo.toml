@@ -104,6 +104,7 @@ redundant_closure_for_method_calls = "warn"
 cast_lossless = "warn"
 assigning_clones = "warn"
 elidable_lifetime_names = "warn"
+doc_markdown = "warn"
 
 [profile.dev]
 debug = 1

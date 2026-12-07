@@ -348,7 +348,7 @@ fn readback(
 }
 
 /// Uses only the bundled font, so the reference is stable across machines.
-/// Regenerate with UPDATE_SNAPSHOTS=1 after intentional rendering changes.
+/// Regenerate with `UPDATE_SNAPSHOTS=1` after intentional rendering changes.
 #[test]
 #[ignore = "requires a graphics adapter"]
 fn pixel_snapshot_matches_reference_with_bundled_font() {
@@ -870,7 +870,7 @@ fn oversized_layers_render_at_a_capped_resolution() {
     assert_eq!(gpu.renderer.stats().layer_texture_bytes, 256 * 256 * 4);
 }
 
-/// Four red then four blue 9.6 px FiraMono cells starting at x = 8, over a
+/// Four red then four blue 9.6 px `FiraMono` cells starting at x = 8, over a
 /// green default colour that no glyph should use.
 fn two_colour_block() -> Primitive {
     Primitive::RichText {

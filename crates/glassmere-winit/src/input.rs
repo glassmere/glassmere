@@ -392,7 +392,7 @@ fn execute(
 /// What a zoom key asks for: `Some(Some(true))` for Ctrl (Command on macOS)
 /// with `=` or `+`, `Some(Some(false))` with `-`, `Some(None)` with `0` to go
 /// back to 100%, and `None` for any other key. Alt must not be held, so
-/// AltGr layouts keep their characters.
+/// `AltGr` layouts keep their characters.
 fn zoom_key(key: &WinitKey, modifiers: ModifiersState) -> Option<Option<bool>> {
     let primary = if cfg!(target_os = "macos") {
         modifiers.super_key()

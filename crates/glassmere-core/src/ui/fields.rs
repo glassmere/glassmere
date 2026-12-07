@@ -157,7 +157,7 @@ impl<'a, M: 'static> Ui<'a, M> {
     }
 
     /// A number field showing `value`. Enter, leaving the field, a stepper,
-    /// Up and Down, PageUp and PageDown and the wheel commit what was typed:
+    /// Up and Down, `PageUp` and `PageDown` and the wheel commit what was typed:
     /// it parses in the context's locale, clamps and snaps, and `on` of the
     /// number is sent when that differs from `value`. Text that is not a
     /// number reverts without a message.
