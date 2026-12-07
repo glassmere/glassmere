@@ -88,7 +88,8 @@ pub trait App: 'static {
         true
     }
     /// Once, when the event loop ends and every window is gone, before the
-    /// process does: save what has to outlive it. Not called when the process
+    /// process does: save what has to outlive it. It runs after `init` on every
+    /// end of the loop, one caused by an error included. Not called when the process
     /// is killed, or ends through `std::process::exit`.
     fn exiting(&mut self) {}
     /// The application was started again while this one ran, with
