@@ -23,8 +23,8 @@
 //! - a `#[doc(hidden)]` module by its name only, without what is in it;
 //! - the trait `impl` blocks that mention a public item, as their headers;
 //! - the items the crates' own macros generate (`setter!`, `from_text!`,
-//!   `number_arg!`, `bitflags!`), expanded by the small expanders below, one
-//!   per macro.
+//!   `number_arg!`, `number!`, `bitflags!`), expanded by the small expanders
+//!   below, one per macro.
 //!
 //! Bodies, documentation and behaviour are not recorded, and neither is
 //! anything a macro from outside this workspace generates, other than
@@ -50,7 +50,7 @@ use syn::{
 const SNAPSHOTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/snapshots");
 
 /// The crates an application writes against, in the order it meets them.
-const CRATES: [&str; 16] = [
+const CRATES: [&str; 18] = [
     "glassmere",
     "glassmere-core",
     "glassmere-widgets",
@@ -67,6 +67,8 @@ const CRATES: [&str; 16] = [
     "glassmere-fluent",
     "glassmere-icu",
     "glassmere-syntax",
+    "glassmere-embedded",
+    "glassmere-markup",
 ];
 
 #[test]
@@ -280,8 +282,9 @@ impl Crate {
                     })
                     .expect("an arm of `setter!` matches the invocation")
             }
-            // `number_arg!(T, U, ...)`: the transcriber repeated for each type.
-            "number_arg" => {
+            // `number_arg!(T, U, ...)` and markup's `number!(T, U, ...)`: the
+            // transcriber repeated for each type.
+            "number_arg" | "number" => {
                 let types = Binding::Many(split_commas(args));
                 let bindings = HashMap::from([("type".to_string(), types)]);
                 substitute(arms()[0].1.clone(), &bindings, None)

@@ -16,7 +16,7 @@ const BLUE: Color = Color(0, 0, 255, 255);
 fn renderer() -> CpuRenderer {
     // Only the bundled font, so that the pixels are the same on every machine.
     CpuRenderer::with_text_system(TextSystem::with_fonts([include_bytes!(
-        "../../glassmere-render-wgpu/fonts/FiraMono-Regular.ttf"
+        "../fonts/FiraMono-Regular.ttf"
     )
     .to_vec()]))
 }
@@ -2144,10 +2144,7 @@ fn first_key(renderer: &mut CpuRenderer) -> TextKey {
 }
 
 fn fira_system() -> TextSystem {
-    TextSystem::with_fonts([include_bytes!(
-        "../../glassmere-render-wgpu/fonts/FiraMono-Regular.ttf"
-    )
-    .to_vec()])
+    TextSystem::with_fonts([include_bytes!("../fonts/FiraMono-Regular.ttf").to_vec()])
 }
 
 #[test]
