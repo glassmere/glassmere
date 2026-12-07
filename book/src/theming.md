@@ -1,6 +1,6 @@
 # Themes, tokens and stylesheets
 
-Colours are not written into widgets. They are *tokens*, held by a `Theme`: 21 of them, among them `surface`, `text`, `accent`, `control` and `focus`. Two themes are built in, `Theme::dark()` and `Theme::light()`, and the window follows the operating system's choice until you say otherwise.
+Colours are not written into widgets. They are *tokens*, held by a `Theme`: 21 of them, among them `surface`, `text`, `accent`, `control` and `focus`. Two themes are built in, `Theme::dark()` and `Theme::light()`, and the window follows the operating system's choice until you say otherwise. A third, `Theme::high_contrast()`, takes the place of either while the system's high-contrast setting is on.
 
 ```rust,ignore
 {{#include ../snippets/examples/tasks_theme.rs:view}}
@@ -10,7 +10,9 @@ Colours are not written into widgets. They are *tokens*, held by a `Theme`: 21 o
 
 `ui.theme().surface` is the token of the theme in force *this frame*. Use it for surfaces you draw yourself, and they follow a switch between dark and light for free. A colour written as `Color::rgb(24, 35, 49)` stays what it is when the theme changes.
 
-`effects.set_theme(Theme::light())` changes the theme at run time. `AppOptions::theme` chooses what the window starts with and follows: `ThemeChoice::System` is the OS's light or dark preference, applied again when the OS switches, and `ThemeChoice::Fixed(theme)` is that theme whatever the OS prefers.
+`effects.set_theme(Theme::light())` changes the theme at run time. `AppOptions::theme` chooses what the window starts with and follows: `ThemeChoice::System` is the OS's light or dark preference, applied again when the OS switches, and `ThemeChoice::Fixed(theme)` is that theme whatever the OS prefers about light or dark.
+
+While the system asks for high contrast (a Windows contrast theme, GNOME's high-contrast setting), the host shows `Theme::high_contrast()` with a border round controls, your stylesheet's tokens on top. `effects.set_theme` does nothing then, and the window's own theme comes back when the setting ends. An app with a high-contrast look of its own calls `follow_system_high_contrast(false)` before `run`, or sets `GLASSMERE_SYSTEM_CONTRAST=off`.
 
 ## Stylesheets
 
