@@ -99,7 +99,7 @@ impl<'a> PaintCx<'a> {
     }
 
     /// How far through a loop of `period` the clock is, from 0 to 1; always
-    /// 0 while motion is reduced, so what loops stands still.
+    /// 0 while motion is reduced or `period` is zero, so what loops stands still.
     pub fn busy_phase(&self, period: Duration) -> f32 {
         self.context.busy_phase(period)
     }
