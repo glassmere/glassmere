@@ -228,6 +228,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A data grid editor closes when the draft parses to the value the cell already holds (`30.0` over `30`, a number clamped to the maximum it is at); it stayed open and ignored Enter and Tab until Escape. Typing text while the cursor is on a bool cell no longer toggles it.
 - After a frame was skipped or has to be retried (occluded, outdated or lost surface, a timeout), the next frame redraws the whole window; it redrew only its own damage and left what the skipped frame changed stale.
 - The inspector's details panel lists the rest of the node's style that differs from the default (margin, border, opacity, z-index, hidden, offset, transform, cursor and the like); it showed 29 of the 70 fields, and none of those that tell why a box is where it is.
+- The `bench` example, which makes the table of `docs/performance.md`, moved from `glassmere-core` to `glassmere-bench` (`cargo run -p glassmere-bench --example bench --release`) and runs on the benchmark crate's table, outline, source and wall apps, which it had written a second time; its phases and counters are the same. It warns on a debug build.
 
 ## [0.1.9] - 2026-11-29
 

@@ -15,86 +15,28 @@
 //! that is thrown away.
 //!
 //! ```sh
-//! cargo run -p glassmere-core --example bench --release
+//! cargo run -p glassmere-bench --example bench --release
 //! ```
 #![expect(
     clippy::print_stdout,
-    reason = "a benchmark reports on standard output"
+    clippy::print_stderr,
+    reason = "a benchmark reports on standard output and warns on standard error"
 )]
-use glassmere_core::{Action, Label};
-use glassmere_core::{
-    App, AppDriver, Button, CodeEditorOptions, Context, Easing, Effects, Event, FrameStats,
-    GridColumn, GridModel, GridMsg, GridState, ItemId, Length, ListModel, ListState,
-    MonospaceMeasurer, SortDirection, Style, TextDocument, TextOp, Transition, TreeItem, TreeModel,
-    Ui, VirtualListOptions,
+use glassmere_bench::{
+    Outline, OutlineMsg, ROWS, Source, SourceMsg, Table, TableMsg, WINDOW, Wall, WallMsg,
 };
-use glassmere_scene::{Color, Point, Size};
+use glassmere_core::{
+    Action, App, AppDriver, Button, Context, Effects, Event, FrameStats, MonospaceMeasurer, Style,
+    Ui,
+};
+use glassmere_scene::Point;
 use std::time::{Duration, Instant};
 
-const WINDOW: Size = Size::new(1200.0, 800.0);
-const ROWS: usize = 1_000_000;
-const NODES: usize = 100_000;
 const LINES: usize = 40_000;
 const ANIMATED: usize = 400;
 /// Frames per phase, after one that is thrown away as the cold one. The
 /// `open` phases are the exception: they are that cold frame, timed.
 const RUNS: usize = 30;
-
-/// A million rows, numbered. Nothing is stored: the model answers from the
-/// index, which is what a virtualized collection is for.
-struct Rows {
-    count: usize,
-    columns: Vec<GridColumn>,
-}
-
-impl ListModel for Rows {
-    fn len(&self) -> usize {
-        self.count
-    }
-    fn item_id(&self, index: usize) -> ItemId {
-        ItemId(index as u64)
-    }
-    fn index_of(&self, id: ItemId) -> Option<usize> {
-        ((id.0 as usize) < self.count).then_some(id.0 as usize)
-    }
-    fn label(&self, index: usize) -> String {
-        format!("Row {index}")
-    }
-}
-
-impl GridModel for Rows {
-    fn columns(&self) -> &[GridColumn] {
-        &self.columns
-    }
-    fn cell(&self, row: usize, column: usize) -> String {
-        match column {
-            0 => format!("{row:07}"),
-            1 => ["open", "triaged", "closed"][row % 3].to_owned(),
-            _ => format!("{}.{:02}", row % 97, column * 7 % 100),
-        }
-    }
-    fn sort(&mut self, _: usize, _: SortDirection) -> bool {
-        false
-    }
-}
-
-fn column(label: &str, width: f32) -> GridColumn {
-    GridColumn {
-        label: label.into(),
-        width,
-        sortable: false,
-        editor: None,
-        filterable: false,
-    }
-}
-
-fn viewport() -> VirtualListOptions {
-    VirtualListOptions {
-        height: 700.0,
-        row_height: 24.0,
-        ..VirtualListOptions::default()
-    }
-}
 
 /// One phase: how long a frame takes, and what it cost to declare.
 struct Timing {
@@ -220,51 +162,8 @@ impl<A: App> Run<A> {
     }
 }
 
-/// The table: a scroll is a message, and a still frame has none.
-struct Table {
-    model: Rows,
-    state: GridState,
-}
-
-#[derive(Clone)]
-enum TableMsg {
-    Reveal(usize),
-    Grid(GridMsg),
-}
-
-impl App for Table {
-    type Message = TableMsg;
-
-    fn update(&mut self, message: TableMsg, _effects: &mut Effects<'_, TableMsg>) {
-        match message {
-            TableMsg::Reveal(row) => self.state.rows.reveal(ItemId(row as u64)),
-            TableMsg::Grid(message) => self.state.apply(&message),
-        }
-    }
-
-    fn view(&self, ui: &mut Ui<'_, TableMsg>) {
-        ui.keyed("grid", |ui| {
-            ui.data_grid(&self.model, &self.state, viewport(), TableMsg::Grid);
-        });
-    }
-}
-
 fn table() -> Vec<Timing> {
-    let model = Rows {
-        count: ROWS,
-        columns: vec![
-            column("ID", 120.0),
-            column("Status", 140.0),
-            column("Value", 110.0),
-            column("Margin", 110.0),
-            column("Owner", 160.0),
-            column("Updated", 160.0),
-        ],
-    };
-    let mut run = Run::new(Table {
-        model,
-        state: GridState::default(),
-    });
+    let mut run = Run::new(Table::new());
     let open = open("table", || run.frame(Vec::new()));
     vec![
         open,
@@ -280,62 +179,8 @@ fn table() -> Vec<Timing> {
     ]
 }
 
-/// The tree: a scroll is a message, collapsing the root is one too.
-struct Outline {
-    model: TreeModel,
-    state: ListState,
-}
-
-#[derive(Clone)]
-enum OutlineMsg {
-    Reveal(usize),
-    Collapse(bool),
-    Tree(GridMsg),
-}
-
-impl App for Outline {
-    type Message = OutlineMsg;
-
-    fn update(&mut self, message: OutlineMsg, _effects: &mut Effects<'_, OutlineMsg>) {
-        match message {
-            OutlineMsg::Reveal(row) => self.state.reveal(ItemId(row as u64)),
-            OutlineMsg::Collapse(open) => {
-                self.model.set_expanded(ItemId(0), open);
-            }
-            OutlineMsg::Tree(GridMsg::Select(id)) => self.state.select(Some(id)),
-            OutlineMsg::Tree(GridMsg::Expand { row, open }) => {
-                self.model.set_expanded(row, open);
-            }
-            OutlineMsg::Tree(_) => {}
-        }
-    }
-
-    fn view(&self, ui: &mut Ui<'_, OutlineMsg>) {
-        ui.keyed("tree", |ui| {
-            ui.tree_view(&self.model, &self.state, viewport(), OutlineMsg::Tree);
-        });
-    }
-}
-
 fn tree() -> Vec<Timing> {
-    let branch = 100;
-    let mut items = Vec::with_capacity(NODES);
-    for index in 0..NODES {
-        items.push(TreeItem {
-            id: ItemId(index as u64),
-            parent: (index % branch != 0).then(|| ItemId((index / branch * branch) as u64)),
-            label: format!("Node {index}"),
-            ..TreeItem::default()
-        });
-    }
-    let mut model = TreeModel::new(items).expect("unique identities");
-    for root in (0..NODES).step_by(branch) {
-        model.set_expanded(ItemId(root as u64), true);
-    }
-    let mut run = Run::new(Outline {
-        model,
-        state: ListState::default(),
-    });
+    let mut run = Run::new(Outline::new());
     let open = open("tree", || run.frame(Vec::new()));
     vec![
         open,
@@ -352,103 +197,14 @@ fn tree() -> Vec<Timing> {
     ]
 }
 
-/// The document: typing is a message per frame, and an edit from the editor
-/// is applied to the document in `update`.
-struct Source {
-    document: TextDocument,
-}
-
-#[derive(Clone)]
-enum SourceMsg {
-    Type(String),
-    Edit(TextOp),
-}
-
-impl App for Source {
-    type Message = SourceMsg;
-
-    fn update(&mut self, message: SourceMsg, _effects: &mut Effects<'_, SourceMsg>) {
-        match message {
-            SourceMsg::Type(text) => {
-                self.document.insert(&text);
-            }
-            SourceMsg::Edit(op) => self.document.apply(op),
-        }
-    }
-
-    fn view(&self, ui: &mut Ui<'_, SourceMsg>) {
-        ui.keyed("editor", |ui| {
-            ui.code_editor(
-                &self.document,
-                CodeEditorOptions {
-                    line_numbers: true,
-                    ..CodeEditorOptions::default()
-                },
-                SourceMsg::Edit,
-            );
-        });
-    }
-}
-
 fn text() -> Vec<Timing> {
-    let line = "let value = compute(index, offset) + adjust(previous, 3.14159); // a line";
-    let source: String = (0..LINES)
-        .map(|index| format!("{line} {index}\n"))
-        .collect();
-    println!("# text document: {} bytes", source.len());
-    let mut run = Run::new(Source {
-        document: TextDocument::from_text(&source),
-    });
+    let mut run = Run::new(Source::new(LINES));
     let open = open("text", || run.frame(Vec::new()));
     let still = idle("text", "still", || run.frame(Vec::new()));
     let typing = measure("text", "typing", RUNS, |index| {
         run.frame(vec![SourceMsg::Type(format!("{index}"))])
     });
     vec![open, still, typing]
-}
-
-/// Hundreds of cells whose colour is retargeted every twentieth frame. The
-/// frames between are interpolation over the retained tree: no declaration.
-struct Wall {
-    lit: bool,
-}
-
-#[derive(Clone)]
-enum WallMsg {
-    Retarget(bool),
-}
-
-impl App for Wall {
-    type Message = WallMsg;
-
-    fn update(&mut self, message: WallMsg, _effects: &mut Effects<'_, WallMsg>) {
-        let WallMsg::Retarget(lit) = message;
-        self.lit = lit;
-    }
-
-    fn view(&self, ui: &mut Ui<'_, WallMsg>) {
-        ui.keyed("wall", |ui| {
-            ui.row(Style::default(), |ui| {
-                for index in 0..ANIMATED {
-                    let shade = (index % 8) as u8 * 24;
-                    ui.keyed(format!("cell{index}"), |ui| {
-                        ui.label(
-                            Label::new("*").style(
-                                Style::default()
-                                    .width(Length::Px(20.0))
-                                    .background(if self.lit {
-                                        Color::rgb(220, 40 + shade, 60)
-                                    } else {
-                                        Color::rgb(40, 60 + shade, 220)
-                                    })
-                                    .transition(Transition::new(300).easing(Easing::EaseInOut)),
-                            ),
-                        );
-                    });
-                }
-            });
-        });
-    }
 }
 
 fn animation() -> Vec<Timing> {
@@ -535,6 +291,9 @@ fn click() -> Vec<Timing> {
 }
 
 fn main() {
+    if cfg!(debug_assertions) {
+        eprintln!("warning: a debug build; the numbers are only valid with --release");
+    }
     println!(
         "scenario,phase,mean_us,p95_us,shaping_us,elements,element_bytes,measures,paint_nodes,cache_hits"
     );
