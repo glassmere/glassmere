@@ -228,7 +228,6 @@ impl Context {
 
     /// `Style::background_image`, over the background colour.
     pub(super) fn paint_background_image(
-        &self,
         node: &Node,
         scene: &mut Scene,
         foreground: Color,

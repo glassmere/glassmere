@@ -235,6 +235,10 @@ impl Application {
     }
 
     #[cfg(not(windows))]
+    #[expect(
+        clippy::unused_self,
+        reason = "only Windows has a caption frame to update"
+    )]
     fn caption_frame(&mut self) {}
 }
 

@@ -584,7 +584,7 @@ impl Context {
         // A range slider's thumb rings itself: its box is the whole slider.
         let focused = self.ring_shown(id) && node.range_thumb().is_none();
         self.paint_fill(node, background, radius, &mut scene);
-        self.paint_background_image(node, &mut scene, foreground, radius);
+        Self::paint_background_image(node, &mut scene, foreground, radius);
         if node.kind == Kind::RichText {
             self.paint_rich_text(id, &mut scene, foreground);
         } else if node.kind == Kind::Image {
@@ -610,7 +610,7 @@ impl Context {
         }
         let fill = background.filter(|fill| fill.3 > 0);
         self.paint_hint(node, fill.map(|_| foreground), &mut scene);
-        self.paint_lead(node, foreground, &mut scene);
+        Self::paint_lead(node, foreground, &mut scene);
         paint_shadow(node, node.style.shadow.as_deref(), radius, true, &mut scene);
         if let Some(widget) = &node.custom {
             let offset = Point {
@@ -1028,7 +1028,7 @@ impl Context {
 
     /// A menu item's check mark or icon, or a tab's icon, in the room at the
     /// start that `Node::lead` keeps.
-    fn paint_lead(&self, node: &Node, foreground: Color, scene: &mut Scene) {
+    fn paint_lead(node: &Node, foreground: Color, scene: &mut Scene) {
         let (icon, checked) = match &node.control {
             Control::Choice { icon, checked, .. } => (icon.as_ref(), *checked),
             Control::Command { icon, .. } => (icon.as_ref(), None),

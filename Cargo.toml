@@ -107,6 +107,7 @@ elidable_lifetime_names = "warn"
 doc_markdown = "warn"
 items_after_statements = "warn"
 if_not_else = "warn"
+unused_self = "warn"
 
 [profile.dev]
 debug = 1

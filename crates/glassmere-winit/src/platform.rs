@@ -125,6 +125,10 @@ mod enabled {
         }
 
         /// The bar follows the window's theme.
+        #[cfg_attr(
+            not(windows),
+            expect(clippy::unused_self, reason = "only the Windows menu bar has a theme")
+        )]
         pub(crate) fn set_theme(&mut self, theme: &Theme) {
             #[cfg(windows)]
             self.0.set_dark(is_dark(theme));
