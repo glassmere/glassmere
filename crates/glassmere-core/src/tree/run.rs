@@ -627,6 +627,7 @@ impl Context {
     }
 
     /// The old children that nothing declared matched.
+    #[inline]
     fn unmatched_children(
         &self,
         available: Option<crate::collections::KeyMap<NodeId>>,
@@ -752,9 +753,8 @@ impl Context {
         measurer: &mut impl TextMeasurer,
     ) -> Vec<Element> {
         self.attach_bound(id, element.seq);
-        let (style_same, paint_changed, text_changed) =
-            self.note_differences(id, element, &resolved);
-        self.remeasure(id, element, &resolved, text_changed, measurer);
+        let (style_same, paint_changed) =
+            self.compare_and_remeasure(id, element, &resolved, measurer);
         let node = live_mut(&mut self.nodes, id);
         // The layout style comes from the style, the kind, the direction
         // and, for a text leaf that anchors an overlay, its measured size.
@@ -851,15 +851,18 @@ impl Context {
         core::mem::take(&mut element.children)
     }
 
-    /// Compares what was declared for a node with what it has, and notes what
-    /// changed. Returns whether the style is the same, whether what the node
-    /// paints changed, and whether its text changed.
-    fn note_differences(
+    /// Compares what was declared for a node with what it has, notes what
+    /// changed, and gives the layout a new measure for a node whose text,
+    /// custom widget or image changed. Returns whether the style is the same
+    /// and whether what the node paints changed.
+    #[inline]
+    fn compare_and_remeasure(
         &mut self,
         id: NodeId,
         element: &Element,
         resolved: &ResolvedText,
-    ) -> (bool, bool, bool) {
+        measurer: &mut impl TextMeasurer,
+    ) -> (bool, bool) {
         let frame = self.frame;
         let node = live_mut(&mut self.nodes, id);
         // Declared again: observed now is what this declaration read.
@@ -918,20 +921,6 @@ impl Context {
             node.changed = changed;
             node.changed_frame = frame;
         }
-        (style_same, paint_changed, text_changed)
-    }
-
-    /// Gives the layout a new measure for a node whose text, custom widget or image
-    /// changed.
-    fn remeasure(
-        &mut self,
-        id: NodeId,
-        element: &Element,
-        resolved: &ResolvedText,
-        text_changed: bool,
-        measurer: &mut impl TextMeasurer,
-    ) {
-        let node = &self.nodes[&id];
         if text_changed && element.kind.text_leaf() {
             let measured =
                 Measurement::leaf(element, resolved.text_style(element.style.wrap), measurer);
@@ -965,6 +954,7 @@ impl Context {
                 .expect(TAFFY_NODE);
             self.pending |= Dirty::LAYOUT;
         }
+        (style_same, paint_changed)
     }
 
     /// Creates the node for an element declared for the first time.
@@ -1286,6 +1276,7 @@ fn append_layers(
 /// Brings the editor of a node up to date with the control declared for it: a
 /// text field's editor takes the declared value, a selectable text has one,
 /// and a label has none.
+#[inline]
 fn sync_editor(node: &mut Node, element: &Element) {
     if let Control::TextInput {
         value, password, ..

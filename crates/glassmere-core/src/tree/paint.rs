@@ -210,6 +210,7 @@ impl Context {
     /// Places the children of node `id`, which is placed. `origin` is where their
     /// own origin is, and `clip` the clip they are cut by. A tab strip that
     /// scrolls has its menu and scroll buttons placed too.
+    #[inline]
     fn place_children(&mut self, id: NodeId, children: &[NodeId], origin: Point, clip: Rect) {
         let node = &self.nodes[&id];
         let bounds = node.bounds;
@@ -1228,6 +1229,7 @@ impl Context {
 
 /// Works out how far a node scrolls from how far its children reach past its
 /// box, and keeps its offsets inside that.
+#[inline]
 fn fit_scroll(
     node: &mut Node,
     scrolls_down: bool,
