@@ -52,5 +52,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             view: LiveMarkup::new(VIEW),
             values,
         },
-    )
+    )?;
+    Ok(())
 }

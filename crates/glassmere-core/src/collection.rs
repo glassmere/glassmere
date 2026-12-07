@@ -4,7 +4,7 @@
 //! [`GridColumns`]); the views send [`GridMsg`] and declare only the rows in
 //! the viewport.
 use crate::collections::{HashMap, HashSet};
-use crate::{Length, Style};
+use crate::{CoreError, Length, Style};
 use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
 use alloc::string::String;
@@ -293,7 +293,7 @@ impl core::error::Error for ModelError {}
 #[derive(Clone, Debug)]
 #[must_use]
 pub struct VirtualListOptions {
-    /// The accessible name of the collection, as an assistive technology announces it.
+    /// The accessible name of the collection, as an assistive technology announces it. Empty (the default) is the built-in name, `Items` in English, which a message catalog translates.
     pub label: String,
     /// The height of the collection in logical pixels. With `fill` set, it is only the height assumed until the collection has been laid out, and it is checked all the same.
     pub height: f32,
@@ -316,7 +316,7 @@ pub struct VirtualListOptions {
 impl Default for VirtualListOptions {
     fn default() -> Self {
         Self {
-            label: "Items".into(),
+            label: String::new(),
             height: 320.0,
             row_height: 32.0,
             overscan: 2,
@@ -845,16 +845,17 @@ pub trait GridModel: ListModel {
     fn value(&self, row: usize, column: usize) -> CellValue {
         CellValue::Text(self.cell(row, column))
     }
-    /// Called from `update` on [`GridMsg::Edit`]. An error keeps the editor
-    /// open and is shown to the user, so say what is wrong with the value.
+    /// Called from `update` on [`GridMsg::Edit`]. Report an error to
+    /// [`GridState::refuse_edit`], which keeps the editor open and shows it to
+    /// the user, so say what is wrong with the value.
     ///
     /// # Errors
     ///
-    /// Returns the text to show beside the editor when the value is rejected.
-    /// The default rejects every edit.
-    fn set_cell(&mut self, row: usize, column: usize, value: CellValue) -> Result<(), String> {
+    /// Returns a [`CoreError::Cell`] with the text to show beside the editor
+    /// when the value is rejected. The default rejects every edit.
+    fn set_cell(&mut self, row: usize, column: usize, value: CellValue) -> Result<(), CoreError> {
         let _ = (row, column, value);
-        Err("This grid is read-only.".into())
+        Err(CoreError::Cell("This grid is read-only.".into()))
     }
     /// Narrows the rows to the ones matching every `(column, text)` pair; an
     /// empty slice shows everything again. The model filters its own data, as

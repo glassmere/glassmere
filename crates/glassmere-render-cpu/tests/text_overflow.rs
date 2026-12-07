@@ -6,10 +6,7 @@ use glassmere_scene::{Primitive, Size, TextMeasurer, TextStyle};
 use glassmere_text::TextSystem;
 
 fn fira() -> TextSystem {
-    TextSystem::with_fonts([include_bytes!(
-        "../../glassmere-render-wgpu/fonts/FiraMono-Regular.ttf"
-    )
-    .to_vec()])
+    TextSystem::with_fonts([include_bytes!("../fonts/FiraMono-Regular.ttf").to_vec()])
 }
 
 const TEXT: &str = "Quarterly revenue by region and product line, with forecasts";

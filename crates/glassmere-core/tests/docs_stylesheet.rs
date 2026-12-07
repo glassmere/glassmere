@@ -4,7 +4,10 @@ use glassmere_scene::Color;
 
 fn set(name: &str, value: &str) -> Result<Style, String> {
     let mut style = Style::default();
-    style.set_property(name, value).map(|()| style)
+    style
+        .set_property(name, value)
+        .map(|()| style)
+        .map_err(|error| error.to_string())
 }
 
 #[test]

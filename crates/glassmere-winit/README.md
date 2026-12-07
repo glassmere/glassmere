@@ -26,7 +26,8 @@ use glassmere_winit::{run, AppOptions};
 # }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    run(AppOptions::default(), MyApp)
+    run(AppOptions::default(), MyApp)?;
+    Ok(())
 }
 ```
 

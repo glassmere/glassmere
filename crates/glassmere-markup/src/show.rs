@@ -83,6 +83,22 @@ fn boxed<M: 'static>(
     }
 }
 
+/// Declares a spinner.
+fn declare_spinner<M: 'static>(ui: &mut Ui<'_, M>, style: Option<Style>, text: String) {
+    let mut spinner = Spinner::new(text);
+    if let Some(mut style) = style {
+        // The spinner's own style is 24 square, and a size left
+        // to the layout would be none.
+        for side in [&mut style.width, &mut style.height] {
+            if matches!(side, Length::Auto) {
+                *side = Length::Px(24.0);
+            }
+        }
+        spinner = spinner.style(style);
+    }
+    ui.spinner(spinner);
+}
+
 impl<M: 'static> Shower<'_, M> {
     /// `path` keeps the keys of siblings apart where a loop, a condition or
     /// a component puts the same elements into one parent more than once.
@@ -289,10 +305,6 @@ impl<M: 'static> Shower<'_, M> {
         self.scope.locals = outer;
     }
 
-    #[expect(
-        clippy::too_many_lines,
-        reason = "to be split, see docs/architecture.md"
-    )]
     fn widget(&mut self, ui: &mut Ui<'_, M>, element: &Element) {
         let style = self.style(ui, element);
         let text = self.text(element);
@@ -366,82 +378,10 @@ impl<M: 'static> Shower<'_, M> {
                 let on = self.current(element, "checked").truthy();
                 ui.switch(switch, on, move |on| send(on.into()));
             }
-            "radio" => {
-                let send = self.handler(element, "on-select", true);
-                let option = self.number(element, "option").unwrap_or(0.0) as usize;
-                let selected = self
-                    .current(element, "selected")
-                    .number()
-                    .map_or(usize::MAX, |selected| selected as usize);
-                let mut radio = Radio::new(text);
-                if let Some(style) = style {
-                    radio = radio.style(style);
-                }
-                ui.radio_with(radio, selected, option, move |option| send(option.into()));
-            }
-            "slider" => {
-                let send = self.handler(element, "on-change", true);
-                let minimum = self.number(element, "min").unwrap_or(0.0);
-                let maximum = self.number(element, "max").unwrap_or(100.0).max(minimum);
-                let step = self.number(element, "step").unwrap_or(1.0);
-                let value = self.current(element, "value").number().unwrap_or(minimum);
-                boxed(ui, style, |ui| {
-                    ui.slider(text, value, minimum..=maximum, step, move |value| {
-                        send(value.into())
-                    });
-                });
-            }
-            "input" => {
-                let send = self.handler(element, "on-change", true);
-                let value = self.current(element, "value").to_string();
-                let mut input = TextInput::new(text);
-                if let Some(placeholder) = self.value(element, "placeholder") {
-                    input = input.placeholder(placeholder.to_string());
-                }
-                if self
-                    .value(element, "password")
-                    .is_some_and(|value| value.truthy())
-                {
-                    input = input.password();
-                }
-                if element
-                    .properties
-                    .iter()
-                    .any(|property| property.name == "on-submit")
-                {
-                    input = input.on_submit(self.handler(element, "on-submit", false)(
-                        value.as_str().into(),
-                    ));
-                }
-                if let Some(style) = style {
-                    input = input.style(style);
-                }
-                ui.text_input(input, &value, move |text| send(text.into()));
-            }
-            "number" => {
-                let send = self.handler(element, "on-change", true);
-                let mut options = NumberOptions::default();
-                if let Some(minimum) = self.number(element, "min") {
-                    options.min = minimum;
-                }
-                if let Some(maximum) = self.number(element, "max") {
-                    options.max = maximum;
-                }
-                if let Some(step) = self.number(element, "step") {
-                    options = options.step(step);
-                }
-                if let Some(decimals) = self.number(element, "decimals") {
-                    options = options.decimals(decimals as usize);
-                }
-                if let Some(suffix) = self.value(element, "suffix") {
-                    options = options.suffix(suffix.to_string());
-                }
-                if let Some(style) = style {
-                    options = options.style(style);
-                }
-                let value = self.current(element, "value").number().unwrap_or(0.0);
-                ui.number_input(text, value, options, move |value| send(value.into()));
-            }
+            "radio" => self.declare_radio(ui, element, style, text),
+            "slider" => self.declare_slider(ui, element, style, text),
+            "input" => self.declare_input(ui, element, style, text),
+            "number" => self.declare_number(ui, element, style, text),
             "progress" => {
                 let mut progress = Progress::new(text);
                 if let Some(style) = style {
@@ -449,116 +389,241 @@ impl<M: 'static> Shower<'_, M> {
                 }
                 ui.progress(progress, self.number(element, "value"));
             }
-            "spinner" => {
-                let mut spinner = Spinner::new(text);
-                if let Some(mut style) = style {
-                    // The spinner's own style is 24 square, and a size left
-                    // to the layout would be none.
-                    for side in [&mut style.width, &mut style.height] {
-                        if matches!(side, Length::Auto) {
-                            *side = Length::Px(24.0);
-                        }
-                    }
-                    spinner = spinner.style(style);
-                }
-                ui.spinner(spinner);
-            }
-            "combo" => {
-                let send = self.handler(element, "on-choose", true);
-                let items: Vec<String> = self
-                    .value(element, "items")
-                    .unwrap_or_default()
-                    .list()
-                    .iter()
-                    .map(Value::to_string)
-                    .collect();
-                let items: Vec<&str> = items.iter().map(String::as_str).collect();
-                let selected = self.current(element, "selected").number().unwrap_or(0.0) as usize;
-                let mut combo = ComboBox::new(text);
-                if let Some(style) = style {
-                    combo = combo.style(style);
-                }
-                ui.combo_box(combo, selected, &items, move |index| send(index.into()));
-            }
-            "image" => {
-                let source = self.value(element, "src").unwrap_or_default().to_string();
-                let path = match &self.options.base_dir {
-                    Some(base) => base.join(&source),
-                    None => source.into(),
-                };
-                let fit = match self
-                    .value(element, "fit")
-                    .unwrap_or_default()
-                    .to_string()
-                    .as_str()
-                {
-                    "cover" => ImageFit::Cover,
-                    "fill" => ImageFit::Fill,
-                    "none" => ImageFit::None,
-                    _ => ImageFit::Contain,
-                };
-                let options = ImageOptions::new(text)
-                    .fit(fit)
-                    .style(style.unwrap_or_default());
-                ui.image_file(path, options);
-            }
-            "tabs" => {
-                let send = self.handler(element, "on-select", true);
-                let pages: Vec<&Element> = element
-                    .children
-                    .iter()
-                    .filter_map(|child| match child {
-                        Node::Element(page) => Some(page),
-                        _ => None,
-                    })
-                    .collect();
-                let tabs: Vec<Tab> = pages.iter().map(|page| Tab::new(self.text(page))).collect();
-                let selected = self.current(element, "selected").number().unwrap_or(0.0) as usize;
-                boxed(ui, style, |ui| {
-                    ui.tabs(
-                        selected.min(tabs.len().saturating_sub(1)),
-                        &tabs,
-                        move |index| send(index.into()),
-                        |ui, index| {
-                            let Some(page) = pages.get(index) else {
-                                return;
-                            };
-                            let children = Path::top(String::new());
-                            match self.style(ui, page) {
-                                None => self.nodes(ui, &page.children, &children),
-                                // The page is declared in a container that
-                                // carries the tab's style, and is the element
-                                // that a click leads back to.
-                                Some(style) => {
-                                    ui.keyed(key("", page.id, None), |ui| {
-                                        ui.container(style, |ui| {
-                                            self.nodes(ui, &page.children, &children);
-                                        });
-                                    });
-                                }
-                            }
-                        },
-                    );
-                });
-            }
-            "collapsible" => {
-                let send = self.handler(element, "on-toggle", true);
-                let mut section = Collapsible::new(text);
-                if let Some(style) = style {
-                    section = section.style(style);
-                }
-                let open = self.current(element, "open").truthy();
-                ui.collapsible(
-                    section,
-                    open,
-                    move |open| send(open.into()),
-                    |ui| {
-                        self.nodes(ui, &element.children, &Path::top(String::new()));
-                    },
-                );
-            }
+            "spinner" => declare_spinner(ui, style, text),
+            "combo" => self.declare_combo(ui, element, style, text),
+            "image" => self.declare_image(ui, element, style, text),
+            "tabs" => self.declare_tabs(ui, element, style),
+            "collapsible" => self.declare_collapsible(ui, element, style, text),
             // The parser lets no other name through.
             _ => {}
         }
+    }
+
+    /// Declares a radio button.
+    fn declare_radio(
+        &mut self,
+        ui: &mut Ui<'_, M>,
+        element: &Element,
+        style: Option<Style>,
+        text: String,
+    ) {
+        let send = self.handler(element, "on-select", true);
+        let option = self.number(element, "option").unwrap_or(0.0) as usize;
+        let selected = self
+            .current(element, "selected")
+            .number()
+            .map_or(usize::MAX, |selected| selected as usize);
+        let mut radio = Radio::new(text);
+        if let Some(style) = style {
+            radio = radio.style(style);
+        }
+        ui.radio_with(radio, selected, option, move |option| send(option.into()));
+    }
+
+    /// Declares a slider.
+    fn declare_slider(
+        &mut self,
+        ui: &mut Ui<'_, M>,
+        element: &Element,
+        style: Option<Style>,
+        text: String,
+    ) {
+        let send = self.handler(element, "on-change", true);
+        let minimum = self.number(element, "min").unwrap_or(0.0);
+        let maximum = self.number(element, "max").unwrap_or(100.0).max(minimum);
+        let step = self.number(element, "step").unwrap_or(1.0);
+        let value = self.current(element, "value").number().unwrap_or(minimum);
+        boxed(ui, style, |ui| {
+            ui.slider(text, value, minimum..=maximum, step, move |value| {
+                send(value.into())
+            });
+        });
+    }
+
+    /// Declares a text input.
+    fn declare_input(
+        &mut self,
+        ui: &mut Ui<'_, M>,
+        element: &Element,
+        style: Option<Style>,
+        text: String,
+    ) {
+        let send = self.handler(element, "on-change", true);
+        let value = self.current(element, "value").to_string();
+        let mut input = TextInput::new(text);
+        if let Some(placeholder) = self.value(element, "placeholder") {
+            input = input.placeholder(placeholder.to_string());
+        }
+        if self
+            .value(element, "password")
+            .is_some_and(|value| value.truthy())
+        {
+            input = input.password();
+        }
+        if element
+            .properties
+            .iter()
+            .any(|property| property.name == "on-submit")
+        {
+            input = input.on_submit(self.handler(element, "on-submit", false)(
+                value.as_str().into(),
+            ));
+        }
+        if let Some(style) = style {
+            input = input.style(style);
+        }
+        ui.text_input(input, &value, move |text| send(text.into()));
+    }
+
+    /// Declares a number input.
+    fn declare_number(
+        &mut self,
+        ui: &mut Ui<'_, M>,
+        element: &Element,
+        style: Option<Style>,
+        text: String,
+    ) {
+        let send = self.handler(element, "on-change", true);
+        let mut options = NumberOptions::default();
+        if let Some(minimum) = self.number(element, "min") {
+            options.min = minimum;
+        }
+        if let Some(maximum) = self.number(element, "max") {
+            options.max = maximum;
+        }
+        if let Some(step) = self.number(element, "step") {
+            options = options.step(step);
+        }
+        if let Some(decimals) = self.number(element, "decimals") {
+            options = options.decimals(decimals as usize);
+        }
+        if let Some(suffix) = self.value(element, "suffix") {
+            options = options.suffix(suffix.to_string());
+        }
+        if let Some(style) = style {
+            options = options.style(style);
+        }
+        let value = self.current(element, "value").number().unwrap_or(0.0);
+        ui.number_input(text, value, options, move |value| send(value.into()));
+    }
+
+    /// Declares a combo box.
+    fn declare_combo(
+        &mut self,
+        ui: &mut Ui<'_, M>,
+        element: &Element,
+        style: Option<Style>,
+        text: String,
+    ) {
+        let send = self.handler(element, "on-choose", true);
+        let items: Vec<String> = self
+            .value(element, "items")
+            .unwrap_or_default()
+            .list()
+            .iter()
+            .map(Value::to_string)
+            .collect();
+        let items: Vec<&str> = items.iter().map(String::as_str).collect();
+        let selected = self.current(element, "selected").number().unwrap_or(0.0) as usize;
+        let mut combo = ComboBox::new(text);
+        if let Some(style) = style {
+            combo = combo.style(style);
+        }
+        ui.combo_box(combo, selected, &items, move |index| send(index.into()));
+    }
+
+    /// Declares an image.
+    fn declare_image(
+        &mut self,
+        ui: &mut Ui<'_, M>,
+        element: &Element,
+        style: Option<Style>,
+        text: String,
+    ) {
+        let source = self.value(element, "src").unwrap_or_default().to_string();
+        let path = match &self.options.base_dir {
+            Some(base) => base.join(&source),
+            None => source.into(),
+        };
+        let fit = match self
+            .value(element, "fit")
+            .unwrap_or_default()
+            .to_string()
+            .as_str()
+        {
+            "cover" => ImageFit::Cover,
+            "fill" => ImageFit::Fill,
+            "none" => ImageFit::None,
+            _ => ImageFit::Contain,
+        };
+        let options = ImageOptions::new(text)
+            .fit(fit)
+            .style(style.unwrap_or_default());
+        ui.image_file(path, options);
+    }
+
+    /// Declares tabs and their pages.
+    fn declare_tabs(&mut self, ui: &mut Ui<'_, M>, element: &Element, style: Option<Style>) {
+        let send = self.handler(element, "on-select", true);
+        let pages: Vec<&Element> = element
+            .children
+            .iter()
+            .filter_map(|child| match child {
+                Node::Element(page) => Some(page),
+                _ => None,
+            })
+            .collect();
+        let tabs: Vec<Tab> = pages.iter().map(|page| Tab::new(self.text(page))).collect();
+        let selected = self.current(element, "selected").number().unwrap_or(0.0) as usize;
+        boxed(ui, style, |ui| {
+            ui.tabs(
+                selected.min(tabs.len().saturating_sub(1)),
+                &tabs,
+                move |index| send(index.into()),
+                |ui, index| {
+                    let Some(page) = pages.get(index) else {
+                        return;
+                    };
+                    let children = Path::top(String::new());
+                    match self.style(ui, page) {
+                        None => self.nodes(ui, &page.children, &children),
+                        // The page is declared in a container that
+                        // carries the tab's style, and is the element
+                        // that a click leads back to.
+                        Some(style) => {
+                            ui.keyed(key("", page.id, None), |ui| {
+                                ui.container(style, |ui| {
+                                    self.nodes(ui, &page.children, &children);
+                                });
+                            });
+                        }
+                    }
+                },
+            );
+        });
+    }
+
+    /// Declares a collapsible section.
+    fn declare_collapsible(
+        &mut self,
+        ui: &mut Ui<'_, M>,
+        element: &Element,
+        style: Option<Style>,
+        text: String,
+    ) {
+        let send = self.handler(element, "on-toggle", true);
+        let mut section = Collapsible::new(text);
+        if let Some(style) = style {
+            section = section.style(style);
+        }
+        let open = self.current(element, "open").truthy();
+        ui.collapsible(
+            section,
+            open,
+            move |open| send(open.into()),
+            |ui| {
+                self.nodes(ui, &element.children, &Path::top(String::new()));
+            },
+        );
     }
 }

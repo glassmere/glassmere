@@ -197,34 +197,11 @@ impl App for Platform {
         false
     }
 
-    #[expect(
-        clippy::too_many_lines,
-        reason = "to be split, see docs/architecture.md"
-    )]
     fn view(&self, ui: &mut Ui<'_, Msg>) {
         if self.smoke {
             ui.request_redraw();
         }
-        // The platform's own menu where there is one, and a tray icon
-        // everywhere. Both send the commands declared below.
-        ui.set_menu(menu(self.saved));
-        ui.set_tray(Some(
-            Tray::new("Glassmere desktop example")
-                .with_icon(icon())
-                .with_menu(menu(self.saved)),
-        ));
-        match self.bar {
-            Bar::Inside => ui.app_bar(AppBar::new().menu(menu(self.saved))),
-            // Together, so the page's gap does not open between the two bars.
-            Bar::Separate => ui.column(
-                Style::default().gap(0.0).width(Length::Percent(1.0)),
-                |ui| {
-                    ui.app_bar(AppBar::new());
-                    ui.menu_bar(&menu(self.saved));
-                },
-            ),
-            Bar::Native => {}
-        }
+        self.desktop_menus(ui);
         let page = Style {
             padding: 20.0,
             gap: 14.0,
@@ -248,74 +225,111 @@ impl App for Platform {
                     ..Style::default()
                 }),
             );
-            ui.row(Style::default().gap(10.0), |ui| {
-                // A `Menu` is not only a bar: a button can drop one down, and
-                // a right click, the menu key or a long press can open one
-                // where the pointer is. Submenus nest in both, and choosing a
-                // command activates the same commands as below.
-                ui.command_menu("Menu", &more(self.saved));
-                ui.command_context_menu(
-                    &more(self.saved),
-                    Style::default()
-                        .width(Length::Px(300.0))
-                        .height(Length::Px(44.0))
-                        .padding(12.0),
-                    |ui| {
-                        ui.label("Right-click here for the same menu.");
-                    },
-                );
-            });
-            ui.row(Style::default().gap(10.0), |ui| {
-                ui.command_button(
-                    &Command::with_id("open", "Open...", Some(Shortcut::primary('o'))),
-                    Msg::Open,
-                );
-                ui.command_button(
-                    &Command::with_id("save", "Save as...", Some(Shortcut::primary('s'))),
-                    Msg::Save,
-                );
-                let say = Command {
-                    enabled: self.saved,
-                    ..Command::with_id("notify", "Say it was saved", None)
-                };
-                ui.command_button(&say, Msg::Say);
-                ui.command_button(
-                    &Command::with_id("quit", "Close the window", None),
-                    Msg::Quit,
-                );
-            });
-            let opened: Vec<String> = ui
-                .opened_files()
-                .iter()
-                .map(|path| path.display().to_string())
-                .collect();
-            for (key, label, paths) in [
-                ("opened", "Started with", &opened),
-                ("chosen", "Chosen in a dialog", &self.chosen),
-            ] {
-                ui.keyed(key, |ui| {
-                    ui.label(
-                        Label::new(format!(
-                            "{label}: {}",
-                            if paths.is_empty() {
-                                "nothing".to_owned()
-                            } else {
-                                paths.join(", ")
-                            }
-                        ))
-                        .style(Style {
-                            foreground: Some(Color::rgb(103, 232, 206)),
-                            width: Length::Percent(1.0),
-                            wrap: TextWrap::Word,
-                            ..Style::default()
-                        }),
-                    );
-                });
-            }
+            self.menu_buttons(ui);
+            self.command_buttons(ui);
+            self.file_lists(ui);
             ui.label(format!("Notifications posted: {}", self.said));
         });
         if self.smoke && self.said > 0 {
             println!("PLATFORM saved={} said={}", self.saved, self.said);
+        }
+    }
+}
+
+impl Platform {
+    fn desktop_menus(&self, ui: &mut Ui<'_, Msg>) {
+        // The platform's own menu where there is one, and a tray icon
+        // everywhere. Both send the commands declared below.
+        ui.set_menu(menu(self.saved));
+        ui.set_tray(Some(
+            Tray::new("Glassmere desktop example")
+                .with_icon(icon())
+                .with_menu(menu(self.saved)),
+        ));
+        match self.bar {
+            Bar::Inside => ui.app_bar(AppBar::new().menu(menu(self.saved))),
+            // Together, so the page's gap does not open between the two bars.
+            Bar::Separate => ui.column(
+                Style::default().gap(0.0).width(Length::Percent(1.0)),
+                |ui| {
+                    ui.app_bar(AppBar::new());
+                    ui.menu_bar(&menu(self.saved));
+                },
+            ),
+            Bar::Native => {}
+        }
+    }
+
+    fn menu_buttons(&self, ui: &mut Ui<'_, Msg>) {
+        ui.row(Style::default().gap(10.0), |ui| {
+            // A `Menu` is not only a bar: a button can drop one down, and
+            // a right click, the menu key or a long press can open one
+            // where the pointer is. Submenus nest in both, and choosing a
+            // command activates the same commands as below.
+            ui.command_menu("Menu", &more(self.saved));
+            ui.command_context_menu(
+                &more(self.saved),
+                Style::default()
+                    .width(Length::Px(300.0))
+                    .height(Length::Px(44.0))
+                    .padding(12.0),
+                |ui| {
+                    ui.label("Right-click here for the same menu.");
+                },
+            );
+        });
+    }
+
+    fn command_buttons(&self, ui: &mut Ui<'_, Msg>) {
+        ui.row(Style::default().gap(10.0), |ui| {
+            ui.command_button(
+                &Command::with_id("open", "Open...", Some(Shortcut::primary('o'))),
+                Msg::Open,
+            );
+            ui.command_button(
+                &Command::with_id("save", "Save as...", Some(Shortcut::primary('s'))),
+                Msg::Save,
+            );
+            let say = Command {
+                enabled: self.saved,
+                ..Command::with_id("notify", "Say it was saved", None)
+            };
+            ui.command_button(&say, Msg::Say);
+            ui.command_button(
+                &Command::with_id("quit", "Close the window", None),
+                Msg::Quit,
+            );
+        });
+    }
+
+    fn file_lists(&self, ui: &mut Ui<'_, Msg>) {
+        let opened: Vec<String> = ui
+            .opened_files()
+            .iter()
+            .map(|path| path.display().to_string())
+            .collect();
+        for (key, label, paths) in [
+            ("opened", "Started with", &opened),
+            ("chosen", "Chosen in a dialog", &self.chosen),
+        ] {
+            ui.keyed(key, |ui| {
+                ui.label(
+                    Label::new(format!(
+                        "{label}: {}",
+                        if paths.is_empty() {
+                            "nothing".to_owned()
+                        } else {
+                            paths.join(", ")
+                        }
+                    ))
+                    .style(Style {
+                        foreground: Some(Color::rgb(103, 232, 206)),
+                        width: Length::Percent(1.0),
+                        wrap: TextWrap::Word,
+                        ..Style::default()
+                    }),
+                );
+            });
         }
     }
 }

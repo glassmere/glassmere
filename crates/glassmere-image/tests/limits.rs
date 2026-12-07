@@ -99,7 +99,7 @@ fn a_file_over_256_mib_is_an_error_that_names_it() {
         .unwrap()
         .set_len((256 << 20) + 1)
         .unwrap();
-    let error = load(&path).unwrap_err();
+    let error = load(&path).unwrap_err().to_string();
     assert!(
         error.contains("video.png") && error.contains("too large"),
         "{error}"
@@ -137,7 +137,7 @@ const SVG_THAT_PANICS: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width=
 #[test]
 fn a_panic_inside_a_decoder_is_an_error() {
     let error = decode(SVG_THAT_PANICS.as_bytes()).unwrap_err();
-    assert!(error.contains("panicked"), "{error}");
+    assert!(error.to_string().contains("panicked"), "{error}");
 }
 
 fn scratch_directory(name: &str) -> PathBuf {
@@ -164,7 +164,8 @@ fn the_loader_answers_the_files_after_one_that_panics_a_decoder() {
     }
     let finished: Vec<_> = loader.finished().collect();
     assert_eq!(finished[0].0, bad);
-    assert!(finished[0].1.as_ref().unwrap_err().contains("panics.svg"));
+    let error = finished[0].1.as_ref().unwrap_err();
+    assert!(error.to_string().contains("panics.svg"));
     assert_eq!(finished[1].0, good);
     assert!(finished[1].1.is_ok());
     std::fs::remove_dir_all(&directory).unwrap();

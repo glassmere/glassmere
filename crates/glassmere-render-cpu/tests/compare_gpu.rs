@@ -14,10 +14,7 @@ use glassmere_text::TextSystem;
 const SIDE: u32 = 256;
 
 fn fonts() -> TextSystem {
-    TextSystem::with_fonts([include_bytes!(
-        "../../glassmere-render-wgpu/fonts/FiraMono-Regular.ttf"
-    )
-    .to_vec()])
+    TextSystem::with_fonts([include_bytes!("../fonts/FiraMono-Regular.ttf").to_vec()])
 }
 
 fn rect(x: f32, y: f32, width: f32, height: f32) -> Rect {
@@ -51,10 +48,6 @@ impl VectorImage for Rings {
 }
 
 /// A dark page with everything a scene can hold.
-#[expect(
-    clippy::too_many_lines,
-    reason = "to be split, see docs/architecture.md"
-)]
 fn scene(scale: f32) -> Scene {
     // Opaque at the top and nearly clear at the bottom, so that translucent
     // pixels are laid over the page as well as over the card.
@@ -70,138 +63,153 @@ fn scene(scale: f32) -> Scene {
         ..TextStyle::default()
     };
     let side = SIDE as f32 / scale;
+    let mut primitives = vec![
+        Primitive::Quad {
+            rect: rect(8.0, 8.0, 120.0, 60.0),
+            color: Color::rgb(24, 35, 49),
+            radius: 10.0,
+        },
+        Primitive::StyledText {
+            rect: rect(16.0, 14.0, 110.0, 20.0),
+            text: "Renderers".into(),
+            style: style.clone(),
+            color: Color::rgb(230, 237, 243),
+        },
+        Primitive::Text {
+            rect: rect(16.0, 38.0, 110.0, 20.0),
+            text: "agree 0123".into(),
+            font_size: 13.0,
+            color: Color::rgb(103, 232, 206),
+        },
+        Primitive::Quad {
+            rect: rect(100.0, 40.0, 60.0, 60.0),
+            color: Color(103, 232, 206, 140),
+            radius: 30.0,
+        },
+        Primitive::Image {
+            rect: rect(140.0, 8.0, 56.0, 40.0),
+            image: photo.clone(),
+            source: rect(0.0, 0.0, 16.0, 16.0),
+            tint: None,
+            radius: 8.0,
+        },
+        Primitive::Image {
+            rect: rect(8.0, 80.0, 48.0, 48.0),
+            image: Image::from_vector(Rings),
+            source: rect(0.0, 0.0, 32.0, 32.0),
+            tint: None,
+            radius: 0.0,
+        },
+        Primitive::PushClip(rect(64.0, 110.0, 80.0, 50.0)),
+        Primitive::Quad {
+            rect: rect(50.0, 100.0, 140.0, 40.0),
+            color: Color::rgb(22, 105, 99),
+            radius: 12.0,
+        },
+        Primitive::StyledText {
+            rect: rect(70.0, 112.0, 200.0, 20.0),
+            text: "clipped text runs off".into(),
+            style,
+            color: Color::WHITE,
+        },
+        Primitive::PopClip,
+    ];
+    primitives.extend(rotated_layer(photo));
+    primitives.extend(ramps_and_shadows());
     Scene {
         size: Size::new(side, side),
-        primitives: vec![
-            Primitive::Quad {
-                rect: rect(8.0, 8.0, 120.0, 60.0),
-                color: Color::rgb(24, 35, 49),
-                radius: 10.0,
-            },
-            Primitive::StyledText {
-                rect: rect(16.0, 14.0, 110.0, 20.0),
-                text: "Renderers".into(),
-                style: style.clone(),
-                color: Color::rgb(230, 237, 243),
-            },
-            Primitive::Text {
-                rect: rect(16.0, 38.0, 110.0, 20.0),
-                text: "agree 0123".into(),
-                font_size: 13.0,
-                color: Color::rgb(103, 232, 206),
-            },
-            Primitive::Quad {
-                rect: rect(100.0, 40.0, 60.0, 60.0),
-                color: Color(103, 232, 206, 140),
-                radius: 30.0,
-            },
-            Primitive::Image {
-                rect: rect(140.0, 8.0, 56.0, 40.0),
-                image: photo.clone(),
-                source: rect(0.0, 0.0, 16.0, 16.0),
-                tint: None,
-                radius: 8.0,
-            },
-            Primitive::Image {
-                rect: rect(8.0, 80.0, 48.0, 48.0),
-                image: Image::from_vector(Rings),
-                source: rect(0.0, 0.0, 32.0, 32.0),
-                tint: None,
-                radius: 0.0,
-            },
-            Primitive::PushClip(rect(64.0, 110.0, 80.0, 50.0)),
-            Primitive::Quad {
-                rect: rect(50.0, 100.0, 140.0, 40.0),
-                color: Color::rgb(22, 105, 99),
-                radius: 12.0,
-            },
-            Primitive::StyledText {
-                rect: rect(70.0, 112.0, 200.0, 20.0),
-                text: "clipped text runs off".into(),
-                style,
-                color: Color::WHITE,
-            },
-            Primitive::PopClip,
-            Primitive::PushLayer {
-                bounds: rect(110.0, 110.0, 70.0, 50.0),
-                opacity: 0.6,
-                transform: Affine::translate(-145.0, -135.0)
-                    .then(Affine::rotate(17.0))
-                    .then(Affine::translate(150.0, 150.0)),
-            },
-            Primitive::Quad {
-                rect: rect(110.0, 110.0, 70.0, 50.0),
-                color: Color::rgb(200, 80, 60),
-                radius: 6.0,
-            },
-            Primitive::Image {
-                rect: rect(118.0, 118.0, 30.0, 30.0),
-                image: photo,
-                source: rect(4.0, 4.0, 8.0, 8.0),
-                tint: Some(Color::WHITE),
-                radius: 0.0,
-            },
-            Primitive::PopLayer,
-            // A ramp and a shadow, which both renderers approximate the same
-            // way and which are the easiest thing to get subtly wrong.
-            Primitive::Shadow {
-                rect: rect(196.0, 24.0, 40.0, 30.0),
-                radius: 8.0,
-                color: Color(0, 0, 0, 200),
-                blur: 6.0,
-                spread: 2.0,
-                offset: Point { x: 3.0, y: 4.0 },
-                inset: false,
-            },
-            Primitive::Gradient {
-                rect: rect(196.0, 24.0, 40.0, 30.0),
-                radius: 8.0,
-                from: Point { x: 0.0, y: 0.0 },
-                to: Point { x: 1.0, y: 1.0 },
-                stops: vec![
-                    GradientStop {
-                        at: 0.0,
-                        color: Color::rgb(240, 200, 90),
-                    },
-                    GradientStop {
-                        at: 0.45,
-                        color: Color(120, 40, 200, 180),
-                    },
-                    GradientStop {
-                        at: 1.0,
-                        color: Color::rgb(30, 160, 210),
-                    },
-                ],
-                radial: false,
-            },
-            Primitive::Gradient {
-                rect: rect(196.0, 150.0, 48.0, 48.0),
-                radius: 24.0,
-                from: Point { x: 0.5, y: 0.5 },
-                to: Point { x: 1.0, y: 0.5 },
-                stops: vec![
-                    GradientStop {
-                        at: 0.0,
-                        color: Color::rgb(255, 255, 255),
-                    },
-                    GradientStop {
-                        at: 1.0,
-                        color: Color(0, 0, 0, 0),
-                    },
-                ],
-                radial: true,
-            },
-            Primitive::Shadow {
-                rect: rect(20.0, 190.0, 60.0, 40.0),
-                radius: 10.0,
-                color: Color(0, 0, 0, 160),
-                blur: 5.0,
-                spread: 0.0,
-                offset: Point { x: 0.0, y: 0.0 },
-                inset: true,
-            },
-        ],
+        primitives,
     }
+}
+
+/// A turned and faded layer holding a quad and a piece of the `photo`.
+fn rotated_layer(photo: Image) -> Vec<Primitive> {
+    vec![
+        Primitive::PushLayer {
+            bounds: rect(110.0, 110.0, 70.0, 50.0),
+            opacity: 0.6,
+            transform: Affine::translate(-145.0, -135.0)
+                .then(Affine::rotate(17.0))
+                .then(Affine::translate(150.0, 150.0)),
+        },
+        Primitive::Quad {
+            rect: rect(110.0, 110.0, 70.0, 50.0),
+            color: Color::rgb(200, 80, 60),
+            radius: 6.0,
+        },
+        Primitive::Image {
+            rect: rect(118.0, 118.0, 30.0, 30.0),
+            image: photo,
+            source: rect(4.0, 4.0, 8.0, 8.0),
+            tint: Some(Color::WHITE),
+            radius: 0.0,
+        },
+        Primitive::PopLayer,
+    ]
+}
+
+/// The gradients and shadows at the end of the scene.
+fn ramps_and_shadows() -> Vec<Primitive> {
+    vec![
+        // A ramp and a shadow, which both renderers approximate the same
+        // way and which are the easiest thing to get subtly wrong.
+        Primitive::Shadow {
+            rect: rect(196.0, 24.0, 40.0, 30.0),
+            radius: 8.0,
+            color: Color(0, 0, 0, 200),
+            blur: 6.0,
+            spread: 2.0,
+            offset: Point { x: 3.0, y: 4.0 },
+            inset: false,
+        },
+        Primitive::Gradient {
+            rect: rect(196.0, 24.0, 40.0, 30.0),
+            radius: 8.0,
+            from: Point { x: 0.0, y: 0.0 },
+            to: Point { x: 1.0, y: 1.0 },
+            stops: vec![
+                GradientStop {
+                    at: 0.0,
+                    color: Color::rgb(240, 200, 90),
+                },
+                GradientStop {
+                    at: 0.45,
+                    color: Color(120, 40, 200, 180),
+                },
+                GradientStop {
+                    at: 1.0,
+                    color: Color::rgb(30, 160, 210),
+                },
+            ],
+            radial: false,
+        },
+        Primitive::Gradient {
+            rect: rect(196.0, 150.0, 48.0, 48.0),
+            radius: 24.0,
+            from: Point { x: 0.5, y: 0.5 },
+            to: Point { x: 1.0, y: 0.5 },
+            stops: vec![
+                GradientStop {
+                    at: 0.0,
+                    color: Color::rgb(255, 255, 255),
+                },
+                GradientStop {
+                    at: 1.0,
+                    color: Color(0, 0, 0, 0),
+                },
+            ],
+            radial: true,
+        },
+        Primitive::Shadow {
+            rect: rect(20.0, 190.0, 60.0, 40.0),
+            radius: 10.0,
+            color: Color(0, 0, 0, 160),
+            blur: 5.0,
+            spread: 0.0,
+            offset: Point { x: 0.0, y: 0.0 },
+            inset: true,
+        },
+    ]
 }
 
 fn gpu(scene: &Scene, scale: f32, clear: Color) -> Vec<u8> {
@@ -461,11 +469,17 @@ fn paths_look_the_same_on_both_renderers() {
 
 /// Joins and caps of every kind, a dashed curve and a dotted ring, an
 /// even-odd fill and linear and radial gradient fills.
-#[expect(
-    clippy::too_many_lines,
-    reason = "to be split, see docs/architecture.md"
-)]
 fn path_styles() -> Scene {
+    let mut primitives = stroked_paths();
+    primitives.extend(filled_paths());
+    Scene {
+        size: Size::new(SIDE as f32, SIDE as f32),
+        primitives,
+    }
+}
+
+/// Joins and caps of every kind, a dashed curve and a dotted ring.
+fn stroked_paths() -> Vec<Primitive> {
     let at = |x: f32, y: f32| Point { x, y };
     let corner = |x: f32, y: f32| {
         let mut path = Path::new();
@@ -532,6 +546,13 @@ fn path_styles() -> Scene {
             ..Stroke::default()
         }),
     });
+    primitives
+}
+
+/// An even-odd fill and linear and radial gradient fills.
+fn filled_paths() -> Vec<Primitive> {
+    let at = |x: f32, y: f32| Point { x, y };
+    let mut primitives = Vec::new();
     let mut star = Path::new();
     for index in 0..5 {
         let angle = std::f32::consts::PI * 4.0 * index as f32 / 5.0;
@@ -603,10 +624,7 @@ fn path_styles() -> Scene {
         }),
         stroke: None,
     });
-    Scene {
-        size: Size::new(SIDE as f32, SIDE as f32),
-        primitives,
-    }
+    primitives
 }
 
 #[test]

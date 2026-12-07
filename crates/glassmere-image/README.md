@@ -23,7 +23,7 @@ let image = decode(&std::fs::read("logo.png")?)?;
 let loader = Loader::new(|| { /* request a redraw */ });
 loader.request("photo.jpg".into());
 for (path, result) in loader.finished() {
-    // result: Result<Image, String>
+    // result: Result<Image, ImageError>
 }
 ```
 

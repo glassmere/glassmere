@@ -302,3 +302,43 @@ fn the_frames_tab_reports_a_written_export_and_a_failed_one_in_words() {
     assert!(failed.contains(&"Export failed: permission denied".to_owned()));
     assert!(!failed.iter().any(|label| label.starts_with("Written to")));
 }
+
+#[test]
+fn the_details_panel_lists_the_style_that_places_and_paints_a_box() {
+    let mut context = Context::new();
+    context.run(TARGET, &mut MonospaceMeasurer, |ui| {
+        ui.keyed("page", |ui| {
+            ui.column(Style::default(), |ui| {
+                ui.keyed("box", |ui| {
+                    ui.container(
+                        Style {
+                            border: 2.0,
+                            z_index: 3,
+                            ..Style::default().margin(8.0).opacity(0.5)
+                        },
+                        |_| {},
+                    );
+                });
+            });
+        });
+    });
+    let model = InspectorModel::capture(&context, "Target", TARGET, &Recorder::new(1));
+    let mut shown = Shown::new(Inspector::default(), model);
+    shown.frame();
+    let tree = shown.context.find(&["inspector", "body", "tree"]).unwrap();
+    shown.context.action(tree, Action::Focus);
+    key(&mut shown.context, Key::End);
+    shown.frame();
+    let host = &shown.context;
+    let line = |name: &str| {
+        let id = host
+            .find(&["inspector", "body", "details", name])
+            .unwrap_or_else(|| panic!("no {name} line"));
+        host.node(id).unwrap().semantics.label.clone()
+    };
+    let also = line("also");
+    for wanted in ["margin", "border 2.0", "opacity 0.5", "z_index 3"] {
+        assert!(also.contains(wanted), "{wanted} is not in {also}");
+    }
+    assert!(!also.contains("hidden"), "a default is left out: {also}");
+}

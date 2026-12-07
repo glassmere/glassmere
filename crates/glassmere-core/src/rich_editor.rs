@@ -9,7 +9,8 @@ use glassmere_scene::{Color, FontFamily, TextSpan};
 /// whether it is read only and shows a toolbar.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RichEditorOptions {
-    /// Accessible name.
+    /// Accessible name. Empty (the default) is the built-in name, `Rich text`
+    /// in English.
     pub label: String,
     /// Style of the editor. Its padding, radius and background go to the text
     /// area; the rest applies to the box around the toolbar and the text,
@@ -32,7 +33,7 @@ pub struct RichEditorOptions {
 impl Default for RichEditorOptions {
     fn default() -> Self {
         Self {
-            label: "Rich text".into(),
+            label: String::new(),
             style: Style::default()
                 .width(Length::Percent(1.0))
                 .height(Length::Px(320.0))

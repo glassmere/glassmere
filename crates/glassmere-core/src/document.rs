@@ -1,7 +1,7 @@
 //! The app-owned text document behind code editors and text areas: a rope,
 //! one or more selections and edit-based undo. Offsets are `char` indexes.
 use crate::rich_document::word_class;
-use crate::{Indentation, Motion, Selection};
+use crate::{CoreError, Indentation, Motion, Selection};
 use alloc::borrow::ToOwned;
 use alloc::format;
 use alloc::string::String;
@@ -1070,20 +1070,22 @@ impl TextDocument {
     ///
     /// # Errors
     ///
-    /// Returns the reason as text when the pattern is not a valid regular
-    /// expression, or when the `regex` feature is off.
+    /// Returns [`CoreError::Pattern`], with the reason as text, when the pattern
+    /// is not a valid regular expression, or when the `regex` feature is off.
     pub fn find_all_regex(
         &self,
         pattern: &str,
         case_sensitive: bool,
-    ) -> Result<Vec<Range<usize>>, String> {
+    ) -> Result<Vec<Range<usize>>, CoreError> {
         if pattern.is_empty() {
             return Ok(Vec::new());
         }
         #[cfg(not(feature = "regex"))]
         {
             let _ = case_sensitive;
-            Err("regular expressions need the `regex` feature".to_owned())
+            Err(CoreError::Pattern(
+                "regular expressions need the `regex` feature".to_owned(),
+            ))
         }
         #[cfg(feature = "regex")]
         {
@@ -1094,13 +1096,15 @@ impl TextDocument {
                 .build()
                 .map_err(|error| {
                     // The first line of the crate's error names the fault.
-                    error
-                        .to_string()
-                        .lines()
-                        .find(|line| !line.trim().is_empty())
-                        .unwrap_or("invalid pattern")
-                        .trim()
-                        .to_owned()
+                    CoreError::Pattern(
+                        error
+                            .to_string()
+                            .lines()
+                            .find(|line| !line.trim().is_empty())
+                            .unwrap_or("invalid pattern")
+                            .trim()
+                            .to_owned(),
+                    )
                 })?;
             let text = String::from(&self.rope);
             let mut matches = Vec::new();

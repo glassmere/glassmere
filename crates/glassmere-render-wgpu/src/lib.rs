@@ -14,12 +14,37 @@ use glassmere_scene::Rect;
 use glyphon::{Cache, SwashCache, TextAtlas, TextRenderer, Viewport};
 use recording::Surface;
 use renderer::LayerTexture;
-use std::{collections::HashMap, error::Error};
+use std::{collections::HashMap, error::Error, fmt};
 use vertex::{GradientVertex, PathVertex, ShadowVertex, Vertex};
 
-/// The result of the renderer's fallible calls: any error from preparing text
-/// or drawing, boxed.
-pub type RenderResult<T> = Result<T, Box<dyn Error>>;
+/// The result of the renderer's fallible calls.
+pub type RenderResult<T> = Result<T, RenderError>;
+
+/// Why a frame could not be rendered: the text renderer failed.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum RenderError {
+    /// Glyphs could not be prepared, for example because the atlas is full.
+    PrepareText(Box<dyn Error + Send + Sync>),
+    /// Prepared glyphs could not be drawn.
+    DrawText(Box<dyn Error + Send + Sync>),
+}
+
+impl fmt::Display for RenderError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::PrepareText(error) => write!(f, "text not prepared: {error}"),
+            Self::DrawText(error) => write!(f, "text not drawn: {error}"),
+        }
+    }
+}
+
+impl Error for RenderError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        let (Self::PrepareText(error) | Self::DrawText(error)) = self;
+        Some(error.as_ref())
+    }
+}
 
 /// Gradient stops one ramp can hold. A ramp given more keeps the first eight.
 pub const MAX_GRADIENT_STOPS: usize = 8;

@@ -49,7 +49,7 @@ impl<Msg: 'static> Ui<'_, Msg> {
     #[track_caller]
     #[expect(
         clippy::too_many_lines,
-        reason = "to be split, see docs/architecture.md"
+        reason = "one declaration: its steps share about thirty locals"
     )]
     pub fn data_grid(
         &mut self,
@@ -497,7 +497,7 @@ impl<Msg: 'static> Ui<'_, Msg> {
             self.request_redraw();
         }
         self.set_control(Control::Widget(Box::new(GridWidget {
-            label: options.label,
+            label: self.name_or(options.label, "glassmere-list-items"),
             rows: model.len() + footer.len(),
             columns: visible.len(),
         })));
@@ -523,10 +523,6 @@ struct GridParts<'g, Msg> {
 
 /// The header row: for each column a sort button that is also a drag source
 /// and a drop target for reordering, a resize handle, and a context menu.
-#[expect(
-    clippy::too_many_lines,
-    reason = "to be split, see docs/architecture.md"
-)]
 fn grid_header<Msg: 'static>(
     ui: &mut Ui<'_, Msg>,
     parts: &GridParts<'_, Msg>,
@@ -534,7 +530,6 @@ fn grid_header<Msg: 'static>(
     rtl: bool,
 ) {
     let (columns, state, on, visible) = (parts.columns, parts.state, parts.on, parts.visible);
-    let count = columns.len();
     // Menu entries name physical directions; the start is on the right in a
     // right-to-left grid.
     let (toward_start, toward_end) = if rtl {
@@ -575,69 +570,15 @@ fn grid_header<Msg: 'static>(
                 gap: 0.0,
                 ..Style::default()
             };
-            let text = |key: &str| ui.context.tr(key, &[]);
-            let named = |key: &str| {
-                ui.context
-                    .tr(key, &[("name", descriptor.label.as_str().into())])
-            };
-            let resize_label = named("glassmere-grid-resize");
-            let item = |label: &str, enabled| crate::MenuItem {
-                enabled,
-                ..crate::MenuItem::new(label)
-            };
-            let flags = [
-                position > 0,
-                position + 1 < visible.len(),
-                width < crate::GridColumns::MAX_WIDTH,
-                width > crate::GridColumns::MIN_WIDTH,
-                visible.len() > 1,
-                visible.len() < count,
-                true,
-                state.columns.frozen != position + 1,
-                state.columns.frozen > 0,
-            ];
-            let menu = [
-                item(&toward_start, flags[0]),
-                item(&toward_end, flags[1]),
-                item(&text("glassmere-grid-wider"), flags[2]),
-                item(&text("glassmere-grid-narrower"), flags[3]),
-                item(&named("glassmere-grid-hide"), flags[4]),
-                item(&text("glassmere-grid-show-all"), flags[5]),
-                item(&text("glassmere-grid-reset"), flags[6]),
-                item(&named("glassmere-grid-freeze"), flags[7]),
-                item(&text("glassmere-grid-unfreeze"), flags[8]),
-            ];
-            // A pick sends what it does to the columns.
-            let (on_pick, layout, visible_now) =
-                (on.clone(), layout.clone(), visible_shared.clone());
-            let default_width = descriptor.width;
-            let pick = crate::app::Handler::Map(Box::new(move |update| {
-                let ControlUpdate::Choice(index) = update else {
-                    return None;
-                };
-                if !flags.get(index).copied().unwrap_or(false) {
-                    return None;
-                }
-                let width = layout.width(column, default_width);
-                let message = match index {
-                    0 | 1 => {
-                        let mut next = (*layout).clone();
-                        next.shift(count, column, if index == 0 { -1 } else { 1 });
-                        GridMsg::MoveColumn(next.order)
-                    }
-                    2 => GridMsg::ResizeColumn(column, width + WIDTH_STEP),
-                    3 => GridMsg::ResizeColumn(column, width - WIDTH_STEP),
-                    4 => GridMsg::HideColumn(column),
-                    5 => GridMsg::ShowAllColumns,
-                    6 => GridMsg::ResetColumns,
-                    7 => {
-                        let at = visible_now.iter().position(|other| *other == column);
-                        GridMsg::FreezeColumns(at.map_or(0, |at| at + 1))
-                    }
-                    _ => GridMsg::FreezeColumns(0),
-                };
-                Some(on_pick(message))
-            }));
+            let (flags, menu) = column_menu(
+                ui.context,
+                parts,
+                column,
+                position,
+                width,
+                (&toward_start, &toward_end),
+            );
+            let pick = column_pick(parts, &layout, &visible_shared, flags, column);
             let domain = &domain;
             ui.at(column.to_string())
                 .context_menu_with(&menu, cell.clone(), pick, |ui| {
@@ -680,46 +621,151 @@ fn grid_header<Msg: 'static>(
                                 })));
                             });
                         });
-                        let arranged = state.columns.arranged(count);
-                        let (drop_domain, visible_now, on_drop) =
-                            (domain.clone(), visible.to_vec(), on.clone());
-                        ui.set_handler(crate::app::Handler::Map(Box::new(
-                            move |update| match update {
-                                ControlUpdate::Drop(crate::DragPayload::Item {
-                                    domain: from,
-                                    id,
-                                }) if from == drop_domain => Some(on_drop(GridMsg::MoveColumn(
-                                    moved_order(&arranged, &visible_now, id.0 as usize, column),
-                                ))),
-                                _ => None,
-                            },
-                        )));
-                        ui.push(Element {
-                            style: Style::default()
-                                .width(Length::Px(SIZER))
-                                .height(Length::Px(parts.row_height)),
-                            enabled: ui.enabled,
-                            control: Control::Sizer {
-                                label: resize_label.clone(),
-                                size: width,
-                                min: crate::GridColumns::MIN_WIDTH,
-                                max: crate::GridColumns::MAX_WIDTH,
-                            },
-                            ..Element::new(WidgetKey::Named("$size".into()), Kind::Divider)
-                        });
-                        let on_resize = on.clone();
-                        ui.set_handler(crate::app::Handler::Map(Box::new(
-                            move |update| match update {
-                                ControlUpdate::Number(size) => {
-                                    Some(on_resize(GridMsg::ResizeColumn(column, size as f32)))
-                                }
-                                _ => None,
-                            },
-                        )));
+                        header_edge(ui, parts, column, width, domain);
                     });
                 });
         },
     );
+}
+
+/// The entries of a column's menu, and which of them can be picked. The two
+/// labels are those of the entries that move the column.
+fn column_menu<Msg: 'static>(
+    context: &crate::Context,
+    parts: &GridParts<'_, Msg>,
+    column: usize,
+    position: usize,
+    width: f32,
+    (toward_start, toward_end): (&str, &str),
+) -> ([bool; 9], [crate::MenuItem; 9]) {
+    let (columns, state, visible) = (parts.columns, parts.state, parts.visible);
+    let count = columns.len();
+    let descriptor = &columns[column];
+    let text = |key: &str| context.tr(key, &[]);
+    let named = |key: &str| context.tr(key, &[("name", descriptor.label.as_str().into())]);
+    let item = |label: &str, enabled| crate::MenuItem {
+        enabled,
+        ..crate::MenuItem::new(label)
+    };
+    let flags = [
+        position > 0,
+        position + 1 < visible.len(),
+        width < crate::GridColumns::MAX_WIDTH,
+        width > crate::GridColumns::MIN_WIDTH,
+        visible.len() > 1,
+        visible.len() < count,
+        true,
+        state.columns.frozen != position + 1,
+        state.columns.frozen > 0,
+    ];
+    let menu = [
+        item(toward_start, flags[0]),
+        item(toward_end, flags[1]),
+        item(&text("glassmere-grid-wider"), flags[2]),
+        item(&text("glassmere-grid-narrower"), flags[3]),
+        item(&named("glassmere-grid-hide"), flags[4]),
+        item(&text("glassmere-grid-show-all"), flags[5]),
+        item(&text("glassmere-grid-reset"), flags[6]),
+        item(&named("glassmere-grid-freeze"), flags[7]),
+        item(&text("glassmere-grid-unfreeze"), flags[8]),
+    ];
+    (flags, menu)
+}
+
+/// The handler of a column's menu: what a pick sends to change the columns.
+fn column_pick<Msg: 'static>(
+    parts: &GridParts<'_, Msg>,
+    layout: &Rc<crate::GridColumns>,
+    visible_shared: &Rc<Vec<usize>>,
+    flags: [bool; 9],
+    column: usize,
+) -> crate::app::Handler<Msg> {
+    let count = parts.columns.len();
+    // A pick sends what it does to the columns.
+    let (on_pick, layout, visible_now) = (parts.on.clone(), layout.clone(), visible_shared.clone());
+    let default_width = parts.columns[column].width;
+    crate::app::Handler::Map(Box::new(move |update| {
+        let ControlUpdate::Choice(index) = update else {
+            return None;
+        };
+        if !flags.get(index).copied().unwrap_or(false) {
+            return None;
+        }
+        let width = layout.width(column, default_width);
+        let message = match index {
+            0 | 1 => {
+                let mut next = (*layout).clone();
+                next.shift(count, column, if index == 0 { -1 } else { 1 });
+                GridMsg::MoveColumn(next.order)
+            }
+            2 => GridMsg::ResizeColumn(column, width + WIDTH_STEP),
+            3 => GridMsg::ResizeColumn(column, width - WIDTH_STEP),
+            4 => GridMsg::HideColumn(column),
+            5 => GridMsg::ShowAllColumns,
+            6 => GridMsg::ResetColumns,
+            7 => {
+                let at = visible_now.iter().position(|other| *other == column);
+                GridMsg::FreezeColumns(at.map_or(0, |at| at + 1))
+            }
+            _ => GridMsg::FreezeColumns(0),
+        };
+        Some(on_pick(message))
+    }))
+}
+
+/// The end of a column's header: where a dropped header lands, and the
+/// handle that resizes the column.
+fn header_edge<Msg: 'static>(
+    ui: &mut Ui<'_, Msg>,
+    parts: &GridParts<'_, Msg>,
+    column: usize,
+    width: f32,
+    domain: &str,
+) {
+    let (columns, state, on, visible) = (parts.columns, parts.state, parts.on, parts.visible);
+    let resize_label = ui.context.tr(
+        "glassmere-grid-resize",
+        &[("name", columns[column].label.as_str().into())],
+    );
+    let arranged = state.columns.arranged(columns.len());
+    let (drop_domain, visible_now, on_drop) = (domain.to_owned(), visible.to_vec(), on.clone());
+    ui.set_handler(crate::app::Handler::Map(Box::new(
+        move |update| match update {
+            ControlUpdate::Drop(crate::DragPayload::Item { domain: from, id })
+                if from == drop_domain =>
+            {
+                Some(on_drop(GridMsg::MoveColumn(moved_order(
+                    &arranged,
+                    &visible_now,
+                    id.0 as usize,
+                    column,
+                ))))
+            }
+            _ => None,
+        },
+    )));
+    ui.push(Element {
+        style: Style::default()
+            .width(Length::Px(SIZER))
+            .height(Length::Px(parts.row_height)),
+        enabled: ui.enabled,
+        control: Control::Sizer {
+            label: resize_label,
+            size: width,
+            min: crate::GridColumns::MIN_WIDTH,
+            max: crate::GridColumns::MAX_WIDTH,
+        },
+        ..Element::new(WidgetKey::Named("$size".into()), Kind::Divider)
+    });
+    let on_resize = on.clone();
+    ui.set_handler(crate::app::Handler::Map(Box::new(
+        move |update| match update {
+            ControlUpdate::Number(size) => {
+                Some(on_resize(GridMsg::ResizeColumn(column, size as f32)))
+            }
+            _ => None,
+        },
+    )));
 }
 
 /// The filter row under the header: a text field for each filterable column.

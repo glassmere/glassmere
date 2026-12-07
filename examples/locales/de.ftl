@@ -12,3 +12,4 @@ files = { $count ->
 weight = Gewicht
 saved = { $name } gespeichert
 save = Speichern
+notes = Notizen

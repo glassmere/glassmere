@@ -140,7 +140,8 @@ impl PropertyGridState {
 #[must_use]
 pub struct PropertyGridOptions {
     /// Names the grid in the accessible name of the filter box, which the
-    /// default messages make `Filter` followed by this label. Unused while
+    /// default messages make `Filter` followed by this label. Empty (the
+    /// default) is the built-in name, `Properties` in English. Unused while
     /// `filter` is false.
     pub label: String,
     /// Whether the filter box shows.
@@ -157,7 +158,7 @@ pub struct PropertyGridOptions {
 impl Default for PropertyGridOptions {
     fn default() -> Self {
         Self {
-            label: "Properties".into(),
+            label: String::new(),
             filter: true,
             height: None,
             style: Style::default(),
