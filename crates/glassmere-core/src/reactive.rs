@@ -745,7 +745,10 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "`writer` changed state while it was computing")]
+    #[cfg_attr(
+        debug_assertions,
+        should_panic(expected = "`writer` changed state while it was computing")
+    )]
     fn a_memo_that_writes_says_so() {
         let store = Store::new();
         let signal = store.signal("count", 1u32);
@@ -755,5 +758,7 @@ mod tests {
             0u32
         });
         writer.get();
+        // A release build drops the write.
+        assert_eq!(signal.get(), 1);
     }
 }
