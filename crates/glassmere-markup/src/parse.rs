@@ -101,7 +101,9 @@ const COMMON: [&str; 3] = ["key", "enabled", "tooltip"];
 
 /// How deep elements, brackets, parentheses, signs and quoted texts may nest.
 /// The tree that is read is dropped and shown by recursion too, so a bound
-/// here is a bound on all three.
+/// here is a bound on all three. How much stack that needs is another matter:
+/// showing needs far more per level in an unoptimised build (see
+/// `docs/markup.md`).
 const MAX_DEPTH: usize = 64;
 
 pub(crate) struct Parsed {
