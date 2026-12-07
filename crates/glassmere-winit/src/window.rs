@@ -6,6 +6,7 @@ use crate::{
     Result, diagnostics,
     graphics::{self, GraphicsOptions, LossLadder, Recovery},
     startup::startup_stage,
+    wakeup::WakeHandle,
 };
 use glassmere_render_cpu::CpuRenderer;
 use glassmere_render_wgpu::Renderer;
@@ -147,6 +148,7 @@ impl WindowState {
         window: Arc<Window>,
         event_loop: &ActiveEventLoop,
         options: &GraphicsOptions,
+        wake: &WakeHandle,
     ) -> Result<Self> {
         let renderer = std::env::var("GLASSMERE_RENDERER").ok();
         if options.wants_cpu(renderer.as_deref()) {
@@ -161,7 +163,7 @@ impl WindowState {
             environment.as_deref(),
         );
         match graphics::first_available(candidates, |backend| {
-            Self::with_backend(window.clone(), event_loop, backend, options)
+            Self::with_backend(window.clone(), event_loop, backend, options, wake)
         })
         .await
         {
@@ -221,6 +223,7 @@ impl WindowState {
         event_loop: &ActiveEventLoop,
         backend: wgpu::Backends,
         options: &GraphicsOptions,
+        wake: &WakeHandle,
     ) -> Result<Self> {
         let mut descriptor = wgpu::InstanceDescriptor::new_with_display_handle(Box::new(
             event_loop.owned_display_handle(),
@@ -257,15 +260,19 @@ impl WindowState {
                 // inspector is open.
                 required_features: adapter.features() & wgpu::Features::TIMESTAMP_QUERY,
                 memory_hints: options.memory_policy.hints(),
-                required_limits: options.limits(),
+                required_limits: options.limits(&adapter.limits()),
                 ..Default::default()
             })
             .await?;
         startup_stage("gpu_device");
         diagnostics::checkpoint("gpu_device", Some(&device));
+        // Every window is woken: those that share this device are lost with
+        // it, and an idle one would show a dead frame until its next event.
         let lost = graphics::watch(&device, {
-            let window = window.clone();
-            move || window.request_redraw()
+            let wake = wake.clone();
+            move || {
+                wake.request_redraw();
+            }
         });
         let size = window.inner_size();
         let [width, height] = graphics::surface_extent(
@@ -371,6 +378,7 @@ impl WindowState {
         &mut self,
         event_loop: &ActiveEventLoop,
         options: &GraphicsOptions,
+        wake: &WakeHandle,
     ) -> Result<()> {
         // A window takes one swapchain at a time: let the lost surface go, for
         // one that was never configured, before a new one is made.
@@ -386,7 +394,7 @@ impl WindowState {
                 crate::report(format_args!(
                     "glassmere: the graphics were lost. Making new ones for the window."
                 ));
-                pollster::block_on(Self::new(self.window.clone(), event_loop, options))?
+                pollster::block_on(Self::new(self.window.clone(), event_loop, options, wake))?
             }
             Recovery::Cpu => {
                 crate::report(format_args!(

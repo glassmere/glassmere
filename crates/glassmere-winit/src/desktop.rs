@@ -860,7 +860,12 @@ impl Desktop {
         {
             WindowState::sharing(window, source)?
         } else {
-            let state = pollster::block_on(WindowState::new(window, event_loop, &self.graphics))?;
+            let state = pollster::block_on(WindowState::new(
+                window,
+                event_loop,
+                &self.graphics,
+                &self.wake,
+            ))?;
             // The application's own fonts, once, for every window that
             // shares this renderer.
             let mut shared = state.renderer.borrow_mut();

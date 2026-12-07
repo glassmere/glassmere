@@ -127,13 +127,21 @@ impl GraphicsOptions {
             || environment.is_some_and(|value| value.eq_ignore_ascii_case("cpu"))
     }
 
-    pub(crate) fn limits(&self) -> wgpu::Limits {
+    /// The limits to ask the device for, given what `adapter` offers. The
+    /// largest texture is asked for up to `MAX_TEXTURE_SIDE`, since wgpu's
+    /// default of 8192 is below a window across three 4K screens.
+    pub(crate) fn limits(&self, adapter: &wgpu::Limits) -> wgpu::Limits {
         wgpu::Limits {
             max_non_sampler_bindings: self.max_resource_bindings,
+            max_texture_dimension_2d: adapter.max_texture_dimension_2d.min(MAX_TEXTURE_SIDE),
             ..Default::default()
         }
     }
 }
+
+/// The largest texture side the device is asked for: what Direct3D 12 allows,
+/// and what most adapters offer.
+const MAX_TEXTURE_SIDE: u32 = 16_384;
 
 /// The size to give a window's surface: the window's, but at least a pixel and
 /// at most `limit`, the largest side of a texture the device can make
@@ -191,9 +199,8 @@ impl LossLadder {
 }
 
 /// A flag that goes up when `device` is lost or out of memory, which only a
-/// new device cures. `wake` asks the window that made the device for a frame,
-/// so that it sees this without waiting for input; the windows sharing the
-/// device find out at their next one. Other errors that wgpu cannot hand back (it panics on
+/// new device cures. `wake` is called then, so that the windows see it without
+/// waiting for input. Other errors that wgpu cannot hand back (it panics on
 /// them unless told otherwise) are reported, the first through `report` and
 /// the rest as `tracing` events, and the frame goes on.
 pub(crate) fn watch(
@@ -292,6 +299,32 @@ mod tests {
     }
 
     #[test]
+    fn the_largest_texture_asked_for_is_the_adapters_up_to_a_cap() {
+        let adapter = |side| wgpu::Limits {
+            max_texture_dimension_2d: side,
+            ..Default::default()
+        };
+        let options = GraphicsOptions::default();
+        assert_eq!(
+            options.limits(&adapter(32_768)).max_texture_dimension_2d,
+            16_384
+        );
+        assert_eq!(
+            options.limits(&adapter(16_384)).max_texture_dimension_2d,
+            16_384
+        );
+        // An adapter below wgpu's default is not asked for more than it has.
+        assert_eq!(
+            options.limits(&adapter(4_096)).max_texture_dimension_2d,
+            4_096
+        );
+        assert_eq!(
+            options.limits(&adapter(4_096)).max_non_sampler_bindings,
+            4096
+        );
+    }
+
+    #[test]
     fn a_surface_is_never_empty_and_never_past_what_the_device_can_hold() {
         assert_eq!(surface_extent([800, 600], 8192), [800, 600]);
         assert_eq!(surface_extent([8192, 8192], 8192), [8192, 8192]);
@@ -342,7 +375,9 @@ mod tests {
     }
 
     /// Requires a graphics adapter. Run explicitly on a machine with graphics
-    /// drivers: cargo test -p glassmere-winit --lib -- --ignored
+    /// drivers, and not without the filter: the other ignored test of this
+    /// crate writes to the clipboard. `cargo test -p glassmere-winit --lib
+    /// graphics:: -- --ignored`
     #[test]
     #[ignore = "requires a graphics adapter"]
     fn a_device_that_is_gone_raises_the_flag_and_other_errors_do_not_panic() {

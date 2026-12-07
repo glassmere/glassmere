@@ -44,6 +44,9 @@ pub(crate) struct Application {
     /// its own.
     frameless: bool,
     pub(crate) state: Option<WindowState>,
+    /// Wakes the event loop from any thread. A graphics device that is lost
+    /// uses it to ask every window for a frame.
+    wake: WakeHandle,
     pub(crate) modifiers: ModifiersState,
     pub(crate) error: Option<Box<dyn Error>>,
     frames: u64,
@@ -147,6 +150,7 @@ impl Application {
             menu_attempted: false,
             frameless: false,
             state: Some(state),
+            wake: wake.clone(),
             modifiers: ModifiersState::empty(),
             error: None,
             frames: 0,

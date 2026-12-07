@@ -14,7 +14,7 @@ impl Application {
         let Some(state) = self.state.as_mut() else {
             return Ok(());
         };
-        state.recover(event_loop, &self.options.graphics)?;
+        state.recover(event_loop, &self.options.graphics, &self.wake)?;
         equip(state, &self.options);
         state.window.request_redraw();
         Ok(())
