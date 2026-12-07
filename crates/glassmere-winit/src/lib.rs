@@ -6,6 +6,7 @@ mod conversions;
 mod desktop;
 mod diagnostics;
 mod graphics;
+mod high_contrast;
 pub mod hot;
 mod images;
 mod input;
@@ -25,6 +26,7 @@ pub use glassmere_render_wgpu::Font;
 use glassmere_render_wgpu::{Renderer, TextSystem};
 use glassmere_scene::{Color, Size};
 pub use graphics::{GpuMemoryPolicy, GraphicsBackend, GraphicsOptions};
+use high_contrast::FOLLOW_SYSTEM_CONTRAST;
 use reduced_motion::FOLLOW_SYSTEM_MOTION;
 use startup::STARTED;
 use std::{error::Error, path::PathBuf, sync::atomic::Ordering, time::Instant};
@@ -108,7 +110,9 @@ pub enum Placement {
 }
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
-/// Which theme a window starts with and follows.
+/// Which theme a window starts with and follows. While the system asks for
+/// high contrast, either is replaced by `Theme::high_contrast`, see
+/// [`follow_system_high_contrast`].
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum ThemeChoice {
@@ -200,6 +204,23 @@ mod direction_tests {
 /// `GLASSMERE_SYSTEM_MOTION=off` in the environment has the same effect.
 pub fn follow_system_reduced_motion(follow: bool) {
     FOLLOW_SYSTEM_MOTION.store(follow, Ordering::Relaxed);
+}
+
+/// Sets whether windows follow the system's high-contrast setting.
+///
+/// By default they do, where the framework can read it: on Windows, when a
+/// contrast theme is on, and on Linux and the BSDs where `gsettings` reports
+/// `org.gnome.desktop.a11y.interface high-contrast`. macOS is not read. While
+/// the system asks for it, a window shows [`Theme::high_contrast`] in place of
+/// its own theme, with the tokens of an installed stylesheet on top, and
+/// `Context::high_contrast` is true, which gives controls a border;
+/// `Effects::set_theme` does not change the theme until the setting ends. On
+/// Linux and the BSDs reading it starts the `gsettings` tool, on a background
+/// thread. An application that has its own high-contrast look, or must not
+/// start processes, calls this with `false` before [`run`]. Setting
+/// `GLASSMERE_SYSTEM_CONTRAST=off` in the environment has the same effect.
+pub fn follow_system_high_contrast(follow: bool) {
+    FOLLOW_SYSTEM_CONTRAST.store(follow, Ordering::Relaxed);
 }
 
 /// How an application's windows are created and what they follow. Every field

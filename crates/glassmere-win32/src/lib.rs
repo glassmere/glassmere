@@ -33,11 +33,12 @@ use windows_sys::Win32::{
     },
     UI::Controls::MARGINS,
     UI::{
+        Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW},
         Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
         WindowsAndMessaging::{
             ASFW_ANY, AllowSetForegroundWindow, GetCursorPos, HTCLOSE, HTMAXBUTTON, HTMINBUTTON,
-            SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW, WM_NCHITTEST, WM_NCLBUTTONDBLCLK,
-            WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE,
+            SPI_GETCLIENTAREAANIMATION, SPI_GETHIGHCONTRAST, SystemParametersInfoW, WM_NCHITTEST,
+            WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE,
         },
     },
 };
@@ -129,6 +130,31 @@ pub fn animations_disabled() -> Option<bool> {
         )
     } != 0;
     read.then_some(enabled == 0)
+}
+
+/// Whether a contrast theme is on in Windows (Settings, Accessibility,
+/// Contrast themes), `Some(true)` meaning it is. `None` when Windows would
+/// not say.
+#[must_use]
+pub fn high_contrast() -> Option<bool> {
+    let mut contrast = HIGHCONTRASTW {
+        cbSize: size_of::<HIGHCONTRASTW>() as u32,
+        dwFlags: 0,
+        lpszDefaultScheme: null_mut(),
+    };
+    // SAFETY: for `SPI_GETHIGHCONTRAST`, `pvParam` points to a
+    // `HIGHCONTRASTW` that Windows writes and `uiParam` is its size;
+    // `contrast` is one, with `cbSize` set, and outlives the call. The scheme
+    // name is not asked for: the null pointer is left alone.
+    let read = unsafe {
+        SystemParametersInfoW(
+            SPI_GETHIGHCONTRAST,
+            size_of::<HIGHCONTRASTW>() as u32,
+            (&raw mut contrast).cast(),
+            0,
+        )
+    } != 0;
+    read.then_some(contrast.dwFlags & HCF_HIGHCONTRASTON != 0)
 }
 
 /// The size of text the user chose in Windows (Settings, Accessibility,
@@ -397,5 +423,14 @@ mod app_id_tests {
         assert!(!super::register_app_id("", "x"));
         let nested = ["a", "b"].join(std::path::MAIN_SEPARATOR_STR);
         assert!(!super::register_app_id(&nested, "x"));
+    }
+}
+
+#[cfg(test)]
+mod high_contrast_tests {
+    #[test]
+    fn the_high_contrast_setting_can_be_read() {
+        // Only read: nothing here changes the setting.
+        assert!(super::high_contrast().is_some());
     }
 }

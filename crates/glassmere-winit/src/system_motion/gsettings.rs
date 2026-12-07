@@ -1,5 +1,6 @@
-//! The reduced-motion preference and the text scaling factor of GNOME and
-//! the desktops that follow it, asked of `gsettings`. The tool takes tens of milliseconds and may hang, so
+//! The reduced-motion preference, the text scaling factor and the
+//! high-contrast setting of GNOME and the desktops that follow it, asked of
+//! `gsettings`. The tool takes tens of milliseconds and may hang, so
 //! it runs on a thread of its own and the window only ever reads the answer
 //! that was kept. A tool that is still running when the application exits is
 //! left to end by itself.
@@ -29,6 +30,16 @@ const MAX_OUTPUT: usize = 1024;
 
 static PROBE: Probe = Probe::new();
 static TEXT_PROBE: Probe<f32> = Probe::new();
+static CONTRAST_PROBE: Probe = Probe::new();
+
+/// `high-contrast` is on or off; on is a contrast theme.
+fn contrast_from_high_contrast(stdout: &str) -> Option<bool> {
+    match stdout.trim() {
+        "true" => Some(true),
+        "false" => Some(false),
+        _ => None,
+    }
+}
 
 /// `text-scaling-factor`, a number such as `1.25`; 1.0 is the usual size.
 /// Nothing outside 0.5 to 3.0, which GNOME's own settings offer, is taken.
@@ -338,6 +349,42 @@ pub(crate) fn refresh_text(wake: &WakeHandle) {
     );
 }
 
+/// What `gsettings` is asked for high contrast.
+const CONTRAST_QUESTION: [&str; 3] = ["get", "org.gnome.desktop.a11y.interface", "high-contrast"];
+
+/// The high-contrast setting kept and the generation it has, together.
+pub(crate) fn contrast_snapshot() -> (usize, Option<bool>) {
+    CONTRAST_PROBE.snapshot()
+}
+
+/// Differs from the generation of a `contrast_snapshot` once the setting changed.
+pub(crate) fn contrast_generation() -> usize {
+    CONTRAST_PROBE.generation()
+}
+
+/// Asks `gsettings` for the high-contrast setting in the background, and
+/// wakes the event loop if it changed. Not without a session bus, as for
+/// motion.
+pub(crate) fn refresh_contrast(wake: &WakeHandle) {
+    if !session_bus_in(|name| std::env::var_os(name)) {
+        return;
+    }
+    let wake = wake.clone();
+    CONTRAST_PROBE.refresh(
+        Instant::now(),
+        || {
+            ask_with(
+                &["gsettings"],
+                CONTRAST_QUESTION,
+                contrast_from_high_contrast,
+            )
+        },
+        move || {
+            wake.request_redraw();
+        },
+    );
+}
+
 /// Asks `gsettings` in the background, and wakes the event loop if the answer
 /// changed. Called on the event loop's thread: the environment is read here
 /// and the thread only runs the tool.
@@ -408,6 +455,24 @@ mod tests {
         for text in ["", "abc", "0.1", "4.0", "NaN", "inf", "1,25"] {
             assert_eq!(text_scale_from(text), None, "{text:?}");
         }
+    }
+
+    #[test]
+    fn gsettings_high_contrast_answers_map_to_the_setting() {
+        assert_eq!(contrast_from_high_contrast("true\n"), Some(true));
+        assert_eq!(contrast_from_high_contrast(" false "), Some(false));
+        for text in ["", "1", "True", "(true,)", "No such key ?high-contrast?"] {
+            assert_eq!(contrast_from_high_contrast(text), None, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn the_tool_is_asked_for_the_high_contrast_setting() {
+        let script = "[ $# -eq 3 ] && [ \"$1\" = get ] && [ \"$2\" = org.gnome.desktop.a11y.interface ] \
+                      && [ \"$3\" = high-contrast ] && echo true";
+        let command = ["sh", "-c", script, "sh"];
+        let asked = ask_with(&command, CONTRAST_QUESTION, contrast_from_high_contrast);
+        assert_eq!(asked, Some(true));
     }
 
     #[test]

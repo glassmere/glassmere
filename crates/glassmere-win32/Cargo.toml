@@ -1,6 +1,6 @@
 [package]
 name = "glassmere-win32"
-description = "Windows only, empty elsewhere: the snap layouts hit test, the frame shadow, the animation setting, the notification name and the menu bar. The one library crate with unsafe code."
+description = "Windows only, empty elsewhere: the snap layouts hit test, the frame shadow, the animation and high-contrast settings, the notification name and the menu bar. The one library crate with unsafe code."
 keywords = ["gui", "windows", "win32", "snap-layouts"]
 categories = ["os::windows-apis", "gui"]
 version.workspace = true
@@ -24,6 +24,7 @@ windows-sys = { version = "0.101", features = [
     "Win32_Graphics_Gdi",
     "Win32_System_LibraryLoader",
     "Win32_System_Registry",
+    "Win32_UI_Accessibility",
     "Win32_UI_Controls",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",

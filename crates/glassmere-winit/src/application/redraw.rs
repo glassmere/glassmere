@@ -93,6 +93,7 @@ impl Application {
     )]
     pub(super) fn redraw(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
         self.follow_zoom();
+        self.contrast.follow(&mut self.context);
         let Some(state) = self.state.as_mut() else {
             return Ok(());
         };
