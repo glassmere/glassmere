@@ -12,12 +12,19 @@ use std::rc::Rc;
 /// How deep components may use each other before one is taken to use itself.
 const DEPTH: usize = 32;
 
+/// How many elements, conditions and loops one show visits before it stops.
+/// Depth alone does not bound the work: a component that uses itself twice
+/// would expand 2^32 times before its depth ran out.
+pub(crate) const BUDGET: usize = 100_000;
+
 pub(crate) struct Shower<'m, M> {
     pub markup: &'m Markup,
     pub scope: Scope<'m>,
     pub on: Rc<dyn Fn(MarkupEvent) -> M>,
     pub options: &'m ShowOptions,
     pub depth: usize,
+    /// What is left of `BUDGET`.
+    pub budget: usize,
 }
 
 /// Where in its parent's children the elements being shown sit.
@@ -81,6 +88,14 @@ impl<M: 'static> Shower<'_, M> {
     /// a component puts the same elements into one parent more than once.
     pub fn nodes(&mut self, ui: &mut Ui<'_, M>, nodes: &[Node], path: &Path) {
         for node in nodes {
+            if self.budget == 0 {
+                ui.style_warning(format!(
+                    "markup stopped after {BUDGET} elements, conditions and loops; \
+                     does a component use itself twice?"
+                ));
+                return;
+            }
+            self.budget -= 1;
             match node {
                 Node::Element(element) => self.element(ui, element, path),
                 Node::If(node) => {
@@ -191,8 +206,13 @@ impl<M: 'static> Shower<'_, M> {
             None => (*element.fixed).clone(),
         };
         for property in &element.properties {
-            if let PropertyKind::DynamicStyle(pieces) = &property.kind {
-                let _ = style.set_property(&property.name, &self.scope.text(pieces));
+            if let PropertyKind::DynamicStyle(pieces) = &property.kind
+                && let Err(message) = style.set_property(&property.name, &self.scope.text(pieces))
+            {
+                ui.style_warning(format!(
+                    "markup line {}: `{}`: {message}",
+                    property.line, property.name
+                ));
             }
         }
         if selected {
@@ -236,6 +256,11 @@ impl<M: 'static> Shower<'_, M> {
         key: &str,
     ) {
         if self.depth >= DEPTH {
+            ui.style_warning(format!(
+                "component `{}` is used more than {DEPTH} levels deep and was left out; \
+                 does it use itself?",
+                element.kind
+            ));
             return;
         }
         let locals = component
@@ -353,13 +378,9 @@ impl<M: 'static> Shower<'_, M> {
                 let step = self.number(element, "step").unwrap_or(1.0);
                 let value = self.current(element, "value").number().unwrap_or(minimum);
                 boxed(ui, style, |ui| {
-                    ui.slider(
-                        text,
-                        value.clamp(minimum, maximum),
-                        minimum..=maximum,
-                        step,
-                        move |value| send(value.into()),
-                    );
+                    ui.slider(text, value, minimum..=maximum, step, move |value| {
+                        send(value.into())
+                    });
                 });
             }
             "input" => {

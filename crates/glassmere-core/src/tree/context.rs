@@ -385,7 +385,8 @@ impl Context {
         report
     }
 
-    /// Unknown class names requested since the stylesheet was installed.
+    /// Unknown class names requested, and what `Ui::style_warning` was given,
+    /// since the stylesheet was installed.
     pub fn style_warnings(&self) -> &[String] {
         &self.style_warnings
     }

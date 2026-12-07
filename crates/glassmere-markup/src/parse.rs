@@ -99,6 +99,13 @@ pub(crate) const KINDS: &[Kind] = &[
 /// What every element takes.
 const COMMON: [&str; 3] = ["key", "enabled", "tooltip"];
 
+/// How deep elements, brackets, parentheses, signs and quoted texts may nest.
+/// The tree that is read is dropped and shown by recursion too, so a bound
+/// here is a bound on all three. How much stack that needs is another matter:
+/// showing needs far more per level in an unoptimised build (see
+/// `docs/markup.md`).
+const MAX_DEPTH: usize = 64;
+
 pub(crate) struct Parsed {
     pub nodes: Vec<Node>,
     pub components: BTreeMap<String, Component>,
@@ -115,6 +122,8 @@ struct Parser<'s> {
     parents: Vec<String>,
     /// Where each component is used, and with which properties.
     uses: Vec<Use>,
+    /// How many levels deep the part being read is; at most `MAX_DEPTH`.
+    depth: usize,
 }
 
 /// A component's name, where it is used, and the properties it is given
@@ -144,6 +153,7 @@ pub(crate) fn parse(src: &str) -> Res<Parsed> {
         ids: 0,
         parents: Vec::new(),
         uses: Vec::new(),
+        depth: 0,
     };
     let mut parsed = Parsed {
         nodes: Vec::new(),
@@ -217,6 +227,10 @@ pub(crate) fn parse(src: &str) -> Res<Parsed> {
     }
     parsed.elements = parser.ids;
     Ok(parsed)
+}
+
+fn too_deep() -> String {
+    format!("nested too deeply (limit {MAX_DEPTH})")
 }
 
 fn is_name_start(c: char) -> bool {
@@ -374,6 +388,14 @@ impl<'s> Parser<'s> {
 
     /// The index of the quote that closes the text opening at `from`.
     fn string_end(&self, from: usize) -> Res<usize> {
+        self.string_end_at(from, self.depth)
+    }
+
+    /// `string_end` for a text that is `level` levels deep.
+    fn string_end_at(&self, from: usize, level: usize) -> Res<usize> {
+        if level >= MAX_DEPTH {
+            return Err(self.error(from, too_deep()));
+        }
         let bytes = self.src.as_bytes();
         let mut at = from + 1;
         while at < self.end {
@@ -387,7 +409,7 @@ impl<'s> Parser<'s> {
                     at += 1;
                     while at < self.end && depth > 0 {
                         match bytes[at] {
-                            b'"' => at = self.string_end(at)?,
+                            b'"' => at = self.string_end_at(at, level + 1)?,
                             b'{' => depth += 1,
                             b'}' => depth -= 1,
                             b'\n' => return Err(self.error(from, "this text has no closing quote")),
@@ -412,7 +434,20 @@ impl<'s> Parser<'s> {
             ids: 0,
             parents: Vec::new(),
             uses: Vec::new(),
+            depth: self.depth,
         }
+    }
+
+    /// Runs `read` one level deeper, or fails at `at` when that is past
+    /// `MAX_DEPTH`.
+    fn nested<T>(&mut self, at: usize, read: impl FnOnce(&mut Self) -> Res<T>) -> Res<T> {
+        if self.depth >= MAX_DEPTH {
+            return Err(self.error(at, too_deep()));
+        }
+        self.depth += 1;
+        let result = read(self);
+        self.depth -= 1;
+        result
     }
 
     /// The whole of `range` as one expression.
@@ -558,7 +593,7 @@ impl<'s> Parser<'s> {
             if self.word() == "if" {
                 let start = self.pos;
                 self.pos += "if".len();
-                otherwise.push(Node::If(self.condition(start)?));
+                otherwise.push(Node::If(self.nested(start, |this| this.condition(start))?));
             } else {
                 self.expect('{')?;
                 otherwise = self.nodes_only("`else`")?;
@@ -648,7 +683,7 @@ impl<'s> Parser<'s> {
                 properties.push((name, start, self.value(false)?));
             } else {
                 self.pos = start;
-                nodes.push(self.node()?);
+                nodes.push(self.nested(start, Self::node)?);
             }
         }
     }
@@ -764,6 +799,11 @@ impl<'s> Parser<'s> {
                 }
                 self.sub(value_span.clone()).event()?
             } else if value.contains('{') {
+                // The value is read when the view is shown, but the name can be
+                // checked now, as a fixed value's is.
+                if !Style::is_property(name) {
+                    return Err(self.error(at, format!("unknown property `{name}`")));
+                }
                 PropertyKind::DynamicStyle(self.template(value_span.clone(), false)?)
             } else {
                 fixed
@@ -857,6 +897,10 @@ impl<'s> Parser<'s> {
     }
 
     fn expression(&mut self) -> Res<Expr> {
+        self.nested(self.pos, Self::expression_inside)
+    }
+
+    fn expression_inside(&mut self) -> Res<Expr> {
         let test = self.binary(1)?;
         self.skip();
         if !self.eat('?') {
@@ -898,6 +942,8 @@ impl<'s> Parser<'s> {
 
     fn binary(&mut self, level: u8) -> Res<Expr> {
         let mut left = self.unary()?;
+        // A run of operators nests to the left, one level for each.
+        let mut run = 0;
         loop {
             self.skip();
             let Some((operator, length, found)) = self.operator() else {
@@ -905,6 +951,10 @@ impl<'s> Parser<'s> {
             };
             if found < level {
                 break;
+            }
+            run += 1;
+            if self.depth + run > MAX_DEPTH {
+                return Err(self.error(self.pos, too_deep()));
             }
             self.pos += length;
             let right = self.binary(found + 1)?;
@@ -916,10 +966,10 @@ impl<'s> Parser<'s> {
     fn unary(&mut self) -> Res<Expr> {
         self.skip();
         if self.eat('!') {
-            return Ok(Expr::Not(Box::new(self.unary()?)));
+            return Ok(Expr::Not(Box::new(self.nested(self.pos, Self::unary)?)));
         }
         if self.eat('-') {
-            return Ok(Expr::Negate(Box::new(self.unary()?)));
+            return Ok(Expr::Negate(Box::new(self.nested(self.pos, Self::unary)?)));
         }
         self.primary()
     }
