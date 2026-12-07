@@ -108,18 +108,24 @@ impl Context {
         if arrived.is_empty() {
             return false;
         }
-        let mut pending = self.pending_area_events.borrow_mut();
         for (id, _) in &arrived {
-            pending.entry(*id).or_default().push(event.clone());
-        }
-        drop(pending);
-        for (id, _) in &arrived {
-            if !self.queued.contains(&(*id, Queued::Area)) {
-                self.queued.push((*id, Queued::Area));
-            }
-            self.stale_unless_handled(*id);
+            self.send_to_area(*id, event.clone());
         }
         consumed
+    }
+
+    /// Hands `event` to the area or widget `id`, to be answered by its
+    /// handler as if it had reached it.
+    pub(super) fn send_to_area(&mut self, id: NodeId, event: crate::UiEvent) {
+        self.pending_area_events
+            .borrow_mut()
+            .entry(id)
+            .or_default()
+            .push(event);
+        if !self.queued.contains(&(id, Queued::Area)) {
+            self.queued.push((id, Queued::Area));
+        }
+        self.stale_unless_handled(id);
     }
 
     /// The innermost node a point is inside, whatever it is. Areas contain
