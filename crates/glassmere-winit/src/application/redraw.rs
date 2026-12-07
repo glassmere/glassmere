@@ -253,6 +253,7 @@ impl Application {
         let render = match render {
             Presented::Drawn(render) => render,
             Presented::Skipped => return Ok(()),
+            Presented::GpuLost => return self.recover_gpu(event_loop),
             Presented::Retry => {
                 self.retry_pending = true;
                 event_loop.set_control_flow(ControlFlow::WaitUntil(

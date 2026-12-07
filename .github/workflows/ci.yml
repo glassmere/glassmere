@@ -160,8 +160,10 @@ jobs:
       - name: Linux packages
         run: |
           sudo apt-get update
-          sudo apt-get install -y fonts-dejavu-core libvulkan1 mesa-vulkan-drivers
+          sudo apt-get install -y $LINUX_DEV_PACKAGES fonts-dejavu-core libvulkan1 mesa-vulkan-drivers
       - run: cargo test -p glassmere-render-wgpu --test gpu --locked -- --ignored --test-threads=1
+      # Filtered: the host's other ignored test writes to the clipboard.
+      - run: cargo test -p glassmere-winit --lib --locked graphics:: -- --ignored --test-threads=1
       - run: cargo test -p glassmere-render-cpu --test compare_gpu --locked -- --ignored --test-threads=1
 
   # What `cargo publish --workspace` will do, without uploading anything: every

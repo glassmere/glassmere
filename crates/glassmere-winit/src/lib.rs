@@ -64,7 +64,9 @@ impl GpuSetup {
     /// Wraps `setup`, which is called with the GPU renderer each time a window
     /// opens with these options, to register custom draw callbacks on it.
     /// Windows share one renderer, so a later window calls it again on the
-    /// renderer the first one made.
+    /// renderer the first one made. A window whose graphics were lost calls
+    /// it once more on the new renderer it gets, which has none of the old
+    /// one's callbacks or GPU resources.
     pub fn new(setup: impl FnMut(&mut Renderer) + Send + 'static) -> Self {
         Self(std::sync::Arc::new(std::sync::Mutex::new(setup)))
     }
