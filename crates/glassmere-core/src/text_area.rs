@@ -327,11 +327,12 @@ impl FindState {
 }
 
 /// How a code editor or text area looks and behaves. The default is an editable
-/// editor named "Editor" with line numbers, 14 px text, bracket matching and
-/// auto-close, and without highlighting, find bar or diagnostics.
+/// editor named "Editor" (in English) with line numbers, 14 px text, bracket
+/// matching and auto-close, and without highlighting, find bar or diagnostics.
 #[cfg(feature = "std")]
 pub struct CodeEditorOptions<'a> {
-    /// Accessible name.
+    /// Accessible name. Empty (the default) is the built-in name, `Editor` in
+    /// English.
     pub label: String,
     /// The editor's style. The text area takes its padding, corner radius,
     /// background and base direction. A code editor puts the rest of it (width,
@@ -372,7 +373,7 @@ pub struct CodeEditorOptions<'a> {
 impl Default for CodeEditorOptions<'_> {
     fn default() -> Self {
         Self {
-            label: "Editor".into(),
+            label: String::new(),
             style: Style::default()
                 .width(Length::Percent(1.0))
                 .height(Length::Px(320.0))

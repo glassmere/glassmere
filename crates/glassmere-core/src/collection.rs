@@ -293,7 +293,7 @@ impl core::error::Error for ModelError {}
 #[derive(Clone, Debug)]
 #[must_use]
 pub struct VirtualListOptions {
-    /// The accessible name of the collection, as an assistive technology announces it.
+    /// The accessible name of the collection, as an assistive technology announces it. Empty (the default) is the built-in name, `Items` in English, which a message catalog translates.
     pub label: String,
     /// The height of the collection in logical pixels. With `fill` set, it is only the height assumed until the collection has been laid out, and it is checked all the same.
     pub height: f32,
@@ -316,7 +316,7 @@ pub struct VirtualListOptions {
 impl Default for VirtualListOptions {
     fn default() -> Self {
         Self {
-            label: "Items".into(),
+            label: String::new(),
             height: 320.0,
             row_height: 32.0,
             overscan: 2,

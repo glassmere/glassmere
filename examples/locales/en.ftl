@@ -13,3 +13,4 @@ weight = Weight
 saved = Saved { $name }
 save = Save
 name = Name
+notes = Notes

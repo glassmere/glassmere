@@ -313,7 +313,7 @@ pub(crate) fn tree(context: &Context, title: &str, scale: f64) -> TreeUpdate {
             }
             set_flags(&mut node, &snapshot);
             set_collection(&mut node, &snapshot, role);
-            set_state(&mut node, &snapshot, role);
+            set_state(&mut node, &snapshot, role, context);
             set_actions(&mut node, &snapshot, role, root);
             set_scroll(&mut node, &snapshot, scale);
             std::iter::once((NodeId(snapshot.id.0), node)).chain(runs)
@@ -451,7 +451,7 @@ fn set_collection(node: &mut Node, snapshot: &NodeSnapshot, role: Role) {
 
 /// What a node holds and its state: value, drag, checked, selected, active
 /// descendant, controlled children, numeric value and expansion.
-fn set_state(node: &mut Node, snapshot: &NodeSnapshot, role: Role) {
+fn set_state(node: &mut Node, snapshot: &NodeSnapshot, role: Role, context: &Context) {
     if let Some(value) = &snapshot.value {
         node.set_value(value.as_str());
     }
@@ -460,13 +460,13 @@ fn set_state(node: &mut Node, snapshot: &NodeSnapshot, role: Role) {
         if drag.source {
             actions.push(accesskit::CustomAction {
                 id: 1,
-                description: "Pick up".into(),
+                description: context.tr("glassmere-drag-pick-up", &[]),
             });
         }
         if drag.can_drop {
             actions.push(accesskit::CustomAction {
                 id: 2,
-                description: "Drop here".into(),
+                description: context.tr("glassmere-drag-drop-here", &[]),
             });
         }
         if !actions.is_empty() {
