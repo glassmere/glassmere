@@ -35,7 +35,7 @@ impl Application {
                 glassmere_core::WindowCommand::ToggleMaximize => {
                     state.window.set_maximized(!state.window.is_maximized());
                 }
-                glassmere_core::WindowCommand::Close => self.close_requested = true,
+                glassmere_core::WindowCommand::Close => self.close_asked = true,
                 other => debug_assert!(false, "unhandled window command {other:?}"),
             }
         }

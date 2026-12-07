@@ -158,6 +158,11 @@ pub(crate) trait Hosting {
     /// A window is gone; its pacing goes with it. `by_app` when `update`
     /// closed it, otherwise the app is told and its answer is a request.
     fn closed(&mut self, window: AppWindow, by_app: bool);
+    /// The user or the OS asked to close a window: whether the application
+    /// lets it go, see `App::close_requested`.
+    fn close_requested(&mut self, window: AppWindow) -> bool;
+    /// The event loop ended; see `App::exiting`.
+    fn exiting(&mut self);
 }
 
 /// The state every window of an application with `run` declares from:
@@ -270,6 +275,24 @@ impl<A: App> Hosting for AppHost<A> {
         for pacing in shared.windows.values_mut() {
             pacing.invalidate();
         }
+    }
+
+    fn close_requested(&mut self, window: AppWindow) -> bool {
+        let mut shared = self.shared.borrow_mut();
+        let shared = &mut *shared;
+        let closes = shared.driver.close_requested(&mut shared.app, window);
+        let (opened, closed) = shared.driver.take_windows();
+        shared.opened.extend(opened);
+        shared.closed.extend(closed);
+        for pacing in shared.windows.values_mut() {
+            pacing.invalidate();
+        }
+        closes
+    }
+
+    fn exiting(&mut self) {
+        let shared = &mut *self.shared.borrow_mut();
+        shared.driver.exiting(&mut shared.app);
     }
 }
 
@@ -925,6 +948,7 @@ impl Desktop {
                 event_loop.exit();
             }
         }
+        self.ask_to_close();
         for app in self.windows.values().filter(|app| app.close_requested) {
             app.remember_window();
         }
@@ -953,6 +977,23 @@ impl Desktop {
         }
         self.wake_due_windows();
         self.schedule(event_loop);
+    }
+
+    /// Asks the application about each window the user or the OS asked to
+    /// close; one it keeps open stays. A window that is not the application's
+    /// own, such as an inspector, goes without asking.
+    fn ask_to_close(&mut self) {
+        for (key, app) in self.windows.iter_mut().filter(|(_, app)| app.close_asked) {
+            app.close_asked = false;
+            if app.close_requested {
+                continue;
+            }
+            let window = self.app_windows.iter().find(|(_, k)| *k == key);
+            app.close_requested |= match (self.hosting.as_mut(), window) {
+                (Some(hosting), Some((window, _))) => hosting.close_requested(*window),
+                _ => true,
+            };
+        }
     }
 
     /// A later start handed itself over: the main window comes to the front,
@@ -1357,7 +1398,7 @@ impl ApplicationHandler<UserEvent> for Desktop {
         for app in self.windows.values_mut() {
             app.new_events(cause);
         }
-        if self.windows.values().any(|app| app.close_requested) {
+        if self.windows.values().any(Application::closing) {
             // A development restart asked the window to stop.
             self.finish(event_loop);
         } else if matches!(cause, StartCause::ResumeTimeReached { .. }) {
@@ -1372,7 +1413,7 @@ impl ApplicationHandler<UserEvent> for Desktop {
         }
         // A window a view closed here, as a title bar's close button does,
         // would otherwise stay open until some other event came.
-        if self.windows.values().any(|app| app.close_requested) {
+        if self.windows.values().any(Application::closing) {
             self.finish(event_loop);
         }
         for id in crate::platform::chosen_commands() {
@@ -1397,6 +1438,11 @@ impl ApplicationHandler<UserEvent> for Desktop {
         // by closing it, such as an error in another window.
         for app in self.windows.values() {
             app.remember_window();
+        }
+        // The application's own end comes after its last window.
+        self.windows.clear();
+        if let Some(hosting) = self.hosting.as_mut() {
+            hosting.exiting();
         }
         self.wake.close();
     }

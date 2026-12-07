@@ -57,17 +57,21 @@ impl App for Themed {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    run(
-        AppOptions {
-            title: "Themes".into(),
-            size: Size::new(520.0, 360.0),
-            // Installed at start and reloaded whenever the file changes.
-            stylesheet: Some(PathBuf::from(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/examples/tasks.style"
-            ))),
-            ..AppOptions::default()
-        },
-        Themed,
-    )
+    // ANCHOR: options
+    let options = AppOptions {
+        title: "Themes".into(),
+        size: Size::new(520.0, 360.0),
+        // While developing: installed at start and reloaded whenever the
+        // file changes. The path is on the machine that built the program.
+        stylesheet: Some(PathBuf::from(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/examples/tasks.style"
+        ))),
+        // What ships: the same file, compiled in. It is used where the path
+        // above is not set or has no file.
+        stylesheet_text: Some(include_str!("tasks.style")),
+        ..AppOptions::default()
+    };
+    // ANCHOR_END: options
+    run(options, Themed)
 }

@@ -77,7 +77,7 @@ TextStyle {
 
 | Struct | New fields |
 | --- | --- |
-| `AppOptions` | `min_size`, `max_size`, `pressable_cursor` |
+| `AppOptions` | `min_size`, `max_size`, `pressable_cursor`, `stylesheet_text` |
 | `NumberOptions` | `field_style`, `stepper_style`, `steppers` |
 | `VirtualListOptions` | `fill` |
 | `Semantics` | `switch`, `checked`, `selected`, `expanded` |

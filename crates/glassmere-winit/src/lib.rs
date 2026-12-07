@@ -236,6 +236,15 @@ pub struct AppOptions {
     pub theme: ThemeChoice,
     /// A stylesheet file installed at start and reloaded when it changes on disk.
     pub stylesheet: Option<PathBuf>,
+    /// A stylesheet built into the program, as `include_str!` gives it. It is
+    /// installed at start when `stylesheet` is not set or its file is missing,
+    /// so a release binary copied to another machine keeps its look, and
+    /// `stylesheet` is left for development, where it reloads the file; a
+    /// missing file is then not looked at again. A file that exists wins. A
+    /// mistake in the text ends `run` with an error, as one in the file does.
+    /// A relative `url(...)` in it stays as written, so it is read from the
+    /// working directory: there is no sheet's folder to make it relative to.
+    pub stylesheet_text: Option<&'static str>,
     /// Skips animations. Animations are also skipped while the OS asks for
     /// reduced motion (read on Windows and, where `gsettings` reports it, on
     /// Linux), so `false` means "follow the system", not "always animate";
@@ -365,6 +374,7 @@ impl Default for AppOptions {
             devtools: cfg!(debug_assertions),
             theme: ThemeChoice::System,
             stylesheet: None,
+            stylesheet_text: None,
             reduced_motion: false,
             caret_movement: glassmere_core::CaretMovement::Visual,
             pressable_cursor: glassmere_core::Cursor::Pointer,
