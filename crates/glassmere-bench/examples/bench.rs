@@ -65,8 +65,8 @@ impl Timing {
     }
 }
 
-/// Runs `frame` until the times settle, throwing the first away because it
-/// builds the tree that all the others reuse.
+/// Runs `frame` `runs` times, throwing a first one away because it builds the
+/// tree that all the others reuse.
 fn measure(
     scenario: &'static str,
     phase: &'static str,
@@ -297,10 +297,12 @@ fn main() {
     println!(
         "scenario,phase,mean_us,p95_us,shaping_us,elements,element_bytes,measures,paint_nodes,cache_hits"
     );
-    for timing in [table(), tree(), text(), animation(), app(), click()]
-        .into_iter()
-        .flatten()
-    {
-        println!("{}", timing.row());
+    // A row is printed as its scenario ends, so a failed assertion in a later
+    // one does not lose the rows before it.
+    let scenarios: [fn() -> Vec<Timing>; 6] = [table, tree, text, animation, app, click];
+    for scenario in scenarios {
+        for timing in scenario() {
+            println!("{}", timing.row());
+        }
     }
 }
