@@ -55,7 +55,7 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Option<Options> {
             "--fingerprint" => options.fingerprint = true,
             "--dump" => options.dump = Some(arguments.next()?),
             name if !name.starts_with('-') && options.scenario.is_empty() => {
-                options.scenario = name.to_owned();
+                name.clone_into(&mut options.scenario);
             }
             _ => return None,
         }

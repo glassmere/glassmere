@@ -307,7 +307,7 @@ impl Editor {
             &stripped
         };
         if text != self.text {
-            self.text = text.to_owned();
+            text.clone_into(&mut self.text);
             self.goal_x = None;
             self.selection = TextSelection {
                 anchor: boundary(&self.text, self.selection.anchor),

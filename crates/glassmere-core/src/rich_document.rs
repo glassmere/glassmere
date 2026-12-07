@@ -872,7 +872,9 @@ impl RichDocument {
         }
         self.record(false);
         let target = target.map(str::to_owned);
-        self.each_selected(|block, range| block.each(range, |marks| marks.link = target.clone()));
+        self.each_selected(|block, range| {
+            block.each(range, |marks| marks.link.clone_from(&target));
+        });
     }
 
     /// The kind of the block the cursor is in.

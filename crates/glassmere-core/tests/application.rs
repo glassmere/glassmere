@@ -303,7 +303,7 @@ fn shortcuts_view(state: &Shortcuts, ui: &mut Ui<'_, Message<Shortcuts>>) {
     });
     ui.keyed("input", |ui| {
         ui.text_input("Name", &state.value, |text| {
-            act(move |s: &mut Shortcuts| s.value = text.clone())
+            act(move |s: &mut Shortcuts| s.value.clone_from(&text))
         })
     });
 }

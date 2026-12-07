@@ -222,7 +222,7 @@ impl Context {
         if let Some(tray) = host.tray
             && self.tray_shown != tray
         {
-            self.tray_shown = tray.clone();
+            self.tray_shown.clone_from(&tray);
             self.tray_out = Some(tray);
         }
         #[cfg(feature = "std")]

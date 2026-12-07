@@ -47,7 +47,7 @@ impl App for Log {
     fn update(&mut self, message: Msg, _: &mut Effects<'_, Msg>) {
         match &message {
             Msg::Increase => self.count += 1,
-            Msg::Text(text) => self.text = text.clone(),
+            Msg::Text(text) => self.text.clone_from(text),
             Msg::Toggle(checked) => self.checked = *checked,
             Msg::Value(value) => self.value = *value,
             _ => {}

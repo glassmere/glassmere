@@ -265,7 +265,7 @@ pub(super) fn refill(into: &mut String, from: &str) {
         into.clear();
         into.push_str(from);
     } else {
-        *into = from.to_owned();
+        from.clone_into(into);
     }
 }
 

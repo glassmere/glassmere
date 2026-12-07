@@ -990,7 +990,7 @@ impl GridState {
         match message {
             GridMsg::Sort(column, direction) => self.sort = Some((*column, *direction)),
             GridMsg::ResizeColumn(column, width) => self.columns.set_width(*column, *width),
-            GridMsg::MoveColumn(order) => self.columns.order = order.clone(),
+            GridMsg::MoveColumn(order) => self.columns.order.clone_from(order),
             GridMsg::Filter { column, text } => {
                 self.filters.insert(*column, text.clone());
             }

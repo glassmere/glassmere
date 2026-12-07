@@ -102,6 +102,7 @@ explicit_iter_loop = "warn"
 map_unwrap_or = "warn"
 redundant_closure_for_method_calls = "warn"
 cast_lossless = "warn"
+assigning_clones = "warn"
 
 [profile.dev]
 debug = 1

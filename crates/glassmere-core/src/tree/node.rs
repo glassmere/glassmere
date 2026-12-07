@@ -315,7 +315,7 @@ impl Node {
                 .as_ref()
                 .filter(|tooltip| !tooltip.text.trim().is_empty())
         {
-            semantics.label = tooltip.text.clone();
+            semantics.label.clone_from(&tooltip.text);
         }
         // A control in a form field with no name of its own is named by
         // the field's label, as a web form's `<label for>` names its input.
@@ -325,7 +325,7 @@ impl Node {
                 .as_ref()
                 .filter(|field| field.label.chars().any(char::is_alphanumeric))
         {
-            semantics.label = field.label.clone();
+            semantics.label.clone_from(&field.label);
         }
         semantics
     }

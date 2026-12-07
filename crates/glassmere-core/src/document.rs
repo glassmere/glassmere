@@ -537,7 +537,7 @@ impl TextDocument {
             for (old, new) in last.edits.iter_mut().zip(&recorded) {
                 old.inserted.push_str(&new.inserted);
             }
-            last.after = self.selections.clone();
+            last.after.clone_from(&self.selections);
         } else {
             self.undo.push_back(Transaction {
                 edits: recorded,
@@ -624,7 +624,7 @@ impl TextDocument {
             *selection = Selection::caret(selection.cursor - 1);
         }
         if let Some(last) = self.undo.back_mut() {
-            last.after = self.selections.clone();
+            last.after.clone_from(&self.selections);
         }
         changed
     }
@@ -756,7 +756,7 @@ impl TextDocument {
                 *selection = Selection::caret(selection.cursor - back);
             }
             if let Some(last) = self.undo.back_mut() {
-                last.after = self.selections.clone();
+                last.after.clone_from(&self.selections);
             }
         }
         changed
@@ -826,7 +826,7 @@ impl TextDocument {
             .collect();
         self.merge_selections(None);
         if let Some(last) = self.undo.back_mut() {
-            last.after = self.selections.clone();
+            last.after.clone_from(&self.selections);
         }
         changed
     }

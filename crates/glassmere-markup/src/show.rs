@@ -170,7 +170,7 @@ impl<M: 'static> Shower<'_, M> {
         for property in &element.properties {
             match &property.kind {
                 PropertyKind::Event { name: sent, args } if property.name == name => {
-                    event.name = sent.clone();
+                    event.name.clone_from(sent);
                     event.args = args.iter().map(|arg| self.scope.eval(arg)).collect();
                 }
                 PropertyKind::Bind(path) if bound => event.bind = Some(path.join(".")),

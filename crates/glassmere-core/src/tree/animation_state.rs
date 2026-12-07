@@ -224,7 +224,7 @@ impl Context {
 
         // Keyframes overlay the state without feeding back into it.
         if anim.keyframes != animation {
-            anim.keyframes = animation.clone();
+            anim.keyframes.clone_from(&animation);
             anim.keyframes_start = animation.as_ref().map(|_| now);
         }
         if let (Some(animation), Some(start)) = (&animation, anim.keyframes_start) {

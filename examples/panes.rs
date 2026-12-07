@@ -70,9 +70,8 @@ impl App for Panes {
             Msg::Share(open) => self.share = open,
             Msg::Link(link) => self.link = link,
             Msg::Menu(choice) => {
-                self.last_menu = editor_menu(&self.find_icon, self.wrap)[choice]
-                    .label
-                    .clone();
+                self.last_menu
+                    .clone_from(&editor_menu(&self.find_icon, self.wrap)[choice].label);
                 if self.last_menu == "Word wrap" {
                     self.wrap = !self.wrap;
                 }

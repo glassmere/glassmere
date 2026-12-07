@@ -375,7 +375,7 @@ impl Context {
             ..
         } = &mut node.control
         {
-            *value = shown.clone();
+            value.clone_from(&shown);
             number.value = next;
             *draft = false;
         }
