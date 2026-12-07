@@ -323,10 +323,6 @@ impl Context {
     }
 
     /// Paints the visible tooltip after all content and overlays.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "to be split, see docs/architecture.md"
-    )]
     pub(super) fn paint_tooltip(&mut self, scene: &mut Scene, measurer: &mut impl TextMeasurer) {
         let Some((owner, by)) = self.tooltip else {
             return;
@@ -390,6 +386,31 @@ impl Context {
             }
             None => place_tooltip(tooltip.placement, rtl, anchor, size, window),
         };
+        self.paint_tooltip_bubble(scene, rect, radius, custom);
+        scene.primitives.push(Primitive::StyledText {
+            rect: Rect {
+                x: rect.x + padding,
+                y: rect.y + padding,
+                width: measured.width,
+                height: measured.height,
+            },
+            text: tooltip.text,
+            style,
+            color: custom
+                .and_then(|style| style.foreground)
+                .unwrap_or(self.theme.text),
+        });
+    }
+
+    /// Paints the shadow, the rim and the fill of a tooltip at `rect`. Its text
+    /// goes over them.
+    fn paint_tooltip_bubble(
+        &mut self,
+        scene: &mut Scene,
+        rect: Rect,
+        radius: f32,
+        custom: Option<&Style>,
+    ) {
         let shadow = custom
             .and_then(|style| style.shadow.as_deref().copied())
             .unwrap_or_else(|| self.theme.tooltip_shadow());
@@ -436,19 +457,6 @@ impl Context {
                 .and_then(|style| style.background)
                 .unwrap_or(self.theme.popup),
             radius,
-        });
-        scene.primitives.push(Primitive::StyledText {
-            rect: Rect {
-                x: rect.x + padding,
-                y: rect.y + padding,
-                width: measured.width,
-                height: measured.height,
-            },
-            text: tooltip.text,
-            style,
-            color: custom
-                .and_then(|style| style.foreground)
-                .unwrap_or(self.theme.text),
         });
     }
 
