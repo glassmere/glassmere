@@ -96,7 +96,7 @@ impl Context {
 
     #[expect(
         clippy::too_many_lines,
-        reason = "to be split, see docs/architecture.md"
+        reason = "one walk, whose steps share about twenty locals"
     )]
     pub(super) fn update_bounds(&mut self, id: NodeId, origin: Point, clip: Rect) {
         #[cfg(test)]
@@ -360,10 +360,6 @@ impl Context {
 
     /// Background, text color and radius for the node's current interaction
     /// state: theme defaults for the widget kind, then the style's overrides.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "to be split, see docs/architecture.md"
-    )]
     pub(super) fn appearance(&self, id: NodeId, node: &Node) -> crate::animation::Shown {
         let theme = &self.theme;
         // A menu is held down while its dropdown is open.
@@ -371,31 +367,10 @@ impl Context {
             || (node.kind == Kind::MenuButton && self.popup.is_some_and(|popup| popup.owner == id));
         let hovered = self.pointer.hovered == Some(id);
         let focused = self.focus.current == Some(id);
-        let mut background = node.style.background.or(match node.kind {
-            Kind::Button
-            | Kind::TextInput
-            | Kind::TextArea
-            | Kind::RichEditor
-            | Kind::ComboBox
-            | Kind::MenuButton => Some(theme.control),
-            Kind::Popup | Kind::Popover => Some(theme.popup),
-            // A disabled bar is filled in `text_disabled`, which is lighter
-            // than the light theme's `track`.
-            Kind::Progress => Some(if node.enabled {
-                theme.track
-            } else {
-                theme.control
-            }),
-            Kind::Divider | Kind::DockHandle => Some(if hovered || pressed {
-                theme.accent
-            } else {
-                theme.track
-            }),
-            Kind::Dialog => {
-                matches!(node.control, Control::Dialog { modal: true, .. }).then_some(theme.scrim)
-            }
-            _ => None,
-        });
+        let mut background = node
+            .style
+            .background
+            .or(self.default_background(node, hovered, pressed));
         let mut foreground = node.resolved.foreground;
         let mut radius = node.style.radius;
         // A drop-down list or menu is rounded unless its style says.
@@ -485,10 +460,37 @@ impl Context {
         }
     }
 
-    #[expect(
-        clippy::too_many_lines,
-        reason = "to be split, see docs/architecture.md"
-    )]
+    /// The theme's background for the kind of widget `node` is, in the state it
+    /// is in.
+    fn default_background(&self, node: &Node, hovered: bool, pressed: bool) -> Option<Color> {
+        let theme = &self.theme;
+        match node.kind {
+            Kind::Button
+            | Kind::TextInput
+            | Kind::TextArea
+            | Kind::RichEditor
+            | Kind::ComboBox
+            | Kind::MenuButton => Some(theme.control),
+            Kind::Popup | Kind::Popover => Some(theme.popup),
+            // A disabled bar is filled in `text_disabled`, which is lighter
+            // than the light theme's `track`.
+            Kind::Progress => Some(if node.enabled {
+                theme.track
+            } else {
+                theme.control
+            }),
+            Kind::Divider | Kind::DockHandle => Some(if hovered || pressed {
+                theme.accent
+            } else {
+                theme.track
+            }),
+            Kind::Dialog => {
+                matches!(node.control, Control::Dialog { modal: true, .. }).then_some(theme.scrim)
+            }
+            _ => None,
+        }
+    }
+
     pub(super) fn paint(&mut self, id: NodeId) -> Rc<PaintChunk> {
         if let Some(chunk) = &self.nodes[&id].paint_cache {
             self.stats.paint_cache_hits += 1;
@@ -508,26 +510,7 @@ impl Context {
             .filter(|parent| self.nodes[parent].kind == Kind::TabList)
             .map(|_| node.clip)
             .filter(|clip| *clip != node.bounds);
-        // Nothing of a node shows where its clip is empty, and every node
-        // clips its children to its own box, so nothing of what is inside it
-        // does either: a row scrolled out of a long list is not painted. What
-        // can draw outside its clip is kept: a popup, which is clipped to the
-        // window, a node that is animating or has a transform, which can move
-        // into view, and a shadow, which reaches past its box.
-        let culled = {
-            let node = &self.nodes[&id];
-            (node.clip.width <= 0.0 || node.clip.height <= 0.0)
-                // Clipped away by an ancestor, not empty of its own accord.
-                && node.bounds.width > 0.0
-                && node.bounds.height > 0.0
-                && !matches!(node.kind, Kind::Popup | Kind::Popover)
-                && node.anim.is_none()
-                && node.style.transform == crate::animation::Transform::IDENTITY
-                && self.shadow_of(node).is_none()
-                && node.style.opacity >= 1.0
-                // What is inside an unclipped node can hang over its box into view.
-                && !node.unclipped()
-        };
+        let culled = self.clipped_away(node);
         if culled
             || node.hidden
             || strip_clip.is_some_and(|clip| clip.width <= 0.0 || clip.height <= 0.0)
@@ -540,18 +523,12 @@ impl Context {
         let animation_state::Displayed { shown, layer } = self.displayed(id, target);
         self.keep_busy(id);
         let frame = self.image_frame(id);
-        let crate::animation::Shown {
-            background,
-            foreground,
-            radius,
-            ..
-        } = shown;
+        let crate::animation::Shown { radius, .. } = shown;
         if layer.is_some() {
             let bounds = self.nodes[&id].bounds;
             self.diagnose_layer(id, bounds);
         }
-        let node = &self.nodes[&id];
-        let (mut primitives, mut text) = match spare.as_mut().and_then(Rc::get_mut) {
+        let (mut primitives, text) = match spare.as_mut().and_then(Rc::get_mut) {
             Some(old) => old.take_room(),
             None => {
                 // Another chunk holds it too, so it is left as it is.
@@ -568,91 +545,7 @@ impl Context {
         if let Some(clip) = strip_clip {
             scene.primitives.push(Primitive::PushClip(clip));
         }
-        if let Some((opacity, transform)) = layer {
-            // What an unclipped node draws past its box belongs to the layer
-            // too, and how far that reaches is not known here, so the layer
-            // is as big as the window; the clips above cut it as usual.
-            let bounds = if node.unclipped() {
-                self.nodes[&self.root].bounds
-            } else {
-                node.bounds
-            };
-            scene.primitives.push(Primitive::PushLayer {
-                bounds,
-                opacity,
-                transform,
-            });
-        }
-        // A shadow is behind the node, so it is drawn before the clip that
-        // bounds the node's own painting.
-        paint_shadow(
-            node,
-            self.shadow_of(node).as_ref(),
-            radius,
-            false,
-            &mut scene,
-        );
-        scene.primitives.push(Primitive::PushClip(node.bounds));
-        // A range slider's thumb rings itself: its box is the whole slider.
-        let focused = self.ring_shown(id) && node.range_thumb().is_none();
-        self.paint_fill(node, background, radius, &mut scene);
-        self.paint_background_image(node, &mut scene, foreground, radius);
-        if node.kind == Kind::RichText {
-            self.paint_rich_text(id, &mut scene, foreground);
-        } else if node.kind == Kind::Image {
-            self.paint_image(id, &mut scene, foreground, radius, frame);
-        } else if node.kind == Kind::Choice
-            && !node.enabled
-            && node.text == crate::platform::SEPARATOR
-        {
-            // A rule from edge to edge of the menu, whatever its width.
-            let inner = node.content_box();
-            scene.primitives.push(Primitive::Quad {
-                rect: Rect {
-                    y: node.bounds.y + (node.bounds.height - 1.0) / 2.0,
-                    height: 1.0,
-                    ..inner
-                },
-                color: self.theme.track,
-                radius: 0.0,
-            });
-        } else if !node.text.is_empty() {
-            self.paint_selection(id, node, &mut scene);
-            self.paint_text(node, foreground, text.take(), &mut scene);
-        }
-        let fill = background.filter(|fill| fill.3 > 0);
-        self.paint_hint(node, fill.map(|_| foreground), &mut scene);
-        self.paint_lead(node, foreground, &mut scene);
-        paint_shadow(node, node.style.shadow.as_deref(), radius, true, &mut scene);
-        if let Some(widget) = &node.custom {
-            let offset = Point {
-                x: node.bounds.x,
-                y: node.bounds.y,
-            };
-            // Room for the pops that close the node, which are pushed after
-            // these. Extending alone makes the vector just big enough for
-            // these, and the first pop would move all of them to one twice as
-            // big.
-            let pops = 1 + usize::from(layer.is_some());
-            let hole = widget
-                .hole
-                .filter(|_| node.bounds.width > 0.0 && node.bounds.height > 0.0);
-            let room = widget.primitives.len() + usize::from(hole.is_some()) + pops;
-            scene.primitives.reserve_exact(room);
-            scene.primitives.extend(
-                widget
-                    .primitives
-                    .iter()
-                    .map(|primitive| primitive.translated(offset)),
-            );
-            if let Some(id) = hole {
-                scene.primitives.push(Primitive::Custom {
-                    rect: node.bounds,
-                    id,
-                });
-            }
-        }
-        self.paint_control(id, shown, &mut scene);
+        self.paint_own(id, shown, layer, frame, text, &mut scene);
         let node = &self.nodes[&id];
         let children = node
             .children
@@ -660,38 +553,9 @@ impl Context {
             .copied()
             .filter(|child| !matches!(self.nodes[child].kind, Kind::Popup | Kind::Popover))
             .collect::<Vec<_>>();
-        // Everything from here on is drawn after the children. It is only
-        // ever pushed, never read, moved or removed, so the length now is
-        // where it starts.
-        // An unclipped node closes its clip here, so that the children are not
-        // cut by it, and opens it again for what is drawn after them.
-        let unclipped = node.unclipped();
-        if unclipped {
-            scene.primitives.push(Primitive::PopClip);
-        }
-        // What a scrolling node scrolls is cut at the inside of its border,
-        // as CSS cuts overflow at the padding box, so that it does not slide
-        // over the border.
-        let inside_border = (!unclipped
-            && (node.scroll.maximum > 0.0 || node.scroll.maximum_x > 0.0))
-            .then(|| node.border_edges())
-            .filter(|edges| edges.top + edges.right + edges.bottom + edges.left > 0.0);
-        if let Some(edges) = inside_border {
-            let bounds = node.bounds;
-            scene.primitives.push(Primitive::PushClip(Rect {
-                x: bounds.x + edges.left,
-                y: bounds.y + edges.top,
-                width: (bounds.width - edges.left - edges.right).max(0.0),
-                height: (bounds.height - edges.top - edges.bottom).max(0.0),
-            }));
-        }
-        let split = scene.primitives.len();
-        if inside_border.is_some() {
-            scene.primitives.push(Primitive::PopClip);
-        }
-        if unclipped {
-            scene.primitives.push(Primitive::PushClip(node.bounds));
-        }
+        let split = close_clip_for_children(node, &mut scene);
+        // A range slider's thumb rings itself: its box is the whole slider.
+        let focused = self.ring_shown(id) && node.range_thumb().is_none();
         self.paint_scrollbars(id, &mut scene);
         self.paint_strip_edges(id, &mut scene);
         // A form field's control is outlined while its value is invalid,
@@ -735,6 +599,123 @@ impl Context {
         let chunk = PaintChunk::new(scene.primitives, split, children).put_in(spare);
         live_mut(&mut self.nodes, id).paint_cache = Some(chunk.clone());
         chunk
+    }
+
+    /// Nothing of a node shows where its clip is empty, and every node
+    /// clips its children to its own box, so nothing of what is inside it
+    /// does either: a row scrolled out of a long list is not painted. What
+    /// can draw outside its clip is kept: a popup, which is clipped to the
+    /// window, a node that is animating or has a transform, which can move
+    /// into view, and a shadow, which reaches past its box.
+    fn clipped_away(&self, node: &Node) -> bool {
+        (node.clip.width <= 0.0 || node.clip.height <= 0.0)
+            // Clipped away by an ancestor, not empty of its own accord.
+            && node.bounds.width > 0.0
+            && node.bounds.height > 0.0
+            && !matches!(node.kind, Kind::Popup | Kind::Popover)
+            && node.anim.is_none()
+            && node.style.transform == crate::animation::Transform::IDENTITY
+            && self.shadow_of(node).is_none()
+            && node.style.opacity >= 1.0
+            // What is inside an unclipped node can hang over its box into view.
+            && !node.unclipped()
+    }
+
+    /// What a node draws in its own box, before its children: its layer, shadow,
+    /// fill, content and what its control adds to them.
+    fn paint_own(
+        &self,
+        id: NodeId,
+        shown: crate::animation::Shown,
+        layer: Option<(f32, glassmere_scene::Affine)>,
+        frame: Option<glassmere_scene::Image>,
+        mut text: Option<String>,
+        scene: &mut Scene,
+    ) {
+        let crate::animation::Shown {
+            background,
+            foreground,
+            radius,
+            ..
+        } = shown;
+        let node = &self.nodes[&id];
+        if let Some((opacity, transform)) = layer {
+            // What an unclipped node draws past its box belongs to the layer
+            // too, and how far that reaches is not known here, so the layer
+            // is as big as the window; the clips above cut it as usual.
+            let bounds = if node.unclipped() {
+                self.nodes[&self.root].bounds
+            } else {
+                node.bounds
+            };
+            scene.primitives.push(Primitive::PushLayer {
+                bounds,
+                opacity,
+                transform,
+            });
+        }
+        // A shadow is behind the node, so it is drawn before the clip that
+        // bounds the node's own painting.
+        paint_shadow(node, self.shadow_of(node).as_ref(), radius, false, scene);
+        scene.primitives.push(Primitive::PushClip(node.bounds));
+        self.paint_fill(node, background, radius, scene);
+        self.paint_background_image(node, scene, foreground, radius);
+        if node.kind == Kind::RichText {
+            self.paint_rich_text(id, scene, foreground);
+        } else if node.kind == Kind::Image {
+            self.paint_image(id, scene, foreground, radius, frame);
+        } else if node.kind == Kind::Choice
+            && !node.enabled
+            && node.text == crate::platform::SEPARATOR
+        {
+            // A rule from edge to edge of the menu, whatever its width.
+            let inner = node.content_box();
+            scene.primitives.push(Primitive::Quad {
+                rect: Rect {
+                    y: node.bounds.y + (node.bounds.height - 1.0) / 2.0,
+                    height: 1.0,
+                    ..inner
+                },
+                color: self.theme.track,
+                radius: 0.0,
+            });
+        } else if !node.text.is_empty() {
+            self.paint_selection(id, node, scene);
+            self.paint_text(node, foreground, text.take(), scene);
+        }
+        let fill = background.filter(|fill| fill.3 > 0);
+        self.paint_hint(node, fill.map(|_| foreground), scene);
+        self.paint_lead(node, foreground, scene);
+        paint_shadow(node, node.style.shadow.as_deref(), radius, true, scene);
+        if let Some(widget) = &node.custom {
+            let offset = Point {
+                x: node.bounds.x,
+                y: node.bounds.y,
+            };
+            // Room for the pops that close the node, which are pushed after
+            // these. Extending alone makes the vector just big enough for
+            // these, and the first pop would move all of them to one twice as
+            // big.
+            let pops = 1 + usize::from(layer.is_some());
+            let hole = widget
+                .hole
+                .filter(|_| node.bounds.width > 0.0 && node.bounds.height > 0.0);
+            let room = widget.primitives.len() + usize::from(hole.is_some()) + pops;
+            scene.primitives.reserve_exact(room);
+            scene.primitives.extend(
+                widget
+                    .primitives
+                    .iter()
+                    .map(|primitive| primitive.translated(offset)),
+            );
+            if let Some(id) = hole {
+                scene.primitives.push(Primitive::Custom {
+                    rect: node.bounds,
+                    id,
+                });
+            }
+        }
+        self.paint_control(id, shown, scene);
     }
 
     /// The node's flat colour and gradient, with the border over them.
@@ -1273,6 +1254,44 @@ fn shade(color: Color, text: Color, amount: f32) -> Color {
 fn within_box(top: f32, y: f32, extent: f32, height: f32) -> f32 {
     let highest = y + extent - height;
     top.min(highest).max(y)
+}
+
+/// Closes the clip of an unclipped node, and clips what a scrolling node scrolls
+/// inside its border, so that the children are cut as they should be. Returns
+/// where what is drawn after the children starts.
+fn close_clip_for_children(node: &Node, scene: &mut Scene) -> usize {
+    // Everything from here on is drawn after the children. It is only
+    // ever pushed, never read, moved or removed, so the length now is
+    // where it starts.
+    // An unclipped node closes its clip here, so that the children are not
+    // cut by it, and opens it again for what is drawn after them.
+    let unclipped = node.unclipped();
+    if unclipped {
+        scene.primitives.push(Primitive::PopClip);
+    }
+    // What a scrolling node scrolls is cut at the inside of its border,
+    // as CSS cuts overflow at the padding box, so that it does not slide
+    // over the border.
+    let inside_border = (!unclipped && (node.scroll.maximum > 0.0 || node.scroll.maximum_x > 0.0))
+        .then(|| node.border_edges())
+        .filter(|edges| edges.top + edges.right + edges.bottom + edges.left > 0.0);
+    if let Some(edges) = inside_border {
+        let bounds = node.bounds;
+        scene.primitives.push(Primitive::PushClip(Rect {
+            x: bounds.x + edges.left,
+            y: bounds.y + edges.top,
+            width: (bounds.width - edges.left - edges.right).max(0.0),
+            height: (bounds.height - edges.top - edges.bottom).max(0.0),
+        }));
+    }
+    let split = scene.primitives.len();
+    if inside_border.is_some() {
+        scene.primitives.push(Primitive::PopClip);
+    }
+    if unclipped {
+        scene.primitives.push(Primitive::PushClip(node.bounds));
+    }
+    split
 }
 
 /// A stroke `width` thick along the rounded edge of `bounds`, `inset` in from
