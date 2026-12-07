@@ -1,9 +1,12 @@
+mod support;
+
 use glassmere_core::Label;
 use glassmere_core::{
     Align, AutoFlow, Context, GridArea, Justify, Length, MonospaceMeasurer, NodeId, Style,
     StyleSheet, Track, TrackSize, Ui,
 };
 use glassmere_scene::{Primitive, Rect, Size};
+use support::misuse_reported;
 
 const ROOT: Size = Size::new(500.0, 400.0);
 
@@ -334,21 +337,23 @@ fn children_are_placed_in_the_named_areas_of_the_template() {
 }
 
 #[test]
-#[should_panic(expected = "same number of cells")]
+#[cfg_attr(debug_assertions, should_panic(expected = "same number of cells"))]
 fn a_ragged_area_template_is_misuse() {
     let mut context = Context::new();
     frame(&mut context, |ui| {
         ui.grid(Style::default().areas(["a a", "b"]), |_| {});
     });
+    assert!(misuse_reported(&context, "same number of cells"));
 }
 
 #[test]
-#[should_panic(expected = "not a rectangle")]
+#[cfg_attr(debug_assertions, should_panic(expected = "not a rectangle"))]
 fn an_l_shaped_area_is_misuse() {
     let mut context = Context::new();
     frame(&mut context, |ui| {
         ui.grid(Style::default().areas(["a a", "a b"]), |_| {});
     });
+    assert!(misuse_reported(&context, "not a rectangle"));
 }
 
 #[test]

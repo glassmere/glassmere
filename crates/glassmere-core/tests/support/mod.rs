@@ -13,8 +13,8 @@
 
 use glassmere_core::app::Action;
 use glassmere_core::{
-    App, AppDriver, Context, Effects, FrameStats, MonospaceMeasurer, Pacing, Ui, WindowId,
-    WindowRequest,
+    App, AppDriver, Context, DiagnosticKind, Effects, FrameStats, MonospaceMeasurer, Pacing, Ui,
+    WindowId, WindowRequest,
 };
 use glassmere_core::{Event, Role};
 use glassmere_scene::{
@@ -383,6 +383,15 @@ pub fn shows(context: &Context, needle: &str) -> bool {
     context.scene().primitives.iter().any(|primitive| {
         matches!(primitive, Primitive::StyledText { text, .. } | Primitive::Text { text, .. } if text == needle)
     })
+}
+
+/// Whether the context reported a misuse that mentions `text`: what a release
+/// build does where a debug build panics.
+pub fn misuse_reported(context: &Context, text: &str) -> bool {
+    context
+        .diagnostics()
+        .iter()
+        .any(|entry| entry.kind == DiagnosticKind::Misuse && entry.message.contains(text))
 }
 
 /// The middle of the node at `path`.

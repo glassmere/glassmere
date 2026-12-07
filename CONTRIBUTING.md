@@ -55,7 +55,7 @@ Propagation goes through a pull request too, from a branch named `merge/<source>
 | `rollback` | the previously published version | just before `latest` moves |
 
 ```bash
-git tag v0.2.0
+git tag -a v0.2.0 -m "0.2.0"
 git tag -f rollback "$(git rev-list -n 1 latest)"
 git tag -f latest
 git push origin v0.2.0
@@ -123,4 +123,4 @@ git push -u origin hotfix/clipboard-crash
 # open a PR into main, then a merge/main-into-release-v0.3.0 PR for each open release
 ```
 
-Finish a release: open a PR from `release/vX.Y.Z` into `main`, merge it with a merge commit, tag it, publish, move `latest` and `rollback`, and propagate `main` into the remaining release branches.
+Finish a release: open a PR from `release/vX.Y.Z` into `main`, merge it with a merge commit, tag it, publish, move `latest` and `rollback`, and propagate `main` into the remaining release branches. The steps are in [docs/releasing.md](docs/releasing.md).
