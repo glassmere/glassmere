@@ -14,6 +14,8 @@ use glassmere::{
 };
 use glassmere_testing::Harness;
 use std::cell::Cell;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 fn center(ui: &Harness<impl App>, label: &str) -> Point {
@@ -24,11 +26,11 @@ fn center(ui: &Harness<impl App>, label: &str) -> Point {
     }
 }
 
-/// Runs batches until `done` holds, for at most two seconds.
+/// Runs batches until `done` holds, for at most ten seconds.
 fn until<A: App>(ui: &mut Harness<A>, done: impl Fn(&A) -> bool) {
     let start = Instant::now();
     while !done(ui.state()) {
-        assert!(start.elapsed() < Duration::from_secs(2), "timed out");
+        assert!(start.elapsed() < Duration::from_secs(10), "timed out");
         std::thread::sleep(Duration::from_millis(5));
         ui.run();
     }
@@ -49,6 +51,9 @@ struct Counter {
     views: Cell<u32>,
     got: Vec<u32>,
     names: Vec<String>,
+    /// Jobs that are done sending, counted by the jobs themselves, so a test
+    /// can wait for a result without running the batch that drains it.
+    sent: Arc<AtomicU32>,
 }
 
 impl App for Counter {
@@ -58,6 +63,7 @@ impl App for Counter {
         match message {
             Msg::Increase => self.count += 1,
             Msg::Start(query) => {
+                let sent = self.sent.clone();
                 effects.spawn(
                     "search",
                     move |out| {
@@ -65,6 +71,7 @@ impl App for Counter {
                             std::thread::sleep(Duration::from_millis(150));
                         }
                         let _ = out.send_blocking(query);
+                        sent.fetch_add(1, Ordering::Release);
                     },
                     Msg::Got,
                 );
@@ -72,11 +79,13 @@ impl App for Counter {
             Msg::Got(value) => self.got.push(value),
             Msg::Name(name) => self.names.push(name),
             Msg::Same => {
+                let sent = self.sent.clone();
                 effects.spawn(
                     "same",
-                    |out| {
+                    move |out| {
                         std::thread::sleep(Duration::from_millis(100));
                         let _ = out.send_blocking(1u32);
+                        sent.fetch_add(1, Ordering::Release);
                     },
                     Msg::Got,
                 );
@@ -140,7 +149,7 @@ fn a_newer_job_under_the_same_key_supersedes_the_older() {
     ui.send(Msg::Start(2));
     until(&mut ui, |app| !app.got.is_empty());
     // The first job wakes up after 150 ms and sends; it must not arrive.
-    std::thread::sleep(Duration::from_millis(300));
+    until(&mut ui, |app| app.sent.load(Ordering::Acquire) == 2);
     ui.run();
     assert_eq!(ui.state().got, [2]);
 }
@@ -156,8 +165,13 @@ fn a_result_arrives_in_the_next_batch_beside_the_input_waiting_for_it() {
     assert_eq!(ui.state().got, [2]);
 
     ui.send(Msg::Start(3));
-    // The job has finished; its result waits for the next batch.
-    std::thread::sleep(Duration::from_millis(100));
+    // Wait until both jobs have sent: the result is then in the mailbox, and
+    // only the batch of the click below drains it.
+    let start = Instant::now();
+    while ui.state().sent.load(Ordering::Acquire) < 2 {
+        assert!(start.elapsed() < Duration::from_secs(10), "timed out");
+        std::thread::sleep(Duration::from_millis(1));
+    }
     let at = center(&ui, "Increase");
     ui.event(Event::PointerMoved(at));
     ui.event(Event::PointerDown);
@@ -178,12 +192,9 @@ fn a_newer_job_under_the_same_key_supersedes_the_older_whatever_it_sends() {
     let mut ui = Harness::app(Size::new(300.0, 200.0), Counter::default());
     ui.send(Msg::Same);
     until(&mut ui, |app| !app.names.is_empty());
-    // Well past the time the first job would have answered.
-    let start = std::time::Instant::now();
-    while start.elapsed() < Duration::from_millis(400) {
-        ui.run();
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    // The first job has answered, or would have, once it has counted itself.
+    until(&mut ui, |app| app.sent.load(Ordering::Acquire) == 1);
+    ui.run();
     assert_eq!(
         (ui.state().got.clone(), ui.state().names.clone()),
         (Vec::<u32>::new(), vec!["text".to_owned()])
