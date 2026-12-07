@@ -98,6 +98,7 @@ missing_panics_doc = "warn"
 allow_attributes_without_reason = "warn"
 semicolon_if_nothing_returned = "warn"
 default_trait_access = "warn"
+explicit_iter_loop = "warn"
 
 [profile.dev]
 debug = 1

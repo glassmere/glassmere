@@ -167,7 +167,7 @@ impl Context {
     pub(crate) fn due_grid_filters(&mut self) -> Vec<NodeId> {
         let now = self.now;
         let mut due = Vec::new();
-        for (id, timer) in self.grid_timers.iter_mut() {
+        for (id, timer) in &mut self.grid_timers {
             if !timer.fired && timer.due <= now {
                 timer.fired = true;
                 due.push(*id);

@@ -711,7 +711,7 @@ impl<M: 'static> Effects<'_, M> {
         // Jobs live in one table per result type, and a table only supersedes
         // within itself, so the older job under this key in any other table
         // is stopped here.
-        for (other, tasks) in requests.tasks.iter_mut() {
+        for (other, tasks) in &mut requests.tasks {
             if *other != kind {
                 tasks.cancel(&key);
             }

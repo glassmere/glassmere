@@ -111,8 +111,7 @@ impl CpuRenderer {
             let data = root.pixmap.data_mut();
             for row in 0..cleared[3] {
                 let start = (cleared[1] + row) as usize * stride + cleared[0] as usize * 4;
-                for pixel in data[start..].as_chunks_mut::<4>().0[..cleared[2] as usize].iter_mut()
-                {
+                for pixel in &mut data[start..].as_chunks_mut::<4>().0[..cleared[2] as usize] {
                     *pixel = clear;
                 }
             }
