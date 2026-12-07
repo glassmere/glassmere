@@ -225,6 +225,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `StyleSheet::parse` returns an error for rules and `var()` fallbacks nested more than 16 levels deep, which overflowed the stack, for a value of more than 65,536 bytes once `var()` is replaced, which a few short lines could grow to gigabytes, and for variables that hold more than 1 MiB together, which a line copying a large variable grew by 64 KiB each.
 - `DockLayout::parse` returns an error for splits nested more than 64 levels deep; a few thousand levels overflowed the stack.
 - A label whose `text_overflow` changes from `Ellipsis` to `Clip`, or that starts to wrap, draws its whole text again; it kept drawing the cut it had.
+- A data grid editor closes when the draft parses to the value the cell already holds (`30.0` over `30`, a number clamped to the maximum it is at); it stayed open and ignored Enter and Tab until Escape. Typing text while the cursor is on a bool cell no longer toggles it.
 
 ## [0.1.9] - 2026-11-29
 
