@@ -157,6 +157,10 @@ std::thread_local! {
 /// table for them.
 const SITES_INLINE: usize = 8;
 
+/// How many style warnings a context keeps, so that a value that changes
+/// every frame cannot grow the list without end.
+const MAX_STYLE_WARNINGS: usize = 64;
+
 /// How many widgets each source location has declared in one scope.
 ///
 /// A scope declares its widgets from a handful of lines, so the counts sit
@@ -750,12 +754,19 @@ impl<'a, M: 'static> Ui<'a, M> {
         match self.context.stylesheet().class(name) {
             Some(style) => style.clone(),
             None => {
-                let warning = format!("unknown style class `{name}`");
-                if !self.warnings.contains(&warning) {
-                    self.warnings.push(warning);
-                }
+                self.style_warning(format!("unknown style class `{name}`"));
                 Style::default()
             }
+        }
+    }
+
+    /// Reports a problem with a style that came from outside the program,
+    /// such as a value in a markup file, through `Context::style_warnings`.
+    /// A text already reported is not added again, and at most 64 are kept.
+    pub fn style_warning(&mut self, message: impl Into<String>) {
+        let message = message.into();
+        if self.warnings.len() < MAX_STYLE_WARNINGS && !self.warnings.contains(&message) {
+            self.warnings.push(message);
         }
     }
 

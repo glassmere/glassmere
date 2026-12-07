@@ -222,6 +222,7 @@ impl Markup {
             on: Rc::new(on),
             options,
             depth: 0,
+            budget: show::BUDGET,
         }
         .nodes(ui, &self.nodes, &show::Path::top(scope));
     }

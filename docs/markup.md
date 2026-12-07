@@ -116,3 +116,4 @@ The preview is the real widgets: buttons click, fields take text, and `bind` wor
 - Expressions read values and do not change them: logic lives in `App::update`.
 - The designer edits one file. A component is edited where it is defined, not through its uses.
 - Nesting is limited to 64 levels. Elements, `if` and `for`, parentheses, brackets, signs, a run of operators and a text inside the `{}` of another text each count as one; deeper is an error that names the limit.
+- A show stops after 100,000 elements, conditions and loops, and leaves out a component that is used more than 32 levels deep. Each is reported in `Context::style_warnings`. A component that uses itself needs a condition to end it.
