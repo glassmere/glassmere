@@ -13,14 +13,14 @@ cargo semver-checks --workspace --baseline-version <previous>   # a patch releas
 cargo publish --workspace --dry-run --locked
 ```
 
-CI's `package` job runs `cargo package --workspace --no-verify --locked` for the published crates, which is what catches a dev-dependency that closes a cycle.
+CI's `package` job runs the same command with `--no-verify`, which is what catches a dev-dependency that closes a cycle.
 
 ## Prepare
 
 One pull request into `release/vX.Y.Z`, `chore: Prepare X.Y.Z`:
 
 - `Cargo.toml`: `version` in `[workspace.package]` and the `version` of every crate in `[workspace.dependencies]`.
-- `Cargo.lock`, and `examples/embedded-firmware/Cargo.lock`, which has its own copy of the versions (`cargo update --workspace`, and the same with `--manifest-path`).
+- `Cargo.lock`: `cargo update --workspace`.
 - The version in `docs/embedded.md` and `editors/vscode/package.json`.
 - `CHANGELOG.md`: `## [Unreleased]` becomes `## [X.Y.Z] - YYYY-MM-DD`.
 
@@ -39,6 +39,7 @@ One pull request into `release/vX.Y.Z`, `chore: Prepare X.Y.Z`:
    ```
 4. Publish from the tagged commit. Cargo 1.90 and later publishes the crates in dependency order and waits for each to reach the index, and skips members with `publish = false`. It takes about ten minutes.
    ```bash
+   git switch --detach vX.Y.Z
    cargo publish --workspace --locked
    ```
 5. Move the tags once the publish has succeeded: `rollback` to what `latest` points at, then `latest` to the release commit.

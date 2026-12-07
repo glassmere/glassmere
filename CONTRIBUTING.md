@@ -55,7 +55,7 @@ Propagation goes through a pull request too, from a branch named `merge/<source>
 | `rollback` | the previously published version | just before `latest` moves |
 
 ```bash
-git tag v0.2.0
+git tag -a v0.2.0 -m "0.2.0"
 git tag -f rollback "$(git rev-list -n 1 latest)"
 git tag -f latest
 git push origin v0.2.0
