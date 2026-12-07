@@ -1,7 +1,9 @@
 //! Driving a third-party widget headlessly, with the same harness the
 //! framework's own controls are tested with.
 use dial_widget::{Dial, DialMsg};
-use glassmere::{Action, App, Effects, Event, Key, Length, Point, Size, Style, Ui};
+use glassmere::{
+    Action, App, Effects, Event, Key, Length, Modifiers, Point, PointerButton, Size, Style, Ui,
+};
 use glassmere_testing::Harness;
 
 const ROOT: Size = Size::new(320.0, 240.0);
@@ -96,25 +98,55 @@ fn a_drag_turns_it_from_where_it_was_grabbed() {
     let mut harness = app(0.25);
     harness.run();
     let at = centre(&harness);
-    harness.event(Event::PointerMoved(at));
-    harness.event(Event::PointerDown);
+    harness.event(Event::pointer_moved(at));
+    harness.event(Event::pointer_down());
     harness.run();
     // Ninety pixels up is half of the dial's travel.
-    harness.event(Event::PointerMoved(Point {
+    harness.event(Event::pointer_moved(Point {
         x: at.x + 40.0,
         y: at.y - 90.0,
     }));
     harness.run();
     assert!((harness.state().dial.value() - 0.75).abs() < 1e-9);
-    harness.event(Event::PointerUp);
+    harness.event(Event::pointer_up());
     harness.run();
     // Moving after the release does nothing.
-    harness.event(Event::PointerMoved(Point {
+    harness.event(Event::pointer_moved(Point {
         x: at.x,
         y: at.y - 200.0,
     }));
     harness.run();
     assert!((harness.state().dial.value() - 0.75).abs() < 1e-9);
+}
+
+#[test]
+fn ctrl_and_click_resets_it_and_another_button_does_nothing() {
+    let mut harness = app(0.6);
+    harness.run();
+    let at = centre(&harness);
+    harness.event(Event::pointer_moved(at));
+    // A middle press starts no drag.
+    harness.event(Event::PointerDown {
+        button: PointerButton::Middle,
+        modifiers: Modifiers::default(),
+    });
+    harness.event(Event::pointer_moved(Point {
+        x: at.x,
+        y: at.y - 90.0,
+    }));
+    harness.run();
+    assert!((harness.state().dial.value() - 0.6).abs() < 1e-9);
+
+    let ctrl = Modifiers {
+        control: true,
+        ..Modifiers::default()
+    };
+    harness.click_with(
+        harness.find(&["page", "dial"]),
+        PointerButton::Primary,
+        ctrl,
+    );
+    assert_eq!(harness.state().dial.value(), 0.0);
 }
 
 #[test]

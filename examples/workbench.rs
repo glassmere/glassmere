@@ -1,8 +1,8 @@
 #![expect(clippy::print_stdout, reason = "an example reports on standard output")]
 use glassmere::{
     App, AppOptions, Button, Color, Component, CustomWidget, Effects, EventArea, Label, Length,
-    MessageSender, Primitive, Rect, Role, Semantics, Size, Style, Ui, UiEvent, WidgetBuilder,
-    WidgetInput, WindowCommand, run,
+    MessageSender, PointerButton, Primitive, Rect, Role, Semantics, Size, Style, Ui, UiEvent,
+    WidgetBuilder, WidgetInput, WindowCommand, run,
 };
 use std::{sync::mpsc::Sender, time::Duration};
 
@@ -129,7 +129,11 @@ impl App for Workbench {
                     |event| match event {
                         UiEvent::Activate => Some(Message::Custom),
                         // A pointer click arrives as its release over the widget.
-                        UiEvent::PointerUp(at)
+                        UiEvent::PointerUp {
+                            position: at,
+                            button: PointerButton::Primary,
+                            ..
+                        }
                             if (0.0..230.0).contains(&at.x) && (0.0..44.0).contains(&at.y) =>
                         {
                             Some(Message::Custom)

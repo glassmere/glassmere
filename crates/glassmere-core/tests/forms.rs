@@ -98,12 +98,12 @@ fn an_error_replaces_the_help_outlines_the_control_and_marks_it_invalid() {
     // The focus ring takes the outline's place while the field has focus.
     assert!(!outlined(&app));
     app.context
-        .event(Event::PointerMoved(glassmere_scene::Point {
+        .event(Event::pointer_moved(glassmere_scene::Point {
             x: 590.0,
             y: 390.0,
         }));
-    app.context.event(Event::PointerDown);
-    app.context.event(Event::PointerUp);
+    app.context.event(Event::pointer_down());
+    app.context.event(Event::pointer_up());
     app.frame();
     assert!(outlined(&app));
 

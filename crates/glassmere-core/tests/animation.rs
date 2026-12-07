@@ -150,7 +150,7 @@ fn hover_state_can_animate_opacity_and_transform_through_a_layer() {
     frame_at(&mut context, 0, view);
     let rect = bounds(&context, &["lift"]);
     assert!(layer(&context, rect).is_none());
-    context.event(Event::PointerMoved(Point {
+    context.event(Event::pointer_moved(Point {
         x: rect.x + 5.0,
         y: rect.y + 5.0,
     }));

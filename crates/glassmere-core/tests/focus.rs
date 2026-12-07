@@ -322,14 +322,11 @@ fn modal_dialogs_take_focus_trap_tab_block_pointer_and_wheel_and_restore_on_clos
         .count();
     assert!(scrim_quads >= 1, "a scrim quad covers the window");
     let list = driven.context.find(&["page", "list"]).unwrap();
-    driven.context.event(Event::PointerMoved(center(
+    driven.context.event(Event::pointer_moved(center(
         &driven.context,
         &["page", "list"],
     )));
-    assert!(!driven.context.event(Event::Scroll {
-        delta_x: 0.0,
-        delta_y: 40.0
-    }));
+    assert!(!driven.context.event(Event::scroll(0.0, 40.0)));
     assert_eq!(
         driven.context.node(list).unwrap().scroll.unwrap().offset,
         0.0

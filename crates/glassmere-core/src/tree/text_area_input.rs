@@ -431,10 +431,10 @@ impl Context {
 
     pub(super) fn text_area_event(&mut self, event: &Event) -> Option<bool> {
         match event {
-            Event::PointerDown | Event::PointerDownWithShift => {
-                self.area_pointer_down(matches!(event, Event::PointerDownWithShift))
-            }
-            Event::PointerMoved(point) => {
+            Event::PointerDown { .. } => self.area_pointer_down(event.extends_selection()),
+            Event::PointerMoved {
+                position: point, ..
+            } => {
                 let id = self.pointer.captured?;
                 if self.nodes.get(&id)?.kind != Kind::TextArea {
                     return None;

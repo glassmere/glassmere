@@ -116,9 +116,9 @@ fn ten_clicks_in_one_batch_are_ten_updates_and_one_view() {
     assert_eq!(ui.state().views.get(), 1);
     let at = center(&ui, "Increase");
     for _ in 0..10 {
-        ui.event(Event::PointerMoved(at));
-        ui.event(Event::PointerDown);
-        ui.event(Event::PointerUp);
+        ui.event(Event::pointer_moved(at));
+        ui.event(Event::pointer_down());
+        ui.event(Event::pointer_up());
     }
     // Nothing has run: the clicks wait on the node.
     assert_eq!(ui.state().count, 0);
@@ -173,9 +173,9 @@ fn a_result_arrives_in_the_next_batch_beside_the_input_waiting_for_it() {
         std::thread::sleep(Duration::from_millis(1));
     }
     let at = center(&ui, "Increase");
-    ui.event(Event::PointerMoved(at));
-    ui.event(Event::PointerDown);
-    ui.event(Event::PointerUp);
+    ui.event(Event::pointer_moved(at));
+    ui.event(Event::pointer_down());
+    ui.event(Event::pointer_up());
     let before = ui.state().views.get();
     let stats = ui.run();
     assert_eq!(stats.messages, 2);
@@ -429,8 +429,8 @@ impl App for Pressed {
             let name = match event {
                 UiEvent::Key { .. } => "key",
                 UiEvent::Activate => "activate",
-                UiEvent::PointerDown(_) => "down",
-                UiEvent::PointerUp(_) => "up",
+                UiEvent::PointerDown { .. } => "down",
+                UiEvent::PointerUp { .. } => "up",
                 _ => return None,
             };
             Some(PressedMsg::Heard(name.to_owned()))

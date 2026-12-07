@@ -1,7 +1,9 @@
 //! A view the application fills with its own GPU drawing: a hole in the
 //! scene where the layout put it, and the events that reach it in its own
 //! coordinates.
-use glassmere_core::{App, Effects, Event, GpuView, Length, Style, TouchPhase, Ui, UiEvent};
+use glassmere_core::{
+    App, Effects, Event, GpuView, Length, Modifiers, PointerButton, Style, TouchPhase, Ui, UiEvent,
+};
 use glassmere_scene::{Color, Point, Primitive, Size};
 use glassmere_testing::Harness;
 
@@ -38,7 +40,9 @@ impl App for Page {
             }
             if self.listens {
                 view = view.on_event(|event| match event {
-                    UiEvent::PointerDown(_) | UiEvent::PointerUp(_) => Some(Msg::Heard(event)),
+                    UiEvent::PointerDown { .. } | UiEvent::PointerUp { .. } => {
+                        Some(Msg::Heard(event))
+                    }
                     _ => None,
                 });
             }
@@ -121,10 +125,7 @@ fn a_click_is_heard_in_the_views_own_coordinates() {
 
     // The harness clicks the middle of the node: 100 across, 50 down.
     let at = Point { x: 100.0, y: 50.0 };
-    assert_eq!(
-        ui.state().heard,
-        [UiEvent::PointerDown(at), UiEvent::PointerUp(at)]
-    );
+    assert_eq!(ui.state().heard, [heard_down(at), heard_up(at)]);
 }
 
 #[test]
@@ -231,11 +232,29 @@ fn a_finger_drives_a_view_that_listens_and_does_not_pan_around_it() {
     );
     let heard = &ui.state().heard;
     assert!(
-        heard.contains(&UiEvent::PointerDown(Point { x: 50.0, y: 80.0 })),
+        heard.contains(&heard_down(Point { x: 50.0, y: 80.0 })),
         "{heard:?}"
     );
     assert!(
-        heard.contains(&UiEvent::PointerUp(Point { x: 50.0, y: 20.0 })),
+        heard.contains(&heard_up(Point { x: 50.0, y: 20.0 })),
         "{heard:?}"
     );
+}
+
+/// What an area hears of a press of the primary button with no modifier held.
+fn heard_down(position: Point) -> UiEvent {
+    UiEvent::PointerDown {
+        position,
+        button: PointerButton::Primary,
+        modifiers: Modifiers::default(),
+    }
+}
+
+/// What an area hears of the release of the primary button.
+fn heard_up(position: Point) -> UiEvent {
+    UiEvent::PointerUp {
+        position,
+        button: PointerButton::Primary,
+        modifiers: Modifiers::default(),
+    }
 }

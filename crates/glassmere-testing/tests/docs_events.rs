@@ -2,8 +2,8 @@
 //! a widget of the application's own, in whose coordinates, and what an area
 //! that consumes keeps from whom.
 use glassmere_core::{
-    Action, App, AreaBuilder, Button, CustomWidget, Effects, Event, EventArea, Key, NodeId, Role,
-    Semantics, Style, TextEdit, Ui, UiEvent, WidgetBuilder,
+    Action, App, AreaBuilder, Button, CustomWidget, Effects, Event, EventArea, Key, Modifiers,
+    NodeId, PointerButton, Role, Semantics, Style, TextEdit, Ui, UiEvent, WidgetBuilder,
 };
 use glassmere_scene::{Point, Size};
 use glassmere_testing::Harness;
@@ -131,18 +131,11 @@ fn pointer_events_are_in_the_areas_own_coordinates() {
     let label = ui.context().node(ui.by_label("Plain")).unwrap().bounds;
     let (x, y) = (label.x + 3.0, label.y + 2.0);
     assert!(b.x > 0.0 && b.y > 0.0);
-    pointer(&mut ui, Event::PointerMoved(Point { x, y }));
-    pointer(&mut ui, Event::PointerDown);
-    pointer(&mut ui, Event::PointerUp);
+    pointer(&mut ui, Event::pointer_moved(Point { x, y }));
+    pointer(&mut ui, Event::pointer_down());
+    pointer(&mut ui, Event::pointer_up());
     let at = local(&ui, area, x, y);
-    assert_eq!(
-        inner(&ui),
-        [
-            UiEvent::PointerMoved(at),
-            UiEvent::PointerDown(at),
-            UiEvent::PointerUp(at)
-        ]
-    );
+    assert_eq!(inner(&ui), [heard_moved(at), heard_down(at), heard_up(at)]);
 }
 
 #[test]
@@ -156,21 +149,18 @@ fn a_press_on_a_control_holds_the_pointer_for_the_area_it_began_in() {
     let b = ui.context().node(button).unwrap().bounds;
     pointer(
         &mut ui,
-        Event::PointerMoved(Point {
+        Event::pointer_moved(Point {
             x: b.x + 4.0,
             y: b.y + 4.0,
         }),
     );
-    pointer(&mut ui, Event::PointerDown);
+    pointer(&mut ui, Event::pointer_down());
     ui.app_mut().heard.clear();
     // Far outside the area.
-    pointer(&mut ui, Event::PointerMoved(Point { x: 390.0, y: 290.0 }));
-    pointer(&mut ui, Event::PointerUp);
+    pointer(&mut ui, Event::pointer_moved(Point { x: 390.0, y: 290.0 }));
+    pointer(&mut ui, Event::pointer_up());
     let at = local(&ui, area, 390.0, 290.0);
-    assert_eq!(
-        inner(&ui),
-        [UiEvent::PointerMoved(at), UiEvent::PointerUp(at)]
-    );
+    assert_eq!(inner(&ui), [heard_moved(at), heard_up(at)]);
 }
 
 #[test]
@@ -182,15 +172,15 @@ fn a_press_on_plain_content_does_not_hold_the_pointer() {
     let label = ui.context().node(ui.by_label("Plain")).unwrap().bounds;
     pointer(
         &mut ui,
-        Event::PointerMoved(Point {
+        Event::pointer_moved(Point {
             x: label.x + 3.0,
             y: label.y + 2.0,
         }),
     );
-    pointer(&mut ui, Event::PointerDown);
+    pointer(&mut ui, Event::pointer_down());
     ui.app_mut().heard.clear();
-    pointer(&mut ui, Event::PointerMoved(Point { x: 390.0, y: 290.0 }));
-    pointer(&mut ui, Event::PointerUp);
+    pointer(&mut ui, Event::pointer_moved(Point { x: 390.0, y: 290.0 }));
+    pointer(&mut ui, Event::pointer_up());
     assert_eq!(inner(&ui), []);
 }
 
@@ -344,23 +334,21 @@ fn scrolling_reaches_an_area_only_with_the_pointer_over_it() {
     let label = ui.context().node(ui.by_label("Plain")).unwrap().bounds;
     pointer(
         &mut ui,
-        Event::PointerMoved(Point {
+        Event::pointer_moved(Point {
             x: label.x + 2.0,
             y: label.y + 2.0,
         }),
     );
-    let scroll = Event::Scroll {
-        delta_x: -3.0,
-        delta_y: 5.0,
-    };
+    let scroll = Event::scroll(-3.0, 5.0);
     pointer(&mut ui, scroll.clone());
-    pointer(&mut ui, Event::PointerMoved(Point { x: 390.0, y: 290.0 }));
+    pointer(&mut ui, Event::pointer_moved(Point { x: 390.0, y: 290.0 }));
     pointer(&mut ui, scroll);
     assert_eq!(
         inner(&ui),
         [UiEvent::Scroll {
             delta_x: -3.0,
-            delta_y: 5.0
+            delta_y: 5.0,
+            modifiers: Modifiers::default(),
         }]
     );
 }
@@ -386,4 +374,30 @@ fn a_widget_hears_activate_for_the_keyboard_and_the_action_but_not_for_a_click()
         .filter(|m| **m == Msg::Widget(UiEvent::Activate))
         .count();
     assert_eq!(count, 2);
+}
+
+/// What an area hears of a press of the primary button with no modifier held.
+fn heard_down(position: Point) -> UiEvent {
+    UiEvent::PointerDown {
+        position,
+        button: PointerButton::Primary,
+        modifiers: Modifiers::default(),
+    }
+}
+
+/// What an area hears of the release of the primary button.
+fn heard_up(position: Point) -> UiEvent {
+    UiEvent::PointerUp {
+        position,
+        button: PointerButton::Primary,
+        modifiers: Modifiers::default(),
+    }
+}
+
+/// What an area hears of the pointer moving, with no modifier held.
+fn heard_moved(position: Point) -> UiEvent {
+    UiEvent::PointerMoved {
+        position,
+        modifiers: Modifiers::default(),
+    }
 }

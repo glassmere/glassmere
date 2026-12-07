@@ -143,7 +143,8 @@ impl Context {
             return false;
         }
         let pointer = self.pointer.position;
-        if matches!(event, Event::PointerDown | Event::PointerDownWithShift) {
+        let primary = !event.other_button();
+        if primary && matches!(event, Event::PointerDown { .. }) {
             self.pointer.pressed_on = pointer.and_then(|at| self.deepest_at(at));
         }
         // Where the press started, while that keeps it: something around it
@@ -164,31 +165,59 @@ impl Context {
                 })
         });
         let (carried, target) = match event {
-            Event::PointerDown | Event::PointerDownWithShift => (
-                pointer.map(crate::UiEvent::PointerDown),
-                self.pointer.pressed_on,
+            // Only the primary button holds anything: another one goes to
+            // what is under the pointer and leaves the held press alone.
+            Event::PointerDown { button, modifiers } => (
+                pointer.map(|position| crate::UiEvent::PointerDown {
+                    position,
+                    button: *button,
+                    modifiers: *modifiers,
+                }),
+                if primary {
+                    self.pointer.pressed_on
+                } else {
+                    pointer.and_then(|at| self.deepest_at(at))
+                },
             ),
             // A press that is held goes on reaching what it started on however
             // far it wanders.
-            Event::PointerUp => {
-                self.pointer.pressed_on = None;
+            Event::PointerUp { button, modifiers } => {
+                let held = if primary {
+                    self.pointer.pressed_on = None;
+                    started.or(self.pointer.captured)
+                } else {
+                    None
+                };
                 (
-                    pointer.map(crate::UiEvent::PointerUp),
-                    started
-                        .or(self.pointer.captured)
-                        .or_else(|| pointer.and_then(|at| self.deepest_at(at))),
+                    pointer.map(|position| crate::UiEvent::PointerUp {
+                        position,
+                        button: *button,
+                        modifiers: *modifiers,
+                    }),
+                    held.or_else(|| pointer.and_then(|at| self.deepest_at(at))),
                 )
             }
-            Event::PointerMoved(at) => (
-                Some(crate::UiEvent::PointerMoved(*at)),
+            Event::PointerMoved {
+                position,
+                modifiers,
+            } => (
+                Some(crate::UiEvent::PointerMoved {
+                    position: *position,
+                    modifiers: *modifiers,
+                }),
                 started
                     .or(self.pointer.captured)
-                    .or_else(|| self.deepest_at(*at)),
+                    .or_else(|| self.deepest_at(*position)),
             ),
-            Event::Scroll { delta_x, delta_y } => (
+            Event::Scroll {
+                delta_x,
+                delta_y,
+                modifiers,
+            } => (
                 Some(crate::UiEvent::Scroll {
                     delta_x: *delta_x,
                     delta_y: *delta_y,
+                    modifiers: *modifiers,
                 }),
                 pointer.and_then(|at| self.deepest_at(at)),
             ),
@@ -212,7 +241,7 @@ impl Context {
         let consumed = self.travel(carried, &path);
         // Where the pointer is remains the window's business: an area may
         // keep a move from the widgets, but not from the context.
-        if consumed && let Event::PointerMoved(at) = event {
+        if consumed && let Event::PointerMoved { position: at, .. } = event {
             self.pointer.position = Some(*at);
         }
         consumed
@@ -271,14 +300,16 @@ impl Context {
     /// Returns true if a declaration/redraw is needed. Pointer capture survives
     /// leaving the window, but activation requires release over the same button.
     pub fn event(&mut self, event: Event) -> bool {
+        if event.other_button() {
+            return self.other_button_event(&event);
+        }
         // Which input this is, for the focus ring of a widget that takes no
         // typed text: a press hides it, a key that did something shows it. A
         // key nothing took changes nothing on screen, so it does not, and
         // the return value stays what the widgets said.
         let pointer = matches!(
             event,
-            Event::PointerDown
-                | Event::PointerDownWithShift
+            Event::PointerDown { .. }
                 | Event::Touch {
                     phase: TouchPhase::Started,
                     ..
@@ -295,6 +326,18 @@ impl Context {
             self.set_keyboard_modality(true);
         }
         handled
+    }
+
+    /// A press or release of a button other than the primary one. Nothing
+    /// acts on it but event areas and widgets of the application's own, which
+    /// are handed it at the next declaration.
+    fn other_button_event(&mut self, event: &Event) -> bool {
+        let waiting = |context: &Self| {
+            let pending = context.pending_area_events.borrow();
+            pending.values().map(Vec::len).sum::<usize>()
+        };
+        let waited = waiting(self);
+        self.travelled(event) || waiting(self) > waited
     }
 
     /// Repaints the focused widget when the ring it shows changes with it.
@@ -373,7 +416,7 @@ impl Context {
                 self.pointer.pressed_on = None;
             }
             // Any other way of scrolling or pressing ends a fling.
-            Event::PointerDown | Event::PointerDownWithShift => {
+            Event::PointerDown { .. } => {
                 self.fling = None;
                 // Which press of a quick row this is, for a selectable label.
                 // A press that an area kept from the widgets is not counted,
@@ -398,7 +441,8 @@ impl Context {
         let menus = self.popup_levels().count();
         // The mouse only: a tap goes on to press the heading, which would
         // close the menu this had just opened.
-        let followed = matches!(event, Event::PointerMoved(point) if self.follow_menu_bar(point));
+        let followed =
+            matches!(event, Event::PointerMoved { position, .. } if self.follow_menu_bar(position));
         let mut handled = self.handle_event(event.clone()) || followed;
         // Only a press from here is counted: touch calls `handle_event` itself.
         self.press_count = 1;
@@ -435,7 +479,7 @@ impl Context {
         // Moving the pointer changes what is hovered, which only repaints
         // unless the view observed it; holding something while moving it
         // (a scrollbar, a drag) changes what the view reads.
-        let moved = matches!(event, Event::PointerMoved(_) | Event::PointerLeft)
+        let moved = matches!(event, Event::PointerMoved { .. } | Event::PointerLeft)
             && self.queued.len() == queued
             && self.pointer.captured.is_none()
             && self.pointer.scrollbar_grab.is_none()
@@ -453,7 +497,7 @@ impl Context {
         // until the release queues what its handler answers, and a pressed or
         // focused state the view observed is compared by `view_wanted`.
         let held = match event {
-            Event::PointerDown | Event::PointerDownWithShift => self.pointer.captured,
+            Event::PointerDown { .. } => self.pointer.captured,
             Event::KeyDown {
                 key: Key::Enter | Key::Space,
                 ..
@@ -469,7 +513,7 @@ impl Context {
 
     pub(super) fn handle_event(&mut self, event: Event) -> bool {
         // Before the handlers below, which take a press for their own widget.
-        if matches!(event, Event::PointerDown | Event::PointerDownWithShift) {
+        if matches!(event, Event::PointerDown { .. }) {
             self.dismiss_outside_popovers(self.pointer.hovered);
         }
         if let Some(handled) = self.widget_event(&event) {
@@ -483,9 +527,9 @@ impl Context {
         );
         let mut activated = false;
         // What was pressed is on screen already, see `focus_in_place`.
-        let pressed = matches!(event, Event::PointerDown | Event::PointerDownWithShift);
+        let pressed = matches!(event, Event::PointerDown { .. });
         match event {
-            Event::PointerMoved(position) => {
+            Event::PointerMoved { position, .. } => {
                 self.pointer.position = Some(position);
                 self.pointer.hovered = self.hit_test(position);
             }
@@ -493,8 +537,8 @@ impl Context {
                 self.pointer.position = None;
                 self.pointer.hovered = None;
             }
-            Event::PointerDown | Event::PointerDownWithShift => self.press_at_pointer(),
-            Event::PointerUp => activated = self.release_pointer(),
+            Event::PointerDown { .. } => self.press_at_pointer(),
+            Event::PointerUp { .. } => activated = self.release_pointer(),
             Event::KeyDown {
                 key: Key::Escape, ..
             } => {
@@ -599,7 +643,10 @@ impl Context {
         if let Some(handled) = self.dialog_event(event) {
             return Some(handled);
         }
-        if let Event::Scroll { delta_x, delta_y } = *event {
+        if let Event::Scroll {
+            delta_x, delta_y, ..
+        } = *event
+        {
             return Some(self.wheel(delta_x, delta_y));
         }
         None

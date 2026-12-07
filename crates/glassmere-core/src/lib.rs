@@ -122,8 +122,8 @@ pub use tree::diagnostics::{
 pub use tree::{
     Action, CollectionInfo, Context, Dirty, EditorCharacter, EditorLine, EditorPoint,
     EditorSelection, EditorText, Event, FrameStats, GestureResponse, Key, Live, MemoryReport,
-    NodeDetails, NodeId, NodeSnapshot, NumericValue, Pen, Role, ScrollState, Semantics, Swipe,
-    SwipeDirection, TouchPhase,
+    Modifiers, NodeDetails, NodeId, NodeSnapshot, NumericValue, Pen, PointerButton, Role,
+    ScrollState, Semantics, Swipe, SwipeDirection, TouchPhase,
 };
 pub use ui::{
     AppBar, AreaBuilder, Autocomplete, Button, ComboBox, CommandPalette, DockOptions, DockPanel,

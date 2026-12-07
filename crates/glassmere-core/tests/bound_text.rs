@@ -241,9 +241,9 @@ fn a_click_and_a_key_press_leave_a_covered_view_alone() {
         y: bounds.y + bounds.height / 2.0,
     };
     for (step, event) in [
-        Event::PointerMoved(point),
-        Event::PointerDown,
-        Event::PointerUp,
+        Event::pointer_moved(point),
+        Event::pointer_down(),
+        Event::pointer_up(),
         Event::KeyDown {
             key: Key::Enter,
             shift: false,

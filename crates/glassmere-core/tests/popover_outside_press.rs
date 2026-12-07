@@ -205,9 +205,9 @@ two",
     fn press(&mut self, point: Point, pointer: Pointer) {
         match pointer {
             Pointer::Mouse => {
-                self.context.event(Event::PointerMoved(point));
-                self.context.event(Event::PointerDown);
-                self.context.event(Event::PointerUp);
+                self.context.event(Event::pointer_moved(point));
+                self.context.event(Event::pointer_down());
+                self.context.event(Event::pointer_up());
             }
             Pointer::Finger => {
                 for phase in [TouchPhase::Started, TouchPhase::Ended] {

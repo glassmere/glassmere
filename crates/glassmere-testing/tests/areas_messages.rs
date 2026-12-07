@@ -3,7 +3,7 @@
 use glassmere_core::{
     App, AppDriver, Context, CustomWidget, DragOutcome, DragPayload, DragSourceBuilder, DropKind,
     DropTargetBuilder, Effects, Event, EventArea, GestureBuilder, GestureResponse, Length,
-    MonospaceMeasurer, Style, TouchPhase, Ui, UiEvent, WidgetBuilder,
+    Modifiers, MonospaceMeasurer, PointerButton, Style, TouchPhase, Ui, UiEvent, WidgetBuilder,
 };
 use glassmere_scene::{Point, Size};
 use glassmere_testing::Harness;
@@ -129,13 +129,13 @@ fn a_custom_widgets_pointer_events_arrive_as_messages_in_its_own_coordinates() {
     assert!(
         pointer
             .iter()
-            .any(|event| matches!(event, UiEvent::PointerDown(p) if *p == local)),
+            .any(|event| matches!(event, UiEvent::PointerDown { position: p, .. } if *p == local)),
         "a press at the centre, in the widget's own coordinates: {pointer:?}"
     );
     assert!(
         pointer
             .iter()
-            .any(|event| matches!(event, UiEvent::PointerUp(p) if *p == local)),
+            .any(|event| matches!(event, UiEvent::PointerUp { position: p, .. } if *p == local)),
         "{pointer:?}"
     );
 }
@@ -221,10 +221,10 @@ fn a_drag_that_leaves_the_window_sends_how_it_ended() {
     let size = ROOT;
     driver.frame(&mut app, &mut context, size, &mut MonospaceMeasurer);
     let start = centre_of(&context, &["source"]);
-    context.event(Event::PointerMoved(start));
-    context.event(Event::PointerDown);
+    context.event(Event::pointer_moved(start));
+    context.event(Event::pointer_down());
     // The pointer leaves the window; the host takes the drag over.
-    context.event(Event::PointerMoved(Point { x: -40.0, y: 20.0 }));
+    context.event(Event::pointer_moved(Point { x: -40.0, y: 20.0 }));
     assert!(context.export_drag().is_some());
     driver.frame(&mut app, &mut context, size, &mut MonospaceMeasurer);
     context.finish_exported_drag(DragOutcome::Dropped);
@@ -254,7 +254,7 @@ fn a_batch_of_many_events_declares_the_view_once() {
     };
     // Three moves and nothing else, one batch: the widget hears all three.
     for step in 0..3 {
-        harness.event(Event::PointerMoved(Point {
+        harness.event(Event::pointer_moved(Point {
             x: inside.x + step as f32,
             y: inside.y,
         }));
@@ -270,4 +270,39 @@ fn a_batch_of_many_events_declares_the_view_once() {
     assert_eq!(stats.messages, 0);
     assert!(!stats.declared);
     assert_eq!(harness.state().views.get(), views + 1);
+}
+
+#[test]
+fn a_click_with_a_button_and_modifiers_arrives_as_a_message_with_both() {
+    let mut harness = harness();
+    harness.run();
+    let pad = harness.find(&["pad"]);
+    let shift = Modifiers {
+        shift: true,
+        ..Modifiers::default()
+    };
+    harness.click_with(pad, PointerButton::Middle, shift);
+    let pointer = &harness.state().pointer;
+    assert!(
+        pointer.iter().any(|event| matches!(
+            event,
+            UiEvent::PointerDown {
+                button: PointerButton::Middle,
+                modifiers: Modifiers { shift: true, .. },
+                ..
+            }
+        )),
+        "{pointer:?}"
+    );
+    // The move before the click carries them too.
+    assert!(
+        pointer.iter().any(|event| matches!(
+            event,
+            UiEvent::PointerMoved {
+                modifiers: Modifiers { shift: true, .. },
+                ..
+            }
+        )),
+        "{pointer:?}"
+    );
 }

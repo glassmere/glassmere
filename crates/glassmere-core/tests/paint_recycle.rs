@@ -34,7 +34,7 @@ fn press(context: &mut Context, key: Key) {
 
 fn point_at(context: &mut Context, path: &[&str]) {
     let at = middle(context, path);
-    context.event(Event::PointerMoved(at));
+    context.event(Event::pointer_moved(at));
 }
 
 fn focus(context: &mut Context, path: &[&str]) {
@@ -43,10 +43,7 @@ fn focus(context: &mut Context, path: &[&str]) {
 }
 
 fn wheel(context: &mut Context, delta_y: f32) {
-    context.event(Event::Scroll {
-        delta_x: 0.0,
-        delta_y,
-    });
+    context.event(Event::scroll(0.0, delta_y));
 }
 
 /// Two contexts that are given the same views and the same input. The second
@@ -474,7 +471,7 @@ fn ancestry(context: &Context, label: &str) -> Vec<NodeId> {
 
 fn point_at_label(context: &mut Context, label: &str) {
     let bounds = labelled(context, label).bounds;
-    context.event(Event::PointerMoved(Point {
+    context.event(Event::pointer_moved(Point {
         x: bounds.x + bounds.width / 2.0,
         y: bounds.y + bounds.height / 2.0,
     }));

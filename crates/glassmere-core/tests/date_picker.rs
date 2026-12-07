@@ -711,7 +711,7 @@ fn a_dimmed_day_under_the_pointer_takes_the_text_colour() {
     fn over(app: &mut Driven<Form>, id: NodeId) -> Color {
         let bounds = app.context.node(id).unwrap().bounds;
         app.context
-            .event(Event::PointerMoved(glassmere_scene::Point {
+            .event(Event::pointer_moved(glassmere_scene::Point {
                 x: bounds.x + bounds.width / 2.0,
                 y: bounds.y + bounds.height / 2.0,
             }));

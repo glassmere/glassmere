@@ -95,7 +95,7 @@ fn a_box_that_blocks_the_pointer_shields_what_is_under_it() {
     // And it is what the pointer is over, not the button.
     driven
         .context
-        .event(glassmere_core::Event::PointerMoved(COVERED));
+        .event(glassmere_core::Event::pointer_moved(COVERED));
     let cover = driven.context.find(&["stage", "cover"]).unwrap();
     assert_eq!(driven.context.hovered(), Some(cover));
 }

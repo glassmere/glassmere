@@ -3,8 +3,8 @@ mod support;
 
 use glassmere_core::app::Action;
 use glassmere_core::{
-    Button, CodeEditorOptions, EditorCommand, Event, Label, Length, RichDocument,
-    RichEditorOptions, RichOp, Style, TextDocument, TextOp, Ui,
+    Button, CodeEditorOptions, EditorCommand, Event, Label, Length, Modifiers, PointerButton,
+    RichDocument, RichEditorOptions, RichOp, Style, TextDocument, TextOp, Ui,
 };
 use glassmere_scene::{Point, Size};
 use support::{Driven, act, click, on};
@@ -195,9 +195,9 @@ fn the_text_area_left_takes_presses_when_another_has_gone() {
 
     // A press with shift extends, and a double click takes the word.
     let far = cell(8);
-    driven.context.event(Event::PointerMoved(far));
-    driven.context.event(Event::PointerDownWithShift);
-    driven.context.event(Event::PointerUp);
+    driven.context.event(Event::pointer_moved(far));
+    driven.context.event(shift_down());
+    driven.context.event(Event::pointer_up());
     driven.frame();
     assert_eq!(driven.state().other.selected_text(), "word");
     click(&mut driven.context, at);
@@ -269,4 +269,15 @@ fn a_rich_editor_that_leaves_and_returns_takes_presses_only_while_it_is_there() 
     driven.frame();
     assert_eq!(driven.state().notes.cursor().offset, 2);
     assert_eq!(driven.state().clicks, 1);
+}
+
+/// A press of the primary button with Shift held.
+fn shift_down() -> Event {
+    Event::PointerDown {
+        button: PointerButton::Primary,
+        modifiers: Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        },
+    }
 }

@@ -74,11 +74,8 @@ fn content_wider_than_a_scroll_view_scrolls_sideways_with_the_wheel_and_is_clipp
     assert_eq!((scroll.maximum_x, scroll.offset_x), (600.0, 0.0));
     assert!(scroll.maximum > 0.0, "and it still scrolls down");
 
-    context.event(Event::PointerMoved(Point { x: 150.0, y: 100.0 }));
-    assert!(context.event(Event::Scroll {
-        delta_x: 250.0,
-        delta_y: 0.0
-    }));
+    context.event(Event::pointer_moved(Point { x: 150.0, y: 100.0 }));
+    assert!(context.event(Event::scroll(250.0, 0.0)));
     frame(&mut context, wide);
     assert_eq!(bounds(&context, &["view", "strip", "first"]).x, -250.0);
     assert_eq!(bounds(&context, &["view", "strip", "second"]).x, 50.0);
@@ -94,17 +91,11 @@ fn content_wider_than_a_scroll_view_scrolls_sideways_with_the_wheel_and_is_clipp
     );
 
     // One diagonal gesture moves both axes; offsets clamp at their ends.
-    context.event(Event::Scroll {
-        delta_x: 5000.0,
-        delta_y: 30.0,
-    });
+    context.event(Event::scroll(5000.0, 30.0));
     frame(&mut context, wide);
     let scroll = context.node(view).unwrap().scroll.unwrap();
     assert_eq!((scroll.offset_x, scroll.offset), (600.0, 30.0));
-    assert!(!context.event(Event::Scroll {
-        delta_x: 10.0,
-        delta_y: 0.0
-    }));
+    assert!(!context.event(Event::scroll(10.0, 0.0)));
 }
 
 #[test]
@@ -212,7 +203,7 @@ fn the_innermost_view_that_can_still_move_takes_the_wheel() {
         });
     };
     frame(&mut context, nested);
-    context.event(Event::PointerMoved(Point { x: 50.0, y: 50.0 }));
+    context.event(Event::pointer_moved(Point { x: 50.0, y: 50.0 }));
     let offsets = |context: &Context| {
         let offset = |path: &[&str]| {
             context
@@ -224,22 +215,13 @@ fn the_innermost_view_that_can_still_move_takes_the_wheel() {
         };
         (offset(&["outer", "content", "inner"]), offset(&["outer"]))
     };
-    context.event(Event::Scroll {
-        delta_x: 50.0,
-        delta_y: 0.0,
-    });
+    context.event(Event::scroll(50.0, 0.0));
     assert_eq!(offsets(&context), (50.0, 0.0));
     // The inner view has 10 px left; the gesture that exhausts it stays there,
     // and the next one moves the page.
-    context.event(Event::Scroll {
-        delta_x: 50.0,
-        delta_y: 0.0,
-    });
+    context.event(Event::scroll(50.0, 0.0));
     assert_eq!(offsets(&context), (60.0, 0.0));
-    context.event(Event::Scroll {
-        delta_x: 50.0,
-        delta_y: 0.0,
-    });
+    context.event(Event::scroll(50.0, 0.0));
     assert_eq!(offsets(&context), (60.0, 50.0));
 }
 
@@ -292,8 +274,8 @@ fn offsets(context: &Context) -> (f32, f32) {
 }
 
 fn press(context: &mut Context, at: Point) {
-    context.event(Event::PointerMoved(at));
-    context.event(Event::PointerDown);
+    context.event(Event::pointer_moved(at));
+    context.event(Event::pointer_down());
 }
 
 #[test]
@@ -308,7 +290,7 @@ fn a_scrollbar_thumb_drags_and_its_track_pages() {
         .maximum;
 
     // On the bar, it widens to show it can be taken.
-    context.event(Event::PointerMoved(Point { x: 297.0, y: 5.0 }));
+    context.event(Event::pointer_moved(Point { x: 297.0, y: 5.0 }));
     frame(&mut context, wide);
     let down = thumbs(&context)
         .into_iter()
@@ -325,8 +307,8 @@ fn a_scrollbar_thumb_drags_and_its_track_pages() {
             y: down.height / 2.0,
         },
     );
-    context.event(Event::PointerMoved(Point { x: 0.0, y: 1000.0 }));
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_moved(Point { x: 0.0, y: 1000.0 }));
+    context.event(Event::pointer_up());
     frame(&mut context, wide);
     assert_eq!(offsets(&context), (0.0, maximum));
     assert_eq!(
@@ -337,21 +319,21 @@ fn a_scrollbar_thumb_drags_and_its_track_pages() {
 
     // A press on the track before the thumb goes back a view.
     press(&mut context, Point { x: 297.0, y: 2.0 });
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_up());
     assert_eq!(offsets(&context), (0.0, maximum - 200.0));
 
     // Sideways: dragging the thumb half the room it has to travel is half
     // the way along the content.
     let travel = 286.0 * 2.0 / 3.0;
     press(&mut context, Point { x: 50.0, y: 198.0 });
-    context.event(Event::PointerMoved(Point {
+    context.event(Event::pointer_moved(Point {
         x: 50.0 + travel / 2.0,
         y: 150.0,
     }));
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_up());
     assert!((offsets(&context).0 - 300.0).abs() < 0.01);
     press(&mut context, Point { x: 280.0, y: 198.0 });
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_up());
     assert_eq!(offsets(&context).0, 600.0);
 }
 
@@ -370,11 +352,11 @@ fn a_right_to_left_scrollbar_drags_toward_the_start() {
             y: 198.0,
         },
     );
-    context.event(Event::PointerMoved(Point {
+    context.event(Event::pointer_moved(Point {
         x: right - 50.0 - 286.0 / 3.0,
         y: 198.0,
     }));
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_up());
     assert!((offsets(&context).0 - 300.0).abs() < 0.01);
     // The vertical bar is on the left edge.
     press(
@@ -384,7 +366,7 @@ fn a_right_to_left_scrollbar_drags_toward_the_start() {
             y: 190.0,
         },
     );
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_up());
     assert_eq!(offsets(&context).1, 200.0);
 }
 

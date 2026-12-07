@@ -212,14 +212,14 @@ fn dragging_a_tab_onto_another_group_sends_a_move() {
     let mut harness = harness();
     let from = center(harness.context(), harness.by_label("Files"));
     let to = center(harness.context(), harness.by_label("Output"));
-    harness.event(Event::PointerMoved(from));
-    harness.event(Event::PointerDown);
-    harness.event(Event::PointerMoved(Point {
+    harness.event(Event::pointer_moved(from));
+    harness.event(Event::pointer_down());
+    harness.event(Event::pointer_moved(Point {
         x: from.x + 20.0,
         y: from.y + 20.0,
     }));
-    harness.event(Event::PointerMoved(to));
-    harness.event(Event::PointerUp);
+    harness.event(Event::pointer_moved(to));
+    harness.event(Event::pointer_up());
     let stats = harness.run();
     assert!(stats.declared);
     assert!(matches!(

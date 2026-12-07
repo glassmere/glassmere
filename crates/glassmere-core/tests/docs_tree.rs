@@ -127,11 +127,11 @@ fn a_lost_window_focus_clears_focus_hover_and_the_held_press() {
     });
     let a = context.find(&["a"]).unwrap();
     let bounds = context.node(a).unwrap().bounds;
-    context.event(Event::PointerMoved(Point {
+    context.event(Event::pointer_moved(Point {
         x: bounds.x + 5.0,
         y: bounds.y + 5.0,
     }));
-    context.event(Event::PointerDown);
+    context.event(Event::pointer_down());
     assert_eq!(
         (context.focused(), context.hovered(), context.captured()),
         (Some(a), Some(a), Some(a))

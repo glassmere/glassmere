@@ -13,7 +13,7 @@ use glassmere_core::{
 use glassmere_scene::{Point, Primitive, Rect, Size};
 use glassmere_widgets::UiWidgets;
 use std::time::Duration;
-use support::{Driven, act, center, on};
+use support::{Driven, act, center, heard_down, heard_moved, heard_up, on};
 
 const ROOT: Size = Size::new(600.0, 500.0);
 
@@ -260,17 +260,11 @@ fn a_touch_stops_a_fling_and_reduced_motion_never_starts_one() {
     assert!(!driven.context.animating(), "a finger catches the content");
 
     // So does the wheel, and so does a press of the mouse.
-    for stop in [
-        Event::Scroll {
-            delta_x: 0.0,
-            delta_y: 1.0,
-        },
-        Event::PointerDown,
-    ] {
+    for stop in [Event::scroll(0.0, 1.0), Event::pointer_down()] {
         let mut driven = Driven::new(ROOT, Page::default(), page);
         let start = fling(&mut driven);
         assert!(driven.context.animating());
-        driven.context.event(Event::PointerMoved(start));
+        driven.context.event(Event::pointer_moved(start));
         driven.context.event(stop);
         assert!(!driven.context.animating());
     }
@@ -607,9 +601,9 @@ fn a_touch_after_a_mouse_double_click_is_a_single_press() {
     let word = on_the_word(&context);
     for when in [0, 100] {
         context.set_now(Duration::from_millis(when));
-        context.event(Event::PointerMoved(word));
-        context.event(Event::PointerDown);
-        context.event(Event::PointerUp);
+        context.event(Event::pointer_moved(word));
+        context.event(Event::pointer_down());
+        context.event(Event::pointer_up());
     }
     assert_eq!(context.selected_text(), Some("4711"));
     // The same spot a moment later, with a finger: it places a caret, as a
@@ -872,13 +866,13 @@ fn a_finger_drives_a_widget_that_hears_the_pointer() {
     drag(&mut driven.context, from, 0.0, -30.0);
     driven.frame();
     let heard = &driven.state().heard;
-    assert!(heard.contains(&UiEvent::PointerDown(from)), "{heard:?}");
+    assert!(heard.contains(&heard_down(from)), "{heard:?}");
     assert!(
-        heard.contains(&UiEvent::PointerMoved(at(from.x, from.y - 15.0))),
+        heard.contains(&heard_moved(at(from.x, from.y - 15.0))),
         "{heard:?}"
     );
     assert!(
-        heard.contains(&UiEvent::PointerUp(at(from.x, from.y - 30.0))),
+        heard.contains(&heard_up(at(from.x, from.y - 30.0))),
         "{heard:?}"
     );
     assert_eq!(scrolled(&driven.context), 0.0, "the page stays put");
@@ -889,7 +883,7 @@ fn a_finger_drives_a_widget_that_hears_the_pointer() {
     let reported = driven.state().heard.len();
     touch(&mut driven.context, 1, TouchPhase::Cancelled, from);
     driven.frame();
-    assert_eq!(driven.state().heard[reported..], [UiEvent::PointerUp(from)]);
+    assert_eq!(driven.state().heard[reported..], [heard_up(from)]);
 }
 
 #[test]
@@ -909,15 +903,15 @@ fn a_mouse_drag_stays_with_the_widget_it_started_on() {
     let from = center(&driven.context, &["page", "pad"]);
     // Out of the widget, and still inside what scrolls around it.
     let to = at(from.x, from.y + 120.0);
-    driven.context.event(Event::PointerMoved(from));
-    driven.context.event(Event::PointerDown);
-    driven.context.event(Event::PointerMoved(to));
-    driven.context.event(Event::PointerUp);
+    driven.context.event(Event::pointer_moved(from));
+    driven.context.event(Event::pointer_down());
+    driven.context.event(Event::pointer_moved(to));
+    driven.context.event(Event::pointer_up());
     driven.frame();
     let heard = &driven.state().heard;
     // Relative to the widget, which is at the page's corner.
-    assert!(heard.contains(&UiEvent::PointerMoved(to)), "{heard:?}");
-    assert!(heard.contains(&UiEvent::PointerUp(to)), "{heard:?}");
+    assert!(heard.contains(&heard_moved(to)), "{heard:?}");
+    assert!(heard.contains(&heard_up(to)), "{heard:?}");
 }
 
 /// With nothing around it to hold the press, too.
@@ -936,14 +930,14 @@ fn a_mouse_drag_stays_with_a_widget_at_the_root() {
         });
     });
     let (from, to) = (at(50.0, 50.0), at(50.0, 250.0));
-    driven.context.event(Event::PointerMoved(from));
-    driven.context.event(Event::PointerDown);
-    driven.context.event(Event::PointerMoved(to));
-    driven.context.event(Event::PointerUp);
+    driven.context.event(Event::pointer_moved(from));
+    driven.context.event(Event::pointer_down());
+    driven.context.event(Event::pointer_moved(to));
+    driven.context.event(Event::pointer_up());
     driven.frame();
     let heard = &driven.state().heard;
-    assert!(heard.contains(&UiEvent::PointerMoved(to)), "{heard:?}");
-    assert!(heard.contains(&UiEvent::PointerUp(to)), "{heard:?}");
+    assert!(heard.contains(&heard_moved(to)), "{heard:?}");
+    assert!(heard.contains(&heard_up(to)), "{heard:?}");
 }
 
 #[test]
@@ -990,11 +984,8 @@ fn a_finger_drives_an_area_that_keeps_the_pointer() {
     drag(&mut driven.context, from, 0.0, -30.0);
     driven.frame();
     let heard = &driven.state().heard;
-    assert!(heard.contains(&UiEvent::PointerDown(from)), "{heard:?}");
-    assert!(
-        heard.contains(&UiEvent::PointerUp(at(100.0, 70.0))),
-        "{heard:?}"
-    );
+    assert!(heard.contains(&heard_down(from)), "{heard:?}");
+    assert!(heard.contains(&heard_up(at(100.0, 70.0))), "{heard:?}");
     assert_eq!(scrolled(&driven.context), 0.0);
 }
 
@@ -1048,8 +1039,8 @@ fn a_press_that_has_only_gone_down_does_not_scroll_the_page() {
     driven.frame();
     assert_eq!(bounds(&driven, index), before, "a finger");
     touch(&mut driven.context, 1, TouchPhase::Cancelled, on);
-    driven.context.event(Event::PointerMoved(on));
-    driven.context.event(Event::PointerDown);
+    driven.context.event(Event::pointer_moved(on));
+    driven.context.event(Event::pointer_down());
     driven.frame();
     assert_eq!(bounds(&driven, index), before, "the mouse");
 }
@@ -1095,7 +1086,7 @@ fn two_fingers_drive_two_widgets_that_scroll_together() {
     let heard = &driven.state().heard;
     // Each pad hears its own finger, in its own coordinates.
     let (down, moved) = (at(100.0, 40.0), at(120.0, 40.0));
-    for event in [UiEvent::PointerDown(down), UiEvent::PointerMoved(moved)] {
+    for event in [heard_down(down), heard_moved(moved)] {
         let times = heard.iter().filter(|heard| **heard == event).count();
         assert_eq!(times, 2, "{heard:?}");
     }
@@ -1172,9 +1163,9 @@ fn what_lies_under_a_layer_hears_nothing_of_the_pointer() {
         let pad = driven.context.node(pad).unwrap().bounds;
         // Inside the popover where there is one, and on the pad in any case.
         let over = at(pad.x + 20.0, pad.y + 20.0);
-        driven.context.event(Event::PointerMoved(over));
-        driven.context.event(Event::PointerDown);
-        driven.context.event(Event::PointerUp);
+        driven.context.event(Event::pointer_moved(over));
+        driven.context.event(Event::pointer_down());
+        driven.context.event(Event::pointer_up());
         driven.context.event(Event::PointerLeft);
         touch(&mut driven.context, 1, TouchPhase::Started, over);
         touch(&mut driven.context, 1, TouchPhase::Ended, over);
@@ -1230,13 +1221,13 @@ fn what_lies_under_a_layer_is_not_dragged_dropped_on_or_asked_for_its_menu() {
     let menu = driven.context.node(menu).unwrap().bounds;
     // Inside the popover and on all three.
     let over = at(menu.x + 20.0, menu.y + 20.0);
-    driven.context.event(Event::PointerMoved(over));
-    driven.context.event(Event::PointerDown);
+    driven.context.event(Event::pointer_moved(over));
+    driven.context.event(Event::pointer_down());
     driven
         .context
-        .event(Event::PointerMoved(at(over.x + 30.0, over.y)));
+        .event(Event::pointer_moved(at(over.x + 30.0, over.y)));
     assert!(driven.context.dragging().is_none(), "dragged");
-    driven.context.event(Event::PointerUp);
+    driven.context.event(Event::pointer_up());
     assert!(
         !driven.context.event(Event::DropAt {
             position: over,
@@ -1275,9 +1266,9 @@ fn a_press_on_a_popover_leaves_the_scrollbar_under_it_alone() {
     let list = driven.context.node(list).unwrap().bounds;
     // On the track, below the thumb, and under the popover.
     let over = at(list.x + list.width - 3.0, list.y + 120.0);
-    driven.context.event(Event::PointerMoved(over));
-    driven.context.event(Event::PointerDown);
-    driven.context.event(Event::PointerUp);
+    driven.context.event(Event::pointer_moved(over));
+    driven.context.event(Event::pointer_down());
+    driven.context.event(Event::pointer_up());
     driven.frame();
     assert_eq!(offset(&driven.context), 0.0);
 }
@@ -1335,9 +1326,9 @@ fn what_lies_under_a_toast_hears_nothing_of_the_pointer() {
     let toast = driven.context.find(&["$toasts", "1"]).unwrap();
     let toast = driven.context.node(toast).unwrap().bounds;
     let over = at(toast.x + 4.0, toast.y + 4.0);
-    driven.context.event(Event::PointerMoved(over));
-    driven.context.event(Event::PointerDown);
-    driven.context.event(Event::PointerUp);
+    driven.context.event(Event::pointer_moved(over));
+    driven.context.event(Event::pointer_down());
+    driven.context.event(Event::pointer_up());
     driven.frame();
     let heard = &driven.state().heard;
     assert!(heard.is_empty(), "{heard:?}");

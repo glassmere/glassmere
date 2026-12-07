@@ -210,10 +210,10 @@ fn pointer_places_drags_and_multi_clicks_across_blocks() {
     click(&mut app.context, cell(1, 3));
     app.frame();
     assert_eq!(app.state().document.cursor(), at(1, 3));
-    app.context.event(Event::PointerMoved(cell(0, 6)));
-    app.context.event(Event::PointerDown);
-    app.context.event(Event::PointerMoved(cell(1, 6)));
-    app.context.event(Event::PointerUp);
+    app.context.event(Event::pointer_moved(cell(0, 6)));
+    app.context.event(Event::pointer_down());
+    app.context.event(Event::pointer_moved(cell(1, 6)));
+    app.context.event(Event::pointer_up());
     app.frame();
     assert_eq!(app.state().document.selected_text(), "paragraph\nsecond");
     // Selection quads are painted in both blocks.
@@ -420,11 +420,11 @@ fn a_drag_held_below_the_editor_scrolls_it_by_the_clock_and_extends_the_selectio
         app.frame();
     };
     tick(&mut app, 0);
-    app.context.event(Event::PointerMoved(cell(0, 2)));
-    app.context.event(Event::PointerDown);
+    app.context.event(Event::pointer_moved(cell(0, 2)));
+    app.context.event(Event::pointer_down());
     // Below the 300 px editor, and then not moving.
     app.context
-        .event(Event::PointerMoved(Point { x: 100.0, y: 400.0 }));
+        .event(Event::pointer_moved(Point { x: 100.0, y: 400.0 }));
     tick(&mut app, 0);
     assert_eq!(first(&app), "paragraph 0");
     assert!(app.context.next_wake().is_some());
@@ -434,7 +434,7 @@ fn a_drag_held_below_the_editor_scrolls_it_by_the_clock_and_extends_the_selectio
     assert!(app.state().document.cursor().block > 10);
     assert_eq!(app.state().document.anchor(), at(0, 2));
 
-    app.context.event(Event::PointerUp);
+    app.context.event(Event::pointer_up());
     app.frame();
     assert_eq!(app.context.next_wake(), None);
     let stopped = first(&app);

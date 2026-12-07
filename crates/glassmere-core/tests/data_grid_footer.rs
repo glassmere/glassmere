@@ -164,14 +164,11 @@ fn footer_rows_stay_under_a_scrolling_body_in_the_same_columns() {
     assert_eq!(text(&driven, &["grid", "$footer", "1", "1"]), "");
 
     // The body scrolls away under them: they do not move.
-    driven.context.event(Event::PointerMoved(Point {
+    driven.context.event(Event::pointer_moved(Point {
         x: rows.x + 50.0,
         y: rows.y + 50.0,
     }));
-    assert!(driven.context.event(Event::Scroll {
-        delta_x: 0.0,
-        delta_y: 200.0
-    }));
+    assert!(driven.context.event(Event::scroll(0.0, 200.0)));
     driven.frame();
     assert!(driven.context.find(&["grid", "$rows", "item-0"]).is_none());
     assert_eq!(bounds(&driven, &["grid", "$footer", "0"]), first);

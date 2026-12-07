@@ -65,7 +65,7 @@ fn shown(context: &Context, text: &str) -> bool {
 
 fn hover(context: &mut Context, key: &str) {
     let rect = widget(context, key);
-    context.event(Event::PointerMoved(Point {
+    context.event(Event::pointer_moved(Point {
         x: rect.x + rect.width / 2.0,
         y: rect.y + rect.height / 2.0,
     }));
@@ -438,7 +438,7 @@ fn toolbar_at(now: Duration) -> Context {
 fn keyboard_focus_shows_the_tooltip_after_its_delay_against_the_widget() {
     let mut context = toolbar_at(Duration::ZERO);
     // The pointer is somewhere else altogether.
-    context.event(Event::PointerMoved(Point { x: 380.0, y: 280.0 }));
+    context.event(Event::pointer_moved(Point { x: 380.0, y: 280.0 }));
     context.set_now(ms(10));
     tab(&mut context);
     assert_eq!(focused_key(&context), "first");
@@ -518,8 +518,8 @@ fn pointer_focus_shows_no_focus_tooltip() {
     let mut context = toolbar_at(Duration::ZERO);
     // A click focuses the button; the pointer then leaves, so only focus is left.
     hover(&mut context, "first");
-    context.event(Event::PointerDown);
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_down());
+    context.event(Event::pointer_up());
     assert_eq!(focused_key(&context), "first");
     context.event(Event::PointerLeft);
     assert_eq!(context.next_wake(), None, "nothing to wait for");

@@ -27,6 +27,7 @@ Then `cargo check` and look the compiler's message up in this table.
 | `no method named rope` / `state_mut`, or `no field changed` on `RichEditorResponse` | [6](#6-removed) |
 | `unresolved import glassmere::syntax` or `glassmere::fluent`, or `could not find syntax in glassmere`, with a note that the item is gated behind a feature | [9](#9-three-features-are-no-longer-on-by-default) |
 | `no method named switch` (or `radio`, `progress`, `spinner`, `collapsible`, `checkbox`, `slider`, `range_slider`, `color_picker`, `color_button`, `calendar`, `date_picker`, `date_input`, `time_input`) `found for mutable reference &mut Ui`, with a note that `UiWidgets` is implemented but not in scope | [10](#10-widgets-are-methods-of-uiwidgets) |
+| `expected value, found struct variant Event::PointerDown` (or `PointerUp`, `PointerMoved`, `Scroll`), `no variant named PointerDownWithShift`, ``missing field `modifiers` in initializer of `Event` ``, `expected unit struct, unit variant or constant, found struct variant`, or `expected tuple struct or tuple variant, found struct variant UiEvent::PointerDown` | [12](#12-pointer-events-carry-the-button-and-the-modifiers) |
 | `mismatched types`, expected `Box<dyn Error>`, found `RunError`, or expected `String`, found `CoreError`, `ImageError` or `IcuError` | [11](#11-fallible-calls-return-error-types) |
 | Nothing: a test or a screenshot differs | [7](#7-behaviour-that-changed-without-an-error) |
 
@@ -289,6 +290,38 @@ fn set_cell(&mut self, row: usize, column: usize, value: CellValue) -> Result<()
 
 `GridState::refuse_edit` still takes the text, so pass it `error.to_string()`. The errors that already had a type are as they were: `StyleSheetError`, `DockLayoutError`, `ModelError`, `SvgPathError`, `FluentError` and `MarkupError`. `Context::set_image_file` and `Context::set_watched_file` take the failure as text, which a host builds with `to_string()` from whatever failed, and are unchanged.
 
+## 12. Pointer events carry the button and the modifiers
+
+`Event::PointerMoved`, `PointerDown`, `PointerUp` and `Scroll`, and the `UiEvent`s an event area or a widget of your own hears, now carry the `Modifiers` held (Ctrl, Alt, Shift, super), and a press or release carries its `PointerButton` too. `Event::PointerDownWithShift` is gone: it is `PointerDown` with `modifiers.shift` set. Constructing them (a test, a host of your own) takes the new fields, or the shorthands for the primary button and no modifiers. Matching on them names the fields, and a handler that acts on a press or release names the button. `PointerButton` (`Primary`, `Secondary`, `Middle`, `Back`, `Forward`, `Other(n)`) is `#[non_exhaustive]`, so a `match` on it needs a `_` arm.
+
+```rust
+// 0.1.9: Event::PointerMoved(point), Event::PointerDown, Event::PointerUp,
+// and Event::PointerDownWithShift for a press with Shift held.
+let sent = vec![
+    Event::pointer_moved(point),
+    Event::pointer_down(),
+    Event::PointerDown {
+        button: PointerButton::Middle,
+        modifiers: Modifiers {
+            control: true,
+            ..Modifiers::default()
+        },
+    },
+    Event::pointer_up(),
+];
+// 0.1.9: UiEvent::PointerUp(at)
+let clicked = match heard {
+    // Name the button, or a middle click counts as a click too.
+    UiEvent::PointerUp {
+        position,
+        button: PointerButton::Primary,
+        ..
+    } => Some(position),
+    _ => None,
+};
+```
+
+Nothing but the primary button presses, focuses or clicks a widget, as before. What changed is who hears the others: the winit host now sends the middle button, Back, Forward and the secondary button as presses and releases that reach event areas and widgets of your own (`Event::ContextMenu` follows the secondary release as it did). A handler that matched `PointerDown { .. }` or `PointerUp { .. }` without a button now reacts to a middle click, so give it `button: PointerButton::Primary`. `Event::Scroll { delta_x, delta_y }` is `Event::scroll(delta_x, delta_y)` or takes a `modifiers` field. `Harness::click_with(id, button, modifiers)` clicks with a button and modifiers in a test.
 ## What 0.2 left alone
 
 `Style::default()` still has a 12 px `gap` and a `shrink` of 0. The notes of 0.1.9 said that changing them waited for 0.2.0, and they were not changed: every row and column you wrote is laid out with them, and other values would have moved them all without a compile error. There is nothing to do. For a container that should behave as `display: flex` does in a browser, start from `Style::web()`, which has `gap` 0, `shrink` 1 and stretching `align_items`; [Coming from the web](docs/from-the-web.md) lists the other defaults that differ.

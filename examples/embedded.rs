@@ -11,7 +11,7 @@ use embedded_firmware::{HEIGHT, Message, Thermostat, WIDTH};
 use glassmere::embedded::{EmbeddedUi, Framebuffer, Pixel, Rgb565};
 use glassmere::{
     Align, App, AppOptions, AreaBuilder, Effects, EventArea, Image, ImageFit, ImageOptions,
-    Justify, Length, Point, Size, Style, Ui, UiEvent, run,
+    Justify, Length, Point, PointerButton, Size, Style, Ui, UiEvent, run,
 };
 use std::time::{Duration, Instant};
 
@@ -135,9 +135,18 @@ impl App for Simulator {
         let panel_input = EventArea::pointer().capturing().consuming();
         let touch = AreaBuilder::new(panel_input).on_event(move |event| {
             Some(match event {
-                UiEvent::PointerDown(point) => Touch::Press(on_panel(point)),
-                UiEvent::PointerMoved(point) => Touch::Move(on_panel(point)),
-                UiEvent::PointerUp(_) => Touch::Release,
+                UiEvent::PointerDown {
+                    position: point,
+                    button: PointerButton::Primary,
+                    ..
+                } => Touch::Press(on_panel(point)),
+                UiEvent::PointerMoved {
+                    position: point, ..
+                } => Touch::Move(on_panel(point)),
+                UiEvent::PointerUp {
+                    button: PointerButton::Primary,
+                    ..
+                } => Touch::Release,
                 _ => return None,
             })
         });
@@ -186,16 +195,16 @@ mod tests {
             x: (size.width - WIDTH as f32 * scale) / 2.0 + x * scale,
             y: (size.height - HEIGHT as f32 * scale) / 2.0 + y * scale,
         };
-        harness.event(Event::PointerMoved(at));
+        harness.event(Event::pointer_moved(at));
         harness.run();
-        harness.event(Event::PointerDown);
+        harness.event(Event::pointer_down());
         harness.run();
         // The timer turns the loop while the button is held.
         for _ in 0..3 {
             std::thread::sleep(TICK);
             harness.app_mut().turn();
         }
-        harness.event(Event::PointerUp);
+        harness.event(Event::pointer_up());
         harness.run();
     }
 

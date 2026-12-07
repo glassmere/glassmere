@@ -265,17 +265,14 @@ fn offset(context: &Context, path: &[&str]) -> f32 {
 }
 
 fn wheel(context: &mut Context, delta_y: f32) {
-    context.event(Event::Scroll {
-        delta_x: 0.0,
-        delta_y,
-    });
+    context.event(Event::scroll(0.0, delta_y));
 }
 
 #[test]
 fn a_wheel_turned_back_over_an_inner_view_at_its_start_moves_the_outer_one() {
     let mut context = Context::new();
     context.run(ROOT, &mut glassmere_core::MonospaceMeasurer, nested);
-    context.event(Event::PointerMoved(Point { x: 50.0, y: 40.0 }));
+    context.event(Event::pointer_moved(Point { x: 50.0, y: 40.0 }));
     wheel(&mut context, 30.0);
     assert_eq!(offset(&context, &["outer", "inner"]), 30.0);
     assert_eq!(offset(&context, &["outer"]), 0.0);
@@ -294,7 +291,7 @@ fn a_wheel_turned_back_over_an_inner_view_at_its_start_moves_the_outer_one() {
     assert_eq!(offset(&context, &["outer", "inner"]), 0.0);
     assert_eq!(offset(&context, &["outer"]), 5.0);
     // A point beside the inner view belongs to the outer one alone.
-    context.event(Event::PointerMoved(Point { x: 250.0, y: 40.0 }));
+    context.event(Event::pointer_moved(Point { x: 250.0, y: 40.0 }));
     wheel(&mut context, 10.0);
     assert_eq!(offset(&context, &["outer", "inner"]), 0.0);
     assert_eq!(offset(&context, &["outer"]), 15.0);
@@ -339,12 +336,12 @@ fn an_up_or_down_wheel_moves_a_tab_strip_that_overflows_and_otherwise_the_view()
     let mut driven = strip_in_scroll(30);
     let context = &mut driven.context;
     let at = center(context, &["page", "tabs", "$strip"]);
-    context.event(Event::PointerMoved(at));
+    context.event(Event::pointer_moved(at));
     wheel(context, 60.0);
     assert_eq!(strip_offset(context), 60.0);
     assert_eq!(offset(context, &["page"]), 0.0);
     // Below the strip the wheel is the view's.
-    context.event(Event::PointerMoved(Point { x: 50.0, y: 150.0 }));
+    context.event(Event::pointer_moved(Point { x: 50.0, y: 150.0 }));
     wheel(context, 30.0);
     assert_eq!(strip_offset(context), 60.0);
     assert_eq!(offset(context, &["page"]), 30.0);
@@ -353,7 +350,7 @@ fn an_up_or_down_wheel_moves_a_tab_strip_that_overflows_and_otherwise_the_view()
     let mut driven = strip_in_scroll(3);
     let context = &mut driven.context;
     let at = center(context, &["page", "tabs", "$strip"]);
-    context.event(Event::PointerMoved(at));
+    context.event(Event::pointer_moved(at));
     wheel(context, 60.0);
     assert_eq!(strip_offset(context), 0.0);
     assert_eq!(offset(context, &["page"]), 60.0);
@@ -390,7 +387,7 @@ fn a_wheel_over_a_rich_editor_with_more_lines_than_fit_moves_the_editor_first() 
     let editor = context.find(&["page", "rich", "$area"]).unwrap();
     assert!(context.node(editor).unwrap().bounds.height > 0.0);
     let at = center(context, &["page", "rich", "$area"]);
-    context.event(Event::PointerMoved(at));
+    context.event(Event::pointer_moved(at));
     wheel(context, 40.0);
     assert_eq!(offset(context, &["page"]), 0.0);
     // Past the end of the editor the wheel is the view's.
@@ -427,7 +424,7 @@ fn a_wheel_over_a_list_that_closed_before_the_next_frame_still_moves_that_list()
         y: rect.y + rect.height / 2.0,
     };
     // The open list takes the wheel as a panel.
-    driven.context.event(Event::PointerMoved(at));
+    driven.context.event(Event::pointer_moved(at));
     wheel(&mut driven.context, 30.0);
     driven.frame();
     assert_eq!(offset(&driven.context, &["page", "combo", "$popup"]), 30.0);
@@ -490,7 +487,7 @@ fn a_wheel_over_two_strips_moves_the_one_that_overflows_though_the_other_is_in_f
         y: over.y + over.height / 2.0,
     };
     assert!(inside(under, at) && inside(over, at), "{under:?} {over:?}");
-    context.event(Event::PointerMoved(at));
+    context.event(Event::pointer_moved(at));
     wheel(context, 60.0);
     let moved = under.x - bounds(context, &["page", "under", "$strip", "0"]).x;
     assert_eq!(moved, 60.0);
@@ -525,7 +522,7 @@ fn over_list_and_strip() -> Driven<Page> {
         y: strip.y + strip.height / 2.0,
     };
     assert!(inside(list, at) && inside(strip, at), "{list:?} {strip:?}");
-    driven.context.event(Event::PointerMoved(at));
+    driven.context.event(Event::pointer_moved(at));
     driven
 }
 
@@ -543,10 +540,7 @@ fn a_wheel_over_an_open_list_moves_the_list_and_not_a_tab_strip_under_it() {
 fn a_sideways_wheel_over_an_open_list_does_not_reach_a_tab_strip_under_it() {
     let mut driven = over_list_and_strip();
     let start = bounds(&driven.context, &["tabs", "$strip", "0"]).x;
-    driven.context.event(Event::Scroll {
-        delta_x: 40.0,
-        delta_y: 0.0,
-    });
+    driven.context.event(Event::scroll(40.0, 0.0));
     driven.frame();
     assert_eq!(bounds(&driven.context, &["tabs", "$strip", "0"]).x, start);
 }
@@ -601,7 +595,7 @@ fn covered(state: &Covered, ui: &mut Ui<'_, Handler<Covered>>) {
 
 /// How far a wheel turned at `at` moved the list under the layers.
 fn list_moved(driven: &mut Driven<Covered>, at: Point) -> f32 {
-    driven.context.event(Event::PointerMoved(at));
+    driven.context.event(Event::pointer_moved(at));
     wheel(&mut driven.context, 60.0);
     driven.frame();
     offset(&driven.context, &["list"])
@@ -734,14 +728,14 @@ fn a_wheel_over_a_floating_dock_panel_does_not_reach_the_panel_under_it() {
     let before = row(&driven.context);
     driven
         .context
-        .event(Event::PointerMoved(Point { x: 250.0, y: 220.0 }));
+        .event(Event::pointer_moved(Point { x: 250.0, y: 220.0 }));
     wheel(&mut driven.context, 60.0);
     driven.frame();
     assert_eq!(row(&driven.context), before);
     // Beside the float it still scrolls.
     driven
         .context
-        .event(Event::PointerMoved(Point { x: 40.0, y: 220.0 }));
+        .event(Event::pointer_moved(Point { x: 40.0, y: 220.0 }));
     wheel(&mut driven.context, 30.0);
     driven.frame();
     assert_eq!(row(&driven.context), before - 30.0);
@@ -779,7 +773,7 @@ fn a_list_inside_a_dialog_still_scrolls_and_the_page_behind_it_stays() {
         row(&driven.context, "behind 0"),
     );
     let at = middle(labelled(&driven.context, Role::Button, "in 1"));
-    driven.context.event(Event::PointerMoved(at));
+    driven.context.event(Event::pointer_moved(at));
     // Far past the end of the inner list: none of it chains to the page.
     wheel(&mut driven.context, 5000.0);
     driven.frame();
@@ -805,11 +799,8 @@ fn a_sideways_wheel_over_a_toast_does_not_reach_a_view_under_it() {
     let toast = driven.context.find(&["$toasts", "1"]).unwrap();
     let toast = driven.context.node(toast).unwrap().bounds;
     let sideways = |driven: &mut Driven<Page>, at: Point| {
-        driven.context.event(Event::PointerMoved(at));
-        driven.context.event(Event::Scroll {
-            delta_x: 40.0,
-            delta_y: 0.0,
-        })
+        driven.context.event(Event::pointer_moved(at));
+        driven.context.event(Event::scroll(40.0, 0.0))
     };
     let over = Point {
         x: toast.x + 4.0,

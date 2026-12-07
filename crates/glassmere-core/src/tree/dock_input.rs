@@ -221,7 +221,7 @@ impl Context {
                 self.pending |= Dirty::PAINT;
                 Some(true)
             }
-            Event::PointerDown | Event::PointerDownWithShift => {
+            Event::PointerDown { .. } => {
                 let point = self.pointer.position?;
                 let hit = self.hit_test(point)?;
                 self.raise_float(hit);
@@ -248,7 +248,9 @@ impl Context {
                 // The press itself still selects or focuses as usual.
                 None
             }
-            Event::PointerMoved(point) => {
+            Event::PointerMoved {
+                position: point, ..
+            } => {
                 let drag = self.pointer.dock_drag.as_ref()?;
                 let (dx, dy) = (point.x - drag.start.x, point.y - drag.start.y);
                 if !drag.active && dx * dx + dy * dy < 36.0 {
@@ -265,7 +267,7 @@ impl Context {
                 self.overlay_damage();
                 Some(true)
             }
-            Event::PointerUp => {
+            Event::PointerUp { .. } => {
                 let drag = self.pointer.dock_drag.take()?;
                 if !drag.active {
                     return None;

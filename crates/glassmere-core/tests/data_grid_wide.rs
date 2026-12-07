@@ -150,14 +150,11 @@ fn only_the_columns_in_view_exist_and_header_filters_and_rows_scroll_together() 
     assert_eq!(native.maximum_x, 0.0);
 
     let rows = app.driven.context.node(app.rows()).unwrap().bounds;
-    app.driven.context.event(Event::PointerMoved(Point {
+    app.driven.context.event(Event::pointer_moved(Point {
         x: rows.x + 50.0,
         y: rows.y + 50.0,
     }));
-    assert!(app.driven.context.event(Event::Scroll {
-        delta_x: 250.0,
-        delta_y: 0.0
-    }));
+    assert!(app.driven.context.event(Event::scroll(250.0, 0.0)));
     app.frame();
     // Columns 2 to 6 now, the first of them half scrolled out, identically in all three lines.
     assert!(app.column(1, false)[2].is_none() && app.column(7, false)[2].is_none());
@@ -325,23 +322,23 @@ fn the_grid_scrollbar_drags_and_pages_its_columns() {
         x: thumb.x + thumb.width / 2.0,
         y: thumb.y + thumb.height / 2.0,
     };
-    app.driven.context.event(Event::PointerMoved(middle));
-    app.driven.context.event(Event::PointerDown);
-    app.driven.context.event(Event::PointerMoved(Point {
+    app.driven.context.event(Event::pointer_moved(middle));
+    app.driven.context.event(Event::pointer_down());
+    app.driven.context.event(Event::pointer_moved(Point {
         x: middle.x + 30.0,
         ..middle
     }));
-    app.driven.context.event(Event::PointerUp);
+    app.driven.context.event(Event::pointer_up());
     app.frame();
     assert_eq!(app.xs(2, false), [rows.x; 3]);
 
     // Past the thumb, the track goes on by a view.
-    app.driven.context.event(Event::PointerMoved(Point {
+    app.driven.context.event(Event::pointer_moved(Point {
         x: rows.x + 440.0,
         ..middle
     }));
-    app.driven.context.event(Event::PointerDown);
-    app.driven.context.event(Event::PointerUp);
+    app.driven.context.event(Event::pointer_down());
+    app.driven.context.event(Event::pointer_up());
     app.frame();
     assert_eq!(app.xs(6, false), [rows.x - 50.0; 3]);
 }
@@ -377,8 +374,8 @@ fn a_held_press_on_the_grid_scrollbar_track_keeps_paging_until_the_thumb_reaches
         y: thumb.y + thumb.height / 2.0,
     };
     at(&mut app, 1000);
-    app.driven.context.event(Event::PointerMoved(pointer));
-    app.driven.context.event(Event::PointerDown);
+    app.driven.context.event(Event::pointer_moved(pointer));
+    app.driven.context.event(Event::pointer_down());
     app.frame();
     let paged = thumb_x(&app);
     assert!(paged > thumb.x, "the press pages once");
@@ -419,15 +416,15 @@ fn a_grid_scrollbar_track_press_stops_repeating_on_release_or_when_the_pointer_l
             y: rows.y + rows.height + 5.0,
         };
         at(&mut app, 1000);
-        app.driven.context.event(Event::PointerMoved(pointer));
-        app.driven.context.event(Event::PointerDown);
+        app.driven.context.event(Event::pointer_moved(pointer));
+        app.driven.context.event(Event::pointer_down());
         app.frame();
         let paged = thumb_x(&app);
         assert!(paged > before, "the press pages once");
         if release {
-            app.driven.context.event(Event::PointerUp);
+            app.driven.context.event(Event::pointer_up());
         } else {
-            app.driven.context.event(Event::PointerMoved(Point {
+            app.driven.context.event(Event::pointer_moved(Point {
                 y: pointer.y - 200.0,
                 ..pointer
             }));

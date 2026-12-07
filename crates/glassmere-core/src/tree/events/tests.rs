@@ -290,9 +290,9 @@ fn hit_test_finds_what_a_search_of_the_flattened_tree_finds() {
 }
 
 fn press(context: &mut Context, position: Point) {
-    context.event(Event::PointerMoved(position));
-    context.event(Event::PointerDown);
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_moved(position));
+    context.event(Event::pointer_down());
+    context.event(Event::pointer_up());
 }
 
 fn center(context: &Context, path: &[&str]) -> Point {
@@ -529,7 +529,7 @@ fn scrolled_by(context: &Context, pointer: Point, delta: f32) -> Option<NodeId> 
 /// Turns the wheel over `position` and checks that the node `scrolled_by`
 /// names is the one that moved, and the only one.
 fn wheel_agrees(context: &mut Context, position: Point, delta: f32) -> Option<NodeId> {
-    context.event(Event::PointerMoved(position));
+    context.event(Event::pointer_moved(position));
     let expected = scrolled_by(context, position, delta);
     let before: Vec<_> = context
         .nodes
@@ -672,7 +672,7 @@ fn the_wheel_moves_a_tab_strip_in_a_popover_whose_anchor_is_scrolled_out_of_view
                 x: clip.x + clip.width / 2.0,
                 y: clip.y + clip.height / 2.0,
             };
-            context.event(Event::PointerMoved(position));
+            context.event(Event::pointer_moved(position));
             let before = context.nodes[&strip].scroll.offset_x;
             assert!(context.scroll_strip_at_pointer(20.0), "at {position:?}");
             assert_ne!(context.nodes[&strip].scroll.offset_x, before);
@@ -805,7 +805,7 @@ fn the_wheel_moves_the_tab_strip_a_search_of_the_flattened_tree_finds() {
     let mut moved = 0;
     for (step, position) in grid().into_iter().enumerate() {
         let delta = if step % 4 == 3 { -30.0 } else { 20.0 };
-        context.event(Event::PointerMoved(position));
+        context.event(Event::pointer_moved(position));
         let mut order = Vec::new();
         context.order(context.root, &mut order);
         let expected = order.into_iter().rev().find(|id| {

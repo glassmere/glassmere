@@ -252,9 +252,9 @@ fn a_command_menu_opens_a_submenu_at_once_on_a_click_and_picks_with_the_pointer(
     let mut driven = Driven::new(WIDE, Page::default(), button_page);
     open_button(&mut driven);
     let row = node(&driven.context, &at(&BUTTON, &["$popup", "2"])).bounds;
-    driven.context.event(Event::PointerMoved(point(row)));
-    driven.context.event(Event::PointerDown);
-    driven.context.event(Event::PointerUp);
+    driven.context.event(Event::pointer_moved(point(row)));
+    driven.context.event(Event::pointer_down());
+    driven.context.event(Event::pointer_up());
     driven.frame();
     assert!(
         found(&driven.context, &recent(&BUTTON)).is_some(),
@@ -266,9 +266,9 @@ fn a_command_menu_opens_a_submenu_at_once_on_a_click_and_picks_with_the_pointer(
         &driven.context,
         &at(&BUTTON, &["$popup", "2", "$popup", "0"]),
     );
-    driven.context.event(Event::PointerMoved(point(a.bounds)));
-    driven.context.event(Event::PointerDown);
-    driven.context.event(Event::PointerUp);
+    driven.context.event(Event::pointer_moved(point(a.bounds)));
+    driven.context.event(Event::pointer_down());
+    driven.context.event(Event::pointer_up());
     driven.frame();
     driven.frame();
     assert_eq!(driven.state().picked, ["a"]);
@@ -277,16 +277,16 @@ fn a_command_menu_opens_a_submenu_at_once_on_a_click_and_picks_with_the_pointer(
     // A press outside every level closes them all and picks nothing.
     open_button(&mut driven);
     let row = node(&driven.context, &at(&BUTTON, &["$popup", "2"])).bounds;
-    driven.context.event(Event::PointerMoved(point(row)));
-    driven.context.event(Event::PointerDown);
-    driven.context.event(Event::PointerUp);
+    driven.context.event(Event::pointer_moved(point(row)));
+    driven.context.event(Event::pointer_down());
+    driven.context.event(Event::pointer_up());
     driven.frame();
-    driven.context.event(Event::PointerMoved(Point {
+    driven.context.event(Event::pointer_moved(Point {
         x: WIDE.width - 5.0,
         y: WIDE.height - 5.0,
     }));
-    driven.context.event(Event::PointerDown);
-    driven.context.event(Event::PointerUp);
+    driven.context.event(Event::pointer_down());
+    driven.context.event(Event::pointer_up());
     driven.frame();
     assert!(driven.context.find(&at(&BUTTON, &["$popup"])).is_none());
     assert_eq!(driven.state().picked, ["a"]);
@@ -670,16 +670,16 @@ fn a_command_context_menu_opens_a_submenu_at_once_on_a_click_and_picks_with_the_
     let mut driven = Driven::new(WIDE, Page::default(), area_page);
     open_area(&mut driven, Point { x: 100.0, y: 60.0 });
     let row = node(&driven.context, &at(&AREA, &["$popup", "2"])).bounds;
-    driven.context.event(Event::PointerMoved(point(row)));
-    driven.context.event(Event::PointerDown);
-    driven.context.event(Event::PointerUp);
+    driven.context.event(Event::pointer_moved(point(row)));
+    driven.context.event(Event::pointer_down());
+    driven.context.event(Event::pointer_up());
     driven.frame();
     assert!(found(&driven.context, &recent(&AREA)).is_some());
     assert!(driven.state().picked.is_empty(), "a submenu is not a pick");
     let a = node(&driven.context, &at(&AREA, &["$popup", "2", "$popup", "0"]));
-    driven.context.event(Event::PointerMoved(point(a.bounds)));
-    driven.context.event(Event::PointerDown);
-    driven.context.event(Event::PointerUp);
+    driven.context.event(Event::pointer_moved(point(a.bounds)));
+    driven.context.event(Event::pointer_down());
+    driven.context.event(Event::pointer_up());
     driven.frame();
     driven.frame();
     assert_eq!(driven.state().picked, ["a"]);
@@ -688,14 +688,14 @@ fn a_command_context_menu_opens_a_submenu_at_once_on_a_click_and_picks_with_the_
     // A press outside every level closes them all and picks nothing.
     open_area(&mut driven, Point { x: 100.0, y: 60.0 });
     let row = node(&driven.context, &at(&AREA, &["$popup", "2"])).bounds;
-    driven.context.event(Event::PointerMoved(point(row)));
-    driven.context.event(Event::PointerDown);
-    driven.context.event(Event::PointerUp);
+    driven.context.event(Event::pointer_moved(point(row)));
+    driven.context.event(Event::pointer_down());
+    driven.context.event(Event::pointer_up());
     driven.frame();
     let outside = center(&driven.context, &["outside"]);
-    driven.context.event(Event::PointerMoved(outside));
-    driven.context.event(Event::PointerDown);
-    driven.context.event(Event::PointerUp);
+    driven.context.event(Event::pointer_moved(outside));
+    driven.context.event(Event::pointer_down());
+    driven.context.event(Event::pointer_up());
     driven.frame();
     assert!(driven.context.find(&at(&AREA, &["$popup"])).is_none());
     assert_eq!(driven.state().picked, ["a"]);
@@ -850,7 +850,7 @@ fn rest(driven: &mut Driven<Page>, millis: u64) {
 }
 
 fn hover(driven: &mut Driven<Page>, rect: Rect) {
-    driven.context.event(Event::PointerMoved(point(rect)));
+    driven.context.event(Event::pointer_moved(point(rect)));
 }
 
 /// A submenu waits for the pointer to rest on its row, stays open while the
@@ -939,7 +939,7 @@ fn the_shortcut_of_the_item_under_the_pointer_can_be_read() {
         driven.context.set_theme(theme.clone());
         open_button(&mut driven);
         let row = node(&driven.context, &at(&BUTTON, &["$popup", "0"])).bounds;
-        driven.context.event(Event::PointerMoved(point(row)));
+        driven.context.event(Event::pointer_moved(point(row)));
         driven.frame();
         let primitives = &driven.context.scene().primitives;
         let fill = primitives

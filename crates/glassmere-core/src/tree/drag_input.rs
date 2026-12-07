@@ -180,7 +180,7 @@ impl Context {
                 self.keyboard_pressed = None;
                 return Some(self.cancel_drag());
             }
-            Event::PointerDown | Event::PointerDownWithShift => {
+            Event::PointerDown { .. } => {
                 let point = self.pointer.position?;
                 if let Some(id) =
                     self.node_at(point, |node| node.kind == Kind::DragSource && node.enabled)
@@ -188,7 +188,9 @@ impl Context {
                     self.begin_drag(id, false);
                 }
             }
-            Event::PointerMoved(point) => {
+            Event::PointerMoved {
+                position: point, ..
+            } => {
                 let drag = self.pointer.drag.as_ref()?;
                 let dx = point.x - drag.start.x;
                 let dy = point.y - drag.start.y;
@@ -210,7 +212,7 @@ impl Context {
                 self.pending |= Dirty::ACCESSIBILITY;
                 return Some(true);
             }
-            Event::PointerUp => {
+            Event::PointerUp { .. } => {
                 let drag = self.pointer.drag.take()?;
                 self.invalidate_paint(drag.source);
                 self.pending |= Dirty::ACCESSIBILITY;

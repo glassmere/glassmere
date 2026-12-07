@@ -221,12 +221,12 @@ fn sliders_splits_tabs_and_popups_mirror_their_behaviour() {
 
     // Slider: the minimum is on the right, and Left increases.
     let slider = labelled(&app.context, Role::Slider, "Volume");
-    app.context.event(Event::PointerMoved(Point {
+    app.context.event(Event::pointer_moved(Point {
         x: slider.x + slider.width - 13.0,
         y: slider.y + slider.height - 15.0,
     }));
-    app.context.event(Event::PointerDown);
-    app.context.event(Event::PointerUp);
+    app.context.event(Event::pointer_down());
+    app.context.event(Event::pointer_up());
     app.frame();
     assert!(app.state().volume < 2.0, "{}", app.state().volume);
     let before = app.state().volume;
@@ -239,16 +239,16 @@ fn sliders_splits_tabs_and_popups_mirror_their_behaviour() {
     let second = bounds(&app.context, &["split", "$second"]);
     assert!(first.x > second.x);
     let divider = bounds(&app.context, &["split", "$divider"]);
-    app.context.event(Event::PointerMoved(Point {
+    app.context.event(Event::pointer_moved(Point {
         x: divider.x + 2.0,
         y: divider.y + 10.0,
     }));
-    app.context.event(Event::PointerDown);
-    app.context.event(Event::PointerMoved(Point {
+    app.context.event(Event::pointer_down());
+    app.context.event(Event::pointer_moved(Point {
         x: divider.x + 42.0,
         y: divider.y + 10.0,
     }));
-    app.context.event(Event::PointerUp);
+    app.context.event(Event::pointer_up());
     app.frame();
     assert!(app.state().fraction < 0.2, "{}", app.state().fraction);
     press(&mut app.context, Key::ArrowLeft);
@@ -260,12 +260,12 @@ fn sliders_splits_tabs_and_popups_mirror_their_behaviour() {
     let one = labelled(&app.context, Role::Tab, "One");
     let two = labelled(&app.context, Role::Tab, "Two");
     assert!(one.x > two.x);
-    app.context.event(Event::PointerMoved(Point {
+    app.context.event(Event::pointer_moved(Point {
         x: one.x + 5.0,
         y: one.y + 5.0,
     }));
-    app.context.event(Event::PointerDown);
-    app.context.event(Event::PointerUp);
+    app.context.event(Event::pointer_down());
+    app.context.event(Event::pointer_up());
     app.frame();
     press(&mut app.context, Key::ArrowLeft);
     app.frame();
@@ -273,12 +273,12 @@ fn sliders_splits_tabs_and_popups_mirror_their_behaviour() {
 
     // A combo popup hangs from the right edge of its owner.
     let combo = labelled(&app.context, Role::ComboBox, "Size");
-    app.context.event(Event::PointerMoved(Point {
+    app.context.event(Event::pointer_moved(Point {
         x: combo.x + 5.0,
         y: combo.y + 5.0,
     }));
-    app.context.event(Event::PointerDown);
-    app.context.event(Event::PointerUp);
+    app.context.event(Event::pointer_down());
+    app.context.event(Event::pointer_up());
     app.frame();
     app.frame();
     let popup = bounds(&app.context, &["combo", "$popup"]);
@@ -340,12 +340,12 @@ fn text_fields_align_right_and_the_code_editor_stays_left_to_right() {
     let field = labelled(&app.context, Role::TextInput, "Name");
     // Clicking the right end of the field lands at the text's start or end,
     // inside the right-aligned text rather than in empty space on the left.
-    app.context.event(Event::PointerMoved(Point {
+    app.context.event(Event::pointer_moved(Point {
         x: field.x + field.width - 12.0,
         y: field.y + 20.0,
     }));
-    app.context.event(Event::PointerDown);
-    app.context.event(Event::PointerUp);
+    app.context.event(Event::pointer_down());
+    app.context.event(Event::pointer_up());
     app.frame();
     let caret = app.context.ime_cursor_rect().unwrap();
     assert!(

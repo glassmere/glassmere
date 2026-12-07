@@ -9,8 +9,8 @@
 //! broken and this crate would not compile.
 
 use glassmere::{
-    Color, CustomWidget, EventArea, Key, NumericValue, Path, Point, Primitive, Rect, Role,
-    Semantics, Size, Stroke, Style, Ui, UiEvent, WidgetBuilder, WidgetInput,
+    Color, CustomWidget, EventArea, Key, NumericValue, Path, Point, PointerButton, Primitive, Rect,
+    Role, Semantics, Size, Stroke, Style, Ui, UiEvent, WidgetBuilder, WidgetInput,
 };
 
 /// How far the dial turns, in radians, and where it starts. Measured
@@ -100,13 +100,27 @@ impl Dial {
     /// circle jumps when the pointer crosses its centre.
     fn apply(&mut self, event: &UiEvent) {
         match event {
-            UiEvent::PointerDown(at) => self.drag = Some((at.y, self.value)),
-            UiEvent::PointerMoved(at) => {
+            // Only the primary button turns it. Ctrl and click resets it, as Home does.
+            UiEvent::PointerDown {
+                position: at,
+                button: PointerButton::Primary,
+                modifiers,
+            } => {
+                if modifiers.control {
+                    self.set_value(0.0);
+                } else {
+                    self.drag = Some((at.y, self.value));
+                }
+            }
+            UiEvent::PointerMoved { position: at, .. } => {
                 if let Some((from, value)) = self.drag {
                     self.set_value(value + f64::from(from - at.y) / TRAVEL);
                 }
             }
-            UiEvent::PointerUp(_) => self.drag = None,
+            UiEvent::PointerUp {
+                button: PointerButton::Primary,
+                ..
+            } => self.drag = None,
             UiEvent::Scroll { delta_y, .. } => {
                 self.set_value(self.value + f64::from(*delta_y) / TRAVEL);
             }

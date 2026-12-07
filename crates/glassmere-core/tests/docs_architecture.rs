@@ -212,7 +212,7 @@ fn reordering_asks_for_layout_and_hover_and_focus_only_for_paint() {
 
     let first = context.find(&["b2"]).unwrap();
     let at = context.node(first).unwrap().bounds;
-    context.event(Event::PointerMoved(Point {
+    context.event(Event::pointer_moved(Point {
         x: at.x + 5.0,
         y: at.y + 5.0,
     }));
@@ -264,11 +264,8 @@ fn offsets(context: &Context) -> Vec<f32> {
 fn a_scroll_asks_for_paint_and_semantics_and_a_kept_memo_still_scrolls() {
     let mut context = Context::new();
     run(&mut context, ROOT, scroll_list);
-    context.event(Event::PointerMoved(Point { x: 10.0, y: 10.0 }));
-    context.event(Event::Scroll {
-        delta_x: 0.0,
-        delta_y: 80.0,
-    });
+    context.event(Event::pointer_moved(Point { x: 10.0, y: 10.0 }));
+    context.event(Event::scroll(0.0, 80.0));
     let stats = run(&mut context, ROOT, scroll_list);
     assert_eq!(stats.dirty, Dirty::PAINT | Dirty::ACCESSIBILITY);
     assert_eq!(stats.layout_passes, 0);
@@ -278,18 +275,12 @@ fn a_scroll_asks_for_paint_and_semantics_and_a_kept_memo_still_scrolls() {
         ui.memo(&1u32, Style::default(), scroll_list);
     };
     run(&mut context, ROOT, view);
-    context.event(Event::PointerMoved(Point { x: 10.0, y: 10.0 }));
-    context.event(Event::Scroll {
-        delta_x: 0.0,
-        delta_y: 80.0,
-    });
+    context.event(Event::pointer_moved(Point { x: 10.0, y: 10.0 }));
+    context.event(Event::scroll(0.0, 80.0));
     let stats = run(&mut context, ROOT, view);
     assert_eq!(stats.skipped, 1, "the memo kept its subtree");
     assert_eq!(offsets(&context), [80.0]);
-    context.event(Event::Scroll {
-        delta_x: 0.0,
-        delta_y: 10.0,
-    });
+    context.event(Event::scroll(0.0, 10.0));
     let stats = run(&mut context, ROOT, view);
     assert_eq!(stats.skipped, 1);
     assert_eq!(offsets(&context), [90.0]);
@@ -485,9 +476,9 @@ fn a_widget_that_asks_for_no_input_hears_only_an_activation_and_only_if_its_role
             shift: false,
             repeat: false,
         });
-        context.event(Event::PointerMoved(Point { x: 10.0, y: 10.0 }));
-        context.event(Event::PointerDown);
-        context.event(Event::PointerUp);
+        context.event(Event::pointer_moved(Point { x: 10.0, y: 10.0 }));
+        context.event(Event::pointer_down());
+        context.event(Event::pointer_up());
         driver.frame(&mut app, &mut context, ROOT, &mut MonospaceMeasurer);
         assert_eq!(app.heard, vec![UiEvent::Activate; activations], "{role:?}");
     }

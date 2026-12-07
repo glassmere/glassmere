@@ -68,7 +68,7 @@ fn tooltips_appear_after_a_dwell_request_a_wake_and_hide_on_movement_or_input() 
         Some("Saves the document")
     );
     assert_eq!(context.next_wake(), None);
-    context.event(Event::PointerMoved(center(&context, &["page", "save"])));
+    context.event(Event::pointer_moved(center(&context, &["page", "save"])));
     assert_eq!(context.next_wake(), Some(TOOLTIP_DELAY));
     frame(&mut context, view);
     assert!(!scene_text(&context, "Saves the document"), "not yet due");
@@ -78,17 +78,17 @@ fn tooltips_appear_after_a_dwell_request_a_wake_and_hide_on_movement_or_input() 
     assert!(scene_text(&context, "Saves the document"));
     assert_eq!(context.next_wake(), None, "nothing pending while shown");
     // Moving onto a widget without a tooltip hides it and requests no wake.
-    context.event(Event::PointerMoved(center(&context, &["page", "plain"])));
+    context.event(Event::pointer_moved(center(&context, &["page", "plain"])));
     frame(&mut context, view);
     assert!(!scene_text(&context, "Saves the document"));
     assert_eq!(context.next_wake(), None);
     // Pressing hides an active tooltip and does not re-arm until the pointer moves on.
-    context.event(Event::PointerMoved(center(&context, &["page", "save"])));
+    context.event(Event::pointer_moved(center(&context, &["page", "save"])));
     context.set_now(Duration::from_secs(2));
     frame(&mut context, view);
     assert!(scene_text(&context, "Saves the document"));
-    context.event(Event::PointerDown);
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_down());
+    context.event(Event::pointer_up());
     frame(&mut context, view);
     assert!(!scene_text(&context, "Saves the document"));
     assert_eq!(context.next_wake(), None);
@@ -235,12 +235,12 @@ fn split_dividers_drag_within_minimums_move_with_keys_and_accept_semantic_values
     // Drag to the right, then past the second pane's minimum.
     driven
         .context
-        .event(Event::PointerMoved(Point { x: 255.0, y: 100.0 }));
-    driven.context.event(Event::PointerDown);
+        .event(Event::pointer_moved(Point { x: 255.0, y: 100.0 }));
+    driven.context.event(Event::pointer_down());
     assert_eq!(driven.context.captured(), Some(divider));
     driven
         .context
-        .event(Event::PointerMoved(Point { x: 300.0, y: 100.0 }));
+        .event(Event::pointer_moved(Point { x: 300.0, y: 100.0 }));
     driven.frame();
     let fraction = driven.state().fraction;
     assert!((fraction - 295.0 / 490.0).abs() < 0.001, "{fraction}");
@@ -248,14 +248,14 @@ fn split_dividers_drag_within_minimums_move_with_keys_and_accept_semantic_values
     assert!((first.width - 500.0 * fraction).abs() < 1.0);
     driven
         .context
-        .event(Event::PointerMoved(Point { x: 480.0, y: 100.0 }));
+        .event(Event::pointer_moved(Point { x: 480.0, y: 100.0 }));
     driven.frame();
     let fraction = driven.state().fraction;
     assert!(
         (fraction - (1.0 - 100.0 / 490.0)).abs() < 0.001,
         "clamped: {fraction}"
     );
-    driven.context.event(Event::PointerUp);
+    driven.context.event(Event::pointer_up());
     // Keyboard: ten logical pixels per step, Home to the first minimum.
     driven.context.action(divider, Action::Focus);
     let before = driven.state().fraction;
@@ -369,9 +369,9 @@ fn a_press_on_empty_space_outside_an_open_context_menu_closes_and_repaints_it_at
 
     // Nothing is under the pointer here, so the press itself changes nothing else.
     let empty = Point { x: 480.0, y: 380.0 };
-    driven.context.event(Event::PointerMoved(empty));
+    driven.context.event(Event::pointer_moved(empty));
     assert!(
-        driven.context.event(Event::PointerDown),
+        driven.context.event(Event::pointer_down()),
         "a host redraws only for a handled event"
     );
     driven.frame();
@@ -525,11 +525,10 @@ fn a_plain_tab_strip_with_more_tabs_than_fit_scrolls_to_the_selected_tab() {
     let point = center(&driven.context, &["tabs", "$strip"]);
     driven
         .context
-        .event(glassmere_core::Event::PointerMoved(point));
-    driven.context.event(glassmere_core::Event::Scroll {
-        delta_x: -100_000.0,
-        delta_y: 0.0,
-    });
+        .event(glassmere_core::Event::pointer_moved(point));
+    driven
+        .context
+        .event(glassmere_core::Event::scroll(-100_000.0, 0.0));
     driven.frame();
     assert_eq!(bounds(&driven.context, &["tabs", "$strip", "0"]).x, strip.x);
 }
@@ -641,11 +640,8 @@ fn scroll_buttons_and_shades_show_only_on_the_sides_with_hidden_tabs_and_are_nam
 
     // In the middle both have.
     let point = center(&driven.context, &["tabs", "$strip"]);
-    driven.context.event(Event::PointerMoved(point));
-    driven.context.event(Event::Scroll {
-        delta_x: 0.0,
-        delta_y: 200.0,
-    });
+    driven.context.event(Event::pointer_moved(point));
+    driven.context.event(Event::scroll(0.0, 200.0));
     driven.frame();
     assert!(button_shown(&driven.context, &START));
     assert!(button_shown(&driven.context, &END));
@@ -658,10 +654,7 @@ fn scroll_buttons_and_shades_show_only_on_the_sides_with_hidden_tabs_and_are_nam
     assert!((start.x - strip.x).abs() < 0.001, "{start:?}");
 
     // At the end only the start has.
-    driven.context.event(Event::Scroll {
-        delta_x: 0.0,
-        delta_y: 100_000.0,
-    });
+    driven.context.event(Event::scroll(0.0, 100_000.0));
     driven.frame();
     assert!(button_shown(&driven.context, &START));
     assert!(!button_shown(&driven.context, &END));
@@ -794,8 +787,8 @@ fn a_press_held_on_a_scroll_button_repeats_like_a_scrollbar_track() {
     };
     at(&mut driven, 1000);
     let point = center(&driven.context, &END);
-    driven.context.event(Event::PointerMoved(point));
-    driven.context.event(Event::PointerDown);
+    driven.context.event(Event::pointer_moved(point));
+    driven.context.event(Event::pointer_down());
     driven.frame();
     let once = first_tab_x(&driven.context);
     assert!(once < bounds(&driven.context, &["tabs", "$strip"]).x);
@@ -817,7 +810,7 @@ fn a_press_held_on_a_scroll_button_repeats_like_a_scrollbar_track() {
         first_tab_x(&driven.context) < twice,
         "then at a steady interval"
     );
-    driven.context.event(Event::PointerUp);
+    driven.context.event(Event::pointer_up());
     assert_eq!(driven.context.next_wake(), None);
     let held = first_tab_x(&driven.context);
     at(&mut driven, 5000);
@@ -826,8 +819,8 @@ fn a_press_held_on_a_scroll_button_repeats_like_a_scrollbar_track() {
 
     // It stops where the button goes away: the end of the strip.
     let point = center(&driven.context, &END);
-    driven.context.event(Event::PointerMoved(point));
-    driven.context.event(Event::PointerDown);
+    driven.context.event(Event::pointer_moved(point));
+    driven.context.event(Event::pointer_down());
     for step in 0..60 {
         at(&mut driven, 6000 + step * 50);
     }

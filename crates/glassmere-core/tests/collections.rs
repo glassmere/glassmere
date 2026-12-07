@@ -186,11 +186,11 @@ fn pointer_capture_survives_the_intervening_frame_and_keyboard_events_accumulate
     let mut driven = Driven::new(ROOT, lists(1000), list_view);
     driven
         .context
-        .event(Event::PointerMoved(Point { x: 15.0, y: 75.0 }));
-    driven.context.event(Event::PointerDown);
+        .event(Event::pointer_moved(Point { x: 15.0, y: 75.0 }));
+    driven.context.event(Event::pointer_down());
     driven.frame();
     assert!(driven.context.captured().is_some());
-    driven.context.event(Event::PointerUp);
+    driven.context.event(Event::pointer_up());
     driven.frame();
     assert_eq!(driven.state().list.selected(), Some(ItemId(2)));
     for _ in 0..7 {
@@ -200,11 +200,8 @@ fn pointer_capture_survives_the_intervening_frame_and_keyboard_events_accumulate
     assert_eq!(driven.state().list.selected(), Some(ItemId(9)));
     driven
         .context
-        .event(Event::PointerMoved(Point { x: 15.0, y: 75.0 }));
-    driven.context.event(Event::Scroll {
-        delta_x: 0.0,
-        delta_y: 450.0,
-    });
+        .event(Event::pointer_moved(Point { x: 15.0, y: 75.0 }));
+    driven.context.event(Event::scroll(0.0, 450.0));
     driven.frame();
     assert!(driven.context.find(&["list", "item-12"]).is_none());
     assert!(driven.context.find(&["list", "item-13"]).is_some());
@@ -520,12 +517,12 @@ fn a_press_in_a_partly_visible_list_selects_the_row_and_leaves_the_page_where_it
     let mut driven = Driven::new(ROOT, lists(10), cut_off_list);
     let page = driven.context.find(&["page"]).unwrap();
     let at = center(&driven.context, &CUT_OFF_ROW);
-    driven.context.event(Event::PointerMoved(at));
+    driven.context.event(Event::pointer_moved(at));
     let offset = |driven: &Driven<Lists>| driven.context.node(page).unwrap().scroll.unwrap().offset;
-    driven.context.event(Event::PointerDown);
+    driven.context.event(Event::pointer_down());
     driven.frame();
     assert_eq!(offset(&driven), 0.0, "the press moved the page");
-    driven.context.event(Event::PointerUp);
+    driven.context.event(Event::pointer_up());
     driven.frame();
     assert_eq!(offset(&driven), 0.0, "the release moved the page");
     assert_eq!(driven.state().list.selected(), Some(ItemId(3)));

@@ -306,7 +306,7 @@ impl Context {
     /// in `handle_event`.
     pub(super) fn collection_event(&mut self, event: &Event) -> Option<bool> {
         match event {
-            Event::PointerDown | Event::PointerDownWithShift => {
+            Event::PointerDown { .. } => {
                 let point = self.pointer.position?;
                 let id = self.hit_test(point)?;
                 let node = &self.nodes[&id];
@@ -337,7 +337,7 @@ impl Context {
                     return Some(true);
                 }
             }
-            Event::PointerUp => return self.collection_pointer_up(),
+            Event::PointerUp { .. } => return self.collection_pointer_up(),
             Event::KeyDown { key, shift, .. }
                 if matches!(key, Key::Enter | Key::Tab | Key::Escape)
                     && self.popup.is_none()

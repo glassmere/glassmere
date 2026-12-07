@@ -642,9 +642,9 @@ fn clicking_a_disclosure_sends_select_and_expand() {
         x: bounds.x + 4.0,
         y: bounds.y + bounds.height / 2.0,
     };
-    harness.event(Event::PointerMoved(at));
-    harness.event(Event::PointerDown);
-    harness.event(Event::PointerUp);
+    harness.event(Event::pointer_moved(at));
+    harness.event(Event::pointer_down());
+    harness.event(Event::pointer_up());
     harness.run();
 
     assert_eq!(

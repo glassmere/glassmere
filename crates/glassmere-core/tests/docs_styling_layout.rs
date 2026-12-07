@@ -271,12 +271,12 @@ fn a_click_on_a_node_that_is_not_focusable_takes_focus_away_like_a_click_on_noth
     context.action(before, Action::Focus);
     assert_eq!(context.focused(), Some(before));
     let quiet = bounds(&context, &["quiet"]);
-    context.event(Event::PointerMoved(Point {
+    context.event(Event::pointer_moved(Point {
         x: quiet.x + quiet.width / 2.0,
         y: quiet.y + quiet.height / 2.0,
     }));
-    context.event(Event::PointerDown);
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_down());
+    context.event(Event::pointer_up());
     assert_eq!(context.focused(), None);
 }
 

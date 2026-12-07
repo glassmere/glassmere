@@ -185,10 +185,7 @@ impl Context {
         // A press, a scroll and losing the window end every tooltip.
         if matches!(
             event,
-            Event::PointerDown
-                | Event::PointerDownWithShift
-                | Event::FocusLost
-                | Event::Scroll { .. }
+            Event::PointerDown { .. } | Event::FocusLost | Event::Scroll { .. }
         ) {
             self.hover_since = None;
             self.focus.since = None;
@@ -202,7 +199,7 @@ impl Context {
             return;
         }
         // Only movement re-arms the dwell; a release over the same widget does not.
-        if !matches!(event, Event::PointerMoved(_)) {
+        if !matches!(event, Event::PointerMoved { .. }) {
             return;
         }
         // Inside an editor the text under the pointer changes as it moves.
