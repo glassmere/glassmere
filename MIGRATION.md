@@ -27,6 +27,7 @@ Then `cargo check` and look the compiler's message up in this table.
 | `no method named rope` / `state_mut`, or `no field changed` on `RichEditorResponse` | [6](#6-removed) |
 | `unresolved import glassmere::syntax` or `glassmere::fluent`, or `could not find syntax in glassmere`, with a note that the item is gated behind a feature | [9](#9-three-features-are-no-longer-on-by-default) |
 | `no method named switch` (or `radio`, `progress`, `spinner`, `collapsible`, `checkbox`, `slider`, `range_slider`, `color_picker`, `color_button`, `calendar`, `date_picker`, `date_input`, `time_input`) `found for mutable reference &mut Ui`, with a note that `UiWidgets` is implemented but not in scope | [10](#10-widgets-are-methods-of-uiwidgets) |
+| `expected value, found struct variant Event::PointerDown` (or `PointerUp`, `PointerMoved`, `Scroll`), `no variant named PointerDownWithShift`, or `expected tuple struct or tuple variant, found struct variant UiEvent::PointerDown` | [11](#11-pointer-events-carry-the-button-and-the-modifiers) |
 | Nothing: a test or a screenshot differs | [7](#7-behaviour-that-changed-without-an-error) |
 
 ## 1. `match` on an enum needs a `_` arm
@@ -250,6 +251,39 @@ use glassmere::UiWidgets;
 ```
 
 `use glassmere::*;` brings it in too. The builders keep their paths through the facade (`glassmere::Switch`, `glassmere::Checkbox`, `glassmere::ColorPicker`). Code that depends on `glassmere-core` without the facade, such as firmware, adds `glassmere-widgets` beside it and imports `glassmere_widgets::UiWidgets`.
+
+## 11. Pointer events carry the button and the modifiers
+
+`Event::PointerMoved`, `PointerDown`, `PointerUp` and `Scroll`, and the `UiEvent`s an event area or a widget of your own hears, now carry the `Modifiers` held (Ctrl, Alt, Shift, super), and a press or release carries its `PointerButton` too. `Event::PointerDownWithShift` is gone: it is `PointerDown` with `modifiers.shift` set. Constructing them (a test, a host of your own) takes the new fields, or the shorthands for the primary button and no modifiers. Matching on them names the fields, and a handler that acts on a press or release names the button.
+
+```rust
+// 0.1.9: Event::PointerMoved(point), Event::PointerDown, Event::PointerUp,
+// and Event::PointerDownWithShift for a press with Shift held.
+let sent = vec![
+    Event::pointer_moved(point),
+    Event::pointer_down(),
+    Event::PointerDown {
+        button: PointerButton::Middle,
+        modifiers: Modifiers {
+            control: true,
+            ..Modifiers::default()
+        },
+    },
+    Event::pointer_up(),
+];
+// 0.1.9: UiEvent::PointerUp(at)
+let clicked = match heard {
+    // Name the button, or a middle click counts as a click too.
+    UiEvent::PointerUp {
+        position,
+        button: PointerButton::Primary,
+        ..
+    } => Some(position),
+    _ => None,
+};
+```
+
+Nothing but the primary button presses, focuses or clicks a widget, as before. What changed is who hears the others: the winit host now sends the middle button, Back, Forward and the secondary button as presses and releases that reach event areas and widgets of your own (`Event::ContextMenu` follows the secondary release as it did). A handler that matched `PointerDown { .. }` or `PointerUp { .. }` without a button now reacts to a middle click, so give it `button: PointerButton::Primary`. `Event::Scroll { delta_x, delta_y }` is `Event::scroll(delta_x, delta_y)` or takes a `modifiers` field. `Harness::click_with(id, button, modifiers)` clicks with a button and modifiers in a test.
 
 ## What 0.2 left alone
 
