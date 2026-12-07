@@ -76,10 +76,72 @@ fn main() {
     }
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "to be split, see docs/architecture.md"
-)]
+/// A glyph from the line after `ENCODING` to its `ENDCHAR`.
+fn read_glyph(lines: &mut std::str::Lines<'_>) -> Result<Glyph, String> {
+    let mut glyph = Glyph {
+        width: 0,
+        height: 0,
+        x: 0,
+        y: 0,
+        advance: 0,
+        rows: Vec::new(),
+    };
+    let mut in_bitmap = false;
+    for line in lines.by_ref() {
+        let mut tokens = line.split_whitespace();
+        let first = tokens.next();
+        match first {
+            Some("ENDCHAR") => break,
+            Some(hex) if in_bitmap => {
+                let bytes = (0..hex.len() / 2)
+                    .map(|at| u8::from_str_radix(&hex[at * 2..at * 2 + 2], 16))
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(|_| format!("bad bitmap row {hex:?}"))?;
+                glyph.rows.push(bytes);
+            }
+            Some("DWIDTH") => glyph.advance = number(tokens.next())?,
+            Some("BBX") => {
+                glyph.width = number(tokens.next())?;
+                glyph.height = number(tokens.next())?;
+                glyph.x = number(tokens.next())?;
+                glyph.y = number(tokens.next())?;
+            }
+            Some("BITMAP") => in_bitmap = true,
+            _ => {}
+        }
+    }
+    Ok(glyph)
+}
+
+/// The cell of a glyph: its bitmap placed on the baseline, one bit a pixel.
+fn blit(
+    glyph: &Glyph,
+    cell_width: i32,
+    cell_height: i32,
+    ascent: i32,
+    row_bytes: usize,
+) -> Vec<u8> {
+    let mut cell = vec![0u8; row_bytes * cell_height as usize];
+    let top = ascent - (glyph.y + glyph.height);
+    for (row, bits) in glyph.rows.iter().enumerate() {
+        let cell_row = top + row as i32;
+        if !(0..cell_height).contains(&cell_row) {
+            continue;
+        }
+        for column in 0..glyph.width {
+            let set = bits
+                .get(column as usize / 8)
+                .is_some_and(|byte| byte & (0x80 >> (column % 8)) != 0);
+            let cell_column = glyph.x + column;
+            if set && (0..cell_width).contains(&cell_column) {
+                cell[cell_row as usize * row_bytes + cell_column as usize / 8] |=
+                    0x80 >> (cell_column % 8);
+            }
+        }
+    }
+    cell
+}
+
 fn convert(input: &str, out_dir: &str, name: &str, ranges: &str) -> Result<(), String> {
     let wanted = parse_ranges(ranges)?;
     let source = fs::read_to_string(input).map_err(|error| format!("{input}: {error}"))?;
@@ -100,38 +162,7 @@ fn convert(input: &str, out_dir: &str, name: &str, ranges: &str) -> Result<(), S
             Some("FONT_ASCENT") => ascent = Some(number(tokens.next())?),
             Some("ENCODING") => {
                 let code = number(tokens.next())?;
-                let mut glyph = Glyph {
-                    width: 0,
-                    height: 0,
-                    x: 0,
-                    y: 0,
-                    advance: 0,
-                    rows: Vec::new(),
-                };
-                let mut in_bitmap = false;
-                for line in lines.by_ref() {
-                    let mut tokens = line.split_whitespace();
-                    let first = tokens.next();
-                    match first {
-                        Some("ENDCHAR") => break,
-                        Some(hex) if in_bitmap => {
-                            let bytes = (0..hex.len() / 2)
-                                .map(|at| u8::from_str_radix(&hex[at * 2..at * 2 + 2], 16))
-                                .collect::<Result<Vec<_>, _>>()
-                                .map_err(|_| format!("bad bitmap row {hex:?}"))?;
-                            glyph.rows.push(bytes);
-                        }
-                        Some("DWIDTH") => glyph.advance = number(tokens.next())?,
-                        Some("BBX") => {
-                            glyph.width = number(tokens.next())?;
-                            glyph.height = number(tokens.next())?;
-                            glyph.x = number(tokens.next())?;
-                            glyph.y = number(tokens.next())?;
-                        }
-                        Some("BITMAP") => in_bitmap = true,
-                        _ => {}
-                    }
-                }
+                let glyph = read_glyph(&mut lines)?;
                 if let Ok(code) = u32::try_from(code)
                     && wanted.contains(&code)
                 {
@@ -155,24 +186,7 @@ fn convert(input: &str, out_dir: &str, name: &str, ranges: &str) -> Result<(), S
             skipped += 1;
             continue;
         }
-        let mut cell = vec![0u8; row_bytes * cell_height as usize];
-        let top = ascent - (glyph.y + glyph.height);
-        for (row, bits) in glyph.rows.iter().enumerate() {
-            let cell_row = top + row as i32;
-            if !(0..cell_height).contains(&cell_row) {
-                continue;
-            }
-            for column in 0..glyph.width {
-                let set = bits
-                    .get(column as usize / 8)
-                    .is_some_and(|byte| byte & (0x80 >> (column % 8)) != 0);
-                let cell_column = glyph.x + column;
-                if set && (0..cell_width).contains(&cell_column) {
-                    cell[cell_row as usize * row_bytes + cell_column as usize / 8] |=
-                        0x80 >> (cell_column % 8);
-                }
-            }
-        }
+        let cell = blit(glyph, cell_width, cell_height, ascent, row_bytes);
         let index = data.len() / (row_bytes * cell_height as usize);
         match runs.last_mut() {
             Some(run) if run.1 + 1 == *code => run.1 = *code,

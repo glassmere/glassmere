@@ -3291,3 +3291,217 @@ glassmere-syntax   fn SyntectHighlighter::themes() -> Vec<&'static str>
 glassmere-syntax   fn SyntectHighlighter::with_theme(language: &str, theme: &str) -> Option<Self> #[must_use]
 glassmere-syntax impl Highlighter for SyntectHighlighter
 glassmere-syntax struct SyntectHighlighter (private fields)
+glassmere-embedded   const FontSet::BUILTIN: Self
+glassmere-embedded   const fn BitmapFont::ascent(&self) -> u32 #[must_use]
+glassmere-embedded   const fn BitmapFont::height(&self) -> u32 #[must_use]
+glassmere-embedded   const fn BitmapFont::new(width: u8, height: u8, ascent: u8, ranges: &'static [GlyphRange], data: &'static [u8]) -> Self #[must_use]
+glassmere-embedded   const fn BitmapFont::width(&self) -> u32 #[must_use]
+glassmere-embedded   const fn EmbeddedMeasurer::new(fonts: FontSet) -> Self #[must_use]
+glassmere-embedded   const fn FontFace::ascent(&self) -> u32 #[must_use]
+glassmere-embedded   const fn FontFace::height(&self) -> u32 #[must_use]
+glassmere-embedded   const fn FontFace::new(regular: &'static BitmapFont, bold: Option<&'static BitmapFont>) -> Self #[must_use]
+glassmere-embedded   const fn FontFace::width(&self) -> u32 #[must_use]
+glassmere-embedded   const fn FontSet::faces(&self) -> &'static [FontFace] #[must_use]
+glassmere-embedded   const fn FontSet::new(faces: &'static [FontFace]) -> Self #[must_use]
+glassmere-embedded   const fn GlyphRange::new(first: u32, last: u32, index: u32) -> Self #[must_use]
+glassmere-embedded   field EmbeddedRenderer::options: RenderOptions
+glassmere-embedded   field Gray8::0: u8
+glassmere-embedded   field Mono::0: bool
+glassmere-embedded   field RenderOptions::image_filter: ImageFilter
+glassmere-embedded   field RenderOptions::shadows: bool
+glassmere-embedded   field Rgb565::0: u16
+glassmere-embedded   field Rgb888::0: [u8; 3]
+glassmere-embedded   field Xrgb8888::0: u32
+glassmere-embedded   fn BitmapFont::data_len(&self) -> usize #[must_use]
+glassmere-embedded   fn BitmapFont::glyph(&self, ch: char) -> Option<&'static [u8]> #[must_use]
+glassmere-embedded   fn EmbeddedRenderer::measurer(&self) -> EmbeddedMeasurer #[must_use]
+glassmere-embedded   fn EmbeddedRenderer::new(fonts: FontSet, options: RenderOptions) -> Self #[must_use]
+glassmere-embedded   fn EmbeddedRenderer::render<P: Pixel>(&mut self, scene: &Scene, target: &mut Framebuffer<'_, P>, clear: Option<Color>)
+glassmere-embedded   fn EmbeddedRenderer::render_damage<P: Pixel>(&mut self, scene: &Scene, target: &mut Framebuffer<'_, P>, damage: Rect, clear: Option<Color>)
+glassmere-embedded   fn EmbeddedUi::animating(&self) -> bool #[cfg(feature = "ui")] [impl<A: App> EmbeddedUi<A>]
+glassmere-embedded   fn EmbeddedUi::app(&self) -> &A #[cfg(feature = "ui")] [impl<A: App> EmbeddedUi<A>]
+glassmere-embedded   fn EmbeddedUi::app_mut(&mut self) -> &mut A #[cfg(feature = "ui")] [impl<A: App> EmbeddedUi<A>]
+glassmere-embedded   fn EmbeddedUi::context(&mut self) -> &mut Context #[cfg(feature = "ui")] [impl<A: App> EmbeddedUi<A>]
+glassmere-embedded   fn EmbeddedUi::damage(&self) -> &[Rect] #[cfg(feature = "ui")] [impl<A: App> EmbeddedUi<A>]
+glassmere-embedded   fn EmbeddedUi::drag(&mut self, x: f32, y: f32) #[cfg(feature = "ui")] [impl<A: App> EmbeddedUi<A>]
+glassmere-embedded   fn EmbeddedUi::event(&mut self, event: Event) #[cfg(feature = "ui")] [impl<A: App> EmbeddedUi<A>]
+glassmere-embedded   fn EmbeddedUi::new(app: A, width: u32, height: u32) -> Self #[cfg(feature = "ui")] [impl<A: App> EmbeddedUi<A>]
+glassmere-embedded   fn EmbeddedUi::next_wake(&self) -> Option<Duration> #[cfg(feature = "ui")] [impl<A: App> EmbeddedUi<A>]
+glassmere-embedded   fn EmbeddedUi::presented(&mut self) #[cfg(feature = "ui")] [impl<A: App> EmbeddedUi<A>]
+glassmere-embedded   fn EmbeddedUi::press(&mut self, x: f32, y: f32) #[cfg(feature = "ui")] [impl<A: App> EmbeddedUi<A>]
+glassmere-embedded   fn EmbeddedUi::release(&mut self) #[cfg(feature = "ui")] [impl<A: App> EmbeddedUi<A>]
+glassmere-embedded   fn EmbeddedUi::render<P: Pixel>(&mut self, target: &mut Framebuffer<'_, P>) #[cfg(feature = "ui")] [impl<A: App> EmbeddedUi<A>]
+glassmere-embedded   fn EmbeddedUi::render_damage<P: Pixel>(&mut self, target: &mut Framebuffer<'_, P>) #[cfg(feature = "ui")] [impl<A: App> EmbeddedUi<A>]
+glassmere-embedded   fn EmbeddedUi::send(&mut self, message: A::Message) #[cfg(feature = "ui")] [impl<A: App> EmbeddedUi<A>]
+glassmere-embedded   fn EmbeddedUi::update(&mut self, now: Duration) -> bool #[cfg(feature = "ui")] [impl<A: App> EmbeddedUi<A>]
+glassmere-embedded   fn EmbeddedUi::with_renderer(app: A, width: u32, height: u32, renderer: EmbeddedRenderer) -> Self #[cfg(feature = "ui")] [impl<A: App> EmbeddedUi<A>]
+glassmere-embedded   fn FontFace::glyph(&self, ch: char, bold: bool) -> Option<&'static [u8]> #[must_use]
+glassmere-embedded   fn FontSet::face_for(&self, font_size: f32) -> &'static FontFace #[must_use]
+glassmere-embedded   fn Framebuffer::at(mut self, x: i32, y: i32) -> Self #[must_use] [impl<'a, P: Pixel> Framebuffer<'a, P>]
+glassmere-embedded   fn Framebuffer::bounds(&self) -> Rect #[must_use] [impl<'a, P: Pixel> Framebuffer<'a, P>]
+glassmere-embedded   fn Framebuffer::height(&self) -> u32 #[must_use] [impl<'a, P: Pixel> Framebuffer<'a, P>]
+glassmere-embedded   fn Framebuffer::new(pixels: &'a mut [P], width: u32, height: u32) -> Self [impl<'a, P: Pixel> Framebuffer<'a, P>]
+glassmere-embedded   fn Framebuffer::origin(&self) -> [i32; 2] #[must_use] [impl<'a, P: Pixel> Framebuffer<'a, P>]
+glassmere-embedded   fn Framebuffer::pixel(&self, x: i32, y: i32) -> Option<P> #[must_use] [impl<'a, P: Pixel> Framebuffer<'a, P>]
+glassmere-embedded   fn Framebuffer::pixels(&self) -> &[P] #[must_use] [impl<'a, P: Pixel> Framebuffer<'a, P>]
+glassmere-embedded   fn Framebuffer::pixels_mut(&mut self) -> &mut [P] [impl<'a, P: Pixel> Framebuffer<'a, P>]
+glassmere-embedded   fn Framebuffer::row(&self, row: u32) -> &[P] #[must_use] [impl<'a, P: Pixel> Framebuffer<'a, P>]
+glassmere-embedded   fn Framebuffer::set_origin(&mut self, x: i32, y: i32) [impl<'a, P: Pixel> Framebuffer<'a, P>]
+glassmere-embedded   fn Framebuffer::stride(&self) -> u32 #[must_use] [impl<'a, P: Pixel> Framebuffer<'a, P>]
+glassmere-embedded   fn Framebuffer::width(&self) -> u32 #[must_use] [impl<'a, P: Pixel> Framebuffer<'a, P>]
+glassmere-embedded   fn Framebuffer::with_stride(pixels: &'a mut [P], width: u32, height: u32, stride: u32) -> Self [impl<'a, P: Pixel> Framebuffer<'a, P>]
+glassmere-embedded   fn Pixel::from_rgb(rgb: [u8; 3]) -> Self
+glassmere-embedded   fn Pixel::to_rgb(self) -> [u8; 3]
+glassmere-embedded   variant ImageFilter::Bilinear
+glassmere-embedded   variant ImageFilter::Nearest
+glassmere-embedded enum ImageFilter #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+glassmere-embedded impl Default for FontSet
+glassmere-embedded impl Default for RenderOptions
+glassmere-embedded impl Pixel for Gray8
+glassmere-embedded impl Pixel for Mono
+glassmere-embedded impl Pixel for Rgb565
+glassmere-embedded impl Pixel for Rgb888
+glassmere-embedded impl Pixel for Xrgb8888
+glassmere-embedded impl TextMeasurer for EmbeddedMeasurer
+glassmere-embedded struct BitmapFont #[derive(Debug)] (private fields)
+glassmere-embedded struct EmbeddedMeasurer #[derive(Clone, Copy, Debug, Default)] (private fields)
+glassmere-embedded struct EmbeddedRenderer #[derive(Default)] (private fields)
+glassmere-embedded struct EmbeddedUi<A: App> #[cfg(feature = "ui")] (private fields)
+glassmere-embedded struct FontFace #[derive(Clone, Copy, Debug)] (private fields)
+glassmere-embedded struct FontSet #[derive(Clone, Copy, Debug)] (private fields)
+glassmere-embedded struct Framebuffer<'a, P: Pixel> (private fields)
+glassmere-embedded struct GlyphRange #[derive(Clone, Copy, Debug, Eq, PartialEq)] (private fields)
+glassmere-embedded struct Gray8 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)] #[repr(transparent)]
+glassmere-embedded struct Mono #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)] #[repr(transparent)]
+glassmere-embedded struct RenderOptions #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+glassmere-embedded struct Rgb565 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)] #[repr(transparent)]
+glassmere-embedded struct Rgb888 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)] #[repr(transparent)]
+glassmere-embedded struct Xrgb8888 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)] #[repr(transparent)]
+glassmere-embedded trait Pixel: Copy
+glassmere-embedded use BitmapFont = font::BitmapFont
+glassmere-embedded use EmbeddedMeasurer = text::EmbeddedMeasurer
+glassmere-embedded use EmbeddedRenderer = renderer::EmbeddedRenderer
+glassmere-embedded use EmbeddedUi = ui::EmbeddedUi #[cfg(feature = "ui")]
+glassmere-embedded use FontFace = font::FontFace
+glassmere-embedded use FontSet = font::FontSet
+glassmere-embedded use Framebuffer = framebuffer::Framebuffer
+glassmere-embedded use GlyphRange = font::GlyphRange
+glassmere-embedded use Gray8 = pixel::Gray8
+glassmere-embedded use ImageFilter = renderer::ImageFilter
+glassmere-embedded use Mono = pixel::Mono
+glassmere-embedded use Pixel = pixel::Pixel
+glassmere-embedded use RenderOptions = renderer::RenderOptions
+glassmere-embedded use Rgb565 = pixel::Rgb565
+glassmere-embedded use Rgb888 = pixel::Rgb888
+glassmere-embedded use Xrgb8888 = pixel::Xrgb8888
+glassmere-markup   field Element::body: Option<Range<usize>>
+glassmere-markup   field Element::children: Vec<Node>
+glassmere-markup   field Element::class: Option<String>
+glassmere-markup   field Element::id: usize
+glassmere-markup   field Element::kind: String
+glassmere-markup   field Element::line: usize
+glassmere-markup   field Element::properties: Vec<Property>
+glassmere-markup   field Element::span: Range<usize>
+glassmere-markup   field Element::text: Option<Text>
+glassmere-markup   field For::body: Vec<Node>
+glassmere-markup   field For::index: Option<String>
+glassmere-markup   field For::item: String
+glassmere-markup   field For::line: usize
+glassmere-markup   field For::list: String
+glassmere-markup   field For::span: Range<usize>
+glassmere-markup   field If::condition: String
+glassmere-markup   field If::line: usize
+glassmere-markup   field If::otherwise: Vec<Node>
+glassmere-markup   field If::span: Range<usize>
+glassmere-markup   field If::then: Vec<Node>
+glassmere-markup   field MarkupError::column: usize
+glassmere-markup   field MarkupError::line: usize
+glassmere-markup   field MarkupError::message: String
+glassmere-markup   field MarkupEvent::args: Vec<Value>
+glassmere-markup   field MarkupEvent::bind: Option<String>
+glassmere-markup   field MarkupEvent::name: String
+glassmere-markup   field MarkupEvent::value: Value
+glassmere-markup   field Property::line: usize
+glassmere-markup   field Property::name: String
+glassmere-markup   field Property::span: Range<usize>
+glassmere-markup   field Property::value: String
+glassmere-markup   field Property::value_span: Range<usize>
+glassmere-markup   field ShowOptions::base_dir: Option<PathBuf>
+glassmere-markup   field ShowOptions::selected: Option<usize>
+glassmere-markup   field Text::raw: String
+glassmere-markup   field Text::span: Range<usize>
+glassmere-markup   fn LiveMarkup::error(&self) -> Option<MarkupError>
+glassmere-markup   fn LiveMarkup::markup(&self) -> Option<Arc<Markup>>
+glassmere-markup   fn LiveMarkup::new(path: impl Into<PathBuf>) -> Self
+glassmere-markup   fn LiveMarkup::path(&self) -> &Path
+glassmere-markup   fn LiveMarkup::refresh<M: 'static>(&self, ui: &mut Ui<'_, M>) #[track_caller]
+glassmere-markup   fn LiveMarkup::show<M: 'static>(&self, ui: &mut Ui<'_, M>, values: &Values, on: impl Fn(MarkupEvent) -> M + 'static) #[track_caller]
+glassmere-markup   fn LiveMarkup::show_with<M: 'static>(&self, ui: &mut Ui<'_, M>, values: &Values, options: &ShowOptions, on: impl Fn(MarkupEvent) -> M + 'static) #[track_caller]
+glassmere-markup   fn Markup::defaults(&self) -> &Values #[must_use]
+glassmere-markup   fn Markup::element(&self, id: usize) -> Option<&Element> #[must_use]
+glassmere-markup   fn Markup::nodes(&self) -> &[Node] #[must_use]
+glassmere-markup   fn Markup::parse(source: &str) -> Result<Self, MarkupError>
+glassmere-markup   fn Markup::pick(context: &Context, position: glassmere_scene::Point) -> Option<usize>
+glassmere-markup   fn Markup::references(&self) -> BTreeSet<String> #[must_use]
+glassmere-markup   fn Markup::show<M: 'static>(&self, ui: &mut Ui<'_, M>, values: &Values, on: impl Fn(MarkupEvent) -> M + 'static) #[track_caller]
+glassmere-markup   fn Markup::show_with<M: 'static>(&self, ui: &mut Ui<'_, M>, values: &Values, options: &ShowOptions, on: impl Fn(MarkupEvent) -> M + 'static) #[track_caller]
+glassmere-markup   fn ShowOptions::base_dir(mut self, directory: impl Into<PathBuf>) -> Self
+glassmere-markup   fn ShowOptions::selected(mut self, element: Option<usize>) -> Self
+glassmere-markup   fn Value::field(&self, name: &str) -> Option<&Value> #[must_use]
+glassmere-markup   fn Value::list(&self) -> &[Value] #[must_use]
+glassmere-markup   fn Value::number(&self) -> Option<f64> #[must_use]
+glassmere-markup   fn Value::record<N: Into<String>, V: Into<Value>>(fields: impl IntoIterator<Item = (N, V)>) -> Self
+glassmere-markup   fn Value::truthy(&self) -> bool #[must_use]
+glassmere-markup   fn Values::apply(&mut self, event: &MarkupEvent) -> bool
+glassmere-markup   fn Values::fill_from(&mut self, other: &Values)
+glassmere-markup   fn Values::get(&self, path: &str) -> Option<&Value> #[must_use]
+glassmere-markup   fn Values::iter(&self) -> impl Iterator<Item = (&str, &Value)>
+glassmere-markup   fn Values::new() -> Self #[must_use]
+glassmere-markup   fn Values::set(&mut self, path: &str, value: impl Into<Value>) -> &mut Self
+glassmere-markup   variant Node::Element(Element)
+glassmere-markup   variant Node::For(For)
+glassmere-markup   variant Node::If(If)
+glassmere-markup   variant Value::Bool(bool)
+glassmere-markup   variant Value::List(Vec<Value>)
+glassmere-markup   variant Value::None
+glassmere-markup   variant Value::Number(f64)
+glassmere-markup   variant Value::Record(BTreeMap<String, Value>)
+glassmere-markup   variant Value::Text(String)
+glassmere-markup enum Node #[derive(Clone, Debug)] #[non_exhaustive]
+glassmere-markup enum Value #[derive(Clone, Debug, Default, PartialEq)]
+glassmere-markup impl From<&str> for Value
+glassmere-markup impl From<String> for Value
+glassmere-markup impl From<bool> for Value
+glassmere-markup impl From<f32> for Value
+glassmere-markup impl From<f64> for Value
+glassmere-markup impl From<i32> for Value
+glassmere-markup impl From<i64> for Value
+glassmere-markup impl From<u32> for Value
+glassmere-markup impl From<u64> for Value
+glassmere-markup impl From<usize> for Value
+glassmere-markup impl fmt::Display for Value
+glassmere-markup impl std::error::Error for MarkupError
+glassmere-markup impl std::fmt::Display for MarkupError
+glassmere-markup impl<T: Into<Value>> From<Option<T>> for Value
+glassmere-markup impl<T: Into<Value>> From<Vec<T>> for Value
+glassmere-markup struct Element #[derive(Clone, Debug)] #[non_exhaustive] (private fields)
+glassmere-markup struct For #[derive(Clone, Debug)] #[non_exhaustive] (private fields)
+glassmere-markup struct If #[derive(Clone, Debug)] #[non_exhaustive] (private fields)
+glassmere-markup struct LiveMarkup #[derive(Debug)] (private fields)
+glassmere-markup struct Markup #[derive(Clone, Debug)] (private fields)
+glassmere-markup struct MarkupError #[derive(Clone, Debug, Eq, PartialEq)]
+glassmere-markup struct MarkupEvent #[derive(Clone, Debug, Default, PartialEq)]
+glassmere-markup struct Property #[derive(Clone, Debug)] #[non_exhaustive] (private fields)
+glassmere-markup struct ShowOptions #[derive(Clone, Debug, Default)] #[non_exhaustive] #[must_use]
+glassmere-markup struct Text #[derive(Clone, Debug)] #[non_exhaustive] (private fields)
+glassmere-markup struct Values #[derive(Clone, Debug, Default, PartialEq)] (private fields)
+glassmere-markup use Element = ast::Element
+glassmere-markup use For = ast::For
+glassmere-markup use If = ast::If
+glassmere-markup use LiveMarkup = live::LiveMarkup
+glassmere-markup use MarkupEvent = value::MarkupEvent
+glassmere-markup use Node = ast::Node
+glassmere-markup use Property = ast::Property
+glassmere-markup use Text = ast::Text
+glassmere-markup use Value = value::Value
+glassmere-markup use Values = value::Values

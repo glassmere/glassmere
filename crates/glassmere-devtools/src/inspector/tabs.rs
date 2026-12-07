@@ -6,7 +6,7 @@ use super::details::details;
 use super::rows::{EventRows, FrameRows, Rows};
 use super::{ACCENT, Inspector, InspectorMsg, MUTED};
 use crate::model::{InspectorModel, Tab};
-use crate::record::{FrameRecord, millis};
+use crate::record::{FrameRecord, GpuSnapshot, millis};
 use glassmere_core::{Button, Label};
 use glassmere_core::{Length, NodeId, StateKind, Style, TextWrap, Ui, VirtualListOptions};
 use glassmere_scene::{Affine, Color};
@@ -478,10 +478,6 @@ fn bar_row(
     });
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "to be split, see docs/architecture.md"
-)]
 pub(super) fn gpu_tab(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, mono: &Style) {
     let muted = Style {
         font_size: Some(13.0),
@@ -511,6 +507,24 @@ pub(super) fn gpu_tab(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, mon
         });
         return;
     }
+    gpu_time(ui, model, gpu, &muted);
+    ui.keyed("counters", |ui| {
+        ui.label(format!(
+            "{} draw calls  ·  {} quads  ·  {} text batches  ·  {} render passes",
+            gpu.draw_calls, gpu.quads, gpu.text_batches, gpu.render_passes
+        ));
+    });
+    gpu_passes(ui, gpu, mono, &muted);
+    gpu_memory(ui, gpu, mono, muted);
+}
+
+/// The GPU frame time, or why there is none.
+fn gpu_time(
+    ui: &mut Ui<'_, InspectorMsg>,
+    model: &InspectorModel,
+    gpu: &GpuSnapshot,
+    muted: &Style,
+) {
     let timed: Vec<Duration> = model.frames.iter().filter_map(|frame| frame.gpu).collect();
     if gpu.timestamps {
         let average =
@@ -536,12 +550,10 @@ pub(super) fn gpu_tab(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, mon
         });
         ui.keyed("time", |ui| ui.label(note));
     }
-    ui.keyed("counters", |ui| {
-        ui.label(format!(
-            "{} draw calls  ·  {} quads  ·  {} text batches  ·  {} render passes",
-            gpu.draw_calls, gpu.quads, gpu.text_batches, gpu.render_passes
-        ));
-    });
+}
+
+/// The bars of the passes of the last timed frame.
+fn gpu_passes(ui: &mut Ui<'_, InspectorMsg>, gpu: &GpuSnapshot, mono: &Style, muted: &Style) {
     if !gpu.passes.is_empty() {
         ui.keyed("passes-title", |ui| {
             ui.label(Label::new("Passes of the last timed frame").style(muted.clone()));
@@ -569,6 +581,10 @@ pub(super) fn gpu_tab(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, mon
             );
         });
     }
+}
+
+/// The bars of the GPU memory by category, and what the driver reports.
+fn gpu_memory(ui: &mut Ui<'_, InspectorMsg>, gpu: &GpuSnapshot, mono: &Style, muted: Style) {
     let total = gpu.memory_total();
     ui.keyed("memory-title", |ui| {
         ui.label(
