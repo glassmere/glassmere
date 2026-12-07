@@ -264,6 +264,18 @@ fn equal_toasts_restart_instead_of_stacking_and_only_four_show_at_once() {
 }
 
 #[test]
+fn a_duration_too_long_for_the_clock_never_runs_out() {
+    for duration in [Duration::MAX, Duration::from_secs(u64::MAX)] {
+        let mut h = Host::new(Toasts::default(), ROOT);
+        h.context
+            .push_toast(Toast::new("Forever").duration(duration));
+        h.at(10);
+        h.at(3_600_000);
+        assert_eq!(texts(&h.context), ["Forever"], "{duration:?}");
+    }
+}
+
+#[test]
 fn other_threads_raise_toasts_through_a_sender_that_wakes_the_window() {
     let mut h = Host::new(Toasts::default(), ROOT);
     let wakes = Arc::new(AtomicUsize::new(0));
