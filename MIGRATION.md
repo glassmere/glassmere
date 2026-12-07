@@ -27,6 +27,7 @@ Then `cargo check` and look the compiler's message up in this table.
 | `no method named rope` / `state_mut`, or `no field changed` on `RichEditorResponse` | [6](#6-removed) |
 | `unresolved import glassmere::syntax` or `glassmere::fluent`, or `could not find syntax in glassmere`, with a note that the item is gated behind a feature | [9](#9-three-features-are-no-longer-on-by-default) |
 | `no method named switch` (or `radio`, `progress`, `spinner`, `collapsible`, `checkbox`, `slider`, `range_slider`, `color_picker`, `color_button`, `calendar`, `date_picker`, `date_input`, `time_input`) `found for mutable reference &mut Ui`, with a note that `UiWidgets` is implemented but not in scope | [10](#10-widgets-are-methods-of-uiwidgets) |
+| `mismatched types`, expected `Box<dyn Error>`, found `RunError`, or expected `String`, found `CoreError`, `ImageError` or `IcuError` | [11](#11-fallible-calls-return-error-types) |
 | Nothing: a test or a screenshot differs | [7](#7-behaviour-that-changed-without-an-error) |
 
 ## 1. `match` on an enum needs a `_` arm
@@ -250,6 +251,43 @@ use glassmere::UiWidgets;
 ```
 
 `use glassmere::*;` brings it in too. The builders keep their paths through the facade (`glassmere::Switch`, `glassmere::Checkbox`, `glassmere::ColorPicker`). Code that depends on `glassmere-core` without the facade, such as firmware, adds `glassmere-widgets` beside it and imports `glassmere_widgets::UiWidgets`.
+
+## 11. Fallible calls return error types
+
+Every public function that can fail returns an error type of its crate, which implements `std::error::Error` and is `Send + Sync + 'static`. In 0.1 some returned a `String` or a `Box<dyn Error>`. The new enums are `#[non_exhaustive]`, so a `match` on one needs a `_` arm; a variant that wraps another error returns it from `Error::source`. `Display` prints the text 0.1 gave, with a short lead on the errors that wrap an error from another crate.
+
+| Function | 0.1 error | 0.2 error |
+| --- | --- | --- |
+| `run`, `run_with` | `Box<dyn Error>` | `RunError` |
+| `Renderer::render`, `Renderer::render_cached` (`RenderResult`) | `Box<dyn Error>` | `RenderError` |
+| `glassmere::image::decode`, `glassmere::image::load`, `Loader::finished` | `String` | `ImageError` |
+| `IcuFormat::new` | `String` | `IcuError` |
+| `Style::set_property` | `String` | `CoreError::Property` |
+| `TextDocument::find_all_regex` | `String` | `CoreError::Pattern` |
+| `GridModel::set_cell` (a method you implement) | `String` | `CoreError::Cell` |
+
+A `main` that returns `Box<dyn Error>` keeps working with `?`, but `run` can no longer be its last expression, because the types differ:
+
+```rust
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    run(AppOptions::default(), app)?;
+    Ok(())
+}
+```
+
+Where you read the message, call `to_string()`; where you wrote one, wrap it in the variant:
+
+```rust
+// `set_property` returned a `String`:
+let message: String = Style::default().set_property("padding", "x").unwrap_err().to_string();
+
+// `set_cell` is declared with `CoreError`:
+fn set_cell(&mut self, row: usize, column: usize, value: CellValue) -> Result<(), CoreError> {
+    Err(CoreError::Cell("This grid is read-only.".into()))
+}
+```
+
+`GridState::refuse_edit` still takes the text, so pass it `error.to_string()`. The errors that already had a type are as they were: `StyleSheetError`, `DockLayoutError`, `ModelError`, `SvgPathError`, `FluentError` and `MarkupError`. `Context::set_image_file` and `Context::set_watched_file` take the failure as text, which a host builds with `to_string()` from whatever failed, and are unchanged.
 
 ## What 0.2 left alone
 
