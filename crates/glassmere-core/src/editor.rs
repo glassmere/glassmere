@@ -307,7 +307,13 @@ impl Editor {
             &stripped
         };
         if text != self.text {
-            text.clone_into(&mut self.text);
+            #[expect(
+                clippy::assigning_clones,
+                reason = "a new string gives back the room the old text had"
+            )]
+            {
+                self.text = text.to_owned();
+            }
             self.goal_x = None;
             self.selection = TextSelection {
                 anchor: boundary(&self.text, self.selection.anchor),

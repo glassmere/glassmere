@@ -179,7 +179,13 @@ impl Document {
     /// `selected` if it still names the element it did: a change to the file
     /// renumbers the elements, so it is kept only where the same element is.
     fn load(&mut self, text: &str, selected: Option<usize>) -> Option<usize> {
-        text.clone_into(&mut self.source);
+        #[expect(
+            clippy::assigning_clones,
+            reason = "a new string gives back the room the old text had"
+        )]
+        {
+            self.source = text.to_owned();
+        }
         self.unsaved = None;
         match Markup::parse(text) {
             Ok(markup) => {
