@@ -9,6 +9,8 @@ use std::path::PathBuf;
 enum Msg {
     Dark,
     Light,
+    HighContrast,
+    HighContrastLight,
     Save,
     Delete,
     Name(String),
@@ -38,6 +40,8 @@ impl App for Theming {
         match message {
             Msg::Dark => effects.set_theme(Theme::dark()),
             Msg::Light => effects.set_theme(Theme::light()),
+            Msg::HighContrast => effects.set_theme(Theme::high_contrast()),
+            Msg::HighContrastLight => effects.set_theme(Theme::high_contrast_light()),
             Msg::Save => self.saves += 1,
             Msg::Delete => self.deleted += 1,
             Msg::Name(name) => self.name = name,
@@ -126,6 +130,11 @@ impl App for Theming {
             ui.row(Style::default().gap(8.0), |ui| {
                 ui.button(Button::new("Dark theme").on_click(Msg::Dark));
                 ui.button(Button::new("Light theme").on_click(Msg::Light));
+                // What the system's contrast setting switches to, previewed:
+                // the colours only, since the border round controls comes
+                // with the setting itself.
+                ui.button(Button::new("High contrast").on_click(Msg::HighContrast));
+                ui.button(Button::new("High contrast light").on_click(Msg::HighContrastLight));
             });
             // Ctrl (Command on macOS) with + and - zooms too: `zoom_keys`.
             let zoom = ui.zoom();

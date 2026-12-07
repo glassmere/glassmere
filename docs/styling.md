@@ -63,7 +63,7 @@ Over a widget that takes a press the pointer is a hand, over a text field or sel
 
 ## Theme
 
-`Theme::dark()` and `Theme::light()` are the two built in. Every colour is a named token:
+`Theme::dark()` and `Theme::light()` are the two built in, and `Theme::high_contrast()` and `Theme::high_contrast_light()` are the pair for high contrast, which the host shows by itself while the system's high-contrast setting is on (see [accessibility](accessibility.md#high-contrast)). Every colour is a named token:
 
 `window`, `surface`, `popup`, `control`, `control-hover`, `control-pressed`, `control-disabled`, `text`, `text-muted`, `text-disabled`, `accent`, `focus`, `selection`, `highlight`, `selection-inactive`, `row`, `row-alternate`, `track`, `thumb`, `scrollbar`, `scrim`, `popup-border`, `shadow`, `success`, `warning`, `danger`.
 
