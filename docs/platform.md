@@ -55,6 +55,7 @@ The wgpu renderer tries one compiled backend at a time (Metal, Direct3D 12, Vulk
 | `WGPU_BACKEND` | Restrict the wgpu backends tried, as a comma list. |
 | `GLASSMERE_INSPECT` | Open the inspector window at start, whatever the variable is set to, for a window whose `devtools` option is on. By default that is a window of a debug build; a release build has to set `AppOptions::devtools`. |
 | `GLASSMERE_SYSTEM_MOTION=off` | Do not ask the system for its reduced-motion preference. |
+| `GLASSMERE_SYSTEM_CONTRAST=off` | Do not ask the system for its high-contrast setting. |
 | `GLASSMERE_STARTUP` | Print how far startup had got at each step. |
 | `GLASSMERE_HOT_STATE`, `GLASSMERE_HOT_STOP` | Set by `glassmere-dev`; not for hand use. |
 

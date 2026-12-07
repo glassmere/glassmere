@@ -692,11 +692,12 @@ type Clear = fn(&mut Context);
 
 #[test]
 fn chunks_left_by_invalidations_before_a_bulk_clear_are_painted_over_like_any_other() {
-    let clears: [(&str, Clear); 3] = [
+    let clears: [(&str, Clear); 4] = [
         ("a new direction", |context| {
             context.set_direction(Direction::Rtl);
         }),
         ("reduced motion", |context| context.set_reduced_motion(true)),
+        ("high contrast", |context| context.set_high_contrast(true)),
         ("a new theme", |context| context.set_theme(Theme::light())),
     ];
     for (name, clear) in clears {

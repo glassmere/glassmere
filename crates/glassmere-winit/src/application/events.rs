@@ -213,6 +213,8 @@ impl Application {
             WindowEvent::Occluded(false) => state.window.request_redraw(),
             WindowEvent::ThemeChanged(theme) => {
                 state.window.request_redraw();
+                // On Windows a contrast theme going on or off can come as this.
+                self.contrast.take(&mut self.context);
                 self.system_theme(Some(theme));
             }
             WindowEvent::Focused(focused) => self.focus_changed(focused),
@@ -291,6 +293,7 @@ impl Application {
                 &mut self.motion_seen,
                 self.options.reduced_motion,
             );
+            self.contrast.take(&mut self.context);
             // Windows is asked on the spot; the next frame applies it.
             let (seen, text) = super::system_text(self.text_follows);
             self.text_seen = seen;

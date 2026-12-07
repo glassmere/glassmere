@@ -123,6 +123,7 @@ glassmere use VectorImage = glassmere_scene::VectorImage
 glassmere use devtools = glassmere_devtools
 glassmere use embedded = glassmere_embedded #[cfg(feature = "embedded")]
 glassmere use fluent = glassmere_fluent #[cfg(feature = "fluent")]
+glassmere use follow_system_high_contrast = glassmere_winit::follow_system_high_contrast #[cfg(feature = "desktop")]
 glassmere use follow_system_reduced_motion = glassmere_winit::follow_system_reduced_motion #[cfg(feature = "desktop")]
 glassmere use hot = glassmere_winit::hot #[cfg(feature = "desktop")]
 glassmere use icu = glassmere_icu #[cfg(feature = "icu")]
@@ -791,6 +792,7 @@ glassmere-core   fn Context::focused(&self) -> Option<NodeId>
 glassmere-core   fn Context::format_date(&self, date: Date, style: DateStyle) -> String
 glassmere-core   fn Context::format_number(&self, value: f64, decimals: usize) -> String
 glassmere-core   fn Context::format_time(&self, time: Time, seconds: bool) -> String
+glassmere-core   fn Context::high_contrast(&self) -> bool #[must_use]
 glassmere-core   fn Context::hit_test(&self, position: Point) -> Option<NodeId>
 glassmere-core   fn Context::hovered(&self) -> Option<NodeId>
 glassmere-core   fn Context::image_error(&self, path: &Path) -> Option<&str> #[cfg(feature = "std")]
@@ -828,6 +830,7 @@ glassmere-core   fn Context::set_clip(&mut self, clip: crate::Clip)
 glassmere-core   fn Context::set_diagnostics(&mut self, enabled: bool)
 glassmere-core   fn Context::set_direction(&mut self, direction: crate::Direction)
 glassmere-core   fn Context::set_format(&mut self, format: Option<Box<dyn LocaleFormat>>)
+glassmere-core   fn Context::set_high_contrast(&mut self, on: bool)
 glassmere-core   fn Context::set_image_file(&mut self, path: &Path, image: core::result::Result<Image, String>) -> bool #[cfg(feature = "std")]
 glassmere-core   fn Context::set_messages(&mut self, messages: Option<Box<dyn Messages>>)
 glassmere-core   fn Context::set_now(&mut self, now: Duration)
@@ -1378,6 +1381,8 @@ glassmere-core   fn TextSource::text(&self) -> String
 glassmere-core   fn TextSource::version(&self) -> u64
 glassmere-core   fn Theme::contrast_issues(&self) -> Vec<ContrastIssue> #[must_use]
 glassmere-core   fn Theme::dark() -> Self #[must_use]
+glassmere-core   fn Theme::high_contrast() -> Self #[must_use]
+glassmere-core   fn Theme::high_contrast_light() -> Self #[must_use]
 glassmere-core   fn Theme::light() -> Self #[must_use]
 glassmere-core   fn Theme::set_token(&mut self, name: &str, color: Color) -> bool
 glassmere-core   fn Theme::token(&self, name: &str) -> Option<Color>
@@ -3109,6 +3114,7 @@ glassmere-winit enum GraphicsBackend #[derive(Clone, Copy, Debug, Default, Eq, P
 glassmere-winit enum Placement #[derive(Clone, Debug, Default, Eq, PartialEq)] #[non_exhaustive]
 glassmere-winit enum RunError #[derive(Debug)] #[non_exhaustive]
 glassmere-winit enum ThemeChoice #[derive(Clone, Debug, PartialEq)] #[non_exhaustive]
+glassmere-winit fn follow_system_high_contrast(follow: bool)
 glassmere-winit fn follow_system_reduced_motion(follow: bool)
 glassmere-winit fn hot::saved_state() -> Option<String> #[must_use]
 glassmere-winit fn locale_direction(locale: &str) -> glassmere_core::Direction #[must_use]
@@ -3304,6 +3310,8 @@ glassmere-win32 fn attach(window: isize) -> Option<Caption>
 glassmere-win32 fn attach_menu(window: isize, menu: Menu, dark: bool) -> Option<MenuBar> #[cfg(feature = "menu")] #[must_use]
 glassmere-win32 fn cursor_position(window: isize) -> Option<(i32, i32)> #[must_use]
 glassmere-win32 fn frame_shadow(window: isize)
+glassmere-win32 fn high_contrast() -> Option<bool> #[must_use]
+glassmere-win32 fn high_contrast_is_light() -> bool #[must_use]
 glassmere-win32 fn register_app_id(app_id: &str, name: &str) -> bool
 glassmere-win32 fn text_scale() -> Option<f32>
 glassmere-win32 impl Drop for Caption

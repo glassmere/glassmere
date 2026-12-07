@@ -150,7 +150,14 @@ impl StyleSheet {
     /// The sheet's base theme, or `current`, with the sheet's tokens applied.
     #[must_use]
     pub fn apply_to(&self, current: &Theme) -> Theme {
-        let mut theme = self.theme.clone().unwrap_or_else(|| current.clone());
+        let base = self.theme.as_ref().unwrap_or(current);
+        self.apply_tokens_to(base)
+    }
+
+    /// `current` with the sheet's tokens applied, whatever base theme the
+    /// sheet names.
+    pub(crate) fn apply_tokens_to(&self, current: &Theme) -> Theme {
+        let mut theme = current.clone();
         for (name, color) in &self.tokens {
             theme.set_token(name, *color);
         }
