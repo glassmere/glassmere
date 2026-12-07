@@ -1,8 +1,8 @@
 //! The operating system's reduced-motion preference and high-contrast setting,
-//! and how a window finds out that the answer changed. Windows asks the system on the spot. Linux and
-//! the BSDs ask `gsettings` on a background thread and keep the answer; its
-//! generation changes whenever the answer does, and the thread then wakes the
-//! event loop. Elsewhere there is no preference.
+//! and how a window finds out that the answer changed. Windows asks the system
+//! on the spot. Linux and the BSDs ask `gsettings` on a background thread and
+//! keep the answer; its generation changes whenever the answer does, and the
+//! thread then wakes the event loop. Elsewhere there is no preference.
 
 #[cfg(all(
     unix,

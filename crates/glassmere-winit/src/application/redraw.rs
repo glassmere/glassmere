@@ -249,6 +249,7 @@ impl Application {
             clear: self
                 .options
                 .background
+                .filter(|_| !self.context.high_contrast())
                 .unwrap_or(self.context.theme().window),
             changed: state.pending_scene || window_changed || self.overlay_dirty,
             // Only a frame that was declared knows what changed in it, and

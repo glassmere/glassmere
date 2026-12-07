@@ -113,14 +113,17 @@ mod tests {
     /// Pairs that matter once controls have a border and the editors a
     /// selection, on top of `PAIRS`: the border (`track`) on the control and
     /// the popup's own on the popup, the focus ring on the popup and the rows,
-    /// and the text a control shows in the colours it has.
-    const EXTRA: [(&str, &str, f32); 6] = [
+    /// the text a control shows in the colours it has, and the status colours
+    /// on the window.
+    const EXTRA: [(&str, &str, f32); 8] = [
         ("track", "control", MIN_NON_TEXT_CONTRAST),
         ("popup-border", "popup", MIN_NON_TEXT_CONTRAST),
         ("focus", "popup", MIN_NON_TEXT_CONTRAST),
         ("focus", "row", MIN_NON_TEXT_CONTRAST),
         ("accent", "control", MIN_TEXT_CONTRAST),
         ("text-muted", "control", MIN_TEXT_CONTRAST),
+        ("success", "window", MIN_TEXT_CONTRAST),
+        ("warning", "window", MIN_TEXT_CONTRAST),
     ];
 
     #[test]

@@ -1,7 +1,10 @@
-//! `Context::set_high_contrast`: a border round controls, and a theme the
-//! style sheet's base cannot replace.
+//! `Context::set_high_contrast`: a border round controls, and a theme neither
+//! the style sheet's base nor `Effects::set_theme` can replace.
+mod support;
+
 use glassmere_core::{Button, Context, MonospaceMeasurer, StyleSheet, Theme, Ui};
 use glassmere_scene::{Color, Primitive, Size};
+use support::Driven;
 
 fn run(context: &mut Context) {
     context.run(
@@ -65,4 +68,20 @@ fn a_style_sheets_tokens_apply_to_the_high_contrast_theme_but_not_its_base() {
     context.set_stylesheet(sheet);
     assert_eq!(context.theme().name, "high-contrast");
     assert_eq!(context.theme().accent, Color::rgb(255, 0, 0));
+}
+
+#[test]
+fn a_request_to_set_the_theme_is_ignored_while_high_contrast_is_on() {
+    let mut app = Driven::new(Size::new(300.0, 200.0), (), |_, _| {});
+    app.context.set_high_contrast(true);
+    app.context.set_theme(Theme::high_contrast());
+
+    app.effects(|_, effects| effects.set_theme(Theme::light()));
+    app.frame();
+    assert_eq!(app.context.theme().name, "high-contrast");
+
+    app.context.set_high_contrast(false);
+    app.effects(|_, effects| effects.set_theme(Theme::light()));
+    app.frame();
+    assert_eq!(app.context.theme().name, "light");
 }

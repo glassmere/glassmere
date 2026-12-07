@@ -239,7 +239,8 @@ pub struct AppOptions {
     /// development restart the first window opens at the size the previous run
     /// saved, when it saved one.
     pub size: Size,
-    /// Clear color; `None` uses the active theme's window token.
+    /// Clear color; `None` uses the active theme's window token, and so does
+    /// a window that shows the high-contrast theme.
     pub background: Option<Color>,
     /// Useful for unattended native-window smoke checks; None runs until closed.
     pub frame_limit: Option<u64>,

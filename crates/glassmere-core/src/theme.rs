@@ -1,6 +1,6 @@
 //! The theme: the colours and font the built-in controls paint with, the
-//! built-in dark, light and high-contrast themes, and the token names by which stylesheets
-//! refer to them.
+//! built-in dark, light and high-contrast themes, and the token names by
+//! which stylesheets refer to them.
 use alloc::string::String;
 use glassmere_scene::{Color, FontFamily};
 
@@ -208,7 +208,8 @@ impl Theme {
     /// The light variant of [`Theme::high_contrast`]: white and black with
     /// dark blue links. The host does not pick it, since the system does not
     /// say which a contrast theme is; an application sets it with
-    /// `Effects::set_theme`.
+    /// `Effects::set_theme`, which shows the colours only: the border round
+    /// controls comes with [`Context::high_contrast`](crate::Context::high_contrast).
     #[must_use]
     pub fn high_contrast_light() -> Self {
         Self {
@@ -236,7 +237,7 @@ impl Theme {
             scrim: Color(255, 255, 255, 200),
             popup_border: Color::rgb(0, 0, 0),
             shadow: Color(0, 0, 0, 0),
-            success: Color::rgb(0, 110, 0),
+            success: Color::rgb(0, 100, 0),
             warning: Color::rgb(130, 70, 0),
             danger: Color::rgb(160, 0, 0),
             font_family: FontFamily::SansSerif,
