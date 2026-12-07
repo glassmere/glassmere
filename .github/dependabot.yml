@@ -1,18 +1,6 @@
 version: 2
 updates:
-  # The patch release takes patch updates only; anything that can need code changes goes to the next minor release.
-  # Retarget both when a release branch is cut or merged (see CONTRIBUTING.md).
-  - package-ecosystem: cargo
-    directory: /
-    target-branch: release/v0.1.8
-    schedule:
-      interval: weekly
-    ignore:
-      - dependency-name: "*"
-        update-types: ["version-update:semver-major", "version-update:semver-minor"]
-    groups:
-      cargo:
-        patterns: ["*"]
+  # Retarget the entries when a release branch is cut or merged (see CONTRIBUTING.md).
   - package-ecosystem: cargo
     directory: /
     target-branch: release/v0.2.0
@@ -27,5 +15,5 @@ updates:
     schedule:
       interval: monthly
     ignore:
-      # The MSRV pin, not a version to keep current.
+      # Pinned to a master SHA; the toolchain (and the MSRV) is the `toolchain` input in the workflows.
       - dependency-name: dtolnay/rust-toolchain

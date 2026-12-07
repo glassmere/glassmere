@@ -238,10 +238,6 @@ impl<M: 'static> Ui<'_, M> {
         clippy::too_many_arguments,
         reason = "every dock area is declared through this one function, with its own part of the layout"
     )]
-    #[expect(
-        clippy::too_many_lines,
-        reason = "to be split, see docs/architecture.md"
-    )]
     fn declare_dock(
         &mut self,
         key: WidgetKey,
@@ -292,58 +288,7 @@ impl<M: 'static> Ui<'_, M> {
                 return;
             }
             for float in &layout.floating {
-                let Some(first) = float.tabs.panels.first().cloned() else {
-                    continue;
-                };
-                let (x, y) = float_origin(float, bounds);
-                let (width, height) = (float.width, float.height);
-                let handle = |resize| {
-                    Control::Widget(Box::new(Handle {
-                        float: first.clone(),
-                        resize,
-                        rect: Rect {
-                            x,
-                            y,
-                            width,
-                            height,
-                        },
-                    }))
-                };
-                ui.group(
-                    WidgetKey::named(format!("$float:{first}")),
-                    Kind::DockFloat,
-                    Style::default()
-                        .offset(x, y)
-                        .width(Length::Px(width))
-                        .height(Length::Px(height))
-                        .padding(4.0)
-                        .gap(0.0)
-                        .radius(8.0)
-                        .background(popup),
-                    |ui| {
-                        ui.push(Element {
-                            style: Style::default()
-                                .width(Length::Percent(1.0))
-                                .height(Length::Px(12.0))
-                                .radius(4.0),
-                            enabled: ui.enabled,
-                            control: handle(false),
-                            ..Element::new(WidgetKey::Named("$grip".into()), Kind::DockHandle)
-                        });
-                        group(ui, &float.tabs, &pass, true);
-                        ui.push(Element {
-                            style: Style::default()
-                                .offset(width - 16.0, height - 16.0)
-                                .width(Length::Px(14.0))
-                                .height(Length::Px(14.0))
-                                .radius(4.0),
-                            enabled: ui.enabled,
-                            control: handle(true),
-                            ..Element::new(WidgetKey::Named("$resize".into()), Kind::DockHandle)
-                        });
-                    },
-                );
-                ui.set_control(Control::Widget(Box::new(FloatFrame)));
+                declare_float(ui, float, bounds, popup, &pass);
             }
         });
         self.context.leave_dock(outer);
@@ -356,6 +301,68 @@ impl<M: 'static> Ui<'_, M> {
             _ => None,
         })));
     }
+}
+
+/// One floating group: its grip, its tabs and its resize corner.
+fn declare_float<M: 'static>(
+    ui: &mut Ui<'_, M>,
+    float: &DockFloat,
+    bounds: Option<(f32, f32)>,
+    popup: Color,
+    pass: &RefCell<Pass<'_, M>>,
+) {
+    let Some(first) = float.tabs.panels.first().cloned() else {
+        return;
+    };
+    let (x, y) = float_origin(float, bounds);
+    let (width, height) = (float.width, float.height);
+    let handle = |resize| {
+        Control::Widget(Box::new(Handle {
+            float: first.clone(),
+            resize,
+            rect: Rect {
+                x,
+                y,
+                width,
+                height,
+            },
+        }))
+    };
+    ui.group(
+        WidgetKey::named(format!("$float:{first}")),
+        Kind::DockFloat,
+        Style::default()
+            .offset(x, y)
+            .width(Length::Px(width))
+            .height(Length::Px(height))
+            .padding(4.0)
+            .gap(0.0)
+            .radius(8.0)
+            .background(popup),
+        |ui| {
+            ui.push(Element {
+                style: Style::default()
+                    .width(Length::Percent(1.0))
+                    .height(Length::Px(12.0))
+                    .radius(4.0),
+                enabled: ui.enabled,
+                control: handle(false),
+                ..Element::new(WidgetKey::Named("$grip".into()), Kind::DockHandle)
+            });
+            group(ui, &float.tabs, pass, true);
+            ui.push(Element {
+                style: Style::default()
+                    .offset(width - 16.0, height - 16.0)
+                    .width(Length::Px(14.0))
+                    .height(Length::Px(14.0))
+                    .radius(4.0),
+                enabled: ui.enabled,
+                control: handle(true),
+                ..Element::new(WidgetKey::Named("$resize".into()), Kind::DockHandle)
+            });
+        },
+    );
+    ui.set_control(Control::Widget(Box::new(FloatFrame)));
 }
 
 /// A split at `path` from the root of its tree (0 is the first side).

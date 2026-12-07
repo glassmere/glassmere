@@ -176,10 +176,6 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// there are several, and what it commits always sends. `value` is what
     /// the steppers step from.
     #[track_caller]
-    #[expect(
-        clippy::too_many_lines,
-        reason = "to be split, see docs/architecture.md"
-    )]
     pub(super) fn number_field(
         &mut self,
         label: impl Into<String>,
@@ -248,49 +244,54 @@ impl<'a, M: 'static> Ui<'a, M> {
                     },
                 )
                 .rebind(context);
-            let (min, max) = (options.min, options.max);
             ui.set_handler(Handler::Number {
                 on: Box::new(on),
                 options: Box::new(options.clone()),
                 mixed,
             });
-            let stepper = options.stepper_style.clone().unwrap_or_else(|| Style {
-                width: Length::Px(32.0),
-                height: Length::Px(44.0),
-                padding: 10.0,
-                ..Style::button()
-            });
-            for (key, symbol, name, enabled, steps) in [
-                (
-                    "$less",
-                    "\u{2212}",
-                    ui.context.tr("glassmere-number-decrease", &[]),
-                    shown > min,
-                    -1.0,
-                ),
-                (
-                    "$more",
-                    "+",
-                    ui.context.tr("glassmere-number-increase", &[]),
-                    shown < max,
-                    1.0,
-                ),
-            ]
-            .into_iter()
-            .filter(|_| options.steppers)
-            {
-                ui.push(Element {
-                    text: symbol.into(),
-                    style: stepper.clone(),
-                    enabled: ui.enabled && enabled,
-                    tooltip: Some(Box::new(crate::Tooltip::new(name))),
-                    control: Control::Stepper,
-                    ..Element::new(WidgetKey::Named(key.into()), Kind::Button)
-                });
-                ui.set_handler(Handler::Step(steps));
-            }
+            ui.number_steppers(&options, shown);
         });
         result
+    }
+
+    /// The two steppers of a number field that has them, at its value `shown`.
+    fn number_steppers(&mut self, options: &NumberOptions, shown: f64) {
+        let (min, max) = (options.min, options.max);
+        let stepper = options.stepper_style.clone().unwrap_or_else(|| Style {
+            width: Length::Px(32.0),
+            height: Length::Px(44.0),
+            padding: 10.0,
+            ..Style::button()
+        });
+        for (key, symbol, name, enabled, steps) in [
+            (
+                "$less",
+                "\u{2212}",
+                self.context.tr("glassmere-number-decrease", &[]),
+                shown > min,
+                -1.0,
+            ),
+            (
+                "$more",
+                "+",
+                self.context.tr("glassmere-number-increase", &[]),
+                shown < max,
+                1.0,
+            ),
+        ]
+        .into_iter()
+        .filter(|_| options.steppers)
+        {
+            self.push(Element {
+                text: symbol.into(),
+                style: stepper.clone(),
+                enabled: self.enabled && enabled,
+                tooltip: Some(Box::new(crate::Tooltip::new(name))),
+                control: Control::Stepper,
+                ..Element::new(WidgetKey::Named(key.into()), Kind::Button)
+            });
+            self.set_handler(Handler::Step(steps));
+        }
     }
 }
 

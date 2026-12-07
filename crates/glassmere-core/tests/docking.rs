@@ -931,18 +931,9 @@ fn clip_in_strip(context: &Context, key: &str) -> Rect {
     context.node(context.find(&path).unwrap()).unwrap().clip
 }
 
-#[test]
-#[expect(
-    clippy::too_many_lines,
-    reason = "to be split, see docs/architecture.md"
-)]
-fn a_tab_strip_with_more_tabs_than_fit_scrolls_and_keeps_its_menu_in_place() {
-    let mut app = crowded();
-    let strip = app
-        .context
-        .node(app.context.find(&STRIP).unwrap())
-        .unwrap()
-        .bounds;
+/// What the first frame of a crowded strip lays out and paints: its menu at
+/// the end, and its tabs cut where the scroll button starts.
+fn assert_the_strip_is_cut_at_its_scroll_button(app: &Driven<DockLayout>, strip: Rect) {
     let end = strip.x + strip.width;
     // The menu sits at the end of the strip, and the tabs stop where it starts.
     let menu = in_strip(&app.context, "$menu");
@@ -1008,6 +999,18 @@ fn a_tab_strip_with_more_tabs_than_fit_scrolls_and_keeps_its_menu_in_place() {
         texts.contains(&"Panel 0") && !texts.contains(&"Panel 29"),
         "{texts:?}"
     );
+}
+
+#[test]
+fn a_tab_strip_with_more_tabs_than_fit_scrolls_and_keeps_its_menu_in_place() {
+    let mut app = crowded();
+    let strip = app
+        .context
+        .node(app.context.find(&STRIP).unwrap())
+        .unwrap()
+        .bounds;
+    assert_the_strip_is_cut_at_its_scroll_button(&app, strip);
+    let menu = in_strip(&app.context, "$menu");
 
     // A wheel turned over the strip moves the tabs, not the menu.
     app.context.event(Event::PointerMoved(center(strip)));

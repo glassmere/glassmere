@@ -4,7 +4,7 @@ use glassmere_text::cosmic_text::{FontSystem, fontdb::Database};
 use glassmere_text::{Font, TextSystem};
 use std::collections::HashMap;
 
-static FIRA: &[u8] = include_bytes!("../../glassmere-render-wgpu/fonts/FiraMono-Regular.ttf");
+static FIRA: &[u8] = include_bytes!("../fonts/FiraMono-Regular.ttf");
 
 /// A text system with no fonts at all, so whatever it finds came from `add_font`.
 fn empty() -> TextSystem {

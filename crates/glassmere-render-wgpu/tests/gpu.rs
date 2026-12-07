@@ -20,10 +20,6 @@ fn turn() -> std::sync::MutexGuard<'static, ()> {
 /// with graphics drivers: cargo test -p glassmere-render-wgpu --test gpu -- --ignored
 #[test]
 #[ignore = "requires a graphics adapter"]
-#[expect(
-    clippy::too_many_lines,
-    reason = "to be split, see docs/architecture.md"
-)]
 fn renders_ordered_clipped_quads_and_shaped_text_at_two_x_scale() {
     let _turn = turn();
     pollster::block_on(async {
@@ -62,134 +58,9 @@ fn renders_ordered_clipped_quads_and_shaped_text_at_two_x_scale() {
             view_formats: &[],
         });
         let mut renderer = Renderer::new(&device, &queue, wgpu::TextureFormat::Rgba8UnormSrgb);
-        let rect = |x, y, width, height| Rect {
-            x,
-            y,
-            width,
-            height,
-        };
-        let scene = Scene {
-            size: Size::new(64.0, 64.0),
-            primitives: vec![
-                Primitive::Quad {
-                    rect: rect(0.0, 0.0, 64.0, 64.0),
-                    color: Color::rgb(200, 0, 0),
-                    radius: 0.0,
-                },
-                Primitive::PushClip(rect(4.0, 4.0, 16.0, 16.0)),
-                Primitive::Quad {
-                    rect: rect(0.0, 0.0, 64.0, 64.0),
-                    color: Color::rgb(0, 180, 0),
-                    radius: 0.0,
-                },
-                Primitive::PopClip,
-                Primitive::PushClip(rect(0.0, 32.0, 16.0, 32.0)),
-                Primitive::Text {
-                    rect: rect(0.0, 32.0, 64.0, 32.0),
-                    text: "Hello".into(),
-                    font_size: 16.0,
-                    color: Color::WHITE,
-                },
-                Primitive::PopClip,
-                Primitive::Text {
-                    rect: rect(32.0, 0.0, 32.0, 24.0),
-                    text: "X".into(),
-                    font_size: 16.0,
-                    color: Color::WHITE,
-                },
-                // This quad must cover the previous X: renderers cannot batch all text last.
-                Primitive::Quad {
-                    rect: rect(32.0, 0.0, 32.0, 24.0),
-                    color: Color::rgb(0, 0, 220),
-                    radius: 0.0,
-                },
-            ],
-        };
-        renderer
-            .render(
-                &device,
-                &queue,
-                &texture.create_view(&wgpu::TextureViewDescriptor::default()),
-                [128, 128],
-                2.0,
-                &scene,
-                Color::rgb(0, 0, 0),
-            )
-            .unwrap();
-        for _ in 0..4 {
-            renderer
-                .render_cached(
-                    &device,
-                    &queue,
-                    &texture.create_view(&wgpu::TextureViewDescriptor::default()),
-                    [128, 128],
-                    2.0,
-                    &scene,
-                    Color::rgb(0, 0, 0),
-                    false,
-                    &[],
-                )
-                .unwrap();
-        }
-        assert_eq!(
-            renderer.stats().preparations,
-            1,
-            "exposure frames reuse prepared geometry and glyphs"
-        );
-        assert_eq!(renderer.stats().quad_buffer_allocations, 1);
-        assert_eq!(renderer.stats().text_batches, 1);
-        assert_eq!(renderer.stats().text_renderer_allocations, 1);
-        // A changed scene and a DPI change each invalidate prepared data, while
-        // updates that fit the existing quad buffer do not allocate another one.
-        for (scale, changed) in [(2.0, true), (1.0, false), (2.0, false)] {
-            renderer
-                .render_cached(
-                    &device,
-                    &queue,
-                    &texture.create_view(&wgpu::TextureViewDescriptor::default()),
-                    [128, 128],
-                    scale,
-                    &scene,
-                    Color::rgb(0, 0, 0),
-                    changed,
-                    &[],
-                )
-                .unwrap();
-        }
-        assert_eq!(renderer.stats().preparations, 4);
-        assert_eq!(renderer.stats().quad_buffer_allocations, 1);
-        let output = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("smoke readback"),
-            size: 128 * 128 * 4,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        encoder.copy_texture_to_buffer(
-            texture.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &output,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(512),
-                    rows_per_image: Some(128),
-                },
-            },
-            texture.size(),
-        );
-        queue.submit(Some(encoder.finish()));
-        let (sender, receiver) = std::sync::mpsc::channel();
-        output
-            .slice(..)
-            .map_async(wgpu::MapMode::Read, move |result| {
-                sender.send(result).unwrap();
-            });
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-        receiver.recv().unwrap().unwrap();
-        let data = output
-            .slice(..)
-            .get_mapped_range()
-            .expect("the readback buffer is mapped");
+        let scene = smoke_scene();
+        render_and_reuse(&device, &queue, &texture, &mut renderer, &scene);
+        let data = readback(&device, &queue, &texture, 128, 128);
         let pixel = |x: usize, y: usize| &data[(y * 128 + x) * 4..(y * 128 + x) * 4 + 4];
         assert_eq!(pixel(2, 2), [200, 0, 0, 255]);
         assert_eq!(pixel(16, 16), [0, 180, 0, 255]);
@@ -212,94 +83,182 @@ fn renders_ordered_clipped_quads_and_shaped_text_at_two_x_scale() {
             ink > 100,
             "Expected visible shaped glyphs, found {ink} ink pixels"
         );
-        drop(data);
-        output.unmap();
+        wrapped_text_stays_in_bounds(&device, &queue, &texture, &mut renderer);
+    });
+}
 
-        let style = TextStyle {
-            font_size: 10.0,
-            family: FontFamily::Monospace,
-            weight: 700,
-            wrap: TextWrap::Word,
-            ..TextStyle::default()
-        };
-        let text = "AA AA AA AA";
-        let size = renderer
-            .text_system()
-            .measure_styled(text, &style, Some(26.0));
-        assert!(
-            size.height >= 56.0,
-            "four wrapped lines should share the measured line height"
-        );
-        let wrapped = Scene {
-            size: Size::new(64.0, 64.0),
-            primitives: vec![
-                Primitive::PushClip(rect(8.0, 2.0, 26.0, 62.0)),
-                Primitive::StyledText {
-                    rect: rect(8.0, 2.0, 26.0, 62.0),
-                    text: text.into(),
-                    style,
-                    color: Color::WHITE,
-                },
-                Primitive::PopClip,
-            ],
-        };
+/// Ordered quads, text clipped to a column, and a quad over more text.
+fn smoke_scene() -> Scene {
+    Scene {
+        size: Size::new(64.0, 64.0),
+        primitives: vec![
+            Primitive::Quad {
+                rect: rect(0.0, 0.0, 64.0, 64.0),
+                color: Color::rgb(200, 0, 0),
+                radius: 0.0,
+            },
+            Primitive::PushClip(rect(4.0, 4.0, 16.0, 16.0)),
+            Primitive::Quad {
+                rect: rect(0.0, 0.0, 64.0, 64.0),
+                color: Color::rgb(0, 180, 0),
+                radius: 0.0,
+            },
+            Primitive::PopClip,
+            Primitive::PushClip(rect(0.0, 32.0, 16.0, 32.0)),
+            Primitive::Text {
+                rect: rect(0.0, 32.0, 64.0, 32.0),
+                text: "Hello".into(),
+                font_size: 16.0,
+                color: Color::WHITE,
+            },
+            Primitive::PopClip,
+            Primitive::Text {
+                rect: rect(32.0, 0.0, 32.0, 24.0),
+                text: "X".into(),
+                font_size: 16.0,
+                color: Color::WHITE,
+            },
+            // This quad must cover the previous X: renderers cannot batch all text last.
+            Primitive::Quad {
+                rect: rect(32.0, 0.0, 32.0, 24.0),
+                color: Color::rgb(0, 0, 220),
+                radius: 0.0,
+            },
+        ],
+    }
+}
+
+/// Renders `scene` once and then from the cache, and checks what the frames
+/// prepare again.
+fn render_and_reuse(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    texture: &wgpu::Texture,
+    renderer: &mut Renderer,
+    scene: &Scene,
+) {
+    renderer
+        .render(
+            device,
+            queue,
+            &texture.create_view(&wgpu::TextureViewDescriptor::default()),
+            [128, 128],
+            2.0,
+            scene,
+            Color::rgb(0, 0, 0),
+        )
+        .unwrap();
+    for _ in 0..4 {
         renderer
-            .render(
-                &device,
-                &queue,
+            .render_cached(
+                device,
+                queue,
                 &texture.create_view(&wgpu::TextureViewDescriptor::default()),
                 [128, 128],
                 2.0,
-                &wrapped,
+                scene,
                 Color::rgb(0, 0, 0),
+                false,
+                &[],
             )
             .unwrap();
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        encoder.copy_texture_to_buffer(
-            texture.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &output,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(512),
-                    rows_per_image: Some(128),
-                },
+    }
+    assert_eq!(
+        renderer.stats().preparations,
+        1,
+        "exposure frames reuse prepared geometry and glyphs"
+    );
+    assert_eq!(renderer.stats().quad_buffer_allocations, 1);
+    assert_eq!(renderer.stats().text_batches, 1);
+    assert_eq!(renderer.stats().text_renderer_allocations, 1);
+    // A changed scene and a DPI change each invalidate prepared data, while
+    // updates that fit the existing quad buffer do not allocate another one.
+    for (scale, changed) in [(2.0, true), (1.0, false), (2.0, false)] {
+        renderer
+            .render_cached(
+                device,
+                queue,
+                &texture.create_view(&wgpu::TextureViewDescriptor::default()),
+                [128, 128],
+                scale,
+                scene,
+                Color::rgb(0, 0, 0),
+                changed,
+                &[],
+            )
+            .unwrap();
+    }
+    assert_eq!(renderer.stats().preparations, 4);
+    assert_eq!(renderer.stats().quad_buffer_allocations, 1);
+}
+
+/// Wrapped lines share the measured line height, and the text stays inside its
+/// bounds.
+fn wrapped_text_stays_in_bounds(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    texture: &wgpu::Texture,
+    renderer: &mut Renderer,
+) {
+    let style = TextStyle {
+        font_size: 10.0,
+        family: FontFamily::Monospace,
+        weight: 700,
+        wrap: TextWrap::Word,
+        ..TextStyle::default()
+    };
+    let text = "AA AA AA AA";
+    let size = renderer
+        .text_system()
+        .measure_styled(text, &style, Some(26.0));
+    assert!(
+        size.height >= 56.0,
+        "four wrapped lines should share the measured line height"
+    );
+    let wrapped = Scene {
+        size: Size::new(64.0, 64.0),
+        primitives: vec![
+            Primitive::PushClip(rect(8.0, 2.0, 26.0, 62.0)),
+            Primitive::StyledText {
+                rect: rect(8.0, 2.0, 26.0, 62.0),
+                text: text.into(),
+                style,
+                color: Color::WHITE,
             },
-            texture.size(),
-        );
-        queue.submit(Some(encoder.finish()));
-        let (sender, receiver) = std::sync::mpsc::channel();
-        output
-            .slice(..)
-            .map_async(wgpu::MapMode::Read, move |result| {
-                sender.send(result).unwrap();
-            });
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-        receiver.recv().unwrap().unwrap();
-        let data = output
-            .slice(..)
-            .get_mapped_range()
-            .expect("the readback buffer is mapped");
-        let pixel = |x: usize, y: usize| &data[(y * 128 + x) * 4..(y * 128 + x) * 4 + 4];
-        for line in 0..4 {
-            let ink = (4 + line * 28..32 + line * 28)
-                .flat_map(|y| (16..68).map(move |x| (x, y)))
-                .filter(|(x, y)| pixel(*x, *y)[0] > 100)
-                .count();
-            assert!(ink > 40, "missing wrapped line {line}: {ink} pixels");
-        }
-        for y in 0..128 {
-            for x in 0..128 {
-                if !(16..68).contains(&x) || y < 4 {
-                    assert_eq!(
-                        pixel(x, y),
-                        [0, 0, 0, 255],
-                        "wrapped text escaped its bounds"
-                    );
-                }
+            Primitive::PopClip,
+        ],
+    };
+    renderer
+        .render(
+            device,
+            queue,
+            &texture.create_view(&wgpu::TextureViewDescriptor::default()),
+            [128, 128],
+            2.0,
+            &wrapped,
+            Color::rgb(0, 0, 0),
+        )
+        .unwrap();
+    let data = readback(device, queue, texture, 128, 128);
+    let pixel = |x: usize, y: usize| &data[(y * 128 + x) * 4..(y * 128 + x) * 4 + 4];
+    for line in 0..4 {
+        let ink = (4 + line * 28..32 + line * 28)
+            .flat_map(|y| (16..68).map(move |x| (x, y)))
+            .filter(|(x, y)| pixel(*x, *y)[0] > 100)
+            .count();
+        assert!(ink > 40, "missing wrapped line {line}: {ink} pixels");
+    }
+    for y in 0..128 {
+        for x in 0..128 {
+            if !(16..68).contains(&x) || y < 4 {
+                assert_eq!(
+                    pixel(x, y),
+                    [0, 0, 0, 255],
+                    "wrapped text escaped its bounds"
+                );
             }
         }
-    });
+    }
 }
 
 fn readback(
@@ -355,10 +314,6 @@ fn readback(
 /// Regenerate with `UPDATE_SNAPSHOTS=1` after intentional rendering changes.
 #[test]
 #[ignore = "requires a graphics adapter"]
-#[expect(
-    clippy::too_many_lines,
-    reason = "to be split, see docs/architecture.md"
-)]
 fn pixel_snapshot_matches_reference_with_bundled_font() {
     const WIDTH: usize = 96;
     const HEIGHT: usize = 64;
@@ -442,39 +397,45 @@ fn pixel_snapshot_matches_reference_with_bundled_font() {
             "expected shaped glyphs from the bundled font, got {ink} ink pixels"
         );
 
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots");
-        let reference = dir.join("reference.rgba");
-        let write = || {
-            std::fs::create_dir_all(&dir).unwrap();
-            std::fs::write(&reference, &actual).unwrap();
-            let mut ppm = format!("P6\n{WIDTH} {HEIGHT}\n255\n").into_bytes();
-            ppm.extend(actual.chunks(4).flat_map(|p| p[..3].iter().copied()));
-            std::fs::write(dir.join("reference.ppm"), ppm).unwrap();
-        };
-        if std::env::var_os("UPDATE_SNAPSHOTS").is_some() {
-            write();
-            return;
-        }
-        let Ok(expected) = std::fs::read(&reference) else {
-            write();
-            panic!(
-                "pixel snapshot created at {}; review reference.ppm and rerun",
-                reference.display()
-            );
-        };
-        assert_eq!(expected.len(), actual.len(), "reference size changed");
-        let close = expected
-            .iter()
-            .zip(&actual)
-            .filter(|(a, b)| a.abs_diff(**b) <= 2)
-            .count();
-        let ratio = close as f64 / actual.len() as f64;
-        assert!(
-            ratio >= 0.995,
-            "{:.2}% of channels within tolerance; set UPDATE_SNAPSHOTS=1 if the change is intended",
-            ratio * 100.0
-        );
+        assert_matches_reference(&actual, WIDTH, HEIGHT);
     });
+}
+
+/// Compares `actual`, `width` by `height` pixels, with the reference picture, or
+/// writes the reference when `UPDATE_SNAPSHOTS` is set or there is none.
+fn assert_matches_reference(actual: &[u8], width: usize, height: usize) {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots");
+    let reference = dir.join("reference.rgba");
+    let write = || {
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(&reference, actual).unwrap();
+        let mut ppm = format!("P6\n{width} {height}\n255\n").into_bytes();
+        ppm.extend(actual.chunks(4).flat_map(|p| p[..3].iter().copied()));
+        std::fs::write(dir.join("reference.ppm"), ppm).unwrap();
+    };
+    if std::env::var_os("UPDATE_SNAPSHOTS").is_some() {
+        write();
+        return;
+    }
+    let Ok(expected) = std::fs::read(&reference) else {
+        write();
+        panic!(
+            "pixel snapshot created at {}; review reference.ppm and rerun",
+            reference.display()
+        );
+    };
+    assert_eq!(expected.len(), actual.len(), "reference size changed");
+    let close = expected
+        .iter()
+        .zip(actual)
+        .filter(|(a, b)| a.abs_diff(**b) <= 2)
+        .count();
+    let ratio = close as f64 / actual.len() as f64;
+    assert!(
+        ratio >= 0.995,
+        "{:.2}% of channels within tolerance; set UPDATE_SNAPSHOTS=1 if the change is intended",
+        ratio * 100.0
+    );
 }
 
 /// A 128×128 sRGB target and a bundled-font renderer for the layer tests.

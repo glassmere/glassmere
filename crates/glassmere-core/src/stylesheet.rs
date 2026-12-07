@@ -172,10 +172,6 @@ impl StyleSheet {
     ///
     /// Panics only through a bug in this crate: it closes a block it has just
     /// seen open.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "to be split, see docs/architecture.md"
-    )]
     pub fn parse(text: &str) -> Result<Self, StyleSheetError> {
         // An editor may save a UTF-8 byte order mark that is not part of the text.
         let text = text.strip_prefix('\u{feff}').unwrap_or(text);
@@ -237,46 +233,7 @@ impl StyleSheet {
                     sheet.tokens.push((name.to_owned(), color));
                 }
                 Some("class") => {
-                    let Some(name) = words.next() else {
-                        return fail(line, "expected a class name".into());
-                    };
-                    let name = name.trim_end_matches('{').to_owned();
-                    let mut style = Style::default();
-                    let mut rest: Vec<&str> = words.collect();
-                    if rest.first() == Some(&"extends") {
-                        let Some(base) = rest.get(1) else {
-                            return fail(line, "expected a base class after `extends`".into());
-                        };
-                        let base = base.trim_end_matches('{');
-                        style =
-                            sheet
-                                .classes
-                                .get(base)
-                                .cloned()
-                                .ok_or_else(|| StyleSheetError {
-                                    line,
-                                    message: format!("unknown base class `{base}`"),
-                                })?;
-                        rest.drain(..2);
-                    }
-                    let inline = rest.join(" ");
-                    let inline = inline.trim();
-                    let inline = inline.strip_prefix('{').unwrap_or(inline).trim();
-                    let mut open = Open::new(name, style);
-                    if braces(inline).any(|(_, b)| b == '{') {
-                        if read_nested(&mut open, inline, line, &variables)? {
-                            open.finish(&mut sheet.classes)?;
-                        } else {
-                            current = Some(open);
-                        }
-                    } else if let Some(body) = inline.strip_suffix('}') {
-                        open.properties(body, line, &variables)?;
-                        open.finish(&mut sheet.classes)?;
-                    } else if inline.is_empty() {
-                        current = Some(open);
-                    } else {
-                        return fail(line, "class bodies start with `{` on the same line".into());
-                    }
+                    open_class(words, line, &mut sheet.classes, &variables, &mut current)?;
                 }
                 Some(other) => {
                     return fail(line, format!("unknown directive `{other}`"));
@@ -292,6 +249,63 @@ impl StyleSheet {
         }
         Ok(sheet)
     }
+}
+
+/// Opens the class a line of the sheet names: `words` are what follows
+/// `class` on it. A class that is complete on the line is added to `classes`,
+/// one that is not becomes the `current` one.
+fn open_class(
+    mut words: core::str::SplitWhitespace<'_>,
+    line: usize,
+    classes: &mut HashMap<String, Style>,
+    variables: &Variables,
+    current: &mut Option<Open>,
+) -> Result<(), StyleSheetError> {
+    let Some(name) = words.next() else {
+        return Err(StyleSheetError {
+            line,
+            message: "expected a class name".into(),
+        });
+    };
+    let name = name.trim_end_matches('{').to_owned();
+    let mut style = Style::default();
+    let mut rest: Vec<&str> = words.collect();
+    if rest.first() == Some(&"extends") {
+        let Some(base) = rest.get(1) else {
+            return Err(StyleSheetError {
+                line,
+                message: "expected a base class after `extends`".into(),
+            });
+        };
+        let base = base.trim_end_matches('{');
+        style = classes.get(base).cloned().ok_or_else(|| StyleSheetError {
+            line,
+            message: format!("unknown base class `{base}`"),
+        })?;
+        rest.drain(..2);
+    }
+    let inline = rest.join(" ");
+    let inline = inline.trim();
+    let inline = inline.strip_prefix('{').unwrap_or(inline).trim();
+    let mut open = Open::new(name, style);
+    if braces(inline).any(|(_, b)| b == '{') {
+        if read_nested(&mut open, inline, line, variables)? {
+            open.finish(classes)?;
+        } else {
+            *current = Some(open);
+        }
+    } else if let Some(body) = inline.strip_suffix('}') {
+        open.properties(body, line, variables)?;
+        open.finish(classes)?;
+    } else if inline.is_empty() {
+        *current = Some(open);
+    } else {
+        return Err(StyleSheetError {
+            line,
+            message: "class bodies start with `{` on the same line".into(),
+        });
+    }
+    Ok(())
 }
 
 impl Style {
@@ -1109,11 +1123,13 @@ fn apply_paint(style: &mut Style, key: &str, value: &str) -> Result<bool, String
 }
 
 /// Fonts, text layout, overflow and visibility. Returns whether `key` is one of them.
-#[expect(
-    clippy::too_many_lines,
-    reason = "to be split, see docs/architecture.md"
-)]
 fn apply_text(style: &mut Style, key: &str, value: &str) -> Result<bool, String> {
+    Ok(apply_font(style, key, value)? || apply_text_layout(style, key, value)?)
+}
+
+/// Font size, weight and family, italics, line height and letter spacing.
+/// Returns whether `key` is one of them.
+fn apply_font(style: &mut Style, key: &str, value: &str) -> Result<bool, String> {
     match key {
         "font-size" => style.font_size = Some(number(value)?),
         "font-weight" => {
@@ -1148,6 +1164,23 @@ fn apply_text(style: &mut Style, key: &str, value: &str) -> Result<bool, String>
                 _ => return Err(format!("italic must be true or false, got `{value}`")),
             });
         }
+        "line-height" => {
+            let multiple = number(value)?;
+            if !(multiple.is_finite() && multiple > 0.0) {
+                return Err(format!("line-height must be above zero, got `{value}`"));
+            }
+            style.line_height = Some(multiple);
+        }
+        "letter-spacing" => style.letter_spacing = Some(number(value)?),
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+/// Text decoration, overflow, alignment and wrapping, and visibility. Returns
+/// whether `key` is one of them.
+fn apply_text_layout(style: &mut Style, key: &str, value: &str) -> Result<bool, String> {
+    match key {
         "text-decoration" => {
             style.text_decoration = match value {
                 "none" => TextDecoration::None,
@@ -1204,14 +1237,6 @@ fn apply_text(style: &mut Style, key: &str, value: &str) -> Result<bool, String>
                 }
             }
         }
-        "line-height" => {
-            let multiple = number(value)?;
-            if !(multiple.is_finite() && multiple > 0.0) {
-                return Err(format!("line-height must be above zero, got `{value}`"));
-            }
-            style.line_height = Some(multiple);
-        }
-        "letter-spacing" => style.letter_spacing = Some(number(value)?),
         "wrap" => {
             style.wrap = match value {
                 "word" => TextWrap::Word,

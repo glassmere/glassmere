@@ -413,79 +413,78 @@ fn min_max_and_aspect_ratio_constrain_sizes() {
     assert_eq!(tall.width, 20.0);
 }
 
+/// A row that spreads its children, a row that stretches one and a column
+/// that puts one at the bottom.
+fn alignment_page(ui: &mut Ui<'_>) {
+    ui.keyed("page", |ui| {
+        ui.column(
+            Style::default().width(Length::Percent(1.0)).gap(0.0),
+            |ui| {
+                ui.keyed("centered", |ui| {
+                    ui.row(
+                        Style::default()
+                            .width(Length::Percent(1.0))
+                            .height(Length::Px(100.0))
+                            .align_items(Align::Center)
+                            .justify_content(Justify::SpaceBetween)
+                            .gap(0.0),
+                        |ui| {
+                            ui.keyed("short", |ui| {
+                                ui.label(Label::new("s").style(fixed(50.0, 20.0)));
+                            });
+                            ui.keyed("tall", |ui| {
+                                ui.label(Label::new("t").style(fixed(50.0, 40.0)));
+                            });
+                            ui.keyed("end", |ui| {
+                                ui.label(
+                                    Label::new("e").style(fixed(50.0, 20.0).align_self(Align::End)),
+                                );
+                            });
+                        },
+                    );
+                });
+                ui.keyed("stretched", |ui| {
+                    ui.row(
+                        Style::default()
+                            .width(Length::Percent(1.0))
+                            .height(Length::Px(60.0))
+                            .align_items(Align::Stretch)
+                            .justify_content(Justify::Center)
+                            .gap(0.0),
+                        |ui| {
+                            ui.keyed("fill", |ui| {
+                                ui.label(
+                                    Label::new("f")
+                                        .style(Style::default().width(Length::Px(100.0))),
+                                );
+                            });
+                        },
+                    );
+                });
+                ui.keyed("vertical", |ui| {
+                    ui.column(
+                        Style::default()
+                            .width(Length::Px(100.0))
+                            .height(Length::Px(90.0))
+                            .justify_content(Justify::End)
+                            .align_items(Align::Center)
+                            .gap(0.0),
+                        |ui| {
+                            ui.keyed("bottom", |ui| {
+                                ui.label(Label::new("b").style(fixed(20.0, 30.0)));
+                            });
+                        },
+                    );
+                });
+            },
+        );
+    });
+}
+
 #[test]
-#[expect(
-    clippy::too_many_lines,
-    reason = "to be split, see docs/architecture.md"
-)]
 fn alignment_and_distribution_apply_to_rows_columns_and_children() {
     let mut context = Context::new();
-    frame(&mut context, |ui| {
-        ui.keyed("page", |ui| {
-            ui.column(
-                Style::default().width(Length::Percent(1.0)).gap(0.0),
-                |ui| {
-                    ui.keyed("centered", |ui| {
-                        ui.row(
-                            Style::default()
-                                .width(Length::Percent(1.0))
-                                .height(Length::Px(100.0))
-                                .align_items(Align::Center)
-                                .justify_content(Justify::SpaceBetween)
-                                .gap(0.0),
-                            |ui| {
-                                ui.keyed("short", |ui| {
-                                    ui.label(Label::new("s").style(fixed(50.0, 20.0)));
-                                });
-                                ui.keyed("tall", |ui| {
-                                    ui.label(Label::new("t").style(fixed(50.0, 40.0)));
-                                });
-                                ui.keyed("end", |ui| {
-                                    ui.label(
-                                        Label::new("e")
-                                            .style(fixed(50.0, 20.0).align_self(Align::End)),
-                                    );
-                                });
-                            },
-                        );
-                    });
-                    ui.keyed("stretched", |ui| {
-                        ui.row(
-                            Style::default()
-                                .width(Length::Percent(1.0))
-                                .height(Length::Px(60.0))
-                                .align_items(Align::Stretch)
-                                .justify_content(Justify::Center)
-                                .gap(0.0),
-                            |ui| {
-                                ui.keyed("fill", |ui| {
-                                    ui.label(
-                                        Label::new("f")
-                                            .style(Style::default().width(Length::Px(100.0))),
-                                    );
-                                });
-                            },
-                        );
-                    });
-                    ui.keyed("vertical", |ui| {
-                        ui.column(
-                            Style::default()
-                                .width(Length::Px(100.0))
-                                .height(Length::Px(90.0))
-                                .justify_content(Justify::End)
-                                .align_items(Align::Center)
-                                .gap(0.0),
-                            |ui| {
-                                ui.keyed("bottom", |ui| {
-                                    ui.label(Label::new("b").style(fixed(20.0, 30.0)));
-                                });
-                            },
-                        );
-                    });
-                },
-            );
-        });
-    });
+    frame(&mut context, alignment_page);
     assert_rect(
         bounds(&context, &["page", "centered", "short"]),
         0.0,

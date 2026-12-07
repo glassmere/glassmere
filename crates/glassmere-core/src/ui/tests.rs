@@ -382,14 +382,17 @@ fn declared_as(
 }
 
 /// One of each widget that is built in one of the five builders.
-#[expect(
-    clippy::too_many_lines,
-    reason = "to be split, see docs/architecture.md"
-)]
 fn declare_every_builder(ui: &mut Ui<'_>) {
     let own = Style::default().width(Length::Px(300.0)).gap(3.0);
     let mut seen = 0;
     let seen = &mut seen;
+    declare_labels_buttons_and_links(ui, &own, seen);
+    declare_fields(ui, seen);
+    declare_containers(ui, &own, seen);
+}
+
+/// The labels, buttons and links of [`declare_every_builder`].
+fn declare_labels_buttons_and_links(ui: &mut Ui<'_>, own: &Style, seen: &mut u32) {
     declared_as(
         ui,
         seen,
@@ -487,6 +490,10 @@ fn declare_every_builder(ui: &mut Ui<'_>) {
             ui.link(Link::new("Gone").style(own.clone()).enabled(false));
         },
     );
+}
+
+/// The checkbox and the text input of [`declare_every_builder`].
+fn declare_fields(ui: &mut Ui<'_>, seen: &mut u32) {
     // The checkbox of a property grid shows no text and has no handler.
     declared_as(
         ui,
@@ -524,6 +531,10 @@ fn declare_every_builder(ui: &mut Ui<'_>) {
             ui.text_input("Name", "ada", |_| ());
         },
     );
+}
+
+/// The containers of [`declare_every_builder`].
+fn declare_containers(ui: &mut Ui<'_>, own: &Style, seen: &mut u32) {
     declared_as(
         ui,
         seen,

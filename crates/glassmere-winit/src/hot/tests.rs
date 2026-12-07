@@ -389,7 +389,7 @@ fn stamp(seconds: u64, len: u64) -> Stamp {
 #[test]
 #[expect(
     clippy::too_many_lines,
-    reason = "to be split, see docs/architecture.md"
+    reason = "one table of rows that share their fixtures"
 )]
 fn settle_decides_by_stamp_and_time() {
     let t0 = Instant::now();
