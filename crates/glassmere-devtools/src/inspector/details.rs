@@ -1,10 +1,10 @@
 //! The side panel of the Tree and Accessibility tabs: everything known about
-//! the selected node. One long function, kept out of the tabs for its size.
+//! the selected node. Kept out of the tabs for its size.
 
 use super::InspectorMsg;
 use crate::model::{InspectedNode, InspectorModel};
 use glassmere_core::{Button, Label};
-use glassmere_core::{Length, Style, TextWrap, Ui};
+use glassmere_core::{Length, NodeSnapshot, Style, TextWrap, Ui};
 use glassmere_scene::Color;
 
 /// The properties that differ from the default and that `details` does not
@@ -65,24 +65,37 @@ fn also_set(style: &Style) -> String {
     set.join(" · ")
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "to be split, see docs/architecture.md"
-)]
 pub(super) fn details(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, node: &InspectedNode) {
     let snapshot = &node.snapshot;
-    let details = &node.details;
-    let style = &details.style;
-    let line = |ui: &mut Ui<'_, InspectorMsg>, key: &str, text: String| {
-        ui.keyed(key, |ui| {
-            ui.label(Label::new(text).style(Style {
-                font_size: Some(13.0),
-                width: Length::Percent(1.0),
-                wrap: TextWrap::Word,
-                ..Style::default()
-            }));
+    node_identity(ui, model, node);
+    node_style(ui, node);
+    node_values(ui, snapshot);
+    if snapshot.semantics.focusable {
+        ui.keyed("focus", |ui| {
+            ui.button(
+                Button::new("Focus in inspected window").on_click(InspectorMsg::Focus(snapshot.id)),
+            )
         });
-    };
+    }
+}
+
+/// One line of the panel, kept apart from the others by `key`.
+fn line(ui: &mut Ui<'_, InspectorMsg>, key: &str, text: String) {
+    ui.keyed(key, |ui| {
+        ui.label(Label::new(text).style(Style {
+            font_size: Some(13.0),
+            width: Length::Percent(1.0),
+            wrap: TextWrap::Word,
+            ..Style::default()
+        }));
+    });
+}
+
+/// Where the node is and what it is: its path, kind, label, bounds, state
+/// and what the last declaration changed.
+fn node_identity(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, node: &InspectedNode) {
+    let snapshot = &node.snapshot;
+    let details = &node.details;
     line(ui, "path", format!("Path: {}", model.path(snapshot.id)));
     line(
         ui,
@@ -149,6 +162,12 @@ pub(super) fn details(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, nod
             if details.painted { " · repainted" } else { "" }
         ),
     );
+}
+
+/// The style the node was declared with and what it resolved to.
+fn node_style(ui: &mut Ui<'_, InspectorMsg>, node: &InspectedNode) {
+    let details = &node.details;
+    let style = &details.style;
     line(
         ui,
         "layout",
@@ -236,6 +255,10 @@ pub(super) fn details(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, nod
     if let Some(states) = &style.states {
         line(ui, "states", format!("State overrides: {states:?}"));
     }
+}
+
+/// What the node holds: its value, state flags, scroll and selection.
+fn node_values(ui: &mut Ui<'_, InspectorMsg>, snapshot: &NodeSnapshot) {
     if let Some(value) = &snapshot.value {
         line(ui, "value", format!("Value: \"{value}\""));
     }
@@ -273,12 +296,5 @@ pub(super) fn details(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, nod
     }
     if let Some(selection) = snapshot.text_selection {
         line(ui, "selection", format!("Text selection: {selection:?}"));
-    }
-    if snapshot.semantics.focusable {
-        ui.keyed("focus", |ui| {
-            ui.button(
-                Button::new("Focus in inspected window").on_click(InspectorMsg::Focus(snapshot.id)),
-            )
-        });
     }
 }

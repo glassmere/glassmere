@@ -8,7 +8,8 @@ use accesskit::{
     TextPosition, TextSelection, TreeId, TreeInfo, TreeUpdate,
 };
 use glassmere_core::{
-    Action as CoreAction, Context, EditorPoint, EditorText, NodeId as CoreNodeId, Role as CoreRole,
+    Action as CoreAction, Context, EditorPoint, EditorText, NodeId as CoreNodeId, NodeSnapshot,
+    Role as CoreRole,
 };
 use std::ops::Range;
 
@@ -249,10 +250,6 @@ fn text_runs(
 /// The whole accessibility tree of a window as it is now, with bounds in
 /// physical pixels (`scale` times the logical ones) and the focus on the
 /// focused node or its active descendant.
-#[expect(
-    clippy::too_many_lines,
-    reason = "to be split, see docs/architecture.md"
-)]
 pub(crate) fn tree(context: &Context, title: &str, scale: f64) -> TreeUpdate {
     let root = context.root();
     let snapshots = context.snapshots();
@@ -272,57 +269,12 @@ pub(crate) fn tree(context: &Context, title: &str, scale: f64) -> TreeUpdate {
         .unwrap_or(root);
     let nodes = snapshots
         .into_iter()
-        .flat_map(|snapshot| {
+        .flat_map(|mut snapshot| {
             let (runs, selection) = context
                 .editor_text(snapshot.id)
                 .map(|text| text_runs(snapshot.id, &text, scale))
                 .unwrap_or_default();
-            let role = if snapshot.id == root {
-                Role::Window
-            } else {
-                match snapshot.semantics.role {
-                    CoreRole::Group => Role::GenericContainer,
-                    CoreRole::Label => Role::Label,
-                    CoreRole::Button | CoreRole::MenuButton => Role::Button,
-                    CoreRole::ScrollView => Role::ScrollView,
-                    CoreRole::TextInput => Role::TextInput,
-                    CoreRole::MultilineTextInput => Role::MultilineTextInput,
-                    CoreRole::PasswordInput => Role::PasswordInput,
-                    CoreRole::Checkbox if snapshot.semantics.switch => Role::Switch,
-                    CoreRole::Checkbox => Role::CheckBox,
-                    CoreRole::Radio => Role::RadioButton,
-                    CoreRole::Slider => Role::Slider,
-                    CoreRole::ComboBox => Role::ComboBox,
-                    CoreRole::Menu => Role::Menu,
-                    CoreRole::ListBox => Role::ListBox,
-                    CoreRole::Option => Role::ListBoxOption,
-                    // A check item is announced as one, with its state.
-                    CoreRole::MenuItem if snapshot.checked.is_some() => Role::MenuItemCheckBox,
-                    CoreRole::MenuItem => Role::MenuItem,
-                    CoreRole::Tree => Role::Tree,
-                    CoreRole::TreeItem => Role::TreeItem,
-                    CoreRole::Grid => Role::Grid,
-                    CoreRole::Row => Role::Row,
-                    CoreRole::RowGroup => Role::RowGroup,
-                    CoreRole::Cell => Role::Cell,
-                    CoreRole::ColumnHeader => Role::ColumnHeader,
-                    CoreRole::Dialog => Role::Dialog,
-                    CoreRole::TabList => Role::TabList,
-                    CoreRole::Tab => Role::Tab,
-                    CoreRole::TabPanel => Role::TabPanel,
-                    CoreRole::Splitter => Role::Splitter,
-                    CoreRole::Image => Role::Image,
-                    CoreRole::SpinButton => Role::SpinButton,
-                    CoreRole::Status => Role::Status,
-                    CoreRole::Alert => Role::Alert,
-                    CoreRole::Toolbar => Role::Toolbar,
-                    CoreRole::StatusBar => Role::Status,
-                    other => {
-                        debug_assert!(false, "no AccessKit role for {other:?}");
-                        Role::GenericContainer
-                    }
-                }
-            };
+            let role = platform_role(&snapshot, root);
             let mut node = Node::new(role);
             let bounds = snapshot.bounds;
             node.set_bounds(Rect {
@@ -355,216 +307,15 @@ pub(crate) fn tree(context: &Context, title: &str, scale: f64) -> TreeUpdate {
             if snapshot.id == root {
                 node.set_label(title);
             } else if role == Role::Label {
-                node.set_value(snapshot.semantics.label);
+                node.set_value(std::mem::take(&mut snapshot.semantics.label));
             } else if !snapshot.semantics.label.is_empty() {
-                node.set_label(snapshot.semantics.label);
+                node.set_label(std::mem::take(&mut snapshot.semantics.label));
             }
-            if let Some(live) = snapshot.live {
-                node.set_live(match live {
-                    glassmere_core::Live::Polite => accesskit::Live::Polite,
-                    glassmere_core::Live::Assertive => accesskit::Live::Assertive,
-                });
-            }
-            if snapshot.semantics.disabled {
-                node.set_disabled();
-            }
-            if snapshot.modal {
-                node.set_modal();
-            }
-            if let Some(description) = &snapshot.description {
-                node.set_description(description.clone());
-            }
-            if snapshot.invalid {
-                node.set_invalid(accesskit::Invalid::True);
-            }
-            if snapshot.required {
-                node.set_required();
-            }
-            // `Axis` is the direction panes are laid out in; the separator
-            // between side-by-side panes is a vertical bar.
-            if let Some(axis) = snapshot.orientation {
-                node.set_orientation(match axis {
-                    glassmere_core::Axis::Horizontal => accesskit::Orientation::Vertical,
-                    glassmere_core::Axis::Vertical => accesskit::Orientation::Horizontal,
-                });
-            }
-            if let Some(info) = snapshot.collection {
-                if matches!(role, Role::ListBox | Role::ListBoxOption) {
-                    node.set_size_of_set(info.total);
-                    if info.item.is_some() {
-                        node.set_position_in_set(info.index + 1);
-                    }
-                }
-                if role == Role::Tab {
-                    node.set_size_of_set(info.total);
-                    node.set_position_in_set(info.index + 1);
-                }
-                if role == Role::TreeItem {
-                    node.set_level(info.level);
-                }
-                if let Some(columns) = info.columns {
-                    node.set_column_count(columns);
-                    node.set_row_count(info.total);
-                }
-                if let Some(column) = info.column {
-                    node.set_column_index(column);
-                    if role == Role::Cell {
-                        node.set_row_index(info.index);
-                    }
-                }
-                if role == Role::Row {
-                    node.set_row_index(info.index);
-                }
-                if let Some(direction) = info.sort {
-                    node.set_sort_direction(match direction {
-                        glassmere_core::SortDirection::Ascending => {
-                            accesskit::SortDirection::Ascending
-                        }
-                        glassmere_core::SortDirection::Descending => {
-                            accesskit::SortDirection::Descending
-                        }
-                    });
-                }
-            }
-            if let Some(value) = &snapshot.value {
-                node.set_value(value.as_str());
-            }
-            if let Some(drag) = snapshot.drag {
-                let mut actions = Vec::new();
-                if drag.source {
-                    actions.push(accesskit::CustomAction {
-                        id: 1,
-                        description: "Pick up".into(),
-                    });
-                }
-                if drag.can_drop {
-                    actions.push(accesskit::CustomAction {
-                        id: 2,
-                        description: "Drop here".into(),
-                    });
-                }
-                if !actions.is_empty() {
-                    node.set_custom_actions(actions);
-                    node.add_action(Action::CustomAction);
-                }
-            }
-            if let Some(checked) = snapshot.checked {
-                node.set_toggled(if checked {
-                    accesskit::Toggled::True
-                } else {
-                    accesskit::Toggled::False
-                });
-            }
-            if let Some(selected) = snapshot.selected {
-                if role == Role::RadioButton {
-                    node.set_toggled(if selected {
-                        accesskit::Toggled::True
-                    } else {
-                        accesskit::Toggled::False
-                    });
-                } else {
-                    node.set_selected(selected);
-                }
-            }
-            if let Some(descendant) = snapshot.active_descendant {
-                node.set_active_descendant(NodeId(descendant.0));
-            }
-            if snapshot.expanded == Some(true) {
-                node.set_controls(
-                    snapshot
-                        .children
-                        .iter()
-                        .map(|id| NodeId(id.0))
-                        .collect::<Vec<_>>(),
-                );
-            }
-            if let Some(numeric) = snapshot.numeric {
-                node.set_numeric_value(numeric.value);
-                node.set_min_numeric_value(numeric.min);
-                node.set_max_numeric_value(numeric.max);
-                node.set_numeric_value_step(numeric.step);
-                node.set_numeric_value_jump(numeric.step * 10.0);
-            }
-            if let Some(expanded) = snapshot.expanded {
-                node.set_expanded(expanded);
-                if matches!(
-                    snapshot.semantics.role,
-                    CoreRole::ComboBox | CoreRole::MenuButton
-                ) {
-                    node.set_has_popup(if role == Role::ComboBox {
-                        accesskit::HasPopup::Listbox
-                    } else {
-                        accesskit::HasPopup::Menu
-                    });
-                }
-                if !snapshot.semantics.disabled {
-                    node.add_action(if expanded {
-                        Action::Collapse
-                    } else {
-                        Action::Expand
-                    });
-                }
-            }
-            if snapshot.semantics.focusable
-                || (!snapshot.semantics.disabled
-                    && snapshot.collection.is_some_and(|info| info.item.is_some()))
-            {
-                node.add_action(Action::Focus);
-            }
-            if !snapshot.semantics.disabled {
-                if matches!(
-                    role,
-                    Role::Button
-                        | Role::CheckBox
-                        | Role::Switch
-                        | Role::RadioButton
-                        | Role::ComboBox
-                        | Role::ListBoxOption
-                        | Role::MenuItem
-                        | Role::MenuItemCheckBox
-                        | Role::TreeItem
-                        | Role::Row
-                        | Role::ColumnHeader
-                        | Role::Tab
-                ) || (role == Role::Cell && snapshot.selected.is_some())
-                {
-                    node.add_action(Action::Click);
-                }
-                if matches!(
-                    role,
-                    Role::TextInput
-                        | Role::PasswordInput
-                        | Role::Slider
-                        | Role::Splitter
-                        | Role::SpinButton
-                ) {
-                    node.add_action(Action::SetValue);
-                }
-                if matches!(role, Role::Slider | Role::SpinButton) {
-                    node.add_action(Action::Increment);
-                    node.add_action(Action::Decrement);
-                }
-            }
-            if snapshot.id != root {
-                node.add_action(Action::ScrollIntoView);
-            }
-            if let Some(scroll) = snapshot.scroll {
-                node.set_scroll_y(f64::from(scroll.offset) * scale);
-                node.set_scroll_y_min(0.0);
-                node.set_scroll_y_max(f64::from(scroll.maximum) * scale);
-                if scroll.maximum_x > 0.0 {
-                    node.set_scroll_x(f64::from(scroll.offset_x) * scale);
-                    node.set_scroll_x_min(0.0);
-                    node.set_scroll_x_max(f64::from(scroll.maximum_x) * scale);
-                }
-                node.add_action(Action::ScrollUp);
-                node.add_action(Action::ScrollDown);
-                if scroll.maximum_x > 0.0 {
-                    node.add_action(Action::ScrollLeft);
-                    node.add_action(Action::ScrollRight);
-                }
-                node.add_action(Action::SetScrollOffset);
-            }
+            set_flags(&mut node, &snapshot);
+            set_collection(&mut node, &snapshot, role);
+            set_state(&mut node, &snapshot, role);
+            set_actions(&mut node, &snapshot, role, root);
+            set_scroll(&mut node, &snapshot, scale);
             std::iter::once((NodeId(snapshot.id.0), node)).chain(runs)
         })
         .collect();
@@ -573,6 +324,281 @@ pub(crate) fn tree(context: &Context, title: &str, scale: f64) -> TreeUpdate {
         tree: Some(TreeInfo::new(NodeId(root.0))),
         tree_id: TreeId::ROOT,
         focus: NodeId(focus.0),
+    }
+}
+
+/// The role the platform gives a node: the window for the root.
+fn platform_role(snapshot: &NodeSnapshot, root: CoreNodeId) -> Role {
+    if snapshot.id == root {
+        Role::Window
+    } else {
+        match snapshot.semantics.role {
+            CoreRole::Group => Role::GenericContainer,
+            CoreRole::Label => Role::Label,
+            CoreRole::Button | CoreRole::MenuButton => Role::Button,
+            CoreRole::ScrollView => Role::ScrollView,
+            CoreRole::TextInput => Role::TextInput,
+            CoreRole::MultilineTextInput => Role::MultilineTextInput,
+            CoreRole::PasswordInput => Role::PasswordInput,
+            CoreRole::Checkbox if snapshot.semantics.switch => Role::Switch,
+            CoreRole::Checkbox => Role::CheckBox,
+            CoreRole::Radio => Role::RadioButton,
+            CoreRole::Slider => Role::Slider,
+            CoreRole::ComboBox => Role::ComboBox,
+            CoreRole::Menu => Role::Menu,
+            CoreRole::ListBox => Role::ListBox,
+            CoreRole::Option => Role::ListBoxOption,
+            // A check item is announced as one, with its state.
+            CoreRole::MenuItem if snapshot.checked.is_some() => Role::MenuItemCheckBox,
+            CoreRole::MenuItem => Role::MenuItem,
+            CoreRole::Tree => Role::Tree,
+            CoreRole::TreeItem => Role::TreeItem,
+            CoreRole::Grid => Role::Grid,
+            CoreRole::Row => Role::Row,
+            CoreRole::RowGroup => Role::RowGroup,
+            CoreRole::Cell => Role::Cell,
+            CoreRole::ColumnHeader => Role::ColumnHeader,
+            CoreRole::Dialog => Role::Dialog,
+            CoreRole::TabList => Role::TabList,
+            CoreRole::Tab => Role::Tab,
+            CoreRole::TabPanel => Role::TabPanel,
+            CoreRole::Splitter => Role::Splitter,
+            CoreRole::Image => Role::Image,
+            CoreRole::SpinButton => Role::SpinButton,
+            CoreRole::Status => Role::Status,
+            CoreRole::Alert => Role::Alert,
+            CoreRole::Toolbar => Role::Toolbar,
+            CoreRole::StatusBar => Role::Status,
+            other => {
+                debug_assert!(false, "no AccessKit role for {other:?}");
+                Role::GenericContainer
+            }
+        }
+    }
+}
+
+/// What a node announces and what it is: live region, disabled, modal,
+/// description, invalid, required and orientation.
+fn set_flags(node: &mut Node, snapshot: &NodeSnapshot) {
+    if let Some(live) = snapshot.live {
+        node.set_live(match live {
+            glassmere_core::Live::Polite => accesskit::Live::Polite,
+            glassmere_core::Live::Assertive => accesskit::Live::Assertive,
+        });
+    }
+    if snapshot.semantics.disabled {
+        node.set_disabled();
+    }
+    if snapshot.modal {
+        node.set_modal();
+    }
+    if let Some(description) = &snapshot.description {
+        node.set_description(description.clone());
+    }
+    if snapshot.invalid {
+        node.set_invalid(accesskit::Invalid::True);
+    }
+    if snapshot.required {
+        node.set_required();
+    }
+    // `Axis` is the direction panes are laid out in; the separator
+    // between side-by-side panes is a vertical bar.
+    if let Some(axis) = snapshot.orientation {
+        node.set_orientation(match axis {
+            glassmere_core::Axis::Horizontal => accesskit::Orientation::Vertical,
+            glassmere_core::Axis::Vertical => accesskit::Orientation::Horizontal,
+        });
+    }
+}
+
+/// The position of a node in the list, tree or grid it belongs to.
+fn set_collection(node: &mut Node, snapshot: &NodeSnapshot, role: Role) {
+    if let Some(info) = snapshot.collection {
+        if matches!(role, Role::ListBox | Role::ListBoxOption) {
+            node.set_size_of_set(info.total);
+            if info.item.is_some() {
+                node.set_position_in_set(info.index + 1);
+            }
+        }
+        if role == Role::Tab {
+            node.set_size_of_set(info.total);
+            node.set_position_in_set(info.index + 1);
+        }
+        if role == Role::TreeItem {
+            node.set_level(info.level);
+        }
+        if let Some(columns) = info.columns {
+            node.set_column_count(columns);
+            node.set_row_count(info.total);
+        }
+        if let Some(column) = info.column {
+            node.set_column_index(column);
+            if role == Role::Cell {
+                node.set_row_index(info.index);
+            }
+        }
+        if role == Role::Row {
+            node.set_row_index(info.index);
+        }
+        if let Some(direction) = info.sort {
+            node.set_sort_direction(match direction {
+                glassmere_core::SortDirection::Ascending => accesskit::SortDirection::Ascending,
+                glassmere_core::SortDirection::Descending => accesskit::SortDirection::Descending,
+            });
+        }
+    }
+}
+
+/// What a node holds and its state: value, drag, checked, selected, active
+/// descendant, controlled children, numeric value and expansion.
+fn set_state(node: &mut Node, snapshot: &NodeSnapshot, role: Role) {
+    if let Some(value) = &snapshot.value {
+        node.set_value(value.as_str());
+    }
+    if let Some(drag) = snapshot.drag {
+        let mut actions = Vec::new();
+        if drag.source {
+            actions.push(accesskit::CustomAction {
+                id: 1,
+                description: "Pick up".into(),
+            });
+        }
+        if drag.can_drop {
+            actions.push(accesskit::CustomAction {
+                id: 2,
+                description: "Drop here".into(),
+            });
+        }
+        if !actions.is_empty() {
+            node.set_custom_actions(actions);
+            node.add_action(Action::CustomAction);
+        }
+    }
+    if let Some(checked) = snapshot.checked {
+        node.set_toggled(if checked {
+            accesskit::Toggled::True
+        } else {
+            accesskit::Toggled::False
+        });
+    }
+    if let Some(selected) = snapshot.selected {
+        if role == Role::RadioButton {
+            node.set_toggled(if selected {
+                accesskit::Toggled::True
+            } else {
+                accesskit::Toggled::False
+            });
+        } else {
+            node.set_selected(selected);
+        }
+    }
+    if let Some(descendant) = snapshot.active_descendant {
+        node.set_active_descendant(NodeId(descendant.0));
+    }
+    if snapshot.expanded == Some(true) {
+        node.set_controls(
+            snapshot
+                .children
+                .iter()
+                .map(|id| NodeId(id.0))
+                .collect::<Vec<_>>(),
+        );
+    }
+    if let Some(numeric) = snapshot.numeric {
+        node.set_numeric_value(numeric.value);
+        node.set_min_numeric_value(numeric.min);
+        node.set_max_numeric_value(numeric.max);
+        node.set_numeric_value_step(numeric.step);
+        node.set_numeric_value_jump(numeric.step * 10.0);
+    }
+    if let Some(expanded) = snapshot.expanded {
+        node.set_expanded(expanded);
+        if matches!(
+            snapshot.semantics.role,
+            CoreRole::ComboBox | CoreRole::MenuButton
+        ) {
+            node.set_has_popup(if role == Role::ComboBox {
+                accesskit::HasPopup::Listbox
+            } else {
+                accesskit::HasPopup::Menu
+            });
+        }
+        if !snapshot.semantics.disabled {
+            node.add_action(if expanded {
+                Action::Collapse
+            } else {
+                Action::Expand
+            });
+        }
+    }
+}
+
+/// The actions a node takes, by its role and whether it is disabled.
+fn set_actions(node: &mut Node, snapshot: &NodeSnapshot, role: Role, root: CoreNodeId) {
+    if snapshot.semantics.focusable
+        || (!snapshot.semantics.disabled
+            && snapshot.collection.is_some_and(|info| info.item.is_some()))
+    {
+        node.add_action(Action::Focus);
+    }
+    if !snapshot.semantics.disabled {
+        if matches!(
+            role,
+            Role::Button
+                | Role::CheckBox
+                | Role::Switch
+                | Role::RadioButton
+                | Role::ComboBox
+                | Role::ListBoxOption
+                | Role::MenuItem
+                | Role::MenuItemCheckBox
+                | Role::TreeItem
+                | Role::Row
+                | Role::ColumnHeader
+                | Role::Tab
+        ) || (role == Role::Cell && snapshot.selected.is_some())
+        {
+            node.add_action(Action::Click);
+        }
+        if matches!(
+            role,
+            Role::TextInput
+                | Role::PasswordInput
+                | Role::Slider
+                | Role::Splitter
+                | Role::SpinButton
+        ) {
+            node.add_action(Action::SetValue);
+        }
+        if matches!(role, Role::Slider | Role::SpinButton) {
+            node.add_action(Action::Increment);
+            node.add_action(Action::Decrement);
+        }
+    }
+    if snapshot.id != root {
+        node.add_action(Action::ScrollIntoView);
+    }
+}
+
+/// The scroll offsets and extents of a node, in physical pixels, and the
+/// actions that move them.
+fn set_scroll(node: &mut Node, snapshot: &NodeSnapshot, scale: f64) {
+    if let Some(scroll) = snapshot.scroll {
+        node.set_scroll_y(f64::from(scroll.offset) * scale);
+        node.set_scroll_y_min(0.0);
+        node.set_scroll_y_max(f64::from(scroll.maximum) * scale);
+        if scroll.maximum_x > 0.0 {
+            node.set_scroll_x(f64::from(scroll.offset_x) * scale);
+            node.set_scroll_x_min(0.0);
+            node.set_scroll_x_max(f64::from(scroll.maximum_x) * scale);
+        }
+        node.add_action(Action::ScrollUp);
+        node.add_action(Action::ScrollDown);
+        if scroll.maximum_x > 0.0 {
+            node.add_action(Action::ScrollLeft);
+            node.add_action(Action::ScrollRight);
+        }
+        node.add_action(Action::SetScrollOffset);
     }
 }
 

@@ -19,7 +19,7 @@ fn rect(x: f32, y: f32, width: f32, height: f32) -> Rect {
 #[test]
 fn glyphs_count_images_looked_up_per_region_even_outside_the_clip() {
     let mut renderer = CpuRenderer::with_text_system(TextSystem::with_fonts([include_bytes!(
-        "../../glassmere-render-wgpu/fonts/FiraMono-Regular.ttf"
+        "../fonts/FiraMono-Regular.ttf"
     )
     .to_vec()]));
     let style = TextStyle {
