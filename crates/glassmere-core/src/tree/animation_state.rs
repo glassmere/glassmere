@@ -100,6 +100,136 @@ impl NodeAnim {
             })
         })
     }
+
+    /// The state track: starts on first paint (enter) or whenever the target
+    /// moves, then advances. Returns whether it is still running.
+    fn advance_track(
+        &mut self,
+        memo: &mut Option<ProgressMemo>,
+        target: Shown,
+        transition: Option<Transition>,
+        now: Duration,
+        reduced: bool,
+    ) -> bool {
+        let mut running = false;
+        // State track: start on first paint (enter) or whenever the target moves.
+        if self.target != Some(target) {
+            let first = self.shown.is_none();
+            let start = if first {
+                self.enter.take().filter(|_| !reduced).map(|effect| {
+                    let from = Shown {
+                        opacity: target.opacity * effect.opacity,
+                        transform: target.transform.combined(effect.transform),
+                        ..target
+                    };
+                    (from, effect.transition)
+                })
+            } else {
+                transition
+                    .filter(|_| !reduced)
+                    .map(|transition| (self.shown.unwrap_or(target), transition))
+            };
+            self.track = start.map(|(from, transition)| Track {
+                from,
+                to: target,
+                start: now,
+                transition,
+            });
+            self.target = Some(target);
+            if self.track.is_none() {
+                self.shown = Some(target);
+            }
+        }
+        if let Some(track) = self.track {
+            let elapsed = now.saturating_sub(track.start);
+            let (progress, finished) = ProgressMemo::progress(memo, &track.transition, elapsed);
+            self.shown = Some(track.from.lerp(track.to, progress));
+            if finished {
+                self.shown = Some(track.to);
+                self.track = None;
+            } else {
+                running = true;
+            }
+        }
+        running
+    }
+
+    /// Keyframes overlay the state without feeding back into it. Returns
+    /// whether they are still running.
+    fn overlay_keyframes(
+        &mut self,
+        shown: &mut Shown,
+        animation: &Option<crate::Animation>,
+        now: Duration,
+        reduced: bool,
+    ) -> bool {
+        let mut running = false;
+        if self.keyframes != *animation {
+            self.keyframes.clone_from(animation);
+            self.keyframes_start = animation.as_ref().map(|_| now);
+        }
+        if let (Some(animation), Some(start)) = (animation, self.keyframes_start) {
+            let elapsed = if reduced {
+                Duration::MAX
+            } else {
+                now.saturating_sub(start)
+            };
+            let (frame, active) = animation.sample(elapsed);
+            running |= active && !reduced;
+            if let Some(opacity) = frame.opacity {
+                shown.opacity *= opacity;
+            }
+            if let Some(transform) = frame.transform {
+                shown.transform = shown.transform.combined(transform);
+            }
+            if let Some(color) = frame.background {
+                shown.background = Some(color);
+            }
+            if let Some(color) = frame.foreground {
+                shown.foreground = color;
+            }
+        }
+        running
+    }
+
+    /// Layout animation: draws at the interpolated old position and size by
+    /// adding to `affine`. Returns whether it is still running.
+    fn advance_flip(
+        &mut self,
+        affine: &mut Affine,
+        bounds: Rect,
+        layout_rect: Rect,
+        now: Duration,
+        reduced: bool,
+    ) -> bool {
+        let mut running = false;
+        if let Some(flip) = self.flip {
+            let (progress, finished) = flip.transition.progress(now.saturating_sub(flip.start));
+            if finished || reduced {
+                self.flip = None;
+            } else {
+                running = true;
+                let current = lerp_rect(flip.from, layout_rect, progress);
+                let scale = |from: f32, to: f32| if to > 0.0 { from / to } else { 1.0 };
+                let origin = Point {
+                    x: bounds.x,
+                    y: bounds.y,
+                };
+                *affine = affine.then(
+                    Affine::scale(
+                        scale(current.width, layout_rect.width),
+                        scale(current.height, layout_rect.height),
+                    )
+                    .about(origin)
+                    .then(Affine::translate(
+                        current.x - layout_rect.x,
+                        current.y - layout_rect.y,
+                    )),
+                );
+            }
+        }
+        running
+    }
 }
 
 /// Paint of a removed subtree that fades out without being part of the tree.
@@ -162,10 +292,6 @@ impl Context {
     }
 
     /// Advances one node's animation state toward `target` and returns what to paint.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "to be split, see docs/architecture.md"
-    )]
     pub(super) fn displayed(&mut self, id: NodeId, target: Shown) -> Displayed {
         let now = self.now;
         let reduced = self.reduced_motion;
@@ -182,104 +308,13 @@ impl Context {
         let animation = node.style.animation.as_deref().cloned();
         let layout_rect = node.layout_rect;
         let anim = node.anim.get_or_insert_with(Default::default);
-        let mut running = false;
 
-        // State track: start on first paint (enter) or whenever the target moves.
-        if anim.target != Some(target) {
-            let first = anim.shown.is_none();
-            let start = if first {
-                anim.enter.take().filter(|_| !reduced).map(|effect| {
-                    let from = Shown {
-                        opacity: target.opacity * effect.opacity,
-                        transform: target.transform.combined(effect.transform),
-                        ..target
-                    };
-                    (from, effect.transition)
-                })
-            } else {
-                transition
-                    .filter(|_| !reduced)
-                    .map(|transition| (anim.shown.unwrap_or(target), transition))
-            };
-            anim.track = start.map(|(from, transition)| Track {
-                from,
-                to: target,
-                start: now,
-                transition,
-            });
-            anim.target = Some(target);
-            if anim.track.is_none() {
-                anim.shown = Some(target);
-            }
-        }
-        if let Some(track) = anim.track {
-            let elapsed = now.saturating_sub(track.start);
-            let (progress, finished) =
-                ProgressMemo::progress(&mut self.progress_memo, &track.transition, elapsed);
-            anim.shown = Some(track.from.lerp(track.to, progress));
-            if finished {
-                anim.shown = Some(track.to);
-                anim.track = None;
-            } else {
-                running = true;
-            }
-        }
+        let mut running =
+            anim.advance_track(&mut self.progress_memo, target, transition, now, reduced);
         let mut shown = anim.shown.unwrap_or(target);
-
-        // Keyframes overlay the state without feeding back into it.
-        if anim.keyframes != animation {
-            anim.keyframes.clone_from(&animation);
-            anim.keyframes_start = animation.as_ref().map(|_| now);
-        }
-        if let (Some(animation), Some(start)) = (&animation, anim.keyframes_start) {
-            let elapsed = if reduced {
-                Duration::MAX
-            } else {
-                now.saturating_sub(start)
-            };
-            let (frame, active) = animation.sample(elapsed);
-            running |= active && !reduced;
-            if let Some(opacity) = frame.opacity {
-                shown.opacity *= opacity;
-            }
-            if let Some(transform) = frame.transform {
-                shown.transform = shown.transform.combined(transform);
-            }
-            if let Some(color) = frame.background {
-                shown.background = Some(color);
-            }
-            if let Some(color) = frame.foreground {
-                shown.foreground = color;
-            }
-        }
-
-        // Layout animation: draw at the interpolated old position and size.
+        running |= anim.overlay_keyframes(&mut shown, &animation, now, reduced);
         let mut affine = shown.transform.to_affine(bounds);
-        if let Some(flip) = anim.flip {
-            let (progress, finished) = flip.transition.progress(now.saturating_sub(flip.start));
-            if finished || reduced {
-                anim.flip = None;
-            } else {
-                running = true;
-                let current = lerp_rect(flip.from, layout_rect, progress);
-                let scale = |from: f32, to: f32| if to > 0.0 { from / to } else { 1.0 };
-                let origin = Point {
-                    x: bounds.x,
-                    y: bounds.y,
-                };
-                affine = affine.then(
-                    Affine::scale(
-                        scale(current.width, layout_rect.width),
-                        scale(current.height, layout_rect.height),
-                    )
-                    .about(origin)
-                    .then(Affine::translate(
-                        current.x - layout_rect.x,
-                        current.y - layout_rect.y,
-                    )),
-                );
-            }
-        }
+        running |= anim.advance_flip(&mut affine, bounds, layout_rect, now, reduced);
         if running {
             self.animating_nodes.push(id);
         }
