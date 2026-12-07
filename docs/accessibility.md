@@ -84,7 +84,7 @@ assert_eq!(my_theme.contrast_issues(), []);
 
 ## A widget of your own
 
-Fill in `Semantics` and it is announced like anything else: `focusable` puts it in the tab order whatever its role, `value` and `numeric` are what is read out, and a role that is pressed (`Button`, `Checkbox`, `Radio`, `Tab`, `MenuButton`, `MenuItem`, `Option`) opts into the same activation path as a built-in button. `checked`, `selected` and `expanded` carry the state a screen reader reads out, so a painted checkbox is announced as a checked checkbox and not as a button. A dial that reports neither value nor numeric is a dial that says nothing; `examples/dial-widget` shows one that does.
+Fill in `Semantics` and it is announced like anything else: `focusable` puts it in the tab order whatever its role, `value` and `numeric` are what is read out, and a role that is pressed (`Button`, `Checkbox`, `Radio`, `Tab`, `MenuButton`, `MenuItem`, `Option`) opts into the same activation path as a built-in button. `checked`, `selected` and `expanded` carry the state a screen reader reads out, so a painted checkbox is announced as a checked checkbox and not as a button. A dial that reports neither value nor numeric is a dial that says nothing; `examples/dial-widget` shows one that does. A widget with `numeric` and a handler hears what assistive technology asks of a slider as `UiEvent::SetNumber`: the number it sets, or the declared one moved by `step` and kept in `min..=max`.
 
 ## What has not been checked
 

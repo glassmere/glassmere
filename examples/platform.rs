@@ -14,7 +14,8 @@
 //! ```
 use glassmere::{
     App, AppBar, AppOptions, Color, Command, Effects, FileRequest, Image, Label, Length, Menu,
-    MenuEntry, Notification, Shortcut, Size, Style, TextWrap, Tray, Ui, run,
+    MenuEntry, Notification, Shortcut, Size, Style, TextWrap, Toast, Tray, Ui, WindowCommand,
+    WindowId, run,
 };
 use std::path::PathBuf;
 
@@ -132,6 +133,8 @@ struct Platform {
     bar: Bar,
     chosen: Vec<String>,
     saved: bool,
+    /// The user was told the notes are not saved, and closing again goes through.
+    warned: bool,
     said: u32,
 }
 
@@ -169,8 +172,9 @@ impl App for Platform {
                 }
             }
             Msg::Quit => {
+                // The app's own close: `close_requested` is not asked.
                 if !self.smoke {
-                    std::process::exit(0);
+                    effects.window_command(WindowCommand::Close);
                 }
             }
             Msg::Chosen(paths) => {
@@ -180,6 +184,16 @@ impl App for Platform {
                     .collect();
             }
         }
+    }
+
+    /// The close button, Alt+F4 and the app bar's close button come here.
+    fn close_requested(&mut self, _: Option<WindowId>, effects: &mut Effects<'_, Msg>) -> bool {
+        if self.saved || self.warned {
+            return true;
+        }
+        self.warned = true;
+        effects.toast(Toast::new("The notes are not saved. Close again to leave."));
+        false
     }
 
     fn view(&self, ui: &mut Ui<'_, Msg>) {
@@ -328,6 +342,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             bar,
             chosen: Vec::new(),
             saved: false,
+            warned: false,
             said: 0,
         },
     )?;

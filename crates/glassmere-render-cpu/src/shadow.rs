@@ -92,6 +92,12 @@ impl CpuRenderer {
         ];
         let corner = (radius + spread).clamp(0.0, half[0].min(half[1]));
         let sigma = blur.max(0.0);
+        if ![half[0], half[1], centre[0], centre[1], sigma, corner]
+            .iter()
+            .all(|value| value.is_finite())
+        {
+            return;
+        }
         let rgb = [color.0, color.1, color.2];
         let stride = surface.pixmap.width() as usize * 4;
         let (origin, scale) = (surface.origin, surface.scale);

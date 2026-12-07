@@ -9,10 +9,13 @@
 //! current one.
 
 use crate::mailbox::{Mailbox, MessageSender, message_channel};
+use alloc::borrow::ToOwned;
+use alloc::string::String;
 use alloc::vec::Vec;
 use std::{
     collections::HashMap,
     hash::Hash,
+    panic::{AssertUnwindSafe, catch_unwind},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -67,8 +70,13 @@ impl<K: Clone, T> TaskSender<K, T> {
     ///
     /// A full mailbox hands the value back as [`TrySendError::Full`]; the job
     /// decides whether to drop it, keep it or wait. A mailbox whose receiving
-    /// end is gone hands it back as [`TrySendError::Disconnected`].
+    /// end is gone hands it back as [`TrySendError::Disconnected`], and so
+    /// does a job that was cancelled or superseded, whose results nobody
+    /// listens to: it does not take room from the job that replaced it.
     pub fn send(&self, value: T) -> Result<(), TrySendError<T>> {
+        if self.cancelled() {
+            return Err(TrySendError::Disconnected(value));
+        }
         self.sender
             .try_send(self.wrap(value))
             .map_err(|error| match error {
@@ -83,8 +91,12 @@ impl<K: Clone, T> TaskSender<K, T> {
     ///
     /// # Errors
     ///
-    /// Hands the value back when the receiving end is gone.
+    /// Hands the value back when the receiving end is gone, or the job was
+    /// cancelled or superseded.
     pub fn send_blocking(&self, value: T) -> Result<(), SendError<T>> {
+        if self.cancelled() {
+            return Err(SendError(value));
+        }
         self.sender
             .send_blocking(self.wrap(value))
             .map_err(|SendError(message)| SendError(message.value))
@@ -191,14 +203,52 @@ impl<K: Clone + Eq + Hash, T> Tasks<K, T> {
     /// Starts a job on a thread of its own, for work that blocks rather than
     /// awaits. Returns its cancellation handle, which [`Tasks::cancel`] also
     /// reaches by key.
+    ///
+    /// The thread is named `glassmere-task`. A job that panics ends like one
+    /// that returned, and the panic is logged as an error on the
+    /// `glassmere::diagnostics` target; one the OS cannot make a thread for
+    /// is logged the same way and ends without running.
     pub fn spawn(&mut self, key: K, job: impl FnOnce(TaskSender<K, T>) + Send + 'static) -> Cancel
+    where
+        K: Send + 'static,
+        T: Send + 'static,
+    {
+        self.spawn_named("glassmere-task".to_owned(), key, job)
+    }
+
+    /// [`Tasks::spawn`] with the thread named `name`, which also names the
+    /// job in the log.
+    pub(crate) fn spawn_named(
+        &mut self,
+        name: String,
+        key: K,
+        job: impl FnOnce(TaskSender<K, T>) + Send + 'static,
+    ) -> Cancel
     where
         K: Send + 'static,
         T: Send + 'static,
     {
         let sender = self.start(key);
         let cancel = sender.cancel.clone();
-        std::thread::spawn(move || job(sender));
+        // A thread that is not made drops the closure and with it the sender,
+        // which ends the job as a return does.
+        let started = std::thread::Builder::new()
+            .name(name.clone())
+            .spawn(move || {
+                if let Err(panic) = catch_unwind(AssertUnwindSafe(|| job(sender))) {
+                    let message = panic
+                        .downcast_ref::<&str>()
+                        .copied()
+                        .or_else(|| panic.downcast_ref::<String>().map(String::as_str))
+                        .unwrap_or("no message");
+                    let thread = std::thread::current();
+                    let name = thread.name().unwrap_or_default();
+                    tracing::error!(target: "glassmere::diagnostics", "`{name}` panicked: {message}");
+                }
+            });
+        if let Err(error) = started {
+            tracing::error!(target: "glassmere::diagnostics", "`{name}` not started: {error}");
+        }
         cancel
     }
 
@@ -302,9 +352,21 @@ mod tests {
         // answer to the query before last cannot overtake this one.
         assert!(old.cancelled());
         assert!(!new.cancelled());
-        old.send(2).unwrap();
+        assert!(matches!(old.send(2), Err(TrySendError::Disconnected(2))));
         new.send(3).unwrap();
         assert_eq!(tasks.drain(10), [("search", 3)]);
+    }
+
+    #[test]
+    fn a_superseded_job_does_not_take_room_from_the_current_one() {
+        let (mut tasks, _) = counted::<&str, u32>(2);
+        let old = tasks.start("search");
+        let new = tasks.start("search");
+        assert!(old.send(1).is_err() && old.send(2).is_err());
+        assert!(old.send_blocking(3).is_err());
+        new.send(4).unwrap();
+        new.send(5).unwrap();
+        assert_eq!(tasks.drain(10), [("search", 4), ("search", 5)]);
     }
 
     #[test]

@@ -284,9 +284,10 @@ impl Context {
     }
 
     /// Where a busy indicator is in its cycle, from 0 up to but not
-    /// including 1; fixed at the start while motion is off.
+    /// including 1; fixed at the start while motion is off, and for a period
+    /// of zero.
     pub(super) fn busy_phase(&self, period: Duration) -> f32 {
-        if self.reduced_motion {
+        if self.reduced_motion || period.is_zero() {
             return 0.0;
         }
         let elapsed = self.now.as_nanos() % period.as_nanos();

@@ -115,6 +115,30 @@ impl Context {
         true
     }
 
+    /// A number asked of a widget of the application's own, which hears it as
+    /// `UiEvent::SetNumber`. A step is the number the widget declared, moved
+    /// by its step; either way it stays in the widget's range.
+    fn custom_number(&mut self, id: NodeId, action: &Action) -> bool {
+        let numeric = self.nodes[&id]
+            .custom
+            .as_ref()
+            .and_then(|widget| widget.semantics.numeric);
+        let number = match (action, numeric) {
+            (Action::SetNumber(number), _) if !number.is_finite() => return false,
+            (Action::SetNumber(number), Some(range)) => number.max(range.min).min(range.max),
+            (Action::SetNumber(number), None) => *number,
+            (Action::Increment, Some(range)) => (range.value + range.step).min(range.max),
+            (Action::Decrement, Some(range)) => (range.value - range.step).max(range.min),
+            _ => return false,
+        };
+        // A widget with nothing to answer with has no handler to take it.
+        if self.nodes[&id].handler.is_none() {
+            return false;
+        }
+        self.send_to_area(id, crate::UiEvent::SetNumber(number));
+        true
+    }
+
     fn set_number(&mut self, id: NodeId, number: f64) -> bool {
         let Some(node) = self.nodes.get_mut(&id).filter(|node| node.enabled) else {
             return false;
@@ -1205,6 +1229,11 @@ impl Context {
                 self.edit(target, TextEdit::Insert(value.to_string()));
                 self.queue_submit(target);
                 Some(true)
+            }
+            Action::SetNumber(_) | Action::Increment | Action::Decrement
+                if node.custom.is_some() =>
+            {
+                Some(self.custom_number(target, action))
             }
             Action::SetNumber(value) => Some(self.set_number(target, *value)),
             Action::Increment | Action::Decrement => {

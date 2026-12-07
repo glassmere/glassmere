@@ -20,9 +20,17 @@ A stylesheet names styles so they can live in a file, and it reloads while the a
 {{#include ../snippets/examples/tasks.style}}
 ```
 
-`AppOptions::stylesheet` points at the file. The host looks at it every 100 ms (every 500 ms once two minutes have passed with no change), and reads a changed file once it has stopped changing, so a save shows in the window within a fraction of a second. A reload with a mistake in the sheet is reported on stderr and the last good sheet stays; a mistake in the sheet at start ends `run` with an error. In code, `ui.class("primary")` returns the style, and `style_sheet!("assets/app.style")` (a path relative to the crate's manifest) parses the file while the crate compiles, so that an unknown property is a build error naming the line.
+`AppOptions::stylesheet` points at the file while you develop. The host looks at it every 100 ms (every 500 ms once two minutes have passed with no change), and reads a changed file once it has stopped changing, so a save shows in the window within a fraction of a second. A reload with a mistake in the sheet is reported on stderr and the last good sheet stays; a mistake in the sheet at start ends `run` with an error. In code, `ui.class("primary")` returns the style, and `style_sheet!("assets/app.style")` (a path relative to the crate's manifest) parses the file while the crate compiles, so that an unknown property is a build error naming the line.
 
 `token accent #1a9c8f` overlays whichever theme is active, so the user's choice of dark or light is kept and your accent colour is too. That is one way to brand an app: change a handful of tokens, not every widget.
+
+A path made with `env!("CARGO_MANIFEST_DIR")` is a place on the machine that built the program, so a copy of the binary on another machine has no file there. `AppOptions::stylesheet_text` is the same sheet compiled in with `include_str!`. It is installed when the path is not set or its file is missing, and a file that exists wins, so the path is for development and the text is what ships:
+
+```rust,ignore
+{{#include ../snippets/examples/tasks_theme.rs:options}}
+```
+
+A mistake in the compiled-in text ends `run` with an error, as one in the file does. A path whose file is missing is not looked at again once the text has taken its place.
 
 Try it:
 

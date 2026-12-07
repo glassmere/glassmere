@@ -77,7 +77,7 @@ TextStyle {
 
 | Struct | New fields |
 | --- | --- |
-| `AppOptions` | `min_size`, `max_size`, `pressable_cursor` |
+| `AppOptions` | `min_size`, `max_size`, `pressable_cursor`, `stylesheet_text` |
 | `NumberOptions` | `field_style`, `stepper_style`, `steppers` |
 | `VirtualListOptions` | `fill` |
 | `Semantics` | `switch`, `checked`, `selected`, `expanded` |
@@ -177,6 +177,9 @@ let app = harness.app_mut();
 These compile unchanged. Look at them when a test, a snapshot or a screenshot differs.
 
 - **A newer `Effects::spawn` job supersedes the older one under the same key whatever types they send.** Only jobs that sent the same type did. Code that ran two jobs of different result types under one key and wanted both results must give them different keys.
+- **Task keys belong to the `Effects` they are used on.** A component's `effects.map(..)` has keys of its own, so `spawn`, `cancel` and `running` in it no longer reach a job the parent or a sibling started under the same key. A parent that cancelled or checked a component's job through its own `effects` must do it through `effects.map(Msg::Child)`, the same function it forwards with. Components that share one closure, such as the rows of a list wrapped as `move |message| Msg::Row(id, message)`, still share their keys; put the row in the key.
+- **`TaskSender::send` and `send_blocking` fail once the job was cancelled or superseded.** They queued the value, which was then dropped. A job that unwrapped the result of a send after being cancelled now panics there; look at `out.cancelled()`, or stop when a send fails.
+- **`RichDocument::insert_text("")` with nothing selected is not an edit.** It no longer adds an undo step, drops the redo steps or advances `revision()`.
 - **`Ui::data_grid` checks `VirtualListOptions::height` as the other collections do.** A height of 0, a negative one or NaN is a misuse (a panic in a debug build). Give it a finite positive height, or `.filling()`.
 - **`TextDocument` lines end at `\n` only.** U+000B, U+000C, U+0085, U+2028 and U+2029 are ordinary characters inside a line in every method of the document; `len_lines` used to count them.
 - **`DockLayout::apply` returns false when a `Raise` or a `FloatRect` changes nothing.** If you save or redraw on true, expect fewer calls.
@@ -213,6 +216,9 @@ WidgetBuilder::new(|input: &WidgetInput| CustomWidget {
 - **A refused edit in `Ui::data_grid` is painted in `theme.danger`**, with `theme.window` for the text, not in a fixed dark red.
 - **The light theme's `track` is darker**, `#808fa5` where it was `#cbd5e1`, so that it is 3:1 on the window as `Theme::contrast_issues` now asks. Borders with no colour of their own, dividers, the groove of a slider or progress bar and an off switch are darker in a screenshot of the light theme. A theme that sets `track` itself is unchanged, but may now report it. The accent fill on the groove is about 1.7:1 in the light theme. A disabled slider, range slider or progress bar has `theme.control` for its groove.
 - **The caret of a single-line editor is in the colour of its text**, where it was always `theme.text`. It differs only where a style sets a `foreground`.
+- **A press outside a popover dismisses it whatever it lands on.** A press on a text input, slider, divider, dock handle, list row, scroll bar, text area or rich editor used to be taken by that widget and left the popover open; it now calls `on_open(false)` as a press on a label did. A test that pressed such a widget with a popover open and expected it to stay open must press inside the popover.
+- **`password_with_reveal` styles its row, not the field.** The box-level fields of the style you pass (size limits, `margin`, `grow`, `shrink`, `basis`, `align_self`, `offset`, `opacity`, `hidden` and the rest of what places or shows a box) now go to the row that holds the field and the Show button, and the field keeps only its own look. A width or a margin you gave it used to apply to the field inside the row.
+- **A widget of your own with `Role::Slider` and a `numeric` value hears `UiEvent::SetNumber`.** `Action::SetNumber`, `Increment` and `Decrement` from assistive technology returned false for it and reached nothing. Handle `UiEvent::SetNumber(number)` in `on_event`; the number is already inside `min..=max`, and for a step it is the declared value moved by `step`.
 
 ## 8. Custom GPU drawing
 

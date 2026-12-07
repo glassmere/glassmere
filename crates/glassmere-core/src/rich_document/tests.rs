@@ -254,3 +254,31 @@ fn markdown_escapes_text_that_would_start_a_block() {
         assert_eq!(shape(&read), [(kind, text.into())], "{markdown}");
     }
 }
+
+#[test]
+fn inserting_nothing_with_nothing_selected_is_not_an_edit() {
+    let mut document = RichDocument::new();
+    document.insert_text("");
+    assert!(!document.can_undo());
+    assert_eq!(document.revision(), 0);
+
+    document.insert_text("hello");
+    assert!(document.undo());
+    let revision = document.revision();
+    document.insert_text("");
+    assert!(document.can_redo());
+    assert_eq!(document.revision(), revision);
+    assert!(document.redo());
+    assert_eq!(document.plain_text(), "hello");
+}
+
+#[test]
+fn inserting_nothing_over_a_selection_deletes_it_as_one_step() {
+    let mut document = RichDocument::from_blocks(vec![Block::new(BlockKind::Paragraph, "abcdef")]);
+    document.set_cursor(at(0, 1), false);
+    document.set_cursor(at(0, 4), true);
+    document.insert_text("");
+    assert_eq!(document.plain_text(), "aef");
+    assert!(document.undo());
+    assert_eq!(document.plain_text(), "abcdef");
+}

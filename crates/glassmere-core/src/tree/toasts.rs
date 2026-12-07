@@ -197,7 +197,8 @@ impl Context {
         // start their time now and the next wake already knows about them.
         for queued in self.toast.queue.iter_mut().take(VISIBLE_TOASTS) {
             if let Some(duration) = queued.toast.duration {
-                queued.expires.get_or_insert(now + duration);
+                // A duration too long for the clock never runs out.
+                queued.expires = queued.expires.or(now.checked_add(duration));
             }
         }
     }
