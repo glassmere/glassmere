@@ -2065,7 +2065,7 @@ fn the_text_cache_may_be_edited_between_whole_frames() {
     type Edit = fn(&mut CpuRenderer, &[Primitive]);
     let edits: [(&str, Edit); 9] = [
         ("cleared", |renderer, _| {
-            renderer.text_system().buffers.clear()
+            renderer.text_system().buffers.clear();
         }),
         ("one active text removed", |renderer, _| {
             let key = first_key(renderer);
@@ -2077,7 +2077,7 @@ fn the_text_cache_may_be_edited_between_whole_frames() {
             stray(renderer.text_system());
         }),
         ("a stray put in", |renderer, _| {
-            stray(renderer.text_system())
+            stray(renderer.text_system());
         }),
         ("replaced by an empty system", |renderer, _| {
             *renderer.text_system() = fira_system();

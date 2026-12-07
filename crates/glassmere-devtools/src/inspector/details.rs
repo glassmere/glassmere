@@ -18,7 +18,7 @@ pub(super) fn details(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, nod
                 width: Length::Percent(1.0),
                 wrap: TextWrap::Word,
                 ..Style::default()
-            }))
+            }));
         });
     };
     line(ui, "path", format!("Path: {}", model.path(snapshot.id)));

@@ -75,7 +75,7 @@ fn list_view(state: &Rows, ui: &mut Ui<'_, Message<Rows>>) {
     ui.keyed("list", |ui| {
         ui.virtual_list(state, &state.list, options(), |_| {
             support::act(|_: &mut Rows| {})
-        })
+        });
     });
 }
 
@@ -83,7 +83,7 @@ fn grid_view(state: &Rows, ui: &mut Ui<'_, Message<Rows>>) {
     ui.keyed("grid", |ui| {
         ui.data_grid(state, &state.grid, options(), |_| {
             support::act(|_: &mut Rows| {})
-        })
+        });
     });
 }
 
@@ -211,7 +211,7 @@ fn a_tree_follows_scroll_to_of_its_rows() {
         ui.keyed("tree", |ui| {
             ui.tree_view(&Flat(1000), &state.list, options(), |_| {
                 support::act(|_: &mut Nodes| {})
-            })
+            });
         });
     };
     let mut list = ListState::default();

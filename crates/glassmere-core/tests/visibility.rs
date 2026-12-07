@@ -19,10 +19,10 @@ fn frame(context: &mut Context, hidden: bool) {
                             ui.keyed("inner", |ui| ui.button("Inner"));
                             ui.keyed("note", |ui| ui.label(Label::new("Secret")));
                         },
-                    )
+                    );
                 });
                 ui.keyed("after", |ui| ui.button("After"));
-            })
+            });
         });
     });
 }

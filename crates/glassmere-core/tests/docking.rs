@@ -394,7 +394,7 @@ fn view(state: &Docked, ui: &mut Ui<'_, Message<Docked>>) {
                 })
             },
             |ui, id| ui.label(format!("content:{id}")),
-        )
+        );
     });
 }
 
@@ -808,7 +808,7 @@ mod detached {
                         })
                     },
                     |ui, id| ui.label(format!("content:{id}")),
-                )
+                );
             });
         });
         app.set_window_view(|state, _, ui| {
@@ -833,7 +833,7 @@ mod detached {
                         })
                     },
                     |ui, id| ui.label(format!("content:{id}")),
-                )
+                );
             });
         });
         app.on_window_closed(|state, window, _| {
@@ -914,7 +914,7 @@ fn crowded() -> Driven<DockLayout> {
                     })
                 },
                 |ui, id| ui.label(format!("content:{id}")),
-            )
+            );
         });
     })
 }
@@ -1155,7 +1155,7 @@ fn a_tab_brought_into_view_on_the_first_frame_leaves_the_window_drawn() {
                     })
                 },
                 |ui, id| ui.label(format!("content:{id}")),
-            )
+            );
         });
     });
     let group = app
@@ -1240,7 +1240,7 @@ mod retained {
                         );
                     });
                 },
-            )
+            );
         });
     }
 
@@ -1584,7 +1584,7 @@ mod retained {
                             act(move |s: &mut Saves| s.saved.push(owner.clone())),
                         );
                     },
-                )
+                );
             },
         );
         for (panel, saved) in [

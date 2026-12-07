@@ -44,13 +44,13 @@ fn images_take_their_natural_size_follow_one_given_side_and_fit_a_given_box() {
         ui.keyed("row", |ui| {
             ui.row(Style::default(), |ui| {
                 ui.keyed("natural", |ui| {
-                    ui.image(&image, ImageOptions::new("A landscape"))
+                    ui.image(&image, ImageOptions::new("A landscape"));
                 });
                 ui.keyed("wide", |ui| {
                     ui.image(
                         &image,
                         ImageOptions::new("").style(Style::default().width(Length::Px(100.0))),
-                    )
+                    );
                 });
                 ui.keyed("cover", |ui| {
                     ui.image(
@@ -64,9 +64,9 @@ fn images_take_their_natural_size_follow_one_given_side_and_fit_a_given_box() {
                                     .height(Length::Px(50.0))
                                     .radius(8.0),
                             ),
-                    )
+                    );
                 });
-            })
+            });
         });
     });
     let natural = bounds(&context, "row/natural");
@@ -121,9 +121,9 @@ fn a_foreground_tint_follows_the_inherited_text_colour() {
         ui.keyed("tinted", |ui| {
             ui.column(Style::default().foreground(red), |ui| {
                 ui.keyed("icon", |ui| {
-                    ui.image(&icon, ImageOptions::new("").tint(ImageTint::Foreground))
+                    ui.image(&icon, ImageOptions::new("").tint(ImageTint::Foreground));
                 });
-            })
+            });
         });
     });
     assert_eq!(drawn(&context)[0].2, Some(red));
@@ -143,7 +143,7 @@ fn image_files_show_a_placeholder_until_the_host_delivers_and_keep_the_last_good
                             .width(Length::Px(120.0))
                             .height(Length::Px(80.0)),
                     ),
-                )
+                );
             });
         })
     };
@@ -189,7 +189,7 @@ fn a_file_image_sizes_itself_once_loaded_and_unused_images_are_dropped_past_a_bu
                 ui.keyed("big", |ui| ui.image_file(big, ImageOptions::default()));
             }
             ui.keyed("small", |ui| {
-                ui.image_file("small.png", ImageOptions::default())
+                ui.image_file("small.png", ImageOptions::default());
             });
         })
     };
@@ -225,7 +225,7 @@ fn background_images_paint_between_the_colour_and_the_content_and_nine_slice_int
                     .background(navy)
                     .background_image(BackgroundImage::new(&photo)),
                 |ui| ui.label("Title"),
-            )
+            );
         });
         ui.keyed("framed", |ui| {
             ui.column(
@@ -235,7 +235,7 @@ fn background_images_paint_between_the_colour_and_the_content_and_nine_slice_int
                         .tint(ImageTint::Foreground),
                 ),
                 |_| {},
-            )
+            );
         });
     });
     let card = bounds(&context, "card");
@@ -496,10 +496,10 @@ fn an_animation_scrolled_out_of_view_does_not_wake_the_host() {
         ui.keyed("view", |ui| {
             ui.scroll(sized(100.0, 100.0), |ui| {
                 ui.keyed("spacer", |ui| {
-                    ui.label(Label::new("").style(sized(10.0, 400.0)))
+                    ui.label(Label::new("").style(sized(10.0, 400.0)));
                 });
                 ui.keyed("film", |ui| ui.image(&image, ImageOptions::new("Film")));
-            })
+            });
         });
     };
     let mut context = Context::new();

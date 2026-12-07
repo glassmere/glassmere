@@ -41,13 +41,13 @@ fn moved(unclipped: bool, opacity: f32, transform: Transform, x: u32, y: u32) ->
                                                 .width(Length::Px(200.0))
                                                 .height(Length::Px(40.0)),
                                             |_| {},
-                                        )
+                                        );
                                     });
                                 },
-                            )
+                            );
                         });
                     },
-                )
+                );
             });
         },
     );

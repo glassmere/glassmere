@@ -14,7 +14,7 @@ fn widths(styles: [Style; 3]) -> [f32; 3] {
                     for (name, style) in ["a", "b", "c"].into_iter().zip(&styles) {
                         ui.keyed(name, |ui| ui.container(style.clone(), |_| {}));
                     }
-                })
+                });
             });
         },
     );

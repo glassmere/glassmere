@@ -264,7 +264,7 @@ fn gpu(scene: &Scene, scale: f32, clear: Color) -> Vec<u8> {
         output
             .slice(..)
             .map_async(wgpu::MapMode::Read, move |result| {
-                sender.send(result).unwrap()
+                sender.send(result).unwrap();
             });
         device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
         receiver.recv().unwrap().unwrap();

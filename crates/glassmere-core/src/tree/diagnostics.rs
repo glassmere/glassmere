@@ -495,7 +495,7 @@ mod tests {
                     for index in 0..count {
                         if index % 2 == 0 {
                             ui.keyed(format!("key{index}"), |ui| {
-                                ui.label(format!("label{index}"))
+                                ui.label(format!("label{index}"));
                             });
                         } else {
                             ui.label(format!("label{index}"));

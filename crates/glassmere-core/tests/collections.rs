@@ -83,7 +83,7 @@ fn list_msg(message: GridMsg) -> Message<Lists> {
 
 fn list_view(state: &Lists, ui: &mut Ui<'_, Message<Lists>>) {
     ui.keyed("list", |ui| {
-        ui.virtual_list(&state.model, &state.list, options(), list_msg)
+        ui.virtual_list(&state.model, &state.list, options(), list_msg);
     });
 }
 
@@ -167,7 +167,7 @@ fn an_application_that_keeps_a_lost_selection_is_told_once() {
                         s.list.select(Some(id));
                     }
                 })
-            })
+            });
         });
     });
     driven.state_mut().list.select(Some(ItemId(8)));
@@ -222,9 +222,9 @@ fn empty_lists_and_disabled_collections_reject_selection() {
     driven.set_view(|state, ui| {
         ui.enabled(false, |ui| {
             ui.keyed("list", |ui| {
-                ui.virtual_list(&state.model, &state.list, options(), list_msg)
+                ui.virtual_list(&state.model, &state.list, options(), list_msg);
             });
-        })
+        });
     });
     driven.frame();
     assert!(!driven.context.action(owner, Action::Focus));
@@ -252,7 +252,7 @@ fn tree_msg(message: GridMsg) -> Message<Trees> {
 
 fn tree_view(state: &Trees, ui: &mut Ui<'_, Message<Trees>>) {
     ui.keyed("tree", |ui| {
-        ui.tree_view(&state.tree, &state.list, options(), tree_msg)
+        ui.tree_view(&state.tree, &state.list, options(), tree_msg);
     });
 }
 
@@ -362,7 +362,7 @@ fn grid_msg(message: GridMsg) -> Message<Table> {
 
 fn grid_view(state: &Table, ui: &mut Ui<'_, Message<Table>>) {
     ui.keyed("grid", |ui| {
-        ui.data_grid(state, &state.grid, options(), grid_msg)
+        ui.data_grid(state, &state.grid, options(), grid_msg);
     });
 }
 

@@ -113,7 +113,7 @@ impl App for Page {
                     // The area fills its parent's width, so the parent is given one.
                     Outside::TextArea => ui.column(wide(100.0), |ui| {
                         let options = CodeEditorOptions { label: "Notes".into(), style: wide(100.0), ..Default::default() };
-                        ui.text_area(&self.area, options, |_| Msg::Nop)
+                        ui.text_area(&self.area, options, |_| Msg::Nop);
                     }),
                     Outside::RichEditor => {
                         let options = RichEditorOptions {
@@ -122,7 +122,7 @@ impl App for Page {
                         ui.rich_editor(&self.rich, options, |_| Msg::Nop);
                     }
                 });
-            })
+            });
         });
     }
 }

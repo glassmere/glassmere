@@ -40,10 +40,10 @@ fn declare(context: &mut Context, window: Size, fill: bool, state: &ListState) {
                     .gap(0.0),
                 |ui| {
                     ui.keyed("bar", |ui| {
-                        ui.container(Style::default().height(Length::Px(40.0)), |_| {})
+                        ui.container(Style::default().height(Length::Px(40.0)), |_| {});
                     });
                     ui.keyed("list", |ui| {
-                        ui.virtual_list(&Rows(100_000), state, options(fill), |_| ())
+                        ui.virtual_list(&Rows(100_000), state, options(fill), |_| ());
                     });
                 },
             );
@@ -131,10 +131,10 @@ fn revealing_the_last_row_puts_it_inside_the_viewport_that_was_laid_out() {
                         .gap(0.0),
                     |ui| {
                         ui.keyed("bar", |ui| {
-                            ui.container(Style::default().height(Length::Px(40.0)), |_| {})
+                            ui.container(Style::default().height(Length::Px(40.0)), |_| {});
                         });
                         ui.keyed("list", |ui| {
-                            ui.virtual_list(&Rows(50), state, options(true), |_| ())
+                            ui.virtual_list(&Rows(50), state, options(true), |_| ());
                         });
                     },
                 );

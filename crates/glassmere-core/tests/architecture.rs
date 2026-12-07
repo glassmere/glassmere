@@ -40,7 +40,7 @@ fn scroll_list(ui: &mut Ui<'_>, count: usize) {
                     });
                 }
             },
-        )
+        );
     });
 }
 
@@ -99,20 +99,20 @@ fn wheel_bubbles_from_an_inner_viewport_at_its_limit() {
                                         ui.label(Label::new("line").style(Style {
                                             height: Length::Px(40.0),
                                             ..Style::default()
-                                        }))
+                                        }));
                                     });
                                 }
                             },
-                        )
+                        );
                     });
                     ui.keyed("tail", |ui| {
                         ui.label(Label::new("tail").style(Style {
                             height: Length::Px(200.0),
                             ..Style::default()
-                        }))
+                        }));
                     });
                 },
-            )
+            );
         });
     });
     let inner = context.find(&["outer", "inner"]).unwrap();
@@ -206,16 +206,16 @@ fn a_local_paint_change_reuses_the_other_subtree_and_reports_local_damage() {
                     ui.label(Label::new("same size").style(Style {
                         foreground: Some(color),
                         ..Style::default()
-                    }))
+                    }));
                 });
-            })
+            });
         });
         ui.keyed("right", |ui| {
             ui.column(Style::default(), |ui| {
                 for index in 0..20 {
                     ui.keyed(index.to_string(), |ui| ui.label("unchanged"));
                 }
-            })
+            });
         });
     };
     frame(&mut context, |ui| view(ui, Color::WHITE));
@@ -256,10 +256,10 @@ fn changes_far_apart_are_separate_regions_near_ones_join_and_there_are_few() {
                             foreground: Some(color),
                             height: Length::Px(10.0),
                             ..Style::default()
-                        }))
+                        }));
                     });
                 }
-            })
+            });
         });
     };
     frame(&mut context, |ui| view(ui, &[]));
@@ -369,12 +369,12 @@ impl App for Pair {
     fn view(&self, ui: &mut Ui<'_, PairMessage>) {
         let a = |ui: &mut Ui<'_, PairMessage>| {
             ui.keyed("a", |ui| {
-                ui.component(Style::default(), &self.a, PairMessage::A)
+                ui.component(Style::default(), &self.a, PairMessage::A);
             });
         };
         let b = |ui: &mut Ui<'_, PairMessage>| {
             ui.keyed("b", |ui| {
-                ui.component(Style::default(), &self.b, PairMessage::B)
+                ui.component(Style::default(), &self.b, PairMessage::B);
             });
         };
         if self.swapped {
@@ -549,9 +549,9 @@ fn a_custom_widget_draws_paths_where_it_is_laid_out() {
             ui.row(Style::default().padding(10.0), |ui| {
                 ui.keyed("shape", |ui| {
                     ui.custom(Style::default(), widget, ());
-                })
-            })
-        })
+                });
+            });
+        });
     });
     let at = context
         .node(context.find(&["padded", "shape"]).unwrap())

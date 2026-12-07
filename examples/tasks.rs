@@ -210,7 +210,7 @@ impl App for Search {
                             font_family: Some(FontFamily::Monospace),
                             font_size: Some(13.0),
                             ..Style::default()
-                        }))
+                        }));
                     });
                 }
             });

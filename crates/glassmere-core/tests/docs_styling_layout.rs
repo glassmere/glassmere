@@ -36,12 +36,12 @@ fn baseline_alignment_follows_the_text_and_not_the_bottoms_of_the_boxes() {
             ui.keyed("page", |ui| {
                 ui.row(Style::default().align_items(align).gap(0.0), |ui| {
                     ui.keyed("small", |ui| {
-                        ui.label(Label::new("a").style(Style::default().font_size(12.0)))
+                        ui.label(Label::new("a").style(Style::default().font_size(12.0)));
                     });
                     ui.keyed("big", |ui| {
-                        ui.label(Label::new("b").style(Style::default().font_size(32.0)))
+                        ui.label(Label::new("b").style(Style::default().font_size(32.0)));
                     });
-                })
+                });
             });
         });
         (
@@ -81,7 +81,7 @@ fn grid_of(columns: Vec<Track>, flow: AutoFlow, items: &[(&str, Style)]) -> Cont
                         ui.keyed(*key, |ui| ui.container(style.clone(), |_| {}));
                     }
                 },
-            )
+            );
         });
     });
     context
@@ -167,11 +167,11 @@ fn a_child_takes_a_named_area_wherever_it_is_declared_and_an_unknown_name_goes_p
                         ("side", "side"),
                     ] {
                         ui.keyed(key, |ui| {
-                            ui.container(item(Length::Auto).area_name(name.to_owned()), |_| {})
+                            ui.container(item(Length::Auto).area_name(name.to_owned()), |_| {});
                         });
                     }
                 },
-            )
+            );
         });
     });
     let at = |key: &str| {
@@ -224,7 +224,7 @@ fn wrapping_starts_a_new_line_where_shrinking_would_squeeze() {
                             ui.keyed(name, |ui| ui.container(tile.clone(), |_| {}));
                         }
                     },
-                )
+                );
             });
         });
         bounds(&context, &["row", "e"])
@@ -242,12 +242,12 @@ fn margins_of_neighbours_add_and_do_not_collapse() {
         ui.keyed("page", |ui| {
             ui.column(Style::default().gap(0.0), |ui| {
                 ui.keyed("a", |ui| {
-                    ui.container(panel(50.0, 20.0).margin(12.0), |_| {})
+                    ui.container(panel(50.0, 20.0).margin(12.0), |_| {});
                 });
                 ui.keyed("b", |ui| {
-                    ui.container(panel(50.0, 20.0).margin(12.0), |_| {})
+                    ui.container(panel(50.0, 20.0).margin(12.0), |_| {});
                 });
-            })
+            });
         });
     });
     let (a, b) = (
@@ -288,10 +288,10 @@ fn offset_is_physical_and_a_dock_zone_is_not() {
         ui.keyed("page", |ui| {
             ui.container(panel(300.0, 200.0), |ui| {
                 ui.keyed("pin", |ui| {
-                    ui.container(panel(20.0, 20.0).offset(10.0, 15.0), |_| {})
+                    ui.container(panel(20.0, 20.0).offset(10.0, 15.0), |_| {});
                 });
                 ui.keyed("flow", |ui| ui.container(panel(20.0, 20.0), |_| {}));
-            })
+            });
         });
     });
     let page = bounds(&context, &["page"]);
@@ -339,7 +339,7 @@ fn offset_is_physical_and_a_dock_zone_is_not() {
                     DockOptions::default(),
                     |_| (),
                     |ui, id| ui.label(format!("content:{id}")),
-                )
+                );
             });
         });
         let files = support::labelled(&context, Role::Label, "content:files");

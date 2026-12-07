@@ -22,7 +22,7 @@ fn buttons(sized: Option<WindowButtons>) -> Context {
                         Some(sized) => ui.window_buttons_with(*sized, |_| ()),
                         None => ui.window_buttons(|_| ()),
                     },
-                )
+                );
             });
         },
     );

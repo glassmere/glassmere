@@ -18,9 +18,9 @@ fn view(_: &(), ui: &mut Ui<'_, glassmere_core::app::Action<()>>) {
     ui.keyed("view", |ui| {
         ui.scroll(sized(300.0, 200.0), |ui| {
             ui.keyed("content", |ui| {
-                ui.label(Label::new("").style(sized(900.0, 1000.0)))
-            })
-        })
+                ui.label(Label::new("").style(sized(900.0, 1000.0)));
+            });
+        });
     });
 }
 

@@ -390,7 +390,7 @@ impl<P: Pixel> Painter<'_, '_, P> {
             // The application draws these itself, in the buffer, after this.
             Primitive::Custom { .. } => {}
             Primitive::Path { path, fill, stroke } => {
-                self.path(path, fill.as_ref(), stroke.as_ref())
+                self.path(path, fill.as_ref(), stroke.as_ref());
             }
             // A kind of primitive this renderer does not know draws nothing.
             _ => {}

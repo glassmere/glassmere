@@ -354,7 +354,7 @@ impl Application {
                     self.input(Event::Text(TextEdit::CancelComposition));
                 }
                 Ime::Preedit(text, selection) => {
-                    self.input(Event::Text(TextEdit::Preedit { text, selection }))
+                    self.input(Event::Text(TextEdit::Preedit { text, selection }));
                 }
                 Ime::Commit(text) => self.input(Event::Text(TextEdit::Commit(text))),
             },

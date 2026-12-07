@@ -68,7 +68,7 @@ impl App for Dates {
         match message {
             Msg::Locale(locale) => set_locale(effects, locale),
             Msg::Light(light) => {
-                effects.set_theme(if light { Theme::light() } else { Theme::dark() })
+                effects.set_theme(if light { Theme::light() } else { Theme::dark() });
             }
             Msg::Appointment(date) => self.appointment = Some(date),
             Msg::Departure(date) => {

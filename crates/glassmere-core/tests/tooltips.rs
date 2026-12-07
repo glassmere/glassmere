@@ -95,7 +95,7 @@ fn bubble_of(
             x,
             y,
             Some(Tooltip::new(text).placement(placement)),
-        )
+        );
     };
     context.set_now(Duration::ZERO);
     frame(&mut context, view);
@@ -306,7 +306,7 @@ fn a_tooltip_style_changes_the_bubble() {
             150.0,
             130.0,
             Some(Tooltip::new(TEXT).style(style.clone())),
-        )
+        );
     };
     context.set_now(Duration::ZERO);
     frame(&mut context, plain);
@@ -357,7 +357,7 @@ fn a_tooltip_style_can_limit_the_width() {
             20.0,
             20.0,
             Some(Tooltip::new(long).style(Style::default().max_width(Length::Px(120.0)))),
-        )
+        );
     };
     context.set_now(Duration::ZERO);
     frame(&mut context, view);
@@ -473,7 +473,7 @@ fn a_focus_tooltip_follows_its_placement() {
             150.0,
             130.0,
             Some(Tooltip::new(SHORT).placement(TooltipPlacement::After)),
-        )
+        );
     };
     let mut context = Context::new();
     context.set_now(Duration::ZERO);

@@ -208,7 +208,7 @@ impl Inspector {
                         font_size: Some(14.0),
                         font_weight: Some(700),
                         ..Style::default()
-                    }))
+                    }));
                 });
                 if !model.warnings.is_empty() {
                     let warnings = format!("Style warnings: {}", model.warnings.join("; "));
@@ -219,7 +219,7 @@ impl Inspector {
                             width: Length::Percent(1.0),
                             wrap: TextWrap::Word,
                             ..Style::default()
-                        }))
+                        }));
                     });
                 }
                 self.tab_strip(ui, model);
@@ -233,7 +233,7 @@ impl Inspector {
                         ui.keyed("repaints", |ui| {
                             ui.checkbox("Repaints", self.show_repaints, InspectorMsg::Repaints)
                         });
-                    })
+                    });
                 });
                 match self.tab {
                     Tab::Tree | Tab::Accessibility => {
@@ -246,7 +246,7 @@ impl Inspector {
                     Tab::State => state_tab(ui, model, &mono),
                     Tab::Frames => self.frames_tab(ui, model, &mono, list_height),
                 }
-            })
+            });
         });
     }
 
@@ -276,7 +276,7 @@ impl Inspector {
                         .on_click(InspectorMsg::Tab(tab));
                     ui.keyed(format!("{tab:?}"), |ui| ui.button(button));
                 }
-            })
+            });
         });
     }
 

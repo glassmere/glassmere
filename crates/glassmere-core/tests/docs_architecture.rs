@@ -74,7 +74,7 @@ fn each_change_asks_for_the_work_the_invalidation_table_lists() {
         run(context, ROOT, |ui| {
             page(
                 ui, background, radius, width, text, label_size, others, inherited,
-            )
+            );
         })
     };
     let none = (None, None);
@@ -167,7 +167,7 @@ fn each_change_asks_for_the_work_the_invalidation_table_lists() {
             16.0,
             2,
             (Some(red), Some(20.0)),
-        )
+        );
     };
     let stats = run(&mut context, narrow, view);
     assert!(stats.dirty.contains(Dirty::LAYOUT | Dirty::PAINT) && stats.layout_passes == 1);

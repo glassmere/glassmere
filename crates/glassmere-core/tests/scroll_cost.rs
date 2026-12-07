@@ -34,7 +34,7 @@ fn list(state: &State, ui: &mut Ui<'_, glassmere_core::app::Action<State>>) {
                     });
                 }
             },
-        )
+        );
     });
 }
 

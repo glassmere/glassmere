@@ -31,7 +31,7 @@ fn tiles(wrap: bool, gap: f32) -> Context {
                     for name in ["a", "b", "c", "d", "e"] {
                         ui.keyed(name, |ui| ui.container(tile(), |_| {}));
                     }
-                })
+                });
             });
         },
     );
@@ -100,7 +100,7 @@ fn lines(content: Option<glassmere_core::Justify>) -> Context {
                     for name in ["a", "b", "c", "d", "e"] {
                         ui.keyed(name, |ui| ui.container(tile(), |_| {}));
                     }
-                })
+                });
             });
         },
     );

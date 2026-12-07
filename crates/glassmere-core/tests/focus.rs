@@ -54,7 +54,7 @@ fn trapping_scopes_cycle_tab_and_remembered_scopes_reenter_on_their_last_child()
                         ui.keyed("g1", |ui| ui.button("One"));
                         ui.keyed("g2", |ui| ui.button("Two"));
                         ui.keyed("g3", |ui| ui.button("Three"));
-                    })
+                    });
                 });
                 ui.keyed("after", |ui| ui.button("After"));
                 ui.keyed("trap", |ui| {
@@ -68,9 +68,9 @@ fn trapping_scopes_cycle_tab_and_remembered_scopes_reenter_on_their_last_child()
                             ui.keyed("t1", |ui| ui.button("T1"));
                             ui.keyed("t2", |ui| ui.button("T2"));
                         },
-                    )
+                    );
                 });
-            })
+            });
         });
     };
     frame(&mut context, view);
@@ -135,11 +135,11 @@ fn restoring_scopes_return_focus_when_they_disappear() {
                                 |ui| {
                                     ui.keyed("inside", |ui| ui.button("Inside"));
                                 },
-                            )
+                            );
                         });
                     }
                     ui.keyed("other", |ui| ui.button("Other"));
-                })
+                });
             });
         }
     };
@@ -163,7 +163,7 @@ fn restoring_scopes_return_focus_when_they_disappear() {
                 ui.keyed("panel", |ui| {
                     ui.focus_scope(FocusScope::default(), Style::default(), |ui| {
                         ui.keyed("inside", |ui| ui.button("Inside"));
-                    })
+                    });
                 });
             }
         }
@@ -198,13 +198,13 @@ fn dialog_page(state: &Dialogs, ui: &mut Ui<'_, Handler<Dialogs>>) {
                     |ui| {
                         for index in 0..20 {
                             ui.keyed(format!("row-{index}"), |ui| {
-                                ui.label(format!("Row {index}"))
+                                ui.label(format!("Row {index}"));
                             });
                         }
                     },
-                )
+                );
             });
-        })
+        });
     });
     ui.dialog(
         "confirm",
@@ -228,7 +228,7 @@ fn dialog_page(state: &Dialogs, ui: &mut Ui<'_, Handler<Dialogs>>) {
                         )
                     });
                     ui.keyed("delete", |ui| ui.button("Delete"));
-                })
+                });
             });
         },
     );
@@ -460,13 +460,13 @@ fn pad(state: &Pad, ui: &mut Ui<'_, Handler<Pad>>) {
                     ui.row(Style::default().gap(10.0), |ui| {
                         ui.keyed("nw", |ui| ui.button("NW"));
                         ui.keyed("ne", |ui| ui.button("NE"));
-                    })
+                    });
                 });
                 ui.keyed("bottom", |ui| {
                     ui.row(Style::default().gap(10.0), |ui| {
                         ui.keyed("sw", |ui| ui.button("SW"));
                         ui.keyed("se", |ui| ui.button("SE"));
-                    })
+                    });
                 });
                 ui.keyed("volume", |ui| {
                     ui.slider(
@@ -478,7 +478,7 @@ fn pad(state: &Pad, ui: &mut Ui<'_, Handler<Pad>>) {
                     );
                 });
             },
-        )
+        );
     });
     ui.keyed("outside", |ui| ui.button("Outside"));
 }
@@ -568,9 +568,9 @@ fn page_and_button(ui: &mut Ui<'_>) {
             ui.keyed("save", |ui| ui.button("Save"));
             // Taller than the window, so the page scrolls and can be focused.
             ui.keyed("tall", |ui| {
-                ui.container(Style::default().height(Length::Px(900.0)), |_| {})
+                ui.container(Style::default().height(Length::Px(900.0)), |_| {});
             });
-        })
+        });
     });
 }
 
@@ -744,15 +744,15 @@ fn layout(tall: bool) -> impl Fn(&mut Ui<'_>) {
                 };
                 ui.scroll(style, |ui| {
                     ui.keyed("spacer", |ui| {
-                        ui.container(Style::default().height(Length::Px(40.0)), |_| {})
+                        ui.container(Style::default().height(Length::Px(40.0)), |_| {});
                     });
                     ui.keyed("go", |ui| ui.button("Go"));
                     if tall {
                         ui.keyed("tall", |ui| {
-                            ui.container(Style::default().height(Length::Px(900.0)), |_| {})
+                            ui.container(Style::default().height(Length::Px(900.0)), |_| {});
                         });
                     }
-                })
+                });
             });
             ui.keyed("right", |ui| {
                 let style = Style {
@@ -760,7 +760,7 @@ fn layout(tall: bool) -> impl Fn(&mut Ui<'_>) {
                     height: Length::Px(300.0),
                     ..Style::default()
                 };
-                ui.container(style, |ui| ui.label("pane"))
+                ui.container(style, |ui| ui.label("pane"));
             });
         });
     }

@@ -135,7 +135,7 @@ impl<'a, M: 'static> Ui<'a, M> {
                     ..Style::default()
                 };
                 ui.keyed("$note", |ui| {
-                    ui.label(Label::new(text.clone()).style(style))
+                    ui.label(Label::new(text.clone()).style(style));
                 });
             }
         });

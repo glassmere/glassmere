@@ -132,7 +132,7 @@ impl App for Pricing {
                         foreground: Some(Color::rgb(103, 232, 206)),
                         font_size: Some(if key == "total" { 20.0 } else { 15.0 }),
                         ..Style::default()
-                    }))
+                    }));
                 });
             }
         });

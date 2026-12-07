@@ -529,7 +529,7 @@ fn declare_every_builder(ui: &mut Ui<'_>) {
             ui.row(own.clone(), |ui| {
                 ui.label("a");
                 ui.label("b");
-            })
+            });
         },
     );
     declared_as(

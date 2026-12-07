@@ -182,7 +182,7 @@ impl App for Table {
                 &self.state,
                 VirtualListOptions::default(),
                 Msg::Grid,
-            )
+            );
         });
     }
 }
@@ -602,7 +602,7 @@ impl App for Outline {
                 &self.state,
                 VirtualListOptions::default(),
                 Msg::Grid,
-            )
+            );
         });
     }
 }

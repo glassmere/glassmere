@@ -27,12 +27,12 @@ fn wide(ui: &mut Ui<'_>) {
                             ui.button(Button::new(key).enabled(true).style(sized(300.0, 40.0)))
                         });
                     }
-                })
+                });
             });
             ui.keyed("tall", |ui| {
-                ui.label(Label::new("").style(sized(10.0, 500.0)))
+                ui.label(Label::new("").style(sized(10.0, 500.0)));
             });
-        })
+        });
     });
 }
 
@@ -144,7 +144,7 @@ fn both_scrollbars_show_only_where_there_is_somewhere_to_go() {
                                     .width(Length::Percent(1.0))
                                     .wrap(TextWrap::Word),
                             ),
-                    )
+                    );
                 });
                 ui.keyed("wide", |ui| {
                     ui.button(
@@ -153,7 +153,7 @@ fn both_scrollbars_show_only_where_there_is_somewhere_to_go() {
                             .style(Style::button().width(Length::Percent(1.0))),
                     )
                 });
-            })
+            });
         });
     };
     frame(&mut context, narrow);
@@ -199,16 +199,16 @@ fn the_innermost_view_that_can_still_move_takes_the_wheel() {
                         ui.keyed("inner", |ui| {
                             ui.scroll(sized(200.0, 100.0), |ui| {
                                 ui.keyed("long", |ui| {
-                                    ui.label(Label::new("").style(sized(260.0, 20.0)))
+                                    ui.label(Label::new("").style(sized(260.0, 20.0)));
                                 });
-                            })
+                            });
                         });
                         ui.keyed("rest", |ui| {
-                            ui.label(Label::new("").style(sized(600.0, 20.0)))
+                            ui.label(Label::new("").style(sized(600.0, 20.0)));
                         });
-                    })
+                    });
                 });
-            })
+            });
         });
     };
     frame(&mut context, nested);
@@ -397,7 +397,7 @@ fn a_bordered_view_cuts_its_content_inside_the_border() {
         ui.keyed("view", |ui| {
             ui.scroll(sized(300.0, 200.0).border(3.0), |ui| {
                 ui.label(Label::new("").style(sized(10.0, 900.0)));
-            })
+            });
         });
     };
     frame(&mut context, view);

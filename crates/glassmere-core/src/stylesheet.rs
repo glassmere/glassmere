@@ -799,7 +799,7 @@ fn apply_size(style: &mut Style, key: &str, value: &str) -> Result<bool, String>
                 "space-around" => Justify::SpaceAround,
                 "space-evenly" => Justify::SpaceEvenly,
                 _ => return Err(format!("unknown align-content `{value}`")),
-            })
+            });
         }
         _ => return Ok(false),
     }
@@ -1137,7 +1137,7 @@ fn apply_text(style: &mut Style, key: &str, value: &str) -> Result<bool, String>
                 "true" => true,
                 "false" => false,
                 _ => return Err(format!("italic must be true or false, got `{value}`")),
-            })
+            });
         }
         "text-decoration" => {
             style.text_decoration = match value {
@@ -1173,7 +1173,7 @@ fn apply_text(style: &mut Style, key: &str, value: &str) -> Result<bool, String>
                         "text-align is `start`, `center`, `end` or `justify`, got `{value}`"
                     ));
                 }
-            })
+            });
         }
         "overflow" => {
             style.unclipped = match value {

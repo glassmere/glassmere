@@ -305,7 +305,7 @@ impl App for Platform {
                             wrap: TextWrap::Word,
                             ..Style::default()
                         }),
-                    )
+                    );
                 });
             }
             ui.label(format!("Notifications posted: {}", self.said));

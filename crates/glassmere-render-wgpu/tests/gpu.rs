@@ -268,7 +268,7 @@ fn renders_ordered_clipped_quads_and_shaped_text_at_two_x_scale() {
         output
             .slice(..)
             .map_async(wgpu::MapMode::Read, move |result| {
-                sender.send(result).unwrap()
+                sender.send(result).unwrap();
             });
         device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
         receiver.recv().unwrap().unwrap();
@@ -330,7 +330,7 @@ fn readback(
     output
         .slice(..)
         .map_async(wgpu::MapMode::Read, move |result| {
-            sender.send(result).unwrap()
+            sender.send(result).unwrap();
         });
     device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
     receiver.recv().unwrap().unwrap();

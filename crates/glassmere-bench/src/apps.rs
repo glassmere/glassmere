@@ -229,7 +229,7 @@ impl App for Table {
 
     fn view(&self, ui: &mut Ui<'_, TableMsg>) {
         ui.keyed("grid", |ui| {
-            ui.data_grid(&self.model, &self.state, viewport(), TableMsg::Grid)
+            ui.data_grid(&self.model, &self.state, viewport(), TableMsg::Grid);
         });
     }
 }
@@ -297,7 +297,7 @@ impl App for Outline {
 
     fn view(&self, ui: &mut Ui<'_, OutlineMsg>) {
         ui.keyed("tree", |ui| {
-            ui.tree_view(&self.model, &self.state, viewport(), OutlineMsg::Tree)
+            ui.tree_view(&self.model, &self.state, viewport(), OutlineMsg::Tree);
         });
     }
 }
@@ -444,10 +444,10 @@ impl App for Wall {
                                     })
                                     .transition(Transition::new(300).easing(Easing::EaseInOut)),
                             ),
-                        )
+                        );
                     });
                 }
-            })
+            });
         });
     }
 }

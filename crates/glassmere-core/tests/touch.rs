@@ -659,7 +659,7 @@ fn a_fling_over_a_virtual_list_keeps_the_rows_in_view_declared() {
             };
             ui.virtual_list(&Many, &ListState::default(), options, |_| {
                 act(|_: &mut ()| {})
-            })
+            });
         });
     });
     let start = center(&driven.context, &["list"]);

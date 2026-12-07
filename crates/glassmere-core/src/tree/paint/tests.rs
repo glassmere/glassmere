@@ -262,7 +262,7 @@ impl Context {
                     self.update_bounds_reference(child, origin, clip);
                 }
                 (_, Some(tabs)) => {
-                    self.update_bounds_reference(child, origin, clip.intersect(tabs))
+                    self.update_bounds_reference(child, origin, clip.intersect(tabs));
                 }
                 _ => self.update_bounds_reference(child, origin, clip),
             }

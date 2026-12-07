@@ -172,7 +172,7 @@ impl<'a, M: 'static> Ui<'a, M> {
         on: impl Fn(DockAction) -> M + 'static,
         content: impl FnMut(&mut Ui<'_, M>, &str),
     ) {
-        self.dock_message_area(layout, DockArea::Main, panels, options, on, content)
+        self.dock_message_area(layout, DockArea::Main, panels, options, on, content);
     }
 
     /// The dock of one detached window, sending what [`Ui::dock`] sends.
@@ -195,7 +195,7 @@ impl<'a, M: 'static> Ui<'a, M> {
             options,
             on,
             content,
-        )
+        );
     }
 
     #[track_caller]
@@ -461,7 +461,7 @@ fn group<M: 'static>(
                     pass,
                     float,
                     count,
-                )
+                );
             },
             |ui, current| {
                 let mut pass = pass.borrow_mut();

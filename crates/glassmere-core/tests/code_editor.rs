@@ -98,7 +98,7 @@ impl App for Finder {
                     ..CodeEditorOptions::default()
                 },
                 |op| op,
-            )
+            );
         });
     }
 }
@@ -452,7 +452,7 @@ fn highlighters_colour_visible_lines_only() {
                         ..CodeEditorOptions::default()
                     },
                     on(|s: &mut Highlighted, op: TextOp| s.document.apply(op)),
-                )
+                );
             });
         },
     );
@@ -535,7 +535,7 @@ fn a_bracket_in_a_string_is_not_marked_as_the_partner_of_one_in_code() {
                         ..CodeEditorOptions::default()
                     },
                     on(|s: &mut Highlighted, op: TextOp| s.document.apply(op)),
-                )
+                );
             });
         },
     );

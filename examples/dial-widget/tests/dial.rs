@@ -37,7 +37,7 @@ impl App for Page {
                 self.dial.view(ui, "dial", "Gain", DIAMETER, Msg::Dial);
                 // Somewhere for the focus to go.
                 ui.keyed("after", |ui| ui.button("After"));
-            })
+            });
         });
     }
 }
@@ -165,7 +165,7 @@ impl App for Scroller {
                         ui.keyed(format!("filler{line}"), |ui| ui.label("Filler"));
                     }
                 },
-            )
+            );
         });
     }
 }

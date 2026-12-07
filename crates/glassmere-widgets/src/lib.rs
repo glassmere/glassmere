@@ -332,7 +332,7 @@ impl<'a, M: 'static> UiWidgets<'a, M> for Ui<'a, M> {
         on_toggle: impl Fn(bool) -> M + 'static,
         content: impl FnOnce(&mut Ui<'_, M>),
     ) {
-        collapsible::collapsible(self, section, open, on_toggle, content)
+        collapsible::collapsible(self, section, open, on_toggle, content);
     }
 
     #[track_caller]
@@ -354,7 +354,7 @@ impl<'a, M: 'static> UiWidgets<'a, M> for Ui<'a, M> {
         color: Color,
         on_change: impl Fn(Color) -> M + 'static,
     ) {
-        color::color_picker(self, picker, color, on_change)
+        color::color_picker(self, picker, color, on_change);
     }
 
     #[track_caller]
@@ -379,7 +379,7 @@ impl<'a, M: 'static> UiWidgets<'a, M> for Ui<'a, M> {
 
     #[track_caller]
     fn progress(&mut self, progress: impl Into<Progress>, value: Option<f64>) {
-        progress::progress(self, progress, value)
+        progress::progress(self, progress, value);
     }
 
     #[track_caller]
@@ -430,7 +430,7 @@ impl<'a, M: 'static> UiWidgets<'a, M> for Ui<'a, M> {
 
     #[track_caller]
     fn spinner(&mut self, spinner: impl Into<Spinner>) {
-        spinner::spinner(self, spinner)
+        spinner::spinner(self, spinner);
     }
 
     #[track_caller]

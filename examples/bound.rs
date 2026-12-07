@@ -102,7 +102,7 @@ impl App for Tally {
             });
             for row in 0..self.rows {
                 ui.keyed(format!("row-{row}"), |ui| {
-                    ui.label(format!("Row {}", row + 1))
+                    ui.label(format!("Row {}", row + 1));
                 });
             }
         });

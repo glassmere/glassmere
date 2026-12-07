@@ -178,7 +178,7 @@ fn form(ui: &mut Ui<'_>, form: Form) {
                                 style = style.font_weight(700);
                             }
                             ui.keyed("label", |ui| {
-                                ui.label(Label::new(format!("{} {row}", form.text)).style(style))
+                                ui.label(Label::new(format!("{} {row}", form.text)).style(style));
                             });
                             ui.keyed("check", |ui| {
                                 ui.checkbox("Tick", form.ticked && row % 2 == 0, |_| ());
@@ -293,10 +293,10 @@ fn shrinking(ui: &mut Ui<'_>, ticked: bool, labels: usize) {
         ui.column(Style::default(), |ui| {
             for index in 0..labels {
                 ui.keyed(format!("label{index}"), |ui| {
-                    ui.label(format!("label {index}"))
+                    ui.label(format!("label {index}"));
                 });
             }
-        })
+        });
     });
 }
 
@@ -342,7 +342,7 @@ fn crowded(ui: &mut Ui<'_>, layout: &DockLayout) {
             DockOptions::default(),
             |_| (),
             |ui, id| ui.label(format!("content:{id}")),
-        )
+        );
     });
 }
 
@@ -447,7 +447,7 @@ fn docked(ui: &mut Ui<'_>, layout: &DockLayout) {
             |ui, id| {
                 ui.button(format!("Button of {id}"));
             },
-        )
+        );
     });
 }
 
@@ -598,10 +598,10 @@ fn wall(ui: &mut Ui<'_>, lit: bool) {
                                 })
                                 .transition(Transition::new(300).easing(Easing::EaseInOut)),
                         ),
-                    )
+                    );
                 });
             }
-        })
+        });
     });
 }
 
@@ -697,7 +697,7 @@ type Clear = fn(&mut Context);
 fn chunks_left_by_invalidations_before_a_bulk_clear_are_painted_over_like_any_other() {
     let clears: [(&str, Clear); 3] = [
         ("a new direction", |context| {
-            context.set_direction(Direction::Rtl)
+            context.set_direction(Direction::Rtl);
         }),
         ("reduced motion", |context| context.set_reduced_motion(true)),
         ("a new theme", |context| context.set_theme(Theme::light())),

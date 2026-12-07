@@ -783,7 +783,7 @@ impl Dashboard {
                         .gap(8.0),
                     |ui| {
                         ui.keyed("mark", |ui| {
-                            ui.label(Label::new(mark).style(Style::default().foreground(color)))
+                            ui.label(Label::new(mark).style(Style::default().foreground(color)));
                         });
                         ui.keyed("time", |ui| {
                             ui.label(
@@ -792,13 +792,13 @@ impl Dashboard {
                                         .font_size(13.0)
                                         .foreground(theme.text_muted),
                                 ),
-                            )
+                            );
                         });
                         ui.keyed("text", |ui| {
                             ui.label(
                                 Label::new(event.describe())
                                     .style(Style::default().font_size(13.0)),
-                            )
+                            );
                         });
                     },
                 );

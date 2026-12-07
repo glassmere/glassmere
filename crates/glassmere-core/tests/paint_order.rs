@@ -116,7 +116,7 @@ fn a_scroll_bar_is_drawn_over_the_rows_and_the_clip_it_is_in_closes_after_it() {
                 for row in 0..4 {
                     ui.keyed(format!("row{row}"), |ui| ui.label(format!("row {row}")));
                 }
-            })
+            });
         });
         ui.keyed("after", |ui| ui.label("after"));
     });
@@ -152,7 +152,7 @@ fn a_layer_opens_before_the_clip_of_its_node_and_closes_after_it() {
                     ui.keyed("a", |ui| ui.label("one"));
                     ui.keyed("b", |ui| ui.label("two"));
                 },
-            )
+            );
         });
         ui.keyed("after", |ui| ui.label("after"));
     });
@@ -280,7 +280,7 @@ fn a_node_that_draws_more_than_eight_primitives_before_its_children_draws_them_a
                 sized(100.0, 100.0)
                     .background_image(BackgroundImage::new(&pieces).slice(10.0, 10.0, 10.0, 10.0)),
                 |ui| ui.label("inside"),
-            )
+            );
         });
         ui.keyed("after", |ui| ui.label("after"));
     });
@@ -333,7 +333,7 @@ fn panel(ui: &mut Ui<'_>, shown: bool) {
                         ui.keyed(format!("row{row}"), |ui| ui.label(format!("row {row}")));
                     }
                 },
-            )
+            );
         });
     }
 }
@@ -383,7 +383,7 @@ fn mixed(ui: &mut Ui<'_>) {
                     ui.button(format!("Button {index}"));
                 });
             }
-        })
+        });
     });
     ui.keyed("view", |ui| {
         ui.scroll(sized(200.0, 60.0), |ui| {
@@ -392,7 +392,7 @@ fn mixed(ui: &mut Ui<'_>) {
                     ui.button(format!("Row {row}"));
                 });
             }
-        })
+        });
     });
     ui.keyed("faded", |ui| {
         ui.container(
@@ -404,7 +404,7 @@ fn mixed(ui: &mut Ui<'_>) {
                     ui.button("Faded");
                 });
             },
-        )
+        );
     });
 }
 

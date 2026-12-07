@@ -97,7 +97,7 @@ impl glassmere::App for CardApp {
                 PropertyGridOptions::new("Card"),
                 CardEvent::Grid,
                 |grid| self.card.properties(grid, CardEvent::Card),
-            )
+            );
         });
     }
 }
@@ -384,7 +384,7 @@ impl glassmere::App for LampsApp {
                 PropertyGridOptions::new("Lamps"),
                 Msg::Grid,
                 |grid| Lamp::properties_many(&lamps, grid, Msg::Lamp),
-            )
+            );
         });
     }
 }
@@ -531,7 +531,7 @@ impl glassmere::App for FrameApp {
                 PropertyGridOptions::new("Frame"),
                 FrameEvent::Grid,
                 |grid| Frame::properties_many(&frames, grid, FrameEvent::Frame),
-            )
+            );
         });
     }
 }
@@ -791,7 +791,7 @@ impl glassmere::App for PanelsApp {
                 PropertyGridOptions::new("Panels"),
                 PanelsMsg::Grid,
                 |grid| Panel::properties_many(&panels, grid, PanelsMsg::Panel),
-            )
+            );
         });
     }
 }

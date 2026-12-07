@@ -16,7 +16,7 @@ fn bounds(row: bool, style: Style) -> [Rect; 3] {
                                 .width(Length::Px(50.0))
                                 .height(Length::Px(20.0)),
                             |_| {},
-                        )
+                        );
                     });
                 }
             };
@@ -27,9 +27,9 @@ fn bounds(row: bool, style: Style) -> [Rect; 3] {
                     .height(Length::Px(200.0))
                     .gap(0.0);
                 if row {
-                    ui.row(style, body)
+                    ui.row(style, body);
                 } else {
-                    ui.column(style, body)
+                    ui.column(style, body);
                 }
             });
         },

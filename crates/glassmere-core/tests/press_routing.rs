@@ -60,14 +60,14 @@ fn view(state: &Page, ui: &mut Ui<'_, Action<Page>>) {
     match state.area {
         Slot::Absent => {}
         Slot::Label => ui.keyed("area", |ui| {
-            ui.label(Label::new("not an editor").style(sized(600.0, 216.0)))
+            ui.label(Label::new("not an editor").style(sized(600.0, 216.0)));
         }),
         Slot::Editor => ui.keyed("area", |ui| {
             ui.code_editor(
                 &state.first,
                 area_options(),
                 on(|s: &mut Page, op: TextOp| s.first.apply(op)),
-            )
+            );
         }),
     }
     if state.second == Slot::Editor {
@@ -76,13 +76,13 @@ fn view(state: &Page, ui: &mut Ui<'_, Action<Page>>) {
                 &state.other,
                 area_options(),
                 on(|s: &mut Page, op: TextOp| s.other.apply(op)),
-            )
+            );
         });
     }
     match state.rich {
         Slot::Absent => {}
         Slot::Label => ui.keyed("rich", |ui| {
-            ui.label(Label::new("not an editor").style(sized(600.0, 216.0)))
+            ui.label(Label::new("not an editor").style(sized(600.0, 216.0)));
         }),
         Slot::Editor => ui.keyed("rich", |ui| {
             ui.rich_editor(

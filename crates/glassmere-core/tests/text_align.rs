@@ -14,8 +14,8 @@ fn label_in(style: Style, parent: Style) -> Context {
             ui.column(parent.clone(), |ui| {
                 ui.keyed("label", |ui| {
                     ui.label(Label::new("Total").style(style.clone()));
-                })
-            })
+                });
+            });
         });
     });
     context
@@ -95,7 +95,7 @@ fn wrapped_text_is_shaped_with_the_alignment() {
                             .text_align(TextAlign::Center),
                     ),
                 );
-            })
+            });
         });
     });
     let aligned = context.scene().primitives.iter().find_map(|p| match p {

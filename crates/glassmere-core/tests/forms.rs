@@ -30,7 +30,7 @@ fn view(state: &State, ui: &mut Ui<'_, Msg<State>>) {
                     ui.text_input("", &state.email, on(|s: &mut State, text| s.email = text))
                 });
             },
-        )
+        );
     });
     ui.keyed("terms", |ui| {
         ui.form_field("Terms", |ui| {
@@ -43,9 +43,9 @@ fn view(state: &State, ui: &mut Ui<'_, Msg<State>>) {
                             on(|s: &mut State, on| s.agreed = on),
                         )
                     });
-                })
+                });
             });
-        })
+        });
     });
 }
 
@@ -139,16 +139,16 @@ fn an_inner_field_keeps_its_control_and_a_valid_field_takes_none() {
                                 ui.text_input("", "", on(|_: &mut State, _: String| {}))
                             });
                         },
-                    )
+                    );
                 });
                 ui.keyed("city", |ui| {
                     ui.form_field(FormField::new("").required(true).error(None), |ui| {
                         ui.keyed("input", |ui| {
                             ui.text_input("City", "", on(|_: &mut State, _: String| {}))
                         });
-                    })
+                    });
                 });
-            })
+            });
         });
     };
     let app = Driven::new(ROOT, State::default(), view);

@@ -55,7 +55,7 @@ fn view(ui: &mut Ui<'_>, knobs: &Knobs) {
                         |ui| {
                             ui.keyed("text", |ui| ui.label(knobs.text));
                         },
-                    )
+                    );
                 });
                 ui.keyed("other", |ui| ui.label("other"));
                 ui.keyed("button", |ui| {
@@ -73,10 +73,10 @@ fn view(ui: &mut Ui<'_>, knobs: &Knobs) {
                                 ui.keyed(format!("row{row}"), |ui| ui.label(format!("row {row}")));
                             }
                         },
-                    )
+                    );
                 });
             },
-        )
+        );
     });
 }
 
@@ -254,7 +254,7 @@ fn damage_is_merged_within_eight_pixels_and_capped_at_eight() {
                         ui.label(glassmere_core::Label::new("x").style(Style {
                             foreground: Some(if touched { colour } else { Color::WHITE }),
                             ..Style::default()
-                        }))
+                        }));
                     });
                 }
             },
@@ -264,11 +264,11 @@ fn damage_is_merged_within_eight_pixels_and_capped_at_eight() {
         let mut context = Context::new();
         for _ in 0..2 {
             run(&mut context, |ui| {
-                labels(ui, gap, 2, Color::rgb(1, 2, 3), false)
+                labels(ui, gap, 2, Color::rgb(1, 2, 3), false);
             });
         }
         run(&mut context, |ui| {
-            labels(ui, gap, 2, Color::rgb(9, 9, 9), false)
+            labels(ui, gap, 2, Color::rgb(9, 9, 9), false);
         });
         context.damage_regions().len()
     };
@@ -282,7 +282,7 @@ fn damage_is_merged_within_eight_pixels_and_capped_at_eight() {
         Color::rgb(9, 9, 9),
     ] {
         context.run(tall, &mut MonospaceMeasurer, |ui| {
-            labels(ui, 40.0, 12, colour, false)
+            labels(ui, 40.0, 12, colour, false);
         });
     }
     assert_eq!(context.damage_regions().len(), 8, "never more than eight");

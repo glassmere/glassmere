@@ -105,7 +105,7 @@ pub trait App: 'static {
     }
     /// A window opened with `Effects::open_window`; the main window uses `view`.
     fn view_window(&self, _window: WindowId, ui: &mut Ui<'_, Self::Message>) {
-        self.view(ui)
+        self.view(ui);
     }
 }
 

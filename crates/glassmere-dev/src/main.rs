@@ -147,7 +147,7 @@ fn start(executable: &Path, options: &Options, state: &Path, stop: &Path) -> Opt
             eprintln!(
                 "glassmere-dev: cannot start {}: {error}",
                 executable.display()
-            )
+            );
         })
         .ok()
 }

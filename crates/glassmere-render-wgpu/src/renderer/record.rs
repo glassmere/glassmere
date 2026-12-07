@@ -106,7 +106,7 @@ impl Renderer {
                     }
                 }
                 Primitive::PushLayer { .. } => {
-                    self.record_push_layer(device, queue, rec, clip, primitive)
+                    self.record_push_layer(device, queue, rec, clip, primitive);
                 }
                 Primitive::PopLayer => {
                     if let Some(frame) = rec.frames.pop() {
@@ -347,7 +347,7 @@ impl Renderer {
                 count,
                 clip: last,
             }) if *texture == place.texture && *last == clip && *first + *count == start => {
-                *count += 6
+                *count += 6;
             }
             _ => surface.draws.push(Draw::Image {
                 texture: place.texture,

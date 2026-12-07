@@ -29,7 +29,7 @@ impl<'a, M: 'static> Ui<'a, M> {
             ..Style::default()
         };
         self.group(key, Kind::FocusScope, style, |ui| {
-            ui.keyed("$row", |ui| ui.row(row, content))
+            ui.keyed("$row", |ui| ui.row(row, content));
         });
         self.set_control(Control::FocusScope {
             scope: crate::FocusScope {

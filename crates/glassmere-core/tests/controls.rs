@@ -197,7 +197,7 @@ fn choices_view(state: &Choices, ui: &mut Ui<'_, Msg<Choices>>) {
                     on(|s: &mut Choices, i: usize| s.selected = i),
                 )
             });
-        })
+        });
     });
 }
 
@@ -243,7 +243,7 @@ fn a_slider_in_a_narrower_box_is_no_wider_than_it_and_keeps_its_thumb_inside() {
                 ui.keyed("two", |ui| {
                     ui.range_slider("Price", 0.0..=100.0, 0.0..=100.0, 1.0, |_| ());
                 });
-            })
+            });
         });
     });
     let bounds = |path: &[&str]| context.node(context.find(path).unwrap()).unwrap().bounds;
@@ -448,7 +448,7 @@ fn wheel_view(state: &Wheel, ui: &mut Ui<'_, Msg<Wheel>>) {
                     ui.keyed(index.to_string(), |ui| ui.button("Background row"));
                 }
             },
-        )
+        );
     });
 }
 
@@ -508,8 +508,8 @@ fn wrapped_text_reflows_with_parent_width_and_retains_font_style() {
                     padding: 10.0,
                     ..Style::default()
                 }),
-            )
-        })
+            );
+        });
     };
     context.run(Size::new(140.0, 600.0), &mut MonospaceMeasurer, view);
     let id = context.find(&["text"]).unwrap();
@@ -576,7 +576,7 @@ fn long_menus_view(_: &(), ui: &mut Ui<'_, Msg<()>>) {
                 ui.menu("Flat", &items, on(|_: &mut (), _: usize| ()))
             });
             ui.keyed("tree", |ui| ui.command_menu("Tree", &menu));
-        })
+        });
     });
 }
 

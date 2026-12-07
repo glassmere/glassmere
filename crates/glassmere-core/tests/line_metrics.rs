@@ -13,8 +13,8 @@ fn measured(parent: Style, label: Style, text: &str) -> Size {
             ui.column(parent.clone(), |ui| {
                 ui.keyed("label", |ui| {
                     ui.label(Label::new(text.clone()).style(label.clone()));
-                })
-            })
+                });
+            });
         });
     });
     let bounds = context

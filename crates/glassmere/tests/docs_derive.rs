@@ -110,7 +110,7 @@ impl glassmere::App for App {
                 PropertyGridOptions::new("Numbers"),
                 Msg::Grid,
                 |grid| self.numbers.properties(grid, Msg::Numbers),
-            )
+            );
         });
     }
 }

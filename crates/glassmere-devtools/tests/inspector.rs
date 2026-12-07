@@ -14,7 +14,7 @@ fn declare(context: &mut Context, recorder: &mut Recorder, title: &str) {
             ui.column(Style::default(), |ui| {
                 ui.keyed("title", |ui| ui.label(title));
                 ui.keyed("save", |ui| ui.button("Save"));
-            })
+            });
         });
     });
     recorder.frame(
@@ -113,7 +113,7 @@ fn the_diagnostics_tab_lists_entries_and_selecting_one_shows_its_node_in_the_tre
         ui.keyed("page", |ui| {
             ui.column(Style::default(), |ui| {
                 ui.keyed("nameless", |ui| ui.button(""));
-            })
+            });
         });
     });
     let model = InspectorModel::capture(&context, "Target", TARGET, &recorder);
@@ -211,9 +211,9 @@ fn the_scene_tab_counts_what_is_held_and_lists_the_layers() {
                         |ui| {
                             ui.keyed("inside", |ui| ui.label("Faded"));
                         },
-                    )
+                    );
                 });
-            })
+            });
         });
     });
     let model = InspectorModel::capture(&context, "Target", TARGET, &Recorder::new(1));

@@ -788,7 +788,7 @@ impl Ide {
                             foreground: file.is_none().then_some(muted),
                             ..Style::default()
                         }),
-                    )
+                    );
                 });
             },
         );
@@ -835,7 +835,7 @@ impl Ide {
                                         offset: diagnostic.range.start,
                                     }),
                                 );
-                            })
+                            });
                         });
                     }
                 }

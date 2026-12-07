@@ -90,7 +90,7 @@ fn page(ui: &mut Ui<'_>, page: Page) {
                         style = style.foreground(Color(page.tint, 100, 100, 255));
                     }
                     ui.keyed("label", |ui| {
-                        ui.label(Label::new(format!("{} {row}", page.text)).style(style))
+                        ui.label(Label::new(format!("{} {row}", page.text)).style(style));
                     });
                     ui.keyed("check", |ui| {
                         ui.checkbox("Tick", page.ticked && row % 2 == 0, |_| ());
@@ -277,7 +277,7 @@ fn tipped(ui: &mut Ui<'_>, rows: usize) {
     ui.tooltip("Saves the document");
     for row in 1..rows {
         ui.keyed(format!("row{row}"), |ui| {
-            ui.label(format!("a row of text, number {row}"))
+            ui.label(format!("a row of text, number {row}"));
         });
     }
 }
@@ -462,7 +462,7 @@ fn a_scene_that_shrank_does_not_keep_the_room_of_the_big_one() {
                 text: "other",
                 ..PLAIN
             },
-        )
+        );
     });
     assert_eq!(context.scene().primitives.len(), big);
 
@@ -491,7 +491,7 @@ fn scaled(ui: &mut Ui<'_>, label: &str, scale: f32) {
                 .transform(Transform::scale(scale))
                 .transition(Transition::new(100)),
             |ui| ui.label(label.to_owned()),
-        )
+        );
     });
 }
 
@@ -584,7 +584,7 @@ fn toast(ui: &mut Ui<'_>, shown: bool) {
         ui.keyed("toast", |ui| {
             ui.label(
                 Label::new("Saved").style(Style::default().exit(Effect::slide(0.0, 20.0, 200))),
-            )
+            );
         });
     }
     ui.keyed("below", |ui| {
@@ -663,7 +663,7 @@ fn a_frame_paints_the_nodes_that_changed_and_reuses_the_chunks_of_the_rest() {
                     text,
                     ..PLAIN
                 },
-            )
+            );
         });
         asked.push((
             stats.paint_nodes,

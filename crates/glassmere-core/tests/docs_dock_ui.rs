@@ -48,7 +48,7 @@ fn view(state: &Docked, ui: &mut Ui<'_, Message<Docked>>) {
                     })
                 },
                 |ui, id| ui.label(format!("content:{id}")),
-            )
+            );
         },
     );
 }

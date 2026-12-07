@@ -164,7 +164,7 @@ fn capture_and_paths() {
         ui.keyed("page", |ui| {
             ui.column(Style::default(), |ui| {
                 ui.label("anonymous");
-            })
+            });
         });
     });
     let model = InspectorModel::capture(&context, "Target", TARGET, &Recorder::new(1));
@@ -209,10 +209,10 @@ fn layer_rows() {
                             |ui| {
                                 ui.label("x");
                             },
-                        )
+                        );
                     });
                 },
-            )
+            );
         });
     });
     let model = InspectorModel::capture(&context, "Target", TARGET, &Recorder::new(1));

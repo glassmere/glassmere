@@ -204,7 +204,7 @@ pub(crate) fn color_picker<'a, M: 'static>(
                             ui.tooltip(swatch.hex());
                         });
                     }
-                })
+                });
             });
         }
         let sliders: [(&str, &str, f64, f64); 4] = [
@@ -270,7 +270,7 @@ pub(crate) fn color_picker<'a, M: 'static>(
                             ..Style::default()
                         },
                         |_| {},
-                    )
+                    );
                 });
                 // What was typed stays while the field has focus, whether
                 // or not it is a colour yet; leaving the field drops it.

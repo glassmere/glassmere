@@ -62,10 +62,10 @@ fn page(blocks: bool, inner: bool) -> Driven<Page> {
                                         });
                                     }
                                 },
-                            )
+                            );
                         });
                     },
-                )
+                );
             });
         },
     )

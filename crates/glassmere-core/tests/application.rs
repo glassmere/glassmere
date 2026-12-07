@@ -82,7 +82,7 @@ fn board_view(state: &Board, ui: &mut Ui<'_, Message<Board>>) {
             |ui| {
                 ui.label("Card");
             },
-        )
+        );
     });
     ui.enabled(state.target_enabled, |ui| {
         ui.keyed("text", |ui| {
@@ -91,7 +91,7 @@ fn board_view(state: &Board, ui: &mut Ui<'_, Message<Board>>) {
                 DropTargetBuilder::new("Text bin", DropKind::Text)
                     .on_drop(|payload| act(move |s: &mut Board| s.text.push(payload.clone()))),
                 |_| {},
-            )
+            );
         });
     });
     ui.keyed("item", |ui| {
@@ -100,7 +100,7 @@ fn board_view(state: &Board, ui: &mut Ui<'_, Message<Board>>) {
             DropTargetBuilder::new("Item bin", DropKind::Item)
                 .on_drop(|payload| act(move |s: &mut Board| s.item.push(payload.clone()))),
             |_| {},
-        )
+        );
     });
 }
 
@@ -244,7 +244,7 @@ fn files_view(_: &Dropped, ui: &mut Ui<'_, Message<Dropped>>) {
             DropTargetBuilder::new("Files", DropKind::Files)
                 .on_drop(|payload| act(move |s: &mut Dropped| s.dropped.push(payload.clone()))),
             |_| {},
-        )
+        );
     });
 }
 
@@ -358,7 +358,7 @@ fn bin_view(_: &Dropped, ui: &mut Ui<'_, Message<Dropped>>) {
             DropTargetBuilder::new("Text bin", DropKind::Text)
                 .on_drop(|payload| act(move |s: &mut Dropped| s.dropped.push(payload.clone()))),
             |_| {},
-        )
+        );
     });
 }
 
@@ -407,7 +407,7 @@ fn cross() -> (Driven<Cross>, WindowId) {
                 |ui| {
                     ui.label("Card");
                 },
-            )
+            );
         });
     });
     app.set_window_view(|_, _, ui| {
@@ -417,7 +417,7 @@ fn cross() -> (Driven<Cross>, WindowId) {
                 DropTargetBuilder::new("Item bin", DropKind::Item)
                     .on_drop(|payload| act(move |s: &mut Cross| s.dropped.push(payload.clone()))),
                 |_| {},
-            )
+            );
         });
     });
     app.effects(|state, effects| {

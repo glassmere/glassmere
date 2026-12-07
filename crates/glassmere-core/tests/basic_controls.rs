@@ -302,7 +302,7 @@ fn a_disabled_spinner_is_dimmed_and_a_style_sizes_and_colors_it() {
                 height: Length::Px(48.0),
                 foreground: Some(red),
                 ..Style::default()
-            }))
+            }));
         });
     });
     assert_eq!(bounds(&context, &["big"]).width, 48.0);
@@ -620,7 +620,7 @@ fn sections_view(state: &Sections, ui: &mut Ui<'_, Msg<Sections>>) {
                     ui.button(Button::new("Reset").on_click(act(|s: &mut Sections| s.resets += 1)))
                 });
             },
-        )
+        );
     });
 }
 
@@ -870,7 +870,7 @@ fn hovering_the_header_paints_a_background_and_a_header_style_replaces_the_defau
                 false,
                 |_| (),
                 |_| (),
-            )
+            );
         });
     });
     let header = bounds(&context, &HEADER);
@@ -1053,7 +1053,7 @@ fn a_link_style_may_choose_the_color_and_never_wraps() {
                 width: Length::Px(60.0),
                 ..Style::default()
             }),
-        )
+        );
     });
     assert_eq!(text_style(&context, "Documentation").0, green);
     let line = rule(&context, green);
@@ -1090,7 +1090,7 @@ fn a_link_in_right_to_left_text_is_underlined_where_its_text_is_at_the_end_edge(
                         ..Style::default()
                     }));
                 });
-            })
+            });
         });
     });
     let (_, font_size) = text_style(&context, "Documentation");
@@ -1498,10 +1498,10 @@ fn notes(ui: &mut Ui<'_>) {
                             .width(Length::Px(120.0))
                             .wrap(TextWrap::Word),
                     ),
-                )
+                );
             });
             ui.enabled(false, |ui| {
-                ui.keyed("off", |ui| ui.label(Label::new("Unavailable").selectable()))
+                ui.keyed("off", |ui| ui.label(Label::new("Unavailable").selectable()));
             });
         });
     });
@@ -1780,8 +1780,8 @@ fn paragraphs(text: &'static str) -> impl Fn(&mut Ui<'_>) {
                             .width(Length::Px(120.0))
                             .wrap(TextWrap::Word),
                     ),
-                )
-            })
+                );
+            });
         });
     }
 }
@@ -2254,7 +2254,7 @@ fn scrolled_notes(ui: &mut Ui<'_>) {
                                 .width(Length::Px(120.0))
                                 .wrap(TextWrap::Word),
                         ),
-                    )
+                    );
                 });
                 ui.keyed("tall", |ui| {
                     ui.label(
@@ -2263,7 +2263,7 @@ fn scrolled_notes(ui: &mut Ui<'_>) {
                                 .width(Length::Px(10.0))
                                 .height(Length::Px(600.0)),
                         ),
-                    )
+                    );
                 });
             },
         );
@@ -2358,8 +2358,8 @@ fn a_label_changing_its_text_or_its_selectability_keeps_up() {
                     label.selectable()
                 } else {
                     label
-                })
-            })
+                });
+            });
         }
     };
     frame_at(&mut context, 0, view(ORDER, true));
@@ -2424,11 +2424,11 @@ fn a_disabled_scope_and_a_disabled_widget_disable_every_kind_of_widget() {
                             ui.text_input("Name", "ada", |_| ());
                         });
                         ui.keyed("row", |ui| {
-                            ui.row(Style::default(), |ui| ui.label("in a row"))
+                            ui.row(Style::default(), |ui| ui.label("in a row"));
                         });
                         ui.keyed("box", |ui| ui.container(Style::default(), |_| {}));
                         ui.keyed("scroll", |ui| {
-                            ui.scroll(Style::default().height(Length::Px(40.0)), |_| {})
+                            ui.scroll(Style::default().height(Length::Px(40.0)), |_| {});
                         });
                     });
                 });
@@ -2466,9 +2466,9 @@ fn selectable_text_in_right_to_left_text_selects_from_its_start_edge() {
                         Label::new(hebrew)
                             .selectable()
                             .style(Style::default().wrap(TextWrap::None)),
-                    )
-                })
-            })
+                    );
+                });
+            });
         });
     };
     context.set_direction(Direction::Rtl);

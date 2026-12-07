@@ -20,7 +20,7 @@ fn stage(child: Style, parent: (f32, f32)) -> Context {
                     |ui| {
                         ui.keyed("child", |ui| ui.container(child.clone(), |_| {}));
                     },
-                )
+                );
             });
         },
     );

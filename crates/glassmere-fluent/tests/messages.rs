@@ -262,7 +262,7 @@ impl App for Form {
                             .number("Šířka", self.width, Default::default());
                     });
                 },
-            )
+            );
         });
     }
 }

@@ -216,7 +216,7 @@ impl App for Animations {
                             );
                             ui.button(Button::new("Dismiss").on_click(Msg::Dismiss(*toast)));
                         },
-                    )
+                    );
                 });
             }
         });

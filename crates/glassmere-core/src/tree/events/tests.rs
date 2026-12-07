@@ -34,7 +34,7 @@ fn page(ui: &mut Ui<'_>, dialog: Dialog) {
                     button(ui, "a", sized(80.0, 40.0), true);
                     button(ui, "b", sized(80.0, 40.0).offset(-30.0, 0.0), true);
                     button(ui, "c", sized(80.0, 40.0).offset(-40.0, 10.0), false);
-                })
+                });
             });
             ui.keyed("outer", |ui| {
                 ui.scroll(sized(260.0, 120.0), |ui| {
@@ -43,15 +43,15 @@ fn page(ui: &mut Ui<'_>, dialog: Dialog) {
                             for key in ["i1", "i2", "i3", "i4"] {
                                 button(ui, key, sized(180.0, 30.0), true);
                             }
-                        })
+                        });
                     });
                     ui.keyed("label", |ui| {
-                        ui.label(Label::new("text").style(sized(90.0, 20.0)))
+                        ui.label(Label::new("text").style(sized(90.0, 20.0)));
                     });
                     for key in ["o1", "o2", "o3"] {
                         button(ui, key, sized(240.0, 40.0), true);
                     }
-                })
+                });
             });
             ui.keyed("menu", |ui| {
                 ui.context_menu(
@@ -115,7 +115,7 @@ fn page(ui: &mut Ui<'_>, dialog: Dialog) {
                     },
                 );
             });
-        })
+        });
     });
     ui.dialog(
         "confirm",
@@ -322,10 +322,10 @@ fn lists(ui: &mut Ui<'_>, rtl: bool) {
                             ui.row(sized(130.0, 24.0), |ui| {
                                 button(ui, "a", sized(40.0, 20.0), true);
                                 button(ui, "b", sized(60.0, 20.0), row % 3 != 0);
-                            })
+                            });
                         });
                     }
-                })
+                });
             });
             ui.keyed("nested", |ui| {
                 ui.scroll(sized(150.0, 160.0), |ui| {
@@ -337,16 +337,16 @@ fn lists(ui: &mut Ui<'_>, rtl: bool) {
                                     ui.button(Button::new("in").style(sized(300.0, 20.0)))
                                 });
                             }
-                        })
+                        });
                     });
                     for row in 0..12 {
                         ui.keyed(format!("r{row}"), |ui| {
                             ui.button(Button::new("out").style(sized(260.0, 24.0)))
                         });
                     }
-                })
+                });
             });
-        })
+        });
     });
 }
 
@@ -385,7 +385,7 @@ fn baselines(ui: &mut Ui<'_>) {
         ui.row(
             sized(300.0, height).align_items(Align::Baseline).gap(4.0),
             |ui| content(ui),
-        )
+        );
     };
     ui.keyed("baselines", |ui| {
         ui.scroll(sized(320.0, 100.0), |ui| {
@@ -409,14 +409,14 @@ fn baselines(ui: &mut Ui<'_>) {
                                     Button::new("big").style(Style::default().font_size(22.0)),
                                 )
                             });
-                        })
+                        });
                     });
-                })
+                });
             });
             for key in ["after", "later", "last"] {
                 button(ui, key, sized(200.0, 40.0), true);
             }
-        })
+        });
     });
 }
 
@@ -472,7 +472,7 @@ fn strip(ui: &mut Ui<'_>, rtl: bool) {
                     ui.label(format!("Panel {index}"));
                 },
             );
-        })
+        });
     });
 }
 
@@ -575,7 +575,7 @@ fn popover_in_list(ui: &mut Ui<'_>) {
                                         ui.button(Button::new("row").style(sized(80.0, 24.0)))
                                     });
                                 }
-                            })
+                            });
                         });
                     },
                 );
@@ -583,7 +583,7 @@ fn popover_in_list(ui: &mut Ui<'_>) {
             for key in ["a", "b", "c", "d", "e", "f"] {
                 button(ui, key, sized(200.0, 40.0), true);
             }
-        })
+        });
     });
 }
 
@@ -641,7 +641,7 @@ fn strip_in_popover(ui: &mut Ui<'_>) {
             for key in ["a", "b", "c", "d", "e", "f"] {
                 button(ui, key, sized(200.0, 40.0), true);
             }
-        })
+        });
     });
 }
 
@@ -741,10 +741,10 @@ fn hit_test_after_a_frame_unwound_between_reconcile_and_layout_finds_what_it_fou
                                     ui.label(
                                         Label::new("BOOM")
                                             .style(Style::default().wrap(crate::TextWrap::Word)),
-                                    )
+                                    );
                                 });
                             }
-                        })
+                        });
                     });
                 },
             );
@@ -842,7 +842,7 @@ fn pickers(ui: &mut Ui<'_>) {
             for key in ["a", "b", "c", "d", "e", "f"] {
                 button(ui, key, sized(200.0, 40.0), true);
             }
-        })
+        });
     });
 }
 
@@ -952,7 +952,7 @@ fn the_popup_and_popover_counts_follow_the_nodes_that_come_and_go() {
     assert_eq!(recount(&context), (1, 0));
     // The whole list goes away with its popup.
     context.run(WINDOW, &mut MonospaceMeasurer, |ui| {
-        ui.keyed("popover", |ui| ui.label("none"))
+        ui.keyed("popover", |ui| ui.label("none"));
     });
     assert_eq!(recount(&context), (0, 0));
 }
@@ -970,8 +970,8 @@ fn hit_test_without_a_frame_or_a_window_or_children_finds_nothing() {
     ] {
         context.run(size, &mut MonospaceMeasurer, |ui| {
             ui.scroll(sized(100.0, 100.0), |ui| {
-                button(ui, "a", sized(50.0, 20.0), true)
-            })
+                button(ui, "a", sized(50.0, 20.0), true);
+            });
         });
         agrees(&context, &[]);
     }
@@ -1015,8 +1015,8 @@ fn hit_test_follows_a_dock_whose_panels_move_and_hide() {
                                     ui.button(Button::new("row").style(sized(100.0, 24.0)))
                                 });
                             }
-                        })
-                    })
+                        });
+                    });
                 },
             );
         });
@@ -1069,12 +1069,12 @@ fn the_editor_counters_follow_the_nodes_that_come_and_go() {
             }
             if first {
                 ui.keyed("first", |ui| {
-                    ui.text_area(&text, CodeEditorOptions::default(), |_| ())
+                    ui.text_area(&text, CodeEditorOptions::default(), |_| ());
                 });
             }
             if second {
                 ui.keyed("second", |ui| {
-                    ui.code_editor(&text, CodeEditorOptions::default(), |_| ())
+                    ui.code_editor(&text, CodeEditorOptions::default(), |_| ());
                 });
             }
             if rich {

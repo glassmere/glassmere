@@ -350,7 +350,7 @@ impl<'a, M: 'static> Ui<'a, M> {
                         theme.text_muted
                     }),
                     ..Style::default()
-                }))
+                }));
             });
             if let Some(menu) = &bar.menu {
                 ui.keyed("$menu", |ui| ui.draw_menu_bar(menu, Style::default()));

@@ -90,7 +90,7 @@ impl App for Counter {
                         ui.button(Button::new("Row").on_click(Msg::Add))
                     });
                 }
-            })
+            });
         });
     }
 

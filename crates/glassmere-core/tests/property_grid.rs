@@ -94,7 +94,7 @@ fn settings_view(state: &Settings, ui: &mut Ui<'_, Message<Settings>>) {
                     grid.readonly("Kind", "Rectangle");
                 });
             },
-        )
+        );
     });
 }
 
@@ -342,7 +342,7 @@ fn a_default_of_the_wrong_type_is_a_programming_error_with_a_clear_message() {
                     grid.default(100)
                         .number("Width", 1.0, NumberOptions::default());
                 },
-            )
+            );
         });
     }
     let driven = Driven::new(ROOT, settings(), view);
@@ -361,7 +361,7 @@ fn a_scrolling_grid_keeps_its_rows_clear_of_the_scrollbar_and_under_the_header()
                 for (index, value) in state.values.iter().enumerate() {
                     grid.number(&format!("Value {index}"), *value, NumberOptions::default());
                 }
-            })
+            });
         });
     }
     let mut driven = Driven::new(ROOT, settings(), view);
@@ -476,7 +476,7 @@ fn tall_view(state: &Settings, ui: &mut Ui<'_, Message<Settings>>) {
                     NumberOptions::default(),
                 );
             }
-        })
+        });
     });
 }
 
@@ -491,7 +491,7 @@ fn grouped_view(state: &Settings, ui: &mut Ui<'_, Message<Settings>>) {
                     }
                 });
             }
-        })
+        });
     });
 }
 
@@ -837,7 +837,7 @@ fn pair_view(state: &Pair, ui: &mut Ui<'_, Message<Pair>>) {
                 grid.mixed(differs(|a, b| a.name.len() == b.name.len()))
                     .readonly("Name length", first.name.len().to_string());
             },
-        )
+        );
     });
 }
 
@@ -1048,7 +1048,7 @@ fn mixed_before_a_group_or_a_custom_row_is_a_programming_error() {
             |grid| {
                 grid.mixed(true).custom("Clicks", |_, _| {});
             },
-        )
+        );
     });
     driven.frame();
     assert!(misuse_reported(
@@ -1076,7 +1076,7 @@ fn an_optional_row_has_a_toggle_and_an_editor_that_is_off_while_the_property_is_
                         NumberOptions::default(),
                     );
                 },
-            )
+            );
         });
     });
     driven.frame();
@@ -1129,7 +1129,7 @@ fn optional_before_a_group_is_a_programming_error() {
                 grid.optional(true, |_| act(|_: &mut Settings| {}));
                 grid.group("Layout", |_| {});
             },
-        )
+        );
     });
     driven.frame();
     assert!(misuse_reported(
