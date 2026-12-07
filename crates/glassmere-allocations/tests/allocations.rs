@@ -23,6 +23,10 @@ thread_local! {
 // thread-local `Cell`, which does not allocate.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the counter may be gone while a thread ends"
+        )]
         let _ = ALLOCATIONS.try_with(|count| count.set(count.get() + 1));
         // SAFETY: the caller's contract is the one `System` needs.
         unsafe { System.alloc(layout) }
@@ -32,6 +36,10 @@ unsafe impl GlobalAlloc for Counting {
         unsafe { System.dealloc(ptr, layout) }
     }
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the counter may be gone while a thread ends"
+        )]
         let _ = ALLOCATIONS.try_with(|count| count.set(count.get() + 1));
         // SAFETY: as above.
         unsafe { System.realloc(ptr, layout, new_size) }

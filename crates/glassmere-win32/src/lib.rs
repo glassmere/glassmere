@@ -355,8 +355,8 @@ unsafe extern "system" fn caption(
 /// The screen point a non-client message carries, in client pixels.
 fn client_point(window: HWND, lparam: LPARAM) -> Option<(i32, i32)> {
     let point = POINT {
-        x: (lparam & 0xffff) as i16 as i32,
-        y: ((lparam >> 16) & 0xffff) as i16 as i32,
+        x: i32::from((lparam & 0xffff) as i16),
+        y: i32::from(((lparam >> 16) & 0xffff) as i16),
     };
     to_client(window, point)
 }
