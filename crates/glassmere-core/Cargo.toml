@@ -131,6 +131,10 @@ name = "reconcile_reuse"
 required-features = ["std"]
 
 [[test]]
+name = "task_threads"
+required-features = ["std"]
+
+[[test]]
 name = "text_document_line_breaks"
 required-features = ["std"]
 

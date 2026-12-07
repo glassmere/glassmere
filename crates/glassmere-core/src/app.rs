@@ -656,6 +656,11 @@ impl<M: 'static> Effects<'_, M> {
     /// gives a component have keys of their own, so two components, or a
     /// component and its parent, can each have a job under `"load"` without
     /// superseding each other.
+    ///
+    /// The job's thread is named `glassmere-task:` and the key. A job that
+    /// panics ends like one that returned, and the panic is logged as an
+    /// error on the `glassmere::diagnostics` target; a job the application
+    /// must hear a failure from catches it and sends it.
     #[cfg(feature = "std")]
     pub fn spawn<T: Send + 'static>(
         &mut self,
@@ -664,6 +669,8 @@ impl<M: 'static> Effects<'_, M> {
         message: impl Fn(T) -> M + 'static,
     ) -> Cancel {
         let key = key.into();
+        // The thread builder panics on a NUL in a name.
+        let name = alloc::format!("glassmere-task:{}", key.replace('\0', " "));
         let key = self.scoped(key);
         let kind = TypeId::of::<T>();
         let requests = self.requests();
@@ -683,7 +690,7 @@ impl<M: 'static> Effects<'_, M> {
             .as_any()
             .downcast_mut::<Tasks<String, T>>()
             .expect("one task table per value type");
-        let cancel = tasks.spawn(key.clone(), job);
+        let cancel = tasks.spawn_named(name, key.clone(), job);
         self.sink().task(
             kind,
             key,
