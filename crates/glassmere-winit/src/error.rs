@@ -12,7 +12,8 @@ pub enum RunError {
     EventLoop(Box<dyn Error + Send + Sync>),
     /// The OS refused a window.
     Window(Box<dyn Error + Send + Sync>),
-    /// wgpu could not make the surface of a window.
+    /// wgpu failed to set up graphics for a window: the surface, the adapter or the
+    /// device.
     Gpu(Box<dyn Error + Send + Sync>),
     /// No graphics could be set up, or a window cannot present through the ones
     /// that were; the text says why.
