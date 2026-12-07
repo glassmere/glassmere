@@ -2,22 +2,21 @@
 //! real input, painted once with damage and once in full, must agree pixel for
 //! pixel. A rectangle the core forgets shows up here as a stale pixel.
 use glassmere_core::{
-    App, AppDriver, Button, Context, Easing, Effect, Effects, Event, Key, Label, Length,
-    MonospaceMeasurer, Style, StyleSheet, TextEdit, Theme, Transition, Ui,
+    App, AppDriver, Button, Context, DialogOptions, Easing, Effect, Effects, Event, Key, Label,
+    Length, MenuItem, MonospaceMeasurer, PopoverOptions, Style, StyleSheet, TOOLTIP_DELAY,
+    TextEdit, Theme, Toast, Transition, Ui,
 };
 use glassmere_render_cpu::CpuRenderer;
 use glassmere_scene::{Color, Point, Primitive, Rect, Scene, Size};
 use glassmere_text::TextSystem;
 use glassmere_widgets::{Progress, Switch, UiWidgets};
+use std::time::Duration;
 
 const SIZE: Size = Size::new(320.0, 360.0);
 const CLEAR: Color = Color::rgb(16, 23, 34);
 
 fn fonts() -> TextSystem {
-    TextSystem::with_fonts([include_bytes!(
-        "../../glassmere-render-wgpu/fonts/FiraMono-Regular.ttf"
-    )
-    .to_vec()])
+    TextSystem::with_fonts([include_bytes!("../fonts/FiraMono-Regular.ttf").to_vec()])
 }
 
 #[derive(Default)]
@@ -334,91 +333,87 @@ fn closing_a_menu_by_its_own_button_leaves_nothing_of_it_behind() {
     );
 }
 
+/// The overlays the test opens and closes, and the toast it raises once.
+#[derive(Default)]
+struct Over {
+    dialog: bool,
+    popover: bool,
+}
+
+#[derive(Clone)]
+enum OverMsg {
+    Dialog(bool),
+    Popover(bool),
+    Pick,
+}
+
+impl App for Over {
+    type Message = OverMsg;
+
+    fn init(&mut self, effects: &mut Effects<'_, OverMsg>) {
+        effects.toast(Toast::new("Saved").duration(Duration::from_millis(600)));
+    }
+
+    fn update(&mut self, message: OverMsg, _effects: &mut Effects<'_, OverMsg>) {
+        match message {
+            OverMsg::Dialog(open) => self.dialog = open,
+            OverMsg::Popover(open) => self.popover = open,
+            OverMsg::Pick => {}
+        }
+    }
+
+    fn view(&self, ui: &mut Ui<'_, OverMsg>) {
+        ui.keyed("page", |ui| {
+            ui.column(Style::default().padding(8.0).gap(6.0), |ui| {
+                ui.keyed("title", |ui| ui.label("Overlays"));
+                ui.keyed("hover", |ui| ui.button("Hover me"));
+                ui.tooltip("What this button does");
+                ui.keyed("area", |ui| {
+                    ui.context_menu(
+                        &[MenuItem::new("Cut"), MenuItem::new("Copy")],
+                        Style::default()
+                            .width(Length::Percent(1.0))
+                            .height(Length::Px(60.0)),
+                        |_| OverMsg::Pick,
+                        |ui| ui.keyed("inside", |ui| ui.label("Right click here")),
+                    );
+                });
+                ui.keyed("popover", |ui| {
+                    ui.popover(
+                        self.popover,
+                        PopoverOptions::default(),
+                        OverMsg::Popover,
+                        |ui| {
+                            ui.keyed("note", |ui| ui.label("A popover over the page"));
+                        },
+                    );
+                });
+                for row in 0..4 {
+                    ui.keyed(format!("row{row}"), |ui| {
+                        ui.label(format!("A line of text {row}"));
+                    });
+                }
+                ui.dialog(
+                    "dialog",
+                    self.dialog,
+                    DialogOptions::new("A dialog"),
+                    OverMsg::Dialog,
+                    |ui| ui.keyed("body", |ui| ui.label("Over everything")),
+                );
+            });
+        });
+    }
+}
+
+/// Runs a frame after a tick and checks it painted from damage against whole.
+type Frame<'a> = dyn FnMut(&mut Context, &mut AppDriver<OverMsg>, &mut Over, Duration, &str) + 'a;
+
 /// Everything the examples draw over their content: a tooltip on a dwell, a
 /// context menu, a popover, a modal dialog with its scrim, and a toast that
 /// expires on its own. Each covers part of the window and then goes, which
 /// is where stale pixels come from.
 #[test]
-#[expect(
-    clippy::too_many_lines,
-    reason = "to be split, see docs/architecture.md"
-)]
 fn every_overlay_leaves_the_window_as_it_found_it() {
-    use glassmere_core::{DialogOptions, MenuItem, PopoverOptions, TOOLTIP_DELAY, Toast};
-    use std::time::Duration;
-
-    /// The overlays the test opens and closes, and the toast it raises once.
-    #[derive(Default)]
-    struct Over {
-        dialog: bool,
-        popover: bool,
-    }
-
-    #[derive(Clone)]
-    enum OverMsg {
-        Dialog(bool),
-        Popover(bool),
-        Pick,
-    }
-
-    impl App for Over {
-        type Message = OverMsg;
-
-        fn init(&mut self, effects: &mut Effects<'_, OverMsg>) {
-            effects.toast(Toast::new("Saved").duration(Duration::from_millis(600)));
-        }
-
-        fn update(&mut self, message: OverMsg, _effects: &mut Effects<'_, OverMsg>) {
-            match message {
-                OverMsg::Dialog(open) => self.dialog = open,
-                OverMsg::Popover(open) => self.popover = open,
-                OverMsg::Pick => {}
-            }
-        }
-
-        fn view(&self, ui: &mut Ui<'_, OverMsg>) {
-            ui.keyed("page", |ui| {
-                ui.column(Style::default().padding(8.0).gap(6.0), |ui| {
-                    ui.keyed("title", |ui| ui.label("Overlays"));
-                    ui.keyed("hover", |ui| ui.button("Hover me"));
-                    ui.tooltip("What this button does");
-                    ui.keyed("area", |ui| {
-                        ui.context_menu(
-                            &[MenuItem::new("Cut"), MenuItem::new("Copy")],
-                            Style::default()
-                                .width(Length::Percent(1.0))
-                                .height(Length::Px(60.0)),
-                            |_| OverMsg::Pick,
-                            |ui| ui.keyed("inside", |ui| ui.label("Right click here")),
-                        );
-                    });
-                    ui.keyed("popover", |ui| {
-                        ui.popover(
-                            self.popover,
-                            PopoverOptions::default(),
-                            OverMsg::Popover,
-                            |ui| {
-                                ui.keyed("note", |ui| ui.label("A popover over the page"));
-                            },
-                        );
-                    });
-                    for row in 0..4 {
-                        ui.keyed(format!("row{row}"), |ui| {
-                            ui.label(format!("A line of text {row}"));
-                        });
-                    }
-                    ui.dialog(
-                        "dialog",
-                        self.dialog,
-                        DialogOptions::new("A dialog"),
-                        OverMsg::Dialog,
-                        |ui| ui.keyed("body", |ui| ui.label("Over everything")),
-                    );
-                });
-            });
-        }
-    }
-
     let mut context = Context::new();
     let mut app = Over::default();
     let mut incremental = CpuRenderer::with_text_system(fonts());
@@ -454,7 +449,18 @@ fn every_overlay_leaves_the_window_as_it_found_it() {
             &format!("toast frame {step}"),
         );
     }
+    tooltip_and_context_menu(&mut context, &mut driver, &mut app, tick, &mut frame);
+    popover_and_dialog(&mut context, &mut driver, &mut app, tick, &mut frame);
+}
 
+/// A tooltip after the dwell and a context menu, each gone again.
+fn tooltip_and_context_menu(
+    context: &mut Context,
+    driver: &mut AppDriver<OverMsg>,
+    app: &mut Over,
+    tick: Duration,
+    frame: &mut Frame<'_>,
+) {
     let at = |context: &Context, path: &[&str]| {
         let bounds = context.node(context.find(path).unwrap()).unwrap().bounds;
         Point {
@@ -463,92 +469,47 @@ fn every_overlay_leaves_the_window_as_it_found_it() {
         }
     };
     // A tooltip appears after the dwell and goes when the pointer leaves.
-    let hover = at(&context, &["page", "hover"]);
+    let hover = at(context, &["page", "hover"]);
     context.event(Event::pointer_moved(hover));
-    frame(&mut context, &mut driver, &mut app, tick, "hovering");
-    frame(
-        &mut context,
-        &mut driver,
-        &mut app,
-        TOOLTIP_DELAY,
-        "the tooltip appearing",
-    );
-    frame(
-        &mut context,
-        &mut driver,
-        &mut app,
-        tick,
-        "the tooltip settling",
-    );
+    frame(context, driver, app, tick, "hovering");
+    frame(context, driver, app, TOOLTIP_DELAY, "the tooltip appearing");
+    frame(context, driver, app, tick, "the tooltip settling");
     context.event(Event::pointer_moved(Point { x: 4.0, y: 4.0 }));
-    frame(
-        &mut context,
-        &mut driver,
-        &mut app,
-        tick,
-        "the tooltip going",
-    );
+    frame(context, driver, app, tick, "the tooltip going");
 
     // A context menu over the page, then dismissed with Escape.
-    let area = at(&context, &["page", "area"]);
+    let area = at(context, &["page", "area"]);
     context.event(Event::ContextMenu(area));
-    frame(
-        &mut context,
-        &mut driver,
-        &mut app,
-        tick,
-        "the context menu",
-    );
+    frame(context, driver, app, tick, "the context menu");
     context.event(Event::KeyDown {
         key: Key::Escape,
         shift: false,
         repeat: false,
     });
-    frame(
-        &mut context,
-        &mut driver,
-        &mut app,
-        tick,
-        "dismissing the context menu",
-    );
+    frame(context, driver, app, tick, "dismissing the context menu");
+}
 
+/// A popover and a modal dialog, opened and closed by the application.
+fn popover_and_dialog(
+    context: &mut Context,
+    driver: &mut AppDriver<OverMsg>,
+    app: &mut Over,
+    tick: Duration,
+    frame: &mut Frame<'_>,
+) {
     // A popover, opened and closed by the application.
     driver.send(OverMsg::Popover(true));
-    frame(&mut context, &mut driver, &mut app, tick, "the popover");
+    frame(context, driver, app, tick, "the popover");
     driver.send(OverMsg::Popover(false));
-    frame(
-        &mut context,
-        &mut driver,
-        &mut app,
-        tick,
-        "closing the popover",
-    );
+    frame(context, driver, app, tick, "closing the popover");
 
     // A modal dialog, with the scrim over everything.
     driver.send(OverMsg::Dialog(true));
-    frame(&mut context, &mut driver, &mut app, tick, "the dialog");
-    frame(
-        &mut context,
-        &mut driver,
-        &mut app,
-        tick,
-        "the dialog settling",
-    );
+    frame(context, driver, app, tick, "the dialog");
+    frame(context, driver, app, tick, "the dialog settling");
     driver.send(OverMsg::Dialog(false));
-    frame(
-        &mut context,
-        &mut driver,
-        &mut app,
-        tick,
-        "closing the dialog",
-    );
-    frame(
-        &mut context,
-        &mut driver,
-        &mut app,
-        tick,
-        "after the dialog",
-    );
+    frame(context, driver, app, tick, "closing the dialog");
+    frame(context, driver, app, tick, "after the dialog");
 }
 
 /// A change at the top of the window and one at the bottom: two rectangles

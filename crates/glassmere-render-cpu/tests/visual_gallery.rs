@@ -24,10 +24,7 @@ use std::time::Duration;
 const SIZE: Size = Size::new(480.0, 400.0);
 
 fn fonts() -> TextSystem {
-    TextSystem::with_fonts([include_bytes!(
-        "../../glassmere-render-wgpu/fonts/FiraMono-Regular.ttf"
-    )
-    .to_vec()])
+    TextSystem::with_fonts([include_bytes!("../fonts/FiraMono-Regular.ttf").to_vec()])
 }
 
 /// Nothing the gallery is sent changes it: each picture is one state.

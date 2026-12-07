@@ -68,16 +68,9 @@ pub(crate) fn template_areas(
 }
 
 impl Style {
-    #[expect(
-        clippy::too_many_lines,
-        reason = "to be split, see docs/architecture.md"
-    )]
     pub(crate) fn layout(&self, flow: Flow) -> taffy::Style {
         use taffy::prelude::*;
-        use taffy::style::{
-            AlignContent, GridAutoFlow, GridPlacement, GridTemplateComponent,
-            MaxTrackSizingFunction, MinTrackSizingFunction, RepetitionCount, TrackSizingFunction,
-        };
+        use taffy::style::{AlignContent, GridAutoFlow};
         let gap = |value: Option<f32>| LengthPercentage::length(value.unwrap_or(self.gap).max(0.0));
         let dimension = |value| match value {
             Length::Auto => Dimension::auto(),
@@ -94,94 +87,6 @@ impl Style {
         let minimum = |value| match value {
             Length::Auto => LengthPercentageAuto::length(0.0),
             other => bound(other),
-        };
-        let align = |value: Align| match value {
-            Align::Start => AlignItems::START,
-            Align::Center => AlignItems::CENTER,
-            Align::End => AlignItems::END,
-            Align::Stretch => AlignItems::STRETCH,
-            // Taffy would take a leaf's bottom edge for its baseline; the
-            // real one comes from the font, so the rows are lined up after
-            // layout instead. See `Context::align_baselines`.
-            Align::Baseline => AlignItems::FLEX_START,
-        };
-        // Relative to the main axis, as `flex-start` and `flex-end` are: the
-        // same as the writing mode's start and end everywhere but in a
-        // reversed row or column, where the start of the main axis is the end.
-        let justify = |value: Justify| match value {
-            Justify::Start => AlignContent::FLEX_START,
-            Justify::Center => AlignContent::CENTER,
-            Justify::End => AlignContent::FLEX_END,
-            Justify::Stretch => AlignContent::STRETCH,
-            Justify::SpaceBetween => AlignContent::SPACE_BETWEEN,
-            Justify::SpaceAround => AlignContent::SPACE_AROUND,
-            Justify::SpaceEvenly => AlignContent::SPACE_EVENLY,
-        };
-        let min_track = |size: TrackSize| -> MinTrackSizingFunction {
-            match size {
-                TrackSize::Px(value) => length(value.max(0.0)),
-                TrackSize::Percent(value) => percent(value.max(0.0)),
-                TrackSize::Fr(_) | TrackSize::Auto => auto(),
-            }
-        };
-        let max_track = |size: TrackSize| -> MaxTrackSizingFunction {
-            match size {
-                TrackSize::Px(value) => length(value.max(0.0)),
-                TrackSize::Percent(value) => percent(value.max(0.0)),
-                TrackSize::Fr(value) => fr(value.max(0.0)),
-                TrackSize::Auto => auto(),
-            }
-        };
-        let sizing = |track: &Track| -> TrackSizingFunction {
-            match track {
-                Track::Px(value) => minmax(
-                    min_track(TrackSize::Px(*value)),
-                    max_track(TrackSize::Px(*value)),
-                ),
-                Track::Percent(value) => minmax(
-                    min_track(TrackSize::Percent(*value)),
-                    max_track(TrackSize::Percent(*value)),
-                ),
-                Track::Fr(value) => minmax(auto(), max_track(TrackSize::Fr(*value))),
-                Track::Auto => minmax(auto(), auto()),
-                Track::MinMax(min, max) => minmax(min_track(*min), max_track(*max)),
-                // Nested repeats are not part of the contract; treat as auto.
-                Track::Repeat(..) | Track::AutoFill(_) | Track::AutoFit(_) => {
-                    minmax(auto(), auto())
-                }
-            }
-        };
-        let template = |tracks: &[Track]| -> Vec<GridTemplateComponent<String>> {
-            tracks
-                .iter()
-                .map(|track| match track {
-                    Track::Repeat(count, inner) => repeat(
-                        RepetitionCount::Count((*count).max(1)),
-                        inner.iter().map(sizing).collect(),
-                    ),
-                    Track::AutoFill(inner) => repeat(
-                        RepetitionCount::AutoFill,
-                        inner.iter().map(sizing).collect(),
-                    ),
-                    Track::AutoFit(inner) => {
-                        repeat(RepetitionCount::AutoFit, inner.iter().map(sizing).collect())
-                    }
-                    other => GridTemplateComponent::Single(sizing(other)),
-                })
-                .collect()
-        };
-        let placement = |start: u16, count: u16| Line::<GridPlacement> {
-            start: if start == 0 {
-                GridPlacement::Auto
-            } else {
-                line(i16::try_from(start).unwrap_or(i16::MAX))
-            },
-            end: span(count.max(1)),
-        };
-        // A name alone resolves to the `-start` and `-end` lines of its area.
-        let named = |name: &str| Line::<GridPlacement> {
-            start: GridPlacement::NamedLine(name.to_owned(), 0),
-            end: GridPlacement::NamedLine(name.to_owned(), 0),
         };
         taffy::Style {
             display: match flow {
@@ -203,36 +108,8 @@ impl Style {
             aspect_ratio: self
                 .aspect_ratio
                 .filter(|ratio| ratio.is_finite() && *ratio > 0.0),
-            padding: if self.padding_sides.is_some() || self.border_sides.is_some() {
-                let padding = self.padding_sides.unwrap_or(Edges::all(self.padding));
-                let border = self.border_sides.unwrap_or(Edges::all(self.border));
-                let side = |padding: f32, border: f32| {
-                    LengthPercentage::length(padding.max(0.0) + border.max(0.0))
-                };
-                Rect {
-                    left: side(padding.left, border.left),
-                    right: side(padding.right, border.right),
-                    top: side(padding.top, border.top),
-                    bottom: side(padding.bottom, border.bottom),
-                }
-            } else {
-                Rect::length(self.inset())
-            },
-            margin: {
-                let side = |length: f32, auto: bool| {
-                    if auto {
-                        LengthPercentageAuto::auto()
-                    } else {
-                        LengthPercentageAuto::length(length)
-                    }
-                };
-                Rect {
-                    left: side(self.margin.left, self.margin_auto.left),
-                    right: side(self.margin.right, self.margin_auto.right),
-                    top: side(self.margin.top, self.margin_auto.top),
-                    bottom: side(self.margin.bottom, self.margin_auto.bottom),
-                }
-            },
+            padding: self.layout_padding(),
+            margin: self.layout_margin(),
             gap: Size {
                 width: gap(self.column_gap),
                 height: gap(self.row_gap),
@@ -289,25 +166,180 @@ impl Style {
             } else {
                 Position::Relative
             },
-            inset: {
-                let (left, top) = self
-                    .offset
-                    .map_or((None, None), |(x, y)| (Some(x), Some(y)));
-                let (right, bottom) = self
-                    .offset_end
-                    .map_or((None, None), |(x, y)| (Some(x), Some(y)));
-                let side = |value: Option<f32>| {
-                    value.map_or_else(LengthPercentageAuto::auto, LengthPercentageAuto::length)
-                };
-                Rect {
-                    left: side(left),
-                    top: side(top),
-                    right: side(right),
-                    bottom: side(bottom),
-                }
-            },
+            inset: self.layout_inset(),
             ..taffy::Style::default()
         }
+    }
+
+    /// The padding and the border, which the engine counts as one.
+    fn layout_padding(&self) -> taffy::geometry::Rect<taffy::style::LengthPercentage> {
+        use taffy::prelude::*;
+        if self.padding_sides.is_some() || self.border_sides.is_some() {
+            let padding = self.padding_sides.unwrap_or(Edges::all(self.padding));
+            let border = self.border_sides.unwrap_or(Edges::all(self.border));
+            let side = |padding: f32, border: f32| {
+                LengthPercentage::length(padding.max(0.0) + border.max(0.0))
+            };
+            Rect {
+                left: side(padding.left, border.left),
+                right: side(padding.right, border.right),
+                top: side(padding.top, border.top),
+                bottom: side(padding.bottom, border.bottom),
+            }
+        } else {
+            Rect::length(self.inset())
+        }
+    }
+
+    /// The margin, `auto` on the sides that are.
+    fn layout_margin(&self) -> taffy::geometry::Rect<taffy::style::LengthPercentageAuto> {
+        use taffy::prelude::*;
+        let side = |length: f32, auto: bool| {
+            if auto {
+                LengthPercentageAuto::auto()
+            } else {
+                LengthPercentageAuto::length(length)
+            }
+        };
+        Rect {
+            left: side(self.margin.left, self.margin_auto.left),
+            right: side(self.margin.right, self.margin_auto.right),
+            top: side(self.margin.top, self.margin_auto.top),
+            bottom: side(self.margin.bottom, self.margin_auto.bottom),
+        }
+    }
+
+    /// The offsets of an absolutely placed element.
+    fn layout_inset(&self) -> taffy::geometry::Rect<taffy::style::LengthPercentageAuto> {
+        use taffy::prelude::*;
+        let (left, top) = self
+            .offset
+            .map_or((None, None), |(x, y)| (Some(x), Some(y)));
+        let (right, bottom) = self
+            .offset_end
+            .map_or((None, None), |(x, y)| (Some(x), Some(y)));
+        let side = |value: Option<f32>| {
+            value.map_or_else(LengthPercentageAuto::auto, LengthPercentageAuto::length)
+        };
+        Rect {
+            left: side(left),
+            top: side(top),
+            right: side(right),
+            bottom: side(bottom),
+        }
+    }
+}
+
+/// A cross-axis alignment, in the engine's form.
+fn align(value: Align) -> taffy::style::AlignItems {
+    use taffy::style::AlignItems;
+    match value {
+        Align::Start => AlignItems::START,
+        Align::Center => AlignItems::CENTER,
+        Align::End => AlignItems::END,
+        Align::Stretch => AlignItems::STRETCH,
+        // Taffy would take a leaf's bottom edge for its baseline; the
+        // real one comes from the font, so the rows are lined up after
+        // layout instead. See `Context::align_baselines`.
+        Align::Baseline => AlignItems::FLEX_START,
+    }
+}
+
+/// Relative to the main axis, as `flex-start` and `flex-end` are: the
+/// same as the writing mode's start and end everywhere but in a
+/// reversed row or column, where the start of the main axis is the end.
+fn justify(value: Justify) -> taffy::style::AlignContent {
+    use taffy::style::AlignContent;
+    match value {
+        Justify::Start => AlignContent::FLEX_START,
+        Justify::Center => AlignContent::CENTER,
+        Justify::End => AlignContent::FLEX_END,
+        Justify::Stretch => AlignContent::STRETCH,
+        Justify::SpaceBetween => AlignContent::SPACE_BETWEEN,
+        Justify::SpaceAround => AlignContent::SPACE_AROUND,
+        Justify::SpaceEvenly => AlignContent::SPACE_EVENLY,
+    }
+}
+
+fn min_track(size: TrackSize) -> taffy::style::MinTrackSizingFunction {
+    use taffy::prelude::*;
+    match size {
+        TrackSize::Px(value) => length(value.max(0.0)),
+        TrackSize::Percent(value) => percent(value.max(0.0)),
+        TrackSize::Fr(_) | TrackSize::Auto => auto(),
+    }
+}
+
+fn max_track(size: TrackSize) -> taffy::style::MaxTrackSizingFunction {
+    use taffy::prelude::*;
+    match size {
+        TrackSize::Px(value) => length(value.max(0.0)),
+        TrackSize::Percent(value) => percent(value.max(0.0)),
+        TrackSize::Fr(value) => fr(value.max(0.0)),
+        TrackSize::Auto => auto(),
+    }
+}
+
+fn sizing(track: &Track) -> taffy::style::TrackSizingFunction {
+    use taffy::prelude::*;
+    match track {
+        Track::Px(value) => minmax(
+            min_track(TrackSize::Px(*value)),
+            max_track(TrackSize::Px(*value)),
+        ),
+        Track::Percent(value) => minmax(
+            min_track(TrackSize::Percent(*value)),
+            max_track(TrackSize::Percent(*value)),
+        ),
+        Track::Fr(value) => minmax(auto(), max_track(TrackSize::Fr(*value))),
+        Track::Auto => minmax(auto(), auto()),
+        Track::MinMax(min, max) => minmax(min_track(*min), max_track(*max)),
+        // Nested repeats are not part of the contract; treat as auto.
+        Track::Repeat(..) | Track::AutoFill(_) | Track::AutoFit(_) => minmax(auto(), auto()),
+    }
+}
+
+fn template(tracks: &[Track]) -> Vec<taffy::style::GridTemplateComponent<String>> {
+    use taffy::prelude::*;
+    use taffy::style::{GridTemplateComponent, RepetitionCount};
+    tracks
+        .iter()
+        .map(|track| match track {
+            Track::Repeat(count, inner) => repeat(
+                RepetitionCount::Count((*count).max(1)),
+                inner.iter().map(sizing).collect(),
+            ),
+            Track::AutoFill(inner) => repeat(
+                RepetitionCount::AutoFill,
+                inner.iter().map(sizing).collect(),
+            ),
+            Track::AutoFit(inner) => {
+                repeat(RepetitionCount::AutoFit, inner.iter().map(sizing).collect())
+            }
+            other => GridTemplateComponent::Single(sizing(other)),
+        })
+        .collect()
+}
+
+fn placement(start: u16, count: u16) -> taffy::geometry::Line<taffy::style::GridPlacement> {
+    use taffy::prelude::*;
+    use taffy::style::GridPlacement;
+    Line::<GridPlacement> {
+        start: if start == 0 {
+            GridPlacement::Auto
+        } else {
+            line(i16::try_from(start).unwrap_or(i16::MAX))
+        },
+        end: span(count.max(1)),
+    }
+}
+
+/// A name alone resolves to the `-start` and `-end` lines of its area.
+fn named(name: &str) -> taffy::geometry::Line<taffy::style::GridPlacement> {
+    use taffy::style::GridPlacement;
+    taffy::geometry::Line::<GridPlacement> {
+        start: GridPlacement::NamedLine(name.to_owned(), 0),
+        end: GridPlacement::NamedLine(name.to_owned(), 0),
     }
 }
 

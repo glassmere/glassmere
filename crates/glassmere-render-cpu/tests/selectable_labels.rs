@@ -49,10 +49,9 @@ struct Shown {
 impl Shown {
     fn new(text: &'static str) -> Self {
         let mut measurer = Recording {
-            text: TextSystem::with_fonts([include_bytes!(
-                "../../glassmere-render-wgpu/fonts/FiraMono-Regular.ttf"
-            )
-            .to_vec()]),
+            text: TextSystem::with_fonts(
+                [include_bytes!("../fonts/FiraMono-Regular.ttf").to_vec()],
+            ),
             last: None,
         };
         let mut context = Context::new();

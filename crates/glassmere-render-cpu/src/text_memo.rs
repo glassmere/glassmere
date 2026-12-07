@@ -336,10 +336,7 @@ mod tests {
     use std::cell::Cell;
 
     fn fira() -> TextSystem {
-        TextSystem::with_fonts([include_bytes!(
-            "../../glassmere-render-wgpu/fonts/FiraMono-Regular.ttf"
-        )
-        .to_vec()])
+        TextSystem::with_fonts([include_bytes!("../fonts/FiraMono-Regular.ttf").to_vec()])
     }
 
     fn rect(width: f32) -> Rect {

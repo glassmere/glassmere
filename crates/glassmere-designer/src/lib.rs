@@ -363,6 +363,76 @@ impl Designer {
             }
         }
     }
+
+    /// Writes `text` as the text of the selected element, unless it would not
+    /// be read back as it is.
+    fn edit_text(&mut self, text: String) {
+        let mut altered = false;
+        self.edit("text", text.clone(), |source, _, element| {
+            let changed = edit::set_text(source, element, &text);
+            // A quote with no backslash ends the text there, and the
+            // rest is read as what follows it in the file: the file
+            // would parse, and not hold what was typed. A file that
+            // does not parse is refused with its error below.
+            let Ok(markup) = Markup::parse(&changed) else {
+                return Some(changed);
+            };
+            let kept = markup
+                .element(element.id)
+                .and_then(|element| element.text.as_ref())
+                .is_some_and(|written| written.raw == text);
+            altered = !kept;
+            kept.then_some(changed)
+        });
+        if altered {
+            self.drafts.insert("text".to_owned(), text);
+            self.problem =
+                Some("the text would not be read back as it is: write a quote as \\\"".to_owned());
+        }
+    }
+
+    /// Adds the property that was typed in the new-property fields.
+    fn add_property(&mut self) {
+        let (name, value) = (
+            self.new_name.trim().to_owned(),
+            self.new_value.trim().to_owned(),
+        );
+        if name.is_empty() || value.is_empty() {
+            self.problem = Some("a property needs a name and a value".into());
+            return;
+        }
+        if self.edit("", String::new(), |source, _, element| {
+            Some(edit::set_property(source, element, &name, &value))
+        }) {
+            self.new_name.clear();
+            self.new_value.clear();
+        }
+    }
+
+    /// Swaps the selected element with its neighbour above or below it.
+    fn move_selected(&mut self, up: bool) {
+        let mut moved = None;
+        let done = self.edit("", String::new(), |source, markup, element| {
+            let (list, index) = siblings(markup.nodes(), element.id)?;
+            let other = if up { index.checked_sub(1)? } else { index + 1 };
+            let Node::Element(neighbour) = list.get(other)? else {
+                return None;
+            };
+            // Numbers follow the order of writing, so the moved
+            // element takes its neighbour's or passes its subtree.
+            moved = Some(if up {
+                neighbour.id
+            } else {
+                element.id + weight(&list[other])
+            });
+            Some(edit::swap(source, element, neighbour))
+        });
+        if let Some(id) = moved
+            && done
+        {
+            self.selected.set(Some(id));
+        }
+    }
 }
 
 /// The list `id` is in, and its place there.
@@ -396,10 +466,6 @@ fn weight(node: &Node) -> usize {
 impl App for Designer {
     type Message = Msg;
 
-    #[expect(
-        clippy::too_many_lines,
-        reason = "to be split, see docs/architecture.md"
-    )]
     fn update(&mut self, message: Msg, _effects: &mut Effects<'_, Msg>) {
         match message {
             Msg::View(event) => {
@@ -427,32 +493,7 @@ impl App for Designer {
                 self.drafts.clear();
                 self.problem = None;
             }
-            Msg::Text(text) => {
-                let mut altered = false;
-                self.edit("text", text.clone(), |source, _, element| {
-                    let changed = edit::set_text(source, element, &text);
-                    // A quote with no backslash ends the text there, and the
-                    // rest is read as what follows it in the file: the file
-                    // would parse, and not hold what was typed. A file that
-                    // does not parse is refused with its error below.
-                    let Ok(markup) = Markup::parse(&changed) else {
-                        return Some(changed);
-                    };
-                    let kept = markup
-                        .element(element.id)
-                        .and_then(|element| element.text.as_ref())
-                        .is_some_and(|written| written.raw == text);
-                    altered = !kept;
-                    kept.then_some(changed)
-                });
-                if altered {
-                    self.drafts.insert("text".to_owned(), text);
-                    self.problem = Some(
-                        "the text would not be read back as it is: write a quote as \\\""
-                            .to_owned(),
-                    );
-                }
-            }
+            Msg::Text(text) => self.edit_text(text),
             Msg::Class(class) => {
                 self.edit("class", class.clone(), |source, _, element| {
                     Some(edit::set_class(source, element, &class))
@@ -473,22 +514,7 @@ impl App for Designer {
             }
             Msg::NewName(name) => self.new_name = name,
             Msg::NewValue(value) => self.new_value = value,
-            Msg::AddProperty => {
-                let (name, value) = (
-                    self.new_name.trim().to_owned(),
-                    self.new_value.trim().to_owned(),
-                );
-                if name.is_empty() || value.is_empty() {
-                    self.problem = Some("a property needs a name and a value".into());
-                    return;
-                }
-                if self.edit("", String::new(), |source, _, element| {
-                    Some(edit::set_property(source, element, &name, &value))
-                }) {
-                    self.new_name.clear();
-                    self.new_value.clear();
-                }
-            }
+            Msg::AddProperty => self.add_property(),
             Msg::Delete => {
                 if self.edit("", String::new(), |source, _, element| {
                     Some(edit::remove_element(source, element))
@@ -496,29 +522,7 @@ impl App for Designer {
                     self.selected.set(None);
                 }
             }
-            Msg::Move(up) => {
-                let mut moved = None;
-                let done = self.edit("", String::new(), |source, markup, element| {
-                    let (list, index) = siblings(markup.nodes(), element.id)?;
-                    let other = if up { index.checked_sub(1)? } else { index + 1 };
-                    let Node::Element(neighbour) = list.get(other)? else {
-                        return None;
-                    };
-                    // Numbers follow the order of writing, so the moved
-                    // element takes its neighbour's or passes its subtree.
-                    moved = Some(if up {
-                        neighbour.id
-                    } else {
-                        element.id + weight(&list[other])
-                    });
-                    Some(edit::swap(source, element, neighbour))
-                });
-                if let Some(id) = moved
-                    && done
-                {
-                    self.selected.set(Some(id));
-                }
-            }
+            Msg::Move(up) => self.move_selected(up),
             Msg::Palette(index) => self.palette = index.min(PALETTE.len() - 1),
             Msg::Add(inside) => {
                 let snippet = PALETTE[self.palette].1;

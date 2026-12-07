@@ -617,10 +617,6 @@ impl TextMeasurer for MonospaceMeasurer {
         Size::new(max_x, lines as f32 * line_height)
     }
 
-    #[expect(
-        clippy::too_many_lines,
-        reason = "to be split, see docs/architecture.md"
-    )]
     fn geometry(&mut self, text: &str, style: &TextStyle, width: Option<f32>) -> TextGeometry {
         let (advance, line_height) = style.monospace_cell();
         let limit = width
@@ -632,21 +628,7 @@ impl TextMeasurer for MonospaceMeasurer {
         } else {
             usize::MAX
         };
-        // Visual lines in logical order: hard breaks and fixed-width wrapping.
-        let mut lines: Vec<Vec<(usize, &str)>> = vec![Vec::new()];
-        let mut starts = vec![0];
-        for (byte, grapheme) in text.grapheme_indices(true) {
-            if grapheme == "\n" || grapheme == "\r\n" {
-                lines.push(Vec::new());
-                starts.push(byte + grapheme.len());
-                continue;
-            }
-            if lines.last().unwrap().len() >= per_line {
-                lines.push(Vec::new());
-                starts.push(byte);
-            }
-            lines.last_mut().unwrap().push((byte, grapheme));
-        }
+        let (lines, starts) = break_lines(text, per_line);
         let mut geometry = TextGeometry::default();
         let mut max_x = 0.0_f32;
         for (index, (items, start)) in lines.iter().zip(&starts).enumerate() {
@@ -667,25 +649,7 @@ impl TextMeasurer for MonospaceMeasurer {
                     current
                 })
                 .collect();
-            // Runs opposite to the base direction are reversed, then an RTL
-            // line is mirrored as a whole.
-            let mut order: Vec<usize> = Vec::with_capacity(items.len());
-            let mut at = 0;
-            while at < items.len() {
-                let mut end = at;
-                while end < items.len() && directions[end] == directions[at] {
-                    end += 1;
-                }
-                if directions[at] == base {
-                    order.extend(at..end);
-                } else {
-                    order.extend((at..end).rev());
-                }
-                at = end;
-            }
-            if base {
-                order.reverse();
-            }
+            let order = visual_order(&directions, base);
             let shift = match width {
                 Some(width) if style.rtl && style.wrap == TextWrap::Word && width.is_finite() => {
                     (width - items.len() as f32 * advance).max(0.0)
@@ -746,6 +710,54 @@ impl TextMeasurer for MonospaceMeasurer {
         geometry.size = Size::new(max_x, lines.len() as f32 * line_height);
         geometry
     }
+}
+
+/// The graphemes of a visual line, each with the byte it starts at.
+type Graphemes<'a> = Vec<(usize, &'a str)>;
+
+/// The visual lines of `text` in logical order, with the byte each starts at:
+/// hard breaks and fixed-width wrapping.
+fn break_lines(text: &str, per_line: usize) -> (Vec<Graphemes<'_>>, Vec<usize>) {
+    let mut lines: Vec<Vec<(usize, &str)>> = vec![Vec::new()];
+    let mut starts = vec![0];
+    for (byte, grapheme) in text.grapheme_indices(true) {
+        if grapheme == "\n" || grapheme == "\r\n" {
+            lines.push(Vec::new());
+            starts.push(byte + grapheme.len());
+            continue;
+        }
+        if lines.last().unwrap().len() >= per_line {
+            lines.push(Vec::new());
+            starts.push(byte);
+        }
+        lines.last_mut().unwrap().push((byte, grapheme));
+    }
+    (lines, starts)
+}
+
+/// The order the graphemes of a line are placed in, given the direction of
+/// each and of the line.
+fn visual_order(directions: &[bool], base: bool) -> Vec<usize> {
+    // Runs opposite to the base direction are reversed, then an RTL
+    // line is mirrored as a whole.
+    let mut order: Vec<usize> = Vec::with_capacity(directions.len());
+    let mut at = 0;
+    while at < directions.len() {
+        let mut end = at;
+        while end < directions.len() && directions[end] == directions[at] {
+            end += 1;
+        }
+        if directions[at] == base {
+            order.extend(at..end);
+        } else {
+            order.extend((at..end).rev());
+        }
+        at = end;
+    }
+    if base {
+        order.reverse();
+    }
+    order
 }
 
 /// Direction of a strong character in the synthetic measurer: Hebrew and

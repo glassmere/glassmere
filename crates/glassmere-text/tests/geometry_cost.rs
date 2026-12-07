@@ -11,10 +11,7 @@ use glassmere_text::TextSystem;
 use std::time::{Duration, Instant};
 
 fn system() -> TextSystem {
-    TextSystem::with_fonts([include_bytes!(
-        "../../glassmere-render-wgpu/fonts/FiraMono-Regular.ttf"
-    )
-    .to_vec()])
+    TextSystem::with_fonts([include_bytes!("../fonts/FiraMono-Regular.ttf").to_vec()])
 }
 
 /// The shortest of three calls of `geometry` on text that is already shaped.

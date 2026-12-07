@@ -234,6 +234,37 @@ fn dialog_page(state: &Dialogs, ui: &mut Ui<'_, Handler<Dialogs>>) {
     );
 }
 
+/// Escape closes a dismissible dialog and a button inside it closes it through
+/// its own message, after a first dismissal.
+fn assert_escape_and_buttons_close_the_dialog(driven: &mut Driven<Dialogs>) {
+    // Escape dismisses too, but not when the dialog is not dismissible.
+    driven.state_mut().open = true;
+    driven.state_mut().dismissible = false;
+    driven.frame();
+    key(&mut driven.context, Key::Escape);
+    driven.frame();
+    assert!(driven.state().open, "non-dismissible dialogs ignore Escape");
+    assert_eq!(driven.state().dismissed, 1);
+    driven.state_mut().dismissible = true;
+    driven.frame();
+    key(&mut driven.context, Key::Escape);
+    driven.frame();
+    assert!(!driven.state().open);
+    assert_eq!(driven.state().dismissed, 2);
+    // A button inside the dialog closes it through its own message, which is
+    // not a dismissal.
+    driven.state_mut().open = true;
+    driven.frame();
+    let cancel = driven
+        .context
+        .find(&["$dialog:confirm", "$panel", "actions", "cancel"])
+        .unwrap();
+    assert!(driven.context.action(cancel, Action::Activate));
+    driven.frame();
+    assert!(!driven.state().open);
+    assert_eq!(driven.state().dismissed, 2, "Cancel is not a dismissal");
+}
+
 #[test]
 fn modal_dialogs_take_focus_trap_tab_block_pointer_and_wheel_and_restore_on_close() {
     let mut driven = Driven::new(
@@ -313,32 +344,7 @@ fn modal_dialogs_take_focus_trap_tab_block_pointer_and_wheel_and_restore_on_clos
     assert!(driven.context.find(&["$dialog:confirm"]).is_none());
     driven.frame();
     assert_eq!(driven.state().dismissed, 1, "dismissal is reported once");
-    // Escape dismisses too, but not when the dialog is not dismissible.
-    driven.state_mut().open = true;
-    driven.state_mut().dismissible = false;
-    driven.frame();
-    key(&mut driven.context, Key::Escape);
-    driven.frame();
-    assert!(driven.state().open, "non-dismissible dialogs ignore Escape");
-    assert_eq!(driven.state().dismissed, 1);
-    driven.state_mut().dismissible = true;
-    driven.frame();
-    key(&mut driven.context, Key::Escape);
-    driven.frame();
-    assert!(!driven.state().open);
-    assert_eq!(driven.state().dismissed, 2);
-    // A button inside the dialog closes it through its own message, which is
-    // not a dismissal.
-    driven.state_mut().open = true;
-    driven.frame();
-    let cancel = driven
-        .context
-        .find(&["$dialog:confirm", "$panel", "actions", "cancel"])
-        .unwrap();
-    assert!(driven.context.action(cancel, Action::Activate));
-    driven.frame();
-    assert!(!driven.state().open);
-    assert_eq!(driven.state().dismissed, 2, "Cancel is not a dismissal");
+    assert_escape_and_buttons_close_the_dialog(&mut driven);
 }
 
 #[test]

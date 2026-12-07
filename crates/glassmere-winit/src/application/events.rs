@@ -186,10 +186,6 @@ impl Application {
         self.state = None;
     }
 
-    #[expect(
-        clippy::too_many_lines,
-        reason = "to be split, see docs/architecture.md"
-    )]
     pub(crate) fn window_event(&mut self, event_loop: &ActiveEventLoop, event: WindowEvent) {
         let Some(state) = self.state.as_mut() else {
             return;
@@ -219,67 +215,8 @@ impl Application {
                 state.window.request_redraw();
                 self.system_theme(Some(theme));
             }
-            WindowEvent::Focused(focused) => {
-                if !focused {
-                    self.modifiers = ModifiersState::empty();
-                }
-                if focused {
-                    // The setting may have changed while another window had
-                    // focus. The host asked for it in the background when the
-                    // focus event came in (`desktop.rs`); this takes what is
-                    // known now.
-                    apply_system_motion(
-                        &mut self.context,
-                        &mut self.motion_seen,
-                        self.options.reduced_motion,
-                    );
-                    // Windows is asked on the spot; the next frame applies it.
-                    let (seen, text) = super::system_text(self.text_follows);
-                    self.text_seen = seen;
-                    if self.system_text != text {
-                        self.system_text = text;
-                        state.window.request_redraw();
-                    }
-                }
-                if input::window_focus(&mut self.context, &mut self.restore_focus, focused) {
-                    state.window.request_redraw();
-                }
-            }
-            WindowEvent::CursorMoved { position, .. } => {
-                let position = position.to_logical::<f32>(state.scale());
-                self.pointer = Point {
-                    x: position.x,
-                    y: position.y,
-                };
-                let size = state.window.inner_size().to_logical::<f32>(state.scale());
-                let outside = position.x < 0.0
-                    || position.y < 0.0
-                    || position.x >= size.width
-                    || position.y >= size.height;
-                self.pointer_inside = !outside;
-                self.input(Event::PointerMoved {
-                    position: self.pointer,
-                    modifiers: self.held(),
-                });
-                // A drag that leaves the window becomes the system's, if the
-                // platform can carry its payload; otherwise it stays ours and
-                // may still come back.
-                if outside && self.os_drag.is_none() && self.context.dragging().is_some() {
-                    let exported = self
-                        .state
-                        .as_ref()
-                        .and_then(|state| os_drag::start(&state.window, self.context.dragging()?));
-                    if let Some(done) = exported {
-                        self.context.export_drag();
-                        self.os_drag = Some(done);
-                        self.poll_os_drag();
-                    } else {
-                        // Another window of this application may be under the
-                        // pointer. Only the desktop knows where they are.
-                        self.drag_escaped = true;
-                    }
-                }
-            }
+            WindowEvent::Focused(focused) => self.focus_changed(focused),
+            WindowEvent::CursorMoved { position, .. } => self.cursor_moved(position),
             // winit 0.30 carries no drop position and Windows sends no
             // CursorMoved during an OLE drag, so Windows is asked where the
             // cursor is. Elsewhere this uses the last known pointer.
@@ -305,54 +242,8 @@ impl Application {
             }
             // Fingers and pens. Windows does not repeat them as mouse events
             // once winit has taken the pointer messages.
-            WindowEvent::Touch(touch) => {
-                let position = touch.location.to_logical::<f32>(state.scale());
-                self.input(Event::Touch {
-                    id: touch.id,
-                    phase: match touch.phase {
-                        winit::event::TouchPhase::Started => glassmere_core::TouchPhase::Started,
-                        winit::event::TouchPhase::Moved => glassmere_core::TouchPhase::Moved,
-                        winit::event::TouchPhase::Ended => glassmere_core::TouchPhase::Ended,
-                        winit::event::TouchPhase::Cancelled => {
-                            glassmere_core::TouchPhase::Cancelled
-                        }
-                    },
-                    position: Point {
-                        x: position.x,
-                        y: position.y,
-                    },
-                    force: touch.force.map(|force| force.normalized() as f32),
-                    // winit reports no tilt or barrel button in 0.30.
-                    pen: None,
-                });
-            }
-            WindowEvent::MouseWheel { delta, .. } => {
-                let (mut delta_x, mut delta_y) = match delta {
-                    MouseScrollDelta::LineDelta(x, y) => (-x * 40.0, -y * 40.0),
-                    MouseScrollDelta::PixelDelta(position) => {
-                        let scale = state.scale();
-                        (-(position.x / scale) as f32, -(position.y / scale) as f32)
-                    }
-                };
-                // Ctrl with the wheel zooms a gesture area, and so does a
-                // pinch on a Windows touchpad, which arrives as exactly that.
-                // One notch is a tenth. Elsewhere the wheel scrolls as usual.
-                if self.modifiers.control_key()
-                    && delta_y != 0.0
-                    && self.offer(Event::Zoom((-delta_y / 400.0).exp()))
-                {
-                    return;
-                }
-                // Shift turns a plain wheel into a sideways one.
-                if self.modifiers.shift_key() && delta_x == 0.0 {
-                    (delta_x, delta_y) = (delta_y, 0.0);
-                }
-                self.input(Event::Scroll {
-                    delta_x,
-                    delta_y,
-                    modifiers: self.held(),
-                });
-            }
+            WindowEvent::Touch(touch) => self.touched(touch),
+            WindowEvent::MouseWheel { delta, .. } => self.wheel(delta),
             WindowEvent::MouseInput { state, button, .. } => self.mouse_button(state, button),
             WindowEvent::ModifiersChanged(modifiers) => self.modifiers = modifiers.state(),
             // Focus synchronization reports already-held keys as synthetic
@@ -380,6 +271,133 @@ impl Application {
             },
             _ => {}
         }
+    }
+
+    /// The window gained or lost the keyboard focus.
+    fn focus_changed(&mut self, focused: bool) {
+        let Some(state) = &self.state else {
+            return;
+        };
+        if !focused {
+            self.modifiers = ModifiersState::empty();
+        }
+        if focused {
+            // The setting may have changed while another window had
+            // focus. The host asked for it in the background when the
+            // focus event came in (`desktop.rs`); this takes what is
+            // known now.
+            apply_system_motion(
+                &mut self.context,
+                &mut self.motion_seen,
+                self.options.reduced_motion,
+            );
+            // Windows is asked on the spot; the next frame applies it.
+            let (seen, text) = super::system_text(self.text_follows);
+            self.text_seen = seen;
+            if self.system_text != text {
+                self.system_text = text;
+                state.window.request_redraw();
+            }
+        }
+        if input::window_focus(&mut self.context, &mut self.restore_focus, focused) {
+            state.window.request_redraw();
+        }
+    }
+
+    /// The pointer moved over the window.
+    fn cursor_moved(&mut self, position: winit::dpi::PhysicalPosition<f64>) {
+        let Some(state) = &self.state else {
+            return;
+        };
+        let position = position.to_logical::<f32>(state.scale());
+        self.pointer = Point {
+            x: position.x,
+            y: position.y,
+        };
+        let size = state.window.inner_size().to_logical::<f32>(state.scale());
+        let outside = position.x < 0.0
+            || position.y < 0.0
+            || position.x >= size.width
+            || position.y >= size.height;
+        self.pointer_inside = !outside;
+        self.input(Event::PointerMoved {
+            position: self.pointer,
+            modifiers: self.held(),
+        });
+        // A drag that leaves the window becomes the system's, if the
+        // platform can carry its payload; otherwise it stays ours and
+        // may still come back.
+        if outside && self.os_drag.is_none() && self.context.dragging().is_some() {
+            let exported = self
+                .state
+                .as_ref()
+                .and_then(|state| os_drag::start(&state.window, self.context.dragging()?));
+            if let Some(done) = exported {
+                self.context.export_drag();
+                self.os_drag = Some(done);
+                self.poll_os_drag();
+            } else {
+                // Another window of this application may be under the
+                // pointer. Only the desktop knows where they are.
+                self.drag_escaped = true;
+            }
+        }
+    }
+
+    /// A finger or a pen touched, moved on or left the window.
+    fn touched(&mut self, touch: winit::event::Touch) {
+        let Some(state) = &self.state else {
+            return;
+        };
+        let position = touch.location.to_logical::<f32>(state.scale());
+        self.input(Event::Touch {
+            id: touch.id,
+            phase: match touch.phase {
+                winit::event::TouchPhase::Started => glassmere_core::TouchPhase::Started,
+                winit::event::TouchPhase::Moved => glassmere_core::TouchPhase::Moved,
+                winit::event::TouchPhase::Ended => glassmere_core::TouchPhase::Ended,
+                winit::event::TouchPhase::Cancelled => glassmere_core::TouchPhase::Cancelled,
+            },
+            position: Point {
+                x: position.x,
+                y: position.y,
+            },
+            force: touch.force.map(|force| force.normalized() as f32),
+            // winit reports no tilt or barrel button in 0.30.
+            pen: None,
+        });
+    }
+
+    /// The wheel turned: a scroll, or a zoom with Ctrl.
+    fn wheel(&mut self, delta: MouseScrollDelta) {
+        let Some(state) = &self.state else {
+            return;
+        };
+        let (mut delta_x, mut delta_y) = match delta {
+            MouseScrollDelta::LineDelta(x, y) => (-x * 40.0, -y * 40.0),
+            MouseScrollDelta::PixelDelta(position) => {
+                let scale = state.scale();
+                (-(position.x / scale) as f32, -(position.y / scale) as f32)
+            }
+        };
+        // Ctrl with the wheel zooms a gesture area, and so does a
+        // pinch on a Windows touchpad, which arrives as exactly that.
+        // One notch is a tenth. Elsewhere the wheel scrolls as usual.
+        if self.modifiers.control_key()
+            && delta_y != 0.0
+            && self.offer(Event::Zoom((-delta_y / 400.0).exp()))
+        {
+            return;
+        }
+        // Shift turns a plain wheel into a sideways one.
+        if self.modifiers.shift_key() && delta_x == 0.0 {
+            (delta_x, delta_y) = (delta_y, 0.0);
+        }
+        self.input(Event::Scroll {
+            delta_x,
+            delta_y,
+            modifiers: self.held(),
+        });
     }
 }
 
