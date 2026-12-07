@@ -126,7 +126,12 @@ impl App for Form {
 
 /// The box of one part of a row of the form: 0 the label, 1 the field,
 /// 2 the checkbox, 3 the button.
-pub(crate) fn part(context: &Context, row: usize, part: usize) -> Rect {
+///
+/// # Panics
+///
+/// Panics when the row is not declared, which a `Form` of that many rows
+/// that has had a frame does.
+pub fn part(context: &Context, row: usize, part: usize) -> Rect {
     let row = context
         .find(&["form", &row.to_string()])
         .expect("the row is declared");
@@ -139,7 +144,8 @@ struct Rows {
     columns: Vec<GridColumn>,
 }
 
-pub(crate) const ROWS: usize = 1_000_000;
+/// Rows of the table, which are computed and not stored.
+pub const ROWS: usize = 1_000_000;
 
 impl ListModel for Rows {
     fn len(&self) -> usize {
@@ -242,10 +248,13 @@ pub struct Outline {
 #[derive(Clone)]
 pub enum OutlineMsg {
     Reveal(usize),
+    /// Collapses or expands the first branch.
+    Collapse(bool),
     Tree(GridMsg),
 }
 
-pub(crate) const NODES: usize = 100_000;
+/// Nodes of the outline.
+pub const NODES: usize = 100_000;
 
 impl Outline {
     /// The outline of 100,000 rows with every parent open.
@@ -287,6 +296,9 @@ impl App for Outline {
     fn update(&mut self, message: OutlineMsg, _: &mut Effects<'_, OutlineMsg>) {
         match message {
             OutlineMsg::Reveal(row) => self.state.reveal(ItemId(row as u64)),
+            OutlineMsg::Collapse(open) => {
+                self.model.set_expanded(ItemId(0), open);
+            }
             OutlineMsg::Tree(GridMsg::Select(id)) => self.state.select(Some(id)),
             OutlineMsg::Tree(GridMsg::Expand { row, open }) => {
                 self.model.set_expanded(row, open);
@@ -411,7 +423,7 @@ const CELLS: usize = 400;
 /// Hundreds of cells whose colour is retargeted every twentieth frame. The
 /// frames between are interpolation over the retained tree.
 pub struct Wall {
-    pub(crate) lit: bool,
+    pub lit: bool,
 }
 
 #[derive(Clone)]

@@ -1,12 +1,14 @@
 //! Localization: Fluent catalogs, plurals, a language switch at run time, and
-//! the framework's own controls following along. Run it with `--features icu`
+//! the framework's own controls (the number stepper, the find bar of a code
+//! editor) following along. Run it with `--features icu`
 //! and numbers and dates follow the language as well. German leaves `name`
 //! untranslated on purpose, to show the fallback to English.
 #![expect(clippy::print_stderr, reason = "an example reports on standard error")]
 use glassmere::fluent::FluentMessages;
 use glassmere::{
-    Align, App, AppOptions, Button, Date, DateStyle, Effects, Label, Length, Messages,
-    NumberOptions, Size, Style, TextWrap, Toast, Ui, run, tr,
+    Align, App, AppOptions, Button, CodeEditorOptions, Date, DateStyle, Effects, FindState, Label,
+    Length, Messages, NumberOptions, Size, Style, TextDocument, TextOp, TextWrap, Toast, Ui, run,
+    tr,
 };
 
 const LOCALES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/locales");
@@ -40,6 +42,7 @@ enum Msg {
     Name(String),
     /// The toast text, localized when the button was declared.
     Save(String),
+    Edit(TextOp),
 }
 
 struct Localization {
@@ -47,6 +50,8 @@ struct Localization {
     count: i32,
     weight: f64,
     name: String,
+    notes: TextDocument,
+    find: FindState,
 }
 
 impl App for Localization {
@@ -68,6 +73,7 @@ impl App for Localization {
             Msg::Weight(weight) => self.weight = weight,
             Msg::Name(name) => self.name = name,
             Msg::Save(text) => effects.toast(Toast::success(text)),
+            Msg::Edit(op) => self.find.apply(&mut self.notes, op, effects),
         }
     }
 
@@ -133,6 +139,21 @@ impl App for Localization {
             // The text is localized here, where `ui` is; `update` only raises it.
             let saved = tr!(ui, "saved", name = self.name.as_str());
             ui.button(Button::new(ui.tr("save")).on_click(Msg::Save(saved)));
+            // The find bar's captions are the framework's too.
+            ui.code_editor(
+                &self.notes,
+                CodeEditorOptions {
+                    label: ui.tr("notes"),
+                    find: Some(&self.find),
+                    style: Style::default()
+                        .width(Length::Percent(1.0))
+                        .height(Length::Px(150.0))
+                        .padding(8.0)
+                        .radius(8.0),
+                    ..CodeEditorOptions::default()
+                },
+                Msg::Edit,
+            );
         });
     }
 }
@@ -143,10 +164,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .skip_while(|arg| arg != "--locale")
         .nth(1)
         .unwrap_or_else(|| "en".into());
+    let notes = TextDocument::from_text("report.pdf\nreport.txt\n");
+    let mut find = FindState::default();
+    find.open = true;
+    find.replace = true;
+    find.query = "report".into();
     run(
         AppOptions {
             title: "Glassmere / Localization".into(),
-            size: Size::new(760.0, 640.0),
+            size: Size::new(760.0, 820.0),
             frame_limit: smoke.then_some(4),
             ..AppOptions::default()
         },
@@ -155,6 +181,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             count: 2,
             weight: 12.5,
             name: String::from("report.pdf"),
+            notes,
+            find,
         },
     )
 }

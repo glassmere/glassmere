@@ -44,6 +44,10 @@ pub(super) fn begin_edit(
     let original = value.clone();
     let (text, choice) = match (editor, value) {
         (crate::CellEditor::Bool, value) => {
+            // Typed text is not a request to toggle; Space and Enter are.
+            if typed.is_some() {
+                return false;
+            }
             let next = !matches!(value, crate::CellValue::Bool(true));
             sends.push(CollectionInput::EditValue {
                 item,
@@ -127,6 +131,13 @@ pub(super) fn commit_edit(
         crate::CellEditor::Choice(_) => crate::CellValue::Choice(edit.choice),
         _ => crate::CellValue::Text(edit.text.clone()),
     };
+    // The draft reads differently (`30.0`, a clamped or snapped number) but is
+    // the value the cell holds: the model's value will not change, so waiting
+    // for it to would keep the editor open for good.
+    if value == edit.original {
+        grid.edit = None;
+        return true;
+    }
     sends.push(CollectionInput::EditValue {
         item: edit.item,
         column: edit.column,

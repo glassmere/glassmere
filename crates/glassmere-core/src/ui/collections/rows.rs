@@ -238,7 +238,7 @@ impl<Msg: 'static> Ui<'_, Msg> {
             );
         });
         self.set_control(Control::Collection {
-            label: options.label,
+            label: self.name_or(options.label, "glassmere-list-items"),
             kind,
             count,
             row_height: options.row_height,

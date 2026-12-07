@@ -200,6 +200,7 @@ impl Application {
         Self::sync_ime(state, &self.context, scale);
         // Keep invalidation until rendering succeeds. A timeout or lost surface
         // must not consume a scene update before its GPU data has been prepared.
+        let carried = state.pending_scene;
         state.pending_scene |= scene_changed;
         // Publish semantics before surface acquisition: a timeout or occlusion
         // must not prevent assistive technologies receiving current state.
@@ -242,7 +243,7 @@ impl Application {
             changed: state.pending_scene || window_changed || self.overlay_dirty,
             // Only a frame that was declared knows what changed in it, and
             // only this window's own last frame is there to keep.
-            damage: if scene_changed && !window_changed && !self.overlay_dirty {
+            damage: if partial_redraw(scene_changed, carried, window_changed, self.overlay_dirty) {
                 self.context.damage_regions()
             } else {
                 &[]
@@ -439,5 +440,33 @@ impl Application {
                 }
             }
         }
+    }
+}
+
+/// Whether a frame may redraw only the damage of its own declaration. A scene
+/// change that an earlier frame did not draw (`carried`: that frame was
+/// skipped or has to be retried) is in no declaration's damage, and the
+/// renderer's canvas does not hold it: that frame redraws everything.
+fn partial_redraw(
+    scene_changed: bool,
+    carried: bool,
+    window_changed: bool,
+    overlay_dirty: bool,
+) -> bool {
+    scene_changed && !carried && !window_changed && !overlay_dirty
+}
+
+#[cfg(test)]
+mod tests {
+    use super::partial_redraw;
+
+    #[test]
+    fn only_a_frame_with_nothing_carried_over_redraws_its_own_damage() {
+        assert!(partial_redraw(true, false, false, false));
+        assert!(!partial_redraw(false, false, false, false));
+        // The frame before was skipped (occluded, outdated, lost) or retried.
+        assert!(!partial_redraw(true, true, false, false));
+        assert!(!partial_redraw(true, false, true, false));
+        assert!(!partial_redraw(true, false, false, true));
     }
 }

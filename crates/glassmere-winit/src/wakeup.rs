@@ -28,6 +28,11 @@ struct WakeState {
 
 /// Cloneable, thread-safe wakeup of the event loop, for the host's own
 /// threads (the mailbox, image decodes). Repeated requests coalesce.
+///
+/// The order is the protocol. A producer publishes its data and then wakes;
+/// the loop acknowledges before it reads that data. A wake that finds one
+/// pending sends nothing, which is safe only because the loop has not read
+/// yet, so what it reads after `acknowledge` includes that producer's data.
 #[derive(Clone)]
 pub(crate) struct WakeHandle(Arc<WakeState>);
 
@@ -55,6 +60,8 @@ impl WakeHandle {
         true
     }
 
+    /// The loop's side: clears the pending wake. Call it before draining what
+    /// the producers published, never after, or a wake in between is lost.
     pub(crate) fn acknowledge(&self) {
         self.0.pending.store(false, Ordering::Release);
     }
