@@ -101,6 +101,7 @@ default_trait_access = "warn"
 explicit_iter_loop = "warn"
 map_unwrap_or = "warn"
 redundant_closure_for_method_calls = "warn"
+cast_lossless = "warn"
 
 [profile.dev]
 debug = 1

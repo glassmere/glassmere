@@ -198,7 +198,7 @@ fn text_runs(
             node.set_character_positions(
                 characters
                     .iter()
-                    .map(|c| ((c.position - first) as f64 * scale) as f32)
+                    .map(|c| (f64::from(c.position - first) * scale) as f32)
                     .collect::<Vec<_>>(),
             );
             node.set_character_widths(

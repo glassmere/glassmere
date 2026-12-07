@@ -40,6 +40,7 @@ impl From<&String> for MessageArg {
 macro_rules! number_arg {
     ($($type:ty),*) => {$(
         impl From<$type> for MessageArg {
+            #[allow(clippy::cast_lossless, reason = "not every type here has a `From` for `f64`")]
             fn from(number: $type) -> Self {
                 Self::Number(number as f64)
             }

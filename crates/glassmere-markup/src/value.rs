@@ -159,6 +159,7 @@ impl<T: Into<Value>> From<Option<T>> for Value {
 macro_rules! number {
     ($($type:ty),*) => {$(
         impl From<$type> for Value {
+            #[allow(clippy::cast_lossless, reason = "not every type here has a `From` for `f64`")]
             fn from(value: $type) -> Self {
                 Self::Number(value as f64)
             }

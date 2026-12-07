@@ -472,7 +472,7 @@ fn tall_view(state: &Settings, ui: &mut Ui<'_, Message<Settings>>) {
             for index in 0..10_000 {
                 grid.number(
                     &format!("Value {index}"),
-                    index as f64,
+                    f64::from(index),
                     NumberOptions::default(),
                 );
             }
