@@ -97,7 +97,7 @@ impl GraphicsOptions {
     ) -> Vec<wgpu::Backends> {
         use wgpu::Backends as B;
         let requested = match self.backend {
-            GraphicsBackend::Auto => environment.map(B::from_comma_list).unwrap_or_else(B::all),
+            GraphicsBackend::Auto => environment.map_or_else(B::all, B::from_comma_list),
             GraphicsBackend::Direct3D12 => B::DX12,
             GraphicsBackend::Vulkan => B::VULKAN,
             GraphicsBackend::Metal => B::METAL,

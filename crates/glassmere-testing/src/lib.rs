@@ -97,13 +97,15 @@ impl<S> Harness<S> {
                 .into_iter()
                 .zip(&keys)
                 .find(|(_, candidate)| *candidate == key)
-                .map(|(child, _)| child)
-                .unwrap_or_else(|| {
-                    panic!(
-                        "no child {key:?} under {:?}; available: {keys:?}",
-                        &path[..depth]
-                    )
-                });
+                .map_or_else(
+                    || {
+                        panic!(
+                            "no child {key:?} under {:?}; available: {keys:?}",
+                            &path[..depth]
+                        )
+                    },
+                    |(child, _)| child,
+                );
         }
         id
     }

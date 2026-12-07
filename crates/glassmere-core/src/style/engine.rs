@@ -246,10 +246,7 @@ impl Style {
             } else {
                 AlignContent::NORMAL
             },
-            align_content: self
-                .align_content
-                .map(justify)
-                .unwrap_or(AlignContent::NORMAL),
+            align_content: self.align_content.map_or(AlignContent::NORMAL, justify),
             align_self: self.align_self.map(align),
             justify_self: self.justify_self.map(align),
             flex_wrap: if self.wrap_items {
