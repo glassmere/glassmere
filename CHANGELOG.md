@@ -242,6 +242,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `Theme::contrast_issues` also checks the focus ring on popups and rows, the toast marks `success`, `warning` and `danger` on a popup (3:1), `danger` as a form error message on the window and surfaces, and `text-muted` on a control (4.5:1). A custom theme that passed before can report these now.
 - `ToastSender::send` keeps at most 256 toasts waiting for the window and drops the oldest past that, where a worker that sent faster than the window took them grew the list without bound. Its documentation says the wake function runs on the sending thread.
 - A looping animation (a spinner, a pulse) counted its cycles in `f32`, so after a few days of running it moved in steps of a quarter cycle or worse. It counts them in `f64`.
+- A message argument made from an `f32` shows its shortest form: `0.1_f32` was written `0.10000000149011612`. The docs of `MessageArg::Number` say that an integer past 2^53 is not held exactly.
 
 ## [0.1.9] - 2026-11-29
 

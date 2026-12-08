@@ -146,6 +146,7 @@ fn a_builtin_message_inserts_text_as_it_is_and_writes_numbers_plainly() {
     assert_eq!(hide("a{b}".into()), "Hide a{b}");
     assert_eq!(hide(3.0.into()), "Hide 3");
     assert_eq!(hide(2.5.into()), "Hide 2.5");
+    assert_eq!(hide(0.1_f32.into()), "Hide 0.1");
     assert_eq!(hide(7_u32.into()), "Hide 7");
 }
 
