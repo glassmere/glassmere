@@ -968,10 +968,9 @@ impl<'a, M: 'static> Ui<'a, M> {
     ///
     /// # Panics
     ///
-    /// In a debug build, if two siblings end up with the same key, which is
-    /// so for every widget, named or not. A release build leaves the later
-    /// one out and reports a [`DiagnosticKind::Misuse`](crate::DiagnosticKind::Misuse)
-    /// diagnostic.
+    /// In a debug build, if a sibling in the same parent already has this
+    /// name. A release build leaves the later widget out and reports a
+    /// [`DiagnosticKind::Misuse`](crate::DiagnosticKind::Misuse) diagnostic.
     #[track_caller]
     pub fn keyed<R>(
         &mut self,

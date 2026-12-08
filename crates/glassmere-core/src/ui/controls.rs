@@ -514,6 +514,13 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// One command declaration per window, whose click sends `message`. Its
     /// shortcut and a menu pick of the command reach the same message, since
     /// they activate this button.
+    ///
+    /// # Panics
+    ///
+    /// In a debug build, once the view is declared, if another enabled command
+    /// of the same scope has this shortcut. A release build reports a
+    /// [`DiagnosticKind::Misuse`](crate::DiagnosticKind::Misuse) diagnostic and
+    /// leaves both in the view.
     #[track_caller]
     pub fn command_button(&mut self, command: &crate::Command, message: M) -> Response<'a> {
         let command = self.command(command);
