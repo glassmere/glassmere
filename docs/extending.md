@@ -7,6 +7,8 @@ Each guide lists the files to change, in the order to change them, and the check
 - [Adding a renderer primitive](#adding-a-renderer-primitive)
 - [Adding a platform request](#adding-a-platform-request)
 - [Adding a message catalogue string](#adding-a-message-catalogue-string)
+- [Adding a host](#adding-a-host)
+- [Adding a role or an action](#adding-a-role-or-an-action)
 - [Decisions](#decisions)
 
 ## Adding a widget
@@ -58,7 +60,7 @@ Take `z_index` as the model. `crates/glassmere-core/tests/z_index.rs` is its tes
 5. `crates/glassmere-core/src/ui/controls.rs`: `reveal_styles` moves the properties that place or hide a node, from a password field's style to its row. Add the property to its `lift!` list when it does that.
 6. Size: `crates/glassmere-core/tests/style_size.rs` fails when `Style` grows past 560 bytes. A property that most nodes never set is an `Option<Box<T>>`, set with the `boxed` form.
 7. Tests. The first list of `is_property_knows_the_names_set_property_accepts_whatever_the_value` in `crates/glassmere-core/tests/styling.rs` is a sample, and no test lists every property: add the name there when it is a new kind of property (a state property, say). Write a test of the effect with `Context::run`, `MonospaceMeasurer`, `hit_test` and `scene()`, as `z_index.rs` does. A property that changes pixels also gets a test in `crates/glassmere-render-cpu/tests/`, as `text_overflow.rs` does.
-8. Docs: the table or the section of [styling](styling.md), which `crates/glassmere-core/tests/docs_stylesheet.rs` and `docs_style.rs` pin, a row of [from the web](from-the-web.md) when it maps a CSS property, and a line in the changelog.
+8. Docs: the table in the documentation of `StyleSheet` (`stylesheet.rs`), which `the_public_stylesheet_reference_lists_every_property_the_parser_accepts` in `crates/glassmere-core/tests/docs_stylesheet.rs` fails without, the table or the section of [styling](styling.md), which `docs_stylesheet.rs` and `docs_style.rs` pin, a row of [from the web](from-the-web.md) when it maps a CSS property, and a line in the changelog.
 9. Surface: `UPDATE_SNAPSHOTS=1 cargo test -p glassmere --test api` adds two lines, the field and the setter. A new field is not a breaking change, because `Style` is built with `..Default::default()` ([API stability](api-stability.md)).
 
 Markup needs nothing: `glassmere-markup` reads properties through `Style::is_property` and `Style::set_property`, and the designer builds on it. The designer offers names from `PROPERTIES` in `crates/glassmere-designer/src/lib.rs` while one is typed. Add the name there if it should be offered.
@@ -124,6 +126,39 @@ glassmere-palette-empty = Kein Befehl passt.
 ```
 
 An application's own strings are not in `BUILTIN_MESSAGES`. Write the key in the catalogs of the application (`examples/locales/en.ftl`, `cs.ftl`), look it up with `tr!(ui, "key", name = value)` and name the default catalog under `[package.metadata.glassmere]` in the manifest so that the build checks the key and its arguments. `crates/glassmere/tests/tr_macro.rs` is the test, and [text](text.md#localization) has the rest.
+
+## Adding a host
+
+A host is what gives a `Context` a window or a screen: the clock, the input, a renderer and the requests a view makes. [Hosts](hosts.md) lists the turn it runs and what it answers. `glassmere-embedded` is the smallest real one, and `glassmere-winit` the largest.
+
+1. A crate that depends on `glassmere-core` and `glassmere-scene`, and on a renderer (`glassmere-render-cpu`, or its own drawing of `Context::scene()`). Add it to `members` and to `[workspace.dependencies]` of the root `Cargo.toml`, and to `CRATES` in `crates/glassmere/tests/api.rs`, so that its public items are recorded in the snapshot.
+2. The turn of [hosts](hosts.md#one-turn): `set_now`, input, `AppDriver::frame` (or `batch_in` and `declare` for several windows), the `take_*` calls, drawing and sleeping. A host that drives no `App` calls `Context::run` instead.
+3. The wake. `AppDriver::new(wake)` takes a callback that other threads call after they queue a message. It has to ask the host's loop for a turn from any thread, and answer `false` once the host is gone. A host without threads gives it `|| true`, as `Host` in `crates/glassmere-core/tests/support/mod.rs` does.
+4. The requests. Carry out the ones the host can, and say which it does not. A request a host ignores is left unanswered, so state that in the crate's documentation, in [platform](platform.md) and in [limitations](limitations.md).
+5. A feature of the facade, when applications should reach it as `glassmere::name`: an optional dependency and a feature in `crates/glassmere/Cargo.toml`, a `#[cfg(feature = "..")] pub use` in `crates/glassmere/src/lib.rs`, a line in the feature list of its documentation, and `UPDATE_SNAPSHOTS=1 cargo test -p glassmere --test api --all-features`.
+6. A host for a target without `std` uses `glassmere-core` and `glassmere-scene` without their default features, and goes in the bare-metal step of `.github/workflows/ci.yml` beside `glassmere-embedded`.
+7. Tests. A test that plays the loop with the hardware replaced by fakes, as `crates/glassmere-core/tests/docs_hosts.rs` does for the desktop turn and `crates/glassmere-embedded/tests/docs_firmware_loop.rs` for the firmware loop. Whatever needs a real window or a person goes in [host testing](host-testing.md).
+8. Docs: a page or a section for the host, and its line in the layer diagram of [architecture](architecture.md#where-the-code-lives).
+
+## Adding a role or an action
+
+A `Role` says what a node is to assistive technology, and an `Action` is what assistive technology (or another host) asks a node to do. Both are `#[non_exhaustive]` and live in `crates/glassmere-core/src/tree/types.rs`.
+
+For a role:
+
+1. The variant in `Role`, with its documentation.
+2. Who reports it. A built-in node gets its role in `Node::semantics` (`tree/node.rs`), from its `Control` and `Kind`. A widget of `glassmere-widgets` or of the application's own returns it from `WidgetKind::role`, or declares it in the `Semantics` of its `CustomWidget`. The roles that make a custom widget one that is pressed (`Button`, `Checkbox`, `Radio`, `Tab`, `MenuButton`, `MenuItem` and `Option`) are listed in the documentation of `Role`.
+3. `platform_role` in `crates/glassmere-winit/src/accessibility.rs` maps it to an AccessKit role. Its last arm is `debug_assert!(false, "no AccessKit role for ..")`, so a role without an arm fails a debug build and is a generic container in a release one. `set_actions` in the same file adds the AccessKit actions a role takes: click, set value, increment and decrement.
+4. A role that is interactive and needs a name goes in the list in `tree/diagnostics.rs` that reports an unnamed control.
+5. Tests: the tree in `Harness::snapshot_accessibility` (a test above the core), and the platform node in `crates/glassmere-winit/src/accessibility/tests.rs`. [Accessibility](accessibility.md) has the page to update.
+
+For an action:
+
+1. The variant in `Action`, with what it does and when a node refuses it.
+2. `Context::action` (`tree/actions.rs`) checks that the node is attached and hands the action to `handle_action`, which asks `drag_action` (`tree/drag_input.rs`), `collection_action` (`tree/collection_input.rs`) and `control_action` (`tree/control_input.rs`) in turn. Each returns `Some(handled)` when the node is theirs and `None` otherwise. Put the arm in the one that owns the widget family. What an action does is what the matching pointer or key input does, so it goes through the same queue and the widget's message is sent in the next batch. An action nothing takes returns `false`.
+3. The platform side, in `accessibility.rs`: `set_actions` adds the AccessKit action to the nodes that take it, and `action` maps the request to the `Action`. A request that maps to nothing returns `false`.
+4. Tests: `Context::action` in `crates/glassmere-core/tests/`, as `custom_widget_number_actions.rs` does, and a platform test beside the others in `accessibility/tests.rs`.
+5. Surface: `UPDATE_SNAPSHOTS=1 cargo test -p glassmere --test api` records the variant. A new variant of a `#[non_exhaustive]` enum is not a breaking change ([API stability](api-stability.md)).
 
 ## Decisions
 
