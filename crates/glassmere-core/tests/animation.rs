@@ -366,6 +366,36 @@ fn keyframes_loop_alternate_finish_and_freeze_under_reduced_motion() {
 }
 
 #[test]
+fn a_looping_animation_keeps_its_phase_after_days() {
+    let mut context = Context::new();
+    let view = |ui: &mut Ui<'_>| {
+        ui.keyed("fade", |ui| {
+            ui.label(
+                Label::new("x").style(
+                    Style::default().animation(
+                        Animation::new(
+                            vec![
+                                Keyframe::at(0.0).opacity(1.0),
+                                Keyframe::at(1.0).opacity(0.0),
+                            ],
+                            100,
+                        )
+                        .repeat(Repeat::Forever),
+                    ),
+                ),
+            );
+        });
+    };
+    frame_at(&mut context, 0, view);
+    // Three days and 30 ms: 30% into a cycle, where an f32 count of cycles
+    // lands on a quarter.
+    frame_at(&mut context, 3 * 24 * 3_600_000 + 30, view);
+    let rect = bounds(&context, &["fade"]);
+    let (opacity, _) = layer(&context, rect).unwrap();
+    assert!(close(opacity, 0.7), "{opacity}");
+}
+
+#[test]
 fn reduced_motion_jumps_transitions_and_skips_enter_and_exit() {
     let mut context = Context::new();
     context.set_reduced_motion(true);
