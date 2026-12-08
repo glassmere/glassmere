@@ -7,7 +7,7 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 Add-Type -AssemblyName System.Drawing
-. (Join-Path $PSScriptRoot 'uia.ps1')
+. (Join-Path $(if ($PSScriptRoot) { $PSScriptRoot } else { 'scripts' }) 'uia.ps1')
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;

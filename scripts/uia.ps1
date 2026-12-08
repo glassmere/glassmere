@@ -1,6 +1,6 @@
 # UI Automation helpers shared by the test-*.ps1 scripts. Dot-source this
 # after loading UIAutomationClient and UIAutomationTypes:
-#     . (Join-Path $PSScriptRoot 'uia.ps1')
+#     . (Join-Path $(if ($PSScriptRoot) { $PSScriptRoot } else { 'scripts' }) 'uia.ps1')
 # It only defines functions. A script whose own helper of the same name
 # differs (another retry count, other diagnostics) defines it after the
 # dot-source, and that definition replaces the one here.

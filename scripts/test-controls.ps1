@@ -2,7 +2,7 @@ param([string]$Executable = 'target/release/examples/controls.exe', [switch]$Scr
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
-. (Join-Path $PSScriptRoot 'uia.ps1')
+. (Join-Path $(if ($PSScriptRoot) { $PSScriptRoot } else { 'scripts' }) 'uia.ps1')
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
