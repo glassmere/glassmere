@@ -60,9 +60,9 @@ Group ""
                   Tab "main.rs" selected=true
                   Button "Close main.rs"
                   MenuButton "Panel options" expanded=false
-                  TabPanel ""
-                    Group ""
-                      MultilineTextInput "src/main.rs editor" value="use std::process::ExitCode;"
+                TabPanel ""
+                  Group ""
+                    MultilineTextInput "src/main.rs editor" value="use std::process::ExitCode;"
           Splitter "Splitter" number=72.0
           Group ""
             Group ""
