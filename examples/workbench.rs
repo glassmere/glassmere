@@ -104,7 +104,7 @@ impl App for Workbench {
             height: Length::Px(240.0),
             padding: 8.0,
             gap: 4.0,
-            background: Some(Color::rgb(24, 35, 49)),
+            background: Some(ui.theme().surface),
             ..Style::default()
         };
         let row_button = Style {

@@ -79,7 +79,8 @@ impl App for Counter {
             application_drawing(ui);
         }
         let message = ui.watched_text(MOTD);
-        let muted = Color::rgb(153, 171, 193);
+        let theme = ui.theme();
+        let (muted, accent) = (theme.text_muted, theme.accent);
         let page = Style {
             padding: 36.0,
             gap: 24.0,
@@ -87,10 +88,7 @@ impl App for Counter {
             ..Style::default()
         };
         ui.column(page, |ui| {
-            ui.label(
-                Label::new("GLASSMERE  /  COUNTER")
-                    .style(sized(12.0, Some(Color::rgb(103, 232, 206)))),
-            );
+            ui.label(Label::new("GLASSMERE  /  COUNTER").style(sized(12.0, Some(accent))));
             ui.label(Label::new("A small API. A retained engine.").style(sized(30.0, None)));
             ui.label("Native window, stable identity, flex layout and GPU rendering.");
             ui.label(
@@ -104,7 +102,7 @@ impl App for Counter {
             }
             ui.label(
                 Label::new("Edit, scroll and inspect the other examples for the rest of the API.")
-                    .style(sized(12.0, Some(Color::rgb(127, 145, 166)))),
+                    .style(sized(12.0, Some(muted))),
             );
         });
     }
@@ -119,11 +117,13 @@ impl App for Counter {
 
 impl Counter {
     fn counter_card(&self, ui: &mut Ui<'_, Msg>, muted: Color) {
+        let theme = ui.theme();
+        let (surface, selection) = (theme.surface, theme.selection);
         let card = Style {
             padding: 24.0,
             gap: 18.0,
             radius: 14.0,
-            background: Some(Color::rgb(24, 35, 49)),
+            background: Some(surface),
             width: Length::Percent(1.0),
             ..Style::default()
         };
@@ -134,7 +134,7 @@ impl Counter {
                 ui.button(
                     Button::new("+ Increase")
                         .style(Style {
-                            background: Some(Color::rgb(22, 105, 99)),
+                            background: Some(selection),
                             ..Style::button()
                         })
                         .on_click(Msg::Increase),
