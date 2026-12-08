@@ -336,6 +336,7 @@ fn platform_role(snapshot: &NodeSnapshot, root: CoreNodeId) -> Role {
             CoreRole::Group => Role::GenericContainer,
             CoreRole::Label => Role::Label,
             CoreRole::Button | CoreRole::MenuButton => Role::Button,
+            CoreRole::Link => Role::Link,
             CoreRole::ScrollView => Role::ScrollView,
             CoreRole::TextInput => Role::TextInput,
             CoreRole::MultilineTextInput => Role::MultilineTextInput,
@@ -369,6 +370,7 @@ fn platform_role(snapshot: &NodeSnapshot, root: CoreNodeId) -> Role {
             CoreRole::Alert => Role::Alert,
             CoreRole::Toolbar => Role::Toolbar,
             CoreRole::StatusBar => Role::Status,
+            CoreRole::ProgressBar => Role::ProgressIndicator,
             other => {
                 debug_assert!(false, "no AccessKit role for {other:?}");
                 Role::GenericContainer
@@ -377,8 +379,8 @@ fn platform_role(snapshot: &NodeSnapshot, root: CoreNodeId) -> Role {
     }
 }
 
-/// What a node announces and what it is: live region, disabled, modal,
-/// description, invalid, required and orientation.
+/// What a node announces and what it is: live region, disabled, read-only,
+/// busy, modal, description, invalid, required and orientation.
 fn set_flags(node: &mut Node, snapshot: &NodeSnapshot) {
     if let Some(live) = snapshot.live {
         node.set_live(match live {
@@ -388,6 +390,12 @@ fn set_flags(node: &mut Node, snapshot: &NodeSnapshot) {
     }
     if snapshot.semantics.disabled {
         node.set_disabled();
+    }
+    if snapshot.semantics.read_only {
+        node.set_read_only();
+    }
+    if snapshot.semantics.busy {
+        node.set_busy();
     }
     if snapshot.modal {
         node.set_modal();
@@ -545,6 +553,7 @@ fn set_actions(node: &mut Node, snapshot: &NodeSnapshot, role: Role, root: CoreN
         if matches!(
             role,
             Role::Button
+                | Role::Link
                 | Role::CheckBox
                 | Role::Switch
                 | Role::RadioButton

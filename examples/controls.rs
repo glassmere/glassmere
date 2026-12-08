@@ -88,6 +88,49 @@ fn pill(ui: &mut Ui<'_, Msg>, label: &str, on: bool, send: fn(bool) -> Msg) {
     ui.widget(style, widget);
 }
 
+/// A link the application paints. `Role::Link` makes it a link to a screen
+/// reader and a pressed widget: Enter and Space click it, as they do the
+/// built-in link.
+fn painted_link(ui: &mut Ui<'_, Msg>, label: &str, on_click: Msg) {
+    let accent = ui.theme().accent;
+    let label = label.to_owned();
+    let widget = WidgetBuilder::new(move |_: &WidgetInput| CustomWidget {
+        size: Size::new(160.0, 24.0),
+        semantics: Semantics {
+            role: Role::Link,
+            label: label.clone(),
+            focusable: true,
+            ..Semantics::default()
+        },
+        primitives: vec![
+            Primitive::Text {
+                rect: Rect {
+                    x: 0.0,
+                    y: 2.0,
+                    width: 160.0,
+                    height: 20.0,
+                },
+                text: label.clone(),
+                font_size: 14.0,
+                color: accent,
+            },
+            Primitive::Quad {
+                rect: Rect {
+                    x: 0.0,
+                    y: 21.0,
+                    width: 160.0,
+                    height: 1.0,
+                },
+                color: accent,
+                radius: 0.0,
+            },
+        ],
+        ..CustomWidget::default()
+    })
+    .on_click(on_click);
+    ui.widget(Style::default().cursor(Cursor::Pointer), widget);
+}
+
 #[derive(Clone)]
 enum Msg {
     Name(String),
@@ -370,6 +413,7 @@ impl Controls {
         }
         // Enter activates a focused link; opening the page is the application's to do.
         ui.link(Link::new("Read the documentation").on_click(Msg::Documentation));
+        painted_link(ui, "Painted link", Msg::Documentation);
         if self.opened > 0 {
             ui.label(format!("Documentation opened: {}", self.opened));
         }

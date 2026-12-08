@@ -28,7 +28,7 @@ A widget that needs none of the kernel's private state belongs in an application
 1. State is a struct the application owns (`Dial` in `examples/dial-widget/src/lib.rs`), changed only from `update`.
 2. Declare it with `Ui::widget(style, WidgetBuilder::new(|input: &WidgetInput| CustomWidget { .. }))`, inside `Ui::keyed` when a view places several. Read `Ui::theme` before the closure, which is given a `WidgetInput` and not the `Ui`.
 3. Ask for events in `CustomWidget::input` (an `EventArea`) and turn them into messages with `WidgetBuilder::on_event`. A widget that uses the arrow keys captures and consumes the keyboard, or the page under it scrolls too. A widget whose role is pressed can use `WidgetBuilder::on_click` instead.
-4. Say what it is in `Semantics`: a `Role`, a `label`, `focusable`, and `value` and `numeric` for a widget that holds a number. A role that is pressed (`Button`, `Checkbox`, `Radio`, `Tab`, `MenuButton`, `MenuItem`, `Option`) opts into activation. Without `value` and `numeric` a screen reader reads nothing.
+4. Say what it is in `Semantics`: a `Role`, a `label`, `focusable`, and `value` and `numeric` for a widget that holds a number. A role that is pressed (`Button`, `Link`, `Checkbox`, `Radio`, `Tab`, `MenuButton`, `MenuItem`, `Option`) opts into activation. Without `value` and `numeric` a screen reader reads nothing.
 5. Test it with `glassmere-testing` as a dev-dependency: `Harness::app`, `run`, `find`, `focus`, `press`, `event`, `state` and `snapshot_accessibility`, as `examples/dial-widget/tests/dial.rs` does. Assert state and the accessibility snapshot, not pixels.
 6. Show it in an example, as `examples/dial-widget/examples/dials.rs` does.
 

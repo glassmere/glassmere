@@ -405,6 +405,19 @@ fn copy_and_cut_reach_the_clipboard_in_the_batch_and_read_only_blocks_edits() {
     assert_eq!(rig.app.document.text(), "");
 }
 
+#[test]
+fn a_read_only_editor_says_so_to_assistive_technology() {
+    let mut app = started("one");
+    let read_only = |app: &Driven<State>| {
+        let id = app.context.find(&["editor", "$area"]).unwrap();
+        app.context.node(id).unwrap().semantics.read_only
+    };
+    assert!(!read_only(&app));
+    app.state_mut().read_only = true;
+    app.frame();
+    assert!(read_only(&app));
+}
+
 struct Keywords {
     calls: Vec<usize>,
 }
