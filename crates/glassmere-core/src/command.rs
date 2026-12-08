@@ -73,9 +73,9 @@ impl Shortcut {
             ShortcutKey::Character(character) => {
                 text.extend(character.to_uppercase());
             }
-            // The variant names read the way keys are written.
             // A function key reads as its keycap does.
             ShortcutKey::Named(Key::F(number)) => text.push_str(&format!("F{number}")),
+            // The variant names read the way keys are written.
             ShortcutKey::Named(key) => text.push_str(&format!("{key:?}")),
         }
         text
