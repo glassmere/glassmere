@@ -83,6 +83,24 @@ impl<M: Clone + 'static> AppDriver<M> {
         !self.sent.is_empty()
     }
 
+    /// How many jobs started with [`Effects::spawn`] are running or have
+    /// results the next batch has yet to deliver, plus how many values sent on a
+    /// channel wait for it. A job that was cancelled or superseded is not
+    /// counted. The test harness runs batches until this is zero.
+    #[cfg(feature = "std")]
+    #[must_use]
+    pub fn pending_tasks(&self) -> usize {
+        let requests = &self.effects.requests;
+        let jobs: usize = requests.tasks.values().map(|tasks| tasks.pending()).sum();
+        let sent: usize = self
+            .effects
+            .channels
+            .iter()
+            .map(|(mailbox, _)| mailbox.pending())
+            .sum();
+        jobs + sent
+    }
+
     /// Makes the next frame declare: after a scale factor change, a hot
     /// reload, or a change to the app made outside `update`.
     pub fn invalidate(&mut self) {

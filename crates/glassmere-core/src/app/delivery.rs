@@ -16,6 +16,8 @@ pub(super) trait Delivery {
     fn tracks(&self, _key: &str) -> bool {
         true
     }
+    /// How many jobs or values have yet to be delivered.
+    fn pending(&self) -> usize;
     fn as_any(&mut self) -> &mut dyn Any;
 }
 
@@ -39,6 +41,10 @@ impl<T: Send + 'static> Delivery for Tasks<String, T> {
         Tasks::tracks(self, &key.to_owned())
     }
 
+    fn pending(&self) -> usize {
+        Tasks::pending(self)
+    }
+
     fn as_any(&mut self) -> &mut dyn Any {
         self
     }
@@ -50,6 +56,10 @@ impl<T: Send + 'static> Delivery for crate::Mailbox<T> {
         for value in self.drain(limit) {
             out(None, &mut Some(value));
         }
+    }
+
+    fn pending(&self) -> usize {
+        crate::Mailbox::pending(self)
     }
 
     fn as_any(&mut self) -> &mut dyn Any {

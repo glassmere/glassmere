@@ -1091,8 +1091,7 @@ mod tests {
         harness.run();
         assert_eq!(harness.state().orders.len(), ORDERS as usize, "not yet");
 
-        harness.set_now(FILTER_DELAY + Duration::from_millis(1));
-        harness.run();
+        harness.advance(FILTER_DELAY + Duration::from_millis(1));
         harness.run();
         let orders = &harness.state().orders;
         assert!(orders.len() > 1_000 && orders.len() < ORDERS as usize / 2);
