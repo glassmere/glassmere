@@ -3,8 +3,8 @@
 //! Run it with `cargo run -p glassmere-examples --example theming`.
 use glassmere::UiWidgets;
 use glassmere::{
-    App, AppOptions, Button, Color, Effects, FocusRing, Font, FontFamily, Gradient, Label, Length,
-    Paint, Shadow, Size, Style, TextInput, TextWrap, Theme, Ui, run, zoom_step,
+    App, AppOptions, Button, Color, ColorPicker, Effects, FocusRing, Font, FontFamily, Gradient,
+    Label, Length, Paint, Shadow, Size, Style, TextInput, TextWrap, Theme, Ui, run, zoom_step,
 };
 use std::path::PathBuf;
 
@@ -196,8 +196,13 @@ impl Theming {
         ui.container(inherited, |ui| {
             ui.row(Style::default().gap(12.0), |ui| {
                 ui.label(Label::new("Inherited text properties").style(bold.clone()));
-                // A swatch that opens a colour picker below it.
-                ui.color_button("Text colour", ink, self.picking, Msg::PickInk, Msg::Ink);
+                // A swatch that opens a colour picker below it, narrower than the default.
+                let picker = ColorPicker::new("Text colour").style(Style {
+                    width: Length::Px(240.0),
+                    gap: 6.0,
+                    ..Style::default()
+                });
+                ui.color_button(picker, ink, self.picking, Msg::PickInk, Msg::Ink);
             });
             ui.label("This label sets nothing: serif and accent color come from the container.");
             ui.label(

@@ -247,13 +247,15 @@ pub(crate) fn parse_date(text: &str, order: DateOrder, today: Option<Date>) -> O
     let year = match year? {
         (year, 4) => year,
         (year, 2) if order.short_year => {
-            let around = today.map_or(2050, |today| today.year);
+            // Wide, so a `today` at the end of the year range cannot overflow.
+            let around = i64::from(today.map_or(2050, |today| today.year));
             // The year ending in these digits nearest `around`.
-            let base = around - around.rem_euclid(100) + year;
-            [base - 100, base, base + 100]
+            let base = around - around.rem_euclid(100) + i64::from(year);
+            let nearest = [base - 100, base, base + 100]
                 .into_iter()
                 .min_by_key(|candidate| (candidate - around).abs())
-                .unwrap_or(base)
+                .unwrap_or(base);
+            i32::try_from(nearest).ok()?
         }
         _ => return None,
     };
@@ -563,6 +565,27 @@ mod tests {
             parse_date("21.9.2026 г.", CZ, today),
             Date::new(2026, 9, 21)
         );
+    }
+
+    #[test]
+    fn a_two_digit_year_next_to_the_ends_of_the_year_range_does_not_overflow() {
+        let around = |year| {
+            Some(Date {
+                year,
+                month: 1,
+                day: 1,
+            })
+        };
+        assert_eq!(
+            parse_date("1/1/99", US, around(i32::MAX)),
+            Date::new(i32::MAX - 48, 1, 1)
+        );
+        assert_eq!(
+            parse_date("1/1/00", US, around(i32::MIN)),
+            Date::new(i32::MIN + 48, 1, 1)
+        );
+        // The nearest year is past the end: no date.
+        assert_eq!(parse_date("1/1/48", US, around(i32::MAX)), None);
     }
 
     #[test]

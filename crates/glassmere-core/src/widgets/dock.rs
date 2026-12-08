@@ -561,6 +561,67 @@ fn route_menu<M: 'static>(
     );
 }
 
+/// What an entry of the panel menu does.
+#[derive(Clone, Copy)]
+enum PanelAction {
+    Float,
+    NewWindow,
+    MainWindow,
+    Dock(DockZone),
+    NextGroup,
+    Close,
+}
+
+/// What an entry of the panel menu asks of the layout, worked out from the
+/// layout as declared.
+fn panel_action(
+    action: PanelAction,
+    panel: &str,
+    area: DockArea,
+    rtl: bool,
+    layout: &DockLayout,
+) -> Option<DockAction> {
+    let target = match action {
+        PanelAction::Float => {
+            let step = 24.0 * layout.floating.len() as f32;
+            DockTarget::Float {
+                x: 40.0 + step,
+                y: 40.0 + step,
+                width: FLOAT_SIZE.0,
+                height: FLOAT_SIZE.1,
+            }
+        }
+        PanelAction::NewWindow => DockTarget::Window {
+            width: WINDOW_SIZE.0,
+            height: WINDOW_SIZE.1,
+        },
+        PanelAction::MainWindow => DockTarget::Edge {
+            area: DockArea::Main,
+            zone: DockZone::Center,
+        },
+        // "Dock left" and "Dock right" name the sides on screen.
+        PanelAction::Dock(zone) => DockTarget::Edge {
+            area,
+            zone: zone.for_layout(rtl),
+        },
+        PanelAction::NextGroup => {
+            let areas = layout.groups_in(area);
+            let current = areas
+                .iter()
+                .position(|group| group.iter().any(|id| id.as_str() == panel))?;
+            DockTarget::Group {
+                anchor: areas[(current + 1) % areas.len()].first()?.clone(),
+                zone: DockZone::Center,
+            }
+        }
+        PanelAction::Close => return Some(DockAction::Close(panel.to_owned())),
+    };
+    Some(DockAction::Move {
+        panel: panel.to_owned(),
+        target,
+    })
+}
+
 /// The group's panel menu, right-aligned in the tab strip. It acts on the
 /// active panel and also opens from a right-click or Shift+F10 on the strip.
 fn menu<M: 'static>(
@@ -594,65 +655,51 @@ fn menu<M: 'static>(
             MenuItem::disabled(label)
         }
     };
-    let items = [
-        item("glassmere-dock-float", !detached && !(float && count == 1)),
-        item("glassmere-dock-new-window", native && !(detached && alone)),
-        item("glassmere-dock-main-window", detached),
-        item("glassmere-dock-left", !alone),
-        item("glassmere-dock-right", !alone),
-        item("glassmere-dock-top", !alone),
-        item("glassmere-dock-bottom", !alone),
-        item("glassmere-dock-next-group", groups > 1),
-        item("glassmere-close", closable),
+    // Each entry's label, what it does and whether it can be picked.
+    let entries = [
+        (
+            "glassmere-dock-float",
+            PanelAction::Float,
+            !detached && !(float && count == 1),
+        ),
+        (
+            "glassmere-dock-new-window",
+            PanelAction::NewWindow,
+            native && !(detached && alone),
+        ),
+        (
+            "glassmere-dock-main-window",
+            PanelAction::MainWindow,
+            detached,
+        ),
+        (
+            "glassmere-dock-left",
+            PanelAction::Dock(DockZone::Left),
+            !alone,
+        ),
+        (
+            "glassmere-dock-right",
+            PanelAction::Dock(DockZone::Right),
+            !alone,
+        ),
+        (
+            "glassmere-dock-top",
+            PanelAction::Dock(DockZone::Top),
+            !alone,
+        ),
+        (
+            "glassmere-dock-bottom",
+            PanelAction::Dock(DockZone::Bottom),
+            !alone,
+        ),
+        (
+            "glassmere-dock-next-group",
+            PanelAction::NextGroup,
+            groups > 1,
+        ),
+        ("glassmere-close", PanelAction::Close, closable),
     ];
-    // What each item asks of the layout, worked out from the layout as declared.
-    let action = |choice: usize| -> Option<DockAction> {
-        let target = match choice {
-            0 => {
-                let step = 24.0 * layout.floating.len() as f32;
-                DockTarget::Float {
-                    x: 40.0 + step,
-                    y: 40.0 + step,
-                    width: FLOAT_SIZE.0,
-                    height: FLOAT_SIZE.1,
-                }
-            }
-            1 => DockTarget::Window {
-                width: WINDOW_SIZE.0,
-                height: WINDOW_SIZE.1,
-            },
-            2 => DockTarget::Edge {
-                area: DockArea::Main,
-                zone: DockZone::Center,
-            },
-            // "Dock left" and "Dock right" name the sides on screen.
-            3..=6 => DockTarget::Edge {
-                area,
-                zone: [
-                    DockZone::Left,
-                    DockZone::Right,
-                    DockZone::Top,
-                    DockZone::Bottom,
-                ][choice - 3]
-                    .for_layout(rtl),
-            },
-            7 => {
-                let areas = layout.groups_in(area);
-                let current = areas
-                    .iter()
-                    .position(|group| group.iter().any(|id| id.as_str() == panel))?;
-                DockTarget::Group {
-                    anchor: areas[(current + 1) % areas.len()].first()?.clone(),
-                    zone: DockZone::Center,
-                }
-            }
-            _ => return Some(DockAction::Close(panel.to_owned())),
-        };
-        Some(DockAction::Move {
-            panel: panel.to_owned(),
-            target,
-        })
-    };
+    let items = entries.map(|(key, _, enabled)| item(key, enabled));
     ui.spacer_at("$gap", Style::default().grow(1.0));
     let style = Style {
         padding: 6.0,
@@ -667,10 +714,13 @@ fn menu<M: 'static>(
         style,
         Length::Px(220.0),
     );
-    let actions: Vec<Option<DockAction>> = items
+    let actions: Vec<Option<DockAction>> = entries
         .iter()
-        .enumerate()
-        .map(|(choice, item)| if item.enabled { action(choice) } else { None })
+        .map(|(_, kind, enabled)| {
+            enabled
+                .then(|| panel_action(*kind, panel, area, rtl, layout))
+                .flatten()
+        })
         .collect();
     route_menu(ui, actions, sink);
     ui.tooltip(ui.tr("glassmere-dock-options"));

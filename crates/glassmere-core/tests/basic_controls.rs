@@ -6,7 +6,7 @@ use glassmere_core::{
     MonospaceMeasurer, PointerButton, Role, Style, TextEdit, TextWrap, Transition, Ui,
 };
 use glassmere_scene::{Color, Point, Primitive, Rect, Segment, Size};
-use glassmere_widgets::{Collapsible, Progress, Spinner, Switch, UiWidgets};
+use glassmere_widgets::{Collapsible, Progress, Slider, Spinner, Switch, UiWidgets};
 use std::ops::RangeInclusive;
 use std::time::Duration;
 use support::{Driven, act, center, click, misuse_reported, on};
@@ -1105,6 +1105,43 @@ fn a_link_in_right_to_left_text_is_underlined_where_its_text_is_at_the_end_edge(
         node.x + node.width - 3.0,
         "the text ends at the end edge, the right"
     );
+}
+
+#[test]
+fn a_slider_is_280_by_64_unless_its_builder_has_a_style() {
+    let mut context = Context::new();
+    frame_at(&mut context, 0, |ui| {
+        ui.keyed("page", |ui| {
+            ui.column(Style::default(), |ui| {
+                ui.keyed("default", |ui| {
+                    ui.slider("Volume", 5.0, 0.0..=10.0, 1.0, |_| ());
+                });
+                ui.keyed("named", |ui| {
+                    ui.slider_with("Volume", 5.0, 0.0..=10.0, 1.0, |_| ());
+                });
+                ui.keyed("styled", |ui| {
+                    ui.slider_with(
+                        Slider::new("Volume").style(Style {
+                            width: Length::Px(120.0),
+                            height: Length::Px(40.0),
+                            ..Style::button()
+                        }),
+                        5.0,
+                        0.0..=10.0,
+                        1.0,
+                        |_| (),
+                    );
+                });
+            });
+        });
+    });
+    let size = |name| {
+        let slider = bounds(&context, &["page", name]);
+        (slider.width, slider.height)
+    };
+    assert_eq!(size("default"), (280.0, 64.0));
+    assert_eq!(size("named"), (280.0, 64.0));
+    assert_eq!(size("styled"), (120.0, 40.0));
 }
 
 struct Prices {

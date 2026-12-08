@@ -6,11 +6,12 @@
 //! again from the application's state and the calendar's own is not in it.
 
 use super::model::{Month, View, WEEKS};
+use super::{GRID, POPUP};
 use alloc::boxed::Box;
 use alloc::string::String;
 use glassmere_core::kernel::{Control, ControlUpdate, InputCx, NodeRef, PaintCx, WidgetKind};
 use glassmere_core::{CollectionInfo, Date, Key, NodeId, Role, Shortcut, ShortcutKey};
-use glassmere_scene::{Path, Point, Primitive, Rect, Scene, Stroke};
+use glassmere_scene::{Path, Primitive, Rect, Scene, Stroke};
 
 /// The month a calendar grid shows now, from what it kept on `grid`.
 pub(crate) fn view(grid: NodeRef<'_>) -> Option<View> {
@@ -96,9 +97,8 @@ impl CalendarGrid {
     }
 
     /// The date picker whose popup holds the grid.
-    fn field(&self, grid: NodeRef<'_>) -> Option<NodeId> {
-        let field = self.popup.then(|| grid.parent()?.parent()).flatten();
-        field.map(|field| field.id())
+    fn popup_field<'a>(&self, grid: NodeRef<'a>) -> Option<NodeRef<'a>> {
+        self.popup.then(|| grid.parent()?.parent()).flatten()
     }
 
     /// Moves the cursor, and with it the month on show.
@@ -121,8 +121,8 @@ impl CalendarGrid {
         }
         // The calendar of a date picker leaves the pick to the field, which
         // closes it.
-        if let Some(field) = self.field(node) {
-            cx.update(field, ControlUpdate::Date(date));
+        if let Some(field) = self.popup_field(node) {
+            cx.update(field.id(), ControlUpdate::Date(date));
             cx.close_popup();
             return true;
         }
@@ -172,8 +172,7 @@ impl CalendarGrid {
     fn paint_cursor(&self, cx: &PaintCx<'_>, scene: &mut Scene) {
         const WIDTH: f32 = 2.0;
         let grid = cx.this();
-        let field = self.popup.then(|| grid.parent()?.parent()).flatten();
-        let keys = match field {
+        let keys = match self.popup_field(grid) {
             Some(field) => field.focused() && field.popup_open(),
             None => grid.focused(),
         };
@@ -190,25 +189,15 @@ impl CalendarGrid {
             width,
             height,
         } = cell.bounds();
-        let (left, top) = (x + WIDTH / 2.0, y + WIDTH / 2.0);
-        let (right, bottom) = (x + width - WIDTH / 2.0, y + height - WIDTH / 2.0);
-        let radius = (cell.radius() - WIDTH / 2.0)
-            .max(0.0)
-            .min((right - left) / 2.0)
-            .min((bottom - top) / 2.0);
-        let at = |x, y| Point { x, y };
-        let mut outline = Path::new();
-        outline
-            .move_to(at(left + radius, top))
-            .line_to(at(right - radius, top))
-            .quad_to(at(right, top), at(right, top + radius))
-            .line_to(at(right, bottom - radius))
-            .quad_to(at(right, bottom), at(right - radius, bottom))
-            .line_to(at(left + radius, bottom))
-            .quad_to(at(left, bottom), at(left, bottom - radius))
-            .line_to(at(left, top + radius))
-            .quad_to(at(left, top), at(left + radius, top))
-            .close();
+        let outline = Path::rounded_rect(
+            Rect {
+                x: x + WIDTH / 2.0,
+                y: y + WIDTH / 2.0,
+                width: width - WIDTH,
+                height: height - WIDTH,
+            },
+            cell.radius() - WIDTH / 2.0,
+        );
         scene.primitives.push(Primitive::Path {
             path: outline,
             fill: None,
@@ -396,7 +385,7 @@ impl DatePickerField {
     fn grid<'a>(&self, field: NodeRef<'a>) -> Option<NodeRef<'a>> {
         field
             .popup_open()
-            .then(|| field.child("$popup")?.child("$grid"))
+            .then(|| field.child(POPUP)?.child(GRID))
             .flatten()
     }
 }
@@ -463,7 +452,7 @@ fn day_grid(day: NodeRef<'_>) -> Option<NodeRef<'_>> {
 
 /// The grid beside the header a step button is in.
 fn step_grid(button: NodeRef<'_>) -> Option<NodeRef<'_>> {
-    button.parent()?.parent()?.child("$grid")
+    button.parent()?.parent()?.child(GRID)
 }
 
 /// The grid that `find` finds from the node answering, with its widget.

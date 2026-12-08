@@ -5,7 +5,7 @@ use glassmere_core::app::Action as Msg;
 use glassmere_core::{
     Action, Context, Date, Direction, Event, Key, MessageArg, Messages, NodeId, Role, Ui, Weekday,
 };
-use glassmere_scene::{Primitive, Rect, Size};
+use glassmere_scene::{Point, Primitive, Rect, Segment, Size};
 use glassmere_widgets::{Calendar, UiWidgets};
 use support::{Driven, center, click, on};
 
@@ -244,6 +244,43 @@ fn today_is_marked_with_a_dot_whatever_else_the_day_is() {
     let app_before = app(before);
     assert!(disabled(&app_before, day(&app_before, 2, 3)));
     assert_eq!(today_marks(&app_before), ["2026-09-17"]);
+}
+
+/// The ring around the day the keys act on is the rounded rectangle of the
+/// other focus rings, with arcs for corners, half its stroke inside the cell.
+#[test]
+fn the_cursor_ring_is_a_rounded_rectangle_inside_its_cell() {
+    let app = focused(selected(date(2026, 9, 21)));
+    let id = app.context.node(grid(&app)).unwrap().active_descendant;
+    let cell = app.context.node(id.unwrap()).unwrap().bounds;
+    let ring = app
+        .context
+        .scene()
+        .primitives
+        .iter()
+        .find_map(|primitive| match primitive {
+            Primitive::Path { path, .. } => {
+                let mut ends = path.segments().iter().filter_map(|segment| match *segment {
+                    Segment::Move(to)
+                    | Segment::Line(to)
+                    | Segment::Quad(_, to)
+                    | Segment::Cubic(_, _, to) => Some(to),
+                    _ => None,
+                });
+                let inside = |point: Point| {
+                    point.x >= cell.x
+                        && point.x <= cell.x + cell.width
+                        && point.y >= cell.y
+                        && point.y <= cell.y + cell.height
+                };
+                ends.all(inside).then_some(path)
+            }
+            _ => None,
+        })
+        .expect("a ring inside the cursor's day");
+    let segments = ring.segments();
+    assert!(segments.iter().any(|s| matches!(s, Segment::Cubic(..))));
+    assert!(!segments.iter().any(|s| matches!(s, Segment::Quad(..))));
 }
 
 #[test]

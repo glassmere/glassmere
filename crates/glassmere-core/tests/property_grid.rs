@@ -2,11 +2,11 @@ mod support;
 
 use glassmere_core::app::Action as Message;
 use glassmere_core::{
-    Action, Button, Event, Key, NodeId, NumberOptions, PropertyGridOptions, PropertyGridState,
-    PropertyMsg, Role, TextEdit, Ui,
+    Action, Button, Direction, Event, Key, NodeId, NumberOptions, PropertyGridOptions,
+    PropertyGridState, PropertyMsg, Role, TextEdit, Ui,
 };
 use glassmere_scene::{Color, Point, Size};
-use support::{Driven, act, misuse_reported};
+use support::{Driven, act, misuse_reported, shows};
 
 const ROOT: Size = Size::new(640.0, 900.0);
 
@@ -1136,4 +1136,18 @@ fn optional_before_a_group_is_a_programming_error() {
         &driven.context,
         "PropertyGrid::optional was not followed by a row"
     ));
+}
+
+#[test]
+fn a_collapsed_group_points_its_mark_toward_its_rows_in_both_directions() {
+    for (direction, mark) in [
+        (Direction::Ltr, "\u{25b8}  Group 0"),
+        (Direction::Rtl, "\u{25c2}  Group 0"),
+    ] {
+        let mut driven = Driven::new(ROOT, settings(), grouped_view);
+        driven.context.set_direction(direction);
+        driven.state_mut().grid.collapsed.insert("Group 0".into());
+        driven.frame();
+        assert!(shows(&driven.context, mark), "{direction:?}: {mark}");
+    }
 }

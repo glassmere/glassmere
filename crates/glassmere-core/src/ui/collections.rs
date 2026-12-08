@@ -125,7 +125,7 @@ impl<Msg: 'static> Ui<'_, Msg> {
         self.tree_view_with(model, state, options, on, |ui, model, index, _| {
             let prefix = match model.expanded(index) {
                 Some(true) => "▾",
-                Some(false) => "▸",
+                Some(false) => super::controls::forward_mark(ui.context.direction()),
                 None => " ",
             };
             let Some(icon) = model.icon(index) else {
