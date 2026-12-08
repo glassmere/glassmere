@@ -453,6 +453,16 @@ fn graphemes_words_lines_and_sticky_columns_move_as_editors_do() {
 }
 
 #[test]
+fn a_move_of_a_huge_number_of_lines_stops_at_the_ends() {
+    let mut document = TextDocument::from_text("a\nb\nc");
+    document.set_selection(2, 2);
+    document.move_cursors(Motion::Lines(isize::MAX), false);
+    assert_eq!(document.primary().cursor, document.len_chars());
+    document.move_cursors(Motion::Lines(isize::MIN), false);
+    assert_eq!(document.primary().cursor, 0);
+}
+
+#[test]
 fn several_cursors_edit_together_and_undo_as_one() {
     let mut document = TextDocument::from_text("a1\na2\na3");
     document.set_selection(0, 1);

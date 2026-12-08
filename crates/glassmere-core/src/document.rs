@@ -935,7 +935,7 @@ impl TextDocument {
         let vertical = |lines: isize, goal: &mut Option<usize>| {
             let column = *goal.get_or_insert_with(|| self.display_column(&self.line(line)[..byte]));
             let last = self.len_lines() as isize - 1;
-            let target = line as isize + lines;
+            let target = (line as isize).saturating_add(lines);
             if target < 0 {
                 return 0;
             }
