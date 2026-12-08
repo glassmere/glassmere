@@ -663,10 +663,14 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// it: the same font system the host draws with, so a control you paint
     /// yourself can size itself to its label with no table of glyph widths.
     ///
-    /// ```ignore
+    /// ```
+    /// use glassmere_scene::Size;
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
     /// let style = ui.text_style();
     /// let label = ui.measure_text("Save changes", &style);
     /// let size = Size::new(label.width + 24.0, label.height + 12.0);
+    /// # });
     /// ```
     ///
     /// Shaping costs time, so measure once and keep the answer when the text
@@ -945,12 +949,19 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// fixes that. A helper of the application's that declares widgets can be
     /// `#[track_caller]`, so its widgets are told apart by where it is called.
     ///
-    /// ```ignore
+    /// ```
+    /// use glassmere_core::Style;
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # struct Pane { id: u32, title: String }
+    /// # let panes = [Pane { id: 1, title: "Inbox".into() }, Pane { id: 2, title: "Sent".into() }];
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
     /// for pane in &panes {
     ///     ui.keyed(pane.id.to_string(), |ui| {
     ///         ui.column(Style::default(), |ui| ui.label(&pane.title));
     ///     });
     /// }
+    /// # });
     /// ```
     ///
     /// The name is scoped to the parent, and two siblings may not share one.
@@ -1025,6 +1036,21 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// A button. `ui.button("Save")` is the whole of it, and
     /// [`Button::new`] carries a style, a disabled state, and with
     /// [`Button::on_click`] the message a click sends.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glassmere_core::{Button, Style};
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # #[derive(Clone)]
+    /// # enum Msg { Save }
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| ui.map(|_: Msg| (), |ui| {
+    /// ui.button("Save");
+    /// ui.button(Button::new("Save").style(Style::button()).on_click(Msg::Save));
+    /// ui.button(Button::new("Delete").enabled(false));
+    /// # }));
+    /// ```
     #[track_caller]
     pub fn button(&mut self, button: impl Into<Button<M>>) -> Response<'a> {
         let button = button.into();

@@ -18,6 +18,22 @@ impl<M: 'static> Ui<'_, M> {
     /// release build leaves the later one out and reports a
     /// [`DiagnosticKind::Misuse`](crate::DiagnosticKind::Misuse)
     /// diagnostic.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glassmere_core::DialogOptions;
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # #[derive(Clone)]
+    /// # enum Msg { Confirm(bool) }
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| ui.map(|_: Msg| (), |ui| {
+    /// let open = true;
+    /// ui.dialog("confirm", open, DialogOptions::new("Discard changes?"), Msg::Confirm, |ui| {
+    ///     ui.label("Unsaved edits are lost.");
+    /// });
+    /// # }));
+    /// ```
     #[track_caller]
     pub fn dialog(
         &mut self,

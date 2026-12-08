@@ -126,6 +126,20 @@ impl<'a, M: 'static> Ui<'a, M> {
 
     /// A single-line text field showing `value`: an edit sends
     /// `on_change(text)`, and Enter what [`TextInput::on_submit`] names.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glassmere_core::TextInput;
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # #[derive(Clone)]
+    /// # enum Msg { Name(String), Submit }
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| ui.map(|_: Msg| (), |ui| {
+    /// ui.text_input("Name", "Ada", Msg::Name);
+    /// ui.text_input(TextInput::new("Search").placeholder("Type to filter").on_submit(Msg::Submit), "", Msg::Name);
+    /// # }));
+    /// ```
     #[track_caller]
     pub fn text_input(
         &mut self,

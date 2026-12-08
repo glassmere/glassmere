@@ -265,6 +265,22 @@ impl<M: 'static> Ui<'_, M> {
     /// parent to anchor to. A release build leaves the popover out and
     /// reports a [`DiagnosticKind::Misuse`](crate::DiagnosticKind::Misuse)
     /// diagnostic.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glassmere_core::PopoverOptions;
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # #[derive(Clone)]
+    /// # enum Msg { Menu(bool) }
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| ui.map(|_: Msg| (), |ui| {
+    /// ui.button("Options");
+    /// ui.popover(true, PopoverOptions::default(), Msg::Menu, |ui| {
+    ///     ui.label("Sort by name");
+    /// });
+    /// # }));
+    /// ```
     #[track_caller]
     pub fn popover(
         &mut self,

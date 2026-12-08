@@ -46,6 +46,24 @@ impl<Msg: 'static> Ui<'_, Msg> {
     /// has not one entry per row. A release build leaves the list out and
     /// reports a [`DiagnosticKind::Misuse`](crate::DiagnosticKind::Misuse)
     /// diagnostic.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glassmere_core::{GridMsg, ItemId, ListState, TreeItem, TreeModel, VirtualListOptions};
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # #[derive(Clone)]
+    /// # enum Msg { Rows(GridMsg) }
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| ui.map(|_: Msg| (), |ui| {
+    /// let model = TreeModel::new(vec![
+    ///     TreeItem::new(ItemId(1), "Inbox"),
+    ///     TreeItem::new(ItemId(2), "Sent"),
+    /// ]).unwrap();
+    /// let state = ListState::default();
+    /// ui.virtual_list(&model, &state, VirtualListOptions::default(), Msg::Rows);
+    /// # }));
+    /// ```
     #[track_caller]
     pub fn virtual_list(
         &mut self,
