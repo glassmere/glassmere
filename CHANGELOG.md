@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-An entry marked (breaking) needs an edit in code that compiled against 0.1.9, and [MIGRATION.md](MIGRATION.md) has the edit. What changed without a compile error is in its section 7.
+An entry marked (breaking) needs an edit in code that compiled against 0.1.9, and [MIGRATION.md](MIGRATION.md) has the edit. A new field of a struct that is built with `..Default::default()` is not marked in its Added entry: it breaks only a struct literal that names every field, and section 2 of MIGRATION.md lists the fields 0.2 adds. What changed without a compile error is in its section 7.
 
 ### Added
 
