@@ -292,12 +292,7 @@ impl WindowState {
             .into_iter()
             .find(wgpu::TextureFormat::is_srgb)
             .ok_or_else(|| RunError::Graphics("No sRGB surface format".into()))?;
-        let mode = options.present_mode.mode();
-        config.present_mode = if capabilities.present_modes.contains(&mode) {
-            mode
-        } else {
-            wgpu::PresentMode::Fifo
-        };
+        config.present_mode = options.present_mode.among(&capabilities.present_modes);
         config.desired_maximum_frame_latency = options.maximum_frame_latency.max(1);
         surface.configure(&device, &config);
         startup_stage("presentation_buffers");

@@ -104,11 +104,21 @@ pub enum GpuPresentMode {
 }
 
 impl GpuPresentMode {
-    pub(crate) fn mode(self) -> wgpu::PresentMode {
+    fn mode(self) -> wgpu::PresentMode {
         match self {
             Self::Fifo => wgpu::PresentMode::Fifo,
             Self::Mailbox => wgpu::PresentMode::Mailbox,
             Self::Immediate => wgpu::PresentMode::Immediate,
+        }
+    }
+
+    /// The mode if the surface offers it, else `Fifo`.
+    pub(crate) fn among(self, offered: &[wgpu::PresentMode]) -> wgpu::PresentMode {
+        let mode = self.mode();
+        if offered.contains(&mode) {
+            mode
+        } else {
+            wgpu::PresentMode::Fifo
         }
     }
 }
@@ -373,6 +383,16 @@ mod tests {
         assert_eq!(
             GpuPresentMode::Immediate.mode(),
             wgpu::PresentMode::Immediate
+        );
+        // A mode the surface lacks gives way to the one every surface has.
+        let offered = [wgpu::PresentMode::Fifo, wgpu::PresentMode::Mailbox];
+        assert_eq!(
+            GpuPresentMode::Mailbox.among(&offered),
+            wgpu::PresentMode::Mailbox
+        );
+        assert_eq!(
+            GpuPresentMode::Immediate.among(&offered),
+            wgpu::PresentMode::Fifo
         );
     }
 
