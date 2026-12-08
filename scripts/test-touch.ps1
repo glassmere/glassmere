@@ -1,9 +1,10 @@
-param([string]$Executable = 'target/debug/examples/controls.exe', [string]$Gestures = 'target/debug/examples/gestures.exe')
+param([string]$Executable = 'target/debug/examples/controls.exe', [string]$Gestures = 'target/debug/examples/gestures.exe', [switch]$AllowSkip)
 # Drives the controls gallery with injected touch input: a tap, a slider drag
 # and a swipe with inertia; then the gestures example with two fingers: a pinch,
 # and two sliders at once. The input is real and lands on whatever is on
 # screen, so every gesture first checks that its point belongs to the example's
-# window and skips otherwise.
+# window. A covered window fails the run; -AllowSkip makes it print SKIP and
+# end with exit code 0 instead.
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
@@ -112,6 +113,12 @@ function Center($Element) {
     return @([int]($rect.X + $rect.Width / 2), [int]($rect.Y + $rect.Height / 2), $rect)
 }
 
+# A covered window means the gesture was not made: fail, unless -AllowSkip.
+function Skip-Covered {
+    if (-not $AllowSkip) { throw 'FAILED the window is covered (-AllowSkip makes this a SKIP)' }
+    Write-Output 'SKIP: the window is covered'
+}
+
 function Open-Example([string]$Path, [string]$Title) {
     $info = New-Object System.Diagnostics.ProcessStartInfo
     $info.FileName = (Resolve-Path -LiteralPath $Path).Path
@@ -119,6 +126,7 @@ function Open-Example([string]$Path, [string]$Title) {
     # Diagnostics on stderr would end a PowerShell job that runs this script.
     $info.RedirectStandardError = $true
     $process = [System.Diagnostics.Process]::Start($info)
+    $errors = $process.StandardError.ReadToEndAsync()
     $processCondition = New-Object System.Windows.Automation.PropertyCondition -ArgumentList @(
         [System.Windows.Automation.AutomationElement]::ProcessIdProperty, [int]$process.Id)
     $titleCondition = New-Object System.Windows.Automation.PropertyCondition -ArgumentList @(
@@ -136,7 +144,7 @@ function Open-Example([string]$Path, [string]$Title) {
     # right. HWND_TOPMOST, without moving, sizing or activating.
     $null = [TouchNative]::SetWindowPos($handle, [IntPtr](-1), 0, 0, 0, 0, 0x0013)
     Start-Sleep -Milliseconds 800
-    return @($process, $window, $handle)
+    return @($process, $window, $handle, $errors)
 }
 function Find-Label($Root, [string]$Pattern) {
     $all = $Root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
@@ -144,11 +152,11 @@ function Find-Label($Root, [string]$Pattern) {
     return ''
 }
 
-$probe, $window, $handle = Open-Example $Executable 'Glassmere / Text and controls'
+$probe, $window, $handle, $errors = Open-Example $Executable 'Glassmere / Text and controls'
 try {
     $check = Wait-Element $window 'Notifications'
     $x, $y, $null = Center $check
-    if (-not [TouchNative]::Owns($handle, $x, $y)) { Write-Output 'SKIP: the window is covered'; return }
+    if (-not [TouchNative]::Owns($handle, $x, $y)) { Skip-Covered; return }
     $before = Find-State $window
     [TouchNative]::Stroke($x, $y, $x + 2, $y + 1, 2, 20)
     Start-Sleep -Milliseconds 700
@@ -158,7 +166,7 @@ try {
 
     $slider = Wait-Element $window 'Volume'
     $x, $y, $rect = Center $slider
-    if (-not [TouchNative]::Owns($handle, $x, $y)) { Write-Output 'SKIP: the window is covered'; return }
+    if (-not [TouchNative]::Owns($handle, $x, $y)) { Skip-Covered; return }
     [TouchNative]::Stroke($x, $y, [int]($rect.X + $rect.Width * 0.9), $y, 10, 15)
     Start-Sleep -Milliseconds 700
     $after = Find-State $window
@@ -170,7 +178,7 @@ try {
     $top = $rect.Y
     $sx = [int]($window.Current.BoundingRectangle.X + $window.Current.BoundingRectangle.Width / 2)
     $sy = [int]($window.Current.BoundingRectangle.Y + $window.Current.BoundingRectangle.Height * 0.7)
-    if (-not [TouchNative]::Owns($handle, $sx, $sy)) { Write-Output 'SKIP: the window is covered'; return }
+    if (-not [TouchNative]::Owns($handle, $sx, $sy)) { Skip-Covered; return }
     # A short, gentle swipe, so that the page does not reach its end before the
     # inertia has shown: 40 physical pixels, then whatever the fling adds.
     [TouchNative]::Stroke($sx, $sy, $sx, $sy - 40, 8, 10)
@@ -187,14 +195,16 @@ try {
     if ($state -ne $after) { throw "The swipe pressed something: '$after' became '$state'" }
 } finally {
     if (-not $probe.HasExited) { $probe.Kill() }
+    $probe.WaitForExit()
+    if ($errors.Result) { Write-Output $errors.Result }
 }
 
-$probe, $window, $handle = Open-Example $Gestures 'Glassmere / Gestures'
+$probe, $window, $handle, $errors = Open-Example $Gestures 'Glassmere / Gestures'
 try {
     $photo = Wait-Element $window 'Hills at dusk'
     $x, $y, $null = Center $photo
     if (-not ([TouchNative]::Owns($handle, $x - 100, $y) -and [TouchNative]::Owns($handle, $x + 100, $y))) {
-        Write-Output 'SKIP: the window is covered'; return
+        Skip-Covered; return
     }
     # Two fingers from 80 px apart to 160 px apart, about the photo's centre.
     [TouchNative]::Pair($x - 40, $y, $x - 80, $y, $x + 40, $y, $x + 80, $y, 10, 15)
@@ -210,7 +220,7 @@ try {
     $lx, $ly, $lrect = Center $left
     $rx, $ry, $rrect = Center $right
     if (-not ([TouchNative]::Owns($handle, $lx, $ly) -and [TouchNative]::Owns($handle, $rx, $ry))) {
-        Write-Output 'SKIP: the window is covered'; return
+        Skip-Covered; return
     }
     [TouchNative]::Pair($lx, $ly, [int]($lrect.X + $lrect.Width * 0.1), $ly, $rx, $ry, [int]($rrect.X + $rrect.Width * 0.9), $ry, 10, 15)
     Start-Sleep -Milliseconds 600
@@ -221,4 +231,6 @@ try {
     Write-Output 'TOUCH_OK'
 } finally {
     if (-not $probe.HasExited) { $probe.Kill() }
+    $probe.WaitForExit()
+    if ($errors.Result) { Write-Output $errors.Result }
 }
