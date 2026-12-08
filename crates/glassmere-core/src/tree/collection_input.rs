@@ -329,7 +329,7 @@ impl Context {
                 let id = self.hit_test(point)?;
                 let node = &self.nodes[&id];
                 if node.kind == Kind::CollectionRow && node.enabled {
-                    let owner = node.parent.unwrap();
+                    let owner = node.parent?;
                     // The cell comes into view when chosen, which a finger
                     // that may be starting a pan must not do yet.
                     if !self.touch.touching {
@@ -423,7 +423,7 @@ impl Context {
                 }
             })
         {
-            let owner = node.parent.unwrap();
+            let owner = node.parent?;
             self.pointer.captured = None;
             return Some(self.collection_queue(
                 owner,
