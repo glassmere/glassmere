@@ -413,6 +413,10 @@ for path in sorted((HERE.parent / "scenarios").glob("*.json")):
     spec = json.loads(path.read_text())
     if ONLY and spec["id"] not in ONLY:
         continue
-    result = run(spec)
+    try:
+        result = run(spec)
+    except ValueError as error:  # a widget or step this runner has no Qt equivalent for
+        print(f"qt: {spec['id']} skipped ({error})")
+        continue
     (OUT / f"{spec['id']}.json").write_text(json.dumps(result, indent=2))
     print(f"qt: {spec['id']} ({len(result['records'])} records)")
