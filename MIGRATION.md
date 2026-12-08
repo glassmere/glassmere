@@ -104,6 +104,7 @@ You will meet this in a custom host, a test that fakes what a host reports, or a
 - **`glassmere`:** `CollectionInfo`, `DockLayoutError`, `DragInfo`, `FrameDiagnostic`, `FrameStats`, `GestureResponse`, `GraphNode`, `MemoryReport`, `NodeDetails`, `NodeSnapshot`, `Pen`, `ResolvedText`, `RichEditorResponse`, `StyleSheetError`, `Swipe`, `WidgetInput`.
 - **Renderers:** `CustomDraw`, `DriverMemory`, `GpuPassTime`, `GpuProfile`, `MemoryStats` and `RenderStats` in `glassmere-render-wgpu`; `CpuStats` in `glassmere-render-cpu`.
 - **Tooling:** `EventRecord`, `FrameRecord`, `InspectedNode`, `InspectorResponse` and `LayerRow` in `glassmere-devtools`; `FluentError` in `glassmere-fluent`.
+- **Parsers:** `MarkupError` in `glassmere-markup`; `SvgPathError` in `glassmere-scene`.
 
 To test code that takes one of these, get it from `glassmere-testing`'s `Harness` (`Harness::stats` gives a `FrameStats`, and `Harness::context().snapshots()` the `NodeSnapshot`s) rather than constructing it.
 
@@ -288,7 +289,7 @@ fn set_cell(&mut self, row: usize, column: usize, value: CellValue) -> Result<()
 }
 ```
 
-`GridState::refuse_edit` still takes the text, so pass it `error.to_string()`. The errors that already had a type are as they were: `StyleSheetError`, `DockLayoutError` and `FluentError`. `MarkupError` and `SvgPathError` are now `#[non_exhaustive]` structs: read `line`, `column`, `offset` and `message` as before, but a struct literal or a pattern without `..` no longer compiles outside their crate. `SvgPathError` implements `core::error::Error`, so it is an error without `std` too, and a `ModelError` prints what is wrong instead of its variant. `Context::set_image_file` and `Context::set_watched_file` take the failure as text, which a host builds with `to_string()` from whatever failed, and are unchanged.
+`GridState::refuse_edit` still takes the text, so pass it `error.to_string()`. The errors that already had a type are as they were: `StyleSheetError`, `DockLayoutError` and `FluentError`. `MarkupError` and `SvgPathError` are now `#[non_exhaustive]` structs: read `line`, `column` and `message` of the first and `offset` and `message` of the second as before, but a struct literal or a pattern without `..` no longer compiles outside their crate (see [3](#3-structs-the-framework-fills-in-cannot-be-built)). `SvgPathError` implements `core::error::Error`, so it is an error without `std` too, and a `ModelError` prints what is wrong instead of its variant. `Context::set_image_file` and `Context::set_watched_file` take the failure as text, which a host builds with `to_string()` from whatever failed, and are unchanged.
 
 ## 12. Pointer events carry the button and the modifiers
 
