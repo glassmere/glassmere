@@ -241,6 +241,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The `bench` example, which makes the table of `docs/performance.md`, moved from `glassmere-core` to `glassmere-bench` (`cargo run -p glassmere-bench --example bench --release`) and runs on the benchmark crate's table, outline, source and wall apps, which it had written a second time; its phases and counters are the same. It warns on a debug build.
 - `LiveMarkup` says so over the view when its file is not UTF-8 text (a UTF-16 save from Notepad or PowerShell), and keeps the last good version; it showed nothing new and no message.
 - A scene that needs more vertices than the device's largest buffer holds (`max_buffer_size`) drew with a failed buffer creation. The wgpu renderer keeps what fits, in painter's order, and drops the draws past it.
+- The software renderer's stroke culling reached out twice the width, so a mitred corner of a stroke with a `miter_limit` over 4 was cut where its tip crossed the edge of the frame or of the damaged region. It reaches out by the miter limit.
+- A panic inside `CpuRenderer::render_damaged`, caught by the host, left the renderer sure that its target held the last picture, so the next damage-only frame painted its region over a blank buffer. That frame is painted whole.
 
 ## [0.1.9] - 2026-11-29
 
