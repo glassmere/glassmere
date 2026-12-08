@@ -22,4 +22,4 @@ std = []
 
 [dependencies]
 unicode-segmentation.workspace = true
-libm = "0.2"
+libm.workspace = true
