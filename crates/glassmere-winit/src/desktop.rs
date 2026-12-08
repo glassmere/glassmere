@@ -87,7 +87,12 @@ pub(crate) fn run_single(
     crate::platform::wake_on_menu_events(wake.clone());
     diagnostics::checkpoint("event_loop", None);
     let graphics = options.graphics.clone();
-    let mut desktop = Desktop::new(proxy, wake, Arc::new(AtomicU64::new(FIRST_EXTRA_KEY)), graphics);
+    let mut desktop = Desktop::new(
+        proxy,
+        wake,
+        Arc::new(AtomicU64::new(FIRST_EXTRA_KEY)),
+        graphics,
+    );
     if hosting.is_some() {
         desktop.app_windows.insert(MAIN, MAIN_KEY);
     }
