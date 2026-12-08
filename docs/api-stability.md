@@ -44,6 +44,10 @@ Whether an addition breaks an application depends on how the application uses th
 
 A few signatures name types of crates the framework builds on: `wgpu` (`Renderer::new`, `Renderer::render` and `CustomDraw` take or carry its `Device`, `Queue`, `TextureFormat`, `TextureView` and `RenderPass`), `cosmic-text` (`glassmere-text` re-exports the whole crate as `glassmere_text::cosmic_text`) and `bitflags` (`Dirty` implements `bitflags::Flags`, and `Dirty::iter` returns its iterator). Those types follow their own crates' versions, not this one's, so a release that moves to a new major version of any of them is a breaking release here, as 0.2 was for wgpu 30.
 
+## Text the test harness prints
+
+The text of `Harness::snapshot_tree`, `snapshot_layout`, `snapshot_accessibility` and `snapshot_scene`, and the CSV header of `FrameRecord::CSV_HEADER`, are outside the signature snapshot, and a release may add to them: a field a node or a primitive did not show before, a column at the end of the header. A snapshot file that holds one changes then. Regenerate it with `UPDATE_SNAPSHOTS=1`, read the diff, and compare a CSV by column name, not by position. The changelog names such a change under Changed.
+
 ## Deprecation
 
 Nothing is removed without a release that still has it, marked `#[deprecated]` with the replacement named in the message. A deprecated item keeps working until the next minor version at the earliest, and the release notes say what to write instead.

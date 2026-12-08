@@ -181,3 +181,29 @@ fn tree_snapshots_name_unkeyed_widgets_by_place_not_source_line() {
         "{tree}"
     );
 }
+
+#[test]
+fn a_key_with_a_slash_does_not_indent_the_node() {
+    let harness = Harness::app(
+        Size::new(200.0, 200.0),
+        Static(|ui: &mut Ui<'_>| {
+            ui.keyed("a/b", |ui| ui.label("first"));
+        }),
+    );
+    let tree = harness.snapshot_tree();
+    assert!(tree.starts_with("a/b Label"), "{tree}");
+}
+
+#[test]
+fn a_snapshot_that_cannot_be_written_names_the_path() {
+    let dir = std::env::temp_dir().join(format!("glassmere-testing-write-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("file");
+    std::fs::write(&file, "").unwrap();
+    // A directory cannot be made below a file.
+    let below = file.join("snapshots");
+    let result = std::panic::catch_unwind(|| assert_snapshot(&below, "sample", "text"));
+    let message = *result.unwrap_err().downcast::<String>().unwrap();
+    assert!(message.contains(&*below.to_string_lossy()), "{message}");
+    std::fs::remove_dir_all(dir).unwrap();
+}

@@ -56,15 +56,7 @@ fn app(value: f64) -> Harness<Page> {
 
 /// The middle of the dial, in window coordinates.
 fn centre(harness: &Harness<Page>) -> Point {
-    let bounds = harness
-        .context()
-        .node(harness.find(&["page", "dial"]))
-        .expect("the dial")
-        .bounds;
-    Point {
-        x: bounds.x + bounds.width / 2.0,
-        y: bounds.y + bounds.height / 2.0,
-    }
+    harness.center(harness.find(&["page", "dial"]))
 }
 
 #[test]

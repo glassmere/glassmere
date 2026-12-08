@@ -99,27 +99,15 @@ fn harness() -> Harness<Areas> {
     )
 }
 
-fn centre(harness: &Harness<Areas>, path: &[&str]) -> Point {
-    let bounds = harness
-        .context()
-        .node(harness.find(path))
-        .expect("a declared node")
-        .bounds;
-    Point {
-        x: bounds.x + bounds.width / 2.0,
-        y: bounds.y + bounds.height / 2.0,
-    }
-}
-
 #[test]
 fn a_custom_widgets_pointer_events_arrive_as_messages_in_its_own_coordinates() {
     let mut harness = harness();
     harness.run();
     let pad = harness.find(&["pad"]);
-    let bounds = harness.context().node(pad).unwrap().bounds;
+    let bounds = harness.bounds(pad);
     let stats = harness.click(pad);
     assert!(stats.declared, "a message declares the view");
-    let at = centre(&harness, &["pad"]);
+    let at = harness.center(harness.find(&["pad"]));
     let local = Point {
         x: at.x - bounds.x,
         y: at.y - bounds.y,
@@ -155,7 +143,7 @@ fn a_disabled_custom_widget_sends_nothing() {
 fn a_gesture_area_sends_its_gesture_as_a_message() {
     let mut harness = harness();
     harness.run();
-    let start = centre(&harness, &["canvas"]);
+    let start = harness.center(harness.find(&["canvas"]));
     let touch = |harness: &mut Harness<Areas>, phase, position| {
         harness.event(Event::Touch {
             id: 1,
@@ -197,7 +185,7 @@ fn a_gesture_area_sends_its_gesture_as_a_message() {
 fn a_drop_on_a_target_sends_the_payload() {
     let mut harness = harness();
     harness.run();
-    let position = centre(&harness, &["bin"]);
+    let position = harness.center(harness.find(&["bin"]));
     let accepted = harness.event(Event::DropAt {
         position,
         payload: DragPayload::Text("hello".into()),

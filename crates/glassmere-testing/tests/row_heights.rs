@@ -7,7 +7,7 @@ use glassmere_core::{
     ListModel, ListState, NodeId, RowHeights, SortDirection, TreeItem, TreeModel, Ui,
     VirtualListOptions,
 };
-use glassmere_scene::{Point, Rect, Size};
+use glassmere_scene::{Point, Size};
 use glassmere_testing::Harness;
 use std::cell::Cell;
 
@@ -150,10 +150,6 @@ fn list(harness: &Harness<Lists>) -> NodeId {
     harness.find(&["list"])
 }
 
-fn bounds(harness: &Harness<Lists>, id: NodeId) -> Rect {
-    harness.context().node(id).unwrap().bounds
-}
-
 fn row(harness: &Harness<Lists>, index: usize) -> Option<NodeId> {
     harness.context().find(&["list", &format!("item-{index}")])
 }
@@ -175,9 +171,9 @@ fn selected(harness: &Harness<Lists>) -> Option<ItemId> {
 #[test]
 fn rows_lay_out_at_the_offsets_their_heights_add_up_to() {
     let harness = lists(Mixed::new(1000));
-    let top = bounds(&harness, list(&harness)).y;
+    let top = harness.bounds(list(&harness)).y;
     for index in 0..9 {
-        let shown = bounds(&harness, row(&harness, index).expect("in the viewport"));
+        let shown = harness.bounds(row(&harness, index).expect("in the viewport"));
         assert_eq!(
             shown.y - top,
             top_of(harness.state().model.heights(), index)
@@ -233,8 +229,8 @@ fn selecting_a_far_row_scrolls_it_into_view() {
     select(&mut harness, 5000);
     let heights = harness.state().model.heights();
     let (first, last) = (top_of(heights, 5000), top_of(heights, 5001));
-    let shown = bounds(&harness, row(&harness, 5000).expect("revealed"));
-    let view = bounds(&harness, list(&harness));
+    let shown = harness.bounds(row(&harness, 5000).expect("revealed"));
+    let view = harness.bounds(list(&harness));
     assert!(shown.y >= view.y && shown.y + shown.height <= view.y + view.height + 0.5);
     // Revealed at the bottom edge, from where it was above the view.
     assert_eq!(offset(&harness), last - VIEW);
@@ -269,8 +265,8 @@ fn page_keys_move_by_the_viewport() {
         assert_eq!(selected(&harness), Some(ItemId(target as u64)));
         // The selected row is one view further down, and in sight.
         assert!(top_of(heights, target) >= top_of(heights, from) + VIEW - 80.0);
-        let shown = bounds(&harness, row(&harness, target).unwrap());
-        let view = bounds(&harness, owner);
+        let shown = harness.bounds(row(&harness, target).unwrap());
+        let view = harness.bounds(owner);
         assert!(shown.y >= view.y && shown.y + shown.height <= view.y + view.height + 0.5);
         from = target;
     }
@@ -327,7 +323,7 @@ fn a_model_of_100_000_rows_declares_only_the_viewport() {
 #[test]
 fn patching_a_height_moves_the_rows_below_it() {
     let mut harness = lists(Mixed::new(1000));
-    let before = bounds(&harness, row(&harness, 4).unwrap()).y;
+    let before = harness.bounds(row(&harness, 4).unwrap()).y;
     let maximum = |harness: &Harness<Lists>| {
         harness
             .context()
@@ -342,14 +338,14 @@ fn patching_a_height_moves_the_rows_below_it() {
     let heights = harness.app_mut().model.heights.as_mut().unwrap();
     heights.set(1, Some(100.0));
     harness.run();
-    assert_eq!(bounds(&harness, row(&harness, 1).unwrap()).height, 100.0);
-    assert_eq!(bounds(&harness, row(&harness, 4).unwrap()).y, before + 70.0);
+    assert_eq!(harness.bounds(row(&harness, 1).unwrap()).height, 100.0);
+    assert_eq!(harness.bounds(row(&harness, 4).unwrap()).y, before + 70.0);
     assert_eq!(maximum(&harness), was + 70.0);
 
     let heights = harness.app_mut().model.heights.as_mut().unwrap();
     heights.set(1, None);
     harness.run();
-    assert_eq!(bounds(&harness, row(&harness, 4).unwrap()).y, before);
+    assert_eq!(harness.bounds(row(&harness, 4).unwrap()).y, before);
     assert_eq!(maximum(&harness), was);
 }
 

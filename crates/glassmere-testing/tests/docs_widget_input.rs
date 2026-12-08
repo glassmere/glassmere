@@ -1,10 +1,9 @@
 //! What `WidgetInput` tells a widget of the application's own as it is built:
 //! its size, and when it is hovered, pressed, focused and enabled.
 use glassmere_core::{
-    App, CustomWidget, Effects, Event, Key, NodeId, Role, Semantics, Style, Ui, WidgetBuilder,
-    WidgetInput,
+    App, CustomWidget, Effects, Event, Key, Role, Semantics, Style, Ui, WidgetBuilder, WidgetInput,
 };
-use glassmere_scene::{Point, Size};
+use glassmere_scene::Size;
 use glassmere_testing::Harness;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -71,14 +70,6 @@ fn last(ui: &Harness<Probe>) -> WidgetInput {
     ui.state().seen.borrow().last().cloned().expect("built")
 }
 
-fn middle(ui: &Harness<Probe>, node: NodeId) -> Point {
-    let b = ui.context().node(node).unwrap().bounds;
-    Point {
-        x: b.x + b.width / 2.0,
-        y: b.y + b.height / 2.0,
-    }
-}
-
 #[test]
 fn the_size_is_zero_the_frame_the_widget_appears_and_what_it_was_laid_out_at_after() {
     let mut ui = probe(Role::Button, true, false);
@@ -94,7 +85,7 @@ fn a_pressed_role_is_hovered_pressed_and_focused_by_the_pointer() {
     let mut ui = probe(Role::Button, false, false);
     let node = ui.by_label("Probe");
     assert!(!last(&ui).hovered && !last(&ui).pressed && !last(&ui).focused);
-    ui.event(Event::pointer_moved(middle(&ui, node)));
+    ui.event(Event::pointer_moved(ui.center(node)));
     ui.run();
     assert!(last(&ui).hovered && !last(&ui).pressed);
     ui.event(Event::pointer_down());
@@ -124,7 +115,7 @@ fn focus_and_the_keyboard_press_are_told_to_a_focusable_widget() {
 fn a_widget_that_takes_no_pointer_is_never_hovered() {
     let mut ui = probe(Role::Image, false, false);
     let node = ui.by_label("Probe");
-    ui.event(Event::pointer_moved(middle(&ui, node)));
+    ui.event(Event::pointer_moved(ui.center(node)));
     ui.run();
     ui.event(Event::pointer_down());
     ui.run();
@@ -133,7 +124,7 @@ fn a_widget_that_takes_no_pointer_is_never_hovered() {
     // Focusable semantics make it take the pointer.
     let mut ui = probe(Role::Image, true, false);
     let node = ui.by_label("Probe");
-    ui.event(Event::pointer_moved(middle(&ui, node)));
+    ui.event(Event::pointer_moved(ui.center(node)));
     ui.run();
     assert!(last(&ui).hovered);
 }
