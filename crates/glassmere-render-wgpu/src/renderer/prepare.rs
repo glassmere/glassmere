@@ -79,6 +79,7 @@ impl Renderer {
         queue: &wgpu::Queue,
         rec: &mut Recording,
     ) {
+        fit_buffers(rec, device.limits().max_buffer_size);
         // Last in the buffer, at the corners of the target: the canvas blit.
         self.blit = rec.vertices.len() as u32;
         rec.vertices.extend(UNIT_QUAD.map(|[u, v]| Vertex {
@@ -88,34 +89,24 @@ impl Renderer {
             color: [0.0, 0.0, 0.0, 1.0],
             radius: 0.0,
         }));
-        let bytes = bytemuck::cast_slice(&rec.vertices);
-        if !bytes.is_empty() {
-            if bytes.len() as u64 > self.stats.quad_buffer_bytes {
-                let capacity = (bytes.len() as u64).next_power_of_two().max(256);
-                self.quad_buffer = Some(device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("glassmere retained quad vertices"),
-                    size: capacity,
-                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                }));
-                self.stats.quad_buffer_bytes = capacity;
-                self.stats.quad_buffer_allocations += 1;
-            }
-            queue.write_buffer(self.quad_buffer.as_ref().unwrap(), 0, bytes);
+        if upload(
+            device,
+            queue,
+            "glassmere retained quad vertices",
+            &mut self.quad_buffer,
+            &mut self.stats.quad_buffer_bytes,
+            bytemuck::cast_slice(&rec.vertices),
+        ) {
+            self.stats.quad_buffer_allocations += 1;
         }
-        let bytes = bytemuck::cast_slice(&rec.image_vertices);
-        if !bytes.is_empty() {
-            if bytes.len() as u64 > self.image_buffer_bytes {
-                self.image_buffer_bytes = (bytes.len() as u64).next_power_of_two();
-                self.image_buffer = Some(device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("glassmere retained image vertices"),
-                    size: self.image_buffer_bytes,
-                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                }));
-            }
-            queue.write_buffer(self.image_buffer.as_ref().unwrap(), 0, bytes);
-        }
+        upload(
+            device,
+            queue,
+            "glassmere retained image vertices",
+            &mut self.image_buffer,
+            &mut self.image_buffer_bytes,
+            bytemuck::cast_slice(&rec.image_vertices),
+        );
         upload(
             device,
             queue,
@@ -297,8 +288,48 @@ impl Renderer {
     }
 }
 
-/// Puts `bytes` in `buffer`, growing it to the next power of two first where
-/// they do not fit. `capacity` is what the buffer holds now.
+/// Cuts what cannot fit a buffer of at most `limit` bytes: the vertices past
+/// it, and the draws that read them. A scene too big for the device draws what
+/// comes first.
+fn fit_buffers(rec: &mut Recording, limit: u64) {
+    /// Whether `vertices` held more than fit; `spare` are left room for.
+    fn cut<T>(vertices: &mut Vec<T>, limit: u64, spare: usize) -> bool {
+        let room = (limit / size_of::<T>() as u64).saturating_sub(spare as u64) as usize;
+        let over = vertices.len() > room;
+        vertices.truncate(room);
+        over
+    }
+    let trimmed = [
+        // The quad buffer keeps room for the canvas blit.
+        cut(&mut rec.vertices, limit, UNIT_QUAD.len()),
+        cut(&mut rec.image_vertices, limit, 0),
+        cut(&mut rec.gradient_vertices, limit, 0),
+        cut(&mut rec.shadow_vertices, limit, 0),
+        cut(&mut rec.path_vertices, limit, 0),
+    ];
+    if !trimmed.contains(&true) {
+        return;
+    }
+    let quads = rec.vertices.len() as u32;
+    let images = rec.image_vertices.len() as u32;
+    let gradients = rec.gradient_vertices.len() as u32;
+    let shadows = rec.shadow_vertices.len() as u32;
+    let paths = rec.path_vertices.len() as u32;
+    for surface in &mut rec.surfaces {
+        surface.draws.retain(|draw| match *draw {
+            Draw::Quad { start, .. } | Draw::Layer { start, .. } => start + 6 <= quads,
+            Draw::Image { start, count, .. } => start + count <= images,
+            Draw::Gradient { start, count, .. } => start + count <= gradients,
+            Draw::Shadow { start, .. } => start + 6 <= shadows,
+            Draw::Path { start, count, .. } => start + count <= paths,
+            Draw::Text(_) | Draw::Custom { .. } => true,
+        });
+    }
+}
+
+/// Puts `bytes` in `buffer`, growing it to the next power of two, or to the
+/// device's largest buffer, first where they do not fit. `capacity` is what the
+/// buffer holds now. Says whether the buffer was created anew.
 fn upload(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -306,12 +337,15 @@ fn upload(
     buffer: &mut Option<wgpu::Buffer>,
     capacity: &mut u64,
     bytes: &[u8],
-) {
+) -> bool {
     if bytes.is_empty() {
-        return;
+        return false;
     }
-    if bytes.len() as u64 > *capacity {
-        *capacity = (bytes.len() as u64).next_power_of_two();
+    let grow = bytes.len() as u64 > *capacity;
+    if grow {
+        *capacity = (bytes.len() as u64)
+            .next_power_of_two()
+            .min(device.limits().max_buffer_size);
         *buffer = Some(device.create_buffer(&wgpu::BufferDescriptor {
             label: Some(label),
             size: *capacity,
@@ -320,4 +354,5 @@ fn upload(
         }));
     }
     queue.write_buffer(buffer.as_ref().unwrap(), 0, bytes);
+    grow
 }

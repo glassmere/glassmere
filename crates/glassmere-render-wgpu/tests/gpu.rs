@@ -459,6 +459,19 @@ impl Gpu {
 
     /// Requests those of `wanted` the adapter has, as a host would.
     fn with_features(wanted: wgpu::Features) -> Self {
+        Self::request(wanted, wgpu::Limits::default())
+    }
+
+    /// A device that holds no buffer over `max_buffer_size` bytes.
+    fn with_buffer_limit(max_buffer_size: u64) -> Self {
+        let limits = wgpu::Limits {
+            max_buffer_size,
+            ..wgpu::Limits::default()
+        };
+        Self::request(wgpu::Features::empty(), limits)
+    }
+
+    fn request(wanted: wgpu::Features, limits: wgpu::Limits) -> Self {
         let turn = turn();
         pollster::block_on(async {
             let instance = wgpu::Instance::new(
@@ -471,6 +484,7 @@ impl Gpu {
             let (device, queue) = adapter
                 .request_device(&wgpu::DeviceDescriptor {
                     required_features: adapter.features() & wanted,
+                    required_limits: limits,
                     ..Default::default()
                 })
                 .await
@@ -837,6 +851,23 @@ fn oversized_layers_render_at_a_capped_resolution() {
     assert_pixel(&pixels, 120, 120, [255; 3]);
     // Twice the target per side, not 4000×4000.
     assert_eq!(gpu.renderer.stats().layer_texture_bytes, 256 * 256 * 4);
+}
+
+#[test]
+#[ignore = "requires a graphics adapter"]
+fn a_scene_past_the_largest_buffer_draws_what_fits() {
+    // The 64 KiB that reading the frame back takes holds 247 of these 400 quads.
+    let mut gpu = Gpu::with_buffer_limit(64 * 1024);
+    let grid: Vec<_> = (0..400)
+        .map(|n| {
+            let (x, y) = ((n % 20) as f32 * 6.0, (n / 20) as f32 * 6.0);
+            quad(rect(x, y, 6.0, 6.0), RED)
+        })
+        .collect();
+    let pixels = gpu.render(1.0, &grid, true);
+    assert_pixel(&pixels, 3, 3, [255, 0, 0]);
+    assert_pixel(&pixels, 117, 117, [255; 3]);
+    assert_eq!(gpu.renderer.stats().quads, 247);
 }
 
 /// Four red then four blue 9.6 px `FiraMono` cells starting at x = 8, over a
