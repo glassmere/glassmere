@@ -6,8 +6,8 @@
     reason = "each function is one section of the guide, and none is called"
 )]
 
-use glassmere::render::{RenderFrame, RenderResult, Renderer, wgpu};
 use glassmere::devtools::{ExportStatus, InspectorModel};
+use glassmere::render::{RenderFrame, RenderResult, Renderer, wgpu};
 use glassmere::{
     App, AppOptions, Button, Cap, CellValue, Color, CoreError, CustomWidget, Dash, Effects, Event,
     EventArea, Fill, FontFamily, FrameStats, Join, Key, Modifiers, Path, Point, PointerButton,
