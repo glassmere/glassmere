@@ -2,10 +2,10 @@
 //! frames declare, lay out and paint, on the form the benchmark scenarios
 //! use and on two small applications of their own.
 
-use glassmere_bench::{Change, Form, FormMsg, Run, part};
+use glassmere_bench::{Change, Form, FormMsg, Outline, Run, Source, Table, WINDOW, part};
 use glassmere_core::{
-    Action, App, Context, Dirty, Easing, Effects, Event, Label, Length, MonospaceMeasurer, NodeId,
-    Style, Transition, Ui,
+    Action, App, AppDriver, Context, Dirty, Easing, Effects, Event, Label, Length,
+    MonospaceMeasurer, NodeId, Style, Transition, Ui,
 };
 use glassmere_scene::{Color, Point};
 use std::time::Duration;
@@ -93,6 +93,29 @@ fn colour_reaches_paint_text_reaches_layout_and_a_resize_both() {
     let resized = run.frame([]);
     assert!(resized.declared);
     assert_eq!(resized.layout_passes, 1);
+}
+
+/// The contracts `examples/bench.rs` asserts, which no job runs: the first
+/// frame of an application declares, and frames with no input after it
+/// declare nothing.
+fn opens_declaring_then_idles<A: App>(mut app: A) {
+    let mut driver = AppDriver::new(|| true);
+    let mut context = Context::new();
+    let mut frame = || driver.frame(&mut app, &mut context, WINDOW, &mut MonospaceMeasurer);
+    let open = frame();
+    assert!(open.declared && open.elements > 0);
+    // The table declares once more after its opening frame, before it settles.
+    frame();
+    for step in 0..3 {
+        assert!(!frame().declared, "idle frame {step}");
+    }
+}
+
+#[test]
+fn the_table_the_tree_and_the_source_open_declaring_and_then_idle() {
+    opens_declaring_then_idles(Table::new());
+    opens_declaring_then_idles(Outline::with_nodes(1_000));
+    opens_declaring_then_idles(Source::new(1_000));
 }
 
 struct Wall {

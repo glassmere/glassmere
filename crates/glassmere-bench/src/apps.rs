@@ -258,14 +258,20 @@ pub const NODES: usize = 100_000;
 
 impl Outline {
     /// The outline of 100,000 rows with every parent open.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::with_nodes(NODES)
+    }
+
+    /// An outline of `nodes` rows with every parent open.
     ///
     /// # Panics
     ///
     /// Panics if the generated tree repeats an identity, which it does not.
     #[must_use]
-    pub fn new() -> Self {
+    pub fn with_nodes(nodes: usize) -> Self {
         let branch = 100;
-        let items = (0..NODES)
+        let items = (0..nodes)
             .map(|index| TreeItem {
                 id: ItemId(index as u64),
                 parent: (index % branch != 0).then(|| ItemId((index / branch * branch) as u64)),
@@ -274,7 +280,7 @@ impl Outline {
             })
             .collect();
         let mut model = TreeModel::new(items).expect("unique identities");
-        for root in (0..NODES).step_by(branch) {
+        for root in (0..nodes).step_by(branch) {
             model.set_expanded(ItemId(root as u64), true);
         }
         Self {
