@@ -11,12 +11,13 @@ readme = "README.md"
 description = "Immediate-style GUI framework over a retained, incremental UI kernel, with widgets, layout, text, theming and accessibility."
 keywords = ["gui", "ui", "immediate-mode", "widgets", "wgpu"]
 categories = ["gui", "graphics"]
-# These tests read the sibling crates or the repository's `examples/`, which a
-# package does not have.
+# These tests read the sibling crates or the repository's `examples/`, `docs/` or
+# `book/`, which a package does not have.
 exclude = [
     "tests/api.rs",
     "tests/snapshots",
     "tests/compile_time.rs",
+    "tests/docs_links.rs",
     "tests/docs_readme_snippets.rs",
     "tests/docs_styling_text_markup_snippets.rs",
     "tests/tr_macro.rs",
