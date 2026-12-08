@@ -1,0 +1,153 @@
+//! How a node looks in the state it is in: the colours, radius, opacity and
+//! transform its kind, style and interaction give it.
+
+use super::*;
+
+impl Context {
+    /// Background, text color and radius for the node's current interaction
+    /// state: theme defaults for the widget kind, then the style's overrides.
+    pub(super) fn appearance(&self, id: NodeId, node: &Node) -> crate::animation::Shown {
+        let theme = &self.config.theme;
+        // A menu is held down while its dropdown is open.
+        let pressed = self.pressed(id)
+            || (node.kind == Kind::MenuButton
+                && self.overlays.popup.is_some_and(|popup| popup.owner == id));
+        let hovered = self.pointer.hovered == Some(id);
+        let focused = self.focus.current == Some(id);
+        let mut background = node
+            .style
+            .background
+            .or(self.default_background(node, hovered, pressed));
+        let mut foreground = node.resolved.foreground;
+        let mut radius = node.style.radius;
+        // A drop-down list or menu is rounded unless its style says.
+        if node.kind == Kind::Popup && radius == 0.0 {
+            radius = 6.0;
+        }
+        let mut opacity = node.style.opacity;
+        let mut transform = node.style.transform;
+        if node.kind == Kind::Button {
+            if !node.enabled {
+                background = Some(theme.control_disabled);
+            } else if pressed || hovered {
+                // An opaque background of the style's own is shaded rather
+                // than replaced: the text colour was chosen to be read on it.
+                background = Some(match node.style.background.filter(|own| own.3 == u8::MAX) {
+                    Some(own) => shade(own, foreground, if pressed { 0.3 } else { 0.15 }),
+                    None if pressed => theme.control_pressed,
+                    None => theme.control_hover,
+                });
+            }
+        }
+        if node.kind == Kind::Link && node.style.foreground.is_none() && node.enabled {
+            foreground = theme.accent;
+        }
+        if node.kind == Kind::Disclosure && node.enabled && node.style.background.is_none() {
+            if pressed {
+                background = Some(theme.control_pressed);
+            } else if hovered {
+                background = Some(theme.control_hover);
+            }
+        }
+        // A date picker with no value dims its placeholder here and not in its
+        // style, which the calendar in its popup would inherit.
+        if matches!(&node.control, Control::Widget(widget) if widget.shows_placeholder())
+            && node.style.foreground.is_none()
+        {
+            foreground = theme.text_muted;
+        }
+        // Muted ink is too faint on the fill under the pointer.
+        if node.kind == Kind::Button && (hovered || pressed) && foreground == theme.text_muted {
+            foreground = theme.text;
+        }
+        if !node.enabled {
+            foreground = theme.text_disabled;
+        }
+        if let Some(states) = &node.style.states {
+            let mut apply = |paint: &Paint| {
+                if let Some(color) = paint.background {
+                    background = Some(color);
+                }
+                if let Some(color) = paint.foreground {
+                    foreground = color;
+                }
+                if let Some(value) = paint.radius {
+                    radius = value;
+                }
+                if let Some(value) = paint.opacity {
+                    opacity = value;
+                }
+                if let Some(value) = paint.transform {
+                    transform = value;
+                }
+            };
+            if focused {
+                apply(&states.focused);
+            }
+            if hovered && node.enabled {
+                apply(&states.hover);
+            }
+            if pressed && node.enabled {
+                apply(&states.pressed);
+            }
+            if !node.enabled {
+                apply(&states.disabled);
+            }
+        }
+        crate::animation::Shown {
+            background,
+            foreground,
+            radius,
+            opacity,
+            transform,
+            knob: match &node.control {
+                Control::Widget(widget) => widget.knob(),
+                _ => 0.0,
+            },
+        }
+    }
+
+    /// The theme's background for the kind of widget `node` is, in the state it
+    /// is in.
+    fn default_background(&self, node: &Node, hovered: bool, pressed: bool) -> Option<Color> {
+        let theme = &self.config.theme;
+        match node.kind {
+            Kind::Button
+            | Kind::TextInput
+            | Kind::TextArea
+            | Kind::RichEditor
+            | Kind::ComboBox
+            | Kind::MenuButton => Some(theme.control),
+            Kind::Popup | Kind::Popover => Some(theme.popup),
+            // A disabled bar is filled in `text_disabled`, which is lighter
+            // than the light theme's `track`.
+            Kind::Progress => Some(if node.enabled {
+                theme.track
+            } else {
+                theme.control
+            }),
+            Kind::Divider | Kind::DockHandle => Some(if hovered || pressed {
+                theme.accent
+            } else {
+                theme.track
+            }),
+            Kind::Dialog => {
+                matches!(node.control, Control::Dialog { modal: true, .. }).then_some(theme.scrim)
+            }
+            _ => None,
+        }
+    }
+}
+
+/// `color` taken `amount` of the way to white or black, whichever leads away
+/// from the lightness of `text` on it. A colour already about there is taken
+/// the other way, or the change would not be seen.
+fn shade(color: Color, text: Color, amount: f32) -> Color {
+    let luma =
+        |c: Color| 0.2126 * f32::from(c.0) + 0.7152 * f32::from(c.1) + 0.0722 * f32::from(c.2);
+    let mut to = if luma(text) < luma(color) { 255 } else { 0 };
+    if (f32::from(to) - luma(color)).abs() < 40.0 {
+        to = 255 - to;
+    }
+    crate::animation::lerp_color(color, Color(to, to, to, color.3), amount)
+}

@@ -7,8 +7,9 @@
 //!   source, and the public records the tree hands out.
 //! - `run`, `handlers`, `measure`, `animation_state`: one declaration, what
 //!   nodes send, text measurement and layout styles, and animations.
-//! - `paint`, `paint_chunk`, `control_paint`, `ellipsis`, `image`, `rich_text`:
-//!   painting and the chunks the scene is assembled from.
+//! - `bounds`, `appearance`, `paint`, `paint_chunk`, `control_paint`, `ellipsis`,
+//!   `image`, `rich_text`: where nodes are, how they look, painting and the
+//!   chunks the scene is assembled from.
 //! - `events`, `actions`, `cursor`, `press_count`, `scrolling`, `edge_scroll`
 //!   and the `*_input` modules: routing input and what each kind of widget
 //!   does with it.
@@ -47,12 +48,12 @@ use glassmere_scene::{
 };
 mod actions;
 mod animation_state;
+mod appearance;
 mod bound;
+mod bounds;
 mod collection_input;
 mod context;
 mod control_input;
-#[doc(hidden)]
-pub use control_input::FieldState;
 mod control_paint;
 mod cursor;
 mod declare;
@@ -63,6 +64,9 @@ mod edge_scroll;
 mod editor_text;
 mod ellipsis;
 mod events;
+mod field_input;
+#[doc(hidden)]
+pub use field_input::FieldState;
 mod focus_input;
 mod focus_state;
 mod handlers;
@@ -74,12 +78,14 @@ mod overlay_input;
 mod paint;
 mod paint_chunk;
 mod pointer;
+mod popup_input;
 mod press_count;
 mod rich_editor;
 mod rich_text;
 mod run;
 mod scrollbar_input;
 mod scrolling;
+mod slider_input;
 mod snapshot;
 mod submenu_hover;
 mod text_area_input;
