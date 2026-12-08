@@ -66,6 +66,20 @@ impl Path {
         let Some(from) = self.current_point() else {
             return self.move_to(to);
         };
+        self.arc_from(from, radii, rotation, large, sweep, to)
+    }
+
+    /// [`arc_to`](Self::arc_to) from a current point the caller already has,
+    /// which saves the walk over every segment that `current_point` makes.
+    fn arc_from(
+        &mut self,
+        from: Point,
+        radii: (f32, f32),
+        rotation: f32,
+        large: bool,
+        sweep: bool,
+        to: Point,
+    ) -> &mut Self {
         let (mut rx, mut ry) = (f64::from(radii.0.abs()), f64::from(radii.1.abs()));
         if from == to {
             return self;
@@ -419,7 +433,8 @@ impl<'a> Parser<'a> {
                 let (rx, ry, rotation) = (self.number()?, self.number()?, self.number()?);
                 let (large, sweep) = (self.flag()?, self.flag()?);
                 let to = self.point(relative)?;
-                self.path.arc_to((rx, ry), rotation, large, sweep, to);
+                self.path
+                    .arc_from(self.current, (rx, ry), rotation, large, sweep, to);
                 self.current = to;
             }
             _ => return self.error("an unknown command"),
