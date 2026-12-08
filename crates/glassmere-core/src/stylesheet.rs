@@ -1,62 +1,5 @@
-//! A small text format for named style classes and theme tokens.
-//!
-//! ```text
-//! // comments start with //
-//! theme dark            // optional base; tokens overlay whichever theme is active
-//! token accent #1a9c8f
-//!
-//! class primary {
-//!     background: #1a9c8f
-//!     foreground: #ffffff
-//!     padding: 12
-//!     radius: 8
-//!     font-size: 16
-//!     font-weight: 700
-//!     hover.background: #22b0a0
-//!     pressed.background: #157d72
-//! }
-//! class danger extends primary { background: #c0392b }
-//! ```
-//!
-//! `--name: value` declares a variable that any later value can use as
-//! `var(--name)` or `var(--name, fallback)`; a variable may use the ones above
-//! it. A class may nest `&:hover`, `&:pressed`, `&:focused` and `&:disabled`
-//! blocks, which set that state's properties, and `&.name` blocks, which are
-//! the class `card.name` extending the class they are in:
-//!
-//! ```text
-//! --brand: #1a9c8f
-//! class card {
-//!     background: var(--brand)
-//!     &:hover { background: #22b0a0 }
-//!     &.selected { foreground: #ffffff }   // the class `card.selected`
-//! }
-//! ```
-//!
-//! Properties: width, height, min-width, max-width, min-height, max-height
-//! (`auto`, `50%`, `120`), aspect-ratio, padding, gap, grow, shrink, radius,
-//! align-items, align-self, justify-self (`start`, `center`, `end`, `stretch`,
-//! `baseline`), align-content and justify-content (also `space-between`, `space-around`,
-//! `space-evenly`), columns, rows, auto-columns, auto-rows (`120 50% 1fr auto
-//! minmax(100, 1fr) repeat(3, 1fr) repeat(auto-fill, minmax(120, 1fr))`),
-//! row-gap, column-gap (`gap` sets both), auto-flow (`row`, `column`, `row
-//! dense`, `column dense`), areas (`"header header" "nav main"`, `.` for an
-//! empty cell), area (`column row [colspan rowspan]`, `auto` for a line left to auto-flow, or the name of an area),
-//! background, foreground (`#rrggbb` or `#rrggbbaa`), background-image
-//! (`url(panel.png)`, relative to the sheet's file once the host has called
-//! `rebase`, or `none`), background-fit (`cover`, `contain`, `fill`, `none`),
-//! background-slice (nine-slice insets in image pixels: one number, `vertical
-//! horizontal`, or `top right bottom left`; `none`), background-tint
-//! (`foreground`, a colour, `none`), font-size, font-weight,
-//! font-family (`sans`, `serif`, `monospace`, `"Name"`), italic, text-align (`start`,
-//! `center`, `end`, `justify`), wrap (`word`,
-//! `none`), direction (`ltr`, `rtl`), opacity, translate (`x y`), scale (`factor` or `x y`), rotate
-//! (clockwise degrees), transition and layout-transition (`150ms ease-out
-//! [delay]`, easings `linear`, `ease-in`, `ease-out`, `ease-in-out`,
-//! `cubic-bezier(x1, y1, x2, y2)`), `enter-`/`exit-` prefixed opacity,
-//! translate, scale, rotate and transition, and `hover.`/`pressed.`/
-//! `focused.`/`disabled.` prefixed background, foreground, radius, opacity,
-//! translate, scale and rotate. One property per line or `;`-separated.
+//! A small text format for named style classes and theme tokens, described on
+//! [`StyleSheet`].
 use crate::animation::{Easing, Effect, Transform, Transition};
 use crate::collections::HashMap;
 // Needed where `core` lacks the method (the MSRV); unused where `core` has it.
@@ -80,9 +23,67 @@ use core::time::Duration;
 use glassmere_scene::{Color, FontFamily, TextAlign, TextWrap};
 
 /// A parsed stylesheet: named style classes, an optional base theme and
-/// theme token overrides. [`StyleSheet::parse`] reads the text format
-/// described in the module documentation, and `StyleSheet::default()` is an
-/// empty sheet.
+/// theme token overrides. [`StyleSheet::parse`] reads the text format below,
+/// and `StyleSheet::default()` is an empty sheet.
+///
+/// # Format
+///
+/// ```text
+/// // comments start with //
+/// theme dark            // optional base; tokens overlay whichever theme is active
+/// token accent #1a9c8f
+///
+/// class primary {
+///     background: #1a9c8f
+///     foreground: #ffffff
+///     padding: 12
+///     radius: 8
+///     font-size: 16
+///     font-weight: 700
+///     hover.background: #22b0a0
+///     pressed.background: #157d72
+/// }
+/// class danger extends primary { background: #c0392b }
+/// ```
+///
+/// `--name: value` declares a variable that any later value can use as
+/// `var(--name)` or `var(--name, fallback)`; a variable may use the ones above
+/// it. A class may nest `&:hover`, `&:pressed`, `&:focused` and `&:disabled`
+/// blocks, which set that state's properties, and `&.name` blocks, which are
+/// the class `card.name` extending the class they are in:
+///
+/// ```text
+/// --brand: #1a9c8f
+/// class card {
+///     background: var(--brand)
+///     &:hover { background: #22b0a0 }
+///     &.selected { foreground: #ffffff }   // the class `card.selected`
+/// }
+/// ```
+///
+/// `theme` is `dark` or `light`. A `token` line names one of
+/// [`TOKENS`](crate::TOKENS). `extends` starts a class from one defined above
+/// it. `//` starts a comment. One property per line, or several separated by
+/// `;`.
+///
+/// # Properties
+///
+/// | Group | Properties |
+/// | --- | --- |
+/// | Size | `width`, `height`, `min-width`, `max-width`, `min-height`, `max-height` (`auto`, `50%`, `120`), `aspect-ratio`, `grow`, `shrink`, `basis`, `flex` |
+/// | Spacing | `padding`, `padding-top`, `padding-right`, `padding-bottom`, `padding-left`, `margin`, `margin-top`, `margin-right`, `margin-bottom`, `margin-left`, `gap`, `row-gap`, `column-gap` (`gap` sets both) |
+/// | Border and shape | `border`, `border-width`, `border-color`, `border-top-width`, `border-right-width`, `border-bottom-width`, `border-left-width`, `radius`, `shadow`, `gradient` |
+/// | Alignment | `align-items`, `align-self`, `justify-self` (`start`, `center`, `end`, `stretch`, `baseline`), `align-content`, `justify-content` (`start`, `center`, `end`, `stretch`, `space-between`, `space-around`, `space-evenly`) |
+/// | Flow | `wrap-items`, `reverse`, `blocks-pointer`, `overflow` (`visible`, `hidden`), `visibility` (`visible`, `hidden`), `z-index`, `direction` (`ltr`, `rtl`) |
+/// | Grid | `columns`, `rows`, `auto-columns`, `auto-rows` (`120 50% 1fr auto minmax(100, 1fr) repeat(3, 1fr) repeat(auto-fill, minmax(120, 1fr))`), `auto-flow` (`row`, `column`, `row dense`, `column dense`), `areas` (`"header header" "nav main"`, `.` for an empty cell), `area` (`column row [colspan rowspan]`, `auto` for a line left to auto-flow, or the name of an area) |
+/// | Colour | `background`, `foreground` (`#rrggbb` or `#rrggbbaa`) |
+/// | Image | `background-image` (`url(panel.png)`, relative to the sheet's file once the host has called `rebase`, or `none`), `background-fit` (`cover`, `contain`, `fill`, `none`), `background-slice` (nine-slice insets in image pixels: one number, `vertical horizontal`, or `top right bottom left`; `none`), `background-tint` (`foreground`, a colour, `none`) |
+/// | Text | `font-size`, `font-weight`, `font-family` (`sans`, `serif`, `monospace`, `"Name"`), `italic`, `line-height`, `letter-spacing`, `text-align` (`start`, `center`, `end`, `justify`), `text-decoration` (`none`, `underline`, `line-through`), `text-overflow` (`clip`, `ellipsis`), `wrap` (`word`, `none`) |
+/// | Motion | `opacity`, `translate` (`x y`), `scale` (`factor` or `x y`), `rotate` (clockwise degrees), `transition` and `layout-transition` (`150ms ease-out [delay]`; easings `linear`, `ease-in`, `ease-out`, `ease-in-out`, `cubic-bezier(x1, y1, x2, y2)`), and `opacity`, `translate`, `scale`, `rotate` and `transition` with the prefix `enter-` or `exit-` |
+/// | States | `hover.`, `pressed.`, `focused.` and `disabled.` before `background`, `foreground`, `radius`, `opacity`, `translate`, `scale` or `rotate` |
+///
+/// [`Style::set_property`] takes the same names and values as a line of a
+/// class. `docs/styling.md` in the repository describes the values of each.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct StyleSheet {
     /// Base theme declared by the sheet, applied when the sheet is installed.

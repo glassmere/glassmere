@@ -84,6 +84,7 @@ An entry marked (breaking) needs an edit in code that compiled against 0.1.9, an
 - `UiEvent::SetNumber(f64)`: what a widget of your own (`Ui::widget`) hears when assistive technology sets its number or steps it up or down. Such a widget with `Role::Slider` and a `numeric` value was announced to take `SetValue`, `Increment` and `Decrement` and took none of them. A step moves the declared number by `NumericValue::step` and every number stays in `min..=max`; a widget with no `numeric` gets only a set number. `examples/dial-widget` handles it. See [accessibility](docs/accessibility.md).
 - `Ui::style_warning(message)`: reports a problem with a style that came from outside the program, such as a value in a markup file, through `Context::style_warnings`, which only unknown class names reached before. The list keeps each text once and at most 64.
 - `Style::is_property(name)`: whether `Style::set_property` knows a property name, whatever the value.
+- The stylesheet reference is public: the `StyleSheet` documentation lists every property `parse` and `Style::set_property` accept, and a test keeps it in step with the parser.
 
 ### Changed
 
