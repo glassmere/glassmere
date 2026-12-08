@@ -244,6 +244,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Closing the main window with `Effects::close_window` saves its `AppOptions::window_state`, as closing it by hand does; it lost the window's place and size.
 - A window the application opened that fails to open or to draw a frame (a stylesheet that does not parse, a surface that cannot be made, a frame that cannot be presented) is closed alone and reported, and the application is told as for any window closed from outside (`App::window_closed`); it no longer ends every window. The main window's error still ends `run` with its `RunError`.
 - The single-instance listener (`AppOptions::single_instance`) reads at most 16 connections at a time, closing the rest, and waits briefly after a connection it could not accept instead of spinning on the error.
+- `GLASSMERE_SYSTEM_MOTION=off` keeps the system's reduced-motion preference from being asked at all on Linux, as `AppOptions::reduced_motion` documents; the `gsettings` tool was still started, and only its answer was ignored.
 
 ## [0.1.9] - 2026-11-29
 

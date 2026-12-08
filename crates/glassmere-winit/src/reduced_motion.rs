@@ -38,10 +38,20 @@ pub(crate) fn probe_wanted(app: bool, following: bool) -> bool {
     !app && following
 }
 
+/// `probe_wanted` for the setting `following` and the environment `variable`,
+/// as `apply_system_motion` takes the answer.
+fn should_probe(app: bool, following: bool, variable: Option<&OsStr>) -> bool {
+    probe_wanted(app, system_motion_followed(following, variable))
+}
+
 /// Asks the system in the background for a window whose option is `app`,
 /// unless that cannot matter.
 pub(crate) fn probe_system_motion(wake: &WakeHandle, app: bool) {
-    if probe_wanted(app, FOLLOW_SYSTEM_MOTION.load(Ordering::Relaxed)) {
+    if should_probe(
+        app,
+        FOLLOW_SYSTEM_MOTION.load(Ordering::Relaxed),
+        std::env::var_os(SYSTEM_MOTION_VARIABLE).as_deref(),
+    ) {
         system_motion::refresh(wake);
     }
 }
@@ -97,7 +107,7 @@ pub(crate) fn follow_system_motion(context: &mut Context, seen: &mut usize, app:
 mod reduced_motion_tests {
     use super::{
         FOLLOW_SYSTEM_MOTION, apply_system_motion, follow_system_motion, probe_wanted,
-        resolve_reduced_motion, system_answer, system_motion, system_motion_followed,
+        resolve_reduced_motion, should_probe, system_answer, system_motion, system_motion_followed,
         system_motion_switched_off, take_system_motion,
     };
     use crate::follow_system_reduced_motion;
@@ -121,6 +131,18 @@ mod reduced_motion_tests {
         for app in [false, true] {
             for following in [false, true] {
                 assert_eq!(probe_wanted(app, following), !app && following);
+            }
+        }
+    }
+
+    #[test]
+    fn the_system_is_not_asked_when_the_variable_switches_it_off() {
+        for app in [false, true] {
+            for following in [false, true] {
+                for variable in [None, Some("off"), Some("on")] {
+                    let wanted = should_probe(app, following, variable.map(OsStr::new));
+                    assert_eq!(wanted, !app && following && variable != Some("off"));
+                }
             }
         }
     }
