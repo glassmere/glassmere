@@ -454,7 +454,6 @@ impl Node {
                     Kind::Checkbox | Kind::Switch => Role::Checkbox,
                     Kind::Radio => Role::Radio,
                     Kind::Slider => Role::Slider,
-                    Kind::Progress | Kind::Spinner => Role::ProgressBar,
                     Kind::ComboBox => Role::ComboBox,
                     Kind::MenuButton => Role::MenuButton,
                     Kind::Dialog => Role::Dialog,

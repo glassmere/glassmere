@@ -37,7 +37,7 @@ impl App for Page {
                 .width(Length::Px(24.0))
                 .height(Length::Px(24.0)),
             control: Control::Widget(Box::new(EmptyLoop)),
-            ..Element::new(key, Kind::Spinner)
+            ..Element::new(key, Kind::Widget)
         });
     }
 }

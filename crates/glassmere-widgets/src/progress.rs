@@ -9,8 +9,8 @@ use glassmere_core::Ui;
 use glassmere_core::kernel::Control;
 use glassmere_core::kernel::{Element, Kind};
 use glassmere_core::kernel::{PaintCx, WidgetKind};
-use glassmere_core::{Length, NumericValue, Style};
-use glassmere_scene::{Primitive, Rect, Scene};
+use glassmere_core::{Length, NumericValue, Role, Style, Theme};
+use glassmere_scene::{Color, Primitive, Rect, Scene};
 
 /// A progress bar. `ui.progress("Upload", Some(0.4))` is the short form of
 /// `Progress::new("Upload")`; the label is what a screen reader announces, and
@@ -87,7 +87,7 @@ pub(crate) fn progress<M: 'static>(
             label: progress.label,
             value,
         })),
-        ..Element::new(key, Kind::Progress)
+        ..Element::new(key, Kind::Widget)
     });
 }
 
@@ -100,8 +100,16 @@ struct ProgressWidget {
 }
 
 impl WidgetKind for ProgressWidget {
+    fn name(&self) -> &'static str {
+        "Progress"
+    }
+
     fn label(&self) -> Option<&str> {
         Some(&self.label)
+    }
+
+    fn role(&self) -> Option<Role> {
+        Some(Role::ProgressBar)
     }
 
     fn busy(&self) -> bool {
@@ -119,6 +127,18 @@ impl WidgetKind for ProgressWidget {
             max: 100.0,
             step: 1.0,
         })
+    }
+
+    // A disabled bar is filled in `text_disabled`, which is lighter than the
+    // light theme's `track`.
+    fn background(
+        &self,
+        theme: &Theme,
+        enabled: bool,
+        _hovered: bool,
+        _pressed: bool,
+    ) -> Option<Color> {
+        Some(if enabled { theme.track } else { theme.control })
     }
 
     fn paint(&self, cx: &PaintCx<'_>, scene: &mut Scene) {
