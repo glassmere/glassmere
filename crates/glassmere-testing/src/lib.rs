@@ -317,9 +317,13 @@ impl<S> Harness<S> {
     }
     /// One line per node, indented as in [`snapshot_tree`](Self::snapshot_tree)
     /// but without the key and kind: `Role "label"`, then `value="…"`,
-    /// `checked=`, `selected=`, `expanded=` and `number=` (one decimal) for the
-    /// fields the node has, then ` [focused]` and ` [disabled]` where they
-    /// apply.
+    /// `checked=`, `selected=`, `expanded=`, `number=` (one decimal), `live=`,
+    /// `description="…"`, `orientation=`, `collection=index/total` (with
+    /// `level=` below the top level, `column=`, `columns=` and `sort=`),
+    /// `drag=` (`source`, `drop` and `dragging`, joined by `+`) and
+    /// `selection=anchor..cursor` for the fields the node has, then
+    /// ` [focused]`, ` [disabled]`, ` [modal]`, ` [invalid]` and ` [required]`
+    /// where they apply.
     pub fn snapshot_accessibility(&self) -> String {
         self.lines(|_, node| {
             let mut line = format!("{:?} {:?}", node.semantics.role, node.semantics.label);
@@ -338,11 +342,17 @@ impl<S> Harness<S> {
             if let Some(numeric) = node.numeric {
                 line += &format!(" number={:.1}", numeric.value);
             }
-            if node.focused {
-                line += " [focused]";
-            }
-            if node.semantics.disabled {
-                line += " [disabled]";
+            line += &more_fields(node);
+            for (name, set) in [
+                ("focused", node.focused),
+                ("disabled", node.semantics.disabled),
+                ("modal", node.modal),
+                ("invalid", node.invalid),
+                ("required", node.required),
+            ] {
+                if set {
+                    line += &format!(" [{name}]");
+                }
             }
             line
         })
@@ -513,6 +523,53 @@ fn describe(primitive: &Primitive) -> String {
         Primitive::PopLayer => "PopLayer".into(),
         other => format!("{other:?}"),
     }
+}
+
+/// The fields of a node that only some nodes have, as `snapshot_accessibility`
+/// prints them after its number.
+fn more_fields(node: &NodeSnapshot) -> String {
+    let mut out = String::new();
+    if let Some(live) = node.live {
+        out += &format!(" live={live:?}");
+    }
+    if let Some(description) = &node.description {
+        out += &format!(" description={description:?}");
+    }
+    if let Some(axis) = node.orientation {
+        out += &format!(" orientation={axis:?}");
+    }
+    if let Some(info) = node.collection {
+        out += &format!(" collection={}/{}", info.index, info.total);
+        if info.level > 1 {
+            out += &format!(" level={}", info.level);
+        }
+        if let Some(column) = info.column {
+            out += &format!(" column={column}");
+        }
+        if let Some(columns) = info.columns {
+            out += &format!(" columns={columns}");
+        }
+        if let Some(sort) = info.sort {
+            out += &format!(" sort={sort:?}");
+        }
+    }
+    if let Some(drag) = node.drag {
+        let parts: Vec<&str> = [
+            ("source", drag.source),
+            ("drop", drag.can_drop),
+            ("dragging", drag.dragging),
+        ]
+        .into_iter()
+        .filter_map(|(name, set)| set.then_some(name))
+        .collect();
+        if !parts.is_empty() {
+            out += &format!(" drag={}", parts.join("+"));
+        }
+    }
+    if let Some(selection) = node.text_selection {
+        out += &format!(" selection={}..{}", selection.anchor, selection.cursor);
+    }
+    out
 }
 
 /// The line of a gradient.
