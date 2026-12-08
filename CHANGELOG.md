@@ -84,6 +84,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `Ui::style_warning(message)`: reports a problem with a style that came from outside the program, such as a value in a markup file, through `Context::style_warnings`, which only unknown class names reached before. The list keeps each text once and at most 64.
 - `Style::is_property(name)`: whether `Style::set_property` knows a property name, whatever the value.
 - `glassmere_scene::MAX_GRADIENT_STOPS`: the most stops of a gradient a renderer keeps (8), for a renderer of your own. `glassmere_render_cpu::MAX_GRADIENT_STOPS` and `glassmere_render_wgpu::MAX_GRADIENT_STOPS` are re-exports of it, and the embedded renderer drops the same stops.
+- `Command::shortcut`, `Command::enabled` and `Command::while_editing`, builders for the fields that had none, so a command is built without struct update or a positional `None`. The `application` and `ide` examples use them.
+- `TreeModel::expand_many(ids)`: opens a saved set of rows and works the visible rows out once, where `set_expanded` for each does it every time (k open rows cost k passes over the tree). The `ide` example uses it.
+- `Theme::is_dark()`: whether a theme is dark, by the luma of its `window`, for what has to follow the theme and is not a token (a syntax highlighter's colours). The window's menu bar and the `editor`, `ide`, `dashboard` and `richtext` examples use it.
 
 ### Changed
 
@@ -247,6 +250,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A scene that needs more vertices than the device's largest buffer holds (`max_buffer_size`) drew with a failed buffer creation. The wgpu renderer keeps what fits, in painter's order, and drops the draws past it.
 - The software renderer's stroke culling reached out twice the width, so a mitred corner of a stroke with a `miter_limit` over 4 was cut where its tip crossed the edge of the frame or of the damaged region. It reaches out by the miter limit.
 - A panic inside `CpuRenderer::render_damaged`, caught by the host, left the renderer sure that its target held the last picture, so the next damage-only frame painted its region over a blank buffer. That frame is painted whole.
+- `Theme::contrast_issues` also checks the focus ring on popups and rows, the toast marks `success`, `warning` and `danger` on a popup (3:1), `danger` as a form error message on the window and surfaces, and `text-muted` on a control (4.5:1). A custom theme that passed before can report these now.
+- `ToastSender::send` keeps at most 256 toasts waiting for the window and drops the oldest past that, where a worker that sent faster than the window took them grew the list without bound. Its documentation says the wake function runs on the sending thread.
+- A looping animation (a spinner, a pulse) counted its cycles in `f32`, so after a few days of running it moved in steps of a quarter cycle or worse. It counts them in `f64`.
+- A message argument made from an `f32` shows its shortest form: `0.1_f32` was written `0.10000000149011612`. The docs of `MessageArg::Number` say that an integer past 2^53 is not held exactly.
+- A grid `areas` template of 65,535 or more rows or columns is an error (it wrapped the `u16` the layout engine counts in and gave a wrong grid). `Style::set_property` leaves the style as it was when it fails; `hover.background` with a bad colour left an empty set of state paints behind.
+- `NumberOptions::constrain` returns a finite number for a finite one on an option with no maximum; past about 1.8e299 it returned infinity, as it rounded to nine decimals by scaling up first.
+- A dock layout read from text with a window id of 2^64 - 1 no longer panics (a debug build) or reuses id 0 (a release build) when a panel is moved to a new window; `DockLayout::move_panel` returns false and changes nothing.
+- The winit host sets the input method purpose to password while a password field has the keyboard, so that an input method does not learn or suggest from it. Only Wayland acts on the purpose; winit ignores it on Windows, X11 and macOS.
 - `TextDocument` and `RichDocument` keep their undo steps within 64 MiB as well as within 1,000 and 300 steps. A few large replacements, or a large rich document, could take gigabytes of history; the newest step is always kept.
 - `Path::from_svg_data` takes time in proportion to the data. Each arc walked the whole path to find its start, so a path of many arcs was quadratic.
 - `Motion::Lines(isize::MAX)` moves to the end of the document and `Motion::Lines(isize::MIN)` to its start; from below the first line the first panicked in a debug build and went to the start in a release build.
