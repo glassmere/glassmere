@@ -243,6 +243,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `ToastSender::send` keeps at most 256 toasts waiting for the window and drops the oldest past that, where a worker that sent faster than the window took them grew the list without bound. Its documentation says the wake function runs on the sending thread.
 - A looping animation (a spinner, a pulse) counted its cycles in `f32`, so after a few days of running it moved in steps of a quarter cycle or worse. It counts them in `f64`.
 - A message argument made from an `f32` shows its shortest form: `0.1_f32` was written `0.10000000149011612`. The docs of `MessageArg::Number` say that an integer past 2^53 is not held exactly.
+- A grid `areas` template of 65,535 or more rows or columns is an error (it wrapped the `u16` the layout engine counts in and gave a wrong grid). `Style::set_property` leaves the style as it was when it fails; `hover.background` with a bad colour left an empty set of state paints behind.
 
 ## [0.1.9] - 2026-11-29
 
