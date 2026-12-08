@@ -240,6 +240,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The `bench` example, which makes the table of `docs/performance.md`, moved from `glassmere-core` to `glassmere-bench` (`cargo run -p glassmere-bench --example bench --release`) and runs on the benchmark crate's table, outline, source and wall apps, which it had written a second time; its phases and counters are the same. It warns on a debug build.
 - `LiveMarkup` says so over the view when its file is not UTF-8 text (a UTF-16 save from Notepad or PowerShell), and keeps the last good version; it showed nothing new and no message.
 - `LiveMarkup` says so over the view when its file cannot be read (a path that is not there, a file another program has locked), and keeps the last good version; it showed nothing. The line is drawn in the theme's `danger` and `window` colours, no longer a fixed dark red.
+- `glassmere-designer` with a mistyped option (`--styel x.style`) prints the usage and exits with 2, where it created a file with the option's name; a file it cannot create or read is named in the error, and its event log keeps the last 200 lines, where it grew without bound.
 
 ## [0.1.9] - 2026-11-29
 
