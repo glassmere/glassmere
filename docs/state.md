@@ -133,7 +133,7 @@ Msg::Wait => {
 }
 ```
 
-Both forms were compiled against this release. Cancelling and superseding behave as for any job, with one caveat: the framework stops delivering what a cancelled job sends, but it cannot stop a future that is already awaiting, so a job that should end early looks at `out.cancelled()` between awaits or races the future against it. Why there is no `spawn_future`, and what one would cost, is in [the design note](design/async-effects.md).
+Both forms were compiled against this release. Cancelling and superseding behave as for any job, with one caveat: the framework stops delivering what a cancelled job sends, but it cannot stop a future that is already awaiting, so a job that should end early looks at `out.cancelled()` between awaits or races the future against it. Why there is no `spawn_future`, and what one would cost, is in [the design note](design/async-effects.md). The threads the framework starts, and what a panic in a job or in `update` does, are in [architecture](architecture.md#threads-panics-and-failures).
 
 ## When ordinary state is not enough
 
