@@ -3,8 +3,8 @@
 //! use and on two small applications of their own.
 
 use glassmere_bench::{
-    Change, Form, FormMsg, List, ListMsg, Outline, Run, SHOWN, Source, Table, WINDOW, part,
-    scenarios,
+    Change, Controls, ControlsMsg, Form, FormMsg, List, ListMsg, Outline, Run, SHOWN, Source,
+    Table, WINDOW, controls_part, part, scenarios,
 };
 use glassmere_core::{
     Action, App, AppDriver, Context, Dirty, Easing, Effects, Event, Label, Length,
@@ -146,13 +146,37 @@ fn the_table_the_tree_and_the_source_open_declaring_and_then_idle() {
 /// takes two cycles of each.
 #[test]
 fn every_input_of_the_interaction_scenarios_reaches_a_widget() {
-    for scenario in scenarios()
-        .into_iter()
-        .filter(|scenario| ["form/interact", "combo/navigate"].contains(&scenario.name))
-    {
+    for scenario in scenarios().into_iter().filter(|scenario| {
+        ["form/interact", "controls/interact", "combo/navigate"].contains(&scenario.name)
+    }) {
         let mut built = (scenario.build)();
         for _ in 0..12 {
             built.step();
+        }
+    }
+}
+
+/// The controls scenarios hover and click parts of the first `SHOWN` rows,
+/// which must be in the window to be hit, and the sections they open
+/// stay short enough that the rows of `controls/interact` stay in it too.
+#[test]
+fn the_controls_scenarios_act_on_parts_that_are_in_the_window() {
+    let mut run = Run::new(Controls::new(100), MonospaceMeasurer);
+    run.frame([ControlsMsg::Tick]);
+    for row in 0..SHOWN {
+        for index in 0..8 {
+            let rect = controls_part(&run.context, row, index);
+            assert!(
+                rect.width > 0.0 && rect.height > 0.0,
+                "row {row} part {index}"
+            );
+            assert!(
+                rect.x >= 0.0
+                    && rect.y >= 0.0
+                    && rect.x + rect.width <= WINDOW.width
+                    && rect.y + rect.height <= WINDOW.height,
+                "row {row} part {index}: {rect:?}"
+            );
         }
     }
 }

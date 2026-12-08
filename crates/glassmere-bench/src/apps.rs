@@ -159,6 +159,112 @@ pub fn part(context: &Context, row: usize, part: usize) -> Rect {
     context.node(id).expect("the part").bounds
 }
 
+/// Rows of a label, a switch, three radio buttons, a progress bar, a
+/// spinner and a closed collapsible section: the widgets a settings page is
+/// made of that `Form` has none of.
+pub struct Controls {
+    pub rows: usize,
+    tick: usize,
+    switches: Vec<bool>,
+    picks: Vec<usize>,
+    open: Vec<bool>,
+}
+
+#[derive(Clone)]
+pub enum ControlsMsg {
+    Tick,
+    Switch(usize, bool),
+    Pick(usize, usize),
+    Open(usize, bool),
+}
+
+impl Controls {
+    #[must_use]
+    pub fn new(rows: usize) -> Self {
+        Self {
+            rows,
+            tick: 0,
+            switches: (0..rows).map(|row| row % 2 == 0).collect(),
+            picks: (0..rows).map(|row| row % 3).collect(),
+            open: vec![false; rows],
+        }
+    }
+
+    fn row(&self, ui: &mut Ui<'_, ControlsMsg>, row: usize) {
+        ui.row(Style::default().gap(8.0), |ui| {
+            ui.label(
+                Label::new(format!("Row {row}")).style(Style::default().width(Length::Px(80.0))),
+            );
+            ui.switch("Enabled", self.switches[row], move |on| {
+                ControlsMsg::Switch(row, on)
+            });
+            for option in 0..3 {
+                ui.radio(
+                    format!("Option {option}"),
+                    self.picks[row],
+                    option,
+                    move |pick| ControlsMsg::Pick(row, pick),
+                );
+            }
+            ui.progress("Done", Some(0.25 * (row % 4) as f64));
+            ui.spinner("Working");
+            ui.keyed("section", |ui| {
+                ui.collapsible(
+                    "Details",
+                    self.open[row],
+                    move |open| ControlsMsg::Open(row, open),
+                    |ui| ui.label("Body"),
+                );
+            });
+        });
+    }
+}
+
+impl App for Controls {
+    type Message = ControlsMsg;
+
+    fn update(&mut self, message: ControlsMsg, _: &mut Effects<'_, ControlsMsg>) {
+        match message {
+            ControlsMsg::Tick => self.tick += 1,
+            ControlsMsg::Switch(row, on) => self.switches[row] = on,
+            ControlsMsg::Pick(row, pick) => self.picks[row] = pick,
+            ControlsMsg::Open(row, open) => self.open[row] = open,
+        }
+    }
+
+    fn view(&self, ui: &mut Ui<'_, ControlsMsg>) {
+        ui.keyed("controls", |ui| {
+            ui.scroll(
+                Style::default()
+                    .width(Length::Percent(1.0))
+                    .height(Length::Percent(1.0)),
+                |ui| {
+                    ui.label(format!("Frame {}", self.tick));
+                    for row in 0..self.rows {
+                        ui.keyed(row.to_string(), |ui| self.row(ui, row));
+                    }
+                },
+            );
+        });
+    }
+}
+
+/// The box of one part of a row of the controls: 0 the label, 1 the switch,
+/// 2 to 4 the radio buttons, 5 the progress bar, 6 the spinner, 7 the
+/// collapsible section.
+///
+/// # Panics
+///
+/// Panics when the row is not declared, which a `Controls` of that many rows
+/// that has had a frame does.
+pub fn controls_part(context: &Context, row: usize, part: usize) -> Rect {
+    let row = context
+        .find(&["controls", &row.to_string()])
+        .expect("the row is declared");
+    let id = context.node(row).expect("the row").children[part];
+    context.node(id).expect("the part").bounds
+}
+
 /// A million rows that are computed, not stored.
 struct Rows {
     columns: Vec<GridColumn>,

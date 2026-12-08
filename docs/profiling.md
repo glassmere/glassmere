@@ -24,6 +24,9 @@ cargo run -p glassmere-bench --profile profiling --bin profile -- --list
 | `form/hover` | The pointer moves to another widget: a hit test and the repaint of a few nodes, with no declaration and no layout. |
 | `form/scroll` | The wheel scrolls the form: every box moves, nothing is declared. |
 | `form/interact` | A checkbox clicked, a field focused, typed in and erased, Tab, a button. |
+| `controls/redeclare` | A settings page of 100 rows of a label, a switch, three radio buttons, a progress bar, a spinner and a closed collapsible section, declared again with only the heading changed. |
+| `controls/hover` | The pointer moves to the next part of a row, then of the next row: a hit test and the repaint of a few nodes. |
+| `controls/interact` | A switch clicked, a radio button clicked, ArrowDown in the radio buttons, Enter on a section header, Tab. |
 | `form/relayout-shaped` | `form/relayout` with real text shaping in place of the monospace measurer. |
 | `combo/navigate` | A combo box opened, three arrow keys, Enter, and a frame after. |
 | `animation/transitions` | 400 cells easing to a colour that changes every twentieth frame. |
