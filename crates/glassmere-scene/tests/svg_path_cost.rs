@@ -1,10 +1,10 @@
 //! Reading SVG path data costs time in proportion to its length, also for a
 //! path of many arcs.
 //!
-//! Four times the arcs take about four times as long when the reading is
-//! linear and sixteen times as long when it is quadratic, so the test allows
-//! ten. The fastest of three readings of each size is compared, which keeps a
-//! busy machine from failing it.
+//! Sixteen times the arcs take about sixteen times as long when the reading is
+//! linear and 256 times as long when it is quadratic, so the test allows 64: a
+//! factor of four either way, which a busy machine does not reach. The fastest
+//! of three readings of each size is compared.
 use glassmere_scene::Path;
 use std::time::{Duration, Instant};
 
@@ -22,12 +22,12 @@ fn fastest(arcs: usize) -> Duration {
 
 #[test]
 fn a_path_of_many_arcs_is_read_in_linear_time() {
-    let (small, large) = (fastest(2_000), fastest(8_000));
+    let (small, large) = (fastest(2_000), fastest(32_000));
     // A floor under the small time, so that a reading too quick to measure
     // does not make the ratio meaningless.
     let floor = small.max(Duration::from_micros(200));
     assert!(
-        large < 10 * floor,
-        "2,000 arcs took {small:?} and 8,000 arcs took {large:?}"
+        large < 64 * floor,
+        "2,000 arcs took {small:?} and 32,000 arcs took {large:?}"
     );
 }
