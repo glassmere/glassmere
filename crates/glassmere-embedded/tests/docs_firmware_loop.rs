@@ -55,7 +55,10 @@ impl Timer {
 struct Panel(Vec<(i32, i32)>);
 impl Panel {
     fn send(&mut self, x: i32, y: i32, pixels: &[Rgb565]) {
-        assert!(y + (pixels.len() / 320) as i32 <= 240, "a band past the panel");
+        assert!(
+            y + (pixels.len() / 320) as i32 <= 240,
+            "a band past the panel"
+        );
         self.0.push((x, y));
     }
 }
