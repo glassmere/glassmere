@@ -1,5 +1,7 @@
 //! A label bound to a signal or memo follows it, and a view that says what
 //! it reads is not run again for a message that changes nothing it reads.
+mod support;
+
 use glassmere_core::{
     Action, App, AppDriver, Button, Context, Effects, Event, FrameStats, Key, Length, Memo,
     MonospaceMeasurer, Signal, Store, Style, TextEdit, TouchPhase, Ui,
@@ -8,17 +10,9 @@ use glassmere_scene::{Point, Size};
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
+use support::turn;
 
 const SIZE: Size = Size::new(400.0, 300.0);
-
-/// Without `std` the flag that says a view is declaring is one for the whole
-/// program, so tests that declare or write state take turns.
-static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-fn turn() -> std::sync::MutexGuard<'static, ()> {
-    TURN.lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
 
 #[derive(Clone)]
 enum Msg {

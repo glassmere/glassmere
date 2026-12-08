@@ -59,7 +59,13 @@ fn release(driven: &mut Driven<Pills>, at: Point) {
 
 #[test]
 fn a_press_and_release_on_the_widget_is_one_click_whatever_its_pressed_role() {
-    for role in [Role::Button, Role::Checkbox, Role::Radio, Role::Tab] {
+    for role in [
+        Role::Button,
+        Role::Link,
+        Role::Checkbox,
+        Role::Radio,
+        Role::Tab,
+    ] {
         let mut driven = Driven::new(ROOT, Pills::default(), view(role));
         let at = center(&driven.context, &["pill"]);
         press(&mut driven, at);
@@ -157,6 +163,8 @@ fn a_custom_widget_reports_its_state_to_assistive_technology() {
                         checked: Some(true),
                         selected: Some(true),
                         expanded: Some(false),
+                        read_only: true,
+                        busy: true,
                         ..Semantics::default()
                     },
                     ..pill(Role::Tab, None)(&WidgetInput::default())
@@ -177,6 +185,7 @@ fn a_custom_widget_reports_its_state_to_assistive_technology() {
     assert_eq!(snapshot.selected, Some(true));
     assert_eq!(snapshot.expanded, Some(false));
     assert_eq!(snapshot.semantics.role, Role::Tab);
+    assert!(snapshot.semantics.read_only && snapshot.semantics.busy);
 }
 
 #[test]

@@ -41,9 +41,9 @@ bitflags::bitflags! {
 
 /// What a node is to assistive technology. The tree derives it from the
 /// widget; a widget of the application's own declares it in its `Semantics`,
-/// where `Button`, `Checkbox`, `Radio`, `Tab`, `MenuButton`, `MenuItem` and
-/// `Option` also make it a widget that is pressed: clicked, and activated with
-/// Enter or Space.
+/// where `Button`, `Link`, `Checkbox`, `Radio`, `Tab`, `MenuButton`,
+/// `MenuItem` and `Option` also make it a widget that is pressed: clicked, and
+/// activated with Enter or Space.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Role {
@@ -53,8 +53,10 @@ pub enum Role {
     Group,
     /// Static text, including rich text.
     Label,
-    /// A button, a disclosure triangle or a link.
+    /// A button or a disclosure triangle.
     Button,
+    /// A link: `Ui::link`.
+    Link,
     /// A container that scrolls its content.
     ScrollView,
     /// A single-line text field.
@@ -115,7 +117,7 @@ pub enum Role {
     /// A text field for a number, which `Action::Increment` and
     /// `Action::Decrement` step.
     SpinButton,
-    /// A toast, a progress bar or a spinner; error toasts are `Alert`.
+    /// A toast; error toasts are `Alert`.
     Status,
     /// A toast that is an assertive live region, which is how an error toast
     /// is reported.
@@ -125,6 +127,9 @@ pub enum Role {
     /// The strip along the bottom of a window that tells what the
     /// application is doing: `Ui::status_bar`.
     StatusBar,
+    /// A progress bar, which has a value between 0 and 100 when the work can
+    /// say how far it is; a progress bar without one, and a spinner, are busy.
+    ProgressBar,
 }
 
 impl Role {
@@ -135,6 +140,7 @@ impl Role {
         matches!(
             self,
             Self::Button
+                | Self::Link
                 | Self::Checkbox
                 | Self::Radio
                 | Self::Tab
@@ -174,6 +180,12 @@ pub struct Semantics {
     /// rather than a check box. Every `Ui::switch` has it; a switch of the
     /// application's own sets it.
     pub switch: bool,
+    /// A text area, a code editor or a rich editor whose text can be selected
+    /// and copied but not changed.
+    pub read_only: bool,
+    /// Work is going on whose end it cannot say: a spinner, or a progress bar
+    /// with no value.
+    pub busy: bool,
 }
 
 /// What the tree says about one node: its place in the hierarchy, its

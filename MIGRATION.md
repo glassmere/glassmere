@@ -82,7 +82,7 @@ TextStyle {
 | `AppOptions` | `min_size`, `max_size`, `pressable_cursor`, `stylesheet_text` |
 | `NumberOptions` | `field_style`, `stepper_style`, `steppers` |
 | `VirtualListOptions` | `fill` |
-| `Semantics` | `switch`, `checked`, `selected`, `expanded` |
+| `Semantics` | `switch`, `checked`, `selected`, `expanded`, `read_only`, `busy` |
 | `TextStyle` | `align`, `line_height`, `letter_spacing` |
 | `Style` | many, for margins, borders, wrapping, `z_index`, `hidden`, `cursor` and the like; see the changelog |
 | `CustomWidget` | `hole` |
@@ -214,6 +214,7 @@ WidgetBuilder::new(|input: &WidgetInput| CustomWidget {
 ```
 
 - **A switch is a switch to assistive technology.** `Ui::switch` is published to AccessKit with the role `Switch`, where it was `CheckBox`. `Role` is unchanged: a switch is still a `Role::Checkbox`, with `Semantics::switch` set.
+- **A link is a link and a progress bar is a progress bar to assistive technology.** `Ui::link` is `Role::Link`, where it was `Role::Button`, and `Ui::progress` and `Ui::spinner` are `Role::ProgressBar`, where they were `Role::Status`. A test that finds a link as a `Button` or a progress bar as a `Status` needs the new role, and stored `snapshot_accessibility` text changes the same way. A widget of your own with `Role::Link` is pressed like one with `Button`.
 - **A gradient whose start and end are the same point** paints its last stop on the GPU, as it already did on the CPU. The GPU used to paint the first.
 - **The focus ring of a rounded node** is a stroked rounded outline inside its box, drawn over its fill. A node with a gradient or a translucent background no longer loses it while focused.
 - **A refused edit in `Ui::data_grid` is painted in `theme.danger`**, with `theme.window` for the text, not in a fixed dark red.
