@@ -4,7 +4,7 @@ Four things that go wrong early, and how to find out which. Each answer comes fr
 
 ## The window does not open
 
-`run` returns a `RunError`, and a `main` that returns it (as the template's does) prints it and exits. Its variants say what stopped: `EventLoop` and `Window` are the operating system refusing, `Gpu` and `Graphics` are graphics that could not be set up, `Render` is a frame that could not be drawn and `Stylesheet` is a sheet that could not be loaded. A stylesheet named by `AppOptions::stylesheet` that is missing or does not parse when the window opens ends `run` with this error, as a mistake in `AppOptions::stylesheet_text` does.
+`run` returns a `RunError`, and a `main` that returns it (as the template's does) prints it and exits. Its variants say what stopped: `EventLoop` and `Window` are the operating system refusing, `Gpu` and `Graphics` are graphics that could not be set up, `Render` is a frame that could not be drawn and `Stylesheet` is a sheet that could not be loaded. A stylesheet named by `AppOptions::stylesheet` that does not parse when the window opens ends `run` with this error, and so does one that is missing, unless `AppOptions::stylesheet_text` is set, which is then used in its place; a mistake in that text ends `run` too.
 
 When graphics are the trouble the window does not stop at the first failure: if no backend can start, it prints what failed and paints with the CPU renderer. Run with `GLASSMERE_RENDERER=cpu` to see whether the rest of the application is fine without the GPU, and with `WGPU_BACKEND` to restrict the backends tried ([platform](https://github.com/glassmere/glassmere/blob/main/docs/platform.md#graphics)).
 

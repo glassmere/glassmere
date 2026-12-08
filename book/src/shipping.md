@@ -7,7 +7,7 @@ What changes between `cargo run` and a program other people install. Glassmere h
 A program that is copied to another machine finds nothing beside it that the build machine had. `env!("CARGO_MANIFEST_DIR")` is a place on the machine that built it, so use it only for development, as [themes](theming.md) does for the stylesheet. Everything else can be compiled in:
 
 - **The stylesheet:** `AppOptions::stylesheet_text` with `include_str!`.
-- **Fonts:** `font_family` names a family the system has installed, or one the program ships in `AppOptions::fonts`, compiled in with `include_bytes!`, which looks the same on every system. Ship each weight and style you use: a file with only the regular weight leaves a bold label to another family.
+- **Fonts:** `font_family` names a family the system has installed, or one the program ships in `AppOptions::fonts`, compiled in with `include_bytes!`, which looks the same on every system. Look at the bold and the italic text of the release build before you rely on a font that ships only a regular face.
 - **Images:** `glassmere::image::decode` turns the bytes of a PNG, JPEG, WebP, GIF or SVG into an `Image` that `Ui::image` shows. `Ui::image_file` opens a path at run time instead, and a relative path is relative to the working directory the program was started in, which is not necessarily the folder it is installed in.
 - **The window icon:** `AppOptions::icon` is an `Image`, used on Windows and X11. A Wayland compositor takes the icon from the `.desktop` file that `AppOptions::app_id` names, and macOS from the application bundle, which the installer makes.
 
