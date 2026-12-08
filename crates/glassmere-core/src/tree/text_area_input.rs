@@ -7,7 +7,7 @@
 use super::rich_text::selection_boxes;
 use super::*;
 use crate::text_area::{AreaLine, Granularity, MarkKind, TextOp};
-use crate::{EditorCommand, Motion, TextEdit, TextMove};
+use crate::{EditorCommand, Modifiers, Motion, TextEdit, TextMove};
 use alloc::string::String;
 use alloc::string::ToString;
 use alloc::vec;
@@ -431,6 +431,12 @@ impl Context {
 
     pub(super) fn text_area_event(&mut self, event: &Event) -> Option<bool> {
         match event {
+            // A caret is added where Alt and a press land on a text area; on
+            // anything else the press goes on as any other.
+            Event::PointerDown {
+                modifiers: Modifiers { alt: true, .. },
+                ..
+            } => self.area_add_cursor(self.pointer.position?),
             Event::PointerDown { .. } => self.area_pointer_down(event.extends_selection()),
             Event::PointerMoved {
                 position: point, ..
@@ -446,28 +452,7 @@ impl Context {
                 let id = self.focused_area()?;
                 Some(self.area_text(id, edit))
             }
-            Event::Editor(EditorCommand::AddCursorAt(point)) => {
-                if self.census.text_area_count == 0 {
-                    return None;
-                }
-                let id = self.hit_test(*point)?;
-                if self.nodes.get(&id)?.kind != Kind::TextArea {
-                    return None;
-                }
-                let (line, byte) = self.area_position(id, *point)?;
-                self.focus_in_place(id);
-                self.area_op(
-                    id,
-                    TextOp::Pointer {
-                        line,
-                        byte,
-                        select: false,
-                        granularity: Granularity::Char,
-                        add: true,
-                    },
-                );
-                Some(true)
-            }
+            Event::Editor(EditorCommand::AddCursorAt(point)) => self.area_add_cursor(*point),
             Event::Editor(command) => {
                 let id = self.editor_area()?;
                 if self.nodes.get(&id)?.kind != Kind::TextArea {
@@ -497,6 +482,30 @@ impl Context {
             }
             _ => None,
         }
+    }
+
+    /// Adds a caret under `point` in the text area there, and focuses it.
+    fn area_add_cursor(&mut self, point: Point) -> Option<bool> {
+        if self.census.text_area_count == 0 {
+            return None;
+        }
+        let id = self.hit_test(point)?;
+        if self.nodes.get(&id)?.kind != Kind::TextArea {
+            return None;
+        }
+        let (line, byte) = self.area_position(id, point)?;
+        self.focus_in_place(id);
+        self.area_op(
+            id,
+            TextOp::Pointer {
+                line,
+                byte,
+                select: false,
+                granularity: Granularity::Char,
+                add: true,
+            },
+        );
+        Some(true)
     }
 
     /// A press in a text area: it takes focus and the pointer, and a second or

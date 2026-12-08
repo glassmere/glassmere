@@ -610,7 +610,8 @@ pub enum Event {
     /// primary button presses widgets and moves the focus; another one
     /// reaches event areas and widgets of the application's own as a
     /// `UiEvent` and does nothing else. With Shift held, the primary button
-    /// extends a selection in a text field.
+    /// extends a selection in a text field, and with Alt held it adds a caret
+    /// in a code editor.
     PointerDown {
         /// The button.
         button: PointerButton,

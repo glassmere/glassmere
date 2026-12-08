@@ -28,18 +28,13 @@ impl Application {
         let pressed = state == ElementState::Pressed;
         let modifiers = self.held();
         let button = pointer_button(button);
-        if !pressed {
+        if pressed {
+            self.input(Event::PointerDown { button, modifiers });
+        } else {
             self.input(Event::PointerUp { button, modifiers });
             if button == PointerButton::Secondary {
                 self.input(Event::ContextMenu(self.pointer));
             }
-        } else if button == PointerButton::Primary && modifiers.alt {
-            // Adds a caret in a code editor; elsewhere it does nothing.
-            self.input(Event::Editor(glassmere_core::EditorCommand::AddCursorAt(
-                self.pointer,
-            )));
-        } else {
-            self.input(Event::PointerDown { button, modifiers });
         }
     }
 

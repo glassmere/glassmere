@@ -99,9 +99,9 @@ pub struct Diagnostic {
 
 /// Editor commands beyond text editing. Hosts send them as `Event::Editor`
 /// (the desktop host maps Ctrl+F, Ctrl+H, F3, Shift+F3, Ctrl+D,
-/// Ctrl+Alt+Up/Down, Alt+click, and for rich text Ctrl+B, Ctrl+I, Ctrl+U,
-/// Ctrl+E and Ctrl+Shift+X, with Cmd in place of Ctrl on macOS); apps may send
-/// them from menus.
+/// Ctrl+Alt+Up/Down, and for rich text Ctrl+B, Ctrl+I, Ctrl+U, Ctrl+E and
+/// Ctrl+Shift+X, with Cmd in place of Ctrl on macOS); apps may send them from
+/// menus.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum EditorCommand {
@@ -121,7 +121,8 @@ pub enum EditorCommand {
     AddCursorAbove,
     /// Add a caret one line below the cursor of the last selection, in the same display column, or at the end of that line if it is shorter.
     AddCursorBelow,
-    /// Adds a caret under this window point.
+    /// Adds a caret under this window point. A press of the primary button
+    /// with Alt held does it without this command.
     AddCursorAt(Point),
     /// Rich text editors: toggle a mark on the selection or for typing.
     ToggleBold,
