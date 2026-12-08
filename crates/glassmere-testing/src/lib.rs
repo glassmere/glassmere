@@ -546,6 +546,34 @@ impl<A: App> Harness<A> {
     /// Runs `app` on a real `Context` with synthetic text metrics, and runs
     /// its first batch. Each input helper is one batch, which updates on its
     /// messages and declares the view at most once.
+    ///
+    /// ```
+    /// use glassmere_core::{App, Button, Effects, Ui};
+    /// use glassmere_scene::Size;
+    /// use glassmere_testing::Harness;
+    ///
+    /// #[derive(Default)]
+    /// struct Counter {
+    ///     clicks: u32,
+    /// }
+    ///
+    /// impl App for Counter {
+    ///     type Message = ();
+    ///
+    ///     fn update(&mut self, _: (), _: &mut Effects<'_, ()>) {
+    ///         self.clicks += 1;
+    ///     }
+    ///
+    ///     fn view(&self, ui: &mut Ui<'_, ()>) {
+    ///         ui.button(Button::new("Count").on_click(()));
+    ///     }
+    /// }
+    ///
+    /// let mut harness = Harness::app(Size::new(200.0, 100.0), Counter::default());
+    /// let button = harness.by_label("Count");
+    /// harness.click(button);
+    /// assert_eq!(harness.state().clicks, 1);
+    /// ```
     pub fn app(size: Size, app: A) -> Self {
         Self::start(
             size,

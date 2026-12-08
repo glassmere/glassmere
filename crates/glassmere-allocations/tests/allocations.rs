@@ -1,6 +1,5 @@
 //! What a batch allocates, counted per thread by a global allocator of its
 //! own, so the tests of this binary do not count each other.
-#![allow(unsafe_code, reason = "a counting global allocator is an unsafe impl")]
 use glassmere_core::app::{Action as Change, bind};
 use glassmere_core::{
     Action, App, AppDriver, Block, BlockKind, Button, Context, Effects, Event, FrameStats, Label,
@@ -9,49 +8,56 @@ use glassmere_core::{
 };
 use glassmere_scene::{Color, Point, Size};
 use glassmere_widgets::UiWidgets;
-use std::alloc::{GlobalAlloc, Layout, System};
-use std::cell::Cell;
 use std::time::Duration;
 
-struct Counting;
+/// The only unsafe code of the crate, which denies it everywhere else.
+mod counting {
+    #![allow(unsafe_code, reason = "a counting global allocator is an unsafe impl")]
+    use std::alloc::{GlobalAlloc, Layout, System};
+    use std::cell::Cell;
 
-thread_local! {
-    static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
+    pub struct Counting;
+
+    thread_local! {
+        static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    // SAFETY: every call is forwarded to `System`; counting touches only a
+    // thread-local `Cell`, which does not allocate.
+    unsafe impl GlobalAlloc for Counting {
+        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the counter may be gone while a thread ends"
+            )]
+            let _ = ALLOCATIONS.try_with(|count| count.set(count.get() + 1));
+            // SAFETY: the caller's contract is the one `System` needs.
+            unsafe { System.alloc(layout) }
+        }
+        unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+            // SAFETY: as above.
+            unsafe { System.dealloc(ptr, layout) }
+        }
+        unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the counter may be gone while a thread ends"
+            )]
+            let _ = ALLOCATIONS.try_with(|count| count.set(count.get() + 1));
+            // SAFETY: as above.
+            unsafe { System.realloc(ptr, layout, new_size) }
+        }
+    }
+
+    pub fn allocations() -> usize {
+        ALLOCATIONS.with(Cell::get)
+    }
 }
 
-// SAFETY: every call is forwarded to `System`; counting touches only a
-// thread-local `Cell`, which does not allocate.
-unsafe impl GlobalAlloc for Counting {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "the counter may be gone while a thread ends"
-        )]
-        let _ = ALLOCATIONS.try_with(|count| count.set(count.get() + 1));
-        // SAFETY: the caller's contract is the one `System` needs.
-        unsafe { System.alloc(layout) }
-    }
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        // SAFETY: as above.
-        unsafe { System.dealloc(ptr, layout) }
-    }
-    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "the counter may be gone while a thread ends"
-        )]
-        let _ = ALLOCATIONS.try_with(|count| count.set(count.get() + 1));
-        // SAFETY: as above.
-        unsafe { System.realloc(ptr, layout, new_size) }
-    }
-}
+use counting::allocations;
 
 #[global_allocator]
-static GLOBAL: Counting = Counting;
-
-fn allocations() -> usize {
-    ALLOCATIONS.with(Cell::get)
-}
+static GLOBAL: counting::Counting = counting::Counting;
 
 #[derive(Clone)]
 enum Msg {
@@ -584,6 +590,26 @@ fn an_idle_batch_with_a_text_input_allocates_nothing() {
     let mut running = Running::new(Counter::with_field(20, true));
     let allocated = running.allocated_by(|_| {});
     assert_eq!(allocated, 0, "an idle batch allocated");
+}
+
+fn idle_rich_editor_cost(blocks: usize) -> usize {
+    let blocks = (0..blocks)
+        .map(|n| Block::new(BlockKind::Paragraph, &format!("paragraph {n}")))
+        .collect();
+    let mut running = Running::new(Notes {
+        document: RichDocument::from_blocks(blocks),
+    });
+    running.allocated_by(|_| {})
+}
+
+// A frame that changed nothing does not copy the blocks of a rich editor.
+#[test]
+fn an_idle_batch_with_a_rich_editor_allocates_the_same_at_20_and_200_blocks() {
+    let (small, large) = (idle_rich_editor_cost(20), idle_rich_editor_cost(200));
+    assert!(
+        large <= small + 8,
+        "an idle batch over 20 blocks allocated {small} times and over 200 blocks {large}"
+    );
 }
 
 #[test]

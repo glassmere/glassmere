@@ -1,3 +1,7 @@
+//! Text and controls: text and password fields, choices, a number field, a
+//! suggesting field, menus, toasts and a toggle the application paints itself.
+//! `--rtl` mirrors the window.
+//! Run it with `cargo run -p glassmere-examples --example controls`.
 #![expect(
     clippy::let_underscore_must_use,
     reason = "a send fails only when the receiver is gone, and the sender has nothing left to do then"
@@ -86,6 +90,49 @@ fn pill(ui: &mut Ui<'_, Msg>, label: &str, on: bool, send: fn(bool) -> Msg) {
     // The radius is the focus ring's.
     let style = Style::default().radius(8.0).cursor(Cursor::Pointer);
     ui.widget(style, widget);
+}
+
+/// A link the application paints. `Role::Link` makes it a link to a screen
+/// reader and a pressed widget: Enter and Space click it, as they do the
+/// built-in link.
+fn painted_link(ui: &mut Ui<'_, Msg>, label: &str, on_click: Msg) {
+    let accent = ui.theme().accent;
+    let label = label.to_owned();
+    let widget = WidgetBuilder::new(move |_: &WidgetInput| CustomWidget {
+        size: Size::new(160.0, 24.0),
+        semantics: Semantics {
+            role: Role::Link,
+            label: label.clone(),
+            focusable: true,
+            ..Semantics::default()
+        },
+        primitives: vec![
+            Primitive::Text {
+                rect: Rect {
+                    x: 0.0,
+                    y: 2.0,
+                    width: 160.0,
+                    height: 20.0,
+                },
+                text: label.clone(),
+                font_size: 14.0,
+                color: accent,
+            },
+            Primitive::Quad {
+                rect: Rect {
+                    x: 0.0,
+                    y: 21.0,
+                    width: 160.0,
+                    height: 1.0,
+                },
+                color: accent,
+                radius: 0.0,
+            },
+        ],
+        ..CustomWidget::default()
+    })
+    .on_click(on_click);
+    ui.widget(Style::default().cursor(Cursor::Pointer), widget);
 }
 
 #[derive(Clone)]
@@ -370,6 +417,7 @@ impl Controls {
         }
         // Enter activates a focused link; opening the page is the application's to do.
         ui.link(Link::new("Read the documentation").on_click(Msg::Documentation));
+        painted_link(ui, "Painted link", Msg::Documentation);
         if self.opened > 0 {
             ui.label(format!("Documentation opened: {}", self.opened));
         }

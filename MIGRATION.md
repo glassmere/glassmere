@@ -82,7 +82,7 @@ TextStyle {
 | `AppOptions` | `min_size`, `max_size`, `pressable_cursor`, `stylesheet_text` |
 | `NumberOptions` | `field_style`, `stepper_style`, `steppers` |
 | `VirtualListOptions` | `fill` |
-| `Semantics` | `switch`, `checked`, `selected`, `expanded` |
+| `Semantics` | `switch`, `checked`, `selected`, `expanded`, `read_only`, `busy` |
 | `TextStyle` | `align`, `line_height`, `letter_spacing` |
 | `Style` | many, for margins, borders, wrapping, `z_index`, `hidden`, `cursor` and the like; see the changelog |
 | `CustomWidget` | `hole` |
@@ -104,6 +104,7 @@ You will meet this in a custom host, a test that fakes what a host reports, or a
 - **`glassmere`:** `CollectionInfo`, `DockLayoutError`, `DragInfo`, `FrameDiagnostic`, `FrameStats`, `GestureResponse`, `GraphNode`, `MemoryReport`, `NodeDetails`, `NodeSnapshot`, `Pen`, `ResolvedText`, `RichEditorResponse`, `StyleSheetError`, `Swipe`, `WidgetInput`.
 - **Renderers:** `CustomDraw`, `DriverMemory`, `GpuPassTime`, `GpuProfile`, `MemoryStats` and `RenderStats` in `glassmere-render-wgpu`; `CpuStats` in `glassmere-render-cpu`.
 - **Tooling:** `EventRecord`, `FrameRecord`, `InspectedNode`, `InspectorResponse` and `LayerRow` in `glassmere-devtools`; `FluentError` in `glassmere-fluent`.
+- **Parsers:** `MarkupError` in `glassmere-markup`; `SvgPathError` in `glassmere-scene`.
 
 To test code that takes one of these, get it from `glassmere-testing`'s `Harness` (`Harness::stats` gives a `FrameStats`, and `Harness::context().snapshots()` the `NodeSnapshot`s) rather than constructing it.
 
@@ -213,6 +214,7 @@ WidgetBuilder::new(|input: &WidgetInput| CustomWidget {
 ```
 
 - **A switch is a switch to assistive technology.** `Ui::switch` is published to AccessKit with the role `Switch`, where it was `CheckBox`. `Role` is unchanged: a switch is still a `Role::Checkbox`, with `Semantics::switch` set.
+- **A link is a link and a progress bar is a progress bar to assistive technology.** `Ui::link` is `Role::Link`, where it was `Role::Button`, and `Ui::progress` and `Ui::spinner` are `Role::ProgressBar`, where they were `Role::Status`. A test that finds a link as a `Button` or a progress bar as a `Status` needs the new role, and stored `snapshot_accessibility` text changes the same way. A widget of your own with `Role::Link` is pressed like one with `Button`.
 - **A gradient whose start and end are the same point** paints its last stop on the GPU, as it already did on the CPU. The GPU used to paint the first.
 - **The focus ring of a rounded node** is a stroked rounded outline inside its box, drawn over its fill. A node with a gradient or a translucent background no longer loses it while focused.
 - **A refused edit in `Ui::data_grid` is painted in `theme.danger`**, with `theme.window` for the text, not in a fixed dark red.
@@ -288,7 +290,7 @@ fn set_cell(&mut self, row: usize, column: usize, value: CellValue) -> Result<()
 }
 ```
 
-`GridState::refuse_edit` still takes the text, so pass it `error.to_string()`. The errors that already had a type are as they were: `StyleSheetError`, `DockLayoutError`, `ModelError`, `SvgPathError`, `FluentError` and `MarkupError`. `Context::set_image_file` and `Context::set_watched_file` take the failure as text, which a host builds with `to_string()` from whatever failed, and are unchanged.
+`GridState::refuse_edit` still takes the text, so pass it `error.to_string()`. The errors that already had a type are as they were: `StyleSheetError`, `DockLayoutError` and `FluentError`. `MarkupError` and `SvgPathError` are now `#[non_exhaustive]` structs: read `line`, `column` and `message` of the first and `offset` and `message` of the second as before, but a struct literal or a pattern without `..` no longer compiles outside their crate (see [3](#3-structs-the-framework-fills-in-cannot-be-built)). `SvgPathError` implements `core::error::Error`, so it is an error without `std` too, and a `ModelError` prints what is wrong instead of its variant. `Context::set_image_file` and `Context::set_watched_file` take the failure as text, which a host builds with `to_string()` from whatever failed, and are unchanged.
 
 ## 12. Pointer events carry the button and the modifiers
 

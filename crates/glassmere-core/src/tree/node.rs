@@ -62,6 +62,58 @@ pub(super) struct Node {
 }
 
 impl Node {
+    /// A node of `kind` with nothing yet: enabled, no text, scroll position,
+    /// control or editor, and everything about it dirty. A declaration fills
+    /// in what its element says over this.
+    pub(super) fn new(
+        key: WidgetKey,
+        kind: Kind,
+        parent: Option<NodeId>,
+        style: Style,
+        layout_id: taffy::NodeId,
+        resolved: ResolvedText,
+    ) -> Self {
+        Self {
+            key,
+            kind,
+            parent,
+            children: Vec::new(),
+            children_by_key: HashMap::default(),
+            text: String::new(),
+            style,
+            enabled: true,
+            layout_id,
+            bounds: Rect::default(),
+            clip: Rect::default(),
+            scroll: ScrollState::default(),
+            custom: None,
+            paint_cache: None,
+            anim: None,
+            area: None,
+            rich: None,
+            rich_editor: None,
+            label_width: 0.0,
+            hint_width: 0.0,
+            ellipsis: None,
+            churn: 0,
+            layout_rect: Rect::default(),
+            handler: None,
+            observed: core::cell::Cell::new(false),
+            observing: core::cell::Cell::new(false),
+            bound: None,
+            control: Control::None,
+            editor: None,
+            changed: Dirty::all(),
+            changed_frame: 0,
+            painted_frame: 0,
+            resolved,
+            hidden: false,
+            scope: None,
+            tooltip: None,
+            field: None,
+        }
+    }
+
     /// Whether the horizontal offset counts from the right. Editors lay their
     /// text out left to right whatever the direction around them.
     pub(super) fn scrolls_x_from_end(&self) -> bool {
@@ -235,6 +287,20 @@ impl Node {
         matches!(self.control, Control::SelectableText)
     }
 
+    /// A text area, code editor or rich editor whose text cannot be changed.
+    fn editor_read_only(&self) -> bool {
+        matches!(
+            self.control,
+            Control::TextArea {
+                read_only: true,
+                ..
+            } | Control::RichEditor {
+                read_only: true,
+                ..
+            }
+        )
+    }
+
     /// A tab strip's scroll button while no tabs are hidden on its side: it
     /// is laid out but neither drawn nor reachable, and not reported.
     pub(super) fn parked(&self) -> bool {
@@ -363,14 +429,15 @@ impl Node {
                     Kind::Label | Kind::RichText => Role::Label,
                     // An image without a name is decorative.
                     Kind::Image if !self.text.is_empty() => Role::Image,
-                    Kind::Button | Kind::Disclosure | Kind::Link => Role::Button,
+                    Kind::Button | Kind::Disclosure => Role::Button,
+                    Kind::Link => Role::Link,
                     Kind::Scroll => Role::ScrollView,
                     Kind::TextInput => Role::TextInput,
                     Kind::TextArea | Kind::RichEditor => Role::MultilineTextInput,
                     Kind::Checkbox | Kind::Switch => Role::Checkbox,
                     Kind::Radio => Role::Radio,
                     Kind::Slider => Role::Slider,
-                    Kind::Progress | Kind::Spinner => Role::Status,
+                    Kind::Progress | Kind::Spinner => Role::ProgressBar,
                     Kind::ComboBox => Role::ComboBox,
                     Kind::MenuButton => Role::MenuButton,
                     Kind::Dialog => Role::Dialog,
@@ -432,6 +499,8 @@ impl Node {
             selected: None,
             expanded: None,
             switch: self.kind == Kind::Switch,
+            read_only: self.editor_read_only(),
+            busy: self.busy(),
         }
     }
 }
