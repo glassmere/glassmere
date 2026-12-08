@@ -300,9 +300,7 @@ impl Outline {
             })
             .collect();
         let mut model = TreeModel::new(items).expect("unique identities");
-        for root in (0..nodes).step_by(branch) {
-            model.set_expanded(ItemId(root as u64), true);
-        }
+        model.expand_many((0..nodes).step_by(branch).map(|root| ItemId(root as u64)));
         Self {
             model,
             state: ListState::default(),
