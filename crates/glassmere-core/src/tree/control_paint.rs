@@ -49,7 +49,7 @@ impl Context {
     /// text at all. A container answers with its first child that does.
     fn baseline_of(&self, id: NodeId, measurer: &mut impl TextMeasurer) -> Option<f32> {
         let node = self.nodes.get(&id)?;
-        if node.kind.text_leaf() && !node.text.is_empty() {
+        if node.kind.text_leaf(&node.control) && !node.text.is_empty() {
             let padding = node.style.inset();
             return Some(padding + measurer.ascent(&node.text_style()));
         }

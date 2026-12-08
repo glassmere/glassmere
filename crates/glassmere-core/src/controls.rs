@@ -574,7 +574,7 @@ impl Control {
     pub(crate) fn lead(&self) -> f32 {
         match self {
             Self::Choice { lead, .. } | Self::Submenu { lead, .. } => *lead,
-            Self::Widget(widget) if widget.icon().is_some() => crate::ui::ICON_LEAD,
+            Self::Widget(widget) => widget.lead(),
             Self::Command { lead, .. } => *lead,
             _ => 0.0,
         }

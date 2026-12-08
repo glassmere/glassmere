@@ -492,7 +492,7 @@ fn declare_fields(ui: &mut Ui<'_>, seen: &mut u32) {
     declared_as(
         ui,
         seen,
-        (Kind::Checkbox, 0, false),
+        (Kind::Widget, 0, false),
         |want| {
             want.text = "shown".into();
             want.style = Style::button();

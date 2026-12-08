@@ -8,6 +8,7 @@ use crate::collections::HashMap;
 use crate::collections::HashSet;
 use crate::collections::KeyState;
 use crate::controls::{Control, ControlUpdate};
+use crate::widget_kind::WidgetFlags;
 use crate::window::caption;
 use crate::{Component, Context, CustomWidget, NodeId, Style};
 #[cfg(feature = "std")]
@@ -382,7 +383,6 @@ pub enum Kind {
     /// the [`Response`], which then reports no hover, press or focus.
     Widget,
     TextInput,
-    Checkbox,
     Switch,
     Disclosure,
     Link,
@@ -431,12 +431,13 @@ impl Kind {
         )
     }
 
-    pub(crate) fn text_leaf(self) -> bool {
+    /// Whether the node is measured and placed as text: a kind that always is,
+    /// or a `Kind::Widget` whose widget says so, from its `control`.
+    pub(crate) fn text_leaf(self, control: &Control) -> bool {
         matches!(
             self,
             Self::Label
                 | Self::Button
-                | Self::Checkbox
                 | Self::Switch
                 | Self::Disclosure
                 | Self::Link
@@ -446,7 +447,9 @@ impl Kind {
                 | Self::ComboBox
                 | Self::Tab
                 | Self::RichText
-        )
+        ) || (self == Self::Widget
+            && matches!(control, Control::Widget(widget)
+                if widget.flags().contains(WidgetFlags::TEXT_LEAF)))
     }
 
     /// Width of what a control draws before its text, along the start edge,
@@ -455,7 +458,7 @@ impl Kind {
         match self {
             Self::Switch => SWITCH_TRACK.0 + 10.0,
             Self::Disclosure => 20.0,
-            Self::Checkbox | Self::Radio => MARK + 10.0,
+            Self::Radio => MARK + 10.0,
             _ => 0.0,
         }
     }

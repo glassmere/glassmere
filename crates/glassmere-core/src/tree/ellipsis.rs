@@ -22,7 +22,7 @@ impl Node {
     pub(super) fn ellipsizes(&self) -> bool {
         self.style.text_overflow == crate::TextOverflow::Ellipsis
             && self.style.wrap == TextWrap::None
-            && self.kind.text_leaf()
+            && self.kind.text_leaf(&self.control)
     }
 
     /// The text the node draws: all of it, or the part that fits and `…`. A

@@ -183,14 +183,15 @@ fn field_control(element: &mut Element) -> Option<&mut Element> {
             | Kind::TextArea
             | Kind::RichEditor
             | Kind::ComboBox
-            | Kind::Checkbox
             | Kind::Switch
             | Kind::Radio
             | Kind::Slider
             | Kind::RangeSlider
             | Kind::Calendar
             | Kind::Collection
-    );
+    ) || (element.kind == Kind::Widget
+        && matches!(&element.control, Control::Widget(widget)
+            if widget.flags().contains(WidgetFlags::TAKES_VALUE)));
     if takes_value {
         return Some(element);
     }
