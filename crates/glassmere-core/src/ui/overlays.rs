@@ -297,7 +297,7 @@ impl<M: 'static> Ui<'_, M> {
             self.misuse("popover needs a preceding anchor widget in the same parent".to_owned());
             return;
         };
-        let anchor_id = self.context.child(self.parent, &anchor.key, anchor.kind);
+        let anchor_id = self.context.child_of(self.parent, anchor);
         let popover_id = anchor_id.and_then(|id| self.context.child(Some(id), &key, Kind::Popover));
         if !open {
             return;

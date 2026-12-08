@@ -2183,6 +2183,7 @@ glassmere-core   variant kernel::Kind::TextArea
 glassmere-core   variant kernel::Kind::TextInput
 glassmere-core   variant kernel::Kind::Toast
 glassmere-core   variant kernel::Kind::Toasts
+glassmere-core   variant kernel::Kind::Widget
 glassmere-core   variant kernel::WidgetKey::Named(String)
 glassmere-core   variant kernel::WidgetKey::Panel(String)
 glassmere-core   variant kernel::WidgetKey::Site(&'static Location<'static>, u32)
