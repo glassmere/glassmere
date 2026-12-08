@@ -214,7 +214,9 @@ fn pressed(
 // The clipboard is opened on first use and kept for the life of the
 // application, which also keeps X11 clipboard data alive after a copy.
 trait ClipboardAccess {
-    fn read(&mut self) -> Result<String, ()>;
+    /// The text on the clipboard, `None` when it holds none (empty, or only an
+    /// image or files), and an error when the clipboard could not be read.
+    fn read(&mut self) -> Result<Option<String>, ()>;
     fn write(&mut self, text: &str) -> Result<(), ()>;
 }
 
@@ -267,7 +269,7 @@ impl HostClipboard {
     /// What is on the clipboard now. Private bytes come back only while the
     /// text beside them is still the one they were copied with.
     pub(crate) fn read_clip(&mut self) -> Clip {
-        let text = self.read().unwrap_or_default();
+        let text = self.read().ok().flatten().unwrap_or_default();
         let mut clip = Clip::text(text.clone());
         #[cfg(feature = "images")]
         if let Ok(system) = self.system()
@@ -309,8 +311,12 @@ pub(crate) fn straight_rgba(premultiplied: &[u8]) -> Vec<u8> {
 }
 
 impl ClipboardAccess for HostClipboard {
-    fn read(&mut self) -> Result<String, ()> {
-        self.system()?.get_text().map_err(|_| ())
+    fn read(&mut self) -> Result<Option<String>, ()> {
+        match self.system()?.get_text() {
+            Ok(text) => Ok(Some(text)),
+            Err(arboard::Error::ContentNotAvailable) => Ok(None),
+            Err(_) => Err(()),
+        }
     }
     fn write(&mut self, text: &str) -> Result<(), ()> {
         self.system()?.set_text(text).map_err(|_| ())
@@ -388,7 +394,8 @@ fn execute(
                 )
         }
         Command::Paste => match clipboard.read() {
-            Ok(text) => deliver(context, recorder, Event::Text(TextEdit::Insert(text))),
+            Ok(Some(text)) => deliver(context, recorder, Event::Text(TextEdit::Insert(text))),
+            Ok(None) => false,
             Err(()) => {
                 tracing::warn!("text not pasted from the clipboard");
                 false
@@ -561,11 +568,11 @@ mod tests {
         writes: usize,
     }
     impl ClipboardAccess for Clipboard {
-        fn read(&mut self) -> Result<String, ()> {
+        fn read(&mut self) -> Result<Option<String>, ()> {
             if self.fail {
                 Err(())
             } else {
-                Ok(self.text.clone())
+                Ok((!self.text.is_empty()).then(|| self.text.clone()))
             }
         }
         fn write(&mut self, text: &str) -> Result<(), ()> {
@@ -633,6 +640,23 @@ mod tests {
             ]
         );
         assert!(events.iter().all(|(level, _)| level == "WARN"));
+    }
+
+    #[test]
+    fn a_clipboard_with_no_text_is_not_logged_on_paste() {
+        let mut context = Context::new();
+        let mut field = Field {
+            value: "text".into(),
+        };
+        frame(&mut context, &mut field);
+        context.action(context.find(&["input"]).unwrap(), Action::Focus);
+        context.event(Event::Text(TextEdit::SelectAll));
+        let mut clipboard = Clipboard::default();
+        let events = crate::collected::events(|| {
+            assert!(!execute(&mut context, None, &mut clipboard, Command::Paste));
+        });
+        assert_eq!(events, []);
+        assert_eq!(context.selected_text(), Some("text"));
     }
 
     #[test]
