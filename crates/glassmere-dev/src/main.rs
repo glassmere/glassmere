@@ -352,6 +352,12 @@ mod tests {
         let first = state_directory(&parent, 7).unwrap();
         assert_eq!(first, parent.join("glassmere-dev-7-1"));
         assert_eq!(std::fs::read_dir(&first).unwrap().count(), 0);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&first).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o700, "for its owner alone");
+        }
         assert_eq!(
             std::fs::read_to_string(planted.join("state")).unwrap(),
             "planted"
