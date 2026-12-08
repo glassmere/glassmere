@@ -114,6 +114,14 @@ impl Node {
         }
     }
 
+    /// Whether this is the node `element` declares again: the same kind and,
+    /// for a [`Kind::Widget`], the same type of widget. Another type under
+    /// one key is a new node, with none of the old one's hover or focus.
+    pub(super) fn matches(&self, element: &Element) -> bool {
+        self.kind == element.kind
+            && (self.kind != Kind::Widget || same_widget(&self.control, &element.control))
+    }
+
     /// Whether the horizontal offset counts from the right. Editors lay their
     /// text out left to right whatever the direction around them.
     pub(super) fn scrolls_x_from_end(&self) -> bool {
@@ -512,6 +520,21 @@ impl Node {
             busy: self.busy(),
             placeholder: self.placeholder().to_owned(),
         }
+    }
+}
+
+/// Whether two controls of `Kind::Widget` nodes hold the same type of
+/// widget. Two that hold none are not told apart: nothing is gained by
+/// replacing the node over a misuse.
+fn same_widget(old: &Control, new: &Control) -> bool {
+    match (old, new) {
+        (Control::Widget(old), Control::Widget(new)) => {
+            // The type of the widget, not of the box around it.
+            let (old, new): (&dyn core::any::Any, &dyn core::any::Any) = (&**old, &**new);
+            old.type_id() == new.type_id()
+        }
+        (Control::Widget(_), _) | (_, Control::Widget(_)) => false,
+        _ => true,
     }
 }
 

@@ -374,6 +374,10 @@ pub enum Kind {
     Button,
     Scroll,
     Custom,
+    /// A leaf or container whose facts come from its
+    /// [`WidgetKind`](crate::widget_kind::WidgetKind). Two widgets of
+    /// different types under one key are different nodes.
+    Widget,
     TextInput,
     Checkbox,
     Switch,
@@ -832,7 +836,7 @@ impl<'a, M: 'static> Ui<'a, M> {
                     WidgetKey::Site(..) => 0,
                 },
         );
-        let existing = self.context.child(self.parent, &element.key, element.kind);
+        let existing = self.context.child_of(self.parent, element);
         let context: &'a Context = self.context;
         let response = match existing {
             Some(id) => Response {
@@ -1224,7 +1228,7 @@ impl<'a, M: 'static> Ui<'a, M> {
         mut element: Element,
         content: impl FnOnce(&mut Ui<'_, M>),
     ) -> Response<'a> {
-        let parent = self.context.child(self.parent, &element.key, element.kind);
+        let parent = self.context.child_of(self.parent, &element);
         let mut child = self.scope(parent);
         content(&mut child);
         element.children = child.elements;

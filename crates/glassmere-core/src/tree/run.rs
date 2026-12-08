@@ -556,7 +556,7 @@ impl Context {
             let existing = found
                 .or_else(|| self.claim_panel(parent, element))
                 .filter(|id| {
-                    if self.nodes[id].kind == element.kind {
+                    if self.nodes[id].matches(element) {
                         true
                     } else {
                         self.remove(*id);

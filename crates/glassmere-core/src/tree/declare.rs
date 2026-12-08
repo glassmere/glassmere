@@ -107,13 +107,9 @@ impl Context {
             .set(self.declaration.skipped.get() + 1);
     }
 
-    pub(crate) fn child(
-        &self,
-        parent: Option<NodeId>,
-        key: &WidgetKey,
-        kind: Kind,
-    ) -> Option<NodeId> {
-        let id = match key {
+    /// The node under `parent` that `key` names, whatever its kind.
+    fn child_by_key(&self, parent: Option<NodeId>, key: &WidgetKey) -> Option<NodeId> {
+        Some(match key {
             // A panel's content is wherever the dock last put it.
             WidgetKey::Panel(panel) => *self
                 .declaration
@@ -121,8 +117,25 @@ impl Context {
                 .get(&self.declaration.dock.get()?)?
                 .get(panel)?,
             _ => *self.nodes.get(&parent?)?.children_by_key.get(key)?,
-        };
-        (self.nodes[&id].kind == kind).then_some(id)
+        })
+    }
+
+    pub(crate) fn child(
+        &self,
+        parent: Option<NodeId>,
+        key: &WidgetKey,
+        kind: Kind,
+    ) -> Option<NodeId> {
+        self.child_by_key(parent, key)
+            .filter(|id| self.nodes[id].kind == kind)
+    }
+
+    /// The node that declaring `element` again would keep: [`Context::child`]
+    /// for its key and kind, and for a `Kind::Widget` one that holds the same
+    /// type of widget.
+    pub(crate) fn child_of(&self, parent: Option<NodeId>, element: &Element) -> Option<NodeId> {
+        self.child_by_key(parent, &element.key)
+            .filter(|id| self.nodes[id].matches(element))
     }
 
     /// Declares the panels of `dock` to be the ones `child` finds, until
