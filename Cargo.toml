@@ -1,7 +1,5 @@
 [workspace]
 resolver = "2"
-# Built for a bare-metal target, with its own lock file.
-exclude = ["examples/embedded-firmware"]
 members = [
     "crates/glassmere",
     "crates/glassmere-core",
