@@ -1,7 +1,11 @@
 //! Unit tests for the parent module, kept in their own file so the module itself stays short.
 
+use super::hosting::{AppHost, Shared, WindowView};
 use super::*;
-use glassmere_core::{MonospaceMeasurer, Theme, WindowCommand};
+use glassmere_core::{
+    App, AppDriver, Context, Effects, MonospaceMeasurer, Theme, Ui, WindowCommand,
+};
+use glassmere_scene::Size;
 
 const SIZE: Size = Size::new(400.0, 300.0);
 
