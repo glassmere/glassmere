@@ -394,8 +394,11 @@ impl<M: 'static> Shower<'_, M> {
             "image" => self.declare_image(ui, element, style, text),
             "tabs" => self.declare_tabs(ui, element, style),
             "collapsible" => self.declare_collapsible(ui, element, style, text),
-            // The parser lets no other name through.
-            _ => {}
+            // The parser reads the names in `KINDS`, and a `tab` is shown by its `tabs`;
+            // a test shows every kind, so a kind without an arm is found there.
+            kind => ui.style_warning(format!(
+                "`{kind}` is not shown: this is a bug in glassmere-markup"
+            )),
         }
     }
 
@@ -625,5 +628,42 @@ impl<M: 'static> Shower<'_, M> {
                 self.nodes(ui, &element.children, &Path::top(String::new()));
             },
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::parse::KINDS;
+    use crate::{Markup, MarkupEvent, Values};
+    use glassmere_core::{App, Effects, Ui};
+    use glassmere_scene::Size;
+    use glassmere_testing::Harness;
+
+    struct View(Markup);
+
+    impl App for View {
+        type Message = MarkupEvent;
+        fn update(&mut self, _: MarkupEvent, _: &mut Effects<'_, MarkupEvent>) {}
+        fn view(&self, ui: &mut Ui<'_, MarkupEvent>) {
+            self.0.show(ui, &Values::new(), |event| event);
+        }
+    }
+
+    /// The parser and `widget` both go by element name, so a kind added to
+    /// `KINDS` without an arm in `widget` shows nothing: this shows each kind.
+    #[test]
+    fn every_kind_the_parser_reads_is_shown() {
+        for kind in KINDS.iter().map(|kind| kind.name) {
+            let source = if kind == "tab" {
+                "tabs { tab }".to_owned()
+            } else {
+                kind.to_owned()
+            };
+            let markup = Markup::parse(&source).unwrap();
+            let harness = Harness::app(Size::new(400.0, 300.0), View(markup));
+            let context = harness.context();
+            assert!(context.style_warnings().is_empty(), "{kind}");
+            assert!(context.snapshots().len() > 1, "{kind}");
+        }
     }
 }
