@@ -964,7 +964,7 @@ impl RichDocument {
                 let text = block.text();
                 // Longer than any line of backticks the code holds itself,
                 // indented or not: the reader trims a closing fence.
-                let longest = text.lines().map(|line| backticks(line.trim_start()));
+                let longest = text.lines().map(str::trim_start).map(backticks);
                 let fence = "`".repeat(longest.max().unwrap_or(0).max(2) + 1);
                 for part in [&fence, "\n", &text, "\n", &fence, "\n"] {
                     out.push_str(part);
