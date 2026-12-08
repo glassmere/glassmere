@@ -151,15 +151,27 @@ fn input_on_a_node_that_is_gone_panics() {
     }
 }
 
-fn directory(name: &str) -> PathBuf {
-    std::env::temp_dir().join(format!("audit-r10-{}-{name}", std::process::id()))
+/// A directory under the temp directory that is deleted when the test ends, whether
+/// it passed or not.
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn new(name: &str) -> Self {
+        Self(std::env::temp_dir().join(format!("glassmere-harness-{}-{name}", std::process::id())))
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        std::fs::remove_dir_all(&self.0).ok();
+    }
 }
 
 /// The child of `update_snapshots_with_any_value_rewrites`: only runs when its
 /// parent started it.
 #[test]
 fn child_assert_snapshot() {
-    let Some(dir) = std::env::var_os("AUDIT_R10_DIR") else {
+    let Some(dir) = std::env::var_os("GLASSMERE_TEST_DIR") else {
         return;
     };
     assert_snapshot(PathBuf::from(dir).join("nested"), "sample", "new\n");
@@ -170,12 +182,13 @@ fn update_snapshots_with_any_value_rewrites() {
     if std::env::var_os("UPDATE_SNAPSHOTS").is_some() {
         return;
     }
-    let dir = directory("update");
+    let scratch = TempDir::new("update");
+    let dir = &scratch.0;
     let run = |value: Option<&str>| {
         let mut command = std::process::Command::new(std::env::current_exe().unwrap());
         command
             .args(["--exact", "child_assert_snapshot", "--test-threads=1"])
-            .env("AUDIT_R10_DIR", &dir)
+            .env("GLASSMERE_TEST_DIR", dir)
             .env_remove("UPDATE_SNAPSHOTS");
         if let Some(value) = value {
             command.env("UPDATE_SNAPSHOTS", value);
@@ -194,7 +207,6 @@ fn update_snapshots_with_any_value_rewrites() {
     }
     // Without it, a matching file passes.
     assert!(run(None));
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -202,21 +214,21 @@ fn snapshot_differences_name_the_first_differing_line() {
     if std::env::var_os("UPDATE_SNAPSHOTS").is_some() {
         return;
     }
-    let dir = directory("diff");
-    std::fs::create_dir_all(&dir).unwrap();
+    let scratch = TempDir::new("diff");
+    let dir = &scratch.0;
+    std::fs::create_dir_all(dir).unwrap();
     std::fs::write(dir.join("s.snap"), "a\r\nb\r\nc\r\n").unwrap();
-    assert_snapshot(&dir, "s", "a\nb\nc\n");
-    let longer = panic_text(catch_unwind(|| assert_snapshot(&dir, "s", "a\nb\nc\nd\n")));
+    assert_snapshot(dir, "s", "a\nb\nc\n");
+    let longer = panic_text(catch_unwind(|| assert_snapshot(dir, "s", "a\nb\nc\nd\n")));
     assert!(
         longer.contains("line 4")
             && longer.contains("expected: <end>")
             && longer.contains("actual:   d"),
         "{longer}"
     );
-    let shorter = panic_text(catch_unwind(|| assert_snapshot(&dir, "s", "a\nb\n")));
+    let shorter = panic_text(catch_unwind(|| assert_snapshot(dir, "s", "a\nb\n")));
     assert!(
         shorter.contains("line 3") && shorter.contains("actual:   <end>"),
         "{shorter}"
     );
-    std::fs::remove_dir_all(dir).unwrap();
 }

@@ -1,5 +1,6 @@
 //! A checkbox, a radio button and a tab strip that take a style of their own,
 //! so they need not be as tall as the defaults.
+#[path = "../../glassmere-core/tests/support/mod.rs"]
 mod support;
 
 use glassmere_core::app::Action;

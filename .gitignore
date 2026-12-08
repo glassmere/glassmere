@@ -3,3 +3,4 @@
 *.log
 CLAUDE.md
 .claude/
+*.actual.png

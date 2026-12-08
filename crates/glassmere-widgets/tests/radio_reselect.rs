@@ -1,4 +1,5 @@
 //! Choosing the radio button that is already chosen sends nothing.
+#[path = "../../glassmere-core/tests/support/mod.rs"]
 mod support;
 
 use glassmere_core::{Action, Event, Key};
