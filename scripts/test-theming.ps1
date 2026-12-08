@@ -1,6 +1,8 @@
 param([string]$Executable = 'target/release/examples/theming.exe')
 # Opens the theming example, switches themes through UI Automation, edits the
 # stylesheet on disk to exercise hot reload and saves screenshots under target/.
+# It fails when a theme button does not change the theme named in the window,
+# or when the stylesheet edit does not change what the window shows.
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
@@ -51,6 +53,8 @@ try {
     Start-Sleep -Seconds 2
     Save-Window $window 'theming-initial'
     Invoke-Element (Wait-Element $window 'Light theme')
+    # The heading names the theme in use; the dot between the words is U+00B7.
+    $null = Wait-Element $window "Theming $([char]0x00B7) light theme"
     Start-Sleep -Seconds 1
     Save-Window $window 'theming-light'
     # Hot reload: retint the primary class and the accent token, then restore.
@@ -58,7 +62,11 @@ try {
     [System.IO.File]::WriteAllText($stylesheet, $edited)
     Start-Sleep -Seconds 2
     Save-Window $window 'theming-reloaded'
+    if ((Get-FileHash -LiteralPath 'target/theming-light.png').Hash -eq (Get-FileHash -LiteralPath 'target/theming-reloaded.png').Hash) {
+        throw 'The stylesheet edit did not change the window: hot reload failed'
+    }
     Invoke-Element (Wait-Element $window 'Dark theme')
+    $null = Wait-Element $window "Theming $([char]0x00B7) dark theme"
     Start-Sleep -Seconds 1
     Save-Window $window 'theming-dark-reloaded'
     Write-Output 'THEMING_OK'

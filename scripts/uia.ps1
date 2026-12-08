@@ -29,3 +29,8 @@ function Wait-Element($Root, [string]$Name) {
 function Invoke-Element($Element) {
     ([System.Windows.Automation.InvokePattern]$Element.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)).Invoke()
 }
+function Find-Label($Root, [string]$Pattern) {
+    $all = $Root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+    foreach ($element in $all) { if ($element.Current.Name -like $Pattern) { return $element.Current.Name } }
+    return ''
+}

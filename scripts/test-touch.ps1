@@ -8,6 +8,7 @@ param([string]$Executable = 'target/debug/examples/controls.exe', [string]$Gestu
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
+. (Join-Path $PSScriptRoot 'uia.ps1')
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
@@ -145,11 +146,6 @@ function Open-Example([string]$Path, [string]$Title) {
     $null = [TouchNative]::SetWindowPos($handle, [IntPtr](-1), 0, 0, 0, 0, 0x0013)
     Start-Sleep -Milliseconds 800
     return @($process, $window, $handle, $errors)
-}
-function Find-Label($Root, [string]$Pattern) {
-    $all = $Root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
-    foreach ($element in $all) { if ($element.Current.Name -like $Pattern) { return $element.Current.Name } }
-    return ''
 }
 
 $probe, $window, $handle, $errors = Open-Example $Executable 'Glassmere / Text and controls'
