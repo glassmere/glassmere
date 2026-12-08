@@ -423,22 +423,24 @@ impl Animation {
         if self.duration.is_zero() {
             return (*last, false);
         }
-        let cycles = elapsed.as_secs_f32() / self.duration.as_secs_f32();
+        // In f64: an f32 holds no fraction of a cycle after a few days of a
+        // short one, and the animation would step instead of move.
+        let cycles = elapsed.as_secs_f64() / self.duration.as_secs_f64();
         let limit = match self.repeat {
             Repeat::Once => Some(1.0),
-            Repeat::Count(count) => Some(count.max(1) as f32),
+            Repeat::Count(count) => Some(f64::from(count.max(1))),
             Repeat::Forever => None,
         };
         let running = limit.is_none_or(|limit| cycles < limit);
         let cycles = limit.map_or(cycles, |limit| cycles.min(limit));
-        let mut iteration = cycles.floor();
-        let mut local = cycles - iteration;
+        let mut iteration = cycles as u64;
+        let mut local = (cycles - iteration as f64) as f32;
         if !running {
             // Hold the end of the final iteration.
-            iteration = (cycles - 1.0).max(0.0).floor();
+            iteration = (cycles - 1.0).max(0.0) as u64;
             local = 1.0;
         }
-        if self.alternate && (iteration as u64) % 2 == 1 {
+        if self.alternate && iteration % 2 == 1 {
             local = 1.0 - local;
         }
         (self.at(self.easing.apply(local)), running)

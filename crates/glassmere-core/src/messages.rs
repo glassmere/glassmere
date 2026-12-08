@@ -4,7 +4,7 @@
 //! the key itself when neither has it.
 use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
-use alloc::string::String;
+use alloc::string::{String, ToString as _};
 use alloc::vec::Vec;
 use core::fmt::Write as _;
 
@@ -15,7 +15,8 @@ pub enum MessageArg {
     Text(String),
     /// A number. The built-in English texts write it as Rust's `Display` for
     /// `f64` does (`3` for `3.0`); `glassmere-fluent` passes it to Fluent,
-    /// whose selectors choose a plural form by it.
+    /// whose selectors choose a plural form by it. An integer past 2^53 is
+    /// not held exactly.
     Number(f64),
 }
 
@@ -47,7 +48,20 @@ macro_rules! number_arg {
         }
     )*};
 }
-number_arg!(f64, f32, i8, i16, i32, i64, isize, u8, u16, u32, u64, usize);
+number_arg!(f64, i8, i16, i32, i64, isize, u8, u16, u32, u64, usize);
+
+impl From<f32> for MessageArg {
+    /// Through the `f32`'s shortest decimal form, so that `0.1` stays `0.1`
+    /// and does not become `0.10000000149011612`.
+    fn from(number: f32) -> Self {
+        Self::Number(
+            number
+                .to_string()
+                .parse()
+                .unwrap_or_else(|_| f64::from(number)),
+        )
+    }
+}
 
 /// A source of localized text for one locale with its fallbacks.
 pub trait Messages {

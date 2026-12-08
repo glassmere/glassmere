@@ -94,8 +94,7 @@ impl App for Editor {
 
     fn view(&self, ui: &mut Ui<'_, Msg>) {
         let theme = ui.theme().clone();
-        let window = theme.window;
-        let dark = u32::from(window.0) + u32::from(window.1) + u32::from(window.2) < 384;
+        let dark = theme.is_dark();
         let highlighter: &RefCell<dyn Highlighter> = if dark { &self.dark } else { &self.light };
         let window = Style::default()
             .width(Length::Percent(1.0))

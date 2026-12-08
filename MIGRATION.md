@@ -29,6 +29,8 @@ Then `cargo check` and look the compiler's message up in this table.
 | `no method named switch` (or `radio`, `progress`, `spinner`, `collapsible`, `checkbox`, `slider`, `range_slider`, `color_picker`, `color_button`, `calendar`, `date_picker`, `date_input`, `time_input`) `found for mutable reference &mut Ui`, with a note that `UiWidgets` is implemented but not in scope | [10](#10-widgets-are-methods-of-uiwidgets) |
 | `expected value, found struct variant Event::PointerDown` (or `PointerUp`, `PointerMoved`, `Scroll`), `no variant named PointerDownWithShift`, ``missing field `modifiers` in initializer of `Event` ``, `expected unit struct, unit variant or constant, found struct variant`, or `expected tuple struct or tuple variant, found struct variant UiEvent::PointerDown` | [12](#12-pointer-events-carry-the-button-and-the-modifiers) |
 | `mismatched types`, expected `Box<dyn Error>`, found `RunError`, or expected `String`, found `CoreError`, `ImageError` or `IcuError` | [11](#11-fallible-calls-return-error-types) |
+| `mismatched types`, expected `Arc<str>`, found `String` (or `&str`) on `FontFamily::Named`, or expected `String`, found `Arc<str>`; ``can't compare `Arc<str>` with `str` `` on `name == "Inter"`; ``use of unstable library feature `str_as_str` `` on `name.as_str()` | [13](#13-a-named-font-family-is-an-arcstr) |
+| `this method takes 1 argument but 9 arguments were supplied` on `render_cached` | [14](#14-render_cached-takes-a-renderframe) |
 | Nothing: a test or a screenshot differs | [7](#7-behaviour-that-changed-without-an-error) |
 
 ## 1. `match` on an enum needs a `_` arm
@@ -219,6 +221,7 @@ WidgetBuilder::new(|input: &WidgetInput| CustomWidget {
 - **The focus ring of a rounded node** is a stroked rounded outline inside its box, drawn over its fill. A node with a gradient or a translucent background no longer loses it while focused.
 - **A refused edit in `Ui::data_grid` is painted in `theme.danger`**, with `theme.window` for the text, not in a fixed dark red.
 - **The light theme's `track` is darker**, `#808fa5` where it was `#cbd5e1`, so that it is 3:1 on the window as `Theme::contrast_issues` now asks. Borders with no colour of their own, dividers, the groove of a slider or progress bar and an off switch are darker in a screenshot of the light theme. A theme that sets `track` itself is unchanged, but may now report it. The accent fill on the groove is about 1.7:1 in the light theme. A disabled slider, range slider or progress bar has `theme.control` for its groove.
+- **`Theme::contrast_issues` checks eight more pairs.** The focus ring on a popup and on a row, `success`, `warning` and `danger` on a popup (3:1), `danger` as error text on the window and on a surface, and `text-muted` on a control. A custom theme or stylesheet with `assert_eq!(theme.contrast_issues(), [])` in a test may now report them; adjust its tokens.
 - **The caret of a single-line editor is in the colour of its text**, where it was always `theme.text`. It differs only where a style sets a `foreground`.
 - **A press outside a popover dismisses it whatever it lands on.** A press on a text input, slider, divider, dock handle, list row, scroll bar, text area or rich editor used to be taken by that widget and left the popover open; it now calls `on_open(false)` as a press on a label did. A test that pressed such a widget with a popover open and expected it to stay open must press inside the popover.
 - **`password_with_reveal` styles its row, not the field.** The box-level fields of the style you pass (size limits, `margin`, `grow`, `shrink`, `basis`, `align_self`, `offset`, `opacity`, `hidden` and the rest of what places or shows a box) now go to the row that holds the field and the Show button, and the field keeps only its own look. A width or a margin you gave it used to apply to the field inside the row.
@@ -324,6 +327,38 @@ let clicked = match heard {
 ```
 
 Nothing but the primary button presses, focuses or clicks a widget, as before. What changed is who hears the others: the winit host now sends the middle button, Back, Forward and the secondary button as presses and releases that reach event areas and widgets of your own (`Event::ContextMenu` follows the secondary release as it did). A handler that matched `PointerDown { .. }` or `PointerUp { .. }` without a button now reacts to a middle click, so give it `button: PointerButton::Primary`. `Event::Scroll { delta_x, delta_y }` is `Event::scroll(delta_x, delta_y)` or takes a `modifiers` field. `Harness::click_with(id, button, modifiers)` clicks with a button and modifiers in a test.
+
+## 13. A named font family is an `Arc<str>`
+
+`FontFamily::Named` holds an `Arc<str>` where 0.1 had a `String`. Every element resolves its text properties from its parent's on each declaration, and a name that is shared costs a reference count there, where a `String` was allocated and copied for each element. `FontFamily::Named("Inter".into())`, `font-family: "Inter"` in a stylesheet and the `Theme::font_family` you copy from a theme compile as before. A name you build with `String::from`, `to_owned` or `format!` needs `.into()`, and one you read from a `match` is an `Arc<str>`: it is used where a `&str` is wanted as it was, and `to_string()` makes the `String` that you stored. An `Arc<str>` has no `as_str` and no comparison with `str`, so `name == "Inter"` and `name.as_str()` do not compile: write `&**name == "Inter"`.
+
+```rust
+// 0.1.9: FontFamily::Named(name.to_owned())
+let family = FontFamily::Named(name.into());
+// 0.1.9: FontFamily::Named(name) => name.clone()
+let shown = match &family {
+    FontFamily::Named(name) => name.to_string(),
+    _ => String::from("a generic family"),
+};
+// 0.1.9: matches!(&family, FontFamily::Named(name) if name == "Inter")
+let is_inter = matches!(&family, FontFamily::Named(name) if &**name == "Inter");
+```
+
+## 14. `render_cached` takes a `RenderFrame`
+
+`Renderer::render_cached` had nine arguments, one of them a `bool` that is easy to pass wrongly. It takes one `RenderFrame` now: `RenderFrame::new` takes the device, queue, target, its size and scale, the scene and the clear colour, which are what `Renderer::render` takes and still takes, and the two fields it leaves out are set after it. `scene_changed` is `true` and `damage` is empty until you set them, which is what `render` draws with. `RenderFrame` is `#[non_exhaustive]`, so a later release can add a field without breaking the call.
+
+```rust
+// 0.1.9: renderer.render_cached(device, queue, target, [800, 600], 1.0,
+//            scene, Color::WHITE, !exposed_only, damage)
+let mut frame = RenderFrame::new(device, queue, target, [800, 600], 1.0, scene, Color::WHITE);
+frame.scene_changed = !exposed_only;
+frame.damage = damage;
+renderer.render_cached(frame)
+```
+
+`scene_changed` is the old `scene_changed` argument: `false` only when no primitive of the scene changed since the previous successful call. A call of `render` is `render_cached` with the defaults, and has the signature it had.
+
 ## What 0.2 left alone
 
 `Style::default()` still has a 12 px `gap` and a `shrink` of 0. The notes of 0.1.9 said that changing them waited for 0.2.0, and they were not changed: every row and column you wrote is laid out with them, and other values would have moved them all without a compile error. There is nothing to do. For a container that should behave as `display: flex` does in a browser, start from `Style::web()`, which has `gap` 0, `shrink` 1 and stretching `align_items`; [Coming from the web](docs/from-the-web.md) lists the other defaults that differ.

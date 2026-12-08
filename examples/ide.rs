@@ -292,9 +292,7 @@ fn explorer(files: &[ProjectFile]) -> TreeModel {
         }
     }
     let mut tree = TreeModel::new(items).expect("every path is its own item");
-    for number in 0..directories.len() as u64 {
-        tree.set_expanded(ItemId(DIRECTORY + number), true);
-    }
+    tree.expand_many((0..directories.len() as u64).map(|number| ItemId(DIRECTORY + number)));
     tree
 }
 
@@ -887,9 +885,7 @@ impl Ide {
         let Some(buffer) = self.buffers.get(&file) else {
             return;
         };
-        let theme = ui.theme();
-        let window = theme.window;
-        let dark = u32::from(window.0) + u32::from(window.1) + u32::from(window.2) < 384;
+        let dark = ui.theme().is_dark();
         let highlighter: &RefCell<dyn Highlighter> =
             if dark { &buffer.dark } else { &buffer.light };
         ui.code_editor(
@@ -1064,9 +1060,7 @@ impl App for Ide {
     }
 
     fn view(&self, ui: &mut Ui<'_, Msg>) {
-        let theme = ui.theme().clone();
-        let dark =
-            u32::from(theme.window.0) + u32::from(theme.window.1) + u32::from(theme.window.2) < 384;
+        let dark = ui.theme().is_dark();
         let modified = self
             .current
             .and_then(|file| self.buffers.get(&file))
@@ -1089,22 +1083,17 @@ impl App for Ide {
                 |ui| {
                     // `while_editing` lets the shortcut reach past the editor
                     // that has the keyboard.
-                    let save = Command {
-                        enabled: modified,
-                        while_editing: true,
-                        ..Command::new("Save", Some(Shortcut::primary('s')))
-                    };
-                    let save_all = Command {
-                        enabled: any_modified,
-                        while_editing: true,
-                        ..Command::new(
-                            "Save all",
-                            Some(Shortcut {
-                                shift: true,
-                                ..Shortcut::primary('s')
-                            }),
-                        )
-                    };
+                    let save = Command::new("Save", None)
+                        .shortcut(Shortcut::primary('s'))
+                        .enabled(modified)
+                        .while_editing();
+                    let save_all = Command::new("Save all", None)
+                        .shortcut(Shortcut {
+                            shift: true,
+                            ..Shortcut::primary('s')
+                        })
+                        .enabled(any_modified)
+                        .while_editing();
                     ui.command_button(&save, Msg::Save);
                     ui.command_button(&save_all, Msg::SaveAll);
                     ui.enabled(self.current.is_some(), |ui| {
