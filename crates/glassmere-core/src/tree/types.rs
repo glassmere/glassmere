@@ -186,6 +186,10 @@ pub struct Semantics {
     /// Work is going on whose end it cannot say: a spinner, or a progress bar
     /// with no value.
     pub busy: bool,
+    /// A short hint for a text field that is empty, such as an example of what
+    /// to type, which assistive technology reads after the name. Empty for
+    /// none. It never stands in for `label`.
+    pub placeholder: String,
 }
 
 /// What the tree says about one node: its place in the hierarchy, its

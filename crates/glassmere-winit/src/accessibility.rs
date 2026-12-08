@@ -380,7 +380,7 @@ fn platform_role(snapshot: &NodeSnapshot, root: CoreNodeId) -> Role {
 }
 
 /// What a node announces and what it is: live region, disabled, read-only,
-/// busy, modal, description, invalid, required and orientation.
+/// busy, placeholder, modal, description, invalid, required and orientation.
 fn set_flags(node: &mut Node, snapshot: &NodeSnapshot) {
     if let Some(live) = snapshot.live {
         node.set_live(match live {
@@ -396,6 +396,9 @@ fn set_flags(node: &mut Node, snapshot: &NodeSnapshot) {
     }
     if snapshot.semantics.busy {
         node.set_busy();
+    }
+    if !snapshot.semantics.placeholder.is_empty() {
+        node.set_placeholder(snapshot.semantics.placeholder.clone());
     }
     if snapshot.modal {
         node.set_modal();

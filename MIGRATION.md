@@ -86,7 +86,7 @@ TextStyle {
 | `GraphicsOptions` | `power_preference`, `present_mode` |
 | `NumberOptions` | `field_style`, `stepper_style`, `steppers` |
 | `VirtualListOptions` | `fill` |
-| `Semantics` | `switch`, `checked`, `selected`, `expanded`, `read_only`, `busy` |
+| `Semantics` | `switch`, `checked`, `selected`, `expanded`, `read_only`, `busy`, `placeholder` |
 | `TextStyle` | `align`, `line_height`, `letter_spacing` |
 | `Style` | `align_content`, `basis`, `blocks_pointer`, `border`, `border_color`, `border_sides`, `cursor`, `focus_ring`, `focusable`, `hidden`, `letter_spacing`, `line_height`, `margin`, `margin_auto`, `offset_end`, `padding_sides`, `reverse`, `text_align`, `text_decoration`, `text_overflow`, `unclipped`, `wrap_items`, `z_index` |
 | `Command`, `MenuItem` | `checked`, `icon` |
