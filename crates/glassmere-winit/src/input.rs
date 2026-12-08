@@ -79,13 +79,21 @@ fn named(key: &WinitKey) -> Option<Key> {
     })
 }
 
+/// The modifier of shortcuts: Command on macOS, Ctrl elsewhere.
+const COMMAND: ModifiersState = if cfg!(target_os = "macos") {
+    ModifiersState::SUPER
+} else {
+    ModifiersState::CONTROL
+};
+
+/// Whether the modifier of shortcuts is held.
+fn command_held(modifiers: ModifiersState) -> bool {
+    modifiers.intersects(COMMAND)
+}
+
 /// Keys of a focused code editor that are not text editing.
 fn editor_command(key: &WinitKey, modifiers: ModifiersState) -> Option<EditorCommand> {
-    let command = if cfg!(target_os = "macos") {
-        modifiers.super_key()
-    } else {
-        modifiers.control_key()
-    };
+    let command = command_held(modifiers);
     match key {
         WinitKey::Named(NamedKey::F3) if modifiers.shift_key() => Some(EditorCommand::FindPrevious),
         WinitKey::Named(NamedKey::F3) => Some(EditorCommand::FindNext),
@@ -123,11 +131,7 @@ fn pressed(
     editing: bool,
     composing: bool,
 ) -> Option<Command> {
-    let command = if cfg!(target_os = "macos") {
-        modifiers.super_key()
-    } else {
-        modifiers.control_key()
-    };
+    let command = command_held(modifiers);
     let shift = modifiers.shift_key();
     // The IME owns character and navigation keys until it commits/cancels.
     if composing && !matches!(key, WinitKey::Named(NamedKey::Escape | NamedKey::Tab)) {
@@ -398,12 +402,7 @@ fn execute(
 /// back to 100%, and `None` for any other key. Alt must not be held, so
 /// `AltGr` layouts keep their characters.
 fn zoom_key(key: &WinitKey, modifiers: ModifiersState) -> Option<Option<bool>> {
-    let primary = if cfg!(target_os = "macos") {
-        modifiers.super_key()
-    } else {
-        modifiers.control_key()
-    };
-    if !primary || modifiers.alt_key() {
+    if !command_held(modifiers) || modifiers.alt_key() {
         return None;
     }
     match key {
@@ -523,12 +522,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn zoom_keys_need_the_primary_modifier_and_no_alt() {
-        let primary = if cfg!(target_os = "macos") {
-            ModifiersState::SUPER
-        } else {
+    fn the_shortcut_modifier_is_command_on_macos_and_ctrl_elsewhere() {
+        let other = if cfg!(target_os = "macos") {
             ModifiersState::CONTROL
+        } else {
+            ModifiersState::SUPER
         };
+        assert!(command_held(COMMAND));
+        assert!(command_held(
+            COMMAND | ModifiersState::SHIFT | ModifiersState::ALT
+        ));
+        assert!(!command_held(ModifiersState::empty()));
+        assert!(!command_held(other | ModifiersState::SHIFT));
+    }
+
+    #[test]
+    fn zoom_keys_need_the_primary_modifier_and_no_alt() {
+        let primary = COMMAND;
         let key = |text: &str| WinitKey::Character(text.into());
         assert_eq!(zoom_key(&key("="), primary), Some(Some(true)));
         assert_eq!(
@@ -719,11 +729,7 @@ mod tests {
 
     #[test]
     fn keyboard_shortcuts_altgr_and_ime_ownership_are_distinct() {
-        let command = if cfg!(target_os = "macos") {
-            ModifiersState::SUPER
-        } else {
-            ModifiersState::CONTROL
-        };
+        let command = COMMAND;
         let character = WinitKey::Character("z".into());
         assert!(matches!(
             pressed(&character, Some("z"), command, false, true, false),
@@ -784,11 +790,7 @@ mod tests {
 
     #[test]
     fn text_that_takes_no_input_still_selects_copies_and_hears_typing() {
-        let command = if cfg!(target_os = "macos") {
-            ModifiersState::SUPER
-        } else {
-            ModifiersState::CONTROL
-        };
+        let command = COMMAND;
         // `editing` is false: a selectable label, a read-only editor, a grid.
         let outside = |key: &str, modifiers| {
             let character = WinitKey::Character(key.into());
