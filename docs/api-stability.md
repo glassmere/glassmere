@@ -41,6 +41,10 @@ Whether an addition breaks an application depends on how the application uses th
 - A struct with public fields that implements `Default` is built with `..Default::default()`, or with `..` from another value of the same type: `Style`, `AppOptions`, the `*Options` structs, `Semantics`, `Stroke`, and the items the controls take, `Command`, `MenuItem`, `Tab`, `TreeItem` and `Toast`. It can gain a field in any release. A literal that names every field and has no `..` is not covered.
 - Any other struct with public fields, such as `Shadow` or `Gradient`, is a record written out in full. A new field in one is a breaking change and waits for a minor version.
 
+## Text the test harness prints
+
+The text of `Harness::snapshot_tree`, `snapshot_layout`, `snapshot_accessibility` and `snapshot_scene`, and the CSV header of `FrameRecord::CSV_HEADER`, are outside the signature snapshot, and a release may add to them: a field a node or a primitive did not show before, a column at the end of the header. A snapshot file that holds one changes then. Regenerate it with `UPDATE_SNAPSHOTS=1`, read the diff, and compare a CSV by column name, not by position. The changelog names such a change under Changed.
+
 ## Deprecation
 
 Nothing is removed without a release that still has it, marked `#[deprecated]` with the replacement named in the message. A deprecated item keeps working until the next minor version at the earliest, and the release notes say what to write instead.

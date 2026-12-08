@@ -41,415 +41,415 @@ Group ""
         Button "Pending only"
         Button "Refunded only"
         Button "Failed only"
-      Grid "Orders"
+      Grid "Orders" collection=0/12001 columns=7
         Group ""
           Group ""
             Group ""
               Group ""
                 Group ""
                   Group ""
-                    Group ""
-                      ColumnHeader "Order"
-                  Splitter "Resize Order" number=80.0
+                    Group "" drag=source
+                      ColumnHeader "Order" collection=0/0 column=0
+                  Splitter "Resize Order" number=80.0 orientation=Horizontal
               Group ""
                 Group ""
                   Group ""
-                    Group ""
-                      ColumnHeader "Customer"
-                  Splitter "Resize Customer" number=190.0
+                    Group "" drag=source
+                      ColumnHeader "Customer" collection=0/0 column=1
+                  Splitter "Resize Customer" number=190.0 orientation=Horizontal
               Group ""
                 Group ""
                   Group ""
-                    Group ""
-                      ColumnHeader "Region"
-                  Splitter "Resize Region" number=120.0
+                    Group "" drag=source
+                      ColumnHeader "Region" collection=0/0 column=2
+                  Splitter "Resize Region" number=120.0 orientation=Horizontal
               Group ""
                 Group ""
                   Group ""
-                    Group ""
-                      ColumnHeader "Category"
-                  Splitter "Resize Category" number=120.0
+                    Group "" drag=source
+                      ColumnHeader "Category" collection=0/0 column=3
+                  Splitter "Resize Category" number=120.0 orientation=Horizontal
               Group ""
                 Group ""
                   Group ""
-                    Group ""
-                      ColumnHeader "Status"
-                  Splitter "Resize Status" number=110.0
+                    Group "" drag=source
+                      ColumnHeader "Status" collection=0/0 column=4
+                  Splitter "Resize Status" number=110.0 orientation=Horizontal
               Group ""
                 Group ""
                   Group ""
-                    Group ""
-                      ColumnHeader "Amount"
-                  Splitter "Resize Amount" number=140.0
+                    Group "" drag=source
+                      ColumnHeader "Amount" collection=0/0 column=5
+                  Splitter "Resize Amount" number=140.0 orientation=Horizontal
               Group ""
                 Group ""
                   Group ""
-                    Group ""
-                      ColumnHeader "Date"
-                  Splitter "Resize Date" number=150.0
+                    Group "" drag=source
+                      ColumnHeader "Date" collection=0/0 column=6
+                  Splitter "Resize Date" number=150.0 orientation=Horizontal
         Group ""
           Group ""
             Group ""
               Label ""
-              TextInput "Filter Customer" value=""
-              TextInput "Filter Region" value=""
-              TextInput "Filter Category" value=""
-              TextInput "Filter Status" value=""
+              TextInput "Filter Customer" value="" selection=0..0
+              TextInput "Filter Region" value="" selection=0..0
+              TextInput "Filter Category" value="" selection=0..0
+              TextInput "Filter Status" value="" selection=0..0
               Label ""
               Label ""
-        RowGroup "Orders"
-          Row "Order #0" selected=false
+        RowGroup "Orders" collection=0/12000
+          Row "Order #0" selected=false collection=0/12000
             Group ""
               Group ""
                 Group ""
-                  Cell "#0"
-                  Cell "Linus Perlman"
-                  Cell "Oceania"
-                  Cell "Music"
-                  Cell "Shipped"
-                  Cell "$5.37"
-                  Cell "2026-04-30"
-          Row "Order #1" selected=false
+                  Cell "#0" collection=0/0 column=0
+                  Cell "Linus Perlman" collection=0/0 column=1
+                  Cell "Oceania" collection=0/0 column=2
+                  Cell "Music" collection=0/0 column=3
+                  Cell "Shipped" collection=0/0 column=4
+                  Cell "$5.37" collection=0/0 column=5
+                  Cell "2026-04-30" collection=0/0 column=6
+          Row "Order #1" selected=false collection=1/12000
             Group ""
               Group ""
                 Group ""
-                  Cell "#1"
-                  Cell "Niklaus Wirth"
-                  Cell "Americas"
-                  Cell "Music"
-                  Cell "Paid"
-                  Cell "$80.95"
-                  Cell "2026-11-08"
-          Row "Order #2" selected=false
+                  Cell "#1" collection=1/0 column=0
+                  Cell "Niklaus Wirth" collection=1/0 column=1
+                  Cell "Americas" collection=1/0 column=2
+                  Cell "Music" collection=1/0 column=3
+                  Cell "Paid" collection=1/0 column=4
+                  Cell "$80.95" collection=1/0 column=5
+                  Cell "2026-11-08" collection=1/0 column=6
+          Row "Order #2" selected=false collection=2/12000
             Group ""
               Group ""
                 Group ""
-                  Cell "#2"
-                  Cell "Edsger Kay"
-                  Cell "Middle East"
-                  Cell "Grocery"
-                  Cell "Failed"
-                  Cell "$5.36"
-                  Cell "2026-05-08"
-          Row "Order #3" selected=false
+                  Cell "#2" collection=2/0 column=0
+                  Cell "Edsger Kay" collection=2/0 column=1
+                  Cell "Middle East" collection=2/0 column=2
+                  Cell "Grocery" collection=2/0 column=3
+                  Cell "Failed" collection=2/0 column=4
+                  Cell "$5.36" collection=2/0 column=5
+                  Cell "2026-05-08" collection=2/0 column=6
+          Row "Order #3" selected=false collection=3/12000
             Group ""
               Group ""
                 Group ""
-                  Cell "#3"
-                  Cell "Ada Ritchie"
-                  Cell "Asia"
-                  Cell "Games"
-                  Cell "Refunded"
-                  Cell "$365.99"
-                  Cell "2026-03-11"
-          Row "Order #4" selected=false
+                  Cell "#3" collection=3/0 column=0
+                  Cell "Ada Ritchie" collection=3/0 column=1
+                  Cell "Asia" collection=3/0 column=2
+                  Cell "Games" collection=3/0 column=3
+                  Cell "Refunded" collection=3/0 column=4
+                  Cell "$365.99" collection=3/0 column=5
+                  Cell "2026-03-11" collection=3/0 column=6
+          Row "Order #4" selected=false collection=4/12000
             Group ""
               Group ""
                 Group ""
-                  Cell "#4"
-                  Cell "Alan Liskov"
-                  Cell "Americas"
-                  Cell "Hardware"
-                  Cell "Shipped"
-                  Cell "$8.84"
-                  Cell "2026-01-22"
-          Row "Order #5" selected=false
+                  Cell "#4" collection=4/0 column=0
+                  Cell "Alan Liskov" collection=4/0 column=1
+                  Cell "Americas" collection=4/0 column=2
+                  Cell "Hardware" collection=4/0 column=3
+                  Cell "Shipped" collection=4/0 column=4
+                  Cell "$8.84" collection=4/0 column=5
+                  Cell "2026-01-22" collection=4/0 column=6
+          Row "Order #5" selected=false collection=5/12000
             Group ""
               Group ""
                 Group ""
-                  Cell "#5"
-                  Cell "Tim Turing"
-                  Cell "Americas"
-                  Cell "Garden"
-                  Cell "Shipped"
-                  Cell "$38.69"
-                  Cell "2026-12-09"
-          Row "Order #6" selected=false
+                  Cell "#5" collection=5/0 column=0
+                  Cell "Tim Turing" collection=5/0 column=1
+                  Cell "Americas" collection=5/0 column=2
+                  Cell "Garden" collection=5/0 column=3
+                  Cell "Shipped" collection=5/0 column=4
+                  Cell "$38.69" collection=5/0 column=5
+                  Cell "2026-12-09" collection=5/0 column=6
+          Row "Order #6" selected=false collection=6/12000
             Group ""
               Group ""
                 Group ""
-                  Cell "#6"
-                  Cell "Niklaus Kay"
-                  Cell "Africa"
-                  Cell "Games"
-                  Cell "Shipped"
-                  Cell "$25.89"
-                  Cell "2026-01-30"
-          Row "Order #7" selected=false
+                  Cell "#6" collection=6/0 column=0
+                  Cell "Niklaus Kay" collection=6/0 column=1
+                  Cell "Africa" collection=6/0 column=2
+                  Cell "Games" collection=6/0 column=3
+                  Cell "Shipped" collection=6/0 column=4
+                  Cell "$25.89" collection=6/0 column=5
+                  Cell "2026-01-30" collection=6/0 column=6
+          Row "Order #7" selected=false collection=7/12000
             Group ""
               Group ""
                 Group ""
-                  Cell "#7"
-                  Cell "Grace Wirth"
-                  Cell "Africa"
-                  Cell "Office"
-                  Cell "Paid"
-                  Cell "$47.76"
-                  Cell "2026-11-09"
-          Row "Order #8" selected=false
+                  Cell "#7" collection=7/0 column=0
+                  Cell "Grace Wirth" collection=7/0 column=1
+                  Cell "Africa" collection=7/0 column=2
+                  Cell "Office" collection=7/0 column=3
+                  Cell "Paid" collection=7/0 column=4
+                  Cell "$47.76" collection=7/0 column=5
+                  Cell "2026-11-09" collection=7/0 column=6
+          Row "Order #8" selected=false collection=8/12000
             Group ""
               Group ""
                 Group ""
-                  Cell "#8"
-                  Cell "Linus Lamport"
-                  Cell "Oceania"
-                  Cell "Office"
-                  Cell "Pending"
-                  Cell "$37.67"
-                  Cell "2026-01-26"
-          Row "Order #9" selected=false
+                  Cell "#8" collection=8/0 column=0
+                  Cell "Linus Lamport" collection=8/0 column=1
+                  Cell "Oceania" collection=8/0 column=2
+                  Cell "Office" collection=8/0 column=3
+                  Cell "Pending" collection=8/0 column=4
+                  Cell "$37.67" collection=8/0 column=5
+                  Cell "2026-01-26" collection=8/0 column=6
+          Row "Order #9" selected=false collection=9/12000
             Group ""
               Group ""
                 Group ""
-                  Cell "#9"
-                  Cell "Grace Ritchie"
-                  Cell "Asia"
-                  Cell "Garden"
-                  Cell "Shipped"
-                  Cell "$56.55"
-                  Cell "2026-10-02"
-          Row "Order #10" selected=false
+                  Cell "#9" collection=9/0 column=0
+                  Cell "Grace Ritchie" collection=9/0 column=1
+                  Cell "Asia" collection=9/0 column=2
+                  Cell "Garden" collection=9/0 column=3
+                  Cell "Shipped" collection=9/0 column=4
+                  Cell "$56.55" collection=9/0 column=5
+                  Cell "2026-10-02" collection=9/0 column=6
+          Row "Order #10" selected=false collection=10/12000
             Group ""
               Group ""
                 Group ""
-                  Cell "#10"
-                  Cell "Radia Perlman"
-                  Cell "Africa"
-                  Cell "Garden"
-                  Cell "Paid"
-                  Cell "$76.07"
-                  Cell "2026-06-22"
-          Row "Order #11" selected=false
+                  Cell "#10" collection=10/0 column=0
+                  Cell "Radia Perlman" collection=10/0 column=1
+                  Cell "Africa" collection=10/0 column=2
+                  Cell "Garden" collection=10/0 column=3
+                  Cell "Paid" collection=10/0 column=4
+                  Cell "$76.07" collection=10/0 column=5
+                  Cell "2026-06-22" collection=10/0 column=6
+          Row "Order #11" selected=false collection=11/12000
             Group ""
               Group ""
                 Group ""
-                  Cell "#11"
-                  Cell "Radia Liskov"
-                  Cell "Oceania"
-                  Cell "Office"
-                  Cell "Shipped"
-                  Cell "$71.55"
-                  Cell "2026-03-24"
-          Row "Order #12" selected=false
+                  Cell "#11" collection=11/0 column=0
+                  Cell "Radia Liskov" collection=11/0 column=1
+                  Cell "Oceania" collection=11/0 column=2
+                  Cell "Office" collection=11/0 column=3
+                  Cell "Shipped" collection=11/0 column=4
+                  Cell "$71.55" collection=11/0 column=5
+                  Cell "2026-03-24" collection=11/0 column=6
+          Row "Order #12" selected=false collection=12/12000
             Group ""
               Group ""
                 Group ""
-                  Cell "#12"
-                  Cell "Grace Perlman"
-                  Cell "Asia"
-                  Cell "Music"
-                  Cell "Shipped"
-                  Cell "$63.13"
-                  Cell "2026-10-30"
-          Row "Order #13" selected=false
+                  Cell "#12" collection=12/0 column=0
+                  Cell "Grace Perlman" collection=12/0 column=1
+                  Cell "Asia" collection=12/0 column=2
+                  Cell "Music" collection=12/0 column=3
+                  Cell "Shipped" collection=12/0 column=4
+                  Cell "$63.13" collection=12/0 column=5
+                  Cell "2026-10-30" collection=12/0 column=6
+          Row "Order #13" selected=false collection=13/12000
             Group ""
               Group ""
                 Group ""
-                  Cell "#13"
-                  Cell "Tim Ritchie"
-                  Cell "Asia"
-                  Cell "Games"
-                  Cell "Failed"
-                  Cell "$175.26"
-                  Cell "2026-09-27"
-          Row "Order #14" selected=false
+                  Cell "#13" collection=13/0 column=0
+                  Cell "Tim Ritchie" collection=13/0 column=1
+                  Cell "Asia" collection=13/0 column=2
+                  Cell "Games" collection=13/0 column=3
+                  Cell "Failed" collection=13/0 column=4
+                  Cell "$175.26" collection=13/0 column=5
+                  Cell "2026-09-27" collection=13/0 column=6
+          Row "Order #14" selected=false collection=14/12000
             Group ""
               Group ""
                 Group ""
-                  Cell "#14"
-                  Cell "Niklaus Kay"
-                  Cell "Asia"
-                  Cell "Office"
-                  Cell "Shipped"
-                  Cell "$219.63"
-                  Cell "2026-02-13"
-          Row "Order #15" selected=false
+                  Cell "#14" collection=14/0 column=0
+                  Cell "Niklaus Kay" collection=14/0 column=1
+                  Cell "Asia" collection=14/0 column=2
+                  Cell "Office" collection=14/0 column=3
+                  Cell "Shipped" collection=14/0 column=4
+                  Cell "$219.63" collection=14/0 column=5
+                  Cell "2026-02-13" collection=14/0 column=6
+          Row "Order #15" selected=false collection=15/12000
             Group ""
               Group ""
                 Group ""
-                  Cell "#15"
-                  Cell "Alan Ritchie"
-                  Cell "Europe"
-                  Cell "Garden"
-                  Cell "Paid"
-                  Cell "$13.01"
-                  Cell "2026-08-16"
-          Row "Order #16" selected=false
+                  Cell "#15" collection=15/0 column=0
+                  Cell "Alan Ritchie" collection=15/0 column=1
+                  Cell "Europe" collection=15/0 column=2
+                  Cell "Garden" collection=15/0 column=3
+                  Cell "Paid" collection=15/0 column=4
+                  Cell "$13.01" collection=15/0 column=5
+                  Cell "2026-08-16" collection=15/0 column=6
+          Row "Order #16" selected=false collection=16/12000
             Group ""
               Group ""
                 Group ""
-                  Cell "#16"
-                  Cell "Ada Liskov"
-                  Cell "Africa"
-                  Cell "Music"
-                  Cell "Failed"
-                  Cell "$269.46"
-                  Cell "2026-09-01"
-          Row "Order #17" selected=false
+                  Cell "#16" collection=16/0 column=0
+                  Cell "Ada Liskov" collection=16/0 column=1
+                  Cell "Africa" collection=16/0 column=2
+                  Cell "Music" collection=16/0 column=3
+                  Cell "Failed" collection=16/0 column=4
+                  Cell "$269.46" collection=16/0 column=5
+                  Cell "2026-09-01" collection=16/0 column=6
+          Row "Order #17" selected=false collection=17/12000
             Group ""
               Group ""
                 Group ""
-                  Cell "#17"
-                  Cell "Alan Lamport"
-                  Cell "Oceania"
-                  Cell "Games"
-                  Cell "Refunded"
-                  Cell "$54.07"
-                  Cell "2026-11-02"
-          Row "Order #18" selected=false
+                  Cell "#17" collection=17/0 column=0
+                  Cell "Alan Lamport" collection=17/0 column=1
+                  Cell "Oceania" collection=17/0 column=2
+                  Cell "Games" collection=17/0 column=3
+                  Cell "Refunded" collection=17/0 column=4
+                  Cell "$54.07" collection=17/0 column=5
+                  Cell "2026-11-02" collection=17/0 column=6
+          Row "Order #18" selected=false collection=18/12000
             Group ""
               Group ""
                 Group ""
-                  Cell "#18"
-                  Cell "Edsger Liskov"
-                  Cell "Europe"
-                  Cell "Hardware"
-                  Cell "Failed"
-                  Cell "$47.76"
-                  Cell "2026-12-25"
-          Row "Order #19" selected=false
+                  Cell "#18" collection=18/0 column=0
+                  Cell "Edsger Liskov" collection=18/0 column=1
+                  Cell "Europe" collection=18/0 column=2
+                  Cell "Hardware" collection=18/0 column=3
+                  Cell "Failed" collection=18/0 column=4
+                  Cell "$47.76" collection=18/0 column=5
+                  Cell "2026-12-25" collection=18/0 column=6
+          Row "Order #19" selected=false collection=19/12000
             Group ""
               Group ""
                 Group ""
-                  Cell "#19"
-                  Cell "Margaret Lamport"
-                  Cell "Oceania"
-                  Cell "Garden"
-                  Cell "Shipped"
-                  Cell "$171.24"
-                  Cell "2026-04-01"
-          Row "Order #20" selected=false
+                  Cell "#19" collection=19/0 column=0
+                  Cell "Margaret Lamport" collection=19/0 column=1
+                  Cell "Oceania" collection=19/0 column=2
+                  Cell "Garden" collection=19/0 column=3
+                  Cell "Shipped" collection=19/0 column=4
+                  Cell "$171.24" collection=19/0 column=5
+                  Cell "2026-04-01" collection=19/0 column=6
+          Row "Order #20" selected=false collection=20/12000
             Group ""
               Group ""
                 Group ""
-                  Cell "#20"
-                  Cell "Niklaus Ritchie"
-                  Cell "Europe"
-                  Cell "Hardware"
-                  Cell "Pending"
-                  Cell "$46.95"
-                  Cell "2026-05-22"
-          Row "Order #21" selected=false
+                  Cell "#20" collection=20/0 column=0
+                  Cell "Niklaus Ritchie" collection=20/0 column=1
+                  Cell "Europe" collection=20/0 column=2
+                  Cell "Hardware" collection=20/0 column=3
+                  Cell "Pending" collection=20/0 column=4
+                  Cell "$46.95" collection=20/0 column=5
+                  Cell "2026-05-22" collection=20/0 column=6
+          Row "Order #21" selected=false collection=21/12000
             Group ""
               Group ""
                 Group ""
-                  Cell "#21"
-                  Cell "Ada Ritchie"
-                  Cell "Africa"
-                  Cell "Grocery"
-                  Cell "Shipped"
-                  Cell "$175.76"
-                  Cell "2026-04-01"
-          Row "Order #22" selected=false
+                  Cell "#21" collection=21/0 column=0
+                  Cell "Ada Ritchie" collection=21/0 column=1
+                  Cell "Africa" collection=21/0 column=2
+                  Cell "Grocery" collection=21/0 column=3
+                  Cell "Shipped" collection=21/0 column=4
+                  Cell "$175.76" collection=21/0 column=5
+                  Cell "2026-04-01" collection=21/0 column=6
+          Row "Order #22" selected=false collection=22/12000
             Group ""
               Group ""
                 Group ""
-                  Cell "#22"
-                  Cell "Linus Ritchie"
-                  Cell "Asia"
-                  Cell "Music"
-                  Cell "Paid"
-                  Cell "$185.75"
-                  Cell "2026-03-03"
-          Row "Order #23" selected=false
+                  Cell "#22" collection=22/0 column=0
+                  Cell "Linus Ritchie" collection=22/0 column=1
+                  Cell "Asia" collection=22/0 column=2
+                  Cell "Music" collection=22/0 column=3
+                  Cell "Paid" collection=22/0 column=4
+                  Cell "$185.75" collection=22/0 column=5
+                  Cell "2026-03-03" collection=22/0 column=6
+          Row "Order #23" selected=false collection=23/12000
             Group ""
               Group ""
                 Group ""
-                  Cell "#23"
-                  Cell "Edsger Ritchie"
-                  Cell "Asia"
-                  Cell "Music"
-                  Cell "Shipped"
-                  Cell "$68.79"
-                  Cell "2026-12-12"
-          Row "Order #24" selected=false
+                  Cell "#23" collection=23/0 column=0
+                  Cell "Edsger Ritchie" collection=23/0 column=1
+                  Cell "Asia" collection=23/0 column=2
+                  Cell "Music" collection=23/0 column=3
+                  Cell "Shipped" collection=23/0 column=4
+                  Cell "$68.79" collection=23/0 column=5
+                  Cell "2026-12-12" collection=23/0 column=6
+          Row "Order #24" selected=false collection=24/12000
             Group ""
               Group ""
                 Group ""
-                  Cell "#24"
-                  Cell "Radia Ritchie"
-                  Cell "Asia"
-                  Cell "Games"
-                  Cell "Pending"
-                  Cell "$82.23"
-                  Cell "2026-12-24"
-          Row "Order #25" selected=false
+                  Cell "#24" collection=24/0 column=0
+                  Cell "Radia Ritchie" collection=24/0 column=1
+                  Cell "Asia" collection=24/0 column=2
+                  Cell "Games" collection=24/0 column=3
+                  Cell "Pending" collection=24/0 column=4
+                  Cell "$82.23" collection=24/0 column=5
+                  Cell "2026-12-24" collection=24/0 column=6
+          Row "Order #25" selected=false collection=25/12000
             Group ""
               Group ""
                 Group ""
-                  Cell "#25"
-                  Cell "Edsger Liskov"
-                  Cell "Africa"
-                  Cell "Grocery"
-                  Cell "Refunded"
-                  Cell "$23.49"
-                  Cell "2026-03-24"
-          Row "Order #26" selected=false
+                  Cell "#25" collection=25/0 column=0
+                  Cell "Edsger Liskov" collection=25/0 column=1
+                  Cell "Africa" collection=25/0 column=2
+                  Cell "Grocery" collection=25/0 column=3
+                  Cell "Refunded" collection=25/0 column=4
+                  Cell "$23.49" collection=25/0 column=5
+                  Cell "2026-03-24" collection=25/0 column=6
+          Row "Order #26" selected=false collection=26/12000
             Group ""
               Group ""
                 Group ""
-                  Cell "#26"
-                  Cell "Radia Turing"
-                  Cell "Asia"
-                  Cell "Toys"
-                  Cell "Failed"
-                  Cell "$76.74"
-                  Cell "2026-05-18"
-          Row "Order #27" selected=false
+                  Cell "#26" collection=26/0 column=0
+                  Cell "Radia Turing" collection=26/0 column=1
+                  Cell "Asia" collection=26/0 column=2
+                  Cell "Toys" collection=26/0 column=3
+                  Cell "Failed" collection=26/0 column=4
+                  Cell "$76.74" collection=26/0 column=5
+                  Cell "2026-05-18" collection=26/0 column=6
+          Row "Order #27" selected=false collection=27/12000
             Group ""
               Group ""
                 Group ""
-                  Cell "#27"
-                  Cell "Radia Kay"
-                  Cell "Asia"
-                  Cell "Office"
-                  Cell "Paid"
-                  Cell "$266.90"
-                  Cell "2026-08-10"
-          Row "Order #28" selected=false
+                  Cell "#27" collection=27/0 column=0
+                  Cell "Radia Kay" collection=27/0 column=1
+                  Cell "Asia" collection=27/0 column=2
+                  Cell "Office" collection=27/0 column=3
+                  Cell "Paid" collection=27/0 column=4
+                  Cell "$266.90" collection=27/0 column=5
+                  Cell "2026-08-10" collection=27/0 column=6
+          Row "Order #28" selected=false collection=28/12000
             Group ""
               Group ""
                 Group ""
-                  Cell "#28"
-                  Cell "Margaret Liskov"
-                  Cell "Middle East"
-                  Cell "Books"
-                  Cell "Shipped"
-                  Cell "$73.74"
-                  Cell "2026-09-11"
-          Row "Order #29" selected=false
+                  Cell "#28" collection=28/0 column=0
+                  Cell "Margaret Liskov" collection=28/0 column=1
+                  Cell "Middle East" collection=28/0 column=2
+                  Cell "Books" collection=28/0 column=3
+                  Cell "Shipped" collection=28/0 column=4
+                  Cell "$73.74" collection=28/0 column=5
+                  Cell "2026-09-11" collection=28/0 column=6
+          Row "Order #29" selected=false collection=29/12000
             Group ""
               Group ""
                 Group ""
-                  Cell "#29"
-                  Cell "Edsger Perlman"
-                  Cell "Europe"
-                  Cell "Hardware"
-                  Cell "Pending"
-                  Cell "$65.36"
-                  Cell "2026-04-11"
-          Row "Order #30" selected=false
+                  Cell "#29" collection=29/0 column=0
+                  Cell "Edsger Perlman" collection=29/0 column=1
+                  Cell "Europe" collection=29/0 column=2
+                  Cell "Hardware" collection=29/0 column=3
+                  Cell "Pending" collection=29/0 column=4
+                  Cell "$65.36" collection=29/0 column=5
+                  Cell "2026-04-11" collection=29/0 column=6
+          Row "Order #30" selected=false collection=30/12000
             Group ""
               Group ""
                 Group ""
-                  Cell "#30"
-                  Cell "Margaret Kay"
-                  Cell "Europe"
-                  Cell "Music"
-                  Cell "Failed"
-                  Cell "$98.79"
-                  Cell "2026-01-16"
+                  Cell "#30" collection=30/0 column=0
+                  Cell "Margaret Kay" collection=30/0 column=1
+                  Cell "Europe" collection=30/0 column=2
+                  Cell "Music" collection=30/0 column=3
+                  Cell "Failed" collection=30/0 column=4
+                  Cell "$98.79" collection=30/0 column=5
+                  Cell "2026-01-16" collection=30/0 column=6
         Group ""
           Group ""
             Group ""
               Group ""
-                Cell "Total"
-                Cell "12,000 orders"
-                Cell ""
-                Cell ""
-                Cell ""
-                Cell "$1,202,912.67"
-                Cell "avg $100.24"
+                Cell "Total" collection=12000/0 column=0
+                Cell "12,000 orders" collection=12000/0 column=1
+                Cell "" collection=12000/0 column=2
+                Cell "" collection=12000/0 column=3
+                Cell "" collection=12000/0 column=4
+                Cell "$1,202,912.67" collection=12000/0 column=5
+                Cell "avg $100.24" collection=12000/0 column=6
     Group ""
       Group ""
         Label "System"
@@ -466,5 +466,5 @@ Group ""
           ProgressBar "Queue depth" value="0%" number=0.0
           Label "0%"
       Label "Events · newest first · 0 kept"
-      ListBox "Events"
+      ListBox "Events" collection=0/0
       Label "Select an event for its details"

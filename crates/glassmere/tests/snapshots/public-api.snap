@@ -740,6 +740,7 @@ glassmere-core   fn AppDriver::has_messages(&self) -> bool #[must_use] [impl<M: 
 glassmere-core   fn AppDriver::invalidate(&mut self) [impl<M: Clone + 'static> AppDriver<M>]
 glassmere-core   fn AppDriver::launched_again<A: App<Message = M>>(&mut self, app: &mut A, launch: crate::Launch) #[cfg(feature = "std")] [impl<M: Clone + 'static> AppDriver<M>]
 glassmere-core   fn AppDriver::new(wake: impl Fn() -> bool + Send + Sync + 'static) -> Self [impl<M: Clone + 'static> AppDriver<M>]
+glassmere-core   fn AppDriver::pending_tasks(&self) -> usize #[cfg(feature = "std")] #[must_use] [impl<M: Clone + 'static> AppDriver<M>]
 glassmere-core   fn AppDriver::send(&mut self, message: M) [impl<M: Clone + 'static> AppDriver<M>]
 glassmere-core   fn AppDriver::take_windows(&mut self) -> (Vec<(WindowId, WindowRequest)>, Vec<WindowId>) [impl<M: Clone + 'static> AppDriver<M>]
 glassmere-core   fn AppDriver::window_closed<A: App<Message = M>>(&mut self, app: &mut A, window: WindowId) [impl<M: Clone + 'static> AppDriver<M>]
@@ -3462,16 +3463,19 @@ glassmere-winit use Mailbox = glassmere_core::Mailbox
 glassmere-winit use MessageSender = glassmere_core::MessageSender
 glassmere-winit use RunError = error::RunError
 glassmere-testing   fn Harness::action(&mut self, id: NodeId, action: Action) -> bool [impl<S> Harness<S>]
+glassmere-testing   fn Harness::advance(&mut self, by: Duration) -> FrameStats [impl<S> Harness<S>]
 glassmere-testing   fn Harness::app(size: Size, app: A) -> Self [impl<A: App> Harness<A>]
 glassmere-testing   fn Harness::app_mut(&mut self) -> &mut A [impl<A: App> Harness<A>]
-glassmere-testing   fn Harness::by_label(&self, label: &str) -> NodeId [impl<S> Harness<S>]
-glassmere-testing   fn Harness::click(&mut self, id: NodeId) -> FrameStats [impl<S> Harness<S>]
-glassmere-testing   fn Harness::click_with(&mut self, id: NodeId, button: PointerButton, modifiers: Modifiers) -> FrameStats [impl<S> Harness<S>]
+glassmere-testing   fn Harness::bounds(&self, id: NodeId) -> Rect #[track_caller] [impl<S> Harness<S>]
+glassmere-testing   fn Harness::by_label(&self, label: &str) -> NodeId #[track_caller] [impl<S> Harness<S>]
+glassmere-testing   fn Harness::center(&self, id: NodeId) -> Point #[track_caller] [impl<S> Harness<S>]
+glassmere-testing   fn Harness::click(&mut self, id: NodeId) -> FrameStats #[track_caller] [impl<S> Harness<S>]
+glassmere-testing   fn Harness::click_with(&mut self, id: NodeId, button: PointerButton, modifiers: Modifiers) -> FrameStats #[track_caller] [impl<S> Harness<S>]
 glassmere-testing   fn Harness::context(&self) -> &Context [impl<S> Harness<S>]
 glassmere-testing   fn Harness::event(&mut self, event: Event) -> bool [impl<S> Harness<S>]
-glassmere-testing   fn Harness::find(&self, path: &[&str]) -> NodeId [impl<S> Harness<S>]
+glassmere-testing   fn Harness::find(&self, path: &[&str]) -> NodeId #[track_caller] [impl<S> Harness<S>]
 glassmere-testing   fn Harness::focus(&mut self, id: NodeId) -> FrameStats [impl<S> Harness<S>]
-glassmere-testing   fn Harness::hover(&mut self, id: NodeId) -> FrameStats [impl<S> Harness<S>]
+glassmere-testing   fn Harness::hover(&mut self, id: NodeId) -> FrameStats #[track_caller] [impl<S> Harness<S>]
 glassmere-testing   fn Harness::path(&self, id: NodeId) -> String [impl<S> Harness<S>]
 glassmere-testing   fn Harness::press(&mut self, key: Key) -> FrameStats [impl<S> Harness<S>]
 glassmere-testing   fn Harness::press_shift(&mut self, key: Key) -> FrameStats [impl<S> Harness<S>]
@@ -3480,6 +3484,7 @@ glassmere-testing   fn Harness::resize(&mut self, size: Size) -> FrameStats [imp
 glassmere-testing   fn Harness::run(&mut self) -> FrameStats [impl<S> Harness<S>]
 glassmere-testing   fn Harness::send(&mut self, message: A::Message) -> FrameStats [impl<A: App> Harness<A>]
 glassmere-testing   fn Harness::set_now(&mut self, now: std::time::Duration) [impl<S> Harness<S>]
+glassmere-testing   fn Harness::settle(&mut self) -> FrameStats #[track_caller] [impl<A: App> Harness<A>]
 glassmere-testing   fn Harness::snapshot_accessibility(&self) -> String [impl<S> Harness<S>]
 glassmere-testing   fn Harness::snapshot_layout(&self) -> String [impl<S> Harness<S>]
 glassmere-testing   fn Harness::snapshot_scene(&self) -> String [impl<S> Harness<S>]
@@ -3487,7 +3492,7 @@ glassmere-testing   fn Harness::snapshot_tree(&self) -> String [impl<S> Harness<
 glassmere-testing   fn Harness::state(&self) -> &S [impl<S> Harness<S>]
 glassmere-testing   fn Harness::stats(&self) -> FrameStats [impl<S> Harness<S>]
 glassmere-testing   fn Harness::type_text(&mut self, text: &str) -> FrameStats [impl<S> Harness<S>]
-glassmere-testing fn assert_snapshot(dir: impl AsRef<Path>, name: &str, actual: &str)
+glassmere-testing fn assert_snapshot(dir: impl AsRef<Path>, name: &str, actual: &str) #[track_caller]
 glassmere-testing struct Harness<S> (private fields)
 glassmere-devtools   const FrameRecord::CSV_HEADER: &'static str
 glassmere-devtools   field EventRecord::description: String

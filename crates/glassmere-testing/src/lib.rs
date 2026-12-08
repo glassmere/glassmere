@@ -8,13 +8,28 @@ use glassmere_core::{
 use glassmere_scene::{
     Brush, Cap, Fill, FillRule, GradientStop, Join, Point, Primitive, Rect, Size, Stroke,
 };
-use std::{any::Any, path::Path};
+use std::{
+    any::Any,
+    path::Path,
+    sync::mpsc::{Receiver, TrySendError, sync_channel},
+    time::{Duration, Instant},
+};
+
+/// How long [`Harness::settle`] waits for a job or a channel before it gives up.
+const SETTLE_TIMEOUT: Duration = Duration::from_secs(10);
+/// The step of the clock [`Harness::settle`] animates with, a 60 Hz frame.
+const FRAME: Duration = Duration::from_millis(16);
+/// How many frames [`Harness::settle`] animates before it gives up.
+const MAX_FRAMES: u32 = 1_000;
 
 /// Erases the app's message type, so `Harness<S>` needs no bound on `S`.
 struct Runner<S> {
     /// An `AppDriver` for the app's message type.
     driver: Box<dyn Any>,
     frame: fn(&mut S, &mut dyn Any, &mut Context, Size) -> FrameStats,
+    /// Holds a token when the driver asked its host for a frame, as a job or a
+    /// channel does when it delivers.
+    woken: Receiver<()>,
 }
 
 /// Owns an application, declares through a real `Context` with
@@ -43,7 +58,7 @@ impl<S> Harness<S> {
     /// One batch: the app updates on the batch's messages and declares at
     /// most once. Returns what the batch did.
     pub fn run(&mut self) -> FrameStats {
-        let Runner { driver, frame } = &mut self.runner;
+        let Runner { driver, frame, .. } = &mut self.runner;
         let stats = frame(&mut self.state, &mut **driver, &mut self.context, self.size);
         self.stats = stats;
         stats
@@ -68,6 +83,13 @@ impl<S> Harness<S> {
     pub fn set_now(&mut self, now: std::time::Duration) {
         self.context.set_now(now);
     }
+    /// Moves the clock [`set_now`](Self::set_now) sets forward by `by`, and
+    /// runs one batch: a grid's filter delay passes, an animation takes its
+    /// next step.
+    pub fn advance(&mut self, by: Duration) -> FrameStats {
+        self.context.set_now(self.context.now() + by);
+        self.run()
+    }
     /// Resizes the window the app is declared into, and runs one batch.
     pub fn resize(&mut self, size: Size) -> FrameStats {
         self.size = size;
@@ -83,6 +105,7 @@ impl<S> Harness<S> {
     ///
     /// Panics when a level has no child with the key, listing the keys that
     /// level does have.
+    #[track_caller]
     pub fn find(&self, path: &[&str]) -> NodeId {
         let mut id = self.context.root();
         for (depth, key) in path.iter().enumerate() {
@@ -95,19 +118,17 @@ impl<S> Harness<S> {
                 .iter()
                 .filter_map(|child| self.context.details(*child).map(|details| details.key))
                 .collect();
-            id = children
+            let Some((child, _)) = children
                 .into_iter()
                 .zip(&keys)
                 .find(|(_, candidate)| *candidate == key)
-                .map_or_else(
-                    || {
-                        panic!(
-                            "no child {key:?} under {:?}; available: {keys:?}",
-                            &path[..depth]
-                        )
-                    },
-                    |(child, _)| child,
-                );
+            else {
+                panic!(
+                    "no child {key:?} under {:?}; available: {keys:?}",
+                    &path[..depth]
+                )
+            };
+            id = child;
         }
         id
     }
@@ -119,6 +140,7 @@ impl<S> Harness<S> {
     ///
     /// Panics when no node has it, listing the nodes whose label contains
     /// `label`, and when more than one does, listing their paths.
+    #[track_caller]
     pub fn by_label(&self, label: &str) -> NodeId {
         let matches = self.labelled(label);
         match matches.as_slice() {
@@ -189,6 +211,7 @@ impl<S> Harness<S> {
     }
     /// Moves the pointer to the centre of the node's bounds, and runs one
     /// batch. Panics if `id` is not a live node.
+    #[track_caller]
     pub fn hover(&mut self, id: NodeId) -> FrameStats {
         self.context.event(Event::pointer_moved(self.center(id)));
         self.run()
@@ -196,12 +219,14 @@ impl<S> Harness<S> {
     /// Moves the pointer to the centre of the node's bounds, presses and
     /// releases the primary button, and runs one batch. Panics if `id` is not
     /// a live node.
+    #[track_caller]
     pub fn click(&mut self, id: NodeId) -> FrameStats {
         self.click_with(id, PointerButton::Primary, Modifiers::default())
     }
     /// [`click`](Self::click) with `button` and `modifiers`: a middle click,
     /// or Ctrl and a click. Only event areas and widgets of the application's
     /// own hear a button other than the primary one.
+    #[track_caller]
     pub fn click_with(
         &mut self,
         id: NodeId,
@@ -241,12 +266,27 @@ impl<S> Harness<S> {
             .event(Event::Text(TextEdit::Insert(text.into())));
         self.run()
     }
-    fn center(&self, id: NodeId) -> Point {
-        let bounds = self
-            .context
-            .node(id)
-            .unwrap_or_else(|| panic!("{id:?} is not a live node"))
-            .bounds;
+    /// The node's bounds in window coordinates, as the last batch laid them out.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `id` is not a live node.
+    #[track_caller]
+    pub fn bounds(&self, id: NodeId) -> Rect {
+        let Some(node) = self.context.node(id) else {
+            panic!("{id:?} is not a live node")
+        };
+        node.bounds
+    }
+    /// The centre of the node's [`bounds`](Self::bounds), where
+    /// [`click`](Self::click) puts the pointer.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `id` is not a live node.
+    #[track_caller]
+    pub fn center(&self, id: NodeId) -> Point {
+        let bounds = self.bounds(id);
         Point {
             x: bounds.x + bounds.width / 2.0,
             y: bounds.y + bounds.height / 2.0,
@@ -277,9 +317,13 @@ impl<S> Harness<S> {
     }
     /// One line per node, indented as in [`snapshot_tree`](Self::snapshot_tree)
     /// but without the key and kind: `Role "label"`, then `value="…"`,
-    /// `checked=`, `selected=`, `expanded=` and `number=` (one decimal) for the
-    /// fields the node has, then ` [focused]` and ` [disabled]` where they
-    /// apply.
+    /// `checked=`, `selected=`, `expanded=`, `number=` (one decimal), `live=`,
+    /// `description="…"`, `orientation=`, `collection=index/total` (with
+    /// `level=` below the top level, `column=`, `columns=` and `sort=`),
+    /// `drag=` (`source`, `drop` and `dragging`, joined by `+`) and
+    /// `selection=anchor..cursor` for the fields the node has, then
+    /// ` [focused]`, ` [disabled]`, ` [modal]`, ` [invalid]` and ` [required]`
+    /// where they apply.
     pub fn snapshot_accessibility(&self) -> String {
         self.lines(|_, node| {
             let mut line = format!("{:?} {:?}", node.semantics.role, node.semantics.label);
@@ -298,11 +342,17 @@ impl<S> Harness<S> {
             if let Some(numeric) = node.numeric {
                 line += &format!(" number={:.1}", numeric.value);
             }
-            if node.focused {
-                line += " [focused]";
-            }
-            if node.semantics.disabled {
-                line += " [disabled]";
+            line += &more_fields(node);
+            for (name, set) in [
+                ("focused", node.focused),
+                ("disabled", node.semantics.disabled),
+                ("modal", node.modal),
+                ("invalid", node.invalid),
+                ("required", node.required),
+            ] {
+                if set {
+                    line += &format!(" [{name}]");
+                }
             }
             line
         })
@@ -314,7 +364,11 @@ impl<S> Harness<S> {
             if node.id == root {
                 continue;
             }
-            let depth = self.path(node.id).matches('/').count();
+            let depth = std::iter::successors(node.parent, |parent| {
+                self.context.node(*parent).and_then(|parent| parent.parent)
+            })
+            .take_while(|ancestor| *ancestor != root)
+            .count();
             let details = self.context.details(node.id).unwrap();
             // A call-site key names a source line, which moves whenever the
             // file is edited; the place among siblings keeps snapshots stable.
@@ -471,6 +525,53 @@ fn describe(primitive: &Primitive) -> String {
     }
 }
 
+/// The fields of a node that only some nodes have, as `snapshot_accessibility`
+/// prints them after its number.
+fn more_fields(node: &NodeSnapshot) -> String {
+    let mut out = String::new();
+    if let Some(live) = node.live {
+        out += &format!(" live={live:?}");
+    }
+    if let Some(description) = &node.description {
+        out += &format!(" description={description:?}");
+    }
+    if let Some(axis) = node.orientation {
+        out += &format!(" orientation={axis:?}");
+    }
+    if let Some(info) = node.collection {
+        out += &format!(" collection={}/{}", info.index, info.total);
+        if info.level > 1 {
+            out += &format!(" level={}", info.level);
+        }
+        if let Some(column) = info.column {
+            out += &format!(" column={column}");
+        }
+        if let Some(columns) = info.columns {
+            out += &format!(" columns={columns}");
+        }
+        if let Some(sort) = info.sort {
+            out += &format!(" sort={sort:?}");
+        }
+    }
+    if let Some(drag) = node.drag {
+        let parts: Vec<&str> = [
+            ("source", drag.source),
+            ("drop", drag.can_drop),
+            ("dragging", drag.dragging),
+        ]
+        .into_iter()
+        .filter_map(|(name, set)| set.then_some(name))
+        .collect();
+        if !parts.is_empty() {
+            out += &format!(" drag={}", parts.join("+"));
+        }
+    }
+    if let Some(selection) = node.text_selection {
+        out += &format!(" selection={}..{}", selection.anchor, selection.cursor);
+    }
+    out
+}
+
 /// The line of a gradient.
 fn gradient_line(
     r: Rect,
@@ -575,12 +676,15 @@ impl<A: App> Harness<A> {
     /// assert_eq!(harness.state().clicks, 1);
     /// ```
     pub fn app(size: Size, app: A) -> Self {
+        let (wake, woken) = sync_channel(1);
+        let wake = move || !matches!(wake.try_send(()), Err(TrySendError::Disconnected(())));
         Self::start(
             size,
             app,
             Runner {
-                driver: Box::new(AppDriver::<A::Message>::new(|| true)),
+                driver: Box::new(AppDriver::<A::Message>::new(wake)),
                 frame: app_frame::<A>,
+                woken,
             },
         )
     }
@@ -592,6 +696,97 @@ impl<A: App> Harness<A> {
             driver.send(message);
         }
         self.run()
+    }
+    /// Runs batches until there is nothing left to deliver or animate, and
+    /// returns what the last one did. A job started with `Effects::spawn` has
+    /// ended and its results have reached `update`, so have the values already
+    /// sent on a channel, and the context asks for no more frames. A job the
+    /// batches wait for is waited for as long as it runs, up to ten seconds,
+    /// blocking until it delivers or ends, not polling; an animation
+    /// takes its steps on the clock of [`advance`](Self::advance), a 60 Hz
+    /// frame at a time, so it ends at once in real time.
+    ///
+    /// It cannot know of a thread that has not sent yet: a test that sends
+    /// from its own thread waits for that thread first.
+    ///
+    /// ```
+    /// # use glassmere_core::{App, Effects, Ui};
+    /// # use glassmere_scene::Size;
+    /// # use glassmere_testing::Harness;
+    /// #[derive(Clone, Debug)]
+    /// enum Msg {
+    ///     Load,
+    ///     Loaded(u32),
+    /// }
+    ///
+    /// #[derive(Default)]
+    /// struct Page {
+    ///     loaded: Option<u32>,
+    /// }
+    ///
+    /// impl App for Page {
+    ///     type Message = Msg;
+    ///
+    ///     fn update(&mut self, message: Msg, effects: &mut Effects<'_, Msg>) {
+    ///         match message {
+    ///             Msg::Load => {
+    ///                 effects.spawn(
+    ///                     "load",
+    ///                     |out| {
+    ///                         out.send_blocking(7).ok();
+    ///                     },
+    ///                     Msg::Loaded,
+    ///                 );
+    ///             }
+    ///             Msg::Loaded(value) => self.loaded = Some(value),
+    ///         }
+    ///     }
+    ///
+    ///     fn view(&self, ui: &mut Ui<'_, Msg>) {
+    ///         ui.label("page");
+    ///     }
+    /// }
+    ///
+    /// let mut harness = Harness::app(Size::new(200.0, 100.0), Page::default());
+    /// harness.send(Msg::Load);
+    /// harness.settle();
+    /// assert_eq!(harness.state().loaded, Some(7));
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// Panics, saying which, when a job or a channel still has something
+    /// pending after ten seconds, or the context still asks for a frame after
+    /// a thousand of them.
+    #[track_caller]
+    pub fn settle(&mut self) -> FrameStats {
+        self.settle_within(SETTLE_TIMEOUT)
+    }
+    #[track_caller]
+    fn settle_within(&mut self, timeout: Duration) -> FrameStats {
+        let deadline = Instant::now() + timeout;
+        let mut stats = self.run();
+        let mut frames = 0;
+        loop {
+            let pending = self.driver().map_or(0, |driver| driver.pending_tasks());
+            if pending > 0 {
+                let left = deadline.saturating_duration_since(Instant::now());
+                assert!(
+                    !left.is_zero() && self.runner.woken.recv_timeout(left).is_ok(),
+                    "{pending} job(s) or channel value(s) still pending after {timeout:?}"
+                );
+                stats = self.run();
+            } else if self.context.animating() {
+                frames += 1;
+                assert!(
+                    frames <= MAX_FRAMES,
+                    "still animating after {MAX_FRAMES} frames of {FRAME:?}"
+                );
+                stats = self.advance(FRAME);
+            } else {
+                return stats;
+            }
+        }
     }
     /// Mutable access to the app, for changing it outside `update`. The next
     /// batch declares the view whatever else happened; [`state`](Self::state)
@@ -637,12 +832,14 @@ fn app_frame<A: App>(
 /// # Panics
 ///
 /// Panics when the snapshot differs from `actual` or did not exist yet, and
-/// when `dir` or the file cannot be written.
+/// when `dir` or the file cannot be written, naming the path.
+#[track_caller]
 pub fn assert_snapshot(dir: impl AsRef<Path>, name: &str, actual: &str) {
     let path = dir.as_ref().join(format!("{name}.snap"));
     let write = || {
-        std::fs::create_dir_all(dir.as_ref()).unwrap();
-        std::fs::write(&path, actual).unwrap();
+        std::fs::create_dir_all(dir.as_ref())
+            .unwrap_or_else(|error| panic!("{}: {error}", dir.as_ref().display()));
+        std::fs::write(&path, actual).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
     };
     if std::env::var_os("UPDATE_SNAPSHOTS").is_some() {
         return write();
@@ -675,4 +872,188 @@ pub fn assert_snapshot(dir: impl AsRef<Path>, name: &str, actual: &str) {
     panic!(
         "snapshot {name} mismatch at line {line}:\n  expected: {old}\n  actual:   {new}\nset UPDATE_SNAPSHOTS=1 to accept the new output"
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glassmere_core::{Effects, MessageSender, Ui};
+    use glassmere_scene::{Affine, Color, Dash, Image, Path, TextSpan, TextStyle};
+
+    fn at(x: f32, y: f32, width: f32, height: f32) -> Rect {
+        Rect {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+    const RED: Color = Color(255, 0, 0, 255);
+    const BLUE: Color = Color(0, 0, 255, 128);
+
+    fn triangle() -> Path {
+        let mut path = Path::new();
+        path.move_to(Point { x: 0.0, y: 0.0 })
+            .line_to(Point { x: 10.0, y: 0.0 })
+            .line_to(Point { x: 5.0, y: 8.0 })
+            .close();
+        path
+    }
+
+    #[test]
+    fn a_primitive_prints_on_one_line() {
+        let stop = |at, color| GradientStop { at, color };
+        let image = Image::from_rgba8(2, 3, vec![255; 24]).unwrap();
+        let cases = [
+            (
+                Primitive::Quad {
+                    rect: at(1.0, 2.0, 30.0, 40.0),
+                    color: RED,
+                    radius: 4.0,
+                },
+                "Quad 1.0,2.0 30.0×40.0 #ff0000 r=4.0",
+            ),
+            (
+                Primitive::Gradient {
+                    rect: at(0.0, 0.0, 8.0, 8.0),
+                    radius: 0.0,
+                    from: Point { x: 0.0, y: 0.0 },
+                    to: Point { x: 1.0, y: 1.0 },
+                    stops: vec![stop(0.0, RED), stop(1.0, BLUE)],
+                    radial: true,
+                },
+                "Gradient 0.0,0.0 8.0×8.0 r=0.0 radial 0.00,0.00..1.00,1.00 0.00:#ff0000 1.00:#0000ff80",
+            ),
+            (
+                Primitive::Shadow {
+                    rect: at(0.0, 0.0, 8.0, 8.0),
+                    radius: 2.0,
+                    color: BLUE,
+                    blur: 3.0,
+                    spread: 1.0,
+                    offset: Point { x: 1.0, y: 2.0 },
+                    inset: true,
+                },
+                "Shadow 0.0,0.0 8.0×8.0 r=2.0 #0000ff80 blur=3.0 spread=1.0 at=1.0,2.0 inset",
+            ),
+            (
+                Primitive::Custom {
+                    rect: at(0.0, 0.0, 8.0, 8.0),
+                    id: 7,
+                },
+                "Custom 0.0,0.0 8.0×8.0 #7",
+            ),
+            (
+                Primitive::Text {
+                    rect: at(0.0, 0.0, 80.0, 20.0),
+                    text: "hi".into(),
+                    font_size: 14.0,
+                    color: RED,
+                },
+                "Text 0.0,0.0 80.0×20.0 14.0 \"hi\" #ff0000",
+            ),
+            (
+                Primitive::StyledText {
+                    rect: at(0.0, 0.0, 80.0, 20.0),
+                    text: "hi".into(),
+                    style: TextStyle::default(),
+                    color: RED,
+                },
+                "StyledText 0.0,0.0 80.0×20.0 16.0 SansSerif \"hi\" #ff0000",
+            ),
+            (
+                Primitive::RichText {
+                    rect: at(0.0, 0.0, 80.0, 20.0),
+                    spans: vec![TextSpan::new("a"), TextSpan::new("b").weight(700)],
+                    style: TextStyle::default(),
+                    color: RED,
+                },
+                "RichText 0.0,0.0 80.0×20.0 16.0 SansSerif \"ab\" #ff0000",
+            ),
+            (
+                Primitive::Image {
+                    rect: at(0.0, 0.0, 4.0, 6.0),
+                    image,
+                    source: at(0.0, 0.0, 2.0, 3.0),
+                    tint: Some(BLUE),
+                    radius: 1.0,
+                },
+                "Image 0.0,0.0 4.0×6.0 2x3 source=0.0,0.0 2.0×3.0 r=1.0 tint=#0000ff80",
+            ),
+            (
+                Primitive::PushClip(at(1.0, 1.0, 5.0, 5.0)),
+                "PushClip 1.0,1.0 5.0×5.0",
+            ),
+            (Primitive::PopClip, "PopClip"),
+            (
+                Primitive::PushLayer {
+                    bounds: at(0.0, 0.0, 9.0, 9.0),
+                    opacity: 0.5,
+                    transform: Affine::IDENTITY,
+                },
+                "PushLayer 0.0,0.0 9.0×9.0 opacity=0.50 transform=[1.000 0.000 0.000 1.000 0.0 0.0]",
+            ),
+            (Primitive::PopLayer, "PopLayer"),
+        ];
+        for (primitive, line) in cases {
+            assert_eq!(describe(&primitive), line);
+        }
+    }
+
+    #[test]
+    fn a_path_prints_its_fill_and_stroke() {
+        let fill = Fill {
+            rule: FillRule::EvenOdd,
+            ..Fill::from(RED)
+        };
+        let stroke = Stroke {
+            width: 2.0,
+            color: BLUE,
+            join: Join::Round,
+            cap: Cap::Square,
+            dash: Some(Dash::new([4.0, 2.0])),
+            ..Stroke::default()
+        };
+        assert_eq!(
+            path_line(&triangle(), Some(&fill), Some(&stroke)),
+            "Path 0.0,0.0 10.0×8.0 segments=4 fill=#ff0000 even-odd \
+             stroke=2.0 #0000ff80 join=Round cap=Square dash=[4.0, 2.0]"
+        );
+        assert_eq!(
+            path_line(&triangle(), None, Some(&Stroke::default())),
+            "Path 0.0,0.0 10.0×8.0 segments=4 stroke=1.0 #000000"
+        );
+    }
+
+    /// Answers every value it hears on its channel by sending another.
+    #[derive(Default)]
+    struct Echo {
+        sender: Option<MessageSender<u32>>,
+    }
+
+    impl App for Echo {
+        type Message = u32;
+
+        fn init(&mut self, effects: &mut Effects<'_, u32>) {
+            self.sender = Some(effects.channel(4, |value| value));
+        }
+
+        fn update(&mut self, message: u32, _: &mut Effects<'_, u32>) {
+            let sender = self.sender.as_ref().expect("opened in init");
+            sender.try_send(message + 1).expect("room");
+        }
+
+        fn view(&self, _: &mut Ui<'_, u32>) {}
+    }
+
+    /// A wake token is always queued while a channel keeps being fed, which
+    /// used to let `settle` carry on past its deadline.
+    #[test]
+    #[should_panic(expected = "1 job(s) or channel value(s) still pending after 50ms")]
+    fn settle_gives_up_while_a_channel_keeps_being_fed() {
+        let mut harness = Harness::app(Size::new(100.0, 100.0), Echo::default());
+        let sender = harness.state().sender.clone().expect("opened in init");
+        sender.try_send(0).expect("room");
+        harness.settle_within(Duration::from_millis(50));
+    }
 }

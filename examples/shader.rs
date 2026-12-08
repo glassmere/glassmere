@@ -612,9 +612,8 @@ mod tests {
         assert!(harness.context().animating());
         harness.send(Msg::Playing(false));
         // Let the switch finish its own short transition.
-        for second in 1..=3 {
-            harness.set_now(Duration::from_secs(second));
-            harness.run();
+        for _ in 0..3 {
+            harness.advance(Duration::from_secs(1));
         }
         assert!(!harness.context().animating());
     }

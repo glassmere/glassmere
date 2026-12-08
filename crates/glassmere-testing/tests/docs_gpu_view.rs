@@ -143,12 +143,8 @@ fn started(page: Page) -> Harness<Page> {
     ui
 }
 
-fn bounds(ui: &Harness<Page>, node: NodeId) -> Rect {
-    ui.context().node(node).unwrap().bounds
-}
-
 fn point_in(ui: &Harness<Page>, node: NodeId, dx: f32, dy: f32) -> Point {
-    let b = bounds(ui, node);
+    let b = ui.bounds(node);
     Point {
         x: b.x + dx,
         y: b.y + dy,
@@ -169,7 +165,7 @@ fn a_view_asks_for_320_by_240_unless_told_otherwise_and_its_style_wins() {
         label: true,
         ..Page::default()
     });
-    let b = bounds(&ui, ui.by_label("Scene"));
+    let b = ui.bounds(ui.by_label("Scene"));
     assert_eq!((b.width, b.height), (320.0, 240.0));
 
     let ui = started(Page {
@@ -177,7 +173,7 @@ fn a_view_asks_for_320_by_240_unless_told_otherwise_and_its_style_wins() {
         sized_by_style: true,
         ..Page::default()
     });
-    let b = bounds(&ui, ui.by_label("Scene"));
+    let b = ui.bounds(ui.by_label("Scene"));
     assert_eq!((b.width, b.height), (150.0, 60.0));
 }
 
@@ -199,7 +195,7 @@ fn the_hole_is_where_the_view_was_laid_out_in_window_coordinates() {
         label: true,
         ..Page::default()
     });
-    let b = bounds(&ui, ui.by_label("Scene"));
+    let b = ui.bounds(ui.by_label("Scene"));
     // The column pads by 10 and has a label above the view.
     assert!(b.x >= 10.0 && b.y > 10.0, "the view is not at the origin");
     assert_eq!(holes(&ui), [(VIEW, b)]);
@@ -323,7 +319,7 @@ fn pointer_events_arrive_in_the_views_own_coordinates() {
         ui.state().heard,
         [heard_moved(at), heard_down(at), heard_up(at)]
     );
-    assert!(bounds(&ui, node).x > 0.0, "the view is not at the origin");
+    assert!(ui.bounds(node).x > 0.0, "the view is not at the origin");
 }
 
 #[test]
@@ -450,8 +446,8 @@ fn a_view_with_flex_takes_the_room_that_is_left() {
         ..Page::default()
     });
     let view = ui.by_label("Scene");
-    let b = bounds(&ui, view);
-    let column = bounds(&ui, ui.context().node(view).unwrap().parent.unwrap());
+    let b = ui.bounds(view);
+    let column = ui.bounds(ui.context().node(view).unwrap().parent.unwrap());
     assert_eq!(column.height, 400.0);
     // The label above it takes its height; the view has the rest, to the
     // column's padding.
