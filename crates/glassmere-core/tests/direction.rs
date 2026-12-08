@@ -4,8 +4,8 @@ use glassmere_core::Label;
 use glassmere_core::app::Action as Msg;
 use glassmere_core::{
     Align, Axis, CodeEditorOptions, Context, Direction, Event, ItemId, Key, Length, ListState,
-    MonospaceMeasurer, Role, SplitOptions, Style, StyleSheet, Tab, TextDocument, TextOp, TextWrap,
-    Track, TreeItem, TreeModel, Ui, VirtualListOptions,
+    Modifiers, MonospaceMeasurer, Role, SplitOptions, Style, StyleSheet, Tab, TextDocument, TextOp,
+    TextWrap, Track, TreeItem, TreeModel, Ui, VirtualListOptions,
 };
 use glassmere_scene::{Point, Primitive, Size};
 use glassmere_widgets::UiWidgets;
@@ -323,7 +323,7 @@ fn sliders_splits_tabs_and_popups_mirror_their_behaviour() {
 fn press(context: &mut Context, key: Key) {
     context.event(Event::KeyDown {
         key,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     context.event(Event::KeyUp(key));

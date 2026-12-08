@@ -4,8 +4,8 @@ mod support;
 
 use glassmere_core::{
     Action, Block, BlockKind, Button, Command, Context, DialogOptions, DockLayout, DockNode,
-    DockOptions, DockPanel, DockTarget, Event, Key, Label, Length, Menu, MenuEntry, NodeId,
-    PopoverOptions, RichDocument, RichEditorOptions, RichOp, Role, Style, Tab, Toast, Ui,
+    DockOptions, DockPanel, DockTarget, Event, Key, Label, Length, Menu, MenuEntry, Modifiers,
+    NodeId, PopoverOptions, RichDocument, RichEditorOptions, RichOp, Role, Style, Tab, Toast, Ui,
 };
 use glassmere_scene::{Point, Rect, Size};
 use support::{Driven, bounds, center, labelled, on};
@@ -144,7 +144,7 @@ fn a_submenu_is_over_the_menu_it_opened_from() {
     for key in [Key::ArrowDown, Key::ArrowRight] {
         driven.context.event(Event::KeyDown {
             key,
-            shift: false,
+            modifiers: Modifiers::default(),
             repeat: false,
         });
     }
@@ -206,7 +206,7 @@ fn a_submenu_is_over_the_rows_after_the_one_it_opened_from() {
     driven.frame();
     driven.context.event(Event::KeyDown {
         key: Key::ArrowRight,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     driven.frame();
@@ -429,7 +429,7 @@ fn a_wheel_over_a_list_that_closed_before_the_next_frame_still_moves_that_list()
     // the pointer until the next frame declares without it.
     driven.context.event(Event::KeyDown {
         key: Key::Escape,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     assert!(driven.context.node(list).is_some());

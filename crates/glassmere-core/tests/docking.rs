@@ -3,7 +3,7 @@ mod support;
 use glassmere_core::app::Action as Message;
 use glassmere_core::{
     Axis, Context, DockArea, DockLayout, DockNode, DockOptions, DockPanel, DockPlace, DockTarget,
-    DockWindowId, DockZone, Event, Key, Role, Ui,
+    DockWindowId, DockZone, Event, Key, Modifiers, Role, Ui,
 };
 use glassmere_scene::{Point, Primitive, Rect, Size};
 use support::{Driven, act, key, labelled, shows};
@@ -518,7 +518,7 @@ fn the_dock_declares_active_panels_switches_tabs_and_closes_them() {
     // Delete closes the focused closable tab and reports it.
     app.context().event(Event::KeyDown {
         key: Key::Delete,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     app.frame();
@@ -556,7 +556,7 @@ fn dragging_a_tab_onto_indicators_strips_and_empty_space_docks_reorders_and_floa
     app.context().event(Event::pointer_moved(center(output)));
     app.context().event(Event::KeyDown {
         key: Key::Escape,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     app.context().event(Event::pointer_up());
@@ -1059,7 +1059,7 @@ fn a_tab_strip_with_more_tabs_than_fit_scrolls_and_keeps_its_menu_in_place() {
     app.context.action(tab, glassmere_core::Action::Focus);
     app.context.event(Event::KeyDown {
         key: Key::Home,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     app.frame();
@@ -1485,7 +1485,10 @@ mod retained {
             for _ in 0..12 {
                 app.context.event(Event::KeyDown {
                     key: Key::Tab,
-                    shift,
+                    modifiers: Modifiers {
+                        shift,
+                        ..Modifiers::default()
+                    },
                     repeat: false,
                 });
                 app.frame();

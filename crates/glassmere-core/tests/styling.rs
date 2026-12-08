@@ -1,8 +1,8 @@
 mod support;
 
 use glassmere_core::{
-    Action, Context, Event, FontFamily, FrameStats, Length, MonospaceMeasurer, Paint, Style,
-    StyleSheet, TextWrap, Theme, Track, Ui, WindowId, WindowRequest,
+    Action, Context, Event, FontFamily, FrameStats, Length, Modifiers, MonospaceMeasurer, Paint,
+    Style, StyleSheet, TextWrap, Theme, Track, Ui, WindowId, WindowRequest,
 };
 use glassmere_core::{Button, Label};
 use glassmere_scene::{Color, Point, Primitive, Size};
@@ -243,7 +243,10 @@ fn state_overrides_apply_per_interaction_state_and_stay_repaint_only() {
     );
     context.event(Event::KeyDown {
         key: glassmere_core::Key::Tab,
-        shift: true,
+        modifiers: Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        },
         repeat: false,
     });
     frame(&mut context, view);

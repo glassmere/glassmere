@@ -3,7 +3,7 @@ mod support;
 use glassmere_core::app::Action as Message;
 use glassmere_core::{
     Action, Event, GridColumn, GridColumns, GridModel, GridMsg, GridState, ItemId, Key, ListModel,
-    NodeId, Role, SortDirection, Ui, VirtualListOptions,
+    Modifiers, NodeId, Role, SortDirection, Ui, VirtualListOptions,
 };
 use glassmere_scene::{Point, Size};
 use support::{Driven, act};
@@ -211,7 +211,7 @@ impl App {
         self.driven.context.action(button, Action::Focus);
         self.driven.context.event(Event::KeyDown {
             key: Key::ContextMenu,
-            shift: false,
+            modifiers: Modifiers::default(),
             repeat: false,
         });
         self.frame();
@@ -388,7 +388,7 @@ fn every_column_operation_is_in_the_header_menu_for_the_keyboard() {
     app.driven.context.action(button, Action::Focus);
     app.driven.context.event(Event::KeyDown {
         key: Key::ContextMenu,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     app.frame();
@@ -421,7 +421,7 @@ fn the_header_stays_one_tab_stop_per_column() {
     for _ in 0..6 {
         app.driven.context.event(Event::KeyDown {
             key: Key::Tab,
-            shift: false,
+            modifiers: Modifiers::default(),
             repeat: false,
         });
         app.frame();

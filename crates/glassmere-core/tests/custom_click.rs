@@ -100,7 +100,7 @@ fn enter_and_space_on_a_focused_checkbox_click_it() {
     for key in [Key::Enter, Key::Space] {
         driven.context.event(Event::KeyDown {
             key,
-            shift: false,
+            modifiers: Modifiers::default(),
             repeat: false,
         });
         driven.context.event(Event::KeyUp(key));
@@ -125,7 +125,7 @@ fn a_role_that_is_moved_rather_than_pressed_is_not_clicked_by_the_keyboard() {
     driven.frame();
     driven.context.event(Event::KeyDown {
         key: Key::Enter,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     driven.frame();

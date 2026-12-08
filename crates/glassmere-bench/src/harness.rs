@@ -3,7 +3,7 @@
 //! of what a step left. Kept apart from the applications and the list of
 //! scenarios, which only use it.
 
-use glassmere_core::{App, AppDriver, Context, Event, FrameStats, Key, NodeId};
+use glassmere_core::{App, AppDriver, Context, Event, FrameStats, Key, Modifiers, NodeId};
 use glassmere_scene::{Point, Rect, Size, TextMeasurer};
 use glassmere_text::TextSystem;
 use std::collections::HashMap;
@@ -186,7 +186,7 @@ impl<A: App, T: TextMeasurer> Run<A, T> {
     pub fn key(&mut self, key: Key) -> bool {
         self.context.event(Event::KeyDown {
             key,
-            shift: false,
+            modifiers: Modifiers::default(),
             repeat: false,
         })
     }

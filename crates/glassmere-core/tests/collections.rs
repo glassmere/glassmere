@@ -3,8 +3,8 @@ mod support;
 use glassmere_core::app::Action as Message;
 use glassmere_core::{
     Action, Event, GridColumn, GridModel, GridMsg, GridState, ItemId, ItemOrder, Key, Length,
-    ListModel, ListState, MenuItem, ModelError, SortDirection, Style, TreeItem, TreeModel, Ui,
-    VirtualListOptions,
+    ListModel, ListState, MenuItem, ModelError, Modifiers, SortDirection, Style, TreeItem,
+    TreeModel, Ui, VirtualListOptions,
 };
 use glassmere_scene::{Point, Size};
 use std::cell::Cell;
@@ -90,7 +90,7 @@ fn list_view(state: &Lists, ui: &mut Ui<'_, Message<Lists>>) {
 fn key<S: 'static>(driven: &mut Driven<S>, key: Key) {
     driven.context.event(Event::KeyDown {
         key,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
 }

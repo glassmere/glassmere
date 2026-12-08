@@ -6,7 +6,7 @@ mod support;
 
 use glassmere_core::app::Action;
 use glassmere_core::{
-    CustomWidget, Event, Key, Role, Semantics, Style, Ui, WidgetBuilder, WidgetInput,
+    CustomWidget, Event, Key, Modifiers, Role, Semantics, Style, Ui, WidgetBuilder, WidgetInput,
 };
 use glassmere_scene::{Color, Point, Primitive, Rect, Size};
 use std::{cell::Cell, rc::Rc};
@@ -145,7 +145,7 @@ fn it_is_a_button_to_a_screen_reader_and_to_the_keyboard() {
     for key in [Key::Enter, Key::Space] {
         driven.context.event(Event::KeyDown {
             key,
-            shift: false,
+            modifiers: Modifiers::default(),
             repeat: false,
         });
         driven.context.event(Event::KeyUp(key));

@@ -1,7 +1,7 @@
 //! Selecting in a label that the real text shaper lays out, which reports
 //! lines the test measurer never does: one with no characters in it, and line
 //! endings other than a line feed.
-use glassmere_core::{Context, Event, Key, Label, Length, Style, TextWrap, Ui};
+use glassmere_core::{Context, Event, Key, Label, Length, Modifiers, Style, TextWrap, Ui};
 use glassmere_scene::{Point, Rect, Size, TextGeometry, TextMeasurer, TextSpan, TextStyle};
 use glassmere_text::TextSystem;
 use std::time::Duration;
@@ -126,7 +126,10 @@ impl Shown {
     fn left_to_scroll(&mut self, key: Key, shift: bool) -> bool {
         !self.context.event(Event::KeyDown {
             key,
-            shift,
+            modifiers: Modifiers {
+                shift,
+                ..Modifiers::default()
+            },
             repeat: false,
         })
     }

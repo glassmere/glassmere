@@ -147,7 +147,10 @@ fn cell(line: usize, column: usize) -> Point {
 fn key(context: &mut Context, key: Key, shift: bool) {
     context.event(Event::KeyDown {
         key,
-        shift,
+        modifiers: Modifiers {
+            shift,
+            ..Modifiers::default()
+        },
         repeat: false,
     });
     context.event(Event::KeyUp(key));

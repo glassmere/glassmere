@@ -3,8 +3,8 @@
 //! pixel. A rectangle the core forgets shows up here as a stale pixel.
 use glassmere_core::{
     App, AppDriver, Button, Context, DialogOptions, Easing, Effect, Effects, Event, Key, Label,
-    Length, MenuItem, MonospaceMeasurer, PopoverOptions, Style, StyleSheet, TOOLTIP_DELAY,
-    TextEdit, Theme, Toast, Transition, Ui,
+    Length, MenuItem, Modifiers, MonospaceMeasurer, PopoverOptions, Style, StyleSheet,
+    TOOLTIP_DELAY, TextEdit, Theme, Toast, Transition, Ui,
 };
 use glassmere_render_cpu::CpuRenderer;
 use glassmere_scene::{Color, Point, Primitive, Rect, Scene, Size};
@@ -193,13 +193,13 @@ fn a_frame_painted_from_damage_is_the_frame_painted_in_full() {
     frame(&mut context, &mut app, "opening the combo");
     context.event(Event::KeyDown {
         key: Key::ArrowDown,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     frame(&mut context, &mut app, "moving in the combo");
     context.event(Event::KeyDown {
         key: Key::Enter,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     frame(&mut context, &mut app, "choosing in the combo");
@@ -483,7 +483,7 @@ fn tooltip_and_context_menu(
     frame(context, driver, app, tick, "the context menu");
     context.event(Event::KeyDown {
         key: Key::Escape,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     frame(context, driver, app, tick, "dismissing the context menu");
@@ -893,7 +893,7 @@ fn dragging_a_range_slider_thumb_repaints_the_slider_and_not_the_window() {
     context.event(Event::pointer_up());
     context.event(Event::KeyDown {
         key: Key::Tab,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     context.event(Event::KeyUp(Key::Tab));
@@ -953,7 +953,7 @@ fn selecting_label_text_repaints_the_label_and_not_the_window() {
     // Tab moves on, and the selection it leaves is drawn dimmed.
     context.event(Event::KeyDown {
         key: Key::Tab,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     context.event(Event::KeyUp(Key::Tab));

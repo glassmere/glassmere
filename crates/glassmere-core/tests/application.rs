@@ -3,7 +3,7 @@ mod support;
 use glassmere_core::app::Action as Message;
 use glassmere_core::{
     Action, Command, Context, DragOutcome, DragPayload, DragSourceBuilder, DropKind,
-    DropTargetBuilder, Event, Key, Length, Shortcut, Style, Ui, WindowId, WindowRequest,
+    DropTargetBuilder, Event, Key, Length, Modifiers, Shortcut, Style, Ui, WindowId, WindowRequest,
 };
 use glassmere_scene::{Point, Size};
 use support::{Driven, act, center, misuse_reported};
@@ -13,7 +13,7 @@ const ROOT: Size = Size::new(500.0, 500.0);
 fn key(context: &mut Context, key: Key) {
     context.event(Event::KeyDown {
         key,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
 }
@@ -152,7 +152,7 @@ fn escape_and_focus_loss_cancel_an_active_drag() {
     assert!(dragging(&app.context, &["source"]));
     assert!(app.context.event(Event::KeyDown {
         key: Key::Escape,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     }));
     assert!(!dragging(&app.context, &["source"]));
@@ -178,7 +178,7 @@ fn keyboard_and_accessibility_drags_share_the_pointer_delivery_path() {
     assert!(app.context.action(source, Action::Focus));
     assert!(app.context.event(Event::KeyDown {
         key: Key::Space,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     }));
     assert!(dragging(&app.context, &["source"]));

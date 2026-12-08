@@ -491,9 +491,9 @@ impl Context {
                 self.area_op(id, TextOp::Command(EditorCommand::CloseFind));
                 Some(true)
             }
-            Event::KeyDown { key, shift, .. } => {
+            Event::KeyDown { key, modifiers, .. } => {
                 let id = self.focused_area()?;
-                self.area_key(id, *key, *shift)
+                self.area_key(id, *key, modifiers.shift)
             }
             _ => None,
         }

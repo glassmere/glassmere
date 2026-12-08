@@ -1,6 +1,6 @@
 use glassmere_core::{
     Action, App, AppDriver, Component, Context, CustomWidget, Effects, Event, Key, Length,
-    MonospaceMeasurer, Role, Semantics, Style, Ui,
+    Modifiers, MonospaceMeasurer, Role, Semantics, Style, Ui,
 };
 mod support;
 
@@ -131,14 +131,17 @@ fn focus_reveals_offscreen_buttons_and_keyboard_scroll_uses_the_ancestor() {
     assert_eq!(context.focused(), Some(last));
     assert!(context.event(Event::KeyDown {
         key: Key::Home,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false
     }));
     let list = context.find(&["list"]).unwrap();
     assert_eq!(context.node(list).unwrap().scroll.unwrap().offset, 0.0);
     assert!(context.event(Event::KeyDown {
         key: Key::Tab,
-        shift: true,
+        modifiers: Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        },
         repeat: false
     }));
     let focused = context.focused().unwrap();
@@ -457,7 +460,7 @@ fn custom_leaf_shares_activation_and_updates_paint_without_layout() {
     driven.context.action(target, Action::Focus);
     driven.context.event(Event::KeyDown {
         key: Key::Enter,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     driven.context.event(Event::KeyUp(Key::Enter));

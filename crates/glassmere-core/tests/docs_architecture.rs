@@ -3,8 +3,8 @@
 //! how a widget of the application's own is sized and hears events.
 use glassmere_core::{
     Action, App, AppDriver, Button, Context, CustomWidget, Dirty, Effects, Event, FrameStats, Key,
-    Label, Length, MonospaceMeasurer, NumberOptions, Role, Semantics, Style, Theme, Ui, UiEvent,
-    WidgetBuilder, WidgetInput,
+    Label, Length, Modifiers, MonospaceMeasurer, NumberOptions, Role, Semantics, Style, Theme, Ui,
+    UiEvent, WidgetBuilder, WidgetInput,
 };
 use glassmere_scene::{Color, Point, Size};
 use glassmere_widgets::UiWidgets;
@@ -466,14 +466,14 @@ fn a_widget_that_asks_for_no_input_hears_only_an_activation_and_only_if_its_role
         driver.frame(&mut app, &mut context, ROOT, &mut MonospaceMeasurer);
         context.event(Event::KeyDown {
             key: Key::Enter,
-            shift: false,
+            modifiers: Modifiers::default(),
             repeat: false,
         });
         context.event(Event::KeyUp(Key::Enter));
         driver.frame(&mut app, &mut context, ROOT, &mut MonospaceMeasurer);
         context.event(Event::KeyDown {
             key: Key::ArrowUp,
-            shift: false,
+            modifiers: Modifiers::default(),
             repeat: false,
         });
         context.event(Event::pointer_moved(Point { x: 10.0, y: 10.0 }));

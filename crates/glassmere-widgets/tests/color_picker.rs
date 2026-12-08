@@ -5,7 +5,7 @@
 mod support;
 
 use glassmere_core::app::Action as Msg;
-use glassmere_core::{Action, Event, Length, Role, Style, TextEdit, Ui};
+use glassmere_core::{Action, Event, Length, Modifiers, Role, Style, TextEdit, Ui};
 use glassmere_scene::{Color, Size};
 use glassmere_widgets::{ColorPicker, UiWidgets};
 use support::{Driven, center, click, on};
@@ -255,7 +255,7 @@ fn the_swatch_button_opens_the_picker_in_a_popover() {
     assert!(swatches.iter().any(|node| node.semantics.label == "Hue"));
     app.context.event(Event::KeyDown {
         key: glassmere_core::Key::Escape,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     app.frame();

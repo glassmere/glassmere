@@ -3,7 +3,7 @@ mod support;
 use glassmere_core::Label;
 use glassmere_core::app::Action as Msg;
 use glassmere_core::{
-    Action, Command, Context, Event, FontFamily, Key, Length, Menu, MenuEntry, MenuItem,
+    Action, Command, Context, Event, FontFamily, Key, Length, Menu, MenuEntry, MenuItem, Modifiers,
     MonospaceMeasurer, Style, TextEdit, TextInput, TextMove, TextWrap, Ui,
 };
 use glassmere_scene::{Point, Primitive, Size};
@@ -15,7 +15,7 @@ const ROOT: Size = Size::new(500.0, 500.0);
 fn key(context: &mut Context, key: Key) {
     context.event(Event::KeyDown {
         key,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
 }

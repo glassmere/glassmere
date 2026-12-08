@@ -3,7 +3,7 @@ mod support;
 use glassmere_core::app::Action as Message;
 use glassmere_core::{
     Action, Direction, Event, GridColumn, GridModel, GridMsg, GridState, ItemId, Key, Length,
-    ListModel, NodeId, SortDirection, Style, Ui, VirtualListOptions,
+    ListModel, Modifiers, NodeId, SortDirection, Style, Ui, VirtualListOptions,
 };
 use glassmere_scene::{Point, Rect, Size};
 use std::time::Duration;
@@ -259,7 +259,7 @@ fn frozen_columns_stay_put_and_the_cursor_brings_columns_into_view() {
     for _ in 0..9 {
         app.driven.context.event(Event::KeyDown {
             key: Key::ArrowRight,
-            shift: false,
+            modifiers: Modifiers::default(),
             repeat: false,
         });
         app.frame();
@@ -270,7 +270,7 @@ fn frozen_columns_stay_put_and_the_cursor_brings_columns_into_view() {
     for _ in 0..9 {
         app.driven.context.event(Event::KeyDown {
             key: Key::ArrowLeft,
-            shift: false,
+            modifiers: Modifiers::default(),
             repeat: false,
         });
         app.frame();

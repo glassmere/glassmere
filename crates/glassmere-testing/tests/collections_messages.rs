@@ -7,8 +7,8 @@
 
 use glassmere_core::{
     Action, App, CellEditor, CellValue, CoreError, Effects, Event, FILTER_DELAY, GridColumn,
-    GridModel, GridMsg, GridState, ItemId, Key, ListModel, ListState, SortDirection, TreeItem,
-    TreeModel, Ui, VirtualListOptions,
+    GridModel, GridMsg, GridState, ItemId, Key, ListModel, ListState, Modifiers, SortDirection,
+    TreeItem, TreeModel, Ui, VirtualListOptions,
 };
 use glassmere_scene::{Point, Size};
 use glassmere_testing::Harness;
@@ -341,7 +341,7 @@ fn selected(harness: &Harness<Table>) -> Option<ItemId> {
 fn key(harness: &mut Harness<Table>, key: Key) {
     harness.event(Event::KeyDown {
         key,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
 }

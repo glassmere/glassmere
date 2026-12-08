@@ -1,6 +1,8 @@
 mod support;
 
-use glassmere_core::{Action, Context, Dirty, Event, Key, Length, MonospaceMeasurer, Store, Style};
+use glassmere_core::{
+    Action, Context, Dirty, Event, Key, Length, Modifiers, MonospaceMeasurer, Store, Style,
+};
 use glassmere_devtools::{ExportStatus, Inspector, InspectorModel, InspectorMsg, Recorder, Tab};
 use glassmere_scene::Size;
 use std::time::Duration;
@@ -27,7 +29,7 @@ fn declare(context: &mut Context, recorder: &mut Recorder, title: &str) {
 fn key(context: &mut Context, key: Key) {
     context.event(Event::KeyDown {
         key,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
 }

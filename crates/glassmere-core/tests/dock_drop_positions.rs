@@ -8,7 +8,7 @@ mod support;
 use glassmere_core::app::Action as Message;
 use glassmere_core::{
     Context, Direction, DockAction, DockArea, DockLayout, DockNode, DockOptions, DockPanel,
-    DockTarget, DockZone, Event, Role, Ui,
+    DockTarget, DockZone, Event, Modifiers, Role, Ui,
 };
 use glassmere_scene::{Point, Rect, Size};
 use support::{Driven, act, labelled, shows};
@@ -445,7 +445,7 @@ fn the_panel_menu_docks_to_the_side_it_names_on_screen_in_both_directions() {
     let key = |context: &mut Context, key: Key| {
         context.event(Event::KeyDown {
             key,
-            shift: false,
+            modifiers: Modifiers::default(),
             repeat: false,
         });
         context.event(Event::KeyUp(key));

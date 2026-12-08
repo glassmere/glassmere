@@ -4,7 +4,8 @@
 //! through the system clipboard.
 use crate::application::Application;
 use glassmere_core::{
-    Action, Clip, Context, EditorCommand, Event, Key, NodeId, Role, ShortcutKey, TextEdit, TextMove,
+    Action, Clip, Context, EditorCommand, Event, Key, Modifiers, NodeId, Role, ShortcutKey,
+    TextEdit, TextMove,
 };
 use glassmere_devtools::Recorder;
 #[cfg(feature = "images")]
@@ -189,7 +190,16 @@ fn pressed(
                     select: shift,
                     word: false,
                 },
-                _ => return Some(Command::Input(Event::KeyDown { key, shift, repeat })),
+                _ => {
+                    return Some(Command::Input(Event::KeyDown {
+                        key,
+                        modifiers: Modifiers {
+                            shift,
+                            ..Modifiers::default()
+                        },
+                        repeat,
+                    }));
+                }
             };
             return Some(Command::Input(Event::Text(edit)));
         }
@@ -208,7 +218,16 @@ fn pressed(
     {
         return Some(Command::Input(Event::Text(TextEdit::Insert(text.into()))));
     }
-    named(key).map(|key| Command::Input(Event::KeyDown { key, shift, repeat }))
+    named(key).map(|key| {
+        Command::Input(Event::KeyDown {
+            key,
+            modifiers: Modifiers {
+                shift,
+                ..Modifiers::default()
+            },
+            repeat,
+        })
+    })
 }
 
 // The clipboard is opened on first use and kept for the life of the
@@ -433,7 +452,10 @@ impl Application {
         {
             self.input(Event::KeyDown {
                 key: Key::ContextMenu,
-                shift: true,
+                modifiers: Modifiers {
+                    shift: true,
+                    ..Modifiers::default()
+                },
                 repeat: false,
             });
             return;

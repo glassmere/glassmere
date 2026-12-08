@@ -253,7 +253,10 @@ impl<S> Harness<S> {
     fn press_with(&mut self, key: Key, shift: bool) -> FrameStats {
         self.context.event(Event::KeyDown {
             key,
-            shift,
+            modifiers: Modifiers {
+                shift,
+                ..Modifiers::default()
+            },
             repeat: false,
         });
         self.context.event(Event::KeyUp(key));

@@ -1775,7 +1775,7 @@ glassmere-core   variant Event::ContextMenu(Point)
 glassmere-core   variant Event::DropAt { position: Point, payload: crate::DragPayload }
 glassmere-core   variant Event::Editor(crate::EditorCommand)
 glassmere-core   variant Event::FocusLost
-glassmere-core   variant Event::KeyDown { key: Key, shift: bool, repeat: bool }
+glassmere-core   variant Event::KeyDown { key: Key, modifiers: Modifiers, repeat: bool }
 glassmere-core   variant Event::KeyUp(Key)
 glassmere-core   variant Event::PointerDown { button: PointerButton, modifiers: Modifiers }
 glassmere-core   variant Event::PointerLeft

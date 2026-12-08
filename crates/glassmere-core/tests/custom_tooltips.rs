@@ -2,8 +2,8 @@
 //! delay and after the keyboard delay, hides when the pointer leaves, and
 //! describes the widget to assistive technology, as it does for a stock one.
 use glassmere_core::{
-    Context, CustomWidget, Event, Key, MonospaceMeasurer, Role, Semantics, Style, TOOLTIP_DELAY,
-    Ui, WidgetBuilder, WidgetInput,
+    Context, CustomWidget, Event, Key, Modifiers, MonospaceMeasurer, Role, Semantics, Style,
+    TOOLTIP_DELAY, Ui, WidgetBuilder, WidgetInput,
 };
 use glassmere_scene::{Point, Primitive, Size};
 use std::time::Duration;
@@ -76,7 +76,7 @@ fn keyboard_focus_on_a_custom_widget_shows_its_tooltip_too() {
     pointer(&mut context, AWAY);
     context.event(Event::KeyDown {
         key: Key::Tab,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     context.event(Event::KeyUp(Key::Tab));

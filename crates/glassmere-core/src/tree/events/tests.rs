@@ -1,7 +1,7 @@
 //! Unit tests for the parent module, kept in their own file so the module itself stays short.
 
 use super::*;
-use crate::{Align, ComboBox, Direction, Tab};
+use crate::{Align, ComboBox, Direction, Modifiers, Tab};
 use crate::{
     Button, DialogOptions, DockFloat, DockLayout, DockNode, DockOptions, DockPanel, DockTabs,
     Label, Length, MenuItem, MonospaceMeasurer, PopoverOptions, Style, Toast, Ui,
@@ -899,7 +899,7 @@ fn hit_test_finds_a_popup_the_context_closed_before_the_next_declaration() {
     agrees(&context, &[]);
     context.event(Event::KeyDown {
         key: Key::Escape,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     // The popup is closed, but its node stays until the next declaration.
@@ -947,7 +947,7 @@ fn the_popup_and_popover_counts_follow_the_nodes_that_come_and_go() {
     // The combo box closes, then the other one opens in its place.
     context.event(Event::KeyDown {
         key: Key::Escape,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     context.run(WINDOW, &mut MonospaceMeasurer, |ui| page(ui, true));

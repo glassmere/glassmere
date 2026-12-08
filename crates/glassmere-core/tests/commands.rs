@@ -2,7 +2,7 @@ mod support;
 
 use glassmere_core::{
     Action, Command, CommandPalette, Context, DialogOptions, Event, FocusScope, Key, Length,
-    MenuItem, MonospaceMeasurer, Shortcut, ShortcutKey, Style, Ui,
+    MenuItem, Modifiers, MonospaceMeasurer, Shortcut, ShortcutKey, Style, Ui,
 };
 use glassmere_scene::Size;
 use support::{Driven, act, on};
@@ -39,7 +39,7 @@ fn submit(context: &mut Context, field: glassmere_core::NodeId) {
     assert!(context.action(field, Action::Focus));
     context.event(Event::KeyDown {
         key: Key::Enter,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
 }

@@ -2,7 +2,7 @@ mod support;
 
 use glassmere_core::app::Action as Message;
 use glassmere_core::{Button, Label};
-use glassmere_core::{Context, Dirty, Event, Key, Length, MonospaceMeasurer, Style, Ui};
+use glassmere_core::{Context, Dirty, Event, Key, Length, Modifiers, MonospaceMeasurer, Style, Ui};
 use glassmere_scene::{Color, Point, Primitive, Size};
 use glassmere_widgets::UiWidgets;
 use support::{Driven, act, center, misuse_reported};
@@ -136,7 +136,7 @@ fn a_widget_after_a_conditional_one_keeps_its_identity_and_focus() {
     let before = send(&context);
     context.event(Event::KeyDown {
         key: Key::Tab,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     assert_eq!(context.focused(), before);
@@ -401,7 +401,10 @@ fn tab_skips_disabled_buttons_and_keyboard_repeat_does_not_double_activate() {
     let mut app = Driven::new(ROOT, Presses::default(), presses_view);
     let tab = |shift| Event::KeyDown {
         key: Key::Tab,
-        shift,
+        modifiers: Modifiers {
+            shift,
+            ..Modifiers::default()
+        },
         repeat: false,
     };
     app.context.event(tab(false));
@@ -418,12 +421,12 @@ fn tab_skips_disabled_buttons_and_keyboard_repeat_does_not_double_activate() {
     let first = app.context.focused().unwrap();
     app.context.event(Event::KeyDown {
         key: Key::Space,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     app.context.event(Event::KeyDown {
         key: Key::Space,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: true,
     });
     app.context.event(Event::KeyUp(Key::Enter));

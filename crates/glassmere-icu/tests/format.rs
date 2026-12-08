@@ -101,7 +101,7 @@ impl App for Price {
 
 #[test]
 fn the_number_input_shows_and_reads_numbers_in_the_installed_locale() {
-    use glassmere_core::{Action, AppDriver, Event, Key, TextEdit};
+    use glassmere_core::{Action, AppDriver, Event, Key, Modifiers, TextEdit};
     let mut context = Context::new();
     context.set_format(Some(Box::new(IcuFormat::new("cs-CZ").unwrap())));
     let mut app = Price(1234.5);
@@ -121,7 +121,7 @@ fn the_number_input_shows_and_reads_numbers_in_the_installed_locale() {
     context.event(Event::Text(TextEdit::Insert("2 500,75".into())));
     context.event(Event::KeyDown {
         key: Key::Enter,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     driver.frame(

@@ -163,7 +163,10 @@ fn keys_and_text_follow_the_focus_and_scrolling_follows_the_pointer() {
     driven.context.action(field, glassmere_core::Action::Focus);
     driven.context.event(Event::KeyDown {
         key: Key::ArrowDown,
-        shift: true,
+        modifiers: Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        },
         repeat: false,
     });
     driven

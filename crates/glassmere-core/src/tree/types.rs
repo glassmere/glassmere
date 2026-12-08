@@ -547,8 +547,8 @@ pub enum Key {
     F2,
 }
 
-/// The keyboard modifiers held while a pointer event happened. A host that
-/// cannot tell leaves them all false, which is `Modifiers::default()`.
+/// The keyboard modifiers held while a pointer or key event happened. A host
+/// that cannot tell leaves them all false, which is `Modifiers::default()`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Modifiers {
     /// Whether Ctrl is held.
@@ -622,8 +622,8 @@ pub enum Event {
     KeyDown {
         /// The key.
         key: Key,
-        /// Whether Shift is held.
-        shift: bool,
+        /// The modifiers held.
+        modifiers: Modifiers,
         /// Whether this is an auto-repeat of a key already held.
         repeat: bool,
     },

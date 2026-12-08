@@ -3,8 +3,8 @@ mod support;
 use glassmere_core::app::Action;
 use glassmere_core::{
     App, AppDriver, Block, BlockKind, Context, EditorCommand, Effects, Event, Key, Length,
-    MonospaceMeasurer, RichDocument, RichEditorOptions, RichOp, RichPosition, Role, Style,
-    TextEdit, TextMove, Ui,
+    Modifiers, MonospaceMeasurer, RichDocument, RichEditorOptions, RichOp, RichPosition, Role,
+    Style, TextEdit, TextMove, Ui,
 };
 use glassmere_scene::{Point, Primitive, Size, TextGeometry, TextMeasurer, TextSpan, TextStyle};
 use std::time::Duration;
@@ -63,7 +63,10 @@ fn at(block: usize, offset: usize) -> RichPosition {
 fn key(context: &mut Context, key: Key, shift: bool) {
     context.event(Event::KeyDown {
         key,
-        shift,
+        modifiers: Modifiers {
+            shift,
+            ..Modifiers::default()
+        },
         repeat: false,
     });
     context.event(Event::KeyUp(key));

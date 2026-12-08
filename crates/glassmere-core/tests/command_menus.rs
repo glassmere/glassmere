@@ -4,8 +4,8 @@
 mod support;
 
 use glassmere_core::{
-    Action, Command, Context, Direction, Event, Key, Length, Menu, MenuEntry, NodeSnapshot, Role,
-    Shortcut, Style, TouchPhase, Ui,
+    Action, Command, Context, Direction, Event, Key, Length, Menu, MenuEntry, Modifiers,
+    NodeSnapshot, Role, Shortcut, Style, TouchPhase, Ui,
 };
 use glassmere_scene::{Point, Rect, Size};
 use std::time::Duration;
@@ -84,7 +84,7 @@ fn node(context: &Context, path: &[&str]) -> NodeSnapshot {
 fn press(context: &mut Context, key: Key) {
     context.event(Event::KeyDown {
         key,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
 }

@@ -4,8 +4,8 @@
 
 use glassmere_core::{
     Action, Button, Context, CustomWidget, Effect, Event, FrameStats, Key, Label, Length,
-    MonospaceMeasurer, NodeId, Style, TOOLTIP_DELAY, Transform, Transition, Ui, WidgetBuilder,
-    WidgetInput,
+    Modifiers, MonospaceMeasurer, NodeId, Style, TOOLTIP_DELAY, Transform, Transition, Ui,
+    WidgetBuilder, WidgetInput,
 };
 use glassmere_scene::{
     Color, Point, Primitive, Rect, Scene, Size, TextGeometry, TextMeasurer, TextStyle,
@@ -23,7 +23,7 @@ fn frame(context: &mut Context, view: impl FnOnce(&mut Ui<'_>)) -> FrameStats {
 fn key(context: &mut Context, key: Key) {
     context.event(Event::KeyDown {
         key,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     context.event(Event::KeyUp(key));

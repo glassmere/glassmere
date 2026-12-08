@@ -1,5 +1,6 @@
 use glassmere_core::{
-    Action, Context, Direction, Event, Key, Length, MonospaceMeasurer, NodeId, Style, TextWrap, Ui,
+    Action, Context, Direction, Event, Key, Length, Modifiers, MonospaceMeasurer, NodeId, Style,
+    TextWrap, Ui,
 };
 use glassmere_core::{Button, Label};
 use glassmere_scene::{Point, Primitive, Rect, Size};
@@ -47,7 +48,7 @@ fn bounds(context: &Context, path: &[&str]) -> Rect {
 fn key(context: &mut Context, key: Key) {
     context.event(Event::KeyDown {
         key,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
 }

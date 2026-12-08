@@ -4,8 +4,8 @@
 mod support;
 
 use glassmere_core::{
-    App, Button, Context, Effects, Event, Key, Length, MonospaceMeasurer, ResizeEdge, Style, Ui,
-    WindowCommand, WindowInfo,
+    App, Button, Context, Effects, Event, Key, Length, Modifiers, MonospaceMeasurer, ResizeEdge,
+    Style, Ui, WindowCommand, WindowInfo,
 };
 use glassmere_scene::{Point, Primitive, Size};
 use std::time::Duration;
@@ -148,7 +148,7 @@ fn a_press_in_the_bar_takes_focus_without_a_ring_and_the_keyboard_brings_it_back
 
     h.context.event(Event::KeyDown {
         key: Key::Tab,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     h.frame();

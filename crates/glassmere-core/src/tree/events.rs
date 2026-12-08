@@ -228,10 +228,10 @@ impl Context {
                 }),
                 pointer.and_then(|at| self.deepest_at(at)),
             ),
-            Event::KeyDown { key, shift, .. } => (
+            Event::KeyDown { key, modifiers, .. } => (
                 Some(crate::UiEvent::Key {
                     key: *key,
-                    shift: *shift,
+                    shift: modifiers.shift,
                 }),
                 self.focus.current,
             ),
