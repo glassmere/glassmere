@@ -1,14 +1,20 @@
 //! `text_align`: where a line sits in a box wider than it, and the alignment
 //! the lines of wrapped text are shaped with.
 use glassmere_core::{
-    Context, Label, Length, MonospaceMeasurer, Style, StyleSheet, TextAlign, TextWrap, Ui,
+    Context, Direction, Label, Length, MonospaceMeasurer, Style, StyleSheet, TextAlign, TextWrap,
+    Ui,
 };
 use glassmere_scene::{Primitive, Size};
 
 const ROOT: Size = Size::new(400.0, 300.0);
 
 fn label_in(style: Style, parent: Style) -> Context {
+    label_in_direction(Direction::Ltr, style, parent)
+}
+
+fn label_in_direction(direction: Direction, style: Style, parent: Style) -> Context {
     let mut context = Context::new();
+    context.set_direction(direction);
     context.run(ROOT, &mut MonospaceMeasurer, |ui: &mut Ui<'_>| {
         ui.keyed("box", |ui| {
             ui.column(parent.clone(), |ui| {
@@ -66,6 +72,24 @@ fn a_line_sits_at_the_start_the_centre_or_the_end_of_a_wider_box() {
     let text = width - end;
     assert!((center - (width - text) / 2.0).abs() < 0.5, "{center}");
     assert!((end + text - width).abs() < 0.5);
+}
+
+#[test]
+fn in_right_to_left_text_the_end_is_the_left_and_a_single_line_justified_sits_at_the_start() {
+    let offset = |align| {
+        let style = wide().text_align(align);
+        text_offset(&label_in_direction(Direction::Rtl, style, column()))
+    };
+    let start = offset(TextAlign::Start);
+    let center = offset(TextAlign::Center);
+    let end = offset(TextAlign::End);
+    let justify = offset(TextAlign::Justify);
+    // The start is the right edge, so the line has the room to its left.
+    assert!(start > 100.0, "{start}");
+    assert!((center - start / 2.0).abs() < 0.5, "{center}");
+    assert_eq!(end, 0.0);
+    // One line is never stretched: it stays at the start, as in the other direction.
+    assert_eq!(justify, start);
 }
 
 #[test]
