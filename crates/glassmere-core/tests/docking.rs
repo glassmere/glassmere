@@ -26,6 +26,25 @@ fn workspace() -> DockLayout {
     ))
 }
 
+#[cfg(target_pointer_width = "64")]
+#[test]
+fn a_new_window_past_the_largest_id_is_refused() {
+    let mut layout = DockLayout::parse(
+        "dock v1
+main { tabs 0 \"a\" \"b\" }
+window 18446744073709551615 300 300 { tabs 0 \"c\" }
+",
+    )
+    .unwrap();
+    let before = layout.clone();
+    let target = DockTarget::Window {
+        width: 400.0,
+        height: 300.0,
+    };
+    assert!(!layout.move_panel("b", target));
+    assert_eq!(layout, before);
+}
+
 fn group<'a>(layout: &'a DockLayout, panel: &str) -> Vec<&'a str> {
     layout
         .group_of(panel)

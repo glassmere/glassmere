@@ -163,6 +163,16 @@ impl Theme {
         }
     }
 
+    /// Whether this is a dark theme, by how light its `window` is: its luma
+    /// (0.299 red, 0.587 green, 0.114 blue) is under the middle of the range.
+    /// For choosing what has to match the theme and is not a token, such as
+    /// the colours of a syntax highlighter.
+    #[must_use]
+    pub fn is_dark(&self) -> bool {
+        let Color(r, g, b, _) = self.window;
+        0.299 * f32::from(r) + 0.587 * f32::from(g) + 0.114 * f32::from(b) < 128.0
+    }
+
     /// The high-contrast theme, the dark one, like High Contrast Black in
     /// Windows: black and white with yellow links and a cyan focus ring, text
     /// at 7:1 or better on every background and the groove, the knob and the

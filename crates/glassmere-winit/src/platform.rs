@@ -127,7 +127,7 @@ mod enabled {
         /// The bar follows the window's theme.
         pub(crate) fn set_theme(&mut self, theme: &Theme) {
             #[cfg(windows)]
-            self.0.set_dark(is_dark(theme));
+            self.0.set_dark(theme.is_dark());
             #[cfg(not(windows))]
             let _ = theme;
         }
@@ -136,7 +136,7 @@ mod enabled {
     #[cfg(windows)]
     fn attach(window: &Window, menu: muda::Menu, theme: &Theme) -> Option<Held> {
         let bar =
-            hwnd(window).and_then(|hwnd| glassmere_win32::attach_menu(hwnd, menu, is_dark(theme)));
+            hwnd(window).and_then(|hwnd| glassmere_win32::attach_menu(hwnd, menu, theme.is_dark()));
         if bar.is_none() {
             tracing::warn!("menu bar not attached to the window");
         }
@@ -151,13 +151,6 @@ mod enabled {
             RawWindowHandle::Win32(handle) => Some(isize::from(handle.hwnd)),
             _ => None,
         }
-    }
-
-    /// Whether a theme is a dark one, by how light its window is.
-    #[cfg_attr(not(windows), allow(dead_code, reason = "used only on Windows"))]
-    fn is_dark(theme: &Theme) -> bool {
-        let glassmere_scene::Color(r, g, b, _) = theme.window;
-        0.299 * f32::from(r) + 0.587 * f32::from(g) + 0.114 * f32::from(b) < 128.0
     }
 
     /// An icon in the notification area, with the menu it opens. Dropping it
@@ -297,17 +290,6 @@ mod enabled {
             .lock()
             .map(|mut chosen| std::mem::take(&mut *chosen))
             .unwrap_or_default()
-    }
-
-    #[cfg(test)]
-    mod tests {
-        use super::*;
-
-        #[test]
-        fn the_bar_is_dark_with_the_dark_theme_and_light_with_the_light_one() {
-            assert!(is_dark(&Theme::dark()));
-            assert!(!is_dark(&Theme::light()));
-        }
     }
 }
 
