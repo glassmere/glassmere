@@ -20,11 +20,7 @@ A container takes a closure: the widgets declared inside it are its children, an
 `Style` is a builder, and it applies to one node:
 
 ```rust,ignore
-let card = Style::default()
-    .width(Length::Percent(1.0))
-    .padding(12.0)
-    .gap(8.0)
-    .radius(8.0);
+{{#include ../snippets/examples/tasks_layout.rs:page}}
 ```
 
 - Sizes are `Length::Auto`, `Px(f32)` or `Percent(f32)`, with min and max bounds and aspect ratio.

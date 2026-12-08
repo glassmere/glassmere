@@ -22,25 +22,16 @@ files = { $count ->
 ```
 
 ```rust,ignore
-use glassmere::Messages;
-use glassmere::fluent::{FluentError, FluentMessages};
-
-fn catalogs() -> Result<Box<dyn Messages>, FluentError> {
-    let mut messages = FluentMessages::new("cs", "en")?; // locale, fallback
-    messages.load_dir("locales")?;                         // en.ftl, cs.ftl, ...
-    Ok(Box::new(messages))
-}
+{{#include ../snippets/examples/localization.rs:catalogs}}
 
 // In `init` or `update`:
-if let Ok(messages) = catalogs() {
-    effects.set_messages(Some(messages));
-}
+{{#include ../snippets/examples/localization.rs:install}}
 ```
 
 In `view`, `tr!` looks a message up and **checks it while compiling**:
 
 ```rust,ignore
-ui.label(tr!(ui, "files", count = self.selected));
+{{#include ../snippets/examples/localization.rs:view}}
 ```
 
 An unknown key, an argument the message doesn't use, and a variable the call doesn't pass are all build errors, provided that your manifest names the default catalog. Without this entry the macro checks nothing:
