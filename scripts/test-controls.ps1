@@ -81,6 +81,10 @@ $info.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden
 $info.RedirectStandardOutput = $true
 $info.RedirectStandardError = $true
 $probe = [System.Diagnostics.Process]::Start($info)
+# Both streams are read from the start, so that an example that writes more
+# than a pipe holds cannot stall.
+$null = $probe.StandardOutput.ReadToEndAsync()
+$errors = $probe.StandardError.ReadToEndAsync()
 try {
     $processCondition = New-Object System.Windows.Automation.PropertyCondition -ArgumentList @(
         [System.Windows.Automation.AutomationElement]::ProcessIdProperty, [int]$probe.Id)
@@ -148,7 +152,7 @@ try {
     Write-Output 'PASS: native text ValuePattern, stable identity, checkbox TogglePattern, radio SelectionItemPattern, slider RangeValuePattern, combo expansion/selection, menus and disabled states'
 } finally {
     if (-not $probe.HasExited) { $null = $probe.CloseMainWindow(); if (-not $probe.WaitForExit(5000)) { $probe.Kill() } }
-    $errors = $probe.StandardError.ReadToEnd()
-    if ($errors) { Write-Output $errors }
+    $text = $errors.Result
+    if ($text) { Write-Output $text }
     $probe.Dispose()
 }
