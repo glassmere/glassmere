@@ -32,11 +32,24 @@ struct Transaction {
     typing: bool,
 }
 
+impl Transaction {
+    /// What the step holds: its texts and one record for each edit.
+    fn bytes(&self) -> usize {
+        let edit = |edit: &Edit| size_of::<Edit>() + edit.removed.len() + edit.inserted.len();
+        self.edits.iter().map(edit).sum()
+    }
+}
+
 const HISTORY: usize = 1000;
+/// The most the undo steps may hold in text and edit records together; the
+/// newest step stays even when it is larger. The same 64 MiB as the CPU
+/// renderer's photo budget.
+const HISTORY_BYTES: usize = 64 << 20;
 const CHANGE_LOG: usize = 64;
 
 /// Plain text for the code editors and text areas, owned by the application: a
-/// rope with one or more selections and an undo history of up to 1000 steps.
+/// rope with one or more selections and an undo history of up to 1000 steps,
+/// fewer when their text adds up to 64 MiB.
 /// The view only reads it, and each edit the user makes arrives as a
 /// [`TextOp`](crate::TextOp) for [`apply`](Self::apply) or
 /// [`apply_with`](Self::apply_with), or for
@@ -545,8 +558,9 @@ impl TextDocument {
                 after: self.selections.clone(),
                 typing,
             });
-            if self.undo.len() > HISTORY {
-                self.undo.pop_front();
+            let mut bytes: usize = self.undo.iter().map(Transaction::bytes).sum();
+            while self.undo.len() > HISTORY || (self.undo.len() > 1 && bytes > HISTORY_BYTES) {
+                bytes -= self.undo.pop_front().map_or(0, |step| step.bytes());
             }
         }
         self.redo.clear();

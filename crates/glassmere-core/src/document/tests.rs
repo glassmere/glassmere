@@ -262,6 +262,29 @@ fn the_history_is_capped_and_drops_the_oldest_step() {
 }
 
 #[test]
+fn the_history_is_capped_in_bytes_and_still_undoes_and_redoes() {
+    // Each step swaps 4 MiB of text for 4 MiB of other text, 8 MiB in a step.
+    let text = |n: u8| String::from(char::from(b'a' + n)).repeat(4 << 20);
+    let steps = 24;
+    let mut document = TextDocument::from_text(&text(0));
+    for n in 1..steps {
+        assert!(document.replace_range(0..document.len_chars(), &text(n)));
+    }
+    let kept = document.undo.len();
+    assert!(kept >= 2, "kept {kept}");
+    assert!(document.undo.iter().map(Transaction::bytes).sum::<usize>() <= HISTORY_BYTES);
+    for _ in 0..kept {
+        assert!(document.undo());
+    }
+    assert!(!document.can_undo());
+    assert!(document.text() == text(steps - 1 - kept as u8));
+    for _ in 0..kept {
+        assert!(document.redo());
+    }
+    assert!(document.text() == text(steps - 1));
+}
+
+#[test]
 fn typing_still_merges_after_the_history_wrapped() {
     let (mut document, texts) = document_with_full_history(300);
     let before = document.text();
