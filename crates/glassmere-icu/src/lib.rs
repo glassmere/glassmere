@@ -1,9 +1,17 @@
 //! CLDR formatting through ICU4X as a `glassmere_core::LocaleFormat`.
 //!
-//! ```ignore
-//! effects.set_format(glassmere::icu::IcuFormat::new("cs-CZ").ok().map(|format| Box::new(format) as _));
-//! ui.label(ui.format_number(1234567.5, 2));                 // 1 234 567,50
-//! ui.label(ui.format_date(Date { year: 2026, month: 9, day: 21 }, DateStyle::Long));
+//! ```
+//! use glassmere_core::{Context, Date, DateStyle, MonospaceMeasurer};
+//! use glassmere_icu::IcuFormat;
+//! use glassmere_scene::Size;
+//!
+//! let mut context = Context::new();
+//! // An application does this with `effects.set_format(..)` in `update`.
+//! context.set_format(IcuFormat::new("cs-CZ").ok().map(|format| Box::new(format) as _));
+//! context.run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+//!     ui.label(ui.format_number(1234567.5, 2));                 // 1 234 567,50
+//!     ui.label(ui.format_date(Date { year: 2026, month: 9, day: 21 }, DateStyle::Long));
+//! });
 //! ```
 //!
 //! The CLDR data is compiled in, through the `icu` crate's `compiled_data`
