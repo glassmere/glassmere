@@ -253,12 +253,12 @@ impl Recorder {
     /// Records an input event that reached the inspected window while `frame`, a
     /// `FrameStats::frame` number, was the core's latest, and whether the window
     /// `handled` it.
-    pub fn event(&mut self, frame: u64, mut description: String, handled: bool) {
-        if let Some((end, _)) = description.char_indices().nth(DESCRIPTION_CHARS) {
-            description.truncate(end);
-            description.push('…');
-            description.shrink_to_fit();
-        }
+    pub fn event(&mut self, frame: u64, description: String, handled: bool) {
+        // A new string, so that the memory of a large one is given back.
+        let description = match description.char_indices().nth(DESCRIPTION_CHARS) {
+            Some((end, _)) => format!("{}…", &description[..end]),
+            None => description,
+        };
         if self.events.len() == self.capacity {
             self.events.pop_front();
         }
