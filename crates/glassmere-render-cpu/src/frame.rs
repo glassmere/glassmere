@@ -5,7 +5,7 @@ use crate::photo;
 use crate::skia::{affine, rounded, skia_dash, skia_path, skia_stroke, toward};
 use crate::surface::Surface;
 use crate::text_memo::{TextMemo, ensure_text, text_bytes};
-use crate::{CpuRenderer, MAX_SIDE, STALE_TEXT_BYTES};
+use crate::{CpuRenderer, MAX_SIDE};
 use glassmere_scene::{
     Affine, Brush, Color, Fill, Path, Point, Primitive, Rect, Scene, Stroke, add_damage,
 };
@@ -208,20 +208,7 @@ impl CpuRenderer {
         // cache with more bytes of text than the last whole frame held, by a
         // margin. Text is shaped for the layout before the frame is painted,
         // so the cache is looked at rather than the text the frame painted.
-        if partial && self.text.buffers.len() > self.text_seen {
-            self.text_seen = self.text.buffers.len();
-            self.text_seen_bytes = self
-                .text
-                .buffers
-                .values()
-                .flat_map(|buffer| buffer.lines.iter())
-                .map(|line| line.text().len())
-                .sum();
-        }
-        if partial
-            && (self.text.buffers.len() > self.text_kept * 2 + 256
-                || self.text_seen_bytes > self.text_kept_bytes + STALE_TEXT_BYTES)
-        {
+        if partial && self.text_cache.end_partial_frame(&self.text) {
             self.painted = None;
         }
         let frame = self.stats.frames;
@@ -347,10 +334,7 @@ impl CpuRenderer {
     /// the frame left in the cache and its `held` bytes.
     fn keep_text_memo(&mut self, mut memo: TextMemo, held: usize) {
         memo.finish(&mut self.text);
-        self.text_kept = self.text.buffers.len();
-        self.text_kept_bytes = held;
-        self.text_seen = self.text_kept;
-        self.text_seen_bytes = held;
+        self.text_cache.end_whole_frame(&self.text, held);
         self.text_memo = memo;
     }
 
