@@ -63,6 +63,15 @@ git push origin v0.2.0
 git push origin -f latest rollback
 ```
 
+## Developing
+
+`scripts/check.sh` runs what CI runs on Linux with the stable toolchain: the YAML check of `.github`, the crate metadata check, `cargo fmt`, clippy with `-D warnings`, the tests and doc tests, and rustdoc with `-D warnings`. Run it before you push; Linux needs the packages under [Building](README.md#building) first. CI also builds for the MSRV and for the bare-metal and WebAssembly targets, runs the release-profile tests, the smoke runs, `cargo deny` and the template and book builds; the commands are in `.github/workflows/ci.yml`.
+
+- **Toolchain.** The jobs that lint run on the release named in `RUST_STABLE` in `ci.yml`, so that a new stable cannot turn them red by itself; a newer compiler may report lints that CI does not yet. The MSRV is `rust-version` in `Cargo.toml`, and the `toolchain` of the `msrv` job must match it.
+- **Dependencies.** Declare a dependency once in `[workspace.dependencies]` of the root `Cargo.toml` and inherit it with `workspace = true`. Commit the `Cargo.lock` change: CI builds with `--locked`. `cargo deny check` must pass, which means licences from the list in `deny.toml` and crates.io as the only source.
+- **GPU tests.** The renderer comparisons need an adapter, so they are `#[ignore]`d. Run them where one exists with `cargo test -p glassmere-render-wgpu --test gpu -- --ignored --test-threads=1` and `cargo test -p glassmere-render-cpu --test compare_gpu -- --ignored --test-threads=1`; the `gpu` job in CI runs both on Mesa's software Vulkan driver.
+- **Releases.** The steps, from the version bump to crates.io, are in [docs/releasing.md](docs/releasing.md).
+
 ## Pull requests
 
 All changes go through pull requests, including propagation merges.
@@ -72,12 +81,15 @@ All changes go through pull requests, including propagation merges.
 - CI (`.github/workflows/ci.yml`) must pass, and no review comment may be left unresolved.
 - Squash-merge feature and fix branches. Merge a release into `main`, and `main` into release branches, with a merge commit so history is kept.
 - Every feature updates or adds an example that shows it.
+- A change a user can see adds a line under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md), and a breaking one an entry in [MIGRATION.md](MIGRATION.md). A pull request into a patch release branch is also checked with `cargo semver-checks`, as [docs/releasing.md](docs/releasing.md) shows.
 
 ## Lints
 
 `[workspace.lints.clippy]` in `Cargo.toml` is the table every crate inherits, and CI runs clippy with `-D warnings`. On top of `clippy::all` it enforces `must_use` on pure results, no `let _ =` on a `#[must_use]` value, no `println!` or `eprintln!` outside tests, `# Errors` and `# Panics` sections on public functions, a reason on every `#[allow]`, a set of style lints (`semicolon_if_nothing_returned`, `default_trait_access`, `doc_markdown` and others, see the table) and, through `clippy.toml`, at most 100 lines per function.
 
 To make an exception, put `#[expect(clippy::lint_name, reason = "why")]` on the smallest item that needs it. `expect` fails the build once the lint no longer fires, so an exception cannot outlive its cause. Use `#[allow(..., reason = "...")]` only where the lint fires on some targets or compiler versions and not others. `glassmere-win32` and `glassmere-allocations` hold unsafe code and keep their own tables; copy a change to the clippy list into them.
+
+A mistake a caller can make is a typed error, or, in a view or a `Context` call, a misuse that panics in debug builds and records a diagnostic in release ([docs/api-stability.md](docs/api-stability.md)). `.unwrap()` and `.expect(..)` are for an invariant the code has just established, and `expect` names it, as in `.expect("a tracking frame")`. No lint gates `unwrap`, `expect`, indexing or `as` casts; `cast_lossless` is on, so a widening conversion is written with `From` or `into`.
 
 ## Commit messages
 
