@@ -1420,6 +1420,7 @@ glassmere-core   fn Tray::with_menu(mut self, menu: Menu) -> Self
 glassmere-core   fn TreeItem::icon(mut self, icon: crate::Icon) -> Self
 glassmere-core   fn TreeItem::new(id: ItemId, label: impl Into<String>) -> Self
 glassmere-core   fn TreeItem::parent(mut self, parent: ItemId) -> Self
+glassmere-core   fn TreeModel::expand_many(&mut self, ids: impl IntoIterator<Item = ItemId>) -> bool
 glassmere-core   fn TreeModel::item(&self, id: ItemId) -> Option<&TreeItem> #[must_use]
 glassmere-core   fn TreeModel::new(items: Vec<TreeItem>) -> Result<Self, ModelError>
 glassmere-core   fn TreeModel::set_row_height(&mut self, id: ItemId, height: Option<f32>)
