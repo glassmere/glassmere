@@ -69,6 +69,26 @@ fn a_track_or_thumb_the_colour_of_the_window_is_reported() {
 }
 
 #[test]
+fn a_status_colour_the_colour_of_its_background_is_reported() {
+    for (token, background) in [
+        ("success", "popup"),
+        ("warning", "popup"),
+        ("danger", "popup"),
+        ("danger", "window"),
+        ("focus", "row"),
+    ] {
+        let mut theme = Theme::dark();
+        theme.set_token(token, theme.token(background).unwrap());
+        let pairs: Vec<_> = theme
+            .contrast_issues()
+            .iter()
+            .map(|issue| (issue.foreground, issue.background))
+            .collect();
+        assert!(pairs.contains(&(token, background)), "{pairs:?}");
+    }
+}
+
+#[test]
 fn a_token_too_close_to_its_background_is_reported() {
     let sheet =
         StyleSheet::parse("theme light\ntoken text-muted #b0b8c4\ntoken focus #eef0f3").unwrap();

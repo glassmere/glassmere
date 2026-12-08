@@ -255,9 +255,14 @@ impl NumberOptions {
         // Not `clamp`, which panics when `min` is above `max` or either is
         // NaN: the fields are public. The lower bound wins, as in `range`,
         // and a NaN bound leaves that side open.
-        ((snapped * scale).round() / scale)
-            .min(self.max)
-            .max(self.min)
+        let rounded = (snapped * scale).round() / scale;
+        // A number too large to scale has no decimals left to round.
+        let rounded = if rounded.is_finite() {
+            rounded
+        } else {
+            snapped
+        };
+        rounded.min(self.max).max(self.min)
     }
 
     /// Plain notation: no grouping and a decimal point. Widgets show numbers
@@ -563,9 +568,6 @@ pub enum Control {
     },
 }
 
-/// What input did to a control since it was last declared. The tree queues
-/// one per node, and the control's next declaration takes it and turns it
-/// into the application's message.
 impl Control {
     /// The room at the start of a menu row or a tab for an icon or a check
     /// mark, which the text comes after.
@@ -604,6 +606,9 @@ impl Control {
     }
 }
 
+/// What input did to a control since it was last declared. The tree queues
+/// one per node, and the control's next declaration takes it and turns it
+/// into the application's message.
 #[derive(Clone, Debug)]
 #[expect(
     missing_docs,

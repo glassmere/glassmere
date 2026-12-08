@@ -9,6 +9,10 @@ use alloc::vec::Vec;
 use core::ops::Range;
 use glassmere_scene::{FontFamily, TextGeometry, TextSpan};
 
+/// Where a strikethrough runs, as a fraction of the line box's height from
+/// its top, in rich text and in the rich editor.
+pub(super) const STRIKETHROUGH_AT: f32 = 0.55;
+
 /// Retained shaping of a rich text block and its keyboard-active link.
 #[derive(Default)]
 pub(super) struct RichState {
@@ -162,7 +166,7 @@ impl Context {
                     rule(rect.y + rect.height - 3.0, if active { 2.5 } else { 1.0 });
                 }
                 if run.strikethrough {
-                    rule(rect.y + rect.height * 0.55, 1.0);
+                    rule(rect.y + rect.height * STRIKETHROUGH_AT, 1.0);
                 }
             }
         }

@@ -502,20 +502,33 @@ impl TextOp {
         allow(dead_code, reason = "used only with the `std` feature")
     )]
     pub(crate) fn is_edit(&self) -> bool {
-        matches!(
-            self,
+        // No `_` arm: a new op does not compile until it is classified here.
+        match self {
             Self::Insert(_)
-                | Self::InsertPaired(_)
-                | Self::Backspace { .. }
-                | Self::BackspacePaired
-                | Self::Delete { .. }
-                | Self::Newline
-                | Self::Indent
-                | Self::Outdent
-                | Self::Undo
-                | Self::Redo
-                | Self::Find(FindEdit::ReplaceOne | FindEdit::ReplaceAll)
-        )
+            | Self::InsertPaired(_)
+            | Self::Backspace { .. }
+            | Self::BackspacePaired
+            | Self::Delete { .. }
+            | Self::Newline
+            | Self::Indent
+            | Self::Outdent
+            | Self::Undo
+            | Self::Redo => true,
+            Self::Move { .. }
+            | Self::Pointer { .. }
+            | Self::SelectAll
+            | Self::CollapseSelections
+            | Self::Clipboard { .. }
+            | Self::Command(_) => false,
+            Self::Find(edit) => match edit {
+                FindEdit::ReplaceOne | FindEdit::ReplaceAll => true,
+                FindEdit::Query(_)
+                | FindEdit::Replacement(_)
+                | FindEdit::CaseSensitive(_)
+                | FindEdit::WholeWord(_)
+                | FindEdit::Regex(_) => false,
+            },
+        }
     }
 }
 

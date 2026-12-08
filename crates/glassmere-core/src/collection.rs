@@ -278,7 +278,14 @@ pub enum ModelError {
 }
 impl core::fmt::Display for ModelError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        write!(f, "invalid collection model: {self:?}")
+        f.write_str("invalid collection model: ")?;
+        match self {
+            Self::Duplicate(id) => write!(f, "two items have the identity {}", id.0),
+            Self::MissingParent(id) => {
+                write!(f, "an item names the parent {}, and no item has it", id.0)
+            }
+            Self::Cycle(id) => write!(f, "the parents of the items form a loop through {}", id.0),
+        }
     }
 }
 impl core::error::Error for ModelError {}
@@ -670,6 +677,22 @@ impl TreeModel {
     #[must_use]
     pub fn item(&self, id: ItemId) -> Option<&TreeItem> {
         self.items.get(&id)
+    }
+    /// Opens the items in `ids` that have children, and works the visible rows
+    /// out once. Restoring k saved open rows with [`ListModel::set_expanded`]
+    /// does it k times. Ids the tree does not have, and items without
+    /// children, are ignored. Returns whether any row opened.
+    pub fn expand_many(&mut self, ids: impl IntoIterator<Item = ItemId>) -> bool {
+        let mut changed = false;
+        for id in ids {
+            if self.children.contains_key(&Some(id)) {
+                changed |= self.expanded.insert(id);
+            }
+        }
+        if changed {
+            self.rebuild();
+        }
+        changed
     }
     /// Gives an item a height other than [`VirtualListOptions::row_height`],
     /// or `None` to give it back. Heights follow their items as the tree

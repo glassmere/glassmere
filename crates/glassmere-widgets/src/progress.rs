@@ -15,6 +15,19 @@ use glassmere_scene::{Primitive, Rect, Scene};
 /// A progress bar. `ui.progress("Upload", Some(0.4))` is the short form of
 /// `Progress::new("Upload")`; the label is what a screen reader announces, and
 /// is not drawn.
+///
+/// # Examples
+///
+/// ```
+/// use glassmere_core::Style;
+/// use glassmere_widgets::{Progress, UiWidgets};
+/// # use glassmere_core::{Context, MonospaceMeasurer};
+/// # use glassmere_scene::Size;
+/// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+/// let upload = Progress::new("Upload").style(Style::default().padding(4.0));
+/// ui.progress(upload, Some(0.4));
+/// # });
+/// ```
 #[derive(Clone, Debug, Default)]
 #[must_use]
 pub struct Progress {

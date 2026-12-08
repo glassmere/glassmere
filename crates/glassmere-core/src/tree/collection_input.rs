@@ -62,26 +62,6 @@ impl Context {
                 }
             }
         }
-        let nodes = &self.nodes;
-        self.collections
-            .grid_timers
-            .retain(|id, _| nodes.contains_key(id));
-        self.collections
-            .grid_nodes
-            .get_mut()
-            .retain(|id, _| nodes.contains_key(id));
-        self.collections
-            .revealed
-            .get_mut()
-            .retain(|id, _| nodes.contains_key(id));
-        self.collections
-            .list_anchors
-            .get_mut()
-            .retain(|id, _| nodes.contains_key(id));
-        self.collections
-            .lost_selections
-            .get_mut()
-            .retain(|id, _| nodes.contains_key(id));
     }
 
     /// Whether a collection's lost selection is news: `lost` is the selected
@@ -329,7 +309,7 @@ impl Context {
                 let id = self.hit_test(point)?;
                 let node = &self.nodes[&id];
                 if node.kind == Kind::CollectionRow && node.enabled {
-                    let owner = node.parent.unwrap();
+                    let owner = node.parent?;
                     // The cell comes into view when chosen, which a finger
                     // that may be starting a pan must not do yet.
                     if !self.touch.touching {
@@ -423,7 +403,7 @@ impl Context {
                 }
             })
         {
-            let owner = node.parent.unwrap();
+            let owner = node.parent?;
             self.pointer.captured = None;
             return Some(self.collection_queue(
                 owner,

@@ -254,6 +254,22 @@ fn tree_view(state: &Trees, ui: &mut Ui<'_, Message<Trees>>) {
 }
 
 #[test]
+fn a_model_error_says_what_is_wrong_in_words() {
+    assert_eq!(
+        ModelError::Duplicate(ItemId(7)).to_string(),
+        "invalid collection model: two items have the identity 7"
+    );
+    assert_eq!(
+        ModelError::MissingParent(ItemId(8)).to_string(),
+        "invalid collection model: an item names the parent 8, and no item has it"
+    );
+    assert_eq!(
+        ModelError::Cycle(ItemId(9)).to_string(),
+        "invalid collection model: the parents of the items form a loop through 9"
+    );
+}
+
+#[test]
 fn tree_validation_and_expansion_preserve_logical_identity() {
     assert!(matches!(
         ItemOrder::new([ItemId(1), ItemId(1)]),
@@ -314,6 +330,29 @@ fn tree_validation_and_expansion_preserve_logical_identity() {
     );
     driven.frame();
     assert_eq!(driven.state().tree.len(), 2);
+}
+
+#[test]
+fn a_saved_set_of_open_rows_is_restored_in_one_call() {
+    let item = |id, parent: Option<u64>| TreeItem {
+        id: ItemId(id),
+        parent: parent.map(ItemId),
+        ..TreeItem::default()
+    };
+    let mut tree = TreeModel::new(vec![
+        item(1, None),
+        item(2, Some(1)),
+        item(3, Some(2)),
+        item(4, None),
+    ])
+    .unwrap();
+    assert_eq!(tree.len(), 2);
+    // 3 has no children and 99 is not in the tree.
+    assert!(tree.expand_many([ItemId(1), ItemId(2), ItemId(3), ItemId(99)]));
+    assert_eq!(tree.len(), 4);
+    assert_eq!(tree.expanded(0), Some(true));
+    assert_eq!(tree.expanded(2), None);
+    assert!(!tree.expand_many([ItemId(1), ItemId(2)]));
 }
 
 struct Table {

@@ -1,4 +1,4 @@
-//! The four benchmarks the feature list names: a million-row table, a
+//! The four cases of `docs/performance.md`: a million-row table, a
 //! hundred-thousand-node tree, a multi-megabyte text file and hundreds of
 //! animated elements; and an `App`'s batches that declare nothing. Headless,
 //! so the numbers are the framework's own work without a GPU, a font stack or
@@ -26,8 +26,8 @@ use glassmere_bench::{
     Outline, OutlineMsg, ROWS, Source, SourceMsg, Table, TableMsg, WINDOW, Wall, WallMsg,
 };
 use glassmere_core::{
-    Action, App, AppDriver, Button, Context, Effects, Event, FrameStats, MonospaceMeasurer, Style,
-    Ui,
+    Action, App, AppDriver, Button, Context, Effects, Event, FrameStats, MonospaceMeasurer, NodeId,
+    Style, Ui,
 };
 use glassmere_scene::Point;
 use std::time::{Duration, Instant};
@@ -263,16 +263,43 @@ fn app() -> Vec<Timing> {
         first = false;
         stats
     };
-    vec![
-        measure("app", "idle", RUNS, |_| frame(&mut app, &mut context)),
-        measure("app", "hover", RUNS, |run| {
-            context.event(Event::pointer_moved(Point {
-                x: 40.0,
-                y: (run % 20) as f32 * 30.0 + 10.0,
-            }));
-            frame(&mut app, &mut context)
-        }),
-    ]
+    let idle = measure("app", "idle", RUNS, |_| frame(&mut app, &mut context));
+    // The middle of each of the first ten buttons, from their boxes, and the
+    // node the pointer is over there. Found once, so that the timed frames
+    // only move the pointer and compare.
+    let targets: Vec<(Point, NodeId)> = (0..10)
+        .map(|index| {
+            let name = format!("button{index}");
+            let button = context.find(&["buttons", &name]).expect("a button");
+            let over = context.node(button).expect("the button").bounds;
+            let at = Point {
+                x: over.x + over.width / 2.0,
+                y: over.y + over.height / 2.0,
+            };
+            context.event(Event::pointer_moved(at));
+            let hovered = context.hovered().expect("the pointer is over a node");
+            assert!(
+                hovered == button
+                    || context
+                        .node(hovered)
+                        .is_some_and(|node| node.parent == Some(button)),
+                "app hover: the pointer is not over {name}"
+            );
+            (at, hovered)
+        })
+        .collect();
+    let hover = measure("app", "hover", RUNS, |run| {
+        let (at, hovered) = targets[run % 10];
+        context.event(Event::pointer_moved(at));
+        assert_eq!(
+            context.hovered(),
+            Some(hovered),
+            "app hover: the pointer is not over button{}",
+            run % 10
+        );
+        frame(&mut app, &mut context)
+    });
+    vec![idle, hover]
 }
 
 /// One click: an activation that sends one message, the update it runs, and
@@ -284,10 +311,17 @@ fn click() -> Vec<Timing> {
         .context
         .find(&["buttons", "button0"])
         .expect("the first button");
-    vec![measure("app", "click", RUNS, |_| {
-        run.context.action(button, Action::Activate);
-        run.frame(Vec::new())
-    })]
+    let timing = measure("app", "click", RUNS, |_| {
+        assert!(
+            run.context.action(button, Action::Activate),
+            "app click: the button refused the click"
+        );
+        let stats = run.frame(Vec::new());
+        assert!(stats.declared, "app click: a click declares");
+        stats
+    });
+    assert_eq!(run.app.clicks, RUNS + 1, "every frame of the phase clicked");
+    vec![timing]
 }
 
 fn main() {

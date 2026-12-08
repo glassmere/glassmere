@@ -292,9 +292,7 @@ fn explorer(files: &[ProjectFile]) -> TreeModel {
         }
     }
     let mut tree = TreeModel::new(items).expect("every path is its own item");
-    for number in 0..directories.len() as u64 {
-        tree.set_expanded(ItemId(DIRECTORY + number), true);
-    }
+    tree.expand_many((0..directories.len() as u64).map(|number| ItemId(DIRECTORY + number)));
     tree
 }
 
@@ -815,8 +813,8 @@ impl Ide {
                         any = true;
                         let (line, _) = buffer.document.position(diagnostic.range.start);
                         let (mark, color) = match diagnostic.severity {
-                            Severity::Error => ("✕", Color::rgb(235, 87, 87)),
-                            Severity::Warning => ("▲", Color::rgb(235, 173, 53)),
+                            Severity::Error => ("✕", theme.danger),
+                            Severity::Warning => ("▲", theme.text),
                             _ => ("●", theme.accent),
                         };
                         let key = format!("{file}:{}", diagnostic.range.start);
@@ -887,9 +885,7 @@ impl Ide {
         let Some(buffer) = self.buffers.get(&file) else {
             return;
         };
-        let theme = ui.theme();
-        let window = theme.window;
-        let dark = u32::from(window.0) + u32::from(window.1) + u32::from(window.2) < 384;
+        let dark = ui.theme().is_dark();
         let highlighter: &RefCell<dyn Highlighter> =
             if dark { &buffer.dark } else { &buffer.light };
         ui.code_editor(
@@ -954,11 +950,12 @@ impl Ide {
             }
             ui.label(Label::new(FileType::of(path).name()).style(small.clone()));
             ui.label(Label::new("UTF-8  ·  LF").style(small.clone()));
+            // Only the error colour is read as text: the light theme's warning is
+            // 3.2 : 1 on the bar, short of the 4.5 : 1 words need. The same goes
+            // for the rows of the problems panel.
             let problems = Style {
                 foreground: Some(if errors > 0 {
-                    Color::rgb(235, 87, 87)
-                } else if warnings > 0 {
-                    Color::rgb(235, 173, 53)
+                    theme.danger
                 } else {
                     theme.text_muted
                 }),
@@ -1063,9 +1060,7 @@ impl App for Ide {
     }
 
     fn view(&self, ui: &mut Ui<'_, Msg>) {
-        let theme = ui.theme().clone();
-        let dark =
-            u32::from(theme.window.0) + u32::from(theme.window.1) + u32::from(theme.window.2) < 384;
+        let dark = ui.theme().is_dark();
         let modified = self
             .current
             .and_then(|file| self.buffers.get(&file))
@@ -1088,22 +1083,17 @@ impl App for Ide {
                 |ui| {
                     // `while_editing` lets the shortcut reach past the editor
                     // that has the keyboard.
-                    let save = Command {
-                        enabled: modified,
-                        while_editing: true,
-                        ..Command::new("Save", Some(Shortcut::primary('s')))
-                    };
-                    let save_all = Command {
-                        enabled: any_modified,
-                        while_editing: true,
-                        ..Command::new(
-                            "Save all",
-                            Some(Shortcut {
-                                shift: true,
-                                ..Shortcut::primary('s')
-                            }),
-                        )
-                    };
+                    let save = Command::new("Save", None)
+                        .shortcut(Shortcut::primary('s'))
+                        .enabled(modified)
+                        .while_editing();
+                    let save_all = Command::new("Save all", None)
+                        .shortcut(Shortcut {
+                            shift: true,
+                            ..Shortcut::primary('s')
+                        })
+                        .enabled(any_modified)
+                        .while_editing();
                     ui.command_button(&save, Msg::Save);
                     ui.command_button(&save_all, Msg::SaveAll);
                     ui.enabled(self.current.is_some(), |ui| {
@@ -1158,7 +1148,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use glassmere::FindEdit;
+    use glassmere::{FindEdit, MIN_TEXT_CONTRAST, Primitive};
     use glassmere_testing::{Harness, assert_snapshot};
 
     const SNAPSHOTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/snapshots");
@@ -1236,6 +1226,52 @@ mod tests {
         assert!(titles.contains(&"main.rs ●".to_owned()), "{titles:?}");
         harness.by_label("1 errors, 0 warnings");
         harness.by_label("modified");
+    }
+
+    /// The colour of the first text in the window that starts with `text`.
+    fn text_color(harness: &Harness<Ide>, text: &str) -> Color {
+        harness
+            .context()
+            .scene()
+            .primitives
+            .iter()
+            .find_map(|primitive| match primitive {
+                Primitive::Text {
+                    text: shown, color, ..
+                }
+                | Primitive::StyledText {
+                    text: shown, color, ..
+                } if shown.starts_with(text) => Some(*color),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("no text starting {text:?} is painted"))
+    }
+
+    /// Nobody looked at the window under the light theme; this stands in for
+    /// it: the colours of the problems are the theme's and are readable on what
+    /// they sit on, in both themes.
+    #[test]
+    fn problem_colours_come_from_the_theme_and_stay_readable() {
+        let mut harness = ide();
+        type_into_main(&mut harness, "// FIXME: a\n// TODO: b\n");
+        let main = file(&harness, "src/main.rs");
+        assert_eq!(harness.state().buffers[&main].problems(), (1, 1));
+        for (name, theme) in [("dark", Theme::dark()), ("light", Theme::light())] {
+            harness.send(Msg::Dark(name == "dark"));
+            for (text, expected) in [
+                ("1 errors, 1 warnings", theme.danger),
+                ("✕", theme.danger),
+                ("▲", theme.text),
+            ] {
+                let painted = text_color(&harness, text);
+                assert_eq!(painted, expected, "{name}: {text}");
+                let ratio = painted.contrast_ratio(theme.surface);
+                assert!(
+                    ratio >= MIN_TEXT_CONTRAST,
+                    "{name}: {text} is {ratio:.2} : 1"
+                );
+            }
+        }
     }
 
     #[test]

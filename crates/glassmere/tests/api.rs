@@ -20,7 +20,9 @@
 //!   module is inherited by the items in it);
 //! - the public methods and associated constants of inherent `impl` blocks,
 //!   with the generics of the block when it has any;
-//! - a `#[doc(hidden)]` module by its name only, without what is in it;
+//! - a `#[doc(hidden)]` module like any other, so the kernel interface the
+//!   widgets crate is built on shows when it changes, although it promises
+//!   an application nothing;
 //! - the trait `impl` blocks that mention a public item, as their headers;
 //! - the items the crates' own macros generate (`setter!`, `from_text!`,
 //!   `number_arg!`, `number!`, `bitflags!`), expanded by the small expanders
@@ -50,7 +52,7 @@ use syn::{
 const SNAPSHOTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/snapshots");
 
 /// The crates an application writes against, in the order it meets them.
-const CRATES: [&str; 18] = [
+const CRATES: [&str; 19] = [
     "glassmere",
     "glassmere-core",
     "glassmere-widgets",
@@ -69,6 +71,7 @@ const CRATES: [&str; 18] = [
     "glassmere-syntax",
     "glassmere-embedded",
     "glassmere-markup",
+    "glassmere-designer",
 ];
 
 /// Published crates with a library that are left out of `CRATES`, and why.
@@ -123,6 +126,32 @@ fn the_public_surface_is_what_was_recorded() {
         }
     }
     assert_snapshot(SNAPSHOTS, "public-api", &text);
+}
+
+#[test]
+fn a_hidden_module_is_recorded_with_its_items() {
+    let source = "
+        mod inner { pub struct Seam; }
+        #[doc(hidden)]
+        pub mod kernel { pub use crate::inner::Seam; pub fn hook() {} }
+    ";
+    let mut krate = Crate {
+        modules: Vec::new(),
+        macros: HashMap::new(),
+    };
+    let file = syn::parse_file(source).expect("the source parses");
+    krate.module(file.items, None, Vec::new(), Path::new("."));
+    let lines = krate.surface();
+    for expected in [
+        "mod kernel #[doc(hidden)]",
+        "struct kernel::Seam",
+        "fn kernel::hook()",
+    ] {
+        assert!(
+            lines.iter().any(|line| line == expected),
+            "{expected} is not in {lines:?}"
+        );
+    }
 }
 
 /// A definition: the module it is in and its index among that module's items.
@@ -716,12 +745,6 @@ impl Crate {
                     surface
                         .lines
                         .push(format!("mod {path}{}", attributes(&declared.attrs, gates)));
-                    // A hidden module, such as the kernel interface the
-                    // widgets crate is built on, is not part of the contract:
-                    // it is recorded, and what is in it is not.
-                    if hidden(&declared.attrs) {
-                        continue;
-                    }
                     let child = self.modules[module].children[&name];
                     self.expose(child, &path, surface);
                 }
@@ -1412,17 +1435,6 @@ fn one_line(tokens: &impl ToTokens) -> String {
         }
     }
     out
-}
-
-/// Whether the attributes hide the item from the documentation.
-fn hidden(attrs: &[Attribute]) -> bool {
-    attrs.iter().any(|attribute| {
-        attribute.path().is_ident("doc")
-            && attribute
-                .meta
-                .require_list()
-                .is_ok_and(|list| list.tokens.to_string() == "hidden")
-    })
 }
 
 /// The lines of the surface of a crate written inline, sorted as the snapshot has them.

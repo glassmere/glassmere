@@ -136,6 +136,19 @@ fn typing_marks_enter_and_undo_flow_through_queued_operations() {
 }
 
 #[test]
+fn a_read_only_rich_editor_says_so_to_assistive_technology() {
+    let mut app = started(RichDocument::new());
+    let read_only = |app: &Driven<State>| {
+        let id = app.context.find(&["editor", "$area"]).unwrap();
+        app.context.node(id).unwrap().semantics.read_only
+    };
+    assert!(!read_only(&app));
+    app.state_mut().read_only = true;
+    app.frame();
+    assert!(read_only(&app));
+}
+
+#[test]
 fn vertical_and_line_keys_follow_the_wrapped_lines_with_a_sticky_column() {
     let long = "x".repeat(COLUMNS * 2 + 10);
     let mut app = started(RichDocument::from_blocks(vec![

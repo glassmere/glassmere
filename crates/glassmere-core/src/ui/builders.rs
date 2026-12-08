@@ -3,9 +3,15 @@
 //! Every widget is one method. Its first argument is the plain thing it needs
 //! most of the time, and a builder of the same name when it needs more:
 //!
-//! ```ignore
+//! ```
+//! use glassmere_core::{Button, Style};
+//! # use glassmere_core::{Context, MonospaceMeasurer};
+//! # use glassmere_scene::Size;
+//! # let (danger, saving) = (Style::button(), false);
+//! # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
 //! ui.button("Save");
 //! ui.button(Button::new("Save").style(danger).enabled(!saving));
+//! # });
 //! ```
 //!
 //! Identity is not here. A widget is identified by where it is declared, and
@@ -309,9 +315,15 @@ from_text!(Link<M>);
 /// comes after it is the body. A window with the system's title bar has that
 /// turned off for as long as an app bar is placed.
 ///
-/// ```ignore
+/// ```
+/// use glassmere_core::{AppBar, Menu};
+/// # use glassmere_core::{Context, MonospaceMeasurer};
+/// # use glassmere_scene::Size;
+/// # let (menu, other) = (Menu::default(), Menu::default());
+/// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
 /// ui.app_bar(AppBar::new().menu(menu));
 /// ui.menu_bar(&other); // a second bar, in the body
+/// # });
 /// ```
 #[derive(Clone, Debug, Default)]
 #[must_use]

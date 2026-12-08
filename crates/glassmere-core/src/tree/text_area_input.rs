@@ -41,7 +41,7 @@ pub(super) struct AreaState {
     primary: Option<(usize, usize)>,
     preedit: Option<String>,
     caret: Option<Rect>,
-    last_click: Option<(Duration, Point, u8)>,
+    last_click: Option<press_count::Press>,
     /// Escape was pressed: the next Tab moves focus instead of indenting.
     tab_escape: bool,
     /// Which neighbour the primary caret belongs to. The document only knows
@@ -515,17 +515,13 @@ impl Context {
         self.set_pending_affinity(id, affinity);
         let now = self.now;
         let area = self.nodes.get_mut(&id)?.area.as_mut()?;
-        let count = match area.last_click {
-            Some((at, last, count))
-                if now.saturating_sub(at) < Duration::from_millis(400)
-                    && (last.x - point.x).abs() < 4.0
-                    && (last.y - point.y).abs() < 4.0 =>
-            {
-                count % 3 + 1
-            }
-            _ => 1,
-        };
-        area.last_click = Some((now, point, count));
+        let count = press_count::next(area.last_click, now, point, Some(id));
+        area.last_click = Some(press_count::Press {
+            when: now,
+            point,
+            node: Some(id),
+            count,
+        });
         area.tab_escape = false;
         self.focus_in_place(id);
         self.pointer.captured = Some(id);

@@ -16,6 +16,8 @@ pub struct Semantics {
     pub selected: Option<bool>,  // the chosen one, for a radio, a tab or an option
     pub expanded: Option<bool>,  // open or closed, for a disclosure or a menu button
     pub switch: bool,            // a Checkbox reported as a switch
+    pub read_only: bool,         // text that is selected and copied but not changed
+    pub busy: bool,              // work whose end it cannot say: a spinner, a progress bar with no value
 }
 ```
 
@@ -80,7 +82,7 @@ harness.run(); // an action is handled by the next batch
 assert_eq!(my_theme.contrast_issues(), []);
 ```
 
-`Theme::contrast_issues` checks the token pairs the built-in controls draw one on the other against the WCAG 2 AA minimums: text on every background it appears on, a link's `accent` and the `window` colour on `danger` (the text of a refused grid edit) at 4.5:1, the focus ring and the `track` and `thumb` on the window and surfaces (the groove of a slider or progress bar, an off switch, a knob) at 3:1. Each `ContrastIssue` names the two tokens, their ratio and the minimum. The built-in themes have none; a test like the one above keeps a custom theme or a stylesheet's `token` lines from drifting below them. For colours of your own, `Color::contrast_ratio` gives the ratio of any two.
+`Theme::contrast_issues` checks the token pairs the built-in controls draw one on the other against the WCAG 2 AA minimums: text on every background it appears on, a link's `accent` and the `window` colour on `danger` (the text of a refused grid edit) at 4.5:1, the focus ring and the `track` and `thumb` on the window and surfaces (the groove of a slider or progress bar, an off switch, a knob) at 3:1, the focus ring on popups and rows and the toast marks `success`, `warning` and `danger` on a popup at 3:1, and `danger` as a field's error message on the window and surfaces at 4.5:1. Each `ContrastIssue` names the two tokens, their ratio and the minimum. The built-in themes have none; a test like the one above keeps a custom theme or a stylesheet's `token` lines from drifting below them. For colours of your own, `Color::contrast_ratio` gives the ratio of any two.
 
 ### High contrast
 
@@ -90,7 +92,7 @@ The winit host shows `Theme::high_contrast()`, or `Theme::high_contrast_light()`
 
 ## A widget of your own
 
-Fill in `Semantics` and it is announced like anything else: `focusable` puts it in the tab order whatever its role, `value` and `numeric` are what is read out, and a role that is pressed (`Button`, `Checkbox`, `Radio`, `Tab`, `MenuButton`, `MenuItem`, `Option`) opts into the same activation path as a built-in button. `checked`, `selected` and `expanded` carry the state a screen reader reads out, so a painted checkbox is announced as a checked checkbox and not as a button. A dial that reports neither value nor numeric is a dial that says nothing; `examples/dial-widget` shows one that does. A widget with `numeric` and a handler hears what assistive technology asks of a slider as `UiEvent::SetNumber`: the number it sets, or the declared one moved by `step` and kept in `min..=max`.
+Fill in `Semantics` and it is announced like anything else: `focusable` puts it in the tab order whatever its role, `value` and `numeric` are what is read out, and a role that is pressed (`Button`, `Link`, `Checkbox`, `Radio`, `Tab`, `MenuButton`, `MenuItem`, `Option`) opts into the same activation path as a built-in button. `checked`, `selected` and `expanded` carry the state a screen reader reads out, so a painted checkbox is announced as a checked checkbox and not as a button. `read_only` and `busy` are passed on as AccessKit's read-only and busy states. A dial that reports neither value nor numeric is a dial that says nothing; `examples/dial-widget` shows one that does. A widget with `numeric` and a handler hears what assistive technology asks of a slider as `UiEvent::SetNumber`: the number it sets, or the declared one moved by `step` and kept in `min..=max`.
 
 ## What has not been checked
 

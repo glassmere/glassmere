@@ -14,7 +14,7 @@ pub const MIN_NON_TEXT_CONTRAST: f32 = 3.0;
 
 /// The token pairs the built-in controls draw one on the other: the
 /// foreground token, the background token and the contrast it needs.
-const PAIRS: [(&str, &str, f32); 27] = [
+const PAIRS: [(&str, &str, f32); 35] = [
     ("text", "window", MIN_TEXT_CONTRAST),
     ("text", "surface", MIN_TEXT_CONTRAST),
     ("text", "popup", MIN_TEXT_CONTRAST),
@@ -50,6 +50,18 @@ const PAIRS: [(&str, &str, f32); 27] = [
     ("thumb", "surface", MIN_NON_TEXT_CONTRAST),
     // The text of a grid cell whose edit was refused, over `danger`.
     ("window", "danger", MIN_TEXT_CONTRAST),
+    // The focus ring on a popup and a row, and a control's text in its muted
+    // colour.
+    ("focus", "popup", MIN_NON_TEXT_CONTRAST),
+    ("focus", "row", MIN_NON_TEXT_CONTRAST),
+    ("text-muted", "control", MIN_TEXT_CONTRAST),
+    // The mark beside a toast's text, over the popup it is on.
+    ("success", "popup", MIN_NON_TEXT_CONTRAST),
+    ("warning", "popup", MIN_NON_TEXT_CONTRAST),
+    ("danger", "popup", MIN_NON_TEXT_CONTRAST),
+    // A field's error message.
+    ("danger", "window", MIN_TEXT_CONTRAST),
+    ("danger", "surface", MIN_TEXT_CONTRAST),
 ];
 
 /// A pair of theme tokens whose colours are too alike for one to be read on
@@ -73,8 +85,10 @@ impl Theme {
     /// The token pairs the built-in controls draw one on the other whose
     /// contrast is below the WCAG 2 AA minimum: text on every background it
     /// appears on (4.5:1), a link's `accent` on the window, surfaces and
-    /// popups (4.5:1), the focus ring on the window, surfaces and controls
-    /// (3:1), the `track` and the `thumb` on the window and surfaces (3:1),
+    /// popups (4.5:1), the focus ring on the window, surfaces, controls,
+    /// popups and rows (3:1), the `track` and the `thumb` on the window and
+    /// surfaces (3:1), the toast marks `success`, `warning` and `danger` on
+    /// a popup (3:1), `danger` as an error message on the window and surfaces
     /// and `window` on `danger` (4.5:1). Empty for the built-in themes.
     /// Colours are compared as if opaque.
     ///
@@ -104,32 +118,54 @@ impl Theme {
 #[cfg(test)]
 mod tests {
     use super::{MIN_NON_TEXT_CONTRAST, MIN_TEXT_CONTRAST, PAIRS};
-    use crate::Theme;
+    use crate::{TOKENS, Theme};
 
     /// WCAG 2 success criterion 1.4.6, level AAA: what the high-contrast
     /// themes give text instead of `MIN_TEXT_CONTRAST`.
     const ENHANCED_TEXT_CONTRAST: f32 = 7.0;
 
-    /// Pairs that matter once controls have a border and the editors a
-    /// selection, on top of `PAIRS`: the border (`track`) on the control and
-    /// the popup's own on the popup, the focus ring on the popup and the rows,
-    /// the text a control shows in the colours it has, and the status colours
-    /// on the window.
-    const EXTRA: [(&str, &str, f32); 8] = [
+    /// Pairs only the high-contrast themes are held to, on top of `PAIRS`:
+    /// the border (`track`) on the control and the popup's own on the popup,
+    /// which the other themes draw faint on purpose, the text a control shows
+    /// in the accent colour, and the status colours as text on the window.
+    const HIGH_CONTRAST_ONLY: [(&str, &str, f32); 5] = [
         ("track", "control", MIN_NON_TEXT_CONTRAST),
         ("popup-border", "popup", MIN_NON_TEXT_CONTRAST),
-        ("focus", "popup", MIN_NON_TEXT_CONTRAST),
-        ("focus", "row", MIN_NON_TEXT_CONTRAST),
         ("accent", "control", MIN_TEXT_CONTRAST),
-        ("text-muted", "control", MIN_TEXT_CONTRAST),
         ("success", "window", MIN_TEXT_CONTRAST),
         ("warning", "window", MIN_TEXT_CONTRAST),
     ];
 
+    /// The tokens no pair covers: WCAG asks no contrast of disabled text and
+    /// the disabled fill, the scrim and the shadow are translucent layers
+    /// over other colours, and the scroll thumb only repeats the scroll
+    /// position (2.4:1 on the light window).
+    const EXEMPT: [&str; 5] = [
+        "control-disabled",
+        "text-disabled",
+        "scrollbar",
+        "scrim",
+        "shadow",
+    ];
+
+    #[test]
+    fn every_colour_token_is_in_a_pair_or_exempt() {
+        for token in TOKENS {
+            let paired = PAIRS
+                .iter()
+                .chain(&HIGH_CONTRAST_ONLY)
+                .any(|&(foreground, background, _)| token == foreground || token == background);
+            assert!(
+                paired != EXEMPT.contains(&token),
+                "{token} must be in a pair or in EXEMPT, not both or neither"
+            );
+        }
+    }
+
     #[test]
     fn the_high_contrast_themes_meet_the_enhanced_ratios() {
         for theme in [Theme::high_contrast(), Theme::high_contrast_light()] {
-            for (foreground, background, minimum) in PAIRS.into_iter().chain(EXTRA) {
+            for (foreground, background, minimum) in PAIRS.into_iter().chain(HIGH_CONTRAST_ONLY) {
                 let minimum = if minimum == MIN_TEXT_CONTRAST {
                     ENHANCED_TEXT_CONTRAST
                 } else {

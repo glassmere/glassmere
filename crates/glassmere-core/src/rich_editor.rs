@@ -139,17 +139,21 @@ impl RichOp {
     /// Whether the op changes the document. A read-only editor drops these; it
     /// turns a cut into a copy instead.
     pub(crate) fn is_edit(&self) -> bool {
-        matches!(
-            self,
+        // No `_` arm: a new op does not compile until it is classified here.
+        match self {
             Self::Insert(_)
-                | Self::Backspace { .. }
-                | Self::Delete { .. }
-                | Self::Newline
-                | Self::Undo
-                | Self::Redo
-                | Self::Toggle(_)
-                | Self::SetBlock(_)
-        )
+            | Self::Backspace { .. }
+            | Self::Delete { .. }
+            | Self::Newline
+            | Self::Undo
+            | Self::Redo
+            | Self::Toggle(_)
+            | Self::SetBlock(_) => true,
+            Self::Move { .. }
+            | Self::SetCursor { .. }
+            | Self::SelectAll
+            | Self::Clipboard { .. } => false,
+        }
     }
 }
 
