@@ -702,7 +702,11 @@ mod tests {
 
         fn view(&self, ui: &mut Ui<'_, Self::Message>) {
             ui.keyed("code", |ui| {
-                ui.code_editor(&self.0, Default::default(), |op| op)
+                ui.code_editor(
+                    &self.0,
+                    glassmere_core::CodeEditorOptions::default(),
+                    |op| op,
+                );
             });
         }
     }
