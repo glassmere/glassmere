@@ -62,6 +62,58 @@ pub(super) struct Node {
 }
 
 impl Node {
+    /// A node of `kind` with nothing yet: enabled, no text, scroll position,
+    /// control or editor, and everything about it dirty. A declaration fills
+    /// in what its element says over this.
+    pub(super) fn new(
+        key: WidgetKey,
+        kind: Kind,
+        parent: Option<NodeId>,
+        style: Style,
+        layout_id: taffy::NodeId,
+        resolved: ResolvedText,
+    ) -> Self {
+        Self {
+            key,
+            kind,
+            parent,
+            children: Vec::new(),
+            children_by_key: HashMap::default(),
+            text: String::new(),
+            style,
+            enabled: true,
+            layout_id,
+            bounds: Rect::default(),
+            clip: Rect::default(),
+            scroll: ScrollState::default(),
+            custom: None,
+            paint_cache: None,
+            anim: None,
+            area: None,
+            rich: None,
+            rich_editor: None,
+            label_width: 0.0,
+            hint_width: 0.0,
+            ellipsis: None,
+            churn: 0,
+            layout_rect: Rect::default(),
+            handler: None,
+            observed: core::cell::Cell::new(false),
+            observing: core::cell::Cell::new(false),
+            bound: None,
+            control: Control::None,
+            editor: None,
+            changed: Dirty::all(),
+            changed_frame: 0,
+            painted_frame: 0,
+            resolved,
+            hidden: false,
+            scope: None,
+            tooltip: None,
+            field: None,
+        }
+    }
+
     /// Whether the horizontal offset counts from the right. Editors lay their
     /// text out left to right whatever the direction around them.
     pub(super) fn scrolls_x_from_end(&self) -> bool {
