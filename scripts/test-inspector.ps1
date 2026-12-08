@@ -1,10 +1,13 @@
 param([string]$Executable = 'target/release/examples/application.exe')
 # Opens the application workbench with GLASSMERE_INSPECT=1, drives the inspector
-# window through UI Automation and saves screenshots under target/.
+# window through UI Automation and saves screenshots under target/. It fails
+# when the keys select no node, when Repaints does not toggle or when the
+# Frames tab does not show its Export CSV button.
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 Add-Type -AssemblyName System.Drawing
+. (Join-Path $(if ($PSScriptRoot) { $PSScriptRoot } else { 'scripts' }) 'uia.ps1')
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
@@ -26,16 +29,6 @@ function Wait-Window([string]$Prefix) {
         Start-Sleep -Milliseconds 100
     }
     throw "Window not found: $Prefix"
-}
-function Wait-Element($Root, [string]$Name) {
-    $condition = New-Object System.Windows.Automation.PropertyCondition -ArgumentList @(
-        [System.Windows.Automation.AutomationElement]::NameProperty, $Name)
-    for ($attempt = 0; $attempt -lt 70; $attempt++) {
-        $element = $Root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
-        if ($null -ne $element) { return $element }
-        Start-Sleep -Milliseconds 100
-    }
-    throw "Accessible element not found: $Name"
 }
 function Send-Key([IntPtr]$Handle, [uint32]$Key) {
     $scan = [InspectorNative]::MapVirtualKey($Key, 0)
@@ -79,13 +72,26 @@ try {
     Send-Key $handle 0x28
     Send-Key $handle 0x28
     Send-Key $handle 0x28
+    # A selected node fills the details panel, which starts with its path.
+    $path = ''
+    for ($attempt = 0; $attempt -lt 50 -and -not $path; $attempt++) {
+        $path = Find-Label $inspector 'Path: *'
+        if (-not $path) { Start-Sleep -Milliseconds 100 }
+    }
+    if (-not $path) { throw 'The keys selected no node: the details panel shows no path' }
+    Write-Output "SELECTED $path"
     $repaints = Wait-Element $inspector 'Repaints'
-    ([System.Windows.Automation.TogglePattern]$repaints.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)).Toggle()
+    $toggle = [System.Windows.Automation.TogglePattern]$repaints.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+    $was = $toggle.Current.ToggleState
+    $toggle.Toggle()
+    for ($attempt = 0; $attempt -lt 30 -and $toggle.Current.ToggleState -eq $was; $attempt++) { Start-Sleep -Milliseconds 100 }
+    if ($toggle.Current.ToggleState -eq $was) { throw 'The Repaints check box did not change state' }
     Start-Sleep -Seconds 1
     Save-Window $inspector 'inspector-details'
     Save-Window $target 'inspector-target'
     $frames = Wait-Element $inspector 'Frames'
     ([System.Windows.Automation.InvokePattern]$frames.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)).Invoke()
+    $null = Wait-Element $inspector 'Export CSV'
     Start-Sleep -Seconds 1
     Save-Window $inspector 'inspector-frames'
     $events = Wait-Element $inspector 'Events'
