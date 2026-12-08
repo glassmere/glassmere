@@ -164,6 +164,29 @@ pub fn add_damage(regions: &mut Vec<Rect>, mut rect: Rect) {
     }
 }
 
+/// The pixels of a surface that `rect` touches: x, y, width and height. The
+/// surface has its corner at `origin` in logical pixels, `scale` physical
+/// pixels to a logical one and `size` in pixels. The rectangle is rounded
+/// outward and kept inside the surface; one with no area touches nothing. For
+/// the renderers, which clip and scissor by it alike; not part of the public
+/// API.
+#[doc(hidden)]
+#[must_use]
+pub fn pixel_rect(rect: Rect, origin: [f32; 2], scale: f32, size: [u32; 2]) -> [u32; 4] {
+    if rect.width <= 0.0 || rect.height <= 0.0 {
+        return [0; 4];
+    }
+    let edge = |value: f32, axis: usize, up: bool| {
+        let pixel = (value - origin[axis]) * scale;
+        let pixel = if up { pixel.ceil() } else { pixel.floor() };
+        pixel.max(0.0).min(size[axis] as f32) as u32
+    };
+    let (x, y) = (edge(rect.x, 0, false), edge(rect.y, 1, false));
+    let right = edge(rect.x + rect.width, 0, true);
+    let bottom = edge(rect.y + rect.height, 1, true);
+    [x, y, right.saturating_sub(x), bottom.saturating_sub(y)]
+}
+
 /// sRGB color, with straight alpha.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Color(pub u8, pub u8, pub u8, pub u8);
@@ -534,6 +557,11 @@ pub struct GradientStop {
     /// The colour of the stop.
     pub color: Color,
 }
+
+/// The most stops a renderer keeps of one gradient: the first eight, as the
+/// GPU's shader holds a fixed number of them. The CPU, GPU and embedded
+/// renderers all drop the rest.
+pub const MAX_GRADIENT_STOPS: usize = 8;
 
 impl Primitive {
     /// A copy moved by `offset`. A layer's transform is adjusted so that its content

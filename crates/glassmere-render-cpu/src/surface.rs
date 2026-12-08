@@ -1,6 +1,6 @@
 //! A pixmap to paint into, the frame's or a layer's, and how logical
 //! coordinates land on its pixels. Every draw takes one.
-use glassmere_scene::Rect;
+use glassmere_scene::{Rect, pixel_rect};
 use tiny_skia::{Pixmap, Transform};
 
 /// Somewhere to paint. Its pixels are premultiplied in linear light and stored
@@ -33,18 +33,6 @@ impl Surface {
     /// The pixels a logical rectangle touches: x, y, width, height. The same
     /// rounding as the GPU's scissor rectangles.
     pub(crate) fn pixels(&self, rect: Rect) -> [u32; 4] {
-        if rect.width <= 0.0 || rect.height <= 0.0 {
-            return [0; 4];
-        }
-        let size = self.size();
-        let edge = |value: f32, axis: usize, up: bool| {
-            let pixel = (value - self.origin[axis]) * self.scale;
-            let pixel = if up { pixel.ceil() } else { pixel.floor() };
-            pixel.max(0.0).min(size[axis] as f32) as u32
-        };
-        let (x, y) = (edge(rect.x, 0, false), edge(rect.y, 1, false));
-        let right = edge(rect.x + rect.width, 0, true);
-        let bottom = edge(rect.y + rect.height, 1, true);
-        [x, y, right.saturating_sub(x), bottom.saturating_sub(y)]
+        pixel_rect(rect, self.origin, self.scale, self.size())
     }
 }

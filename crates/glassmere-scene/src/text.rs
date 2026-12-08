@@ -106,7 +106,23 @@ pub struct TextStyle {
     pub letter_spacing: f32,
 }
 
+/// The line height of the default style, and of a style whose own is not usable.
+const DEFAULT_LINE_HEIGHT: f32 = 1.4;
+
 impl TextStyle {
+    /// `line_height` as every layout reads it: `1.4` where the value is not
+    /// finite and positive. For the text system and the measurers; not part of
+    /// the public API.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn resolved_line_height(&self) -> f32 {
+        if self.line_height.is_finite() && self.line_height > 0.0 {
+            self.line_height
+        } else {
+            DEFAULT_LINE_HEIGHT
+        }
+    }
+
     /// The advance of one grapheme and the height of a line in the layout that
     /// `MonospaceMeasurer` makes.
     fn monospace_cell(&self) -> (f32, f32) {
@@ -116,12 +132,10 @@ impl TextStyle {
         } else {
             0.0
         };
-        let height = if self.line_height.is_finite() && self.line_height > 0.0 {
-            self.line_height
-        } else {
-            1.4
-        };
-        ((size * 0.6 + spacing).max(0.1), size * height)
+        (
+            (size * 0.6 + spacing).max(0.1),
+            size * self.resolved_line_height(),
+        )
     }
 }
 
@@ -136,7 +150,7 @@ impl Default for TextStyle {
             rtl: false,
             base: None,
             align: TextAlign::Start,
-            line_height: 1.4,
+            line_height: DEFAULT_LINE_HEIGHT,
             letter_spacing: 0.0,
         }
     }
@@ -786,6 +800,21 @@ mod tests {
 
     fn measured(text: &str, style: &TextStyle, width: Option<f32>) -> Size {
         MonospaceMeasurer.measure_styled(text, style, width)
+    }
+
+    #[test]
+    fn a_line_height_that_is_not_finite_and_positive_resolves_to_the_default() {
+        let resolved = |line_height| {
+            TextStyle {
+                line_height,
+                ..TextStyle::default()
+            }
+            .resolved_line_height()
+        };
+        assert_eq!(resolved(2.0), 2.0);
+        for bad in [0.0, -1.0, f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            assert_eq!(resolved(bad), TextStyle::default().line_height, "{bad}");
+        }
     }
 
     #[test]

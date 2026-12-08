@@ -5,7 +5,7 @@ use crate::{
     image, path,
     vertex::{GradientVertex, PathVertex, ShadowVertex, UNIT_QUAD, Vertex, ramp},
 };
-use glassmere_scene::{Brush, Color, Primitive, Rect};
+use glassmere_scene::{Brush, Color, Primitive, Rect, pixel_rect};
 use std::collections::HashSet;
 
 pub(crate) enum Draw {
@@ -381,25 +381,5 @@ fn hairline(from: &mut f32, extent: &mut f32, origin: f32, scale: f32) -> f32 {
 
 /// `rect` in the surface's own physical pixels, rounded outward and clamped.
 pub(crate) fn scissor(rect: Rect, surface: &Surface) -> [u32; 4] {
-    if rect.width <= 0.0 || rect.height <= 0.0 {
-        return [0; 4];
-    }
-    let (origin, scale, size) = (surface.origin, surface.scale, surface.size);
-    let x = ((rect.x - origin[0]) * scale)
-        .floor()
-        .max(0.0)
-        .min(size[0] as f32) as u32;
-    let y = ((rect.y - origin[1]) * scale)
-        .floor()
-        .max(0.0)
-        .min(size[1] as f32) as u32;
-    let right = ((rect.x + rect.width - origin[0]) * scale)
-        .ceil()
-        .max(0.0)
-        .min(size[0] as f32) as u32;
-    let bottom = ((rect.y + rect.height - origin[1]) * scale)
-        .ceil()
-        .max(0.0)
-        .min(size[1] as f32) as u32;
-    [x, y, right.saturating_sub(x), bottom.saturating_sub(y)]
+    pixel_rect(rect, surface.origin, surface.scale, surface.size)
 }

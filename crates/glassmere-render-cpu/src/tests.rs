@@ -1,7 +1,9 @@
 //! Unit tests for the parent module, kept in their own file so the module itself stays short.
 
 use super::*;
-use glassmere_scene::{Color, Image, Primitive, Rect, Scene, Size, VectorImage};
+use glassmere_scene::{
+    Color, Image, Path, Point, Primitive, Rect, Scene, Size, Stroke, VectorImage,
+};
 
 fn renderer() -> CpuRenderer {
     CpuRenderer::with_text_system(TextSystem::with_fonts([include_bytes!(
@@ -210,4 +212,125 @@ fn idle_limit_and_budget_drop_the_least_recently_drawn_photos() {
         render(&mut renderer, &nothing, SQUARE);
         assert!(!renderer.rasters.contains_key(&photo_key), "{partial}");
     }
+}
+
+/// A vector image that panics when it is rasterized, which happens while a
+/// frame is being painted.
+struct Panics;
+
+impl VectorImage for Panics {
+    fn size(&self) -> Size {
+        Size::new(8.0, 8.0)
+    }
+    fn rasterize(&self, _: u32, _: u32) -> Vec<u8> {
+        panic!("a vector image that cannot be drawn");
+    }
+}
+
+#[test]
+fn a_frame_that_panics_leaves_the_next_damaged_frame_to_paint_whole() {
+    let page = scene(vec![quad()]);
+    let breaks = scene(vec![
+        quad(),
+        draw(&Image::from_vector(Panics), rect(0.0, 0.0, 8.0, 8.0)),
+    ]);
+    let whole = renderer()
+        .render([64, 64], 1.0, &page, Color::WHITE)
+        .to_vec();
+
+    let mut renderer = renderer();
+    renderer.render([64, 64], 1.0, &page, Color::WHITE);
+    let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        renderer.render_damaged(
+            [64, 64],
+            1.0,
+            &breaks,
+            Color::WHITE,
+            &[rect(0.0, 0.0, 8.0, 8.0)],
+        );
+    }));
+    assert!(caught.is_err());
+
+    // The target went with the frame that panicked: a frame of damage alone
+    // would paint a corner of a blank one.
+    let after = renderer
+        .render_damaged(
+            [64, 64],
+            1.0,
+            &page,
+            Color::WHITE,
+            &[rect(0.0, 0.0, 8.0, 8.0)],
+        )
+        .to_vec();
+    assert_eq!(after, whole);
+    assert_eq!(renderer.stats().redrawn, 64 * 64);
+}
+
+#[test]
+fn a_mitre_reaching_into_the_frame_from_outside_is_drawn_with_a_large_limit() {
+    // A sharp corner left of the frame with its legs going further left, so
+    // that its mitre points into the frame. The legs are 6 to 1 apart, so the
+    // mitre is 6.1 widths long: its tip is 30 from the vertex at x = -25, 5
+    // pixels in.
+    let mut path = Path::new();
+    path.move_to(Point { x: -85.0, y: 22.0 })
+        .line_to(Point { x: -25.0, y: 32.0 })
+        .line_to(Point { x: -85.0, y: 42.0 });
+    let drawn = |miter_limit| {
+        let stroke = Stroke {
+            width: 10.0,
+            miter_limit,
+            ..Stroke::default()
+        };
+        let page = scene(vec![Primitive::Path {
+            path: path.clone(),
+            fill: None,
+            stroke: Some(stroke),
+        }]);
+        let mut renderer = renderer();
+        let pixels = renderer.render([64, 64], 1.0, &page, Color::WHITE);
+        // The two pixels either side of the tip's axis, inside the frame.
+        [31, 32].map(|row| pixels[(row * 64 + 1) * 4])
+    };
+    // A limit under 6.1 bevels the corner, and nothing of it is in the frame.
+    assert!(
+        drawn(10.0).iter().all(|red| *red < 200),
+        "{:?}",
+        drawn(10.0)
+    );
+    assert_eq!(drawn(4.0), [255, 255]);
+}
+
+#[test]
+fn an_image_found_to_be_opaque_is_not_read_through_again() {
+    let opaque = checker(8);
+    let clear_and_opaque = Image::from_rgba8(2, 1, vec![9, 9, 9, 0, 1, 2, 3, 255]).unwrap();
+    let translucent = Image::from_rgba8(1, 1, vec![200, 100, 50, 128]).unwrap();
+    let page = |image: &Image| scene(vec![draw(image, rect(0.0, 0.0, 8.0, 8.0))]);
+
+    let mut renderer = renderer();
+    renderer.render([64, 64], 1.0, &page(&opaque), Color::WHITE);
+    renderer.render([64, 64], 1.0, &page(&clear_and_opaque), Color::WHITE);
+    renderer.render([64, 64], 1.0, &page(&translucent), Color::WHITE);
+    assert!(renderer.settled.contains_key(&opaque.id()));
+    assert!(renderer.settled.contains_key(&clear_and_opaque.id()));
+    // A translucent image is converted, and its texels are kept instead.
+    assert!(!renderer.settled.contains_key(&translucent.id()));
+    assert!(renderer.rasters.contains_key(&(translucent.id(), [1, 1])));
+
+    // What is known of an image is taken as it is, without a look at its
+    // texels: told that a translucent one is settled, a frame leaves it be.
+    let mut renderer = self::renderer();
+    renderer.settled.insert(translucent.id(), 0);
+    renderer.render([64, 64], 1.0, &page(&translucent), Color::WHITE);
+    assert!(renderer.rasters.is_empty());
+
+    // And forgotten once it has gone unused for as long as a photo is kept.
+    let mut renderer = self::renderer();
+    renderer.render([64, 64], 1.0, &page(&opaque), Color::WHITE);
+    for _ in 0..photo::PHOTO_IDLE_FRAMES {
+        assert!(renderer.settled.contains_key(&opaque.id()));
+        renderer.render([64, 64], 1.0, &scene(Vec::new()), Color::WHITE);
+    }
+    assert!(renderer.settled.is_empty());
 }

@@ -47,7 +47,7 @@ const MAX_SPLITS: f32 = 32.0;
 /// Scanlines per pixel row, and how much each is worth: four 64s fill a pixel.
 const SUBROWS: usize = 4;
 const SUBROW_WEIGHT: f32 = 64.0;
-/// A corner is mitred while the tip is at most this many widths from it.
+
 fn finite(point: Pt) -> bool {
     point[0].is_finite() && point[1].is_finite()
 }
@@ -290,7 +290,8 @@ impl PathScratch {
     }
 
     /// A rectangle along each segment and a join at each corner. `half` is
-    /// half the line's width.
+    /// half the line's width, and a mitred corner is cut to a bevel when its
+    /// tip would be more than `miter` widths from the inside of the corner.
     fn outline(
         &mut self,
         points: &[Pt],

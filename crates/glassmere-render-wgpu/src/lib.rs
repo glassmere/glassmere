@@ -6,6 +6,7 @@ mod profile;
 mod recording;
 mod renderer;
 mod vertex;
+pub use glassmere_scene::MAX_GRADIENT_STOPS;
 pub use glassmere_text::{Font, TextSystem};
 pub use profile::{DriverMemory, GpuPassTime, GpuProfile, MAX_TIMED_PASSES, MemoryStats};
 pub use wgpu;
@@ -45,9 +46,6 @@ impl Error for RenderError {
         Some(error.as_ref())
     }
 }
-
-/// Gradient stops one ramp can hold. A ramp given more keeps the first eight.
-pub const MAX_GRADIENT_STOPS: usize = 8;
 
 /// An application's own drawing for one `Primitive::Custom` id.
 pub type CustomDrawFn = Box<dyn FnMut(CustomDraw<'_>)>;
