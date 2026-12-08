@@ -31,6 +31,7 @@ cargo run -p glassmere-bench --profile profiling --bin profile -- --list
 | `tree/scroll` | A tree of 100,000 expanded nodes scrolled ten rows. |
 | `editor/type` | A character typed into a 40,000-line document, or erased from it. |
 | `text/wrap-resize` | 40 wrapped paragraphs in a window dragged narrower and wider, with real shaping. |
+| `list/toggle-child-1000`, `list/toggle-child-10000` | One keyed child added to, then removed from, a list of 1,000 or 10,000 labels in columns of a hundred: reconcile of one node. |
 | `render-cpu/full` | The CPU renderer painting the whole form at 1200 by 800. |
 | `render-cpu/damage` | The same scene with one row damaged. |
 | `render-cpu/photo-cold` | A 3 MP photo drawn at thumbnail size by a renderer that has not seen it: the filtering on the render thread. |
@@ -41,7 +42,7 @@ cargo run -p glassmere-bench --profile profiling --bin profile -- --list
 
 Apart from `form/memo`, the form deliberately does not use `Ui::memo`: it is what the tree costs when a view declares all of it. Text shaping uses the one font the workspace carries and no system fonts, so the shaped scenarios do not depend on what is installed.
 
-A new scenario is an entry in `scenarios()` in `crates/glassmere-bench/src/lib.rs`. Add one for anything you are about to optimize, before you optimize it.
+A new scenario is an entry in `scenarios()` in `crates/glassmere-bench/src/scenarios.rs`. Add one for anything you are about to optimize, before you optimize it.
 
 ## Benchmarks: did it get faster
 

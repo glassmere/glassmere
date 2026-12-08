@@ -2,10 +2,13 @@
 //! frames declare, lay out and paint, on the form the benchmark scenarios
 //! use and on two small applications of their own.
 
-use glassmere_bench::{Change, Form, FormMsg, Run, part};
+use glassmere_bench::{
+    Change, Form, FormMsg, List, ListMsg, Outline, Run, SHOWN, Source, Table, WINDOW, part,
+    scenarios,
+};
 use glassmere_core::{
-    Action, App, Context, Dirty, Easing, Effects, Event, Label, Length, MonospaceMeasurer, NodeId,
-    Style, Transition, Ui,
+    Action, App, AppDriver, Context, Dirty, Easing, Effects, Event, Label, Length,
+    MonospaceMeasurer, NodeId, Style, Transition, Ui,
 };
 use glassmere_scene::{Color, Point};
 use std::time::Duration;
@@ -30,12 +33,32 @@ fn a_message_declares_the_form_and_an_idle_frame_does_not() {
     assert_eq!(declared.elements, 300 * 5 + 2);
     assert_eq!((declared.created, declared.removed), (0, 0));
 
-    let mut memoized = Form::new(300, Change::Heading);
-    memoized.memo = true;
-    let mut run = Run::new(memoized, MonospaceMeasurer);
+    let mut run = Run::new(Form::memoized(300), MonospaceMeasurer);
     let stats = run.frame([FormMsg::Tick]);
     assert_eq!(stats.skipped, 300);
     assert_eq!(stats.elements, 302);
+}
+
+/// One row's text changes a frame, as `form/one-row` says: the heading and
+/// that row are measured again, and no other.
+#[test]
+fn one_row_changes_the_text_of_one_row_a_frame() {
+    let mut run = form(Change::OneRow);
+    for tick in 1..=2 * SHOWN {
+        let stats = run.frame([FormMsg::Tick]);
+        assert_eq!(stats.text_measures, 2, "tick {tick}");
+    }
+}
+
+/// A keyed child added to a long list is one node made, and removed from it
+/// one node removed.
+#[test]
+fn a_keyed_child_that_comes_and_goes_is_one_node_made_then_one_removed() {
+    let mut run = Run::new(List::new(1_000), MonospaceMeasurer);
+    let came = run.frame([ListMsg::Toggle]);
+    assert_eq!((came.created, came.removed), (1, 0));
+    let went = run.frame([ListMsg::Toggle]);
+    assert_eq!((went.created, went.removed), (0, 1));
 }
 
 /// A wheel step over a plain scroll area moves every box and declares and
@@ -60,7 +83,7 @@ fn a_wheel_step_over_a_scroll_area_declares_nothing() {
 fn hover_between_unobserved_widgets_only_repaints() {
     let mut run = form(Change::Heading);
     for at in 1..8usize {
-        let over = part(&run.context, at / 3 % 10, 1 + at % 3);
+        let over = part(&run.context, at / 3 % SHOWN, 1 + at % 3);
         run.context.event(Event::pointer_moved(Point {
             x: over.x + over.width / 2.0,
             y: over.y + over.height / 2.0,
@@ -93,6 +116,45 @@ fn colour_reaches_paint_text_reaches_layout_and_a_resize_both() {
     let resized = run.frame([]);
     assert!(resized.declared);
     assert_eq!(resized.layout_passes, 1);
+}
+
+/// The contracts `examples/bench.rs` asserts, which no job runs: the first
+/// frame of an application declares, and frames with no input after it
+/// declare nothing.
+fn opens_declaring_then_idles<A: App>(mut app: A) {
+    let mut driver = AppDriver::new(|| true);
+    let mut context = Context::new();
+    let mut frame = || driver.frame(&mut app, &mut context, WINDOW, &mut MonospaceMeasurer);
+    let open = frame();
+    assert!(open.declared && open.elements > 0);
+    // The table declares once more after its opening frame, before it settles.
+    frame();
+    for step in 0..3 {
+        assert!(!frame().declared, "idle frame {step}");
+    }
+}
+
+#[test]
+fn the_table_the_tree_and_the_source_open_declaring_and_then_idle() {
+    opens_declaring_then_idles(Table::new());
+    opens_declaring_then_idles(Outline::with_nodes(1_000));
+    opens_declaring_then_idles(Source::new(1_000));
+}
+
+/// The scenarios that send input assert, in a debug build, that each step of
+/// it reached a widget; `cargo bench` runs a scenario once in a test, so this
+/// takes two cycles of each.
+#[test]
+fn every_input_of_the_interaction_scenarios_reaches_a_widget() {
+    for scenario in scenarios()
+        .into_iter()
+        .filter(|scenario| ["form/interact", "combo/navigate"].contains(&scenario.name))
+    {
+        let mut built = (scenario.build)();
+        for _ in 0..12 {
+            built.step();
+        }
+    }
 }
 
 struct Wall {

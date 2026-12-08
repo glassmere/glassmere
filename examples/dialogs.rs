@@ -1,3 +1,7 @@
+//! Dialogs and focus: a modal confirm dialog that holds the focus, one nested
+//! in it, a preferences dialog that is not modal and a native modal window that
+//! blocks its owner. `--open` starts with the confirm dialog showing.
+//! Run it with `cargo run -p glassmere-examples --example dialogs`.
 #![expect(clippy::print_stdout, reason = "an example reports on standard output")]
 use glassmere::UiWidgets;
 use glassmere::{

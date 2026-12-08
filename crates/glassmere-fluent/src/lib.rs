@@ -1,10 +1,20 @@
 //! Fluent catalogs as a `glassmere_core::Messages` source.
 //!
-//! ```ignore
+//! ```
+//! use glassmere_core::{Context, MonospaceMeasurer};
+//! use glassmere_fluent::{FluentError, FluentMessages};
+//! use glassmere_scene::Size;
+//!
+//! # fn main() -> Result<(), FluentError> {
+//! let mut context = Context::new();
 //! let mut messages = FluentMessages::new("cs-CZ", "en")?;   // tries cs-CZ, cs, en
 //! messages.load_dir("locales")?;                           // locales/cs.ftl, locales/en/*.ftl, ...
 //! context.set_messages(Some(Box::new(messages)));
-//! ui.label(ui.tr_args("files-deleted", &[("count", 3.into())]));
+//! context.run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+//!     ui.label(ui.tr_args("files-deleted", &[("count", 3.into())]));
+//! });
+//! # Ok(())
+//! # }
 //! ```
 #![warn(missing_docs)]
 
