@@ -230,7 +230,10 @@ fn controls_frames() -> Vec<Scenario> {
                                 .context
                                 .find(&["controls", &row.to_string(), "section", "$header"])
                                 .expect("the section header");
-                            run.context.action(header, Action::Focus) && run.key(Key::Enter)
+                            // The section opens when the key is let go.
+                            run.context.action(header, Action::Focus)
+                                && run.key(Key::Enter)
+                                && run.context.event(Event::KeyUp(Key::Enter))
                         }
                         _ => run.key(Key::Tab),
                     };
