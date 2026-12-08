@@ -156,3 +156,106 @@ pub use glassmere_winit::{
     Placement, RunError, ThemeChoice, follow_system_high_contrast, follow_system_reduced_motion,
     run, run_with,
 };
+
+/// What misusing the macros of `glassmere-derive` looks like. Each
+/// `compile_fail` block below must not compile. rustdoc passes such a block on
+/// any error, so it cannot check the message, or that the macro is what fails;
+/// the unit tests of `glassmere-derive` pin the messages, and the block that
+/// compiles is the same code with the mistakes fixed.
+///
+/// ```
+/// use glassmere::{Properties, PropertyChoice};
+///
+/// #[derive(Clone, Copy, Debug, PartialEq, PropertyChoice)]
+/// enum Side {
+///     Left,
+///     Right,
+/// }
+///
+/// #[derive(Properties)]
+/// struct Card {
+///     #[property(min = 1, max = 9)]
+///     size: u8,
+///     #[property(choices("A", "B"))]
+///     pick: usize,
+///     side: Side,
+///     title: String,
+/// }
+///
+/// fn view(ui: &mut glassmere::Ui<'_, ()>) {
+///     glassmere::tr!(ui, "title");
+///     glassmere::tr!(ui, "files", count = 3);
+/// }
+///
+/// let _sheet = glassmere::style_sheet!("../../examples/theming.style");
+/// ```
+///
+/// A struct without named fields:
+///
+/// ```compile_fail
+/// #[derive(glassmere::Properties)]
+/// struct Card(u8, u8);
+/// ```
+///
+/// A struct with generics:
+///
+/// ```compile_fail
+/// #[derive(glassmere::Properties)]
+/// struct Card<T> {
+///     value: T,
+/// }
+/// ```
+///
+/// A number option on a field that is not a number:
+///
+/// ```compile_fail
+/// #[derive(glassmere::Properties)]
+/// struct Card {
+///     #[property(min = 1)]
+///     title: String,
+/// }
+/// ```
+///
+/// Choices on a field that is not a `usize`:
+///
+/// ```compile_fail
+/// #[derive(glassmere::Properties)]
+/// struct Card {
+///     #[property(choices("A", "B"))]
+///     pick: u8,
+/// }
+/// ```
+///
+/// A choice with a variant that holds data:
+///
+/// ```compile_fail
+/// #[derive(glassmere::PropertyChoice)]
+/// enum Side {
+///     Left,
+///     Right(u8),
+/// }
+/// ```
+///
+/// A text that the catalog (`examples/locales/en.ftl`) does not have:
+///
+/// ```compile_fail
+/// fn view(ui: &mut glassmere::Ui<'_, ()>) {
+///     glassmere::tr!(ui, "no-such-message");
+/// }
+/// ```
+///
+/// A text whose argument is missing:
+///
+/// ```compile_fail
+/// fn view(ui: &mut glassmere::Ui<'_, ()>) {
+///     glassmere::tr!(ui, "files");
+/// }
+/// ```
+///
+/// A stylesheet that is not there:
+///
+/// ```compile_fail
+/// let _sheet = glassmere::style_sheet!("no-such-file.style");
+/// ```
+#[cfg(all(doctest, feature = "derive"))]
+mod macro_diagnostics {}

@@ -926,3 +926,118 @@ fn expand_choice(input: &DeriveInput) -> syn::Result<Tokens> {
         }
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use syn::parse_quote;
+
+    const NAMED_STRUCTS: &str = "Properties can be derived for structs with named fields";
+    const NO_FIELDS: &str = "PropertyChoice can be derived for enums whose variants have no fields";
+
+    fn properties(input: DeriveInput) -> String {
+        expand(&input)
+            .expect_err("the derive rejects it")
+            .to_string()
+    }
+
+    fn choice(input: DeriveInput) -> String {
+        expand_choice(&input)
+            .expect_err("the derive rejects it")
+            .to_string()
+    }
+
+    #[test]
+    fn properties_is_for_structs_with_named_fields_and_no_generics() {
+        assert_eq!(properties(parse_quote! { enum Card { A } }), NAMED_STRUCTS);
+        assert_eq!(
+            properties(parse_quote! { struct Card(u8, u8); }),
+            NAMED_STRUCTS
+        );
+        assert_eq!(properties(parse_quote! { struct Card; }), NAMED_STRUCTS);
+        assert_eq!(
+            properties(parse_quote! { struct Card<T> { value: T } }),
+            "Properties cannot be derived for a struct with generics"
+        );
+    }
+
+    #[test]
+    fn a_flattened_field_needs_a_path() {
+        assert_eq!(
+            properties(parse_quote! { struct Card { #[property(flatten)] pair: (u8, u8) } }),
+            "`flatten` needs a path to a struct that derives Properties"
+        );
+        assert!(expand(&parse_quote! { struct Card { #[property(flatten)] pair: Pair } }).is_ok());
+    }
+
+    #[test]
+    fn number_options_are_for_number_fields() {
+        for option in ["min = 1", "max = 9", "step = 2", "decimals = 1"] {
+            let name = option.split(' ').next().unwrap();
+            let input: DeriveInput = syn::parse_str(&format!(
+                "struct Card {{ #[property({option})] title: String }}"
+            ))
+            .unwrap();
+            assert_eq!(
+                properties(input),
+                format!("`{name}` applies to number fields only")
+            );
+        }
+        assert_eq!(
+            properties(parse_quote! { struct Card { #[property(suffix = "px")] on: bool } }),
+            "`suffix` applies to number fields only"
+        );
+        let numbers = parse_quote! {
+            struct Card {
+                #[property(min = 1, max = 9, step = 2, decimals = 1, suffix = "px")] width: f64,
+                #[property(min = 1)] steps: Option<u8>,
+            }
+        };
+        assert!(expand(&numbers).is_ok());
+    }
+
+    #[test]
+    fn choices_are_for_a_usize_field() {
+        assert_eq!(
+            properties(parse_quote! { struct Card { #[property(choices("A", "B"))] pick: u8 } }),
+            "`choices(...)` needs a `usize` field holding the chosen index"
+        );
+        assert!(
+            expand(&parse_quote! { struct Card { #[property(choices("A", "B"))] pick: usize } })
+                .is_ok()
+        );
+    }
+
+    #[test]
+    fn an_unknown_property_option_lists_the_known_ones() {
+        let message =
+            properties(parse_quote! { struct Card { #[property(colour = "red")] on: bool } });
+        assert!(message.starts_with("unknown property option; expected name, group, "));
+        assert!(message.ends_with("with or skip"));
+    }
+
+    #[test]
+    fn property_choice_is_for_enums_of_unit_variants() {
+        assert_eq!(choice(parse_quote! { struct Side; }), NO_FIELDS);
+        assert_eq!(
+            choice(parse_quote! { enum Side { Left, Right(u8) } }),
+            NO_FIELDS
+        );
+        assert_eq!(
+            choice(parse_quote! { enum Side { Left { by: u8 } } }),
+            NO_FIELDS
+        );
+        assert_eq!(
+            choice(parse_quote! { enum Side<T> { Left, Right(T) } }),
+            "PropertyChoice cannot be derived for an enum with generics"
+        );
+        assert_eq!(
+            choice(parse_quote! { enum Side {} }),
+            "PropertyChoice needs at least one variant"
+        );
+        assert_eq!(
+            choice(parse_quote! { enum Side { #[property(group = "x")] Left } }),
+            "unknown property option; a variant takes name"
+        );
+    }
+}
