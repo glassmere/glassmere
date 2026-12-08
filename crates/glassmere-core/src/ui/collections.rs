@@ -38,6 +38,14 @@ impl<Msg: 'static> Ui<'_, Msg> {
     /// as [`GridMsg::Activate`], and a selection the model lost as
     /// [`GridMsg::Deselect`]. The list keeps no state of its own that its view
     /// changes.
+    ///
+    /// # Panics
+    ///
+    /// In a debug build, if `options` is out of range as
+    /// [`VirtualListOptions`] says, or the model's [`ListModel::row_heights`]
+    /// has not one entry per row. A release build leaves the list out and
+    /// reports a [`DiagnosticKind::Misuse`](crate::DiagnosticKind::Misuse)
+    /// diagnostic.
     #[track_caller]
     pub fn virtual_list(
         &mut self,
@@ -62,6 +70,10 @@ impl<Msg: 'static> Ui<'_, Msg> {
     /// [`virtual_list`](Self::virtual_list) with the content of a row
     /// declared by `row`, from the model, the row's index and whether it is
     /// selected. The row's key is up to the closure.
+    ///
+    /// # Panics
+    ///
+    /// As [`virtual_list`](Self::virtual_list) does.
     #[track_caller]
     pub fn virtual_list_with<M: ListModel>(
         &mut self,
@@ -80,6 +92,10 @@ impl<Msg: 'static> Ui<'_, Msg> {
     /// A tree whose selection and disclosure, by pointer or keyboard, are sent
     /// as [`GridMsg::Select`] and [`GridMsg::Expand`], with the activation and
     /// the lost selection of [`virtual_list`](Self::virtual_list).
+    ///
+    /// # Panics
+    ///
+    /// As [`virtual_list`](Self::virtual_list) does.
     #[track_caller]
     pub fn tree_view(
         &mut self,
@@ -153,6 +169,10 @@ impl<Msg: 'static> Ui<'_, Msg> {
     /// [`tree_view`](Self::tree_view) with the content of a row
     /// declared by `row`, after the indent; the disclosure mark is the
     /// closure's to draw.
+    ///
+    /// # Panics
+    ///
+    /// As [`virtual_list`](Self::virtual_list) does.
     #[track_caller]
     pub fn tree_view_with<M: ListModel>(
         &mut self,

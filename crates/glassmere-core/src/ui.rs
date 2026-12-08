@@ -954,6 +954,13 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// ```
     ///
     /// The name is scoped to the parent, and two siblings may not share one.
+    ///
+    /// # Panics
+    ///
+    /// In a debug build, if two siblings end up with the same key, which is
+    /// so for every widget, named or not. A release build leaves the later
+    /// one out and reports a [`DiagnosticKind::Misuse`](crate::DiagnosticKind::Misuse)
+    /// diagnostic.
     #[track_caller]
     pub fn keyed<R>(
         &mut self,
@@ -1277,6 +1284,13 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// and its `area_name` places it in one of the container's `areas`.
     /// Items without a width stretch to their cell. A percentage width is a
     /// fraction of the item's grid area, as [`Length::Percent`](crate::Length::Percent) says.
+    ///
+    /// # Panics
+    ///
+    /// In a debug build, if `style.areas` is ragged or names an area that is
+    /// not one rectangle. A release build leaves the grid out and reports a
+    /// [`DiagnosticKind::Misuse`](crate::DiagnosticKind::Misuse)
+    /// diagnostic.
     #[track_caller]
     pub fn grid(&mut self, style: Style, content: impl FnOnce(&mut Ui<'_, M>)) {
         let key = self.next_key();

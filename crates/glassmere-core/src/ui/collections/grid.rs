@@ -46,6 +46,14 @@ impl<Msg: 'static> Ui<'_, Msg> {
     /// editor shows it and accepts another commit; Escape cancels the edit.
     /// Messages that follow a commit (the edit itself, the move to the next
     /// row) are sent one batch later.
+    ///
+    /// # Panics
+    ///
+    /// In a debug build, if the model has no columns or a column's width is
+    /// not finite and positive, or if `options` is out of range as
+    /// [`VirtualListOptions`] says. A release build leaves the grid out and
+    /// reports a [`DiagnosticKind::Misuse`](crate::DiagnosticKind::Misuse)
+    /// diagnostic.
     #[track_caller]
     #[expect(
         clippy::too_many_lines,

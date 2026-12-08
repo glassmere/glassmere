@@ -99,6 +99,17 @@
 //! | To test without a window | the `glassmere-testing` crate's `Harness` |
 //! | To localize | with the `fluent` feature the `fluent` module, and with `icu` the `icu` one |
 //!
+//! # Misuse
+//!
+//! A call the framework does not support, such as a slider over an empty
+//! range, a popover with no widget before it or two siblings with one key,
+//! panics in a debug build, since a view that declares it is wrong every
+//! frame. A release build leaves the widget out, keeps the rest of the view
+//! and reports a [`DiagnosticKind::Misuse`] diagnostic. The methods that check
+//! say so under `# Panics`, and the [API stability
+//! policy](https://github.com/glassmere/glassmere/blob/main/docs/api-stability.md)
+//! has the whole rule.
+//!
 //! # Features
 //!
 //! On by default: `desktop` (the winit host and the GPU renderer), `derive`

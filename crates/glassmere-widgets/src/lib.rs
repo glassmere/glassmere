@@ -238,6 +238,13 @@ pub trait UiWidgets<'a, M> {
     /// slider of its own, named "minimum" or "maximum" after the label. A
     /// `value` outside `range` or in the wrong order is shown clamped and
     /// ordered.
+    ///
+    /// # Panics
+    ///
+    /// In a debug build, if `range` is empty, reversed or not finite, or
+    /// `step` is not finite and above zero. A release build leaves the slider
+    /// out and reports a [`DiagnosticKind::Misuse`](glassmere_core::DiagnosticKind::Misuse)
+    /// diagnostic.
     #[track_caller]
     fn range_slider(
         &mut self,
@@ -250,6 +257,13 @@ pub trait UiWidgets<'a, M> {
 
     /// A slider showing `value` over `range`: a drag sends `on_change` of
     /// the value it reaches, snapped to `step`.
+    ///
+    /// # Panics
+    ///
+    /// In a debug build, if `range` is empty, reversed or not finite, or
+    /// `step` is not finite and above zero. A release build leaves the slider
+    /// out and reports a [`DiagnosticKind::Misuse`](glassmere_core::DiagnosticKind::Misuse)
+    /// diagnostic.
     #[track_caller]
     fn slider(
         &mut self,

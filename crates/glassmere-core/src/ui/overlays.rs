@@ -258,6 +258,13 @@ impl<M: 'static> Ui<'_, M> {
     /// shown while `open`. Focus moves inside on open and returns to the
     /// anchor on close; Escape or a press outside the panel and its anchor
     /// sends `on_open(false)`.
+    ///
+    /// # Panics
+    ///
+    /// In a debug build, if no widget was declared before it in the same
+    /// parent to anchor to. A release build leaves the popover out and
+    /// reports a [`DiagnosticKind::Misuse`](crate::DiagnosticKind::Misuse)
+    /// diagnostic.
     #[track_caller]
     pub fn popover(
         &mut self,

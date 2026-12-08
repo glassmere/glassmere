@@ -394,6 +394,13 @@ impl<M: 'static> Ui<'_, M> {
     /// [`Ui::code_editor`]. Each edit arrives as one `TextOp` through
     /// `on`, in order; `update` applies it with `TextDocument::apply_with`, and
     /// the view declares the document as it is then.
+    ///
+    /// # Panics
+    ///
+    /// In a debug build, if `options.find` is set, since a text area has no
+    /// find bar; [`Ui::code_editor`] has. A release build leaves the text
+    /// area out and reports a [`DiagnosticKind::Misuse`](crate::DiagnosticKind::Misuse)
+    /// diagnostic.
     #[track_caller]
     pub fn text_area(
         &mut self,

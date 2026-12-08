@@ -11,6 +11,13 @@ impl<M: 'static> Ui<'_, M> {
     /// moves inside on open and returns to the previously focused node on
     /// close. Escape or a scrim click sends `on_open(false)`. Dialog keys are
     /// unique across the whole view, and later dialogs stack on top.
+    ///
+    /// # Panics
+    ///
+    /// In a debug build, if another dialog of the view has the same `key`. A
+    /// release build leaves the later one out and reports a
+    /// [`DiagnosticKind::Misuse`](crate::DiagnosticKind::Misuse)
+    /// diagnostic.
     #[track_caller]
     pub fn dialog(
         &mut self,
