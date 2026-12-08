@@ -109,7 +109,7 @@ impl<M: 'static> Ui<'_, M> {
         content: impl FnOnce(&mut Ui<'_, M>),
     ) {
         let field = field.into();
-        let theme = self.theme().clone();
+        let theme = self.context.theme();
         let column = Style {
             gap: 4.0,
             ..Style::default()

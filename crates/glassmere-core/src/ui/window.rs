@@ -329,7 +329,7 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// while the window has no keyboard focus. Place it before the body.
     #[track_caller]
     pub fn app_bar(&mut self, bar: AppBar) {
-        let theme = self.theme().clone();
+        let theme = self.context.theme();
         let focused = self.window().focused;
         let title = bar
             .title

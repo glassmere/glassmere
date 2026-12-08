@@ -132,7 +132,7 @@ impl<M: 'static> Ui<'_, M> {
     /// The toolbar of [`Ui::rich_editor`]: each button sends its op.
     #[track_caller]
     fn rich_toolbar(&mut self, document: &RichDocument, on: &dyn Fn(RichOp) -> M) {
-        let theme = self.theme().clone();
+        let theme = self.context.theme();
         let marks = document.marks();
         let kind = document.block_kind();
         self.row_at("$toolbar", toolbar_row(), |ui| {
@@ -141,7 +141,7 @@ impl<M: 'static> Ui<'_, M> {
                     format!("$mark-{label}"),
                     label,
                     true,
-                    toolbar_style(&theme, marks.has(mark)),
+                    toolbar_style(theme, marks.has(mark)),
                 );
                 ui.set_handler(Handler::Refocus(on(RichOp::Toggle(mark))));
                 ui.tooltip(ui.tr(tip));
@@ -152,7 +152,7 @@ impl<M: 'static> Ui<'_, M> {
                     format!("$block-{tip}"),
                     label,
                     true,
-                    toolbar_style(&theme, kind == block),
+                    toolbar_style(theme, kind == block),
                 );
                 ui.set_handler(Handler::Refocus(on(RichOp::SetBlock(block))));
                 ui.tooltip(ui.tr(tip));
