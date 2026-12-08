@@ -801,6 +801,13 @@ impl DockLayout {
         removed
     }
 
+    /// An id above every window's, or `None` when `u64::MAX` is in use.
+    fn next_window_id(&self) -> Option<DockWindowId> {
+        let top = self.windows.iter().map(|window| window.id.0).max();
+        top.map_or(Some(1), |top| top.checked_add(1))
+            .map(DockWindowId)
+    }
+
     fn insert(&mut self, panel: &str, target: &DockTarget) -> bool {
         match target {
             DockTarget::Tab { anchor, index } => {
@@ -886,17 +893,9 @@ impl DockLayout {
                 true
             }
             DockTarget::Window { width, height } => {
-                let Some(next) = self
-                    .windows
-                    .iter()
-                    .map(|window| window.id.0)
-                    .max()
-                    .unwrap_or(0)
-                    .checked_add(1)
-                else {
+                let Some(id) = self.next_window_id() else {
                     return false;
                 };
-                let id = DockWindowId(next);
                 self.windows.push(DockWindow {
                     id,
                     width: *width,
