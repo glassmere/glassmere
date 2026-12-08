@@ -25,3 +25,23 @@ body:
       description: Operating system, Wayland or X11 on Linux, GPU and wgpu backend if it is a rendering problem.
     validations:
       required: true
+  - type: input
+    attributes:
+      label: Rust version
+      description: The output of `rustc --version`.
+      placeholder: "rustc 1.92.0"
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Cargo features
+      description: The features of `glassmere` you turned on or off, if you changed the defaults.
+      placeholder: "default, markup"
+  - type: dropdown
+    attributes:
+      label: Renderer
+      description: The GPU renderer is the default; the CPU renderer is what `GLASSMERE_RENDERER=cpu` chooses, and what the host falls back to when no adapter works.
+      options:
+        - GPU (wgpu)
+        - CPU
+        - Not sure
