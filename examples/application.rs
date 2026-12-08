@@ -418,10 +418,9 @@ impl Application {
             let save = Command::new("Save   Ctrl+S", Some(Shortcut::primary('s')));
             let new = Command::new("New ticket   Ctrl+N", Some(Shortcut::primary('n')));
             let details = Command::new("Details window   Ctrl+D", Some(Shortcut::primary('d')));
-            let archive = Command {
-                enabled: self.list.selected().is_some(),
-                ..Command::new("Archive selected   Delete", Some(delete))
-            };
+            let archive = Command::new("Archive selected   Delete", None)
+                .shortcut(delete)
+                .enabled(self.list.selected().is_some());
             ui.command_button(&save, Message::Save);
             ui.command_button(&new, Message::NewTicket);
             ui.command_button(&details, Message::OpenDetails);

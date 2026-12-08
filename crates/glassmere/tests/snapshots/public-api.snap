@@ -752,9 +752,12 @@ glassmere-core   fn Clip::with_text(mut self, text: impl Into<String>) -> Self #
 glassmere-core   fn ComboBox::new(label: impl Into<String>) -> Self
 glassmere-core   fn ComboBox::style(mut self, style: Style) -> Self
 glassmere-core   fn Command::checked(mut self, checked: bool) -> Self
+glassmere-core   fn Command::enabled(mut self, enabled: bool) -> Self
 glassmere-core   fn Command::icon(mut self, icon: crate::Icon) -> Self
 glassmere-core   fn Command::new(label: impl Into<String>, shortcut: Option<Shortcut>) -> Self
 glassmere-core   fn Command::scoped(mut self) -> Self
+glassmere-core   fn Command::shortcut(mut self, shortcut: Shortcut) -> Self
+glassmere-core   fn Command::while_editing(mut self) -> Self
 glassmere-core   fn Command::with_id(id: impl Into<String>, label: impl Into<String>, shortcut: Option<Shortcut>) -> Self
 glassmere-core   fn CommandPalette::new(on_query: impl Fn(String) -> M + 'static) -> Self [impl<M> CommandPalette<M>]
 glassmere-core   fn CommandPalette::on_open(mut self, message: impl Fn(bool) -> M + 'static) -> Self [impl<M> CommandPalette<M>]

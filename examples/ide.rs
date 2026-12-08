@@ -1088,22 +1088,17 @@ impl App for Ide {
                 |ui| {
                     // `while_editing` lets the shortcut reach past the editor
                     // that has the keyboard.
-                    let save = Command {
-                        enabled: modified,
-                        while_editing: true,
-                        ..Command::new("Save", Some(Shortcut::primary('s')))
-                    };
-                    let save_all = Command {
-                        enabled: any_modified,
-                        while_editing: true,
-                        ..Command::new(
-                            "Save all",
-                            Some(Shortcut {
-                                shift: true,
-                                ..Shortcut::primary('s')
-                            }),
-                        )
-                    };
+                    let save = Command::new("Save", None)
+                        .shortcut(Shortcut::primary('s'))
+                        .enabled(modified)
+                        .while_editing();
+                    let save_all = Command::new("Save all", None)
+                        .shortcut(Shortcut {
+                            shift: true,
+                            ..Shortcut::primary('s')
+                        })
+                        .enabled(any_modified)
+                        .while_editing();
                     ui.command_button(&save, Msg::Save);
                     ui.command_button(&save_all, Msg::SaveAll);
                     ui.enabled(self.current.is_some(), |ui| {
