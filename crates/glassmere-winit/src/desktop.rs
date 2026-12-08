@@ -44,6 +44,11 @@ const MAIN: AppWindow = AppWindow::MAIN;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct WindowKey(pub u64);
 
+/// The key of the window `run` opens first.
+const MAIN_KEY: WindowKey = WindowKey(1);
+/// The key of the second window; each window after it takes the next number.
+const FIRST_EXTRA_KEY: u64 = 2;
+
 /// The application's first window. Its setup also returns the host of the
 /// windows `update` opens.
 pub(crate) fn run_single(
@@ -82,13 +87,13 @@ pub(crate) fn run_single(
     crate::platform::wake_on_menu_events(wake.clone());
     diagnostics::checkpoint("event_loop", None);
     let graphics = options.graphics.clone();
-    let mut desktop = Desktop::new(proxy, wake, Arc::new(AtomicU64::new(2)), graphics);
+    let mut desktop = Desktop::new(proxy, wake, Arc::new(AtomicU64::new(FIRST_EXTRA_KEY)), graphics);
     if hosting.is_some() {
-        desktop.app_windows.insert(MAIN, WindowKey(1));
+        desktop.app_windows.insert(MAIN, MAIN_KEY);
     }
     desktop.hosting = hosting;
     desktop.pending.push(Pending {
-        key: WindowKey(1),
+        key: MAIN_KEY,
         options,
         view,
         owner: None,
@@ -1052,7 +1057,7 @@ impl Desktop {
     /// A later start handed itself over: the main window comes to the front,
     /// out of the taskbar if it was minimized, and the application is told.
     fn launched_again(&mut self, arrival: crate::instance::Arrival) {
-        let main = self.app_windows.get(&MAIN).copied().unwrap_or(WindowKey(1));
+        let main = self.app_windows.get(&MAIN).copied().unwrap_or(MAIN_KEY);
         if let Some(state) = self.windows.get(&main).and_then(|app| app.state.as_ref()) {
             state.window.set_minimized(false);
             state.window.focus_window();

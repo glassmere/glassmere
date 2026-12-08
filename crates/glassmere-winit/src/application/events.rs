@@ -12,6 +12,10 @@ use winit::{
     keyboard::ModifiersState,
 };
 
+/// How far one notch of a mouse wheel that counts in lines scrolls, in
+/// logical pixels.
+const WHEEL_LINE_PIXELS: f32 = 40.0;
+
 impl Application {
     pub(crate) fn input(&mut self, event: Event) {
         self.offer(event);
@@ -377,7 +381,7 @@ impl Application {
             return;
         };
         let (mut delta_x, mut delta_y) = match delta {
-            MouseScrollDelta::LineDelta(x, y) => (-x * 40.0, -y * 40.0),
+            MouseScrollDelta::LineDelta(x, y) => (-x * WHEEL_LINE_PIXELS, -y * WHEEL_LINE_PIXELS),
             MouseScrollDelta::PixelDelta(position) => {
                 let scale = state.scale();
                 (-(position.x / scale) as f32, -(position.y / scale) as f32)
