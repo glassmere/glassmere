@@ -105,7 +105,8 @@
 //! range, a popover with no widget before it or two siblings with one key,
 //! panics in a debug build, since a view that declares it is wrong every
 //! frame. A release build leaves the widget out, keeps the rest of the view
-//! and reports a [`DiagnosticKind::Misuse`] diagnostic. The methods that check
+//! and reports a [`DiagnosticKind::Misuse`] diagnostic; two commands with one
+//! shortcut both stay, and only the diagnostic says so. The methods that check
 //! say so under `# Panics`, and the [API stability
 //! policy](https://github.com/glassmere/glassmere/blob/main/docs/api-stability.md)
 //! has the whole rule.
