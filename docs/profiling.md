@@ -31,6 +31,7 @@ cargo run -p glassmere-bench --profile profiling --bin profile -- --list
 | `tree/scroll` | A tree of 100,000 expanded nodes scrolled ten rows. |
 | `editor/type` | A character typed into a 40,000-line document, or erased from it. |
 | `text/wrap-resize` | 40 wrapped paragraphs in a window dragged narrower and wider, with real shaping. |
+| `list/toggle-child-1000`, `list/toggle-child-10000` | One keyed child added to, then removed from, a list of 1,000 or 10,000 labels in columns of a hundred: reconcile of one node. |
 | `render-cpu/full` | The CPU renderer painting the whole form at 1200 by 800. |
 | `render-cpu/damage` | The same scene with one row damaged. |
 | `render-cpu/photo-cold` | A 3 MP photo drawn at thumbnail size by a renderer that has not seen it: the filtering on the render thread. |

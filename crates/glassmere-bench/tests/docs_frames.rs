@@ -2,7 +2,9 @@
 //! frames declare, lay out and paint, on the form the benchmark scenarios
 //! use and on two small applications of their own.
 
-use glassmere_bench::{Change, Form, FormMsg, Outline, Run, SHOWN, Source, Table, WINDOW, part};
+use glassmere_bench::{
+    Change, Form, FormMsg, List, ListMsg, Outline, Run, SHOWN, Source, Table, WINDOW, part,
+};
 use glassmere_core::{
     Action, App, AppDriver, Context, Dirty, Easing, Effects, Event, Label, Length,
     MonospaceMeasurer, NodeId, Style, Transition, Ui,
@@ -45,6 +47,17 @@ fn one_row_changes_the_text_of_one_row_a_frame() {
         let stats = run.frame([FormMsg::Tick]);
         assert_eq!(stats.text_measures, 2, "tick {tick}");
     }
+}
+
+/// A keyed child added to a long list is one node made, and removed from it
+/// one node removed.
+#[test]
+fn a_keyed_child_that_comes_and_goes_is_one_node_made_then_one_removed() {
+    let mut run = Run::new(List::new(1_000), MonospaceMeasurer);
+    let came = run.frame([ListMsg::Toggle]);
+    assert_eq!((came.created, came.removed), (1, 0));
+    let went = run.frame([ListMsg::Toggle]);
+    assert_eq!((went.created, went.removed), (0, 1));
 }
 
 /// A wheel step over a plain scroll area moves every box and declares and

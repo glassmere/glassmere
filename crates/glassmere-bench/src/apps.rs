@@ -1,5 +1,5 @@
 //! The applications whose frames are measured: a form, a table, an outline,
-//! a source editor, a picker, a wall of animated cells and an article. Each
+//! a source editor, a picker, a list, a wall of animated cells and an article. Each
 //! is a small `App`; what is done to it each step is in `scenarios`.
 
 use glassmere_core::{
@@ -441,6 +441,51 @@ impl App for Picker {
                 }
             });
         });
+    }
+}
+
+/// Labels in columns of a hundred, and one more in the first column that
+/// comes and goes: one keyed child added to or removed from a long list.
+pub struct List {
+    labels: usize,
+    extra: bool,
+}
+
+#[derive(Clone)]
+pub enum ListMsg {
+    Toggle,
+}
+
+impl List {
+    #[must_use]
+    pub fn new(labels: usize) -> Self {
+        Self {
+            labels,
+            extra: false,
+        }
+    }
+}
+
+impl App for List {
+    type Message = ListMsg;
+
+    fn update(&mut self, ListMsg::Toggle: ListMsg, _: &mut Effects<'_, ListMsg>) {
+        self.extra = !self.extra;
+    }
+
+    fn view(&self, ui: &mut Ui<'_, ListMsg>) {
+        for group in 0..self.labels.div_ceil(100) {
+            ui.keyed(format!("group-{group}"), |ui| {
+                ui.column(Style::default().width(Length::Px(400.0)), |ui| {
+                    for item in group * 100..((group + 1) * 100).min(self.labels) {
+                        ui.keyed(item.to_string(), |ui| ui.label(format!("Item {item:05}")));
+                    }
+                    if self.extra && group == 0 {
+                        ui.keyed("extra", |ui| ui.label("Temporary row"));
+                    }
+                });
+            });
+        }
     }
 }
 

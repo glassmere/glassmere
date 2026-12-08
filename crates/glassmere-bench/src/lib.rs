@@ -22,8 +22,8 @@ mod scenarios;
 mod steps;
 
 pub use apps::{
-    Article, Change, Form, FormMsg, NODES, Outline, OutlineMsg, Picker, PickerMsg, ROWS, SHOWN,
-    Source, SourceMsg, Table, TableMsg, Wall, WallMsg, part,
+    Article, Change, Form, FormMsg, List, ListMsg, NODES, Outline, OutlineMsg, Picker, PickerMsg,
+    ROWS, SHOWN, Source, SourceMsg, Table, TableMsg, Wall, WallMsg, part,
 };
 pub use harness::{Fingerprint, Run, Step, WINDOW, describe, text_system};
 pub use scenarios::{Scenario, scenarios};

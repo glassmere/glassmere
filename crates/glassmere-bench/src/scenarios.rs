@@ -2,8 +2,8 @@
 //! the applications and steps of the other modules.
 
 use crate::apps::{
-    Article, Change, Form, FormMsg, NODES, Outline, OutlineMsg, Picker, ROWS, SHOWN, Source,
-    SourceMsg, Table, TableMsg, Wall, WallMsg, part,
+    Article, Change, Form, FormMsg, List, ListMsg, NODES, Outline, OutlineMsg, Picker, ROWS, SHOWN,
+    Source, SourceMsg, Table, TableMsg, Wall, WallMsg, part,
 };
 use crate::harness::{Step, WINDOW, frames, text_system};
 use crate::steps::{Paint, Paints, Photo, Shapes, Visit};
@@ -33,10 +33,16 @@ fn form(change: Change) -> Box<dyn Step> {
 /// drives, such as the combo box at `page/pick`.
 #[must_use]
 pub fn scenarios() -> Vec<Scenario> {
-    [form_frames(), form_input(), applications(), rendering()]
-        .into_iter()
-        .flatten()
-        .collect()
+    [
+        form_frames(),
+        form_input(),
+        applications(),
+        lists(),
+        rendering(),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
 }
 
 /// The form declared again, changed in every way and resized.
@@ -281,6 +287,27 @@ fn applications() -> Vec<Scenario> {
                     run.frame([]);
                 })
             },
+        },
+    ]
+}
+
+/// One keyed child added to a long list and removed again.
+fn lists() -> Vec<Scenario> {
+    fn toggle_child(labels: usize) -> Box<dyn Step> {
+        frames(List::new(labels), MonospaceMeasurer, |run| {
+            run.frame([ListMsg::Toggle]);
+        })
+    }
+    vec![
+        Scenario {
+            name: "list/toggle-child-1000",
+            about: "one keyed child added to, then removed from, a list of 1,000 labels",
+            build: || toggle_child(1_000),
+        },
+        Scenario {
+            name: "list/toggle-child-10000",
+            about: "the same among 10,000 labels",
+            build: || toggle_child(10_000),
         },
     ]
 }
