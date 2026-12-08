@@ -12,6 +12,7 @@ fn the_range_is_open_by_default_and_a_max_below_the_min_is_raised_to_it() {
     );
     assert_eq!(options.constrain(-1e12), -1e12);
     assert_eq!(options.constrain(1e12), 1e12);
+    assert_eq!(options.constrain(1e300), 1e300);
     let options = NumberOptions::default().range(5.0, 1.0);
     assert_eq!((options.min, options.max), (5.0, 5.0));
     let options = NumberOptions::default().range(-2.0, 7.0);

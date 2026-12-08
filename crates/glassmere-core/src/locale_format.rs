@@ -51,6 +51,7 @@ impl Date {
         }
     }
 
+    /// The first day of this date's month.
     #[doc(hidden)]
     #[must_use]
     pub fn first_of_month(self) -> Date {

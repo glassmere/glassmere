@@ -88,6 +88,9 @@ An entry marked (breaking) needs an edit in code that compiled against 0.1.9, an
 - `Ui::style_warning(message)`: reports a problem with a style that came from outside the program, such as a value in a markup file, through `Context::style_warnings`, which only unknown class names reached before. The list keeps each text once and at most 64.
 - `Style::is_property(name)`: whether `Style::set_property` knows a property name, whatever the value.
 - The stylesheet reference is public: the `StyleSheet` documentation lists every property `parse` and `Style::set_property` accept, and a test keeps it in step with the parser.
+- `Command::shortcut`, `Command::enabled` and `Command::while_editing`, builders for the fields that had none, so a command is built without struct update or a positional `None`. The `application` and `ide` examples use them.
+- `TreeModel::expand_many(ids)`: opens a saved set of rows and works the visible rows out once, where `set_expanded` for each does it every time (k open rows cost k passes over the tree). The `ide` example uses it.
+- `Theme::is_dark()`: whether a theme is dark, by the luma of its `window`, for what has to follow the theme and is not a token (a syntax highlighter's colours). The window's menu bar and the `editor`, `ide`, `dashboard` and `richtext` examples use it.
 
 ### Changed
 
@@ -250,6 +253,14 @@ Everything under this heading is breaking. [MIGRATION.md](MIGRATION.md), section
 - The inspector's details panel lists the rest of the node's style that differs from the default (margin, border, opacity, z-index, hidden, offset, transform, cursor and the like); it showed 29 of the 70 fields, and none of those that tell why a box is where it is.
 - The `bench` example, which makes the table of `docs/performance.md`, moved from `glassmere-core` to `glassmere-bench` (`cargo run -p glassmere-bench --example bench --release`) and runs on the benchmark crate's table, outline, source and wall apps, which it had written a second time; its phases and counters are the same. It warns on a debug build.
 - `LiveMarkup` says so over the view when its file is not UTF-8 text (a UTF-16 save from Notepad or PowerShell), and keeps the last good version; it showed nothing new and no message.
+- `Theme::contrast_issues` also checks the focus ring on popups and rows, the toast marks `success`, `warning` and `danger` on a popup (3:1), `danger` as a form error message on the window and surfaces, and `text-muted` on a control (4.5:1). A custom theme that passed before can report these now.
+- `ToastSender::send` keeps at most 256 toasts waiting for the window and drops the oldest past that, where a worker that sent faster than the window took them grew the list without bound. Its documentation says the wake function runs on the sending thread.
+- A looping animation (a spinner, a pulse) counted its cycles in `f32`, so after a few days of running it moved in steps of a quarter cycle or worse. It counts them in `f64`.
+- A message argument made from an `f32` shows its shortest form: `0.1_f32` was written `0.10000000149011612`. The docs of `MessageArg::Number` say that an integer past 2^53 is not held exactly.
+- A grid `areas` template of 65,535 or more rows or columns is an error (it wrapped the `u16` the layout engine counts in and gave a wrong grid). `Style::set_property` leaves the style as it was when it fails; `hover.background` with a bad colour left an empty set of state paints behind.
+- `NumberOptions::constrain` returns a finite number for a finite one on an option with no maximum; past about 1.8e299 it returned infinity, as it rounded to nine decimals by scaling up first.
+- A dock layout read from text with a window id of 2^64 - 1 no longer panics (a debug build) or reuses id 0 (a release build) when a panel is moved to a new window; `DockLayout::move_panel` returns false and changes nothing.
+- The winit host sets the input method purpose to password while a password field has the keyboard, so that an input method does not learn or suggest from it. Only Wayland acts on the purpose; winit ignores it on Windows, X11 and macOS.
 - `TextDocument` and `RichDocument` keep their undo steps within 64 MiB as well as within 1,000 and 300 steps. A few large replacements, or a large rich document, could take gigabytes of history; the newest step is always kept.
 - `Path::from_svg_data` takes time in proportion to the data. Each arc walked the whole path to find its start, so a path of many arcs was quadratic.
 - `Motion::Lines(isize::MAX)` moves to the end of the document and `Motion::Lines(isize::MIN)` to its start; from below the first line the first panicked in a debug build and went to the start in a release build.

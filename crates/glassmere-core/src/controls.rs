@@ -255,9 +255,14 @@ impl NumberOptions {
         // Not `clamp`, which panics when `min` is above `max` or either is
         // NaN: the fields are public. The lower bound wins, as in `range`,
         // and a NaN bound leaves that side open.
-        ((snapped * scale).round() / scale)
-            .min(self.max)
-            .max(self.min)
+        let rounded = (snapped * scale).round() / scale;
+        // A number too large to scale has no decimals left to round.
+        let rounded = if rounded.is_finite() {
+            rounded
+        } else {
+            snapped
+        };
+        rounded.min(self.max).max(self.min)
     }
 
     /// Plain notation: no grouping and a decimal point. Widgets show numbers

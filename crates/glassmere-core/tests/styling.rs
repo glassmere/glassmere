@@ -1166,6 +1166,35 @@ fn style_warnings_from_a_view_are_kept_once_and_in_a_bounded_list() {
 }
 
 #[test]
+fn a_property_that_fails_leaves_the_style_as_it_was() {
+    for (name, value) in [
+        ("hover.background", "not-a-colour"),
+        ("pressed.translate", "x"),
+    ] {
+        let mut style = Style::default().padding(7.0);
+        let before = style.clone();
+        assert!(style.set_property(name, value).is_err(), "{name}");
+        assert_eq!(style, before, "{name}");
+    }
+}
+
+#[test]
+fn an_areas_template_with_65536_columns_is_an_error_not_a_wrapped_layout() {
+    let row = vec!["."; 65_536].join(" ");
+    let error = Style::default()
+        .set_property("areas", &format!("\"{row}\""))
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("too many"), "{error}");
+    let almost = vec!["."; 65_534].join(" ");
+    assert!(
+        Style::default()
+            .set_property("areas", &format!("\"{almost}\""))
+            .is_ok()
+    );
+}
+
+#[test]
 fn is_property_knows_the_names_set_property_accepts_whatever_the_value() {
     for name in [
         "width",
