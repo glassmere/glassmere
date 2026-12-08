@@ -61,7 +61,7 @@ pub use collapsible::Collapsible;
 pub use color::{ColorPicker, DEFAULT_SWATCHES};
 pub use progress::Progress;
 pub use radio::Radio;
-pub use slider::RangeSlider;
+pub use slider::{RangeSlider, Slider};
 pub use spinner::Spinner;
 pub use switch::Switch;
 pub use time::TimeInput;
@@ -260,6 +260,18 @@ pub trait UiWidgets<'a, M> {
         on_change: impl Fn(f64) -> M + 'static,
     ) -> Response<'a>;
 
+    /// [`slider`](Self::slider) with a style of your own, for a track that is
+    /// not 280 by 64 pixels: `Slider::new("Volume").style(..)`.
+    #[track_caller]
+    fn slider_with(
+        &mut self,
+        slider: impl Into<Slider>,
+        value: f64,
+        range: RangeInclusive<f64>,
+        step: f64,
+        on_change: impl Fn(f64) -> M + 'static,
+    ) -> Response<'a>;
+
     /// A busy indicator: dots that turn while the work goes on, still when
     /// motion is reduced. It is read as a progress bar without a value.
     #[track_caller]
@@ -426,6 +438,18 @@ impl<'a, M: 'static> UiWidgets<'a, M> for Ui<'a, M> {
         on_change: impl Fn(f64) -> M + 'static,
     ) -> Response<'a> {
         slider::slider(self, label, value, range, step, on_change)
+    }
+
+    #[track_caller]
+    fn slider_with(
+        &mut self,
+        slider: impl Into<Slider>,
+        value: f64,
+        range: RangeInclusive<f64>,
+        step: f64,
+        on_change: impl Fn(f64) -> M + 'static,
+    ) -> Response<'a> {
+        slider::slider_with(self, slider, value, range, step, on_change)
     }
 
     #[track_caller]

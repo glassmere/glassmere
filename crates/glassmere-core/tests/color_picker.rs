@@ -4,7 +4,7 @@
 mod support;
 
 use glassmere_core::app::Action as Msg;
-use glassmere_core::{Action, Event, Role, TextEdit, Ui};
+use glassmere_core::{Action, Event, Length, Role, Style, TextEdit, Ui};
 use glassmere_scene::{Color, Size};
 use glassmere_widgets::{ColorPicker, UiWidgets};
 use support::{Driven, center, click, on};
@@ -80,6 +80,39 @@ fn the_parts_are_named_and_show_the_colour() {
     let swatch = node(&app, &["picker", "$swatches", "0"]);
     assert_eq!(swatch.semantics.role, Role::Button);
     assert_eq!(swatch.semantics.label, "#0000ff");
+}
+
+#[test]
+fn a_style_replaces_the_width_and_gap_of_the_default_column() {
+    let gap = |app: &Driven<State>| {
+        let (swatches, sliders) = (
+            node(app, &["picker", "$swatches"]).bounds,
+            node(app, &["picker", "$hue"]).bounds,
+        );
+        sliders.y - (swatches.y + swatches.height)
+    };
+    let app = Driven::new(ROOT, State::default(), view);
+    assert_eq!(node(&app, &["picker"]).bounds.width, 280.0);
+    assert_eq!(gap(&app), 8.0);
+
+    let styled = Driven::new(ROOT, State::default(), |state: &State, ui| {
+        ui.keyed("picker", |ui| {
+            ui.color_picker(
+                ColorPicker::new("Accent")
+                    .alpha(true)
+                    .swatches([Color::rgb(0, 0, 255)])
+                    .style(Style {
+                        width: Length::Px(200.0),
+                        gap: 2.0,
+                        ..Style::default()
+                    }),
+                state.color,
+                on(|s: &mut State, color| s.color = color),
+            );
+        });
+    });
+    assert_eq!(node(&styled, &["picker"]).bounds.width, 200.0);
+    assert_eq!(gap(&styled), 2.0);
 }
 
 #[test]
@@ -201,6 +234,43 @@ fn the_swatch_button_opens_the_picker_in_a_popover() {
     });
     app.frame();
     assert!(!app.state().open);
+}
+
+#[test]
+fn a_styled_pickers_popover_is_as_wide_as_its_column_and_the_padding() {
+    let popover_width = |picker: ColorPicker| {
+        let view = move |state: &State, ui: &mut Ui<'_, Msg<State>>| {
+            ui.keyed("button", |ui| {
+                ui.color_button(
+                    picker.clone(),
+                    state.color,
+                    true,
+                    on(|s: &mut State, open| s.open = open),
+                    on(|s: &mut State, color| s.color = color),
+                )
+            });
+        };
+        let app = Driven::new(ROOT, State::default(), view);
+        let hue = app
+            .context
+            .snapshots()
+            .into_iter()
+            .find(|node| node.semantics.label == "Hue")
+            .expect("the picker is open");
+        let column = app.context.node(hue.parent.unwrap()).unwrap();
+        app.context
+            .node(column.parent.unwrap())
+            .unwrap()
+            .bounds
+            .width
+    };
+    assert_eq!(popover_width(ColorPicker::new("Accent")), 304.0);
+    let narrow = ColorPicker::new("Accent").style(Style {
+        width: Length::Px(200.0),
+        gap: 8.0,
+        ..Style::default()
+    });
+    assert_eq!(popover_width(narrow), 224.0);
 }
 
 #[test]

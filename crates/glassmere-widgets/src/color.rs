@@ -48,6 +48,7 @@ pub struct ColorPicker {
     label: String,
     alpha: bool,
     swatches: Vec<Color>,
+    style: Option<Style>,
 }
 
 impl Default for ColorPicker {
@@ -56,6 +57,7 @@ impl Default for ColorPicker {
             label: String::new(),
             alpha: false,
             swatches: DEFAULT_SWATCHES.to_vec(),
+            style: None,
         }
     }
 }
@@ -82,6 +84,17 @@ impl ColorPicker {
     /// [`DEFAULT_SWATCHES`]; none leaves the row out.
     pub fn swatches(mut self, swatches: impl IntoIterator<Item = Color>) -> Self {
         self.swatches = swatches.into_iter().collect();
+        self
+    }
+
+    /// Replaces the default style of the picker's column, which is 280
+    /// pixels wide with a gap of 8. Its text is the theme's unless the style
+    /// has a `foreground`. The sliders and the hex field keep their own
+    /// sizes, so a width past 280 leaves them at 280, and in a
+    /// [`color_button`](crate::UiWidgets::color_button) a pixel width sets the
+    /// popover's.
+    pub fn style(mut self, style: Style) -> Self {
+        self.style = Some(style);
         self
     }
 }
@@ -137,7 +150,7 @@ pub(crate) fn color_picker<M: 'static>(
     color: Color,
     on_change: impl Fn(Color) -> M + 'static,
 ) {
-    let picker = picker.into();
+    let mut picker = picker.into();
     let color = if picker.alpha {
         color
     } else {
@@ -161,13 +174,13 @@ pub(crate) fn color_picker<M: 'static>(
     let on: Rc<dyn Fn(Color) -> M> = Rc::new(on_change);
     let ink = ui.theme().text;
     let alpha = color.3;
-    // Its text is the theme's, whatever the text around it is coloured.
-    let column = Style {
+    let mut column = picker.style.take().unwrap_or_else(|| Style {
         width: Length::Px(280.0),
         gap: 8.0,
-        foreground: Some(ink),
         ..Style::default()
-    };
+    });
+    // Its text is the theme's, whatever the text around it is coloured.
+    column.foreground.get_or_insert(ink);
     let label = picker.label.clone();
     ui.group(key, Kind::Column, column, |ui| {
         if !picker.swatches.is_empty() {
@@ -380,8 +393,12 @@ pub(crate) fn color_button<'a, M: 'static>(
         format!("{} {}", picker.label, color.hex())
     };
     ui.tooltip(name);
+    // The picker's 280 pixels and the popover's padding of 12 on each side.
     let options = PopoverOptions {
-        width: Length::Px(304.0),
+        width: match picker.style.as_ref().map(|style| style.width) {
+            Some(Length::Px(width)) => Length::Px(width + 24.0),
+            _ => Length::Px(304.0),
+        },
         ..PopoverOptions::default()
     };
     ui.popover(open, options, on_open, |ui| {

@@ -15,6 +15,49 @@ use glassmere_core::kernel::{
 use glassmere_core::{Length, NumericValue, Response, Style, Ui};
 use glassmere_scene::{Primitive, Rect, Scene};
 
+/// A slider. `ui.slider("Volume", value, range, step, Msg::Volume)` is
+/// [`UiWidgets::slider_with`](crate::UiWidgets::slider_with) with
+/// `Slider::new("Volume")`. The label names the slider and is written with
+/// its value.
+#[derive(Clone, Debug, Default)]
+#[must_use]
+pub struct Slider {
+    label: String,
+    style: Option<Style>,
+}
+
+impl Slider {
+    /// A slider with a label.
+    pub fn new(label: impl Into<String>) -> Self {
+        Self {
+            label: label.into(),
+            style: None,
+        }
+    }
+
+    /// Replaces the default style: 280 by 64 pixels, narrower in a narrower
+    /// box, with a padding of 10 around the label and the track.
+    pub fn style(mut self, style: Style) -> Self {
+        self.style = Some(style);
+        self
+    }
+}
+
+from_text!(Slider);
+
+/// The style of a slider that has none of its own.
+fn track_style() -> Style {
+    Style {
+        width: Length::Px(280.0),
+        // A narrower box takes the track with it, rather than
+        // cutting off its end and the thumb there.
+        max_width: Length::Percent(1.0),
+        height: Length::Px(64.0),
+        padding: 10.0,
+        ..Style::button()
+    }
+}
+
 /// A slider with two thumbs. `ui.range_slider("Price", low..=high, range,
 /// step, Msg::Price)` is the short form of `RangeSlider::new("Price")`; the
 /// label is written above the track, and names each thumb as "Price minimum"
@@ -56,27 +99,32 @@ pub(crate) fn slider<'a, M: 'static>(
     step: f64,
     on_change: impl Fn(f64) -> M + 'static,
 ) -> Response<'a> {
+    slider_with(ui, Slider::new(label), value, range, step, on_change)
+}
+
+#[track_caller]
+pub(crate) fn slider_with<'a, M: 'static>(
+    ui: &mut Ui<'a, M>,
+    slider: impl Into<Slider>,
+    value: f64,
+    range: RangeInclusive<f64>,
+    step: f64,
+    on_change: impl Fn(f64) -> M + 'static,
+) -> Response<'a> {
     let (min, max) = (*range.start(), *range.end());
     if !(min.is_finite() && max.is_finite() && min < max && step.is_finite() && step > 0.0) {
         ui.misuse("slider requires finite ordered bounds and a positive step".to_owned());
         return Response::default();
     }
+    let slider = slider.into();
     let key = ui.next_key();
-    let label = label.into();
+    let label = slider.label;
     let value = slider_value(value, min, max, step);
     let response = ui.control(
         key,
         Kind::Slider,
         format!("{label}: {value:.0$}", step_decimals(step)),
-        Style {
-            width: Length::Px(280.0),
-            // A narrower box takes the track with it, rather than
-            // cutting off its end and the thumb there.
-            max_width: Length::Percent(1.0),
-            height: Length::Px(64.0),
-            padding: 10.0,
-            ..Style::button()
-        },
+        slider.style.unwrap_or_else(track_style),
         Control::Widget(Box::new(SliderWidget {
             label,
             value,
@@ -123,13 +171,7 @@ pub(crate) fn range_slider<'a, M: 'static>(
                 slider.label
             )
         },
-        style: slider.style.unwrap_or(Style {
-            width: Length::Px(280.0),
-            max_width: Length::Percent(1.0),
-            height: Length::Px(64.0),
-            padding: 10.0,
-            ..Style::button()
-        }),
+        style: slider.style.unwrap_or_else(track_style),
         enabled: ui.enabled,
         control: Control::RangeSlider {
             label: slider.label.clone(),
