@@ -169,14 +169,14 @@ fn capture_and_paths() {
     });
     let model = InspectorModel::capture(&context, "Target", TARGET, &Recorder::new(1));
     assert_eq!((model.title.as_str(), model.size), ("Target", TARGET));
-    assert_eq!(model.export_path, None);
+    assert_eq!(model.export, None);
     assert_eq!(model.viewport, Size::new(760.0, 820.0));
     assert_eq!(model.root, context.root());
-    assert_eq!(model.nodes[0].snapshot.id, model.root);
-    let depths: Vec<usize> = model.nodes.iter().map(|node| node.depth).collect();
+    assert_eq!(model.nodes()[0].snapshot.id, model.root);
+    let depths: Vec<usize> = model.nodes().iter().map(|node| node.depth).collect();
     assert_eq!(depths, [0, 1, 2]);
     assert_eq!(model.path(model.root), "");
-    let label = model.nodes[2].snapshot.id;
+    let label = model.nodes()[2].snapshot.id;
     let path = model.path(label);
     assert!(path.starts_with("page/"), "{path}");
     assert!(path.contains("docs_devtools.rs:"), "{path}");

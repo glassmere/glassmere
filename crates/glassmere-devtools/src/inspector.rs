@@ -15,7 +15,7 @@ use tabs::{diagnostics_tab, gpu_tab, scene_tab, state_tab};
 #[non_exhaustive]
 pub struct InspectorResponse {
     /// Write [`Recorder::csv`](crate::Recorder::csv) to a file and report the result in
-    /// [`InspectorModel::export_path`].
+    /// [`InspectorModel::export`].
     pub export_csv: bool,
     /// A node of the inspected window to give keyboard focus.
     pub focus: Option<NodeId>,
@@ -207,7 +207,7 @@ impl Inspector {
                     model.title,
                     model.size.width,
                     model.size.height,
-                    model.nodes.len(),
+                    model.nodes().len(),
                     model.frames.last().map_or(0, |frame| frame.stats.frame)
                 );
                 ui.keyed("title", |ui| {
@@ -305,7 +305,7 @@ impl Inspector {
             }
         }
         if self.show_repaints {
-            for node in &model.nodes {
+            for node in model.nodes() {
                 if node.details.painted && node.snapshot.id != model.root {
                     outline(
                         &mut out,

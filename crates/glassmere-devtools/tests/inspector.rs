@@ -1,7 +1,7 @@
 mod support;
 
 use glassmere_core::{Action, Context, Dirty, Event, Key, Length, MonospaceMeasurer, Store, Style};
-use glassmere_devtools::{Inspector, InspectorModel, InspectorMsg, Recorder, Tab};
+use glassmere_devtools::{ExportStatus, Inspector, InspectorModel, InspectorMsg, Recorder, Tab};
 use glassmere_scene::Size;
 use std::time::Duration;
 use support::Shown;
@@ -40,7 +40,7 @@ fn model_captures_paths_depths_last_changes_and_history() {
     recorder.event(1, "PointerMoved".into(), true);
     declare(&mut context, &mut recorder, "Hello!");
     let model = InspectorModel::capture(&context, "Target", TARGET, &recorder);
-    assert_eq!(model.nodes.len(), 4);
+    assert_eq!(model.nodes().len(), 4);
     let save = context.find(&["page", "save"]).unwrap();
     let title = context.find(&["page", "title"]).unwrap();
     assert_eq!(model.path(save), "page/save");
@@ -307,12 +307,12 @@ fn the_events_tab_follows_the_newest_event_in_its_own_row_style() {
 /// the error.
 #[test]
 fn the_frames_tab_reports_a_written_export_and_a_failed_one_in_words() {
-    fn shown_with(export: &str) -> Vec<String> {
+    fn shown_with(export: ExportStatus) -> Vec<String> {
         let mut context = Context::new();
         let recorder = Recorder::new(8);
         declare(&mut context, &mut Recorder::new(8), "Hello");
         let mut model = InspectorModel::capture(&context, "Target", TARGET, &recorder);
-        model.export_path = Some(export.to_owned());
+        model.export = Some(export);
         let mut shown = Shown::new(Inspector::showing(Tab::Frames), model);
         shown.frame();
         shown
@@ -323,10 +323,10 @@ fn the_frames_tab_reports_a_written_export_and_a_failed_one_in_words() {
             .collect()
     }
 
-    let written = shown_with("/tmp/frames.csv");
+    let written = shown_with(ExportStatus::Written("/tmp/frames.csv".into()));
     assert!(written.contains(&"Written to /tmp/frames.csv".to_owned()));
 
-    let failed = shown_with("failed: permission denied");
+    let failed = shown_with(ExportStatus::Failed("permission denied".into()));
     assert!(failed.contains(&"Export failed: permission denied".to_owned()));
     assert!(!failed.iter().any(|label| label.starts_with("Written to")));
 }

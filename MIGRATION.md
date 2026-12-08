@@ -29,6 +29,7 @@ Then `cargo check` and look the compiler's message up in this table.
 | `no method named switch` (or `radio`, `progress`, `spinner`, `collapsible`, `checkbox`, `slider`, `range_slider`, `color_picker`, `color_button`, `calendar`, `date_picker`, `date_input`, `time_input`) `found for mutable reference &mut Ui`, with a note that `UiWidgets` is implemented but not in scope | [10](#10-widgets-are-methods-of-uiwidgets) |
 | `expected value, found struct variant Event::PointerDown` (or `PointerUp`, `PointerMoved`, `Scroll`), `no variant named PointerDownWithShift`, ``missing field `modifiers` in initializer of `Event` ``, `expected unit struct, unit variant or constant, found struct variant`, or `expected tuple struct or tuple variant, found struct variant UiEvent::PointerDown` | [12](#12-pointer-events-carry-the-button-and-the-modifiers) |
 | `mismatched types`, expected `Box<dyn Error>`, found `RunError`, or expected `String`, found `CoreError`, `ImageError` or `IcuError` | [11](#11-fallible-calls-return-error-types) |
+| `no field export_path on type InspectorModel`, or `field nodes of struct InspectorModel is private` | [13](#13-the-inspectors-model-keeps-its-node-list-private) |
 | Nothing: a test or a screenshot differs | [7](#7-behaviour-that-changed-without-an-error) |
 
 ## 1. `match` on an enum needs a `_` arm
@@ -322,6 +323,16 @@ let clicked = match heard {
 ```
 
 Nothing but the primary button presses, focuses or clicks a widget, as before. What changed is who hears the others: the winit host now sends the middle button, Back, Forward and the secondary button as presses and releases that reach event areas and widgets of your own (`Event::ContextMenu` follows the secondary release as it did). A handler that matched `PointerDown { .. }` or `PointerUp { .. }` without a button now reacts to a middle click, so give it `button: PointerButton::Primary`. `Event::Scroll { delta_x, delta_y }` is `Event::scroll(delta_x, delta_y)` or takes a `modifiers` field. `Harness::click_with(id, button, modifiers)` clicks with a button and modifiers in a test.
+## 13. The inspector's model keeps its node list private
+
+`InspectorModel::nodes` is read through `InspectorModel::nodes()`, so that nothing can change the list out of step with the lookup behind `InspectorModel::node`. `InspectorModel::export_path`, a `String` that began with `failed: ` when the export failed, is `InspectorModel::export`, an `Option<ExportStatus>`: `Written(PathBuf)` or `Failed(String)`. A host or a test that reads or sets either changes; the inspector itself does not.
+
+```rust
+// 0.1.9: model.nodes.len() and model.export_path = Some("failed: disk full".into())
+let count = model.nodes().len();
+model.export = Some(ExportStatus::Failed("disk full".into()));
+```
+
 ## What 0.2 left alone
 
 `Style::default()` still has a 12 px `gap` and a `shrink` of 0. The notes of 0.1.9 said that changing them waited for 0.2.0, and they were not changed: every row and column you wrote is laid out with them, and other values would have moved them all without a compile error. There is nothing to do. For a container that should behave as `display: flex` does in a browser, start from `Style::web()`, which has `gap` 0, `shrink` 1 and stretching `align_items`; [Coming from the web](docs/from-the-web.md) lists the other defaults that differ.
