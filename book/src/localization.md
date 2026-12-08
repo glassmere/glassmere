@@ -72,4 +72,4 @@ It adds roughly a megabyte of compiled data, which is why it is opt-in. The wind
 
 `examples/localization.rs` switches language at run time, and `examples/dates.rs` does the same for a calendar and date picker.
 
-Next: [where to go next](next.md).
+Next: [shipping](shipping.md).

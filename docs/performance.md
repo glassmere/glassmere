@@ -44,6 +44,12 @@ A frame with no input declares nothing: the example's `still` phases (table, tre
 
 Two things to read out of that table. First, size costs nothing that is not on screen: a million rows and a hundred thousand nodes declare a few hundred elements, because only the viewport is realized. Second, the one slow case is the tree's collapse, and the work in it is `TreeModel::set_expanded`, which `update` calls and which rebuilds the visible order over the 100,000 nodes, not the declaration of 131 elements.
 
+### A frame's budget
+
+The time between two frames is 1000 ms divided by the refresh rate: 16.7 ms at 60 Hz, 8.3 ms at 120 Hz and 6.9 ms at 144 Hz. The desktop host presents with `PresentMode::Fifo`, in step with the display, so a frame that takes longer than that interval is shown a refresh late. Everything has to fit in it: `App::update` for the batch (application code, which no phase below includes), then `FrameStats::declare`, `layout` and `paint`, then the renderer. `shaping` is the part of those three spent in the text measurer, so it is not added again. The Frames tab shows the same split per frame, with the render time beside it.
+
+Read against the table above, whose frames are `update` and the kernel's phases with no renderer: the 1.4 ms of the table that jumps to a random row is 8% of a 60 Hz interval and 17% of a 120 Hz one, and the 6.0 ms of the tree's collapse is 36% and 72% of them. The numbers are those of one machine, so take the share from your own run ([profiling](profiling.md)), not from this page. When a frame goes over, the largest of declare, layout, paint and render says which row of the table of phases to read.
+
 ## Startup
 
 `GLASSMERE_STARTUP=1` makes the desktop host print a line `GLASSMERE_STARTUP <step>_ms=<time>` for each step of startup, with the time since `run` was called. A release build of the counter example on that machine:
