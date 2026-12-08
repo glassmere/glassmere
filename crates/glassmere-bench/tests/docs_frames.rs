@@ -4,6 +4,7 @@
 
 use glassmere_bench::{
     Change, Form, FormMsg, List, ListMsg, Outline, Run, SHOWN, Source, Table, WINDOW, part,
+    scenarios,
 };
 use glassmere_core::{
     Action, App, AppDriver, Context, Dirty, Easing, Effects, Event, Label, Length,
@@ -138,6 +139,22 @@ fn the_table_the_tree_and_the_source_open_declaring_and_then_idle() {
     opens_declaring_then_idles(Table::new());
     opens_declaring_then_idles(Outline::with_nodes(1_000));
     opens_declaring_then_idles(Source::new(1_000));
+}
+
+/// The scenarios that send input assert, in a debug build, that each step of
+/// it reached a widget; `cargo bench` runs a scenario once in a test, so this
+/// takes two cycles of each.
+#[test]
+fn every_input_of_the_interaction_scenarios_reaches_a_widget() {
+    for scenario in scenarios()
+        .into_iter()
+        .filter(|scenario| ["form/interact", "combo/navigate"].contains(&scenario.name))
+    {
+        let mut built = (scenario.build)();
+        for _ in 0..12 {
+            built.step();
+        }
+    }
 }
 
 struct Wall {
