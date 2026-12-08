@@ -11,6 +11,15 @@ readme = "README.md"
 description = "The built-in widgets of glassmere, as methods on its Ui through the UiWidgets trait."
 keywords = ["gui", "ui", "widgets"]
 categories = ["gui"]
+# These tests include the core's `tests/support`, which a package does not have.
+exclude = [
+    "tests/calendar_widget.rs",
+    "tests/color_picker.rs",
+    "tests/date_picker.rs",
+    "tests/radio_reselect.rs",
+    "tests/typed_dates.rs",
+    "tests/widget_styles.rs",
+]
 
 [package.metadata.docs.rs]
 all-features = true

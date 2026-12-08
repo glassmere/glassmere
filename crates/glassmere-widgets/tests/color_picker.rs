@@ -1,6 +1,7 @@
 //! The colour picker: swatches, sliders and the hex field send colours,
 //! the hex field keeps half-typed text, a grey keeps the hue it came from,
 //! and the swatch button opens the picker in a popover.
+#[path = "../../glassmere-core/tests/support/mod.rs"]
 mod support;
 
 use glassmere_core::app::Action as Msg;

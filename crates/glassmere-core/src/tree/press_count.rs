@@ -1,5 +1,5 @@
-//! Which press of a quick row of presses a press is: the rule that text areas
-//! and rich editors each keep a copy of.
+//! Which press of a quick row of presses a press is: the rule that selectable
+//! labels, text areas and rich editors share.
 
 use super::NodeId;
 use core::time::Duration;
