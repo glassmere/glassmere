@@ -12,7 +12,7 @@ UPDATE_SNAPSHOTS=1 cargo test -p glassmere --test api
 
 The diff is then part of the change, to be read and explained. Anything that appears there is public, except what is marked `#[doc(hidden)]` or sits in a hidden module; anything else is not, whatever its visibility says.
 
-Hidden items are what the framework's own crates share, and promise an application nothing. Cargo may still pair one crate with a later patch of another, so a hidden item that another crate uses changes only with the minor version. `cargo semver-checks` does not look at them, so the snapshot's diff is where to notice.
+Hidden items are what the framework's own crates share, and promise an application nothing. The snapshot records the hidden modules too (`kernel::` in `glassmere-core`, `filter::` in `glassmere-scene`), because `cargo semver-checks` does not look at them and their diff is where to notice. Cargo may still pair one crate with a later patch of another, so a hidden item that another crate uses changes only with the minor version.
 
 ## Tiers
 
@@ -20,6 +20,7 @@ Hidden items are what the framework's own crates share, and promise an applicati
 | --- | --- | --- |
 | Application surface | `glassmere`: `Ui`, `Style`, `AppOptions`, the controls, the models, `Command`, `Clip`, `Tasks`, `Store`, `CustomWidget` and the types they take. | Additive changes at any time. A breaking one needs a minor version and an entry in the release notes, after a release that deprecates it. |
 | Host surface | `Context`, `Event`, `FrameStats`, the renderers, `glassmere-winit`. What a host or a test harness calls, not an application. | The same promise, but it moves more often: this is where new platform work lands. |
+| Kernel seam | `glassmere_core::kernel` (the elements, controls and `WidgetKind` hooks that `glassmere-widgets` is built on) and `glassmere_scene::filter`. Hidden, though recorded in the snapshot. | Not a stable API: it changes with the kernel, and an application does not use it. The crates that share it are released together, so `glassmere-widgets` needs the same version of `glassmere-core`; Cargo's `0.2` requirement does not enforce that. |
 | Internals | Anything not in the snapshot. Module paths, field order, private types. | Change without notice. An application that reaches one is not supported. |
 
 ## Versioning

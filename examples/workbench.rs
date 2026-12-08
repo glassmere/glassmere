@@ -1,3 +1,7 @@
+//! The architecture workbench: `Component`s with state of their own, an event
+//! area, a widget the application paints, and a worker thread that sends
+//! messages through a `MessageSender`.
+//! Run it with `cargo run -p glassmere-examples --example workbench`.
 #![expect(clippy::print_stdout, reason = "an example reports on standard output")]
 use glassmere::{
     App, AppOptions, Button, Color, Component, CustomWidget, Effects, EventArea, Label, Length,
@@ -100,7 +104,7 @@ impl App for Workbench {
             height: Length::Px(240.0),
             padding: 8.0,
             gap: 4.0,
-            background: Some(Color::rgb(24, 35, 49)),
+            background: Some(ui.theme().surface),
             ..Style::default()
         };
         let row_button = Style {
