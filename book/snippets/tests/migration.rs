@@ -7,7 +7,7 @@
 )]
 
 use glassmere::devtools::{ExportStatus, InspectorModel};
-use glassmere::kernel::{Control, Element, Kind, WidgetKind};
+use glassmere::kernel::{Control, Element, Kind, MARK, WidgetFlags, WidgetKind};
 use glassmere::render::{RenderFrame, RenderResult, Renderer, wgpu};
 use glassmere::{
     App, AppOptions, Button, Cap, CellValue, Color, CoreError, CustomWidget, Dash, Effects, Event,
@@ -282,6 +282,40 @@ fn meter<M: 'static>(ui: &mut Ui<'_, M>) {
         // Before: `Element::new(key, Kind::Progress)`
         ..Element::new(key, Kind::Widget)
     });
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Tick(bool);
+
+impl WidgetKind for Tick {
+    fn name(&self) -> &'static str {
+        "Tick"
+    }
+
+    // A pressed role is all it takes for a click, Enter and Space to activate it.
+    fn role(&self) -> Option<Role> {
+        Some(Role::Checkbox)
+    }
+
+    fn checked(&self) -> Option<bool> {
+        Some(self.0)
+    }
+
+    // A stop of the Tab order, as `Kind::Checkbox` was.
+    fn focus_stop(&self) -> bool {
+        true
+    }
+
+    // Its text is measured and placed as a label's, and a form field around it
+    // gives it the field's label, help and error.
+    fn flags(&self) -> WidgetFlags {
+        WidgetFlags::TEXT_LEAF | WidgetFlags::TAKES_VALUE
+    }
+
+    // The room before the text, where the box is drawn: the box and the gap.
+    fn lead(&self) -> f32 {
+        MARK + 10.0
+    }
 }
 // ANCHOR_END: kernel_widget
 

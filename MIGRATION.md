@@ -33,7 +33,7 @@ Then `cargo check` and look the compiler's message up in this table.
 | `this method takes 1 argument but 9 arguments were supplied` on `render_cached` | [14](#14-render_cached-takes-a-renderframe) |
 | `no field export_path on type InspectorModel`, or `field nodes of struct InspectorModel is private` | [15](#15-the-inspectors-model-keeps-its-node-list-private) |
 | ``variant `Event::KeyDown` has no field named `shift` ``, ``variant `KeyDown` does not have a field named `shift` ``, or ``missing field `modifiers` in initializer of `Event` `` on a `KeyDown` | [16](#16-keydown-carries-the-modifiers) |
-| ``no variant, associated function, or constant named `Progress` found for enum `Kind` `` (or `Spinner`) | [17](#17-the-hidden-kernel-and-the-built-in-widgets-on-kindwidget) |
+| ``no variant, associated function, or constant named `Progress` found for enum `Kind` `` (or `Spinner`, `Checkbox`) | [17](#17-the-hidden-kernel-and-the-built-in-widgets-on-kindwidget) |
 | Nothing: a test or a screenshot differs | [7](#7-behaviour-that-changed-without-an-error) |
 
 ## 1. `match` on an enum needs a `_` arm
@@ -402,7 +402,9 @@ let shifted = matches!(event, Event::KeyDown { modifiers, .. } if modifiers.shif
 
 `glassmere_core::kernel` is a hidden module that `glassmere-widgets` is built on. It is not part of the stable API ([API stability](docs/api-stability.md)), an application does not use it, and 0.1.9 did not have it. Only code that builds its own widgets on it is affected, and only if it was written against a pre-release of 0.2.
 
-The built-in widgets are leaving their own `Kind` variants for `Kind::Widget`, and the kernel asks the widget for what it read from the variant. `Kind::Progress` and `Kind::Spinner` are gone. A widget that used one declares `Kind::Widget` and says what the variant said through its `WidgetKind`: `role` (a progress bar and a spinner are `Role::ProgressBar`), the new `name`, the string the inspector and the text dumps of the harness show for its node (default `"Widget"`), and the new `background`, what fills its box in the state it is in (default none). Two widgets of different types under one key are different nodes, and the widget is in `Element::control` when the element is pushed.
+The built-in widgets are leaving their own `Kind` variants for `Kind::Widget`, and the kernel asks the widget for what it read from the variant. `Kind::Progress`, `Kind::Spinner` and `Kind::Checkbox` are gone. A widget that used one declares `Kind::Widget` and says what the variant said through its `WidgetKind`: `role` (a progress bar and a spinner are `Role::ProgressBar`), the new `name`, the string the inspector and the text dumps of the harness show for its node (default `"Widget"`), the new `background`, what fills its box in the state it is in (default none), the new `flags`, a `WidgetFlags` (`TEXT_LEAF` when its text is measured and placed as a label's, `TAKES_VALUE` when a `form_field` around it gives it the field's label, help and error; default none), and the new `lead`, the room before its text for what the widget draws there (default the room of its icon, or none); `focus_stop` makes it a stop of the Tab order, as the variant did. Two widgets of different types under one key are different nodes, and the widget is in `Element::control` when the element is pushed.
+
+A `Kind::Widget` whose `role` is pressed (`Button`, `Link`, `Checkbox`, `Radio`, `Tab`, `MenuButton`, `MenuItem` or `Option`) is clicked and activated with Enter and Space like a button, and sends its handler's message: the role is enough, as it is for a `CustomWidget`.
 
 ```rust
 // Before: ..Element::new(key, Kind::Progress), and the kernel painted the track
@@ -421,6 +423,35 @@ impl WidgetKind for Meter {
     }
     fn background(&self, theme: &Theme, enabled: bool, _hovered: bool, _pressed: bool) -> Option<Color> {
         Some(if enabled { theme.track } else { theme.control })
+    }
+}
+```
+
+```rust
+// Before: ..Element::new(key, Kind::Checkbox), and the kernel took all of this from the variant
+impl WidgetKind for Tick {
+    fn name(&self) -> &'static str {
+        "Tick"
+    }
+    // A pressed role is all it takes for a click, Enter and Space to activate it.
+    fn role(&self) -> Option<Role> {
+        Some(Role::Checkbox)
+    }
+    fn checked(&self) -> Option<bool> {
+        Some(self.0)
+    }
+    // A stop of the Tab order, as `Kind::Checkbox` was.
+    fn focus_stop(&self) -> bool {
+        true
+    }
+    // Its text is measured and placed as a label's, and a form field around it
+    // gives it the field's label, help and error.
+    fn flags(&self) -> WidgetFlags {
+        WidgetFlags::TEXT_LEAF | WidgetFlags::TAKES_VALUE
+    }
+    // The room before the text, where the box is drawn: the box and the gap.
+    fn lead(&self) -> f32 {
+        MARK + 10.0
     }
 }
 ```
