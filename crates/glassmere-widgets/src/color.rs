@@ -19,7 +19,7 @@ use alloc::vec::Vec;
 use glassmere_core::kernel::{
     Control, ControlUpdate, FieldExtra, Handler, Kind, WidgetKey, parse_hex,
 };
-use glassmere_core::{Button, Length, PopoverOptions, Response, Style, Theme, Ui};
+use glassmere_core::{Button, Length, PopoverOptions, Response, Style, Ui};
 use glassmere_scene::Color;
 
 /// The swatches a [`ColorPicker`] offers unless told otherwise.
@@ -159,22 +159,22 @@ pub(crate) fn color_picker<M: 'static>(
         saturation = kept("$saturation").unwrap_or(saturation);
     }
     let on: Rc<dyn Fn(Color) -> M> = Rc::new(on_change);
-    let theme = ui.theme().clone();
+    let ink = ui.theme().text;
     let alpha = color.3;
     // Its text is the theme's, whatever the text around it is coloured.
     let column = Style {
         width: Length::Px(280.0),
         gap: 8.0,
-        foreground: Some(theme.text),
+        foreground: Some(ink),
         ..Style::default()
     };
     let label = picker.label.clone();
     ui.group(key, Kind::Column, column, |ui| {
         if !picker.swatches.is_empty() {
-            color_swatches(ui, &picker, color, &theme, &on);
+            color_swatches(ui, &picker, color, ink, &on);
         }
         color_sliders(ui, picker.alpha, (hue, saturation, value), alpha, &on);
-        color_code(ui, &picker, color, &theme, alpha, &on);
+        color_code(ui, &picker, color, ink, alpha, &on);
     });
     ui.set_control(Control::ColorPicker { label });
 }
@@ -184,7 +184,7 @@ fn color_swatches<M: 'static>(
     ui: &mut Ui<'_, M>,
     picker: &ColorPicker,
     color: Color,
-    theme: &Theme,
+    ink: Color,
     on: &Rc<dyn Fn(Color) -> M>,
 ) {
     let row = Style {
@@ -208,9 +208,9 @@ fn color_swatches<M: 'static>(
                     radius: 4.0,
                     border: if chosen { 2.0 } else { 1.0 },
                     border_color: Some(if chosen {
-                        theme.text
+                        ink
                     } else {
-                        Color(theme.text.0, theme.text.1, theme.text.2, 60)
+                        Color(ink.0, ink.1, ink.2, 60)
                     }),
                     background: Some(swatch),
                     ..Style::default()
@@ -283,7 +283,7 @@ fn color_code<M: 'static>(
     ui: &mut Ui<'_, M>,
     picker: &ColorPicker,
     color: Color,
-    theme: &Theme,
+    ink: Color,
     alpha: u8,
     on: &Rc<dyn Fn(Color) -> M>,
 ) {
@@ -302,7 +302,7 @@ fn color_code<M: 'static>(
                         height: Length::Px(44.0),
                         radius: 6.0,
                         border: 1.0,
-                        border_color: Some(Color(theme.text.0, theme.text.1, theme.text.2, 60)),
+                        border_color: Some(Color(ink.0, ink.1, ink.2, 60)),
                         background: Some(color),
                         ..Style::default()
                     },
@@ -361,14 +361,14 @@ pub(crate) fn color_button<'a, M: 'static>(
     on_change: impl Fn(Color) -> M + 'static,
 ) -> Response<'a> {
     let picker = picker.into();
-    let theme = ui.theme().clone();
+    let ink = ui.theme().text;
     let style = Style {
         width: Length::Px(44.0),
         height: Length::Px(32.0),
         padding: 0.0,
         radius: 6.0,
         border: 1.0,
-        border_color: Some(Color(theme.text.0, theme.text.1, theme.text.2, 90)),
+        border_color: Some(Color(ink.0, ink.1, ink.2, 90)),
         background: Some(color),
         align_self: Some(glassmere_core::Align::Center),
         ..Style::default()
