@@ -278,7 +278,14 @@ pub enum ModelError {
 }
 impl core::fmt::Display for ModelError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        write!(f, "invalid collection model: {self:?}")
+        f.write_str("invalid collection model: ")?;
+        match self {
+            Self::Duplicate(id) => write!(f, "two items have the identity {}", id.0),
+            Self::MissingParent(id) => {
+                write!(f, "an item names the parent {}, and no item has it", id.0)
+            }
+            Self::Cycle(id) => write!(f, "the parents of the items form a loop through {}", id.0),
+        }
     }
 }
 impl core::error::Error for ModelError {}

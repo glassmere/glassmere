@@ -2,8 +2,8 @@
 //! the applications and steps of the other modules.
 
 use crate::apps::{
-    Article, Change, Form, FormMsg, NODES, Outline, OutlineMsg, Picker, ROWS, SHOWN, Source,
-    SourceMsg, Table, TableMsg, Wall, WallMsg, part,
+    Article, Change, Form, FormMsg, List, ListMsg, NODES, Outline, OutlineMsg, Picker, ROWS, SHOWN,
+    Source, SourceMsg, Table, TableMsg, Wall, WallMsg, part,
 };
 use crate::harness::{Step, WINDOW, frames, text_system};
 use crate::steps::{Paint, Paints, Photo, Shapes, Visit};
@@ -33,10 +33,16 @@ fn form(change: Change) -> Box<dyn Step> {
 /// drives, such as the combo box at `page/pick`.
 #[must_use]
 pub fn scenarios() -> Vec<Scenario> {
-    [form_frames(), form_input(), applications(), rendering()]
-        .into_iter()
-        .flatten()
-        .collect()
+    [
+        form_frames(),
+        form_input(),
+        applications(),
+        lists(),
+        rendering(),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
 }
 
 /// The form declared again, changed in every way and resized.
@@ -60,9 +66,7 @@ fn form_frames() -> Vec<Scenario> {
             name: "form/memo",
             about: "the same, each row behind Ui::memo: what skipping a subtree costs",
             build: || {
-                let mut form = Form::new(300, Change::Heading);
-                form.memo = true;
-                frames(form, MonospaceMeasurer, |run| {
+                frames(Form::memoized(300), MonospaceMeasurer, |run| {
                     run.frame([FormMsg::Tick]);
                 })
             },
@@ -159,19 +163,17 @@ fn form_input() -> Vec<Scenario> {
                     MonospaceMeasurer,
                     move |run| {
                         let row = at / 6 % 8;
-                        match at % 6 {
+                        let handled = match at % 6 {
                             0 => run.click(part(&run.context, row, 2)),
                             1 => run.click(part(&run.context, row, 1)),
-                            2 => {
-                                run.context.event(Event::Text(TextEdit::Insert("a".into())));
-                            }
-                            3 => {
-                                run.context
-                                    .event(Event::Text(TextEdit::Backspace { word: false }));
-                            }
+                            2 => run.context.event(Event::Text(TextEdit::Insert("a".into()))),
+                            3 => run
+                                .context
+                                .event(Event::Text(TextEdit::Backspace { word: false })),
                             4 => run.key(Key::Tab),
                             _ => run.click(part(&run.context, row, 3)),
-                        }
+                        };
+                        debug_assert!(handled, "step {at}: the input reached no widget");
                         at += 1;
                         run.frame([]);
                     },
@@ -199,15 +201,16 @@ fn applications() -> Vec<Scenario> {
             build: || {
                 let mut at = 0usize;
                 frames(Picker::new(), MonospaceMeasurer, move |run| {
-                    match at % 6 {
+                    let handled = match at % 6 {
                         0 => {
                             let combo = run.context.find(&["page", "pick"]).expect("the combo box");
-                            run.context.action(combo, Action::Expand);
+                            run.context.action(combo, Action::Expand)
                         }
                         1..=3 => run.key(Key::ArrowDown),
                         4 => run.key(Key::Enter),
-                        _ => {}
-                    }
+                        _ => true,
+                    };
+                    debug_assert!(handled, "step {at}: the input reached no widget");
                     at += 1;
                     run.frame([]);
                 })
@@ -284,6 +287,27 @@ fn applications() -> Vec<Scenario> {
                     run.frame([]);
                 })
             },
+        },
+    ]
+}
+
+/// One keyed child added to a long list and removed again.
+fn lists() -> Vec<Scenario> {
+    fn toggle_child(labels: usize) -> Box<dyn Step> {
+        frames(List::new(labels), MonospaceMeasurer, |run| {
+            run.frame([ListMsg::Toggle]);
+        })
+    }
+    vec![
+        Scenario {
+            name: "list/toggle-child-1000",
+            about: "one keyed child added to, then removed from, a list of 1,000 labels",
+            build: || toggle_child(1_000),
+        },
+        Scenario {
+            name: "list/toggle-child-10000",
+            about: "the same among 10,000 labels",
+            build: || toggle_child(10_000),
         },
     ]
 }

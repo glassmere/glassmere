@@ -1,3 +1,7 @@
+//! Motion: enter, exit and layout animations on a list of toasts and a dialog,
+//! state transitions, and keyframes with static layers. `--reduced-motion`
+//! turns them down.
+//! Run it with `cargo run -p glassmere-examples --example animations`.
 use glassmere::{
     Align, Animation, App, AppOptions, Button, Color, DialogOptions, Easing, Effect, Effects,
     Keyframe, Label, Length, Paint, Repeat, Size, Style, TextWrap, Theme, Transform, Transition,

@@ -13,8 +13,10 @@ glassmere-widgets = { workspace = true, features = ["std"] }
 glassmere-scene = { workspace = true, features = ["std"] }
 
 # Deliberately not `workspace = true`: a counting global allocator needs the
-# unsafe the rest of the workspace forbids, and only its test has it.
+# unsafe the rest of the workspace forbids, and only `mod counting` of its
+# test has it.
 [lints.rust]
+unsafe_code = "deny"
 unsafe_op_in_unsafe_fn = "deny"
 
 # The list of `[workspace.lints.clippy]` in the root Cargo.toml, which this table cannot inherit; keep the two in step.

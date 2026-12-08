@@ -124,6 +124,7 @@ use std::rc::Rc;
 
 /// Where a markup file went wrong.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct MarkupError {
     /// From 1.
     pub line: usize,
