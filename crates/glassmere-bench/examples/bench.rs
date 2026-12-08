@@ -1,4 +1,4 @@
-//! The four benchmarks the feature list names: a million-row table, a
+//! The four cases of `docs/performance.md`: a million-row table, a
 //! hundred-thousand-node tree, a multi-megabyte text file and hundreds of
 //! animated elements; and an `App`'s batches that declare nothing. Headless,
 //! so the numbers are the framework's own work without a GPU, a font stack or

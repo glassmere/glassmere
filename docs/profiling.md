@@ -41,7 +41,7 @@ cargo run -p glassmere-bench --profile profiling --bin profile -- --list
 
 Apart from `form/memo`, the form deliberately does not use `Ui::memo`: it is what the tree costs when a view declares all of it. Text shaping uses the one font the workspace carries and no system fonts, so the shaped scenarios do not depend on what is installed.
 
-A new scenario is an entry in `scenarios()` in `crates/glassmere-bench/src/lib.rs`. Add one for anything you are about to optimize, before you optimize it.
+A new scenario is an entry in `scenarios()` in `crates/glassmere-bench/src/scenarios.rs`. Add one for anything you are about to optimize, before you optimize it.
 
 ## Benchmarks: did it get faster
 

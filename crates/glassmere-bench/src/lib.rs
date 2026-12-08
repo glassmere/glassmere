@@ -7,9 +7,9 @@
 //! `profile` binary, where it is sampled, counted or fingerprinted.
 //!
 //! Text is measured two ways. Most scenarios use the monospace measurer,
-//! which costs nothing, so that the number is the tree's. The ones named
-//! `shaped` use the real text system over the one font the workspace
-//! carries, so that they run the same on every machine.
+//! which costs nothing, so that the number is the tree's. The scenarios that
+//! call `text_system()` (see `--list`) use the real text system over the one
+//! font the workspace carries, so that they run the same on every machine.
 //!
 //! A scenario also describes what its last step left: every node, the
 //! scene and the damage, or the pixels a renderer painted. A change that
