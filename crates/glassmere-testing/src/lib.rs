@@ -732,7 +732,11 @@ impl<A: App> Harness<A> {
     /// a thousand of them.
     #[track_caller]
     pub fn settle(&mut self) -> FrameStats {
-        let deadline = Instant::now() + SETTLE_TIMEOUT;
+        self.settle_within(SETTLE_TIMEOUT)
+    }
+    #[track_caller]
+    fn settle_within(&mut self, timeout: Duration) -> FrameStats {
+        let deadline = Instant::now() + timeout;
         let mut stats = self.run();
         let mut frames = 0;
         loop {
@@ -740,8 +744,8 @@ impl<A: App> Harness<A> {
             if pending > 0 {
                 let left = deadline.saturating_duration_since(Instant::now());
                 assert!(
-                    self.runner.woken.recv_timeout(left).is_ok(),
-                    "{pending} job(s) or channel value(s) still pending after {SETTLE_TIMEOUT:?}"
+                    !left.is_zero() && self.runner.woken.recv_timeout(left).is_ok(),
+                    "{pending} job(s) or channel value(s) still pending after {timeout:?}"
                 );
                 stats = self.run();
             } else if self.context.animating() {
@@ -845,6 +849,7 @@ pub fn assert_snapshot(dir: impl AsRef<Path>, name: &str, actual: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use glassmere_core::{Effects, MessageSender, Ui};
     use glassmere_scene::{Affine, Color, Dash, Image, Path, TextSpan, TextStyle};
 
     fn at(x: f32, y: f32, width: f32, height: f32) -> Rect {
@@ -990,5 +995,37 @@ mod tests {
             path_line(&triangle(), None, Some(&Stroke::default())),
             "Path 0.0,0.0 10.0×8.0 segments=4 stroke=1.0 #000000"
         );
+    }
+
+    /// Answers every value it hears on its channel by sending another.
+    #[derive(Default)]
+    struct Echo {
+        sender: Option<MessageSender<u32>>,
+    }
+
+    impl App for Echo {
+        type Message = u32;
+
+        fn init(&mut self, effects: &mut Effects<'_, u32>) {
+            self.sender = Some(effects.channel(4, |value| value));
+        }
+
+        fn update(&mut self, message: u32, _: &mut Effects<'_, u32>) {
+            let sender = self.sender.as_ref().expect("opened in init");
+            sender.try_send(message + 1).expect("room");
+        }
+
+        fn view(&self, _: &mut Ui<'_, u32>) {}
+    }
+
+    /// A wake token is always queued while a channel keeps being fed, which
+    /// used to let `settle` carry on past its deadline.
+    #[test]
+    #[should_panic(expected = "1 job(s) or channel value(s) still pending after 50ms")]
+    fn settle_gives_up_while_a_channel_keeps_being_fed() {
+        let mut harness = Harness::app(Size::new(100.0, 100.0), Echo::default());
+        let sender = harness.state().sender.clone().expect("opened in init");
+        sender.try_send(0).expect("room");
+        harness.settle_within(Duration::from_millis(50));
     }
 }
