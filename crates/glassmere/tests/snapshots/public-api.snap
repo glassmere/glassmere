@@ -2971,6 +2971,15 @@ glassmere-render-wgpu   field MemoryStats::layers: u64
 glassmere-render-wgpu   field MemoryStats::peak: u64
 glassmere-render-wgpu   field MemoryStats::profiling: u64
 glassmere-render-wgpu   field MemoryStats::total: u64
+glassmere-render-wgpu   field RenderFrame::clear: Color
+glassmere-render-wgpu   field RenderFrame::damage: &'a [Rect]
+glassmere-render-wgpu   field RenderFrame::device: &'a wgpu::Device
+glassmere-render-wgpu   field RenderFrame::physical_size: [u32; 2]
+glassmere-render-wgpu   field RenderFrame::queue: &'a wgpu::Queue
+glassmere-render-wgpu   field RenderFrame::scale: f32
+glassmere-render-wgpu   field RenderFrame::scene: &'a Scene
+glassmere-render-wgpu   field RenderFrame::scene_changed: bool
+glassmere-render-wgpu   field RenderFrame::target: &'a wgpu::TextureView
 glassmere-render-wgpu   field RenderStats::atlas_pages: usize
 glassmere-render-wgpu   field RenderStats::draw_calls: usize
 glassmere-render-wgpu   field RenderStats::frames: u64
@@ -2993,12 +3002,13 @@ glassmere-render-wgpu   field RenderStats::redrawn: u64
 glassmere-render-wgpu   field RenderStats::shadows: usize
 glassmere-render-wgpu   field RenderStats::text_batches: usize
 glassmere-render-wgpu   field RenderStats::text_renderer_allocations: u64
+glassmere-render-wgpu   fn RenderFrame::new(device: &'a wgpu::Device, queue: &'a wgpu::Queue, target: &'a wgpu::TextureView, physical_size: [u32; 2], scale: f32, scene: &'a Scene, clear: Color) -> Self #[must_use] [impl<'a> RenderFrame<'a>]
 glassmere-render-wgpu   fn Renderer::driver_memory(device: &wgpu::Device) -> Option<DriverMemory> #[must_use]
 glassmere-render-wgpu   fn Renderer::gpu_profile(&self) -> Option<&GpuProfile>
 glassmere-render-wgpu   fn Renderer::new(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self #[must_use]
 glassmere-render-wgpu   fn Renderer::profiling(&self) -> bool
 glassmere-render-wgpu   fn Renderer::render(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, target: &wgpu::TextureView, physical_size: [u32; 2], scale: f32, scene: &Scene, clear: Color) -> RenderResult<()>
-glassmere-render-wgpu   fn Renderer::render_cached(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, target: &wgpu::TextureView, physical_size: [u32; 2], scale: f32, scene: &Scene, clear: Color, scene_changed: bool, damage: &[Rect]) -> RenderResult<()>
+glassmere-render-wgpu   fn Renderer::render_cached(&mut self, frame: RenderFrame<'_>) -> RenderResult<()>
 glassmere-render-wgpu   fn Renderer::reset_peak(&mut self)
 glassmere-render-wgpu   fn Renderer::set_custom_draw(&mut self, id: u64, draw: Option<CustomDrawFn>)
 glassmere-render-wgpu   fn Renderer::set_image_budget(&mut self, bytes: u64)
@@ -3019,6 +3029,7 @@ glassmere-render-wgpu struct DriverMemory #[derive(Clone, Copy, Debug, Default, 
 glassmere-render-wgpu struct GpuPassTime #[derive(Clone, Debug, Eq, PartialEq)] #[non_exhaustive]
 glassmere-render-wgpu struct GpuProfile #[derive(Clone, Debug, Eq, PartialEq)] #[non_exhaustive]
 glassmere-render-wgpu struct MemoryStats #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)] #[non_exhaustive]
+glassmere-render-wgpu struct RenderFrame<'a> #[non_exhaustive]
 glassmere-render-wgpu struct RenderStats #[derive(Clone, Copy, Debug, Default)] #[non_exhaustive]
 glassmere-render-wgpu struct Renderer (private fields)
 glassmere-render-wgpu type CustomDrawFn = Box<dyn FnMut(CustomDraw<'_>)>

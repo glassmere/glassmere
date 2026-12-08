@@ -6,11 +6,12 @@
     reason = "each function is one section of the guide, and none is called"
 )]
 
+use glassmere::render::{RenderFrame, RenderResult, Renderer, wgpu};
 use glassmere::{
     App, AppOptions, Button, Cap, CellValue, Color, CoreError, CustomWidget, Dash, Effects, Event,
     EventArea, Fill, FontFamily, FrameStats, Join, Key, Modifiers, Path, Point, PointerButton,
-    Primitive, Role, Semantics, Size, Stroke, Style, TextDocument, TextStyle, Transition, Ui,
-    UiEvent, WidgetBuilder,
+    Primitive, Rect, Role, Scene, Semantics, Size, Stroke, Style, TextDocument, TextStyle,
+    Transition, Ui, UiEvent, WidgetBuilder,
 };
 use glassmere_testing::Harness;
 
@@ -196,6 +197,25 @@ fn font_family(name: &str) -> (FontFamily, String) {
     (family, shown)
 }
 // ANCHOR_END: font_family
+
+// ANCHOR: render_frame
+fn draw(
+    renderer: &mut Renderer,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    target: &wgpu::TextureView,
+    scene: &Scene,
+    exposed_only: bool,
+    damage: &[Rect],
+) -> RenderResult<()> {
+    // 0.1.9: renderer.render_cached(device, queue, target, [800, 600], 1.0,
+    //            scene, Color::WHITE, !exposed_only, damage)
+    let mut frame = RenderFrame::new(device, queue, target, [800, 600], 1.0, scene, Color::WHITE);
+    frame.scene_changed = !exposed_only;
+    frame.damage = damage;
+    renderer.render_cached(frame)
+}
+// ANCHOR_END: render_frame
 
 struct Nothing;
 

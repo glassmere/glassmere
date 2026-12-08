@@ -30,6 +30,7 @@ Then `cargo check` and look the compiler's message up in this table.
 | `expected value, found struct variant Event::PointerDown` (or `PointerUp`, `PointerMoved`, `Scroll`), `no variant named PointerDownWithShift`, ``missing field `modifiers` in initializer of `Event` ``, `expected unit struct, unit variant or constant, found struct variant`, or `expected tuple struct or tuple variant, found struct variant UiEvent::PointerDown` | [12](#12-pointer-events-carry-the-button-and-the-modifiers) |
 | `mismatched types`, expected `Box<dyn Error>`, found `RunError`, or expected `String`, found `CoreError`, `ImageError` or `IcuError` | [11](#11-fallible-calls-return-error-types) |
 | `mismatched types`, expected `Arc<str>`, found `String` (or `&str`) on `FontFamily::Named`, or expected `String`, found `Arc<str>` | [13](#13-a-named-font-family-is-an-arcstr) |
+| `this method takes 1 argument but 9 arguments were supplied` on `render_cached` | [14](#14-render_cached-takes-a-renderframe) |
 | Nothing: a test or a screenshot differs | [7](#7-behaviour-that-changed-without-an-error) |
 
 ## 1. `match` on an enum needs a `_` arm
@@ -337,6 +338,21 @@ let shown = match &family {
     _ => String::from("a generic family"),
 };
 ```
+
+## 14. `render_cached` takes a `RenderFrame`
+
+`Renderer::render_cached` had nine arguments, one of them a `bool` that is easy to pass wrongly. It takes one `RenderFrame` now: `RenderFrame::new` takes the device, queue, target, its size and scale, the scene and the clear colour, which are what `Renderer::render` takes and still takes, and the two fields it leaves out are set after it. `scene_changed` is `true` and `damage` is empty until you set them, which is what `render` draws with. `RenderFrame` is `#[non_exhaustive]`, so a later release can add a field without breaking the call.
+
+```rust
+// 0.1.9: renderer.render_cached(device, queue, target, [800, 600], 1.0,
+//            scene, Color::WHITE, !exposed_only, damage)
+let mut frame = RenderFrame::new(device, queue, target, [800, 600], 1.0, scene, Color::WHITE);
+frame.scene_changed = !exposed_only;
+frame.damage = damage;
+renderer.render_cached(frame)
+```
+
+`scene_changed` is the old `scene_changed` argument: `false` only when no primitive of the scene changed since the previous successful call. A call of `render` is `render_cached` with the defaults, and has the signature it had.
 
 ## What 0.2 left alone
 
