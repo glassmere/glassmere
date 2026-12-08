@@ -275,7 +275,7 @@ impl WindowState {
         let lost = graphics::watch(&device, {
             let wake = wake.clone();
             move || {
-                wake.request_redraw();
+                wake.wake();
             }
         });
         let size = window.inner_size();

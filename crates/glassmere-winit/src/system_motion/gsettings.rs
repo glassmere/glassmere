@@ -355,7 +355,7 @@ pub(crate) fn refresh_text(wake: &WakeHandle) {
         Instant::now(),
         || ask_with(&["gsettings"], TEXT_QUESTION, text_scale_from),
         move || {
-            wake.request_redraw();
+            wake.wake();
         },
     );
 }
@@ -404,7 +404,7 @@ pub(crate) fn refresh_contrast(wake: &WakeHandle) {
         Instant::now(),
         || ask_contrast(&["gsettings"]),
         move || {
-            wake.request_redraw();
+            wake.wake();
         },
     );
 }
@@ -420,7 +420,7 @@ pub(crate) fn refresh(wake: &WakeHandle) {
         Instant::now(),
         &["gsettings"],
         move || {
-            wake.request_redraw();
+            wake.wake();
         },
     );
 }

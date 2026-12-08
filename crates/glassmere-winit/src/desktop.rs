@@ -358,7 +358,7 @@ pub(crate) fn run_app<A: App>(options: AppOptions, app: A) -> Result<()> {
     run_single(options, |wake| {
         let shared = Rc::new(RefCell::new(Shared {
             app,
-            driver: AppDriver::new(move || wake.request_redraw()),
+            driver: AppDriver::new(move || wake.wake()),
             windows: HashMap::new(),
             opened: Vec::new(),
             closed: Vec::new(),

@@ -286,7 +286,7 @@ mod enabled {
                 if let Ok(mut chosen) = CHOSEN.lock() {
                     chosen.push(event.id.0);
                 }
-                wake.request_redraw();
+                wake.wake();
             },
         )));
     }
