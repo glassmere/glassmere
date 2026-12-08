@@ -8,7 +8,7 @@ use glassmere_core::{
     PopoverOptions, RichDocument, RichEditorOptions, RichOp, Role, Style, Tab, Toast, Ui,
 };
 use glassmere_scene::{Point, Rect, Size};
-use support::{Driven, center, labelled, on};
+use support::{Driven, bounds, center, labelled, on};
 
 const ROOT: Size = Size::new(700.0, 400.0);
 
@@ -19,10 +19,6 @@ fn sized(width: f32, height: f32) -> Style {
     Style::default()
         .width(Length::Px(width))
         .height(Length::Px(height))
-}
-
-fn bounds(context: &Context, path: &[&str]) -> Rect {
-    context.node(context.find(path).unwrap()).unwrap().bounds
 }
 
 fn inside(rect: Rect, point: Point) -> bool {

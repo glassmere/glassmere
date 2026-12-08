@@ -16,6 +16,19 @@ use glassmere_scene::{Primitive, Scene};
 /// open, Msg::Advanced, |ui| ..)` is the short form of
 /// `Collapsible::new("Advanced")`; the label is written in the header and is
 /// its accessible name.
+///
+/// # Examples
+///
+/// ```
+/// use glassmere_core::Style;
+/// use glassmere_widgets::{Collapsible, UiWidgets};
+/// # use glassmere_core::{Context, MonospaceMeasurer};
+/// # use glassmere_scene::Size;
+/// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+/// let section = Collapsible::new("Advanced").style(Style::default().padding(4.0));
+/// ui.collapsible(section, false, |_open| (), |ui| ui.label("Closed, so not declared"));
+/// # });
+/// ```
 #[derive(Clone, Debug, Default)]
 #[must_use]
 pub struct Collapsible {

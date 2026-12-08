@@ -15,6 +15,19 @@ use glassmere_scene::Scene;
 
 /// One of a set of choices. `ui.radio("Quiet", mode, 0, Msg::Mode)` is the
 /// short form of [`UiWidgets::radio_with`](crate::UiWidgets::radio_with) with `Radio::new("Quiet")`.
+///
+/// # Examples
+///
+/// ```
+/// use glassmere_core::Style;
+/// use glassmere_widgets::{Radio, UiWidgets};
+/// # use glassmere_core::{Context, MonospaceMeasurer};
+/// # use glassmere_scene::Size;
+/// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+/// let loud = Radio::new("Loud").style(Style::default().padding(4.0));
+/// ui.radio_with(loud, 0, 1, |_selected| ());
+/// # });
+/// ```
 #[derive(Clone, Debug, Default)]
 #[must_use]
 pub struct Radio {

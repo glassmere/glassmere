@@ -188,6 +188,15 @@ impl<M: 'static> PropertyGrid<'_, '_, M> {
 
     /// Gives the next row a reset button that sends `value` again; it is
     /// enabled while the property differs. The type must be the row's type.
+    ///
+    /// # Panics
+    ///
+    /// In a debug build, if the row that follows holds another type than `T`,
+    /// or a group, a [`custom`](Self::custom) or [`readonly`](Self::readonly)
+    /// row or the end of the grid follows instead of an editor row. A release
+    /// build drops the default, so the row has no reset button, and reports a
+    /// [`DiagnosticKind::Misuse`](crate::DiagnosticKind::Misuse)
+    /// diagnostic.
     pub fn default<T: Any>(&mut self, value: T) -> &mut Self {
         self.default = Some((Box::new(value), core::any::type_name::<T>()));
         self
@@ -200,6 +209,14 @@ impl<M: 'static> PropertyGrid<'_, '_, M> {
     /// and sends what is typed even when it equals the first object's value, a
     /// checkbox sends `true`, and a reset button is enabled. A row of
     /// [`custom`](Self::custom) cannot be mixed.
+    ///
+    /// # Panics
+    ///
+    /// In a debug build, if a group, a [`custom`](Self::custom) row or the
+    /// end of the grid follows instead of an editor row. A release build
+    /// drops the mark and reports a
+    /// [`DiagnosticKind::Misuse`](crate::DiagnosticKind::Misuse)
+    /// diagnostic.
     pub fn mixed(&mut self, mixed: bool) -> &mut Self {
         self.mixed = mixed;
         self
@@ -211,6 +228,14 @@ impl<M: 'static> PropertyGrid<'_, '_, M> {
     /// property has no value, and then shows the value that a click on the
     /// checkbox is meant to give it. A row of [`custom`](Self::custom) or
     /// [`readonly`](Self::readonly) cannot be optional.
+    ///
+    /// # Panics
+    ///
+    /// In a debug build, if a group, a [`custom`](Self::custom) or
+    /// [`readonly`](Self::readonly) row or the end of the grid follows
+    /// instead of an editor row. A release build drops the mark and reports a
+    /// [`DiagnosticKind::Misuse`](crate::DiagnosticKind::Misuse)
+    /// diagnostic.
     pub fn optional(&mut self, set: bool, on: impl Fn(bool) -> M) -> &mut Self {
         self.optional = Some((set, on(!set)));
         self

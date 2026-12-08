@@ -12,13 +12,22 @@ use alloc::vec::Vec;
 /// filled in. `ui.form_field("Email", ..)` is the short form of
 /// `FormField::new("Email")`.
 ///
-/// ```ignore
+/// ```
+/// use glassmere_core::FormField;
+/// # use glassmere_core::{Context, MonospaceMeasurer};
+/// # use glassmere_scene::Size;
+/// # struct State { email: String }
+/// # let state = State { email: "ada".to_owned() };
+/// # #[derive(Clone)]
+/// # enum Msg { Email(String) }
+/// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| ui.map(|_: Msg| (), |ui| {
 /// let error = (!state.email.contains('@')).then(|| "Enter an email address".to_owned());
 /// // `.error(None)` while it is valid, and `.error("message".to_owned())` works too.
 /// ui.form_field(
 ///     FormField::new("Email").required(true).help("Used to sign in").error(error),
 ///     |ui| { ui.text_input("", &state.email, Msg::Email); },
 /// );
+/// # }));
 /// ```
 #[derive(Clone, Debug, Default, PartialEq)]
 #[must_use]

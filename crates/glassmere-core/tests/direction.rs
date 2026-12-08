@@ -7,18 +7,14 @@ use glassmere_core::{
     MonospaceMeasurer, Role, SplitOptions, Style, StyleSheet, Tab, TextDocument, TextOp, TextWrap,
     Track, TreeItem, TreeModel, Ui, VirtualListOptions,
 };
-use glassmere_scene::{Point, Primitive, Rect, Size};
+use glassmere_scene::{Point, Primitive, Size};
 use glassmere_widgets::UiWidgets;
-use support::{Driven, labelled, on};
+use support::{Driven, bounds, labelled, on};
 
 const ROOT: Size = Size::new(600.0, 400.0);
 
 fn frame(context: &mut Context, view: impl FnOnce(&mut Ui<'_>)) {
     context.run(ROOT, &mut MonospaceMeasurer, view);
-}
-
-fn bounds(context: &Context, path: &[&str]) -> Rect {
-    context.node(context.find(path).unwrap()).unwrap().bounds
 }
 
 fn boxed(width: f32) -> Style {

@@ -10,27 +10,27 @@ Group ""
     Group ""
       Label "Orders shown"
       Label "12,000"
-      Status "Orders shown" value="100%" number=100.0
+      ProgressBar "Orders shown" value="100%" number=100.0
       Label "of 12,000"
     Group ""
       Label "Revenue shown"
       Label "$1,202,912.67"
-      Status "Revenue shown" value="100%" number=100.0
+      ProgressBar "Revenue shown" value="100%" number=100.0
       Label "100% of $1,202,912.67"
     Group ""
       Label "Events"
       Label "0"
-      Status "Events" value="0%" number=0.0
+      ProgressBar "Events" value="0%" number=0.0
       Label "0 in the last second"
     Group ""
       Label "Error rate"
       Label "0.0%"
-      Status "Error rate" value="0%" number=0.0
+      ProgressBar "Error rate" value="0%" number=0.0
       Label "budget 5%"
     Group ""
       Label "Latency"
       Label "0 ms"
-      Status "Latency" value="0%" number=0.0
+      ProgressBar "Latency" value="0%" number=0.0
       Label "target 250 ms"
   Group ""
     Group ""
@@ -455,15 +455,15 @@ Group ""
         Label "System"
         Group ""
           Label "CPU"
-          Status "CPU" value="0%" number=0.0
+          ProgressBar "CPU" value="0%" number=0.0
           Label "0%"
         Group ""
           Label "Memory"
-          Status "Memory" value="0%" number=0.0
+          ProgressBar "Memory" value="0%" number=0.0
           Label "0%"
         Group ""
           Label "Queue depth"
-          Status "Queue depth" value="0%" number=0.0
+          ProgressBar "Queue depth" value="0%" number=0.0
           Label "0%"
       Label "Events · newest first · 0 kept"
       ListBox "Events"

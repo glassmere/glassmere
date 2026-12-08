@@ -140,6 +140,17 @@ impl Crate {
         krate
     }
 
+    /// A crate whose root is `source`, which has no `mod x;` files.
+    fn from_source(source: &str) -> Self {
+        let mut krate = Self {
+            modules: Vec::new(),
+            macros: HashMap::new(),
+        };
+        let file = syn::parse_file(source).expect("the test source parses");
+        krate.module(file.items, None, Vec::new(), Path::new("."));
+        krate
+    }
+
     fn file_module(&mut self, path: &Path, parent: Option<usize>, gates: Vec<String>) -> usize {
         let source = std::fs::read_to_string(path)
             .unwrap_or_else(|error| panic!("{} could not be read: {error}", path.display()));
@@ -1377,4 +1388,51 @@ fn hidden(attrs: &[Attribute]) -> bool {
                 .require_list()
                 .is_ok_and(|list| list.tokens.to_string() == "hidden")
     })
+}
+
+/// The lines of the surface of a crate written inline, sorted as the snapshot has them.
+fn surface_of(source: &str) -> Vec<String> {
+    let mut lines = Crate::from_source(source).surface();
+    lines.sort();
+    lines.dedup();
+    lines
+}
+
+#[test]
+fn an_item_in_a_private_module_counts_only_when_something_public_re_exports_it() {
+    let lines =
+        surface_of("mod inner { pub struct Seen; pub struct Unseen; } pub use inner::Seen;");
+    assert_eq!(lines, ["struct Seen", "use Seen = inner::Seen"]);
+}
+
+#[test]
+fn a_cfg_gate_is_part_of_the_line() {
+    let lines = surface_of(r#"#[cfg(feature = "x")] pub fn gated() {} pub fn open() {}"#);
+    assert_eq!(lines, ["fn gated() #[cfg(feature = \"x\")]", "fn open()"]);
+}
+
+#[test]
+fn a_derive_is_recorded_and_private_fields_are_only_counted() {
+    let lines = surface_of("#[derive(Clone, Debug)] pub struct S { pub a: u32, b: u8 }");
+    assert_eq!(
+        lines,
+        [
+            "  field S::a: u32",
+            "struct S #[derive(Clone, Debug)] (private fields)"
+        ]
+    );
+}
+
+#[test]
+fn an_enum_variant_is_recorded_with_its_payload() {
+    let lines = surface_of("pub enum E { A(u32), B { x: String }, C }");
+    assert_eq!(
+        lines,
+        [
+            "  variant E::A(u32)",
+            "  variant E::B { x: String }",
+            "  variant E::C",
+            "enum E"
+        ]
+    );
 }

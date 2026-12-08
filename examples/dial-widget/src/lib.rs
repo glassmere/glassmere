@@ -7,6 +7,7 @@
 //! order, what assistive technology reads out, and tests that drive it
 //! headlessly. If any of that needed an internal type, the promise would be
 //! broken and this crate would not compile.
+#![warn(missing_docs)]
 
 use glassmere::{
     Color, CustomWidget, EventArea, Key, NumericValue, Path, Point, PointerButton, Primitive, Rect,
@@ -28,6 +29,7 @@ const TICKS: usize = 25;
 /// The application keeps it in its message type, wrapped as it likes.
 #[derive(Clone, Debug)]
 pub enum DialMsg {
+    /// The dial heard this event; hand the message back to [`Dial::update`].
     Heard(UiEvent),
 }
 
@@ -43,6 +45,7 @@ pub struct Dial {
 }
 
 impl Dial {
+    /// A dial at `value`, clamped to `0.0..=1.0`.
     #[must_use]
     pub fn new(value: f64) -> Self {
         Self {
@@ -51,11 +54,13 @@ impl Dial {
         }
     }
 
+    /// The number the dial holds, from zero to one.
     #[must_use]
     pub fn value(&self) -> f64 {
         self.value
     }
 
+    /// Turns the dial to `value`, clamped to `0.0..=1.0`.
     pub fn set_value(&mut self, value: f64) {
         self.value = value.clamp(0.0, 1.0);
     }

@@ -62,6 +62,19 @@ fn track_style() -> Style {
 /// step, Msg::Price)` is the short form of `RangeSlider::new("Price")`; the
 /// label is written above the track, and names each thumb as "Price minimum"
 /// and "Price maximum".
+///
+/// # Examples
+///
+/// ```
+/// use glassmere_core::Style;
+/// use glassmere_widgets::{RangeSlider, UiWidgets};
+/// # use glassmere_core::{Context, MonospaceMeasurer};
+/// # use glassmere_scene::Size;
+/// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+/// let price = RangeSlider::new("Price").style(Style::default().padding(4.0));
+/// ui.range_slider(price, 20.0..=60.0, 0.0..=100.0, 5.0, |_range| ());
+/// # });
+/// ```
 #[derive(Clone, Debug, Default)]
 #[must_use]
 pub struct RangeSlider {

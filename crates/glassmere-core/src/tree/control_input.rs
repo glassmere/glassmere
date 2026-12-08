@@ -163,8 +163,8 @@ impl Context {
         let Some((_, (low, high))) = node.slider() else {
             return false;
         };
-        let fraction = ((position.x - node.bounds.x - 12.0) / (node.bounds.width - 24.0).max(1.0))
-            .clamp(0.0, 1.0);
+        let track = slider_track(node.bounds);
+        let fraction = ((position.x - track.x) / track.width).clamp(0.0, 1.0);
         // A right-to-left slider has its minimum on the right.
         let fraction = if node.resolved.rtl() {
             1.0 - fraction

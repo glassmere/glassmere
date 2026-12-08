@@ -87,6 +87,19 @@ pub trait UiWidgets<'a, M> {
     /// Page Down by month, Home and End to the ends of the week, and Enter or
     /// Space to pick. Today is marked only when [`Calendar::today`] tells
     /// it, because the framework has no clock.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glassmere_core::Date;
+    /// use glassmere_widgets::{Calendar, UiWidgets};
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+    /// let today = Date::new(2026, 9, 21).unwrap();
+    /// ui.calendar(Calendar::new("Departure").today(today), Some(today), |_day| ());
+    /// # });
+    /// ```
     #[track_caller]
     fn calendar(
         &mut self,
@@ -96,6 +109,17 @@ pub trait UiWidgets<'a, M> {
     ) -> Response<'a>;
 
     /// A checkbox showing `checked`; a click sends `on_toggle(!checked)`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glassmere_widgets::UiWidgets;
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+    /// ui.checkbox("Notify me", true, |_on| ());
+    /// # });
+    /// ```
     #[track_caller]
     fn checkbox(
         &mut self,
@@ -106,6 +130,19 @@ pub trait UiWidgets<'a, M> {
 
     /// [`checkbox`](Self::checkbox) with a style of its own, for a box that
     /// is not as tall as the default: `Checkbox::new("Notify").style(..)`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glassmere_core::Style;
+    /// use glassmere_widgets::{Checkbox, UiWidgets};
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+    /// let checkbox = Checkbox::new("Notify me").style(Style::default().padding(4.0));
+    /// ui.checkbox_with(checkbox, false, |_on| ());
+    /// # });
+    /// ```
     #[track_caller]
     fn checkbox_with(
         &mut self,
@@ -120,6 +157,19 @@ pub trait UiWidgets<'a, M> {
     /// while `open`, so the application owns the state as it does for
     /// [`Ui::tabs`]. The header is a button that reports whether it is
     /// expanded.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glassmere_widgets::UiWidgets;
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+    /// ui.collapsible("Advanced", true, |_open| (), |ui| {
+    ///     ui.label("Shown while the section is open");
+    /// });
+    /// # });
+    /// ```
     #[track_caller]
     fn collapsible(
         &mut self,
@@ -135,6 +185,18 @@ pub trait UiWidgets<'a, M> {
     /// `on_open(false)`, as [`popover`](Ui::popover) does. Its accessible
     /// name is the picker's label and the colour's hex code, which is also
     /// its tooltip.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glassmere_scene::Color;
+    /// use glassmere_widgets::UiWidgets;
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+    /// ui.color_button("Accent", Color::rgb(37, 99, 235), false, |_open| (), |_color| ());
+    /// # });
+    /// ```
     #[track_caller]
     fn color_button(
         &mut self,
@@ -156,6 +218,18 @@ pub trait UiWidgets<'a, M> {
     /// The hue and saturation a grey or black colour has no trace of are
     /// kept by the picker, so dragging brightness to 0 and back returns to
     /// the colour it left.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glassmere_scene::Color;
+    /// use glassmere_widgets::{ColorPicker, UiWidgets};
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+    /// ui.color_picker(ColorPicker::new("Accent").alpha(true), Color::rgb(37, 99, 235), |_color| ());
+    /// # });
+    /// ```
     #[track_caller]
     fn color_picker(
         &mut self,
@@ -178,6 +252,18 @@ pub trait UiWidgets<'a, M> {
     /// What was typed stays while the field has focus, unless the
     /// application answers with another date; leaving the field shows the
     /// date again.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glassmere_core::Date;
+    /// use glassmere_widgets::UiWidgets;
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+    /// ui.date_input("Departure", Date::new(2026, 9, 21), |_date| ());
+    /// # });
+    /// ```
     #[track_caller]
     fn date_input(
         &mut self,
@@ -196,6 +282,18 @@ pub trait UiWidgets<'a, M> {
     /// at [`DatePicker::today`] when there is none, and its keys are those of
     /// [`calendar`](Self::calendar), which the field forwards while the popup is open, so
     /// the keyboard stays with the field.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glassmere_core::Date;
+    /// use glassmere_widgets::UiWidgets;
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+    /// ui.date_picker("Departure", Date::new(2026, 9, 21), |_date| ());
+    /// # });
+    /// ```
     #[track_caller]
     fn date_picker(
         &mut self,
@@ -208,11 +306,36 @@ pub trait UiWidgets<'a, M> {
     /// `0.0..=1.0`, and `None` shows a segment that keeps moving, for work
     /// that cannot say how far it is. It is read as a progress bar with a
     /// percentage in the first case and without a value in the second.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glassmere_widgets::UiWidgets;
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+    /// ui.progress("Upload", Some(0.4));
+    /// ui.progress("Indexing", None);
+    /// # });
+    /// ```
     #[track_caller]
     fn progress(&mut self, progress: impl Into<Progress>, value: Option<f64>);
 
     /// One of a set of choices, selected while `selected == option`; a click
     /// sends `on_select(option)`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glassmere_widgets::UiWidgets;
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+    /// for (option, label) in ["Quiet", "Loud"].into_iter().enumerate() {
+    ///     ui.radio(label, 0, option, |_selected| ());
+    /// }
+    /// # });
+    /// ```
     #[track_caller]
     fn radio(
         &mut self,
@@ -223,6 +346,19 @@ pub trait UiWidgets<'a, M> {
     ) -> Response<'a>;
 
     /// [`radio`](Self::radio) with a style of its own: `Radio::new("Quiet").style(..)`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glassmere_core::Style;
+    /// use glassmere_widgets::{Radio, UiWidgets};
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+    /// let quiet = Radio::new("Quiet").style(Style::default().padding(4.0));
+    /// ui.radio_with(quiet, 0, 0, |_selected| ());
+    /// # });
+    /// ```
     #[track_caller]
     fn radio_with(
         &mut self,
@@ -238,6 +374,24 @@ pub trait UiWidgets<'a, M> {
     /// slider of its own, named "minimum" or "maximum" after the label. A
     /// `value` outside `range` or in the wrong order is shown clamped and
     /// ordered.
+    ///
+    /// # Panics
+    ///
+    /// In a debug build, if `range` is empty, reversed or not finite, or
+    /// `step` is not finite and above zero. A release build leaves the slider
+    /// out and reports a [`DiagnosticKind::Misuse`](glassmere_core::DiagnosticKind::Misuse)
+    /// diagnostic.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glassmere_widgets::UiWidgets;
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+    /// ui.range_slider("Price", 20.0..=60.0, 0.0..=100.0, 5.0, |_range| ());
+    /// # });
+    /// ```
     #[track_caller]
     fn range_slider(
         &mut self,
@@ -250,6 +404,24 @@ pub trait UiWidgets<'a, M> {
 
     /// A slider showing `value` over `range`: a drag sends `on_change` of
     /// the value it reaches, snapped to `step`.
+    ///
+    /// # Panics
+    ///
+    /// In a debug build, if `range` is empty, reversed or not finite, or
+    /// `step` is not finite and above zero. A release build leaves the slider
+    /// out and reports a [`DiagnosticKind::Misuse`](glassmere_core::DiagnosticKind::Misuse)
+    /// diagnostic.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glassmere_widgets::UiWidgets;
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+    /// ui.slider("Volume", 40.0, 0.0..=100.0, 1.0, |_value| ());
+    /// # });
+    /// ```
     #[track_caller]
     fn slider(
         &mut self,
@@ -274,11 +446,33 @@ pub trait UiWidgets<'a, M> {
 
     /// A busy indicator: dots that turn while the work goes on, still when
     /// motion is reduced. It is read as a progress bar without a value.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glassmere_widgets::UiWidgets;
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+    /// ui.spinner("Loading");
+    /// # });
+    /// ```
     #[track_caller]
     fn spinner(&mut self, spinner: impl Into<Spinner>);
 
     /// An on/off switch showing `on`: a click, Space or Enter sends
     /// `on_toggle(!on)`. The label is written beside it and names it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glassmere_widgets::UiWidgets;
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+    /// ui.switch("Wi-Fi", true, |_on| ());
+    /// # });
+    /// ```
     #[track_caller]
     fn switch(
         &mut self,
@@ -296,6 +490,18 @@ pub trait UiWidgets<'a, M> {
     /// `on_change(None)`. What was typed stays while the field has focus;
     /// leaving the field shows the time again, so text that never read as a
     /// time reverts.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glassmere_core::Time;
+    /// use glassmere_widgets::UiWidgets;
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+    /// ui.time_input("Alarm", Time::new(7, 30, 0), |_time| ());
+    /// # });
+    /// ```
     #[track_caller]
     fn time_input(
         &mut self,

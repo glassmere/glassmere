@@ -194,7 +194,7 @@ impl Context {
                 let drag = self.pointer.drag.as_ref()?;
                 let dx = point.x - drag.start.x;
                 let dy = point.y - drag.start.y;
-                if !drag.active && dx * dx + dy * dy < 36.0 {
+                if !drag.active && dx * dx + dy * dy < DRAG_SLOP * DRAG_SLOP {
                     return None;
                 }
                 let target = self.drop_at(*point, drag.payload.kind());

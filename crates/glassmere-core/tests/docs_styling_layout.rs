@@ -10,13 +10,10 @@ use glassmere_core::{
     DockPanel, DockTarget, DockZone, Event, GridArea, Label, Length, MonospaceMeasurer, Role,
     Style, StyleSheet, Theme, Track, TrackSize, Ui,
 };
-use glassmere_scene::{Point, Rect, Size};
+use glassmere_scene::{Point, Size};
+use support::bounds;
 
 const WINDOW: Size = Size::new(600.0, 600.0);
-
-fn bounds(context: &Context, path: &[&str]) -> Rect {
-    context.node(context.find(path).unwrap()).unwrap().bounds
-}
 
 fn run(context: &mut Context, view: impl FnOnce(&mut Ui<'_>)) {
     context.run(WINDOW, &mut MonospaceMeasurer, view);
