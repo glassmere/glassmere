@@ -80,14 +80,25 @@
 //! of its own, used as `Card { title: "Hello"; body: text }` or, for the
 //! first parameter, `Card "Hello"`.
 //!
-//! ```ignore
-//! let view = Markup::parse(include_str!("counter.glass"))?;
-//! // In `App::view`:
-//! view.show(ui, &self.values, Msg::View);
-//! // In `App::update`:
-//! Msg::View(event) => if !self.values.apply(&event) {
-//!     match event.name.as_str() { "increase" => ..., _ => {} }
+//! ```
+//! use glassmere_core::{Context, MonospaceMeasurer};
+//! use glassmere_markup::{Markup, MarkupEvent, Values};
+//! use glassmere_scene::Size;
+//!
+//! #[derive(Clone)]
+//! enum Msg {
+//!     View(MarkupEvent),
 //! }
+//!
+//! // An application reads this from a file: `include_str!("counter.glass")`.
+//! let view = Markup::parse(r#"button "Increase" { on-click: increase }"#).unwrap();
+//! let values = Values::new();
+//! Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+//!     // In `App::view`:
+//!     ui.map(|_: Msg| (), |ui| view.show(ui, &values, Msg::View));
+//! });
+//! // In `App::update`, `Msg::View(event)` is
+//! // `if !values.apply(&event) { match event.name.as_str() { "increase" => .., _ => {} } }`
 //! ```
 //!
 //! [`LiveMarkup`] does the same from a file it reads again whenever the file
@@ -113,6 +124,7 @@ use std::rc::Rc;
 
 /// Where a markup file went wrong.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct MarkupError {
     /// From 1.
     pub line: usize,

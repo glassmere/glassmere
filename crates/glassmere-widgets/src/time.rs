@@ -15,6 +15,19 @@ use glassmere_core::{
 
 /// What a [`UiWidgets::time_input`](crate::UiWidgets::time_input) offers. `ui.time_input("Start", ..)` is the
 /// short form of `TimeInput::new("Start")`.
+///
+/// # Examples
+///
+/// ```
+/// use glassmere_core::Time;
+/// use glassmere_widgets::{TimeInput, UiWidgets};
+/// # use glassmere_core::{Context, MonospaceMeasurer};
+/// # use glassmere_scene::Size;
+/// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+/// let alarm = TimeInput::new("Alarm").seconds(true).step(15);
+/// ui.time_input(alarm, Time::new(7, 30, 0), |_time| ());
+/// # });
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct TimeInput {

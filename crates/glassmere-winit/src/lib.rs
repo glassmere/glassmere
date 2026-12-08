@@ -51,13 +51,15 @@ pub(crate) fn report(message: std::fmt::Arguments<'_>) {
 /// The closure has to be `Send`. It is called on the event loop's thread,
 /// when a window opens.
 ///
-/// ```ignore
-/// AppOptions {
+/// ```
+/// use glassmere_winit::{AppOptions, GpuSetup};
+///
+/// let options = AppOptions {
 ///     gpu: Some(GpuSetup::new(|renderer| {
 ///         renderer.set_custom_draw(7, Some(Box::new(|draw| { /* wgpu here */ })));
 ///     })),
 ///     ..AppOptions::default()
-/// }
+/// };
 /// ```
 #[derive(Clone)]
 pub struct GpuSetup(SharedSetup);

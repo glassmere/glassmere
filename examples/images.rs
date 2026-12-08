@@ -75,7 +75,7 @@ fn skin() -> Image {
 fn caption<M: 'static>(ui: &mut Ui<'_, M>, key: &str, text: &str) {
     let style = Style {
         font_size: Some(12.0),
-        foreground: Some(Color::rgb(153, 171, 193)),
+        foreground: Some(ui.theme().text_muted),
         ..Style::default()
     };
     ui.keyed(key, |ui| ui.label(Label::new(text).style(style)));
@@ -126,7 +126,7 @@ impl App for Gallery {
         let panel = Style {
             padding: 12.0,
             radius: 10.0,
-            background: Some(Color::rgb(24, 35, 49)),
+            background: Some(ui.theme().surface),
             ..Style::default()
         };
         ui.column(page, |ui| {

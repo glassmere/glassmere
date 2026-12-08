@@ -1,3 +1,6 @@
+//! Layout: flex rows and columns, grid tracks with spanning cells and dense
+//! flow, alignment and baselines, and a badge widget the application draws.
+//! Run it with `cargo run -p glassmere-examples --example layout`.
 use glassmere::UiWidgets;
 use glassmere::{
     Align, App, AppOptions, AutoFlow, Button, CustomWidget, Effects, GridArea, Justify, Label,

@@ -28,6 +28,10 @@ use std::time::Duration;
 const ORDERS: u64 = 12_000;
 /// The newest events kept; the oldest fall off the far end of the list.
 const KEPT: usize = 5_000;
+/// Two series colours the theme has no token for. Each is 3 : 1 or better
+/// against the dark and the light surface, which is what a bar needs.
+const BLUE: Color = Color::rgb(60, 140, 210);
+const PURPLE: Color = Color::rgb(150, 120, 230);
 
 const FIRST: [&str; 10] = [
     "Ada", "Alan", "Edsger", "Grace", "Ken", "Linus", "Margaret", "Niklaus", "Radia", "Tim",
@@ -642,7 +646,7 @@ impl Dashboard {
                     grouped(self.stats.events),
                     format!("{rate_now} in the last second"),
                     share(rate_now as f64, 200.0),
-                    Color::rgb(78, 160, 220),
+                    BLUE,
                 );
                 self.tile(
                     ui,
@@ -651,9 +655,9 @@ impl Dashboard {
                     String::from("budget 5%"),
                     (error_rate / 0.1).min(1.0),
                     if error_rate > 0.05 {
-                        Color::rgb(235, 87, 87)
+                        theme.danger
                     } else {
-                        Color::rgb(76, 175, 120)
+                        theme.success
                     },
                 );
                 self.tile(
@@ -663,9 +667,9 @@ impl Dashboard {
                     String::from("target 250 ms"),
                     (self.stats.latency / 500.0).min(1.0),
                     if self.stats.latency > 250.0 {
-                        Color::rgb(235, 173, 53)
+                        theme.warning
                     } else {
-                        Color::rgb(76, 175, 120)
+                        theme.success
                     },
                 );
             },
@@ -718,9 +722,9 @@ impl Dashboard {
             |ui| {
                 ui.label(Label::new("System").style(Style::default().font_weight(700)));
                 for (name, value, color) in [
-                    ("CPU", self.sample.cpu, Color::rgb(78, 160, 220)),
-                    ("Memory", self.sample.memory, Color::rgb(150, 120, 230)),
-                    ("Queue depth", self.sample.queue, Color::rgb(235, 173, 53)),
+                    ("CPU", self.sample.cpu, BLUE),
+                    ("Memory", self.sample.memory, PURPLE),
+                    ("Queue depth", self.sample.queue, theme.warning),
                 ] {
                     ui.keyed(name, |ui| {
                         ui.row(
@@ -772,9 +776,9 @@ impl Dashboard {
             |ui, events, index, _| {
                 let event = events.get(index);
                 let (mark, color) = match event.level {
-                    Level::Info => ("●", Color::rgb(76, 175, 120)),
-                    Level::Warn => ("▲", Color::rgb(235, 173, 53)),
-                    Level::Error => ("✕", Color::rgb(235, 87, 87)),
+                    Level::Info => ("●", theme.success),
+                    Level::Warn => ("▲", theme.warning),
+                    Level::Error => ("✕", theme.danger),
                 };
                 ui.row(
                     Style::default()
@@ -995,7 +999,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use glassmere::FILTER_DELAY;
+    use glassmere::{FILTER_DELAY, MIN_NON_TEXT_CONTRAST, Primitive};
     use glassmere_testing::{Harness, assert_snapshot};
 
     const SNAPSHOTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/snapshots");
@@ -1184,6 +1188,74 @@ mod tests {
         }
         harness.by_label("20.0%");
         harness.by_label("10");
+    }
+
+    /// Whether something of the window is painted as a quad in `color`.
+    fn quad_painted(harness: &Harness<Dashboard>, color: Color) -> bool {
+        (harness.context().scene().primitives.iter())
+            .any(|primitive| matches!(primitive, Primitive::Quad { color: c, .. } if *c == color))
+    }
+
+    /// The colour of the first text in the window that reads `text`.
+    fn text_color(harness: &Harness<Dashboard>, text: &str) -> Color {
+        harness
+            .context()
+            .scene()
+            .primitives
+            .iter()
+            .find_map(|primitive| match primitive {
+                Primitive::Text {
+                    text: shown, color, ..
+                }
+                | Primitive::StyledText {
+                    text: shown, color, ..
+                } if shown == text => Some(*color),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("no text {text:?} is painted"))
+    }
+
+    /// Nobody looked at the window under the light theme; this stands in for
+    /// it: the marks and bars that tell levels apart are the theme's colours,
+    /// or series colours that hold against both surfaces, and each is 3 : 1
+    /// against the surface it is on.
+    #[test]
+    fn levels_and_bars_come_from_the_theme_and_stay_visible() {
+        let mut harness = dashboard(false);
+        let levels = [Level::Error, Level::Warn, Level::Info];
+        for seq in 1..=10 {
+            let level = if seq <= 2 {
+                levels[0]
+            } else {
+                levels[1 + seq as usize % 2]
+            };
+            harness.send(Msg::Feed(Feed::Event(event(seq, level))));
+        }
+        harness.send(Msg::Feed(Feed::Sample(Sample {
+            cpu: 0.5,
+            memory: 0.5,
+            queue: 0.5,
+        })));
+        for (name, theme) in [("dark", Theme::dark()), ("light", Theme::light())] {
+            harness.send(Msg::Dark(name == "dark"));
+            let marks = [
+                ("✕", theme.danger),
+                ("▲", theme.warning),
+                ("●", theme.success),
+            ];
+            for (mark, expected) in marks {
+                assert_eq!(text_color(&harness, mark), expected, "{name}: {mark}");
+            }
+            // The error tile is over its budget, so its bar is the danger colour.
+            for color in [theme.danger, theme.warning, theme.success, BLUE, PURPLE] {
+                assert!(quad_painted(&harness, color), "{name}: no bar in {color:?}");
+                let ratio = color.contrast_ratio(theme.surface);
+                assert!(
+                    ratio >= MIN_NON_TEXT_CONTRAST,
+                    "{name}: {color:?} is {ratio:.2} : 1"
+                );
+            }
+        }
     }
 
     #[test]

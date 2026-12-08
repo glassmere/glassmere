@@ -1318,9 +1318,6 @@ fn within_box(top: f32, y: f32, extent: f32, height: f32) -> f32 {
 /// inside its border, so that the children are cut as they should be. Returns
 /// where what is drawn after the children starts.
 fn close_clip_for_children(node: &Node, scene: &mut Scene) -> usize {
-    // Everything from here on is drawn after the children. It is only
-    // ever pushed, never read, moved or removed, so the length now is
-    // where it starts.
     // An unclipped node closes its clip here, so that the children are not
     // cut by it, and opens it again for what is drawn after them.
     let unclipped = node.unclipped();
@@ -1342,6 +1339,8 @@ fn close_clip_for_children(node: &Node, scene: &mut Scene) -> usize {
             height: (bounds.height - edges.top - edges.bottom).max(0.0),
         }));
     }
+    // What is drawn after the children starts here: only pushes follow, so the
+    // length now is where it starts.
     let split = scene.primitives.len();
     if inside_border.is_some() {
         scene.primitives.push(Primitive::PopClip);

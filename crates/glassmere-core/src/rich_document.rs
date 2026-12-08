@@ -289,11 +289,17 @@ impl Block {
 #[derive(Clone, Debug)]
 struct Snapshot {
     blocks: Vec<Block>,
+    /// What the blocks hold in memory: their texts and one record for each
+    /// block and run.
+    bytes: usize,
     anchor: RichPosition,
     cursor: RichPosition,
 }
 
 const HISTORY: usize = 300;
+/// The most the undo snapshots may hold together; the newest stays even when
+/// it is larger. The same 64 MiB as the CPU renderer's photo budget.
+const HISTORY_BYTES: usize = 64 << 20;
 
 /// The part of block `index` inside the selection `start..end`.
 fn block_range(
@@ -598,8 +604,13 @@ impl RichDocument {
     }
 
     fn snapshot(&self) -> Snapshot {
+        let run = |run: &InlineRun| {
+            size_of::<InlineRun>() + run.text.len() + run.marks.link.as_deref().map_or(0, str::len)
+        };
+        let block = |block: &Block| size_of::<Block>() + block.runs.iter().map(run).sum::<usize>();
         Snapshot {
             blocks: self.blocks.clone(),
+            bytes: self.blocks.iter().map(block).sum(),
             anchor: self.anchor,
             cursor: self.cursor,
         }
@@ -609,8 +620,9 @@ impl RichDocument {
     fn record(&mut self, typing: bool) {
         if !(typing && self.coalesce) {
             self.undo.push(self.snapshot());
-            if self.undo.len() > HISTORY {
-                self.undo.remove(0);
+            let mut bytes: usize = self.undo.iter().map(|snapshot| snapshot.bytes).sum();
+            while self.undo.len() > HISTORY || (self.undo.len() > 1 && bytes > HISTORY_BYTES) {
+                bytes -= self.undo.remove(0).bytes;
             }
         }
         self.coalesce = typing;
@@ -631,7 +643,8 @@ impl RichDocument {
 
     /// Reverts the last change, restoring the selection it had, and returns
     /// true; returns false when there is nothing to revert. Consecutive typed
-    /// characters are one step, and the history keeps the last 300 steps.
+    /// characters are one step, and the history keeps the last 300 steps, fewer
+    /// when the copies of the document add up to 64 MiB.
     pub fn undo(&mut self) -> bool {
         let Some(snapshot) = self.undo.pop() else {
             return false;
@@ -949,8 +962,10 @@ impl RichDocument {
             }
             if block.kind == BlockKind::Code {
                 let text = block.text();
-                // Longer than any line of backticks the code holds itself.
-                let fence = "`".repeat(text.lines().map(backticks).max().unwrap_or(0).max(2) + 1);
+                // Longer than any line of backticks the code holds itself,
+                // indented or not: the reader trims a closing fence.
+                let longest = text.lines().map(str::trim_start).map(backticks);
+                let fence = "`".repeat(longest.max().unwrap_or(0).max(2) + 1);
                 for part in [&fence, "\n", &text, "\n", &fence, "\n"] {
                     out.push_str(part);
                 }
@@ -1050,7 +1065,8 @@ impl RichDocument {
     /// `-` and `*` bullets, numbered items (digits, a full stop and a space)
     /// and `> ` quotes, each at the start of the line, with the inline marks
     /// `to_markdown` writes and backslash escapes. A line that starts with
-    /// three backticks or more, with no backtick after them, opens a code
+    /// three backticks or more (after any indentation), with no backtick
+    /// after them, opens a code
     /// block that a line of at least as many closes, or the end of the text
     /// does. Blank lines are skipped, and
     /// anything not recognised stays literal text.
@@ -1061,7 +1077,7 @@ impl RichDocument {
         let normalized = text.replace("\r\n", "\n");
         for line in normalized.lines() {
             if let Some((fence, lines)) = &mut code {
-                let end = line.trim_end();
+                let end = line.trim();
                 if backticks(end) >= *fence && backticks(end) == end.len() {
                     blocks.push(Block::new(BlockKind::Code, &lines.join("\n")));
                     code = None;
@@ -1409,16 +1425,20 @@ fn inline(text: &str, marks: &Marks, out: &mut Vec<InlineRun>) {
         }
         if ch == '['
             && let Some(label_end) = find_closer(rest, "](", &mut misses)
-            && let Some(target_end) = find_closer(&rest[label_end..], ")", &mut misses)
         {
-            flush(&mut plain, out);
-            let mut inner = marks.clone();
-            inner.link = Some(unescape_target(
-                &rest[label_end + 2..label_end + target_end],
-            ));
-            inline(&rest[1..label_end], &inner, out);
-            rest = &rest[label_end + target_end + 1..];
-            continue;
+            if let Some(target_end) = find_closer(&rest[label_end..], ")", &mut misses) {
+                flush(&mut plain, out);
+                let mut inner = marks.clone();
+                inner.link = Some(unescape_target(
+                    &rest[label_end + 2..label_end + target_end],
+                ));
+                inline(&rest[1..label_end], &inner, out);
+                rest = &rest[label_end + target_end + 1..];
+                continue;
+            }
+            // No `)` follows this `](` or any later one, so a later `[` has no
+            // link to find either.
+            misses.note(Search::Closer("]("), rest.len());
         }
         plain.push(ch);
         rest = &rest[ch.len_utf8()..];
