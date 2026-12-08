@@ -300,3 +300,37 @@ fn a_mitre_reaching_into_the_frame_from_outside_is_drawn_with_a_large_limit() {
     );
     assert_eq!(drawn(4.0), [255, 255]);
 }
+
+#[test]
+fn an_image_found_to_be_opaque_is_not_read_through_again() {
+    let opaque = checker(8);
+    let clear_and_opaque = Image::from_rgba8(2, 1, vec![9, 9, 9, 0, 1, 2, 3, 255]).unwrap();
+    let translucent = Image::from_rgba8(1, 1, vec![200, 100, 50, 128]).unwrap();
+    let page = |image: &Image| scene(vec![draw(image, rect(0.0, 0.0, 8.0, 8.0))]);
+
+    let mut renderer = renderer();
+    renderer.render([64, 64], 1.0, &page(&opaque), Color::WHITE);
+    renderer.render([64, 64], 1.0, &page(&clear_and_opaque), Color::WHITE);
+    renderer.render([64, 64], 1.0, &page(&translucent), Color::WHITE);
+    assert!(renderer.settled.contains_key(&opaque.id()));
+    assert!(renderer.settled.contains_key(&clear_and_opaque.id()));
+    // A translucent image is converted, and its texels are kept instead.
+    assert!(!renderer.settled.contains_key(&translucent.id()));
+    assert!(renderer.rasters.contains_key(&(translucent.id(), [1, 1])));
+
+    // What is known of an image is taken as it is, without a look at its
+    // texels: told that a translucent one is settled, a frame leaves it be.
+    let mut renderer = self::renderer();
+    renderer.settled.insert(translucent.id(), 0);
+    renderer.render([64, 64], 1.0, &page(&translucent), Color::WHITE);
+    assert!(renderer.rasters.is_empty());
+
+    // And forgotten once it has gone unused for as long as a photo is kept.
+    let mut renderer = self::renderer();
+    renderer.render([64, 64], 1.0, &page(&opaque), Color::WHITE);
+    for _ in 0..photo::PHOTO_IDLE_FRAMES {
+        assert!(renderer.settled.contains_key(&opaque.id()));
+        renderer.render([64, 64], 1.0, &scene(Vec::new()), Color::WHITE);
+    }
+    assert!(renderer.settled.is_empty());
+}

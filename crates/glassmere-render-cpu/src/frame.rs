@@ -213,6 +213,8 @@ impl CpuRenderer {
         }
         let frame = self.stats.frames;
         photo::retire(&mut self.rasters, frame, self.photo_budget);
+        self.settled
+            .retain(|_, used| frame.saturating_sub(*used) < photo::PHOTO_IDLE_FRAMES);
         self.stats.render = started.elapsed();
         self.target.insert(root.pixmap).data()
     }

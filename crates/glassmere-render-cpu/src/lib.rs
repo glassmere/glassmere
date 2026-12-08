@@ -91,6 +91,10 @@ pub struct CpuRenderer {
     /// frames and up to `photo_budget` bytes, anything else for two frames.
     rasters: HashMap<(u64, [u32; 2]), Raster>,
     photo_budget: usize,
+    /// Raster images drawn at their own size that have no translucent texel,
+    /// by image, with the frame that drew them last. Finding that out reads
+    /// every texel, so it is not done again for each frame that draws one.
+    settled: HashMap<u64, u64>,
     gamma: Gamma,
     premultiply: Premultiply,
     /// How much of each visible column the square quad being filled covers,
@@ -124,6 +128,7 @@ impl CpuRenderer {
             text_memo: TextMemo::default(),
             rasters: HashMap::new(),
             photo_budget: PHOTO_BYTES,
+            settled: HashMap::new(),
             gamma: Gamma::new(),
             premultiply: Premultiply::new(),
             columns: Vec::new(),
