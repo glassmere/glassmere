@@ -1,6 +1,10 @@
 //! Three dials in a window, from a crate that knows nothing about the
 //! framework beyond its published API. Drag one, turn the wheel over one, or
 //! tab to one and use the arrow keys.
+//!
+//! ```sh
+//! cargo run -p dial-widget --example dials
+//! ```
 use dial_widget::{Dial, DialMsg};
 use glassmere::UiWidgets;
 use glassmere::{App, AppOptions, Color, Effects, Label, Length, Size, Style, TextWrap, Ui, run};
@@ -12,10 +16,9 @@ enum Msg {
 }
 
 struct Dials {
-    dials: [Dial; 3],
+    dials: [(&'static str, Dial); 3],
     enabled: bool,
-    turns: usize,
-    smoke: bool,
+    changes: usize,
 }
 
 impl App for Dials {
@@ -24,8 +27,8 @@ impl App for Dials {
     fn update(&mut self, message: Msg, _: &mut Effects<'_, Msg>) {
         match message {
             Msg::Dial(index, message) => {
-                if self.dials[index].update(message) {
-                    self.turns += 1;
+                if self.dials[index].1.update(message) {
+                    self.changes += 1;
                 }
             }
             Msg::Enabled(enabled) => self.enabled = enabled,
@@ -33,9 +36,6 @@ impl App for Dials {
     }
 
     fn view(&self, ui: &mut Ui<'_, Msg>) {
-        if self.smoke {
-            ui.request_redraw();
-        }
         let page = Style {
             padding: 24.0,
             gap: 16.0,
@@ -70,9 +70,7 @@ impl App for Dials {
                 ui.enabled(self.enabled, |ui| {
                     ui.keyed("dials", |ui| {
                         ui.row(Style::default().gap(28.0), |ui| {
-                            for (index, (dial, label)) in
-                                self.dials.iter().zip(["Gain", "Tone", "Mix"]).enumerate()
-                            {
+                            for (index, (label, dial)) in self.dials.iter().enumerate() {
                                 ui.keyed(format!("column{index}"), |ui| {
                                     ui.column(Style::default().gap(8.0), |ui| {
                                         dial.view(ui, "dial", label, 120.0, move |message| {
@@ -90,11 +88,13 @@ impl App for Dials {
                         });
                     });
                 });
-                ui.keyed("turns", |ui| {
-                    ui.label(Label::new(format!("{} turns", self.turns)).style(Style {
-                        foreground: Some(Color::rgb(103, 232, 206)),
-                        ..Style::default()
-                    }));
+                ui.keyed("changes", |ui| {
+                    ui.label(
+                        Label::new(format!("{} changes", self.changes)).style(Style {
+                            foreground: Some(Color::rgb(103, 232, 206)),
+                            ..Style::default()
+                        }),
+                    );
                 });
             });
         });
@@ -102,18 +102,19 @@ impl App for Dials {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let smoke = std::env::args().any(|arg| arg == "--smoke");
     let app = Dials {
-        dials: [Dial::new(0.2), Dial::new(0.55), Dial::new(0.9)],
+        dials: [
+            ("Gain", Dial::new(0.2)),
+            ("Tone", Dial::new(0.55)),
+            ("Mix", Dial::new(0.9)),
+        ],
         enabled: true,
-        turns: 0,
-        smoke,
+        changes: 0,
     };
     run(
         AppOptions {
             title: "Dial widget".into(),
             size: Size::new(560.0, 420.0),
-            frame_limit: smoke.then_some(20),
             ..AppOptions::default()
         },
         app,

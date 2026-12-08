@@ -323,9 +323,14 @@ impl Style {
     /// # Errors
     ///
     /// Returns [`CoreError::Property`], whose text says what was wrong with the
-    /// name or the value.
+    /// name or the value; the style is as it was then.
     pub fn set_property(&mut self, name: &str, value: &str) -> Result<(), CoreError> {
-        apply(self, name.trim(), value.trim()).map_err(CoreError::Property)
+        // On a copy, as some properties start to change the style before they
+        // read the value.
+        let mut changed = self.clone();
+        apply(&mut changed, name.trim(), value.trim()).map_err(CoreError::Property)?;
+        *self = changed;
+        Ok(())
     }
 
     /// Whether `name` is a property that [`Style::set_property`] knows, such

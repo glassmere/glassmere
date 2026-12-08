@@ -1,5 +1,5 @@
 //! The applications whose frames are measured: a form, a table, an outline,
-//! a source editor, a picker, a wall of animated cells and an article. Each
+//! a source editor, a picker, a list, a wall of animated cells and an article. Each
 //! is a small `App`; what is done to it each step is in `scenarios`.
 
 use glassmere_core::{
@@ -19,13 +19,14 @@ pub enum Change {
     Colours,
     /// Every row's text: everything is measured, laid out and painted.
     Texts,
-    /// The text of one row, a different one each frame.
+    /// The text of one row, a different one each frame; the one before
+    /// keeps what it was given.
     OneRow,
 }
 
 /// How many rows of the form fit the window, for the scenarios that act on
-/// rows that can be seen.
-pub(crate) const SHOWN: usize = 10;
+/// rows that can be seen and the ones `Change::OneRow` changes.
+pub const SHOWN: usize = 10;
 
 /// Rows of a label, a field, a checkbox and a button, as a settings page or
 /// a long form has them. Unless `memo` is set, `Ui::memo` is deliberately
@@ -34,8 +35,10 @@ pub struct Form {
     pub rows: usize,
     pub change: Change,
     /// Each row is declared through `Ui::memo`, keyed on what it shows.
-    pub memo: bool,
+    memo: bool,
     tick: usize,
+    /// The text of each of the first `SHOWN` rows under `Change::OneRow`.
+    texts: Vec<String>,
     names: Vec<String>,
     checks: Vec<bool>,
     presses: usize,
@@ -57,9 +60,20 @@ impl Form {
             change,
             memo: false,
             tick: 0,
+            texts: (0..SHOWN).map(|row| format!("Row {row}")).collect(),
             names: (0..rows).map(|row| format!("name {row}")).collect(),
             checks: (0..rows).map(|row| row % 2 == 0).collect(),
             presses: 0,
+        }
+    }
+
+    /// A form whose rows are each behind `Ui::memo`, which only holds when a
+    /// frame changes none of what a row shows: `Change::Heading`.
+    #[must_use]
+    pub fn memoized(rows: usize) -> Self {
+        Self {
+            memo: true,
+            ..Self::new(rows, Change::Heading)
         }
     }
 
@@ -67,7 +81,7 @@ impl Form {
         let tick = self.tick;
         let text = match self.change {
             Change::Texts => format!("Row {row} at {}", tick + row),
-            Change::OneRow if row == tick % SHOWN => format!("Row {row} at {tick}"),
+            Change::OneRow if row < SHOWN => self.texts[row].clone(),
             _ => format!("Row {row}"),
         };
         let mut style = Style::default().gap(8.0);
@@ -93,7 +107,13 @@ impl App for Form {
 
     fn update(&mut self, message: FormMsg, _: &mut Effects<'_, FormMsg>) {
         match message {
-            FormMsg::Tick => self.tick += 1,
+            FormMsg::Tick => {
+                self.tick += 1;
+                if self.change == Change::OneRow {
+                    let row = self.tick % SHOWN;
+                    self.texts[row] = format!("Row {row} at {}", self.tick);
+                }
+            }
             FormMsg::Name(row, name) => self.names[row] = name,
             FormMsg::Check(row, on) => self.checks[row] = on,
             FormMsg::Press(_) => self.presses += 1,
@@ -258,14 +278,20 @@ pub const NODES: usize = 100_000;
 
 impl Outline {
     /// The outline of 100,000 rows with every parent open.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::with_nodes(NODES)
+    }
+
+    /// An outline of `nodes` rows with every parent open.
     ///
     /// # Panics
     ///
     /// Panics if the generated tree repeats an identity, which it does not.
     #[must_use]
-    pub fn new() -> Self {
+    pub fn with_nodes(nodes: usize) -> Self {
         let branch = 100;
-        let items = (0..NODES)
+        let items = (0..nodes)
             .map(|index| TreeItem {
                 id: ItemId(index as u64),
                 parent: (index % branch != 0).then(|| ItemId((index / branch * branch) as u64)),
@@ -274,7 +300,7 @@ impl Outline {
             })
             .collect();
         let mut model = TreeModel::new(items).expect("unique identities");
-        for root in (0..NODES).step_by(branch) {
+        for root in (0..nodes).step_by(branch) {
             model.set_expanded(ItemId(root as u64), true);
         }
         Self {
@@ -415,6 +441,51 @@ impl App for Picker {
                 }
             });
         });
+    }
+}
+
+/// Labels in columns of a hundred, and one more in the first column that
+/// comes and goes: one keyed child added to or removed from a long list.
+pub struct List {
+    labels: usize,
+    extra: bool,
+}
+
+#[derive(Clone)]
+pub enum ListMsg {
+    Toggle,
+}
+
+impl List {
+    #[must_use]
+    pub fn new(labels: usize) -> Self {
+        Self {
+            labels,
+            extra: false,
+        }
+    }
+}
+
+impl App for List {
+    type Message = ListMsg;
+
+    fn update(&mut self, ListMsg::Toggle: ListMsg, _: &mut Effects<'_, ListMsg>) {
+        self.extra = !self.extra;
+    }
+
+    fn view(&self, ui: &mut Ui<'_, ListMsg>) {
+        for group in 0..self.labels.div_ceil(100) {
+            ui.keyed(format!("group-{group}"), |ui| {
+                ui.column(Style::default().width(Length::Px(400.0)), |ui| {
+                    for item in group * 100..((group + 1) * 100).min(self.labels) {
+                        ui.keyed(item.to_string(), |ui| ui.label(format!("Item {item:05}")));
+                    }
+                    if self.extra && group == 0 {
+                        ui.keyed("extra", |ui| ui.label("Temporary row"));
+                    }
+                });
+            });
+        }
     }
 }
 

@@ -1,3 +1,6 @@
+//! Theming: a stylesheet with classes and inheritance, the dark, light and
+//! high-contrast themes, a font the application ships and window zoom.
+//! Run it with `cargo run -p glassmere-examples --example theming`.
 use glassmere::UiWidgets;
 use glassmere::{
     App, AppOptions, Button, Color, ColorPicker, Effects, FocusRing, Font, FontFamily, Gradient,

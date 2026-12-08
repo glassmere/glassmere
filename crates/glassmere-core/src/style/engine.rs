@@ -17,6 +17,10 @@ pub(crate) fn template_areas(
     if cells.iter().any(|row| row.len() != columns) {
         return Err("every row of `areas` needs the same number of cells".to_owned());
     }
+    // Taffy counts lines from one, in `u16`.
+    if cells.len().max(columns) >= usize::from(u16::MAX) {
+        return Err("`areas` has too many rows or columns".to_owned());
+    }
     let mut areas: Vec<taffy::style::GridTemplateArea<String>> = Vec::new();
     for (row, names) in cells.iter().enumerate() {
         for (column, name) in names.iter().enumerate() {

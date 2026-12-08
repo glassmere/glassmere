@@ -314,6 +314,34 @@ fn other_threads_raise_toasts_through_a_sender_that_wakes_the_window() {
 }
 
 #[test]
+fn a_sender_that_outruns_the_window_loses_the_oldest_toasts() {
+    let mut h = Host::new(Toasts::default(), ROOT);
+    let mut sender = None;
+    h.context.run(ROOT, &mut MonospaceMeasurer, |ui| {
+        sender = Some(ui.toast_sender());
+    });
+    let sender = sender.unwrap();
+    for number in 0..10_000 {
+        sender.send(Toast::new(format!("toast {number}")).sticky());
+    }
+    h.at(0);
+    let mut shown = Vec::new();
+    loop {
+        let ids: Vec<_> = h.context.toasts().map(|(id, _)| id).collect();
+        if ids.is_empty() {
+            break;
+        }
+        shown.extend(texts(&h.context));
+        for id in ids {
+            h.context.dismiss_toast(id);
+        }
+    }
+    assert_eq!(shown.len(), 256);
+    assert_eq!(shown.first().unwrap(), "toast 9744");
+    assert_eq!(shown.last().unwrap(), "toast 9999");
+}
+
+#[test]
 fn a_toast_shows_above_a_modal_dialog_and_its_buttons_take_clicks() {
     let mut h = Host::new(
         Toasts {
