@@ -558,6 +558,11 @@ pub struct GradientStop {
     pub color: Color,
 }
 
+/// The most stops a renderer keeps of one gradient: the first eight, as the
+/// GPU's shader holds a fixed number of them. The CPU, GPU and embedded
+/// renderers all drop the rest.
+pub const MAX_GRADIENT_STOPS: usize = 8;
+
 impl Primitive {
     /// A copy moved by `offset`. A layer's transform is adjusted so that its content
     /// moves by the same amount.

@@ -5,6 +5,10 @@
 // rectangle that is not square. A path is triangles over its bounds, which
 // are the rectangle, with the coverage of each corner in place of the
 // rounded box.
+//
+// Eight is `MAX_GRADIENT_STOPS` in glassmere-scene. The offsets, the colours
+// and the loop below are sized for it; a test in vertex.rs fails when they
+// stop agreeing with it.
 struct VertexInput {
     @location(0) position: vec2<f32>,
     // Position inside the rectangle, then its size, in logical pixels.

@@ -2857,6 +2857,7 @@ glassmere-scene   variant TextAlign::Justify
 glassmere-scene   variant TextAlign::Start
 glassmere-scene   variant TextWrap::None
 glassmere-scene   variant TextWrap::Word
+glassmere-scene const MAX_GRADIENT_STOPS: usize
 glassmere-scene enum Affinity #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 glassmere-scene enum Brush #[derive(Clone, Debug, PartialEq)] #[non_exhaustive]
 glassmere-scene enum Cap #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)] #[non_exhaustive]
@@ -3011,7 +3012,6 @@ glassmere-render-wgpu   fn Renderer::timestamps_supported(&self) -> bool
 glassmere-render-wgpu   fn Renderer::with_text_system(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat, text_system: TextSystem) -> Self
 glassmere-render-wgpu   variant RenderError::DrawText(Box<dyn Error + Send + Sync>)
 glassmere-render-wgpu   variant RenderError::PrepareText(Box<dyn Error + Send + Sync>)
-glassmere-render-wgpu const MAX_GRADIENT_STOPS: usize
 glassmere-render-wgpu const MAX_TIMED_PASSES: usize
 glassmere-render-wgpu enum RenderError #[derive(Debug)] #[non_exhaustive]
 glassmere-render-wgpu impl Error for RenderError
@@ -3029,6 +3029,7 @@ glassmere-render-wgpu use DriverMemory = profile::DriverMemory
 glassmere-render-wgpu use Font = glassmere_text::Font
 glassmere-render-wgpu use GpuPassTime = profile::GpuPassTime
 glassmere-render-wgpu use GpuProfile = profile::GpuProfile
+glassmere-render-wgpu use MAX_GRADIENT_STOPS = glassmere_scene::MAX_GRADIENT_STOPS
 glassmere-render-wgpu use MAX_TIMED_PASSES = profile::MAX_TIMED_PASSES
 glassmere-render-wgpu use MemoryStats = profile::MemoryStats
 glassmere-render-wgpu use TextSystem = glassmere_text::TextSystem
@@ -3044,10 +3045,10 @@ glassmere-render-cpu   fn CpuRenderer::render_damaged(&mut self, physical_size: 
 glassmere-render-cpu   fn CpuRenderer::stats(&self) -> CpuStats
 glassmere-render-cpu   fn CpuRenderer::text_system(&mut self) -> &mut TextSystem
 glassmere-render-cpu   fn CpuRenderer::with_text_system(text: TextSystem) -> Self
-glassmere-render-cpu const MAX_GRADIENT_STOPS: usize
 glassmere-render-cpu impl Default for CpuRenderer
 glassmere-render-cpu struct CpuRenderer (private fields)
 glassmere-render-cpu struct CpuStats #[derive(Clone, Copy, Debug, Default)] #[non_exhaustive]
+glassmere-render-cpu use MAX_GRADIENT_STOPS = glassmere_scene::MAX_GRADIENT_STOPS
 glassmere-winit   field AppOptions::app_id: Option<String>
 glassmere-winit   field AppOptions::background: Option<Color>
 glassmere-winit   field AppOptions::caret_movement: glassmere_core::CaretMovement

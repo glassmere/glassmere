@@ -32,6 +32,7 @@ mod surface;
 mod text_memo;
 
 use gamma::Gamma;
+pub use glassmere_scene::MAX_GRADIENT_STOPS;
 use glassmere_scene::filter::Premultiply;
 use glassmere_text::TextSystem;
 use glassmere_text::cosmic_text::SwashCache;
@@ -43,9 +44,6 @@ use tiny_skia::Pixmap;
 
 /// The longest side a vector image or a layer is rasterized at.
 const MAX_SIDE: u32 = 8192;
-/// Stops of a gradient past this are dropped, as on the GPU, where the shader
-/// holds a fixed number of them.
-pub const MAX_GRADIENT_STOPS: usize = 8;
 
 /// Counters from the CPU renderer, for an inspector or a test.
 #[derive(Clone, Copy, Debug, Default)]

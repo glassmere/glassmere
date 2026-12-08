@@ -4,7 +4,7 @@
 use crate::ImageFilter;
 use crate::math::FloatMath;
 use crate::raster::{div255, rounded_sdf};
-use glassmere_scene::{Color, GradientStop, Rect};
+use glassmere_scene::{Color, GradientStop, MAX_GRADIENT_STOPS, Rect};
 
 pub(crate) trait Shader {
     /// The colour and alpha when they are the same for every pixel.
@@ -32,9 +32,6 @@ impl Shader for Solid {
         (self.rgb, self.alpha)
     }
 }
-
-/// The most stops a gradient has, as on the GPU.
-const MAX_STOPS: usize = 8;
 
 /// A ramp as a table of 256 colours, looked up by position.
 pub(crate) struct Gradient {
@@ -64,8 +61,8 @@ impl Gradient {
         stops: &[GradientStop],
         radial: bool,
     ) -> Self {
-        let mut ramp = [(0.0f32, [0u8; 4]); MAX_STOPS];
-        let count = stops.len().min(MAX_STOPS);
+        let mut ramp = [(0.0f32, [0u8; 4]); MAX_GRADIENT_STOPS];
+        let count = stops.len().min(MAX_GRADIENT_STOPS);
         let mut last = 0.0f32;
         for (slot, stop) in ramp.iter_mut().zip(stops) {
             last = stop.at.clamp(0.0, 1.0).max(last);
