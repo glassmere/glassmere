@@ -5,7 +5,7 @@ use crate::photo;
 use crate::skia::{affine, rounded, skia_dash, skia_path, skia_stroke, toward};
 use crate::surface::Surface;
 use crate::text_memo::{TextMemo, ensure_text, text_bytes};
-use crate::{CpuRenderer, MAX_SIDE, STALE_TEXT_BYTES};
+use crate::{CpuRenderer, MAX_SIDE};
 use glassmere_scene::{
     Affine, Brush, Color, Fill, Path, Point, Primitive, Rect, Scene, Stroke, add_damage,
 };
@@ -172,7 +172,10 @@ impl CpuRenderer {
                 height: physical_size[1] as f32 / scale,
             }],
         };
-        self.painted = Some((physical_size, scale.to_bits()));
+        // The target is out of the renderer until the frame is painted, so a
+        // frame that unwinds must not leave it saying that the target holds
+        // the last picture.
+        self.painted = None;
         self.stats.frames += 1;
         self.stats.layers = 0;
         self.stats.glyphs = 0;
@@ -197,6 +200,7 @@ impl CpuRenderer {
             }
             root = self.paint(scene, region, root, partial);
         }
+        self.painted = Some((physical_size, scale.to_bits()));
         // A frame painted in part leaves the text cache alone, so text
         // that has gone is still in it. When that has let it grow well past
         // what the last whole frame needed, the next frame is painted whole,
@@ -204,24 +208,13 @@ impl CpuRenderer {
         // cache with more bytes of text than the last whole frame held, by a
         // margin. Text is shaped for the layout before the frame is painted,
         // so the cache is looked at rather than the text the frame painted.
-        if partial && self.text.buffers.len() > self.text_seen {
-            self.text_seen = self.text.buffers.len();
-            self.text_seen_bytes = self
-                .text
-                .buffers
-                .values()
-                .flat_map(|buffer| buffer.lines.iter())
-                .map(|line| line.text().len())
-                .sum();
-        }
-        if partial
-            && (self.text.buffers.len() > self.text_kept * 2 + 256
-                || self.text_seen_bytes > self.text_kept_bytes + STALE_TEXT_BYTES)
-        {
+        if partial && self.text_cache.end_partial_frame(&self.text) {
             self.painted = None;
         }
         let frame = self.stats.frames;
         photo::retire(&mut self.rasters, frame, self.photo_budget);
+        self.settled
+            .retain(|_, used| frame.saturating_sub(*used) < photo::PHOTO_IDLE_FRAMES);
         self.stats.render = started.elapsed();
         self.target.insert(root.pixmap).data()
     }
@@ -343,10 +336,7 @@ impl CpuRenderer {
     /// the frame left in the cache and its `held` bytes.
     fn keep_text_memo(&mut self, mut memo: TextMemo, held: usize) {
         memo.finish(&mut self.text);
-        self.text_kept = self.text.buffers.len();
-        self.text_kept_bytes = held;
-        self.text_seen = self.text_kept;
-        self.text_seen_bytes = held;
+        self.text_cache.end_whole_frame(&self.text, held);
         self.text_memo = memo;
     }
 
@@ -456,11 +446,13 @@ impl CpuRenderer {
     ) {
         // Outside the clip nothing of it shows, and stroking it
         // to find that out is most of what drawing it costs. A
-        // mitred corner reaches up to twice the width out.
+        // mitred corner reaches out half the miter limit times the width,
+        // and a cap or a round join half the width or so: the limit counts
+        // as at least 2.
         let bounds = path.bounds();
-        let reach = stroke
-            .as_ref()
-            .map_or(0.0, |stroke| stroke.width * 2.0 + 1.0);
+        let reach = stroke.as_ref().map_or(0.0, |stroke| {
+            stroke.width * skia_stroke(stroke).miter_limit.max(2.0) / 2.0 + 1.0
+        });
         let touched = surface.pixels(clip.intersect(Rect {
             x: bounds.x - reach,
             y: bounds.y - reach,

@@ -240,6 +240,60 @@ impl Ask {
     }
 }
 
+/// Bytes of text that frames painted in part may shape, beyond the text the
+/// last whole frame held, before the next frame is painted whole.
+const STALE_TEXT_BYTES: usize = 64 * 1024;
+/// Shaped texts that frames painted in part may leave in the cache, beyond
+/// twice what the last whole frame kept, before the next frame is painted
+/// whole.
+const STALE_TEXT_BLOCKS: usize = 256;
+
+/// How much shaped text the cache held when the last whole frame ended, and
+/// how much it has grown to since. The count of blocks alone does not bound
+/// the memory, for a block of text can be large.
+#[derive(Default)]
+pub(crate) struct TextCache {
+    /// How many shaped texts the last whole frame kept, and the bytes of text
+    /// it held.
+    kept: usize,
+    kept_bytes: usize,
+    /// How many shaped texts the cache held, and how many bytes of text they
+    /// came to, when the last frame ended or, for a frame painted in part,
+    /// when it last grew.
+    seen: usize,
+    seen_bytes: usize,
+}
+
+impl TextCache {
+    /// A whole frame ended with `held` bytes of text painted.
+    pub(crate) fn end_whole_frame(&mut self, text: &TextSystem, held: usize) {
+        *self = Self {
+            kept: text.buffers.len(),
+            kept_bytes: held,
+            seen: text.buffers.len(),
+            seen_bytes: held,
+        };
+    }
+
+    /// A frame painted in part ended. True when the cache has grown so far
+    /// past what the last whole frame kept that the next frame should be
+    /// painted whole, which clears out what has gone.
+    pub(crate) fn end_partial_frame(&mut self, text: &TextSystem) -> bool {
+        let blocks = text.buffers.len();
+        if blocks > self.seen {
+            self.seen = blocks;
+            self.seen_bytes = text
+                .buffers
+                .values()
+                .flat_map(|buffer| buffer.lines.iter())
+                .map(|line| line.text().len())
+                .sum();
+        }
+        blocks > self.kept * 2 + STALE_TEXT_BLOCKS
+            || self.seen_bytes > self.kept_bytes + STALE_TEXT_BYTES
+    }
+}
+
 /// An ask and the key `ensure_text` gave for it.
 struct Asked {
     ask: Ask,

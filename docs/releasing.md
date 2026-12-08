@@ -15,6 +15,8 @@ cargo publish --workspace --dry-run --locked
 
 CI's `package` job runs the same command with `--no-verify`, which is what catches a dev-dependency that closes a cycle.
 
+CI does not run `cargo semver-checks`: its baseline is a published release, and a job for the `release/v0.2.*` branches needs `--baseline-rev v0.2.0`, which exists once that tag does.
+
 ## Prepare
 
 One pull request into `release/vX.Y.Z`, `chore: Prepare X.Y.Z`:
@@ -33,6 +35,7 @@ One pull request into `release/vX.Y.Z`, `chore: Prepare X.Y.Z`:
    git tag -a vX.Y.Z -m "X.Y.Z"
    git push origin vX.Y.Z
    ```
+   The `Release` workflow (`release.yml`) then checks that the tag is `v` plus the version in `Cargo.toml` and that `CHANGELOG.md` has a section for it. Look at it before you publish.
 3. Make the GitHub release from the changelog section of that version, saved to a file:
    ```bash
    gh release create vX.Y.Z --verify-tag --notes-file notes.md
@@ -61,3 +64,14 @@ cargo yank --version X.Y.Z <crate>   # for each affected crate
 ```
 
 Fix it on a `hotfix/*` branch into `main`, release X.Y.(Z+1) the same way, and move `latest` to it. `rollback` then points at the last version that was good: set it by hand if it is not what `latest` held.
+
+## Settings outside the repository
+
+A file cannot set these. Each is a one-time change for the repository's owner.
+
+- **Required checks.** Settings, Rules, Rulesets, New branch ruleset: target `main` and `release/**`, and require `workflows` (the `Desktop` workflow, which parses every file under `.github`) and the jobs of the `Rust` workflow. A required check that is never reported blocks the merge, so a workflow file that does not parse can no longer pass as green; at the time of writing `main` requires only `msrv`, `docs` and the three `test` jobs, and `release/**` nothing.
+- **A rule for the version tags.** Settings, Rules, Rulesets, New tag ruleset: target `v*`, enforcement active, and restrict deletions and updates, so that a version that was pushed cannot move. `latest` and `rollback` do not match `v*` and stay movable.
+- **Signed tags.** With a signing key set (`git config user.signingkey <key>`), tag with `git tag -s vX.Y.Z -m "X.Y.Z"` in place of `-a`, and check one with `git tag -v vX.Y.Z`.
+- **A second owner on crates.io.** Run `cargo owner --add <login> <crate>` for every published crate, and `cargo owner --list <crate>` to see the result.
+- **Only pinned actions.** Settings, Actions, General: turn on "Require actions to be pinned to a full-length commit SHA". Every `uses:` in the workflows is already a SHA with its tag in a comment, and Dependabot keeps them current.
+- **Publishing from CI.** Not set up. It takes a Trusted Publishing entry for `release.yml` on crates.io, an environment with a required reviewer in the repository's settings, and a publish job that uses both; until then the publish is the manual step above, and no workflow holds a token.

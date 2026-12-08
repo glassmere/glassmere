@@ -3102,6 +3102,7 @@ glassmere-scene   fn TextSpan::family(mut self, family: FontFamily) -> Self
 glassmere-scene   fn TextSpan::italic(mut self, italic: bool) -> Self
 glassmere-scene   fn TextSpan::new(text: impl Into<String>) -> Self
 glassmere-scene   fn TextSpan::weight(mut self, weight: u16) -> Self
+glassmere-scene   fn TextStyle::resolved_line_height(&self) -> f32 #[must_use] #[doc(hidden)]
 glassmere-scene   fn VectorImage::rasterize(&self, width: u32, height: u32) -> Vec<u8>
 glassmere-scene   fn VectorImage::size(&self) -> Size
 glassmere-scene   fn filter::Premultiply::convert(&mut self, channel: u8, alpha: u8, tables: &impl Srgb) -> u8 #[cfg(feature = "std")]
@@ -3119,7 +3120,7 @@ glassmere-scene   variant Cap::Square
 glassmere-scene   variant FillRule::EvenOdd
 glassmere-scene   variant FillRule::NonZero
 glassmere-scene   variant FontFamily::Monospace
-glassmere-scene   variant FontFamily::Named(String)
+glassmere-scene   variant FontFamily::Named(Arc<str>)
 glassmere-scene   variant FontFamily::SansSerif
 glassmere-scene   variant FontFamily::Serif
 glassmere-scene   variant Join::Bevel
@@ -3149,6 +3150,7 @@ glassmere-scene   variant TextAlign::Justify
 glassmere-scene   variant TextAlign::Start
 glassmere-scene   variant TextWrap::None
 glassmere-scene   variant TextWrap::Word
+glassmere-scene const MAX_GRADIENT_STOPS: usize
 glassmere-scene enum Affinity #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 glassmere-scene enum Brush #[derive(Clone, Debug, PartialEq)] #[non_exhaustive]
 glassmere-scene enum Cap #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)] #[non_exhaustive]
@@ -3165,6 +3167,7 @@ glassmere-scene fn filter::encode_table() -> [u8; 4096] #[cfg(feature = "std")] 
 glassmere-scene fn filter::encoded(linear: f32) -> u8 #[cfg(feature = "std")] #[must_use]
 glassmere-scene fn filter::halve<T: Srgb>(src: &[u8], width: u32, height: u32, axes: [bool; 2], premultiply: Option<&mut Premultiply>, tables: &T, halved: &mut [u8]) #[cfg(feature = "std")]
 glassmere-scene fn filter::halved_side(mut side: u32, drawn: f32) -> u32 #[cfg(feature = "std")] #[must_use]
+glassmere-scene fn pixel_rect(rect: Rect, origin: [f32; 2], scale: f32, size: [u32; 2]) -> [u32; 4] #[must_use] #[doc(hidden)]
 glassmere-scene impl Default for Affine
 glassmere-scene impl Default for Fill
 glassmere-scene impl Default for Stroke
@@ -3271,6 +3274,15 @@ glassmere-render-wgpu   field MemoryStats::layers: u64
 glassmere-render-wgpu   field MemoryStats::peak: u64
 glassmere-render-wgpu   field MemoryStats::profiling: u64
 glassmere-render-wgpu   field MemoryStats::total: u64
+glassmere-render-wgpu   field RenderFrame::clear: Color
+glassmere-render-wgpu   field RenderFrame::damage: &'a [Rect]
+glassmere-render-wgpu   field RenderFrame::device: &'a wgpu::Device
+glassmere-render-wgpu   field RenderFrame::physical_size: [u32; 2]
+glassmere-render-wgpu   field RenderFrame::queue: &'a wgpu::Queue
+glassmere-render-wgpu   field RenderFrame::scale: f32
+glassmere-render-wgpu   field RenderFrame::scene: &'a Scene
+glassmere-render-wgpu   field RenderFrame::scene_changed: bool
+glassmere-render-wgpu   field RenderFrame::target: &'a wgpu::TextureView
 glassmere-render-wgpu   field RenderStats::atlas_pages: usize
 glassmere-render-wgpu   field RenderStats::draw_calls: usize
 glassmere-render-wgpu   field RenderStats::frames: u64
@@ -3293,12 +3305,13 @@ glassmere-render-wgpu   field RenderStats::redrawn: u64
 glassmere-render-wgpu   field RenderStats::shadows: usize
 glassmere-render-wgpu   field RenderStats::text_batches: usize
 glassmere-render-wgpu   field RenderStats::text_renderer_allocations: u64
+glassmere-render-wgpu   fn RenderFrame::new(device: &'a wgpu::Device, queue: &'a wgpu::Queue, target: &'a wgpu::TextureView, physical_size: [u32; 2], scale: f32, scene: &'a Scene, clear: Color) -> Self #[must_use] [impl<'a> RenderFrame<'a>]
 glassmere-render-wgpu   fn Renderer::driver_memory(device: &wgpu::Device) -> Option<DriverMemory> #[must_use]
 glassmere-render-wgpu   fn Renderer::gpu_profile(&self) -> Option<&GpuProfile>
 glassmere-render-wgpu   fn Renderer::new(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self #[must_use]
 glassmere-render-wgpu   fn Renderer::profiling(&self) -> bool
 glassmere-render-wgpu   fn Renderer::render(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, target: &wgpu::TextureView, physical_size: [u32; 2], scale: f32, scene: &Scene, clear: Color) -> RenderResult<()>
-glassmere-render-wgpu   fn Renderer::render_cached(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, target: &wgpu::TextureView, physical_size: [u32; 2], scale: f32, scene: &Scene, clear: Color, scene_changed: bool, damage: &[Rect]) -> RenderResult<()>
+glassmere-render-wgpu   fn Renderer::render_cached(&mut self, frame: RenderFrame<'_>) -> RenderResult<()>
 glassmere-render-wgpu   fn Renderer::reset_peak(&mut self)
 glassmere-render-wgpu   fn Renderer::set_custom_draw(&mut self, id: u64, draw: Option<CustomDrawFn>)
 glassmere-render-wgpu   fn Renderer::set_image_budget(&mut self, bytes: u64)
@@ -3309,7 +3322,6 @@ glassmere-render-wgpu   fn Renderer::timestamps_supported(&self) -> bool
 glassmere-render-wgpu   fn Renderer::with_text_system(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat, text_system: TextSystem) -> Self
 glassmere-render-wgpu   variant RenderError::DrawText(Box<dyn Error + Send + Sync>)
 glassmere-render-wgpu   variant RenderError::PrepareText(Box<dyn Error + Send + Sync>)
-glassmere-render-wgpu const MAX_GRADIENT_STOPS: usize
 glassmere-render-wgpu const MAX_TIMED_PASSES: usize
 glassmere-render-wgpu enum RenderError #[derive(Debug)] #[non_exhaustive]
 glassmere-render-wgpu impl Error for RenderError
@@ -3319,6 +3331,7 @@ glassmere-render-wgpu struct DriverMemory #[derive(Clone, Copy, Debug, Default, 
 glassmere-render-wgpu struct GpuPassTime #[derive(Clone, Debug, Eq, PartialEq)] #[non_exhaustive]
 glassmere-render-wgpu struct GpuProfile #[derive(Clone, Debug, Eq, PartialEq)] #[non_exhaustive]
 glassmere-render-wgpu struct MemoryStats #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)] #[non_exhaustive]
+glassmere-render-wgpu struct RenderFrame<'a> #[non_exhaustive]
 glassmere-render-wgpu struct RenderStats #[derive(Clone, Copy, Debug, Default)] #[non_exhaustive]
 glassmere-render-wgpu struct Renderer (private fields)
 glassmere-render-wgpu type CustomDrawFn = Box<dyn FnMut(CustomDraw<'_>)>
@@ -3327,6 +3340,7 @@ glassmere-render-wgpu use DriverMemory = profile::DriverMemory
 glassmere-render-wgpu use Font = glassmere_text::Font
 glassmere-render-wgpu use GpuPassTime = profile::GpuPassTime
 glassmere-render-wgpu use GpuProfile = profile::GpuProfile
+glassmere-render-wgpu use MAX_GRADIENT_STOPS = glassmere_scene::MAX_GRADIENT_STOPS
 glassmere-render-wgpu use MAX_TIMED_PASSES = profile::MAX_TIMED_PASSES
 glassmere-render-wgpu use MemoryStats = profile::MemoryStats
 glassmere-render-wgpu use TextSystem = glassmere_text::TextSystem
@@ -3342,10 +3356,10 @@ glassmere-render-cpu   fn CpuRenderer::render_damaged(&mut self, physical_size: 
 glassmere-render-cpu   fn CpuRenderer::stats(&self) -> CpuStats
 glassmere-render-cpu   fn CpuRenderer::text_system(&mut self) -> &mut TextSystem
 glassmere-render-cpu   fn CpuRenderer::with_text_system(text: TextSystem) -> Self
-glassmere-render-cpu const MAX_GRADIENT_STOPS: usize
 glassmere-render-cpu impl Default for CpuRenderer
 glassmere-render-cpu struct CpuRenderer (private fields)
 glassmere-render-cpu struct CpuStats #[derive(Clone, Copy, Debug, Default)] #[non_exhaustive]
+glassmere-render-cpu use MAX_GRADIENT_STOPS = glassmere_scene::MAX_GRADIENT_STOPS
 glassmere-winit   field AppOptions::app_id: Option<String>
 glassmere-winit   field AppOptions::background: Option<Color>
 glassmere-winit   field AppOptions::caret_movement: glassmere_core::CaretMovement

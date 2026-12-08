@@ -17,7 +17,7 @@ readme = "README.md"
 menu = ["dep:muda"]
 
 [target.'cfg(windows)'.dependencies]
-muda = { version = "0.22", optional = true, default-features = false }
+muda = { workspace = true, optional = true }
 windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Graphics_Dwm",

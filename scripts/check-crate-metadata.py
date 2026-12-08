@@ -8,6 +8,7 @@ repository's LICENSE, because a package carries only its own folder. Its links m
 crates.io, where a relative link is resolved against the crate's own folder
 in the repository and so leads nowhere: every link in a README is absolute,
 and a link into the repository names a path that exists in this checkout.
+It also fails when `.github/dependabot.yml` targets a branch that origin lacks.
 Run from anywhere:
 
     python3 scripts/check-crate-metadata.py
@@ -94,8 +95,9 @@ for source in sorted(root.glob("crates/*/src/**/*.rs")):
                 "does not resolve on docs.rs; use an intra-doc link or a full address"
             )
 
-# The two crates that hold unsafe code cannot inherit the workspace lint
-# table, so each carries a copy of its clippy list.
+# The crates that hold unsafe code (glassmere-win32, glassmere-allocations,
+# examples/embedded-firmware) cannot inherit the workspace lint table, so each
+# carries a copy of its clippy list.
 workspace_lints = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))[
     "workspace"
 ]["lints"]["clippy"]
@@ -109,6 +111,31 @@ for package in metadata["packages"]:
             f"{package['name']}: `[lints.clippy]` differs from "
             "`[workspace.lints.clippy]` in the root Cargo.toml"
         )
+
+# Dependabot opens its pull requests against `target-branch`, and a branch that
+# is gone (a release that was merged) stops it without a word. Skipped without
+# a network or an `origin`.
+try:
+    heads = subprocess.run(
+        ["git", "ls-remote", "--heads", "origin"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+except subprocess.TimeoutExpired:
+    heads = None
+if heads is None or heads.returncode != 0:
+    print("skipped: Dependabot target branches (origin could not be read)")
+else:
+    existing = {line.split("refs/heads/", 1)[1] for line in heads.stdout.splitlines()}
+    configuration = (root / ".github/dependabot.yml").read_text(encoding="utf-8")
+    for branch in sorted(set(re.findall(r"^\s*target-branch:\s*(\S+)", configuration, re.M))):
+        if branch not in existing:
+            failures.append(
+                f".github/dependabot.yml: `target-branch: {branch}` is not a branch of origin; "
+                "retarget it (see docs/releasing.md)"
+            )
 
 if failures:
     print("\n".join(failures))

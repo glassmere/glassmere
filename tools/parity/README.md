@@ -37,8 +37,8 @@ Each runner can be run alone: `node web/run.mjs --out out/web [scenario ids]`,
 `node report.mjs out --list` prints the behavioural differences as text.
 
 The glassmere runner is not a member of the workspace, so it adds nothing to CI. It uses the cursor,
-focus-ring, `focusable` and custom-widget changes of the 0.1.9 branch, so build it from a tree that
-has them.
+focus-ring, `focusable` and custom-widget changes that came with 0.1.9, so build it from a tree at
+0.1.9 or later.
 
 ## What is covered
 

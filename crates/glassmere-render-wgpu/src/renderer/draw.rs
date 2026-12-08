@@ -175,7 +175,7 @@ impl Renderer {
         match draw {
             Draw::Quad { start, .. } => {
                 pass.set_pipeline(&self.pipeline);
-                pass.set_vertex_buffer(0, self.quad_buffer.as_ref().unwrap().slice(..));
+                pass.set_vertex_buffer(0, vertices(self.quad_buffer.as_ref()));
                 pass.draw(*start..*start + 6, 0..1);
             }
             Draw::Text(index) => {
@@ -191,7 +191,7 @@ impl Renderer {
             } => {
                 pass.set_pipeline(&self.image_pipeline);
                 pass.set_bind_group(0, self.images.bind_group(*texture), &[]);
-                pass.set_vertex_buffer(0, self.image_buffer.as_ref().unwrap().slice(..));
+                pass.set_vertex_buffer(0, vertices(self.image_buffer.as_ref()));
                 pass.draw(*start..*start + *count, 0..1);
             }
             Draw::Layer {
@@ -202,22 +202,22 @@ impl Renderer {
                 let texture = self.surfaces[*child].texture.unwrap();
                 pass.set_pipeline(&self.layer_pipeline);
                 pass.set_bind_group(0, &self.pool[texture].bind_group, &[]);
-                pass.set_vertex_buffer(0, self.quad_buffer.as_ref().unwrap().slice(..));
+                pass.set_vertex_buffer(0, vertices(self.quad_buffer.as_ref()));
                 pass.draw(*start..*start + 6, 0..1);
             }
             Draw::Gradient { start, count, .. } => {
                 pass.set_pipeline(&self.gradient_pipeline);
-                pass.set_vertex_buffer(0, self.gradient_buffer.as_ref().unwrap().slice(..));
+                pass.set_vertex_buffer(0, vertices(self.gradient_buffer.as_ref()));
                 pass.draw(*start..*start + *count, 0..1);
             }
             Draw::Shadow { start, .. } => {
                 pass.set_pipeline(&self.shadow_pipeline);
-                pass.set_vertex_buffer(0, self.shadow_buffer.as_ref().unwrap().slice(..));
+                pass.set_vertex_buffer(0, vertices(self.shadow_buffer.as_ref()));
                 pass.draw(*start..*start + 6, 0..1);
             }
             Draw::Path { start, count, .. } => {
                 pass.set_pipeline(&self.path_pipeline);
-                pass.set_vertex_buffer(0, self.path_buffer.as_ref().unwrap().slice(..));
+                pass.set_vertex_buffer(0, vertices(self.path_buffer.as_ref()));
                 pass.draw(*start..*start + *count, 0..1);
             }
             Draw::Custom { .. } => {}
@@ -248,10 +248,16 @@ impl Renderer {
             });
             pass.set_pipeline(&self.layer_pipeline);
             pass.set_bind_group(0, &canvas.bind_group, &[]);
-            pass.set_vertex_buffer(0, self.quad_buffer.as_ref().unwrap().slice(..));
+            pass.set_vertex_buffer(0, vertices(self.quad_buffer.as_ref()));
             pass.draw(self.blit..self.blit + 6, 0..1);
         }
     }
+}
+
+/// A retained vertex buffer, whole. A draw reads one only if recording
+/// uploaded it.
+fn vertices(buffer: Option<&wgpu::Buffer>) -> wgpu::BufferSlice<'_> {
+    buffer.expect("a draw's vertices are uploaded").slice(..)
 }
 
 /// The scissor a draw is clipped to.

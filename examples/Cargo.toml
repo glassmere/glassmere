@@ -115,6 +115,7 @@ path = "markup.rs"
 [[example]]
 name = "memo"
 path = "memo.rs"
+test = true
 
 [[example]]
 name = "panes"
