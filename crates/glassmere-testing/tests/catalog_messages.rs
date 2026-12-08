@@ -6,8 +6,8 @@
 use glassmere_core::{
     App, Block, BlockKind, CodeEditorOptions, Context, DockLayout, DockNode, DockOptions,
     DockPanel, Effects, FindState, ItemId, Length, ListState, MessageArg, Messages, NodeId,
-    PropertyGridOptions, PropertyGridState, RichDocument, RichEditorOptions, Style, TextDocument,
-    TreeItem, TreeModel, Ui, VirtualListOptions,
+    PropertyGridOptions, PropertyGridState, RichDocument, RichEditorOptions, Shortcut, Style,
+    TextDocument, TreeItem, TreeModel, Ui, VirtualListOptions,
 };
 use glassmere_scene::Size;
 use glassmere_testing::Harness;
@@ -139,7 +139,7 @@ fn all_texts(context: &Context) -> Vec<String> {
 
 /// The strings the framework used to write itself, each with the key it is
 /// now looked up by: the find bar, the toolbars, the dock and the default names.
-const MOVED: [(&str, &str); 19] = [
+const MOVED: [(&str, &str); 18] = [
     ("glassmere-find", "Find"),
     ("glassmere-find-previous", "Previous"),
     ("glassmere-find-next", "Next"),
@@ -152,7 +152,6 @@ const MOVED: [(&str, &str); 19] = [
     ("glassmere-replace-all", "Replace all"),
     ("glassmere-editor", "Editor"),
     ("glassmere-rich-editor", "Rich text"),
-    ("glassmere-rich-bold", "Bold (Ctrl+B)"),
     ("glassmere-rich-heading-1", "Heading 1"),
     ("glassmere-rich-bulleted-list", "Bulleted list"),
     ("glassmere-rich-code-block", "Code block"),
@@ -176,6 +175,23 @@ fn without_a_language_the_framework_writes_the_english_it_always_did() {
         assert!(texts.iter().any(|text| text == count), "{count}");
     }
     assert!(texts.iter().any(|text| text == "Filter Properties"));
+    // A toolbar tooltip names the shortcut the host binds on this platform.
+    let bold = format!("Bold ({})", Shortcut::primary('b').describe());
+    assert!(texts.contains(&bold), "{bold}");
+    let strikethrough = Shortcut {
+        shift: true,
+        ..Shortcut::primary('x')
+    };
+    let strikethrough = format!("Strikethrough ({})", strikethrough.describe());
+    assert!(texts.contains(&strikethrough), "{strikethrough}");
+    if cfg!(not(target_os = "macos")) {
+        assert!(texts.iter().any(|text| text == "Bold (Ctrl+B)"));
+        assert!(
+            texts
+                .iter()
+                .any(|text| text == "Strikethrough (Ctrl+Shift+X)")
+        );
+    }
 }
 
 #[test]
@@ -188,6 +204,13 @@ fn a_test_language_changes_every_text_that_moved_into_the_catalog() {
         assert!(texts.contains(&changed), "{key} stays {english:?}");
         assert!(!texts.iter().any(|text| text == english), "{english:?}");
     }
+    // A toolbar tooltip takes the shortcut as an argument.
+    let bold = format!(
+        "[glassmere-rich-bold shortcut={}]",
+        Shortcut::primary('b').describe()
+    );
+    assert!(texts.contains(&bold), "{bold}");
+    assert!(!texts.iter().any(|text| text.starts_with("Bold")));
     // The counts take their numbers as arguments.
     for count in [
         "[glassmere-find-position index=1 total=2]",
