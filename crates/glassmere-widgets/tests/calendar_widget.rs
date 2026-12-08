@@ -1,3 +1,4 @@
+#[path = "../../glassmere-core/tests/support/mod.rs"]
 mod support;
 
 use glassmere_core::app::Action as Msg;
