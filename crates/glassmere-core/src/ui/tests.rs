@@ -3,6 +3,7 @@
 use super::*;
 use crate::app::Handler;
 use crate::collections::{FastMap, FastSet};
+use crate::testing_rng::next_random;
 use crate::{Button, Label, Length, Link, MonospaceMeasurer};
 use alloc::vec;
 use glassmere_scene::{Size, TextWrap};
@@ -31,13 +32,6 @@ fn places() -> Vec<&'static Location<'static>> {
     // Line 1, column 1 of two files.
     places.extend([include!("places/first.rs"), include!("places/second.rs")]);
     places
-}
-
-fn next_random(state: &mut u64) -> u64 {
-    *state ^= *state << 13;
-    *state ^= *state >> 7;
-    *state ^= *state << 17;
-    *state
 }
 
 #[test]

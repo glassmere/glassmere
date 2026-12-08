@@ -1,6 +1,7 @@
 //! Unit tests for the parent module, kept in their own file so the module itself stays short.
 
 use super::*;
+use crate::testing_rng::next_random;
 use alloc::vec;
 use glassmere_scene::{Affine, FontFamily, GradientStop, Image, Path, Stroke, TextSpan};
 
@@ -493,10 +494,7 @@ struct Dice(u64);
 
 impl Dice {
     fn below(&mut self, bound: usize) -> usize {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        (self.0 % bound as u64) as usize
+        (next_random(&mut self.0) % bound as u64) as usize
     }
 }
 
