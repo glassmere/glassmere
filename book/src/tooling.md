@@ -28,15 +28,9 @@ glassmere-dev -- --my-flag          # arguments after `--` go to the app
 A failed build leaves the running app alone. To keep state across a restart, implement `App::save_state`, which returns an `Option<String>`, and read it back with `glassmere::hot::saved_state()` when constructing the app:
 
 ```rust,ignore
-fn save_state(&self) -> Option<String> {
-    Some(self.count.to_string())
-}
+{{#include ../snippets/examples/tooling.rs:save}}
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let count = glassmere::hot::saved_state().and_then(|s| s.parse().ok()).unwrap_or(0);
-    run(AppOptions::default(), Counter { count })?;
-    Ok(())
-}
+{{#include ../snippets/examples/tooling.rs:main}}
 ```
 
 This is the edit-and-see loop, not persistence: an application saves its own files.

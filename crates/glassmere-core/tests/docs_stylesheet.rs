@@ -177,3 +177,60 @@ fn nested_blocks_flatten_in_the_order_written_and_a_copy_does_not_inherit_them()
         StyleSheet::parse("class card {\n  &.a { padding: 1 }\n  &.a { padding: 2 }\n}").unwrap();
     assert_eq!(twice.class("card.a").unwrap().padding, 2.0);
 }
+
+/// The names the parser's property groups match on: the quoted names at the
+/// start of an arm of `apply_size` to `apply_text_layout`.
+fn parser_keys() -> Vec<String> {
+    let source = include_str!("../src/stylesheet.rs");
+    let from = source.find("fn apply_size").expect("apply_size");
+    let to = source
+        .find("fn apply_text_layout")
+        .expect("apply_text_layout");
+    let to = to + source[to..].find("\n}").expect("end of apply_text_layout");
+    let mut keys = Vec::new();
+    for line in source[from..to].lines() {
+        let Some(arm) = line.strip_prefix("        ") else {
+            continue;
+        };
+        let arm = arm.strip_prefix("| ").unwrap_or(arm);
+        let names = arm.split(" =>").next().unwrap_or(arm);
+        let parts: Vec<&str> = names.split(" | ").collect();
+        if parts.iter().all(|part| {
+            part.strip_prefix('"')
+                .and_then(|part| part.strip_suffix('"'))
+                .is_some_and(|name| !name.is_empty() && !name.contains('"'))
+        }) {
+            keys.extend(parts.iter().map(|part| part.trim_matches('"').to_owned()));
+        }
+    }
+    keys.sort();
+    keys.dedup();
+    keys
+}
+
+#[test]
+fn the_public_stylesheet_reference_lists_every_property_the_parser_accepts() {
+    let source = include_str!("../src/stylesheet.rs");
+    let from = source
+        .find("/// A parsed stylesheet")
+        .expect("StyleSheet doc");
+    let to = source[from..]
+        .find("pub struct StyleSheet")
+        .expect("StyleSheet");
+    let reference = &source[from..from + to];
+    let keys = parser_keys();
+    assert!(keys.len() > 80, "the scan found only {} names", keys.len());
+    for key in &keys {
+        assert!(Style::is_property(key), "`{key}` is not a property");
+        // `enter-` and `exit-` are written once, as a prefix.
+        let name = key
+            .strip_prefix("enter-")
+            .or_else(|| key.strip_prefix("exit-"))
+            .unwrap_or(key);
+        assert!(
+            reference.contains(&format!("`{name}`")) || reference.contains(&format!("`{name} ")),
+            "`{key}` is not in the StyleSheet reference"
+        );
+    }
+    assert!(reference.contains("`enter-`") && reference.contains("`exit-`"));
+}

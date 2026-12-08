@@ -55,7 +55,7 @@ The enums affected, by crate:
 - **`glassmere-winit`:** `DirectionChoice`, `GpuMemoryPolicy`, `GraphicsBackend`, `Placement`, `ThemeChoice`.
 - **`glassmere-devtools`:** `InspectorMsg`, `Tab`.
 
-These enums stay exhaustive, and gain a variant only in a minor version: `Axis`, `Cursor`, `Direction`, `Live`, `MessageArg`, `Motion`, `ResizeEdge`, `SortDirection`, `SwipeDirection`, `TextDecoration`, `TextOverflow`, `TooltipPlacement` and `Weekday` in `glassmere` (core), and `Affinity` and `TextAlign` in `glassmere-scene`. [API stability](docs/api-stability.md#what-a-release-can-add) says what each kind of type promises.
+These enums stay exhaustive, and gain a variant only in a minor version: `Axis`, `Cursor`, `Direction`, `Granularity`, `Live`, `MessageArg`, `Motion`, `ResizeEdge`, `RichGranularity`, `SortDirection`, `SwipeDirection`, `TextDecoration`, `TextOverflow`, `TooltipPlacement` and `Weekday` in `glassmere` (core), `Affinity` and `TextAlign` in `glassmere-scene`, `ImageFilter` in `glassmere-embedded` and `Value` in `glassmere-markup`. [API stability](docs/api-stability.md#what-a-release-can-add) says what each kind of type promises.
 
 ## 2. Struct literals end with `..Default`
 
@@ -81,17 +81,19 @@ TextStyle {
 
 | Struct | New fields |
 | --- | --- |
-| `AppOptions` | `min_size`, `max_size`, `pressable_cursor`, `stylesheet_text` |
+| `AppOptions` | `min_size`, `max_size`, `pressable_cursor`, `stylesheet_text`, `follow_system_text_size`, `fonts`, `single_instance`, `window_state`, `zoom_keys` |
 | `NumberOptions` | `field_style`, `stepper_style`, `steppers` |
 | `VirtualListOptions` | `fill` |
 | `Semantics` | `switch`, `checked`, `selected`, `expanded`, `read_only`, `busy` |
 | `TextStyle` | `align`, `line_height`, `letter_spacing` |
-| `Style` | many, for margins, borders, wrapping, `z_index`, `hidden`, `cursor` and the like; see the changelog |
+| `Style` | `align_content`, `basis`, `blocks_pointer`, `border`, `border_color`, `border_sides`, `cursor`, `focus_ring`, `focusable`, `hidden`, `letter_spacing`, `line_height`, `margin`, `margin_auto`, `offset_end`, `padding_sides`, `reverse`, `text_align`, `text_decoration`, `text_overflow`, `unclipped`, `wrap_items`, `z_index` |
+| `Command`, `MenuItem` | `checked`, `icon` |
+| `Tab`, `TreeItem` | `icon` |
 | `CustomWidget` | `hole` |
-| `Theme` | `success`, `warning`, `danger` (end with `..Theme::dark()` or `..Theme::light()`) |
+| `Theme` | `success`, `warning`, `danger`, `popup_border`, `shadow` (end with `..Theme::dark()` or `..Theme::light()`) |
 | `Stroke` | `join`, `miter_limit`, `cap`, `dash` (see [5](#5-strokes-say-how-they-are-drawn)) |
 
-`Stroke` and `DialogOptions` now implement `Default`, so they can end this way too. `examples/dial-widget` shows a widget crate that does.
+`Stroke`, `DialogOptions`, `Command`, `MenuItem`, `Tab` and `TreeItem` now implement `Default`, so they can end this way too. `examples/dial-widget` shows a widget crate that does.
 
 ## 3. Structs the framework fills in cannot be built
 
@@ -177,6 +179,8 @@ let app = harness.app_mut();
 
 `glassmere_win32::CaptionEvent` and `Caption::take` are gone. `Caption::take_input` reports the same events as `CaptionInput`, and the presses besides; a `match` on it needs a `_` arm. `hot::active` is gone too. To know whether the development runner started the process, see whether the variable named by `hot::STATE_ENV` is set.
 
+With the `diagnostics` feature, `GLASSMERE_MEMORY_PROFILE`, `GLASSMERE_FRAME_LATENCY` and `GLASSMERE_BINDING_LIMIT` are no longer read. Set `GraphicsOptions::memory_policy`, `maximum_frame_latency` and `max_resource_bindings` in `AppOptions::graphics` instead. `GLASSMERE_MEMORY_TRACE` stays.
+
 ## 7. Behaviour that changed without an error
 
 These compile unchanged. Look at them when a test, a snapshot or a screenshot differs.
@@ -194,6 +198,8 @@ These compile unchanged. Look at them when a test, a snapshot or a screenshot di
 - **A regular expression in the find bar needs the `regex` feature**, which is no longer on by default. Without it the application compiles, a search that asks for a regular expression finds nothing, and `FindState::error` says that the feature is off. See [section 9](#9-three-features-are-no-longer-on-by-default).
 - **The inspector is off in a release build.** `AppOptions::devtools` was on by default in every build, and is now on by default only in a debug build (one with debug assertions, which `cargo run` makes and `--release` does not). A release build no longer opens the inspector on F12 or with `GLASSMERE_INSPECT`, and no longer records input events for it. Set `devtools: true` to have it there, to read the frame times of a release build for instance. An application that sets the field already sees no change.
 - **A lone `/` in a dock layout's text is an error.** `DockLayout::parse` used to treat it as a comment and drop the rest of the line. Only `//` starts a comment, and a stray `/` now fails with the line it is on.
+- **A stylesheet's `shadow: x y blur ...` reads `blur` as CSS's `box-shadow` does**, as the blur radius, which is twice the standard deviation that `Shadow::blur` holds. A value copied from CSS now looks as it does in a browser; one written for 0.1.9 draws twice as sharp, so double it to keep the old look.
+- **A slider's and a range slider's caption shows as many decimals as the step has.** "Volume: 50" for a step of 1 and "Opacity: 0.35" for 0.05, where it always showed two ("Volume: 50.00"). A test that reads the caption needs the new text; the accessible value is unchanged.
 
 - **The focus ring follows how focus was given.** A widget that takes no typed text shows its ring after a key that did something (Tab, an arrow key) and not after a press (a click or a touch), as in a browser. A text field always shows it, and so does a window before the first press. A test that clicks and then looks for a ring in the scene sees none, and `Action::Focus` does not bring the ring back after a click: press a key that does something, such as Tab, or focus the widget with `Action::Focus` before any click.
 - **A scroll container takes focus only while it scrolls.** One that fits its content, such as a pane that is only there for layout, no longer takes focus from a click on it, or on empty space inside it, and Tab no longer stops there. Code that focused such a view with `Action::Focus` now finds the action refused. One that overflows still takes focus, so that the arrow keys and Page Up and Page Down scroll the one you clicked.

@@ -1,6 +1,6 @@
 # Themes, tokens and stylesheets
 
-Colours are not written into widgets. They are *tokens*, held by a `Theme`: 21 of them, among them `surface`, `text`, `accent`, `control` and `focus`. Two themes are built in, `Theme::dark()` and `Theme::light()`, and the window follows the operating system's choice until you say otherwise. A third, `Theme::high_contrast()`, and its light twin, `Theme::high_contrast_light()`, take the place of either while the system's high-contrast setting is on.
+Colours are not written into widgets. They are *tokens*, held by a `Theme`: 26 of them, among them `surface`, `text`, `accent`, `control` and `focus`. Two themes are built in, `Theme::dark()` and `Theme::light()`, and the window follows the operating system's choice until you say otherwise. A third, `Theme::high_contrast()`, and its light twin, `Theme::high_contrast_light()`, take the place of either while the system's high-contrast setting is on.
 
 ```rust,ignore
 {{#include ../snippets/examples/tasks_theme.rs:view}}

@@ -54,7 +54,11 @@ impl Timer {
 #[derive(Default)]
 struct Panel(Vec<(i32, i32)>);
 impl Panel {
-    fn send(&mut self, x: i32, y: i32, _pixels: &[Rgb565]) {
+    fn send(&mut self, x: i32, y: i32, pixels: &[Rgb565]) {
+        assert!(
+            y + (pixels.len() / 320) as i32 <= 240,
+            "a band past the panel"
+        );
         self.0.push((x, y));
     }
 }
@@ -94,11 +98,12 @@ fn the_loop_on_the_page_runs() {
 
         if ui.update(timer.now()) {
             for damage in ui.damage().to_vec() {
-                let bottom = (damage.y + damage.height) as i32 + 1;
+                let bottom = ((damage.y + damage.height) as i32 + 1).min(240);
                 for y in (damage.y as i32..bottom).step_by(24) {
-                    let mut frame = Framebuffer::new(&mut band, 320, 24).at(0, y);
+                    let rows = 24.min(240 - y) as u32;
+                    let mut frame = Framebuffer::new(&mut band, 320, rows).at(0, y);
                     ui.render(&mut frame);
-                    panel.send(0, y, &band);
+                    panel.send(0, y, &band[..320 * rows as usize]);
                 }
             }
             ui.presented();

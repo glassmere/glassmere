@@ -51,11 +51,13 @@ impl App for Tasks {
 
     // ANCHOR: view
     fn view(&self, ui: &mut Ui<'_, Msg>) {
+        // ANCHOR: page
         let page = Style::default()
             .width(Length::Percent(1.0))
             .height(Length::Percent(1.0))
             .padding(24.0)
             .gap(16.0);
+        // ANCHOR_END: page
 
         ui.column(page, |ui| {
             // A row lays its children out side by side. The text field grows

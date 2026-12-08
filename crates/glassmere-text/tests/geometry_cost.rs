@@ -1,9 +1,10 @@
 //! The geometry of a shaped block costs time in proportion to its length, for
 //! one very long line and for a long paragraph that wraps into many lines.
 //!
-//! Four times the text takes about four times as long when the cost is
-//! linear and sixteen times as long when it is quadratic, so each test allows
-//! ten. The fastest of a few calls of each size is compared, which keeps a
+//! Sixteen times the text takes about sixteen times as long when the cost is
+//! linear and 256 times as long when it is quadratic, so each test allows 64:
+//! a narrower margin failed on a shared runner. The fastest of a few calls of
+//! each size is compared, which keeps a
 //! busy machine from failing them. The text is shaped before the first call,
 //! so what is timed is reading the shaped lines.
 use glassmere_scene::{TextMeasurer, TextStyle, TextWrap};
@@ -31,14 +32,14 @@ fn assert_linear(style: &TextStyle, width: Option<f32>, characters: usize) {
     let mut system = system();
     let prose = |n: usize| "lorem ipsum dolor sit amet ".repeat(n / 27 + 1)[..n].to_owned();
     let small = fastest(&mut system, &prose(characters), style, width);
-    let large = fastest(&mut system, &prose(4 * characters), style, width);
+    let large = fastest(&mut system, &prose(16 * characters), style, width);
     // A floor under the small time, so that a call too quick to measure does
     // not make the ratio meaningless.
     let floor = small.max(Duration::from_micros(200));
     assert!(
-        large < 10 * floor,
+        large < 64 * floor,
         "{characters} characters took {small:?} and {} took {large:?}",
-        4 * characters
+        16 * characters
     );
 }
 
