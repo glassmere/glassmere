@@ -11,7 +11,7 @@ use glassmere_scene::{Point, Primitive, Rect, Size};
 
 /// A leaf with explicit intrinsic size, local paint commands and semantics.
 /// Focusable semantics put it in the tab order and give it the keyboard,
-/// whatever its role; the roles a user presses (`Button`, `Checkbox`,
+/// whatever its role; the roles a user presses (`Button`, `Link`, `Checkbox`,
 /// `Radio`, `Tab`, `MenuButton`, `MenuItem` and `Option`) also opt into the
 /// pointer and accessibility activation path of built-in buttons, and
 /// `Semantics::checked`, `selected` and `expanded` are what a screen reader
@@ -106,8 +106,8 @@ impl<F, M> WidgetBuilder<F, M> {
     /// or Space or an assistive technology's Activate. A click is a press
     /// that began on the widget and is released on it: drag away and let go
     /// and nothing is sent. The widget needs a role that is pressed:
-    /// `Button`, `Checkbox`, `Radio`, `Tab`, `MenuButton`, `MenuItem` or
-    /// `Option`; and `Semantics::focusable` to be reached by the keyboard. The
+    /// `Button`, `Link`, `Checkbox`, `Radio`, `Tab`, `MenuButton`, `MenuItem`
+    /// or `Option`; and `Semantics::focusable` to be reached by the keyboard. The
     /// click is not repeated to `on_event` as `Activate`; the pointer events
     /// still are.
     pub fn on_click(mut self, message: M) -> Self {

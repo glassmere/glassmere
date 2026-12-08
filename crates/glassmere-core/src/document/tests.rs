@@ -1,6 +1,7 @@
 //! Unit tests for the parent module, kept in their own file so the module itself stays short.
 
 use super::*;
+use crate::testing_rng::next_random;
 
 fn carets(document: &TextDocument) -> Vec<usize> {
     document.selections().iter().map(|s| s.cursor).collect()
@@ -148,12 +149,7 @@ fn the_widest_line_stays_right_through_edits_without_reading_the_text_again() {
     assert_eq!(document.widest_line(), 1);
     // A small generator, so that the same edits run every time.
     let mut seed = 0x2545_f491_4f6c_dd1d_u64;
-    let mut next = |limit: usize| {
-        seed ^= seed << 13;
-        seed ^= seed >> 7;
-        seed ^= seed << 17;
-        (seed % limit.max(1) as u64) as usize
-    };
+    let mut next = |limit: usize| (next_random(&mut seed) % limit.max(1) as u64) as usize;
     let pieces = [
         "x",
         "wide wide wide wide",
@@ -262,6 +258,29 @@ fn the_history_is_capped_and_drops_the_oldest_step() {
 }
 
 #[test]
+fn the_history_is_capped_in_bytes_and_still_undoes_and_redoes() {
+    // Each step swaps 4 MiB of text for 4 MiB of other text, 8 MiB in a step.
+    let text = |n: u8| String::from(char::from(b'a' + n)).repeat(4 << 20);
+    let steps = 24;
+    let mut document = TextDocument::from_text(&text(0));
+    for n in 1..steps {
+        assert!(document.replace_range(0..document.len_chars(), &text(n)));
+    }
+    let kept = document.undo.len();
+    assert!(kept >= 2, "kept {kept}");
+    assert!(document.undo.iter().map(Transaction::bytes).sum::<usize>() <= HISTORY_BYTES);
+    for _ in 0..kept {
+        assert!(document.undo());
+    }
+    assert!(!document.can_undo());
+    assert!(document.text() == text(steps - 1 - kept as u8));
+    for _ in 0..kept {
+        assert!(document.redo());
+    }
+    assert!(document.text() == text(steps - 1));
+}
+
+#[test]
 fn typing_still_merges_after_the_history_wrapped() {
     let (mut document, texts) = document_with_full_history(300);
     let before = document.text();
@@ -348,12 +367,7 @@ fn undo_and_redo_across_the_history_cap_follow_a_plain_model() {
     let mut future: Vec<String> = Vec::new();
     let mut current = String::new();
     let mut seed = 0x9e37_79b9_7f4a_7c15_u64;
-    let mut next = |limit: usize| {
-        seed ^= seed << 13;
-        seed ^= seed >> 7;
-        seed ^= seed << 17;
-        (seed % limit as u64) as usize
-    };
+    let mut next = |limit: usize| (next_random(&mut seed) % limit as u64) as usize;
     for step in 0..5_000 {
         // Mostly edits, so that the history fills and stays full.
         match next(8) {
@@ -427,6 +441,16 @@ fn graphemes_words_lines_and_sticky_columns_move_as_editors_do() {
     assert_eq!(document.position(document.primary().cursor).0, 0);
     document.move_cursors(Motion::Lines(100), false);
     assert_eq!(document.primary().cursor, document.len_chars());
+}
+
+#[test]
+fn a_move_of_a_huge_number_of_lines_stops_at_the_ends() {
+    let mut document = TextDocument::from_text("a\nb\nc");
+    document.set_selection(2, 2);
+    document.move_cursors(Motion::Lines(isize::MAX), false);
+    assert_eq!(document.primary().cursor, document.len_chars());
+    document.move_cursors(Motion::Lines(isize::MIN), false);
+    assert_eq!(document.primary().cursor, 0);
 }
 
 #[test]

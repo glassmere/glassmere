@@ -158,12 +158,19 @@ const STRIP_SHADE: f32 = 14.0;
 /// "maximize" rather than another move.
 const TITLE_DOUBLE_PRESS: Duration = Duration::from_millis(400);
 const TITLE_DOUBLE_PRESS_NEAR: f32 = 24.0;
+/// How far the pointer moves from a press, in logical pixels, before the
+/// press is a drag.
+const DRAG_SLOP: f32 = 6.0;
 
 /// The retained state of one window: the node tree and its layout, focus,
 /// hover and pointer capture, queued input, the scene last painted and the
 /// framework diagnostics. `Context::run` declares a view into it, `event` and
 /// `action` feed it input, and `scene` hands what to draw to a renderer.
 /// A host keeps one `Context` per window.
+///
+/// A panic in a handler or a view that unwinds out of the `Context` running
+/// it leaves that context half updated and without its handlers: a host that
+/// catches one drops the context and makes another, and does not go on with it.
 pub struct Context {
     nodes: crate::collections::FastMap<NodeId, Node>,
     layout: taffy::TaffyTree<Measurement>,
@@ -183,7 +190,6 @@ pub struct Context {
     toast: toasts::ToastState,
     state_graph: Vec<crate::GraphNode>,
     now: Duration,
-    /// Where the cursor of each calendar is, which the view does not hold.
     /// What widgets keep on their nodes between declarations, see
     /// [`InputCx::set_state`].
     widget_states: HashMap<NodeId, Box<dyn core::any::Any>>,

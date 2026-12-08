@@ -38,6 +38,32 @@ impl<Msg: 'static> Ui<'_, Msg> {
     /// as [`GridMsg::Activate`], and a selection the model lost as
     /// [`GridMsg::Deselect`]. The list keeps no state of its own that its view
     /// changes.
+    ///
+    /// # Panics
+    ///
+    /// In a debug build, if `options` is out of range as
+    /// [`VirtualListOptions`] says, or the model's [`ListModel::row_heights`]
+    /// has not one entry per row. A release build leaves the list out and
+    /// reports a [`DiagnosticKind::Misuse`](crate::DiagnosticKind::Misuse)
+    /// diagnostic.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glassmere_core::{GridMsg, ItemId, ListState, TreeItem, TreeModel, VirtualListOptions};
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # #[derive(Clone)]
+    /// # enum Msg { Rows(GridMsg) }
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| ui.map(|_: Msg| (), |ui| {
+    /// let model = TreeModel::new(vec![
+    ///     TreeItem::new(ItemId(1), "Inbox"),
+    ///     TreeItem::new(ItemId(2), "Sent"),
+    /// ]).unwrap();
+    /// let state = ListState::default();
+    /// ui.virtual_list(&model, &state, VirtualListOptions::default(), Msg::Rows);
+    /// # }));
+    /// ```
     #[track_caller]
     pub fn virtual_list(
         &mut self,
@@ -62,6 +88,10 @@ impl<Msg: 'static> Ui<'_, Msg> {
     /// [`virtual_list`](Self::virtual_list) with the content of a row
     /// declared by `row`, from the model, the row's index and whether it is
     /// selected. The row's key is up to the closure.
+    ///
+    /// # Panics
+    ///
+    /// As [`virtual_list`](Self::virtual_list) does.
     #[track_caller]
     pub fn virtual_list_with<M: ListModel>(
         &mut self,
@@ -80,6 +110,10 @@ impl<Msg: 'static> Ui<'_, Msg> {
     /// A tree whose selection and disclosure, by pointer or keyboard, are sent
     /// as [`GridMsg::Select`] and [`GridMsg::Expand`], with the activation and
     /// the lost selection of [`virtual_list`](Self::virtual_list).
+    ///
+    /// # Panics
+    ///
+    /// As [`virtual_list`](Self::virtual_list) does.
     #[track_caller]
     pub fn tree_view(
         &mut self,
@@ -153,6 +187,10 @@ impl<Msg: 'static> Ui<'_, Msg> {
     /// [`tree_view`](Self::tree_view) with the content of a row
     /// declared by `row`, after the indent; the disclosure mark is the
     /// closure's to draw.
+    ///
+    /// # Panics
+    ///
+    /// As [`virtual_list`](Self::virtual_list) does.
     #[track_caller]
     pub fn tree_view_with<M: ListModel>(
         &mut self,

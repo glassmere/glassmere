@@ -94,11 +94,18 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// Whatever is declared inside it keeps working, because a press that
     /// lands on a control there is that control's.
     ///
-    /// ```ignore
+    /// ```
+    /// use glassmere_core::{Style, WindowCommand};
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # #[derive(Clone)]
+    /// # enum Msg { Window(WindowCommand) }
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| ui.map(|_: Msg| (), |ui| {
     /// ui.title_bar(Style::default().padding(6.0), |ui| {
     ///     ui.label("My application");
     ///     ui.window_buttons(Msg::Window);
     /// });
+    /// # }));
     /// ```
     #[track_caller]
     pub fn title_bar(&mut self, style: Style, content: impl FnOnce(&mut Ui<'_, M>)) {

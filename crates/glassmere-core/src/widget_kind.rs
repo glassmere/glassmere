@@ -107,21 +107,27 @@ pub trait WidgetKind: WidgetValue + Any + Debug + Send + Sync {
 
     /// Answers assistive technology setting its number, for a widget whose
     /// range depends on the layout; [`set_number`](Self::set_number) covers
-    /// the rest. `None` leaves it to `set_number`.
+    /// the rest. The kernel asks it of a divider's widget only. `Some(true)`
+    /// says it took the number and now looks different, `Some(false)` that it
+    /// took it and nothing changed, and `None` that it does not answer, which
+    /// the kernel counts as `Some(false)`.
     fn take_number(&self, _cx: &mut InputCx<'_>, _number: f64) -> Option<bool> {
         None
     }
 
     /// Answers a press of the pointer at `position`; `Some` gives it the
     /// keyboard, without a ring, and the pointer until the release, which
-    /// [`drag`](Self::drag) then follows. `None` leaves the press to the
-    /// kernel.
+    /// [`drag`](Self::drag) then follows. `Some(true)` says the press changed
+    /// what is shown, so the window redraws, and `Some(false)` that it did
+    /// not. `None` leaves the press to the kernel.
     fn press(&self, _cx: &mut InputCx<'_>, _position: glassmere_scene::Point) -> Option<bool> {
         None
     }
 
     /// Follows the pointer that a press on it captured, for a widget that is
-    /// dragged, such as a split's divider. `None` when it is not.
+    /// dragged, such as a split's divider. `None` when it is not, which
+    /// leaves the drag to the kernel, as for a column sizer. Any `Some` is an
+    /// answer, and the kernel redraws for it whichever its bool is.
     fn drag(&self, _cx: &mut InputCx<'_>, _position: glassmere_scene::Point) -> Option<bool> {
         None
     }

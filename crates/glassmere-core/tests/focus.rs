@@ -7,7 +7,7 @@ use glassmere_core::{
 };
 use glassmere_scene::{Color, Point, Primitive, Rect, Size};
 use glassmere_widgets::UiWidgets;
-use support::{Driven, act, center, click, misuse_reported, on};
+use support::{Driven, act, center, click, key, misuse_reported, on};
 
 const ROOT: Size = Size::new(600.0, 400.0);
 
@@ -16,15 +16,6 @@ type Handler<S> = glassmere_core::app::Action<S>;
 
 fn frame(context: &mut Context, view: impl FnOnce(&mut Ui<'_>)) -> glassmere_core::FrameStats {
     context.run(ROOT, &mut MonospaceMeasurer, view)
-}
-
-fn key(context: &mut Context, key: Key) {
-    context.event(Event::KeyDown {
-        key,
-        shift: false,
-        repeat: false,
-    });
-    context.event(Event::KeyUp(key));
 }
 
 fn shift_tab(context: &mut Context) {
