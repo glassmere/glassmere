@@ -60,9 +60,7 @@ fn form_frames() -> Vec<Scenario> {
             name: "form/memo",
             about: "the same, each row behind Ui::memo: what skipping a subtree costs",
             build: || {
-                let mut form = Form::new(300, Change::Heading);
-                form.memo = true;
-                frames(form, MonospaceMeasurer, |run| {
+                frames(Form::memoized(300), MonospaceMeasurer, |run| {
                     run.frame([FormMsg::Tick]);
                 })
             },

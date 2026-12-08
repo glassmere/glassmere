@@ -2,7 +2,7 @@
 //! frames declare, lay out and paint, on the form the benchmark scenarios
 //! use and on two small applications of their own.
 
-use glassmere_bench::{Change, Form, FormMsg, Outline, Run, Source, Table, WINDOW, part};
+use glassmere_bench::{Change, Form, FormMsg, Outline, Run, SHOWN, Source, Table, WINDOW, part};
 use glassmere_core::{
     Action, App, AppDriver, Context, Dirty, Easing, Effects, Event, Label, Length,
     MonospaceMeasurer, NodeId, Style, Transition, Ui,
@@ -30,12 +30,21 @@ fn a_message_declares_the_form_and_an_idle_frame_does_not() {
     assert_eq!(declared.elements, 300 * 5 + 2);
     assert_eq!((declared.created, declared.removed), (0, 0));
 
-    let mut memoized = Form::new(300, Change::Heading);
-    memoized.memo = true;
-    let mut run = Run::new(memoized, MonospaceMeasurer);
+    let mut run = Run::new(Form::memoized(300), MonospaceMeasurer);
     let stats = run.frame([FormMsg::Tick]);
     assert_eq!(stats.skipped, 300);
     assert_eq!(stats.elements, 302);
+}
+
+/// One row's text changes a frame, as `form/one-row` says: the heading and
+/// that row are measured again, and no other.
+#[test]
+fn one_row_changes_the_text_of_one_row_a_frame() {
+    let mut run = form(Change::OneRow);
+    for tick in 1..=2 * SHOWN {
+        let stats = run.frame([FormMsg::Tick]);
+        assert_eq!(stats.text_measures, 2, "tick {tick}");
+    }
 }
 
 /// A wheel step over a plain scroll area moves every box and declares and
@@ -60,7 +69,7 @@ fn a_wheel_step_over_a_scroll_area_declares_nothing() {
 fn hover_between_unobserved_widgets_only_repaints() {
     let mut run = form(Change::Heading);
     for at in 1..8usize {
-        let over = part(&run.context, at / 3 % 10, 1 + at % 3);
+        let over = part(&run.context, at / 3 % SHOWN, 1 + at % 3);
         run.context.event(Event::pointer_moved(Point {
             x: over.x + over.width / 2.0,
             y: over.y + over.height / 2.0,

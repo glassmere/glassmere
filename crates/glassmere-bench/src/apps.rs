@@ -19,13 +19,14 @@ pub enum Change {
     Colours,
     /// Every row's text: everything is measured, laid out and painted.
     Texts,
-    /// The text of one row, a different one each frame.
+    /// The text of one row, a different one each frame; the one before
+    /// keeps what it was given.
     OneRow,
 }
 
 /// How many rows of the form fit the window, for the scenarios that act on
-/// rows that can be seen.
-pub(crate) const SHOWN: usize = 10;
+/// rows that can be seen and the ones `Change::OneRow` changes.
+pub const SHOWN: usize = 10;
 
 /// Rows of a label, a field, a checkbox and a button, as a settings page or
 /// a long form has them. Unless `memo` is set, `Ui::memo` is deliberately
@@ -34,8 +35,10 @@ pub struct Form {
     pub rows: usize,
     pub change: Change,
     /// Each row is declared through `Ui::memo`, keyed on what it shows.
-    pub memo: bool,
+    memo: bool,
     tick: usize,
+    /// The text of each of the first `SHOWN` rows under `Change::OneRow`.
+    texts: Vec<String>,
     names: Vec<String>,
     checks: Vec<bool>,
     presses: usize,
@@ -57,9 +60,20 @@ impl Form {
             change,
             memo: false,
             tick: 0,
+            texts: (0..SHOWN).map(|row| format!("Row {row}")).collect(),
             names: (0..rows).map(|row| format!("name {row}")).collect(),
             checks: (0..rows).map(|row| row % 2 == 0).collect(),
             presses: 0,
+        }
+    }
+
+    /// A form whose rows are each behind `Ui::memo`, which only holds when a
+    /// frame changes none of what a row shows: `Change::Heading`.
+    #[must_use]
+    pub fn memoized(rows: usize) -> Self {
+        Self {
+            memo: true,
+            ..Self::new(rows, Change::Heading)
         }
     }
 
@@ -67,7 +81,7 @@ impl Form {
         let tick = self.tick;
         let text = match self.change {
             Change::Texts => format!("Row {row} at {}", tick + row),
-            Change::OneRow if row == tick % SHOWN => format!("Row {row} at {tick}"),
+            Change::OneRow if row < SHOWN => self.texts[row].clone(),
             _ => format!("Row {row}"),
         };
         let mut style = Style::default().gap(8.0);
@@ -93,7 +107,13 @@ impl App for Form {
 
     fn update(&mut self, message: FormMsg, _: &mut Effects<'_, FormMsg>) {
         match message {
-            FormMsg::Tick => self.tick += 1,
+            FormMsg::Tick => {
+                self.tick += 1;
+                if self.change == Change::OneRow {
+                    let row = self.tick % SHOWN;
+                    self.texts[row] = format!("Row {row} at {}", self.tick);
+                }
+            }
             FormMsg::Name(row, name) => self.names[row] = name,
             FormMsg::Check(row, on) => self.checks[row] = on,
             FormMsg::Press(_) => self.presses += 1,
