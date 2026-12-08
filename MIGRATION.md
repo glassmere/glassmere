@@ -29,7 +29,7 @@ Then `cargo check` and look the compiler's message up in this table.
 | `no method named switch` (or `radio`, `progress`, `spinner`, `collapsible`, `checkbox`, `slider`, `range_slider`, `color_picker`, `color_button`, `calendar`, `date_picker`, `date_input`, `time_input`) `found for mutable reference &mut Ui`, with a note that `UiWidgets` is implemented but not in scope | [10](#10-widgets-are-methods-of-uiwidgets) |
 | `expected value, found struct variant Event::PointerDown` (or `PointerUp`, `PointerMoved`, `Scroll`), `no variant named PointerDownWithShift`, ``missing field `modifiers` in initializer of `Event` ``, `expected unit struct, unit variant or constant, found struct variant`, or `expected tuple struct or tuple variant, found struct variant UiEvent::PointerDown` | [12](#12-pointer-events-carry-the-button-and-the-modifiers) |
 | `mismatched types`, expected `Box<dyn Error>`, found `RunError`, or expected `String`, found `CoreError`, `ImageError` or `IcuError` | [11](#11-fallible-calls-return-error-types) |
-| `mismatched types`, expected `Arc<str>`, found `String` (or `&str`) on `FontFamily::Named`, or expected `String`, found `Arc<str>` | [13](#13-a-named-font-family-is-an-arcstr) |
+| `mismatched types`, expected `Arc<str>`, found `String` (or `&str`) on `FontFamily::Named`, or expected `String`, found `Arc<str>`; ``can't compare `Arc<str>` with `str` `` on `name == "Inter"`; ``use of unstable library feature `str_as_str` `` on `name.as_str()` | [13](#13-a-named-font-family-is-an-arcstr) |
 | `this method takes 1 argument but 9 arguments were supplied` on `render_cached` | [14](#14-render_cached-takes-a-renderframe) |
 | Nothing: a test or a screenshot differs | [7](#7-behaviour-that-changed-without-an-error) |
 
@@ -327,7 +327,7 @@ Nothing but the primary button presses, focuses or clicks a widget, as before. W
 
 ## 13. A named font family is an `Arc<str>`
 
-`FontFamily::Named` holds an `Arc<str>` where 0.1 had a `String`. Every element resolves its text properties from its parent's on each declaration, and a name that is shared costs a reference count there, where a `String` was allocated and copied for each element. `FontFamily::Named("Inter".into())`, `font-family: "Inter"` in a stylesheet and the `Theme::font_family` you copy from a theme compile as before. A name you build with `String::from`, `to_owned` or `format!` needs `.into()`, and one you read from a `match` is an `Arc<str>`: it is used where a `&str` is wanted as it was, and `to_string()` makes the `String` that you stored.
+`FontFamily::Named` holds an `Arc<str>` where 0.1 had a `String`. Every element resolves its text properties from its parent's on each declaration, and a name that is shared costs a reference count there, where a `String` was allocated and copied for each element. `FontFamily::Named("Inter".into())`, `font-family: "Inter"` in a stylesheet and the `Theme::font_family` you copy from a theme compile as before. A name you build with `String::from`, `to_owned` or `format!` needs `.into()`, and one you read from a `match` is an `Arc<str>`: it is used where a `&str` is wanted as it was, and `to_string()` makes the `String` that you stored. An `Arc<str>` has no `as_str` and no comparison with `str`, so `name == "Inter"` and `name.as_str()` do not compile: write `&**name == "Inter"`.
 
 ```rust
 // 0.1.9: FontFamily::Named(name.to_owned())
@@ -337,6 +337,8 @@ let shown = match &family {
     FontFamily::Named(name) => name.to_string(),
     _ => String::from("a generic family"),
 };
+// 0.1.9: matches!(&family, FontFamily::Named(name) if name == "Inter")
+let is_inter = matches!(&family, FontFamily::Named(name) if &**name == "Inter");
 ```
 
 ## 14. `render_cached` takes a `RenderFrame`

@@ -186,7 +186,7 @@ fn set_cell(_row: usize, _column: usize, _value: CellValue) -> Result<(), CoreEr
 // ANCHOR_END: errors
 
 // ANCHOR: font_family
-fn font_family(name: &str) -> (FontFamily, String) {
+fn font_family(name: &str) -> (FontFamily, String, bool) {
     // 0.1.9: FontFamily::Named(name.to_owned())
     let family = FontFamily::Named(name.into());
     // 0.1.9: FontFamily::Named(name) => name.clone()
@@ -194,7 +194,9 @@ fn font_family(name: &str) -> (FontFamily, String) {
         FontFamily::Named(name) => name.to_string(),
         _ => String::from("a generic family"),
     };
-    (family, shown)
+    // 0.1.9: matches!(&family, FontFamily::Named(name) if name == "Inter")
+    let is_inter = matches!(&family, FontFamily::Named(name) if &**name == "Inter");
+    (family, shown, is_inter)
 }
 // ANCHOR_END: font_family
 
@@ -254,7 +256,7 @@ fn the_snippets_do_what_the_guide_says() {
 
     assert_eq!(
         font_family("Inter"),
-        (FontFamily::Named("Inter".into()), "Inter".to_owned())
+        (FontFamily::Named("Inter".into()), "Inter".to_owned(), true)
     );
     assert!(!messages().is_empty());
     assert_eq!(
