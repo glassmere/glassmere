@@ -44,12 +44,12 @@ impl Nav {
         let len = model.len();
         let current = selected.and_then(|id| model.index_of(id));
         let page = pages.map_or(
-            (options.height / options.row_height).ceil() as usize + 1,
-            |(up, down)| up.max(down) + 1,
+            ((options.height / options.row_height).ceil() as usize).saturating_add(1),
+            |(up, down)| up.max(down).saturating_add(1),
         );
         let centre = current.unwrap_or(0);
         let base = centre.saturating_sub(page).min(len);
-        let end = centre.saturating_add(page + 1).min(len);
+        let end = centre.saturating_add(page.saturating_add(1)).min(len);
         Self {
             len,
             current,
@@ -186,4 +186,28 @@ pub(super) fn rows_handler<M: 'static>(
             }
         }
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{TreeItem, TreeModel};
+
+    // A height that check() accepts but no row count could match: the window
+    // around the selection is then every row, not the one row a wrapped sum
+    // left.
+    #[test]
+    fn an_unbounded_height_keeps_the_rows_around_the_selection() {
+        let items = (1..=5).map(|id| TreeItem::new(crate::ItemId(id), "row"));
+        let model = TreeModel::new(items.collect()).unwrap();
+        let options = VirtualListOptions {
+            height: f32::MAX,
+            row_height: 1.0,
+            ..VirtualListOptions::default()
+        };
+        for pages in [None, Some((usize::MAX, 0))] {
+            let nav = Nav::new(&model, Some(model.item_id(1)), &options, pages);
+            assert_eq!(nav.id_at(2), Some(model.item_id(2)));
+        }
+    }
 }
