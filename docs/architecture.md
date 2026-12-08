@@ -47,7 +47,7 @@ Inside `glassmere-core`, code is grouped by layer:
 
 | Folder | Holds |
 | --- | --- |
-| `src/*.rs` | Models and value types an application uses directly: `dock.rs`, `collection.rs`, `calendar.rs`, `rich_document.rs`, `style.rs`, `theme.rs`. |
+| `src/*.rs` | Models and value types an application uses directly: `dock.rs`, `collection.rs`, `rich_document.rs`, `style.rs`, `theme.rs`. The calendar's model is in `glassmere-widgets`. |
 | `src/ui.rs`, `src/ui/` | `Ui`, the builder a view calls: one method per widget, which declares nodes. |
 | `src/controls.rs` | `Control`, the closed enum of built-in widget kinds a node can be, and `ControlUpdate`, what input sends back. |
 | `src/tree.rs`, `src/tree/` | `Context` and the retained tree, with what is not the tree itself in a few parts declared beside it (`PaintState`, `Overlays`, `HostLink`, `Config` and others, one for each thing it serves): reconciliation (`run.rs`), events (`events.rs`), input per widget family (`*_input.rs`), paint (`paint.rs`, `control_paint.rs`), accessibility snapshots (`snapshot.rs`). |
@@ -93,7 +93,7 @@ To add a built-in widget, add it to `glassmere-widgets` with a method on `UiWidg
 
 Each widget that sends something is declared with the message, or the function building it, that it sends. Reconciliation keeps that handler in a slot of the node, outside the element, so comparing elements never touches it. Input taken between frames is queued against the node it landed on; `AppDriver` resolves the queue through the handlers into messages, delivers the batch to `App::update` together with whatever tasks, channels and effects answered, and then declares, if the view is due. A view therefore runs at most once per batch and reads state that is already up to date, and it does not run again inside its own batch: what it asks for with `Ui::request_redraw` is answered by the next frame. `FrameStats::messages` counts what a batch delivered and `FrameStats::declared` whether the view ran.
 
-What `update` asks of the framework goes through `Effects`: clipboard, focus, file dialogs, toasts, notifications, theme, localisation, windows, tasks and channels. Requests that answer later answer with a message. Hosts call `AppDriver::frame` (or `batch` and `declare` for several windows); `glassmere::run` is that loop on winit, and `Harness::app` is it with no window.
+What `update` asks of the framework goes through `Effects`: clipboard, focus, file dialogs, toasts, notifications, theme, localisation, windows, tasks and channels. Requests that answer later answer with a message. Hosts call `AppDriver::frame` (or `batch` and `declare` for several windows); `glassmere::run` is that loop on winit, and `Harness::app` is it with no window. [Hosts](hosts.md) lists what a host calls and answers, turn by turn.
 
 ## Declaration and reconciliation
 
@@ -177,6 +177,44 @@ Scenes preserve painter order, including quads that cover earlier text. Nested r
 
 The host latches scene invalidation until rendering succeeds, including across surface timeouts and recreation. `Renderer::render_cached` reuses prepared draws on exposure redraws when scene, target size and DPI are unchanged. Ordinary `render` always prepares. Changed scenes upload into retained buffers. The wgpu renderer keeps a canvas texture so a damaged frame redraws only its rectangle; quad buffers and CPU vector capacities retain their high-water allocation, and glyph/font/paint caches also contribute to memory use.
 
+## Threads, panics and failures
+
+The application runs on one thread, the one that runs the host's event loop: `App::init`, `update` and `view`, every handler and widget callback, the function that turns a job's result into a message, and drawing. `Context` holds `Rc`s, and `App` and its message are `'static` without being `Send`. There is no async executor. The framework's own code starts the threads in this table and no others (the libraries it uses may start theirs), and `Effects::spawn` is how an application starts one through it.
+
+| Thread | Started by | What runs on it |
+| --- | --- | --- |
+| `glassmere-task:<key>` | each `Effects::spawn`; `Tasks::spawn` names its thread `glassmere-task` | The job, a closure that is `Send + 'static`. What it sends goes through a bounded mailbox, wakes the UI thread and reaches `update` as a message. |
+| `glassmere-image` | the desktop host, with the `images` feature, at the first image file a view asks for (`glassmere_image::Loader`) | Decoding, one file at a time, and then the callback that requests a redraw. The UI thread takes the result. |
+| `glassmere-instance`, `glassmere-instance-read` | the desktop host, for `AppOptions::single_instance` | Listening for a later start of the application, and reading each connection on a thread of its own. The arrival is posted to the event loop and handled on the UI thread. |
+| `glassmere-gsettings`, `glassmere-motion-read` | the desktop host on Linux and the BSDs | Asking `gsettings` for the reduced-motion, high-contrast and text-size settings, and reading its output. A changed answer wakes the loop. On Windows the host asks the system on the spot, on the UI thread. |
+
+What crosses threads is `Send`, and `crates/glassmere/tests/send_bounds.rs` checks it at compile time for `Image`, `Clip`, `TextDocument`, `Cancel`, `TaskSender` and `MessageSender`. The error types `CoreError`, `RunError`, `RenderError`, `ImageError` and `IcuError` are `Send + Sync`, each with a test, and `WidgetKind` requires both. The function that makes a message from a job's result is `Fn(T) -> M + 'static`, since it runs on the UI thread. A thread the OS cannot make is logged, and the job ends without running; `Loader::new` panics instead, which its `# Panics` says.
+
+| Where it panics | What happens |
+| --- | --- |
+| `update`, `view`, a handler, a widget's callback, or the function that makes a message | The panic unwinds through the host's event loop and ends the program unless the application catches it around `run`. An `App` or `Context` that a panic interrupted is not promised to be consistent. [API stability](api-stability.md#what-a-panic-does) has the text. |
+| A job | It ends as if it had returned, and the panic is logged as an error on the `glassmere::diagnostics` target. A job that has to report a failure catches it and sends it. |
+| An image decoder, on a hostile file | `ImageError::Panicked` for that file. The callback a `Loader` is given is caught too, so the worker goes on. |
+| A misuse of the API, such as two siblings with one key | A panic in a debug build; in a release build the misused node is left out and a `DiagnosticKind::Misuse` is recorded ([extending](extending.md#a-misuse-panics-in-debug-and-recovers-in-release)). |
+| A kernel invariant | A panic that names the node and the caller, from `live_mut`. It is a bug in the kernel. |
+
+Failures that are not panics are reported where they are found. `run` returns a `RunError` for the event loop, the window or the graphics stack. A lost graphics device is answered by a new device, and by the CPU renderer when that fails ([limitations](limitations.md#rendering)). A watched file that cannot be read keeps its last good content, and `Context::watch_error` has the reason; a stylesheet edit that does not parse keeps the last good sheet. Clipboard, notification and file dialog calls run on the UI thread and report little back, which [limitations](limitations.md#windows-and-docking) lists.
+
+## Kernel invariants
+
+What the kernel relies on, from the comments in `crates/glassmere-core/src/tree.rs` and `tree/`. A change that breaks one of these breaks code that does not mention it.
+
+- The root is never removed. A node id the kernel took from the tree in this frame, the parent of a live node and the root are in the node map, and `live_mut` (`tree/node.rs`) is how the code takes one to change: a missing node there is a kernel bug. An id from outside, held by an application or sent by assistive technology, may be stale. `Context::node` returns an `Option`, and `Context::action` ignores a removed node.
+- Nodes are created, removed, and given a kind, style, children or an editor only while a declaration reconciles. The lists that `prepare_controls` stores from one walk over the nodes (`Preparing` in `tree.rs`) hold because of that; whatever else starts to change nodes has to drop them (`Preparing::valid`). The same goes for a node's style, which changes only in a declaration.
+- Every node's Taffy layout id is in the Taffy tree from the node's creation to its removal, which is why the calls into Taffy on a node are `expect`ed (`TAFFY_NODE`).
+- A node in the map is not always in the tree. A dock panel whose tab is not selected stays parked, with its whole subtree and no parent, so that its state is there when the tab is selected again. Code that scans the nodes asks `attached` (`tree/focus_input.rs`) before it focuses, presses or runs a command of one.
+- A node is cached by its `paint_cache` alone. `spare_chunks` holds old chunks only to be written over, and nothing reads it to tell whether a node is cached. The number of a scene assembly starts at 1 and is raised before each, so 0 marks a chunk that is not yet in a scene.
+- An overlay is not a node, so nothing invalidates it: the frame in which one appears, moves or goes names its own rectangle for damage (`PaintState::painted_overlays`). Damage is at most eight rectangles.
+- `PaintState::clips_valid` says whether every clip was cut from its parent's by the last `refresh_bounds` and no node has been given another parent since. Adopting children and removing a node clear it.
+- What a node sends is a slot in the handler slab of the `App` that drives the context, kept on the node and not in the `Element`, so comparing elements never touches it.
+- A `Memo` container that is not declared again keeps the children it has, and its subtree is not visited.
+- A view that reads a node's hover or focus is declared again when that changes (`Node::observed`); a change in anything it did not read only repaints.
+
 ## Long functions
 
 `clippy.toml` limits a function to 100 lines. The functions that were longer when the limit came in carry `#[expect(clippy::too_many_lines, reason = "to be split, see docs/architecture.md")]`; the `expect` fails the build once a function is short enough, so each one is removed when its function is split. Most are one flat `match` over event or node kinds, one declaration of a gallery (`view` in an example) or one long test scenario. Split a function by lifting each arm or section that reads and writes the same few values into a helper next to it. New code is split, not excused.
@@ -187,4 +225,4 @@ The desktop host creates its AccessKit adapter before showing the window, forwar
 
 Native activation/focus/scroll requests enter `Context::action`, including validation of disabled and removed targets; activation uses the same input queue as pointer/keyboard input, so it sends the widget's message. Semantic updates occur before surface acquisition, so occlusion or presentation timeouts do not suppress them. The root, each scroll container and each node that publishes text runs mark their platform node as clipping its children. The PowerShell scripts under `scripts/` drive Windows UI Automation against this bridge. What has and has not been checked on each platform, screen readers included, is in [limitations](limitations.md).
 
-Related: [extending](extending.md), [state](state.md), [styling](styling.md), [text](text.md), [platform](platform.md), [renderers](renderers.md), [performance](performance.md), [accessibility](accessibility.md).
+Related: [extending](extending.md), [state](state.md), [styling](styling.md), [text](text.md), [hosts](hosts.md), [platform](platform.md), [renderers](renderers.md), [performance](performance.md), [accessibility](accessibility.md).
