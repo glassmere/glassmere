@@ -2,7 +2,7 @@ mod support;
 
 use glassmere_core::{
     Action, Command, CommandPalette, Context, DialogOptions, Event, FocusScope, Key, Length,
-    MenuItem, MonospaceMeasurer, Shortcut, ShortcutKey, Style, Ui,
+    MenuItem, Modifiers, MonospaceMeasurer, Shortcut, ShortcutKey, Style, Ui,
 };
 use glassmere_scene::Size;
 use support::{Driven, act, on};
@@ -39,7 +39,7 @@ fn submit(context: &mut Context, field: glassmere_core::NodeId) {
     assert!(context.action(field, Action::Focus));
     context.event(Event::KeyDown {
         key: Key::Enter,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
 }
@@ -91,6 +91,23 @@ fn a_shortcut_is_written_the_way_a_menu_shows_it() {
     assert_eq!((item.label.as_str(), item.enabled), ("Save", true));
     assert!(item.hint.ends_with('S') && !item.hint.is_empty());
     assert!(MenuItem::new("Plain").hint.is_empty());
+}
+
+#[test]
+fn a_shortcut_displays_as_a_menu_writes_it_and_a_function_key_by_its_number() {
+    let f5 = Shortcut {
+        key: ShortcutKey::Named(Key::F(5)),
+        control: false,
+        alt: true,
+        shift: false,
+        super_key: false,
+    };
+    assert_eq!(f5.to_string(), "Alt+F5");
+    assert_eq!(f5.describe(), "Alt+F5");
+    assert_eq!(
+        Shortcut::primary('s').to_string(),
+        Shortcut::primary('s').describe()
+    );
 }
 
 #[derive(Default)]
@@ -220,6 +237,23 @@ fn the_user_can_rebind_and_unbind_a_command() {
     );
     driven.frame();
     assert_eq!(driven.state().fired, 2);
+}
+
+#[test]
+fn a_function_key_is_a_shortcut() {
+    let f5 = Shortcut {
+        key: ShortcutKey::Named(Key::F(5)),
+        control: false,
+        alt: false,
+        shift: false,
+        super_key: false,
+    };
+    let mut driven = Driven::new(ROOT, Rebind::default(), rebind_page);
+    driven.context.set_binding("save", Some(f5.clone()));
+    driven.frame();
+    assert!(driven.context.event(Event::Shortcut(f5)));
+    driven.frame();
+    assert_eq!(driven.state().fired, 1);
 }
 
 #[derive(Default)]

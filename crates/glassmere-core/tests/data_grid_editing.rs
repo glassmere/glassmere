@@ -3,8 +3,8 @@ mod support;
 use glassmere_core::app::Action as Message;
 use glassmere_core::{
     Action, CellEditor, CellValue, CoreError, Event, GridColumn, GridModel, GridMsg, GridState,
-    ItemId, Key, ListModel, MIN_TEXT_CONTRAST, MenuItem, NodeId, NumberOptions, SortDirection,
-    Style, TextEdit, Theme, Ui, VirtualListOptions,
+    ItemId, Key, ListModel, MIN_TEXT_CONTRAST, MenuItem, Modifiers, NodeId, NumberOptions,
+    SortDirection, Style, TextEdit, Theme, Ui, VirtualListOptions,
 };
 use glassmere_scene::{Point, Primitive, Size};
 use support::{Driven, act};
@@ -186,7 +186,10 @@ impl App {
     fn key_with(&mut self, key: Key, shift: bool) {
         self.driven.context.event(Event::KeyDown {
             key,
-            shift,
+            modifiers: Modifiers {
+                shift,
+                ..Modifiers::default()
+            },
             repeat: false,
         });
         self.frame();

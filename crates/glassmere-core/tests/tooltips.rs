@@ -2,8 +2,8 @@ mod support;
 
 use glassmere_core::app::Action as Msg;
 use glassmere_core::{
-    Action, Button, Context, DialogOptions, Direction, Event, Key, Length, MonospaceMeasurer, Role,
-    Style, TOOLTIP_DELAY, Tooltip, TooltipPlacement, Ui,
+    Action, Button, Context, DialogOptions, Direction, Event, Key, Length, Modifiers,
+    MonospaceMeasurer, Role, Style, TOOLTIP_DELAY, Tooltip, TooltipPlacement, Ui,
 };
 use glassmere_scene::{Color, Point, Primitive, Rect, Size};
 use std::borrow::Cow;
@@ -397,7 +397,10 @@ fn the_text_is_the_description_and_names_an_icon_button() {
 fn press(context: &mut Context, key: Key, shift: bool) -> bool {
     let handled = context.event(Event::KeyDown {
         key,
-        shift,
+        modifiers: Modifiers {
+            shift,
+            ..Modifiers::default()
+        },
         repeat: false,
     });
     context.event(Event::KeyUp(key));

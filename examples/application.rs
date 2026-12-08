@@ -421,7 +421,12 @@ impl Application {
         ui.row(Style::default().gap(8.0), |ui| {
             let save = Command::new("Save   Ctrl+S", Some(Shortcut::primary('s')));
             let new = Command::new("New ticket   Ctrl+N", Some(Shortcut::primary('n')));
-            let details = Command::new("Details window   Ctrl+D", Some(Shortcut::primary('d')));
+            // A function key as the shortcut; `Display` writes it for the label.
+            let f4 = Shortcut {
+                key: ShortcutKey::Named(Key::F(4)),
+                ..delete.clone()
+            };
+            let details = Command::new(format!("Details window   {f4}"), Some(f4));
             let archive = Command::new("Archive selected   Delete", None)
                 .shortcut(delete)
                 .enabled(self.list.selected().is_some());

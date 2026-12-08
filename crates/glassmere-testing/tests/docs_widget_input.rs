@@ -1,7 +1,8 @@
 //! What `WidgetInput` tells a widget of the application's own as it is built:
 //! its size, and when it is hovered, pressed, focused and enabled.
 use glassmere_core::{
-    App, CustomWidget, Effects, Event, Key, Role, Semantics, Style, Ui, WidgetBuilder, WidgetInput,
+    App, CustomWidget, Effects, Event, Key, Modifiers, Role, Semantics, Style, Ui, WidgetBuilder,
+    WidgetInput,
 };
 use glassmere_scene::Size;
 use glassmere_testing::Harness;
@@ -104,7 +105,7 @@ fn focus_and_the_keyboard_press_are_told_to_a_focusable_widget() {
     assert!(last(&ui).focused);
     ui.event(Event::KeyDown {
         key: Key::Enter,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     ui.run();

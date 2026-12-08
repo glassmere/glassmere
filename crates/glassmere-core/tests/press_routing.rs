@@ -238,6 +238,36 @@ fn adding_a_cursor_needs_a_text_area_under_the_point() {
 }
 
 #[test]
+fn an_alt_press_adds_a_cursor_in_a_text_area_and_presses_whatever_else_is_there() {
+    let mut driven = started(page(
+        "one two
+three",
+        "",
+    ));
+    let at = cell(0);
+    click(&mut driven.context, at);
+    let line = Point {
+        x: at.x,
+        y: at.y + LINE,
+    };
+    driven.context.event(Event::pointer_moved(line));
+    assert!(driven.context.event(alt_down()));
+    driven.context.event(Event::pointer_up());
+    driven.frame();
+    assert_eq!(driven.state().first.selections().len(), 2);
+    assert_eq!(driven.state().clicks, 0);
+
+    // Over the button it is a press like any other, with Alt for a handler.
+    let go = support::center(&driven.context, &["go"]);
+    driven.context.event(Event::pointer_moved(go));
+    driven.context.event(alt_down());
+    driven.context.event(Event::pointer_up());
+    driven.frame();
+    assert_eq!(driven.state().clicks, 1);
+    assert_eq!(driven.state().first.selections().len(), 2);
+}
+
+#[test]
 fn a_rich_editor_that_leaves_and_returns_takes_presses_only_while_it_is_there() {
     let mut driven = started(page("", ""));
     driven.state_mut().area = Slot::Absent;
@@ -269,6 +299,17 @@ fn a_rich_editor_that_leaves_and_returns_takes_presses_only_while_it_is_there() 
     driven.frame();
     assert_eq!(driven.state().notes.cursor().offset, 2);
     assert_eq!(driven.state().clicks, 1);
+}
+
+/// A press of the primary button with Alt held.
+fn alt_down() -> Event {
+    Event::PointerDown {
+        button: PointerButton::Primary,
+        modifiers: Modifiers {
+            alt: true,
+            ..Modifiers::default()
+        },
+    }
 }
 
 /// A press of the primary button with Shift held.

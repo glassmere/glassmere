@@ -3,6 +3,7 @@
 use crate::Key;
 use alloc::format;
 use alloc::string::String;
+use core::fmt;
 
 /// The key of a [`Shortcut`], without its modifiers.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -72,10 +73,19 @@ impl Shortcut {
             ShortcutKey::Character(character) => {
                 text.extend(character.to_uppercase());
             }
+            // A function key reads as its keycap does.
+            ShortcutKey::Named(Key::F(number)) => text.push_str(&format!("F{number}")),
             // The variant names read the way keys are written.
             ShortcutKey::Named(key) => text.push_str(&format!("{key:?}")),
         }
         text
+    }
+}
+
+/// Written as [`Shortcut::describe`] does: `Ctrl+Shift+S`, `Alt+F5`.
+impl fmt::Display for Shortcut {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.describe())
     }
 }
 

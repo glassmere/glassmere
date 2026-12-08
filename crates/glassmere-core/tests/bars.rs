@@ -4,7 +4,9 @@
 mod support;
 
 use glassmere_core::app::Action as Msg;
-use glassmere_core::{Command, Event, FocusScope, Icon, Key, Label, Role, Shortcut, Style, Ui};
+use glassmere_core::{
+    Command, Event, FocusScope, Icon, Key, Label, Modifiers, Role, Shortcut, Style, Ui,
+};
 use glassmere_scene::{Image, Primitive, Size};
 use support::{Driven, act};
 
@@ -55,7 +57,7 @@ fn node(app: &Driven<State>, path: &[&str]) -> glassmere_core::NodeSnapshot {
 fn key(app: &mut Driven<State>, key: Key) {
     app.context.event(Event::KeyDown {
         key,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     app.context.event(Event::KeyUp(key));

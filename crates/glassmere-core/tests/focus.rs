@@ -2,7 +2,7 @@ mod support;
 
 use glassmere_core::{
     Action, Button, Context, CustomWidget, DialogOptions, Event, FocusRing, FocusScope, ItemId,
-    Key, Length, ListModel, ListState, MonospaceMeasurer, Role, Semantics, Style, Ui,
+    Key, Length, ListModel, ListState, Modifiers, MonospaceMeasurer, Role, Semantics, Style, Ui,
     VirtualListOptions, WidgetBuilder, WidgetInput,
 };
 use glassmere_scene::{Color, Point, Primitive, Rect, Size};
@@ -21,7 +21,10 @@ fn frame(context: &mut Context, view: impl FnOnce(&mut Ui<'_>)) -> glassmere_cor
 fn shift_tab(context: &mut Context) {
     context.event(Event::KeyDown {
         key: Key::Tab,
-        shift: true,
+        modifiers: Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        },
         repeat: false,
     });
 }
@@ -495,7 +498,7 @@ fn arrow_navigation_moves_between_scope_children_by_geometry_but_leaves_arrow_co
     assert!(
         !driven.context.event(Event::KeyDown {
             key: Key::ArrowLeft,
-            shift: false,
+            modifiers: Modifiers::default(),
             repeat: false
         }),
         "nothing to the left"

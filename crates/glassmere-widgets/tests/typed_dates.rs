@@ -5,7 +5,7 @@
 mod support;
 
 use glassmere_core::app::Action as Msg;
-use glassmere_core::{Date, Event, Role, TextEdit, Time, Ui};
+use glassmere_core::{Date, Event, Modifiers, Role, TextEdit, Time, Ui};
 use glassmere_scene::Size;
 use glassmere_widgets::{DatePicker, TimeInput, UiWidgets};
 use support::{Driven, center, click, on};
@@ -108,7 +108,7 @@ fn a_time_field_shows_its_time_lists_the_day_and_clears() {
     // Down lists every hour of the day while nothing is typed.
     app.context.event(Event::KeyDown {
         key: glassmere_core::Key::ArrowDown,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     app.frame();
@@ -184,7 +184,7 @@ fn leaving_a_date_field_shows_the_date_again() {
     // Focus moves on to the calendar button.
     app.context.event(Event::KeyDown {
         key: glassmere_core::Key::Tab,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     app.frame();

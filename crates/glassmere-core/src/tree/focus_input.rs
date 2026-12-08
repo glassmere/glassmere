@@ -307,11 +307,11 @@ impl Context {
         match event {
             Event::KeyDown {
                 key: Key::Tab,
-                shift,
+                modifiers,
                 ..
             } => {
                 let before = self.focus.current;
-                self.tab(*shift);
+                self.tab(modifiers.shift);
                 for id in [before, self.focus.current].into_iter().flatten() {
                     self.invalidate_paint(id);
                 }

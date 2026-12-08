@@ -545,10 +545,17 @@ pub enum Key {
     ContextMenu,
     /// Starts editing the current cell of a grid.
     F2,
+    /// A function key other than F2, as its number: `F(5)` is F5. The winit
+    /// host sends F1 and F3 to F24 this way, and F2 as [`Key::F2`], so `F(2)`
+    /// is never sent. No widget acts on one; it is for a command's shortcut
+    /// (`ShortcutKey::Named`) and for what an event area or a widget of your
+    /// own hears. A number outside 1 to 24 names no key: a host does not send
+    /// it, and nothing acts on it if one does.
+    F(u8),
 }
 
-/// The keyboard modifiers held while a pointer event happened. A host that
-/// cannot tell leaves them all false, which is `Modifiers::default()`.
+/// The keyboard modifiers held while a pointer or key event happened. A host
+/// that cannot tell leaves them all false, which is `Modifiers::default()`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Modifiers {
     /// Whether Ctrl is held.
@@ -603,7 +610,8 @@ pub enum Event {
     /// primary button presses widgets and moves the focus; another one
     /// reaches event areas and widgets of the application's own as a
     /// `UiEvent` and does nothing else. With Shift held, the primary button
-    /// extends a selection in a text field.
+    /// extends a selection in a text field, and with Alt held it adds a caret
+    /// in a code editor.
     PointerDown {
         /// The button.
         button: PointerButton,
@@ -622,8 +630,8 @@ pub enum Event {
     KeyDown {
         /// The key.
         key: Key,
-        /// Whether Shift is held.
-        shift: bool,
+        /// The modifiers held.
+        modifiers: Modifiers,
         /// Whether this is an auto-repeat of a key already held.
         repeat: bool,
     },

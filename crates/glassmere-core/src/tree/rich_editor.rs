@@ -541,7 +541,7 @@ impl Context {
                 let id = self.focused_rich()?;
                 Some(self.rich_text_edit(id, edit))
             }
-            Event::KeyDown { key, shift, .. } => self.rich_key_down(*key, *shift),
+            Event::KeyDown { key, modifiers, .. } => self.rich_key_down(*key, modifiers.shift),
             _ => None,
         }
     }

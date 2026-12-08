@@ -1,7 +1,7 @@
 //! `Style::hidden` (`visibility: hidden`): the node keeps its place in the
 //! layout but is not drawn, hit, focused or reported.
 use glassmere_core::{
-    Context, Event, Key, Label, Length, MonospaceMeasurer, Style, StyleSheet, Ui,
+    Context, Event, Key, Label, Length, Modifiers, MonospaceMeasurer, Style, StyleSheet, Ui,
 };
 use glassmere_scene::{Point, Primitive, Size};
 
@@ -38,7 +38,7 @@ fn drawn(context: &Context, text: &str) -> bool {
 fn tab(context: &mut Context) {
     context.event(Event::KeyDown {
         key: Key::Tab,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     context.event(Event::KeyUp(Key::Tab));

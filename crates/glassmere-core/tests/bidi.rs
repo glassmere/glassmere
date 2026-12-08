@@ -3,8 +3,8 @@ mod support;
 use glassmere_core::app::Action;
 use glassmere_core::{
     Block, BlockKind, CaretMovement, CodeEditorOptions, Context, Direction, Event, Key, Length,
-    MonospaceMeasurer, RichDocument, RichEditorOptions, RichOp, RichPosition, Role, Style,
-    TextDocument, TextEdit, TextMove, TextOp, Ui,
+    Modifiers, MonospaceMeasurer, RichDocument, RichEditorOptions, RichOp, RichPosition, Role,
+    Style, TextDocument, TextEdit, TextMove, TextOp, Ui,
 };
 
 use glassmere_scene::{Affinity, Point, Size, TextMeasurer, TextStyle};
@@ -18,7 +18,10 @@ const MIXED: &str = "abc \u{5d0}\u{5d1}\u{5d2} def";
 fn key(context: &mut Context, key: Key, shift: bool) {
     context.event(Event::KeyDown {
         key,
-        shift,
+        modifiers: Modifiers {
+            shift,
+            ..Modifiers::default()
+        },
         repeat: false,
     });
     context.event(Event::KeyUp(key));

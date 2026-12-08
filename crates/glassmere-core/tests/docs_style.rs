@@ -5,7 +5,7 @@ mod support;
 
 use glassmere_core::{
     Action, Button, Context, DialogOptions, Direction, Event, GridArea, Justify, Key, Length,
-    MonospaceMeasurer, Paint, Style, Track, TrackSize, Transform, Ui,
+    Modifiers, MonospaceMeasurer, Paint, Style, Track, TrackSize, Transform, Ui,
 };
 use glassmere_scene::{Color, Point, Primitive, Rect, Size};
 use support::{Driven, center, click, on};
@@ -562,7 +562,7 @@ fn dismissing_a_dialog_that_is_not_modal() {
         let escape = |driven: &mut Driven<Dialogs>| {
             driven.context.event(Event::KeyDown {
                 key: Key::Escape,
-                shift: false,
+                modifiers: Modifiers::default(),
                 repeat: false,
             });
             driven.context.event(Event::KeyUp(Key::Escape));

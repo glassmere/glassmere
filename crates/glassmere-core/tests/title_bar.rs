@@ -3,8 +3,8 @@
 mod support;
 
 use glassmere_core::{
-    App, AppBar, Command, Context, Effects, Event, Key, Menu, MenuEntry, MenuItem, ResizeEdge,
-    Role, Style, Ui, WindowCommand,
+    App, AppBar, Command, Context, Effects, Event, Key, Menu, MenuEntry, MenuItem, Modifiers,
+    ResizeEdge, Role, Style, Ui, WindowCommand,
 };
 use glassmere_scene::{Point, Primitive, Size};
 use std::time::Duration;
@@ -191,12 +191,12 @@ fn a_press_in_the_bar_takes_focus_without_a_ring_and_the_keyboard_brings_it_back
     // Closing the dropdown and moving on by keyboard shows where focus is.
     h.context.event(Event::KeyDown {
         key: Key::Escape,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     h.context.event(Event::KeyDown {
         key: Key::Tab,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     h.frame();

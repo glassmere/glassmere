@@ -8,8 +8,8 @@
 mod perf;
 
 use glassmere_core::{
-    Align, App, AppDriver, Button, Context, Cursor, Effects, Event, Justify, Key, Length, Role,
-    Style, TextEdit, TextInput, Ui,
+    Align, App, AppDriver, Button, Context, Cursor, Effects, Event, Justify, Key, Length,
+    Modifiers, Role, Style, TextEdit, TextInput, Ui,
 };
 use glassmere_render_cpu::CpuRenderer;
 use glassmere_scene::{Color, Point, Primitive, Size};
@@ -1230,7 +1230,10 @@ fn run(spec: &Value, out: &Path) -> Value {
                     // A host sends the release too, and a button activates on it.
                     rig.event(Event::KeyDown {
                         key,
-                        shift,
+                        modifiers: Modifiers {
+                            shift,
+                            ..Modifiers::default()
+                        },
                         repeat: false,
                     });
                     rig.event(Event::KeyUp(key));
@@ -1259,7 +1262,10 @@ fn run(spec: &Value, out: &Path) -> Value {
                 for _ in 0..step["count"].as_u64().unwrap() {
                     rig.event(Event::KeyDown {
                         key: Key::Tab,
-                        shift,
+                        modifiers: Modifiers {
+                            shift,
+                            ..Modifiers::default()
+                        },
                         repeat: false,
                     });
                     rig.event(Event::KeyUp(Key::Tab));

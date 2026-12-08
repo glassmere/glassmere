@@ -4,7 +4,7 @@ mod support;
 
 use glassmere_core::{
     Action, App, Command, Context, Effects, Event, FileKind, FileRequest, Key, Menu, MenuEntry,
-    MonospaceMeasurer, Notification, Style, Tray, Ui,
+    Modifiers, MonospaceMeasurer, Notification, Style, Tray, Ui,
 };
 use glassmere_scene::Size;
 use std::path::PathBuf;
@@ -338,7 +338,7 @@ const MORE: [&str; 7] = ["bar", "menu0", "$popup", "1", "$popup", "1", "$popup"]
 fn press(context: &mut Context, key: Key) {
     context.event(Event::KeyDown {
         key,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
 }

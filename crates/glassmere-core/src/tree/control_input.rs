@@ -940,7 +940,9 @@ impl Context {
             Event::PointerDown { .. } => {
                 return self.control_pointer_down(event.extends_selection());
             }
-            Event::KeyDown { key, shift, .. } => return self.control_key_down(*key, *shift),
+            Event::KeyDown { key, modifiers, .. } => {
+                return self.control_key_down(*key, modifiers.shift);
+            }
             _ => {}
         }
         None

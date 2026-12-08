@@ -4,7 +4,7 @@ mod support;
 
 use glassmere_core::{
     Action, App, AppDriver, Button, Context, Effects, Event, FrameStats, Key, Length, Memo,
-    MonospaceMeasurer, Signal, Store, Style, TextEdit, TouchPhase, Ui,
+    Modifiers, MonospaceMeasurer, Signal, Store, Style, TextEdit, TouchPhase, Ui,
 };
 use glassmere_scene::{Point, Size};
 use std::cell::Cell;
@@ -240,13 +240,13 @@ fn a_click_and_a_key_press_leave_a_covered_view_alone() {
         Event::pointer_up(),
         Event::KeyDown {
             key: Key::Enter,
-            shift: false,
+            modifiers: Modifiers::default(),
             repeat: false,
         },
         Event::KeyUp(Key::Enter),
         Event::KeyDown {
             key: Key::Space,
-            shift: false,
+            modifiers: Modifiers::default(),
             repeat: false,
         },
         Event::Text(TextEdit::Insert(" ".into())),

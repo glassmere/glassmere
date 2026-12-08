@@ -1,8 +1,8 @@
 mod support;
 
 use glassmere_core::{
-    Context, Event, FontFamily, Key, Length, MonospaceMeasurer, RichRun, RichText, Role, Style,
-    TextWrap,
+    Context, Event, FontFamily, Key, Length, Modifiers, MonospaceMeasurer, RichRun, RichText, Role,
+    Style, TextWrap,
 };
 use glassmere_scene::{Point, Primitive, Rect, Size};
 use support::{Driven, on};
@@ -171,7 +171,7 @@ fn links_follow_by_click_and_keyboard_and_plain_blocks_take_no_focus() {
     let press = |app: &mut Driven<State>, key: Key| {
         app.context.event(Event::KeyDown {
             key,
-            shift: false,
+            modifiers: Modifiers::default(),
             repeat: false,
         });
         app.context.event(Event::KeyUp(key));

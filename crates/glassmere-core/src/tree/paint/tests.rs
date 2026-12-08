@@ -3,7 +3,7 @@
 use super::*;
 use crate::{
     Action, Button, Command, Direction, Event, ItemId, Key, Label, ListModel, ListState, Menu,
-    MenuEntry, MenuItem, MonospaceMeasurer, PopoverOptions, Tab, Transition, Ui,
+    MenuEntry, MenuItem, Modifiers, MonospaceMeasurer, PopoverOptions, Tab, Transition, Ui,
     VirtualListOptions,
 };
 use alloc::format;
@@ -389,7 +389,7 @@ impl Twins {
         self.each(|context| {
             let down = context.event(Event::KeyDown {
                 key,
-                shift: false,
+                modifiers: Modifiers::default(),
                 repeat: false,
             });
             (down, context.event(Event::KeyUp(key)))

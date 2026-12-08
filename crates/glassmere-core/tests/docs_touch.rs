@@ -7,7 +7,7 @@ mod support;
 use glassmere_core::app::Action;
 use glassmere_core::{
     AreaBuilder, Button, Context, Event, EventArea, GestureBuilder, GestureResponse, Key, Length,
-    MonospaceMeasurer, Style, TOOLTIP_DELAY, Tooltip, TouchPhase, Ui, UiEvent,
+    Modifiers, MonospaceMeasurer, Style, TOOLTIP_DELAY, Tooltip, TouchPhase, Ui, UiEvent,
 };
 use glassmere_scene::{Point, Primitive, Size};
 use std::time::Duration;
@@ -153,7 +153,7 @@ fn a_touch_never_brings_up_a_tooltip() {
 fn key(context: &mut Context, key: Key) {
     context.event(Event::KeyDown {
         key,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
 }

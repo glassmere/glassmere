@@ -12,8 +12,8 @@
 //! failed comparison writes what it drew next to the snapshot, as
 //! `<name>.actual.png`, to look at.
 use glassmere_core::{
-    App, AppDriver, Button, Context, DialogOptions, Effects, Event, Key, Label, Length, Role,
-    Style, Theme, Ui,
+    App, AppDriver, Button, Context, DialogOptions, Effects, Event, Key, Label, Length, Modifiers,
+    Role, Style, Theme, Ui,
 };
 use glassmere_render_cpu::CpuRenderer;
 use glassmere_scene::{Point, Size};
@@ -231,7 +231,7 @@ fn controls_look_as_they_did() {
         snapshot(&format!("gallery-list-{name}"), &rig.pixels());
         rig.event(Event::KeyDown {
             key: Key::Escape,
-            shift: false,
+            modifiers: Modifiers::default(),
             repeat: false,
         });
     }

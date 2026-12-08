@@ -5,8 +5,8 @@
 
 use glassmere_core::{
     Action, Button, Context, Direction, DockLayout, DockNode, DockOptions, DockPanel, DockTarget,
-    DockZone, Easing, Effect, Event, Key, Label, Length, MonospaceMeasurer, NodeId, Style, Theme,
-    Transition, Ui,
+    DockZone, Easing, Effect, Event, Key, Label, Length, Modifiers, MonospaceMeasurer, NodeId,
+    Style, Theme, Transition, Ui,
 };
 use glassmere_scene::{Color, Point, Primitive, Size};
 use glassmere_widgets::UiWidgets;
@@ -26,7 +26,7 @@ fn middle(context: &Context, path: &[&str]) -> Point {
 fn press(context: &mut Context, key: Key) {
     context.event(Event::KeyDown {
         key,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     context.event(Event::KeyUp(key));

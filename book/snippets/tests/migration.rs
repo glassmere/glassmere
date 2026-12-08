@@ -228,6 +228,23 @@ fn draw(
 }
 // ANCHOR_END: render_frame
 
+// ANCHOR: key_down
+fn key_down(event: &Event) -> (Event, bool) {
+    // 0.1.9: Event::KeyDown { key: Key::Tab, shift: true, repeat: false }
+    let sent = Event::KeyDown {
+        key: Key::Tab,
+        modifiers: Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        },
+        repeat: false,
+    };
+    // 0.1.9: Event::KeyDown { shift, .. } => *shift
+    let shifted = matches!(event, Event::KeyDown { modifiers, .. } if modifiers.shift);
+    (sent, shifted)
+}
+// ANCHOR_END: key_down
+
 struct Nothing;
 
 impl App for Nothing {
@@ -276,4 +293,8 @@ fn the_snippets_do_what_the_guide_says() {
     );
 
     assert_eq!(inspector_model(&mut InspectorModel::default()), 0);
+
+    let (sent, shifted) = key_down(&Event::pointer_down());
+    assert!(!shifted);
+    assert!(key_down(&sent).1);
 }

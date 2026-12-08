@@ -367,7 +367,7 @@ fn click_on(context: &mut Context, path: &[&str]) {
 fn press(context: &mut Context, key: Key) {
     context.event(Event::KeyDown {
         key,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     context.event(Event::KeyUp(key));
@@ -1620,7 +1620,10 @@ fn double_click_glyph(
 fn press_with_shift(context: &mut Context, key: Key) {
     context.event(Event::KeyDown {
         key,
-        shift: true,
+        modifiers: Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        },
         repeat: false,
     });
     context.event(Event::KeyUp(key));

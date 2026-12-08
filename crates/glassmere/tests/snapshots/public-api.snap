@@ -1775,7 +1775,7 @@ glassmere-core   variant Event::ContextMenu(Point)
 glassmere-core   variant Event::DropAt { position: Point, payload: crate::DragPayload }
 glassmere-core   variant Event::Editor(crate::EditorCommand)
 glassmere-core   variant Event::FocusLost
-glassmere-core   variant Event::KeyDown { key: Key, shift: bool, repeat: bool }
+glassmere-core   variant Event::KeyDown { key: Key, modifiers: Modifiers, repeat: bool }
 glassmere-core   variant Event::KeyUp(Key)
 glassmere-core   variant Event::PointerDown { button: PointerButton, modifiers: Modifiers }
 glassmere-core   variant Event::PointerLeft
@@ -1841,6 +1841,7 @@ glassmere-core   variant Key::Delete
 glassmere-core   variant Key::End
 glassmere-core   variant Key::Enter
 glassmere-core   variant Key::Escape
+glassmere-core   variant Key::F(u8)
 glassmere-core   variant Key::F2
 glassmere-core   variant Key::Home
 glassmere-core   variant Key::PageDown
@@ -2385,6 +2386,7 @@ glassmere-core impl core::fmt::Display for ModelError
 glassmere-core impl core::fmt::Display for StyleSheetError
 glassmere-core impl core::hash::Hash for WidgetKey
 glassmere-core impl fmt::Display for CoreError
+glassmere-core impl fmt::Display for Shortcut
 glassmere-core impl<F, M> core::fmt::Debug for WidgetBuilder<F, M>
 glassmere-core impl<K, T> Drop for TaskSender<K, T> #[cfg(feature = "std")]
 glassmere-core impl<M> Default for Autocomplete<M>

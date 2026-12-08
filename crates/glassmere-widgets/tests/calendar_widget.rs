@@ -3,7 +3,8 @@ mod support;
 
 use glassmere_core::app::Action as Msg;
 use glassmere_core::{
-    Action, Context, Date, Direction, Event, Key, MessageArg, Messages, NodeId, Role, Ui, Weekday,
+    Action, Context, Date, Direction, Event, Key, MessageArg, Messages, Modifiers, NodeId, Role,
+    Ui, Weekday,
 };
 use glassmere_scene::{Point, Primitive, Rect, Segment, Size};
 use glassmere_widgets::{Calendar, UiWidgets};
@@ -65,7 +66,7 @@ fn selected(date: Date) -> Dates {
 fn key(context: &mut Context, key: Key) {
     context.event(Event::KeyDown {
         key,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
 }

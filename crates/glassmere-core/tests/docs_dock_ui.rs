@@ -8,7 +8,7 @@ mod support;
 use glassmere_core::app::Action as Message;
 use glassmere_core::{
     Action, Context, DockAction, DockArea, DockLayout, DockNode, DockOptions, DockPanel,
-    DockTarget, DockZone, Event, Key, Length, NodeId, Role, Style, Ui,
+    DockTarget, DockZone, Event, Key, Length, Modifiers, NodeId, Role, Style, Ui,
 };
 use glassmere_scene::{Point, Rect, Size};
 use support::{Driven, act, labelled};
@@ -237,7 +237,7 @@ fn a_pinned_panel_has_no_close_button_and_a_closable_one_is_closed_by_delete() {
     driven.frame();
     driven.context.event(Event::KeyDown {
         key: Key::Delete,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     driven.frame();
@@ -278,7 +278,7 @@ fn each_panel_menu_entry_sends_the_move_its_label_names() {
         driven.frame();
         driven.context.event(Event::KeyDown {
             key: Key::ContextMenu,
-            shift: false,
+            modifiers: Modifiers::default(),
             repeat: false,
         });
         driven.frame();

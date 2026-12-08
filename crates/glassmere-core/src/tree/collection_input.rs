@@ -336,7 +336,7 @@ impl Context {
                 }
             }
             Event::PointerUp { .. } => return self.collection_pointer_up(),
-            Event::KeyDown { key, shift, .. }
+            Event::KeyDown { key, modifiers, .. }
                 if matches!(key, Key::Enter | Key::Tab | Key::Escape)
                     && self.overlays.popup.is_none()
                     && self
@@ -351,7 +351,7 @@ impl Context {
                     owner,
                     CollectionInput::EditKey {
                         key: *key,
-                        shift: *shift,
+                        shift: modifiers.shift,
                     },
                 ));
             }

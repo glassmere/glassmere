@@ -2,7 +2,7 @@ mod support;
 
 use glassmere_core::app::Action as Message;
 use glassmere_core::{
-    Action, Button, Direction, Event, Key, NodeId, NumberOptions, PropertyGridOptions,
+    Action, Button, Direction, Event, Key, Modifiers, NodeId, NumberOptions, PropertyGridOptions,
     PropertyGridState, PropertyMsg, Role, TextEdit, Ui,
 };
 use glassmere_scene::{Color, Point, Size};
@@ -221,7 +221,7 @@ fn rows_bind_values_line_up_with_the_header_and_report_changes_by_path() {
     assert!(app.changed().is_empty());
     app.driven.context.event(Event::KeyDown {
         key: Key::Enter,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     app.frame();
@@ -406,7 +406,7 @@ fn the_header_divider_sizes_the_name_column() {
     for _ in 0..5 {
         app.driven.context.event(Event::KeyDown {
             key: Key::ArrowRight,
-            shift: false,
+            modifiers: Modifiers::default(),
             repeat: false,
         });
     }
@@ -448,7 +448,7 @@ fn colours_follow_whole_hex_values_and_drop_drafts_when_the_field_is_left() {
     app.frame();
     app.driven.context.event(Event::KeyDown {
         key: Key::Tab,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     app.frame();
@@ -733,7 +733,10 @@ fn tab_walks_the_rows_of_a_scrolled_grid_and_keeps_the_focus_in_view() {
     let press = |driven: &mut Driven<Settings>, shift: bool| {
         driven.context.event(Event::KeyDown {
             key: Key::Tab,
-            shift,
+            modifiers: Modifiers {
+                shift,
+                ..Modifiers::default()
+            },
             repeat: false,
         });
         driven.frame();
@@ -868,7 +871,7 @@ fn drawn(driven: &Driven<Pair>, needle: &str) -> usize {
 fn press(driven: &mut Driven<Pair>, key: Key) {
     driven.context.event(Event::KeyDown {
         key,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     driven.frame();

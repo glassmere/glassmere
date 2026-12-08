@@ -32,6 +32,7 @@ Then `cargo check` and look the compiler's message up in this table.
 | `mismatched types`, expected `Arc<str>`, found `String` (or `&str`) on `FontFamily::Named`, or expected `String`, found `Arc<str>`; ``can't compare `Arc<str>` with `str` `` on `name == "Inter"`; ``use of unstable library feature `str_as_str` `` on `name.as_str()` | [13](#13-a-named-font-family-is-an-arcstr) |
 | `this method takes 1 argument but 9 arguments were supplied` on `render_cached` | [14](#14-render_cached-takes-a-renderframe) |
 | `no field export_path on type InspectorModel`, or `field nodes of struct InspectorModel is private` | [15](#15-the-inspectors-model-keeps-its-node-list-private) |
+| ``variant `Event::KeyDown` has no field named `shift` ``, ``variant `KeyDown` does not have a field named `shift` ``, or ``missing field `modifiers` in initializer of `Event` `` on a `KeyDown` | [16](#16-keydown-carries-the-modifiers) |
 | Nothing: a test or a screenshot differs | [7](#7-behaviour-that-changed-without-an-error) |
 
 ## 1. `match` on an enum needs a `_` arm
@@ -232,6 +233,7 @@ WidgetBuilder::new(|input: &WidgetInput| CustomWidget {
 - **The caret of a single-line editor is in the colour of its text**, where it was always `theme.text`. It differs only where a style sets a `foreground`.
 - **A press outside a popover dismisses it whatever it lands on.** A press on a text input, slider, divider, dock handle, list row, scroll bar, text area or rich editor used to be taken by that widget and left the popover open; it now calls `on_open(false)` as a press on a label did. A test that pressed such a widget with a popover open and expected it to stay open must press inside the popover.
 - **`password_with_reveal` styles its row, not the field.** The box-level fields of the style you pass (size limits, `margin`, `grow`, `shrink`, `basis`, `align_self`, `offset`, `opacity`, `hidden` and the rest of what places or shows a box) now go to the row that holds the field and the Show button, and the field keeps only its own look. A width or a margin you gave it used to apply to the field inside the row.
+- **A press with Alt held is a press.** The winit host turned the primary button with Alt into `Event::Editor(EditorCommand::AddCursorAt)` and sent no press, so only a code editor reacted and a button, a field or an event area never heard it. The context adds the caret now, from `Event::PointerDown` with `modifiers.alt`, and any other widget gets the press as it does any other. A button activated by Alt and a click is the visible change; a handler that should ignore it checks `modifiers.alt`. A host of your own that sent `AddCursorAt` for it can send the press instead.
 - **A widget of your own with `Role::Slider` and a `numeric` value hears `UiEvent::SetNumber`.** `Action::SetNumber`, `Increment` and `Decrement` from assistive technology returned false for it and reached nothing. Handle `UiEvent::SetNumber(number)` in `on_event`; the number is already inside `min..=max`, and for a step it is the declared value moved by `step`.
 
 ## 8. Custom GPU drawing
@@ -374,6 +376,24 @@ renderer.render_cached(frame)
 // 0.1.9: model.nodes.len() and model.export_path = Some("failed: disk full".into())
 let count = model.nodes().len();
 model.export = Some(ExportStatus::Failed("disk full".into()));
+```
+
+## 16. `KeyDown` carries the modifiers
+
+`Event::KeyDown` has a `modifiers: Modifiers` where it had `shift: bool`, so a key press says whether Ctrl, Alt and the super key are held as well as Shift, as the pointer events do ([section 12](#12-pointer-events-carry-the-button-and-the-modifiers)). A host or a test that builds the event names it, and a `match` that read `shift` reads `modifiers.shift`. `UiEvent::Key`, which an event area or a widget of your own hears, still carries `shift` alone, and `Harness::press` and `press_shift` are as they were.
+
+```rust
+// 0.1.9: Event::KeyDown { key: Key::Tab, shift: true, repeat: false }
+let sent = Event::KeyDown {
+    key: Key::Tab,
+    modifiers: Modifiers {
+        shift: true,
+        ..Modifiers::default()
+    },
+    repeat: false,
+};
+// 0.1.9: Event::KeyDown { shift, .. } => *shift
+let shifted = matches!(event, Event::KeyDown { modifiers, .. } if modifiers.shift);
 ```
 
 ## What 0.2 left alone

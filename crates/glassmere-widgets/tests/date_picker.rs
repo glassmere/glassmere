@@ -3,8 +3,8 @@ mod support;
 
 use glassmere_core::app::Action as Msg;
 use glassmere_core::{
-    Action, Date, DateStyle, Direction, Event, Key, LocaleFormat, NodeId, Role, Shortcut,
-    ShortcutKey, Time, Ui, Weekday,
+    Action, Date, DateStyle, Direction, Event, Key, LocaleFormat, Modifiers, NodeId, Role,
+    Shortcut, ShortcutKey, Time, Ui, Weekday,
 };
 use glassmere_scene::{Color, Point, Primitive, Rect, Size};
 use glassmere_widgets::{DatePicker, UiWidgets};
@@ -85,7 +85,7 @@ fn app(state: Form) -> Driven<Form> {
 fn key(app: &mut Driven<Form>, key: Key) {
     app.context.event(Event::KeyDown {
         key,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     app.frame();

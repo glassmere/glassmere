@@ -3,8 +3,8 @@ mod support;
 use glassmere_core::MonospaceMeasurer;
 use glassmere_core::app::Action as Msg;
 use glassmere_core::{
-    Action, Autocomplete, Context, Event, Key, Length, NodeId, NumberOptions, Role, Style,
-    TextEdit, TextInput, TextMove, Ui, suggest,
+    Action, Autocomplete, Context, Event, Key, Length, Modifiers, NodeId, NumberOptions, Role,
+    Style, TextEdit, TextInput, TextMove, Ui, suggest,
 };
 use glassmere_scene::{Point, Primitive, Size, TextMeasurer};
 use std::time::Duration;
@@ -15,7 +15,7 @@ const ROOT: Size = Size::new(600.0, 400.0);
 fn key(context: &mut Context, key: Key) -> bool {
     context.event(Event::KeyDown {
         key,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     })
 }

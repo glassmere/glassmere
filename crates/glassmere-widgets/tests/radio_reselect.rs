@@ -2,7 +2,7 @@
 #[path = "../../glassmere-core/tests/support/mod.rs"]
 mod support;
 
-use glassmere_core::{Action, Event, Key};
+use glassmere_core::{Action, Event, Key, Modifiers};
 use glassmere_scene::Size;
 use glassmere_widgets::UiWidgets;
 use support::{Driven, act, center, click};
@@ -31,7 +31,7 @@ fn group() -> Driven<Choice> {
 fn press(driven: &mut Driven<Choice>, key: Key) {
     driven.context.event(Event::KeyDown {
         key,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     driven.context.event(Event::KeyUp(key));
