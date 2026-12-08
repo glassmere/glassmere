@@ -460,11 +460,13 @@ impl CpuRenderer {
     ) {
         // Outside the clip nothing of it shows, and stroking it
         // to find that out is most of what drawing it costs. A
-        // mitred corner reaches up to twice the width out.
+        // mitred corner reaches out half the miter limit times the width,
+        // and a cap or a round join half the width or so: the limit counts
+        // as at least 2.
         let bounds = path.bounds();
-        let reach = stroke
-            .as_ref()
-            .map_or(0.0, |stroke| stroke.width * 2.0 + 1.0);
+        let reach = stroke.as_ref().map_or(0.0, |stroke| {
+            stroke.width * skia_stroke(stroke).miter_limit.max(2.0) / 2.0 + 1.0
+        });
         let touched = surface.pixels(clip.intersect(Rect {
             x: bounds.x - reach,
             y: bounds.y - reach,

@@ -1,7 +1,9 @@
 //! Unit tests for the parent module, kept in their own file so the module itself stays short.
 
 use super::*;
-use glassmere_scene::{Color, Image, Primitive, Rect, Scene, Size, VectorImage};
+use glassmere_scene::{
+    Color, Image, Path, Point, Primitive, Rect, Scene, Size, Stroke, VectorImage,
+};
 
 fn renderer() -> CpuRenderer {
     CpuRenderer::with_text_system(TextSystem::with_fonts([include_bytes!(
@@ -262,4 +264,39 @@ fn a_frame_that_panics_leaves_the_next_damaged_frame_to_paint_whole() {
         .to_vec();
     assert_eq!(after, whole);
     assert_eq!(renderer.stats().redrawn, 64 * 64);
+}
+
+#[test]
+fn a_mitre_reaching_into_the_frame_from_outside_is_drawn_with_a_large_limit() {
+    // A sharp corner left of the frame with its legs going further left, so
+    // that its mitre points into the frame. The legs are 6 to 1 apart, so the
+    // mitre is 6.1 widths long: its tip is 30 from the vertex at x = -25, 5
+    // pixels in.
+    let mut path = Path::new();
+    path.move_to(Point { x: -85.0, y: 22.0 })
+        .line_to(Point { x: -25.0, y: 32.0 })
+        .line_to(Point { x: -85.0, y: 42.0 });
+    let drawn = |miter_limit| {
+        let stroke = Stroke {
+            width: 10.0,
+            miter_limit,
+            ..Stroke::default()
+        };
+        let page = scene(vec![Primitive::Path {
+            path: path.clone(),
+            fill: None,
+            stroke: Some(stroke),
+        }]);
+        let mut renderer = renderer();
+        let pixels = renderer.render([64, 64], 1.0, &page, Color::WHITE);
+        // The two pixels either side of the tip's axis, inside the frame.
+        [31, 32].map(|row| pixels[(row * 64 + 1) * 4])
+    };
+    // A limit under 6.1 bevels the corner, and nothing of it is in the frame.
+    assert!(
+        drawn(10.0).iter().all(|red| *red < 200),
+        "{:?}",
+        drawn(10.0)
+    );
+    assert_eq!(drawn(4.0), [255, 255]);
 }
