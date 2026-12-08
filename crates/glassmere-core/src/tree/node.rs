@@ -235,6 +235,20 @@ impl Node {
         matches!(self.control, Control::SelectableText)
     }
 
+    /// A text area, code editor or rich editor whose text cannot be changed.
+    fn editor_read_only(&self) -> bool {
+        matches!(
+            self.control,
+            Control::TextArea {
+                read_only: true,
+                ..
+            } | Control::RichEditor {
+                read_only: true,
+                ..
+            }
+        )
+    }
+
     /// A tab strip's scroll button while no tabs are hidden on its side: it
     /// is laid out but neither drawn nor reachable, and not reported.
     pub(super) fn parked(&self) -> bool {
@@ -363,14 +377,15 @@ impl Node {
                     Kind::Label | Kind::RichText => Role::Label,
                     // An image without a name is decorative.
                     Kind::Image if !self.text.is_empty() => Role::Image,
-                    Kind::Button | Kind::Disclosure | Kind::Link => Role::Button,
+                    Kind::Button | Kind::Disclosure => Role::Button,
+                    Kind::Link => Role::Link,
                     Kind::Scroll => Role::ScrollView,
                     Kind::TextInput => Role::TextInput,
                     Kind::TextArea | Kind::RichEditor => Role::MultilineTextInput,
                     Kind::Checkbox | Kind::Switch => Role::Checkbox,
                     Kind::Radio => Role::Radio,
                     Kind::Slider => Role::Slider,
-                    Kind::Progress | Kind::Spinner => Role::Status,
+                    Kind::Progress | Kind::Spinner => Role::ProgressBar,
                     Kind::ComboBox => Role::ComboBox,
                     Kind::MenuButton => Role::MenuButton,
                     Kind::Dialog => Role::Dialog,
@@ -432,6 +447,8 @@ impl Node {
             selected: None,
             expanded: None,
             switch: self.kind == Kind::Switch,
+            read_only: self.editor_read_only(),
+            busy: self.busy(),
         }
     }
 }
