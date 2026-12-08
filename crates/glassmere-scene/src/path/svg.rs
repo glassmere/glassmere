@@ -8,6 +8,7 @@ use core::fmt;
 /// Why a string of SVG path data was not read: where the trouble starts, as a
 /// byte offset into the string, and what it is.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct SvgPathError {
     /// Where the trouble starts, as a byte offset into the path data.
     pub offset: usize,
@@ -21,8 +22,7 @@ impl fmt::Display for SvgPathError {
     }
 }
 
-#[cfg(feature = "std")]
-impl std::error::Error for SvgPathError {}
+impl core::error::Error for SvgPathError {}
 
 impl Path {
     /// The point the next segment starts from: where the last one ended, or
@@ -572,5 +572,11 @@ mod tests {
         assert_eq!(bad("M0 0 z 1 1").offset, 7);
         assert!(bad("M1 1 $").to_string().contains("byte"));
         assert_eq!(Path::from_svg_data("").unwrap(), Path::new());
+    }
+
+    #[test]
+    fn the_error_is_a_core_error_without_std() {
+        let error = Path::from_svg_data("L1 1").unwrap_err();
+        assert!((&error as &dyn core::error::Error).source().is_none());
     }
 }

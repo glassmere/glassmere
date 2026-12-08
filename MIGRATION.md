@@ -288,7 +288,7 @@ fn set_cell(&mut self, row: usize, column: usize, value: CellValue) -> Result<()
 }
 ```
 
-`GridState::refuse_edit` still takes the text, so pass it `error.to_string()`. The errors that already had a type are as they were: `StyleSheetError`, `DockLayoutError`, `ModelError`, `SvgPathError`, `FluentError` and `MarkupError`. `Context::set_image_file` and `Context::set_watched_file` take the failure as text, which a host builds with `to_string()` from whatever failed, and are unchanged.
+`GridState::refuse_edit` still takes the text, so pass it `error.to_string()`. The errors that already had a type are as they were: `StyleSheetError`, `DockLayoutError` and `FluentError`. `MarkupError` and `SvgPathError` are now `#[non_exhaustive]` structs: read `line`, `column`, `offset` and `message` as before, but a struct literal or a pattern without `..` no longer compiles outside their crate. `SvgPathError` implements `core::error::Error`, so it is an error without `std` too, and a `ModelError` prints what is wrong instead of its variant. `Context::set_image_file` and `Context::set_watched_file` take the failure as text, which a host builds with `to_string()` from whatever failed, and are unchanged.
 
 ## 12. Pointer events carry the button and the modifiers
 

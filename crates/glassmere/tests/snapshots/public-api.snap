@@ -3163,9 +3163,9 @@ glassmere-scene impl Eq for Image
 glassmere-scene impl From<Color> for Fill
 glassmere-scene impl PartialEq for Image
 glassmere-scene impl TextMeasurer for MonospaceMeasurer
+glassmere-scene impl core::error::Error for SvgPathError
 glassmere-scene impl core::fmt::Debug for Image
 glassmere-scene impl fmt::Display for SvgPathError
-glassmere-scene impl std::error::Error for SvgPathError #[cfg(feature = "std")]
 glassmere-scene mod filter #[cfg(feature = "std")] #[doc(hidden)]
 glassmere-scene struct Affine #[derive(Clone, Copy, Debug, PartialEq)]
 glassmere-scene struct CaretStop #[derive(Clone, Copy, Debug, PartialEq)]
@@ -3182,7 +3182,7 @@ glassmere-scene struct Rect #[derive(Clone, Copy, Debug, Default, PartialEq)]
 glassmere-scene struct Scene #[derive(Clone, Debug, Default, PartialEq)]
 glassmere-scene struct Size #[derive(Clone, Copy, Debug, Default, PartialEq)]
 glassmere-scene struct Stroke #[derive(Clone, Debug, PartialEq)]
-glassmere-scene struct SvgPathError #[derive(Clone, Debug, Eq, PartialEq)]
+glassmere-scene struct SvgPathError #[derive(Clone, Debug, Eq, PartialEq)] #[non_exhaustive]
 glassmere-scene struct TextCluster #[derive(Clone, Debug, PartialEq)]
 glassmere-scene struct TextGeometry #[derive(Clone, Debug, Default, PartialEq)]
 glassmere-scene struct TextLine #[derive(Clone, Debug, PartialEq)]
@@ -3844,7 +3844,7 @@ glassmere-markup struct For #[derive(Clone, Debug)] #[non_exhaustive] (private f
 glassmere-markup struct If #[derive(Clone, Debug)] #[non_exhaustive] (private fields)
 glassmere-markup struct LiveMarkup #[derive(Debug)] (private fields)
 glassmere-markup struct Markup #[derive(Clone, Debug)] (private fields)
-glassmere-markup struct MarkupError #[derive(Clone, Debug, Eq, PartialEq)]
+glassmere-markup struct MarkupError #[derive(Clone, Debug, Eq, PartialEq)] #[non_exhaustive]
 glassmere-markup struct MarkupEvent #[derive(Clone, Debug, Default, PartialEq)]
 glassmere-markup struct Property #[derive(Clone, Debug)] #[non_exhaustive] (private fields)
 glassmere-markup struct ShowOptions #[derive(Clone, Debug, Default)] #[non_exhaustive] #[must_use]
