@@ -4,10 +4,10 @@
 use super::LayerTexture;
 use crate::{
     RenderError, RenderResult, Renderer,
-    recording::{Draw, Recording, Surface, scissor},
+    recording::{Draw, Recording},
     vertex::{UNIT_QUAD, Vertex},
 };
-use glassmere_scene::{Rect, add_damage};
+use glassmere_scene::{Rect, add_damage, pixel_rect};
 use glyphon::{Resolution, TextArea, TextBounds, TextRenderer, Viewport};
 
 impl Renderer {
@@ -229,13 +229,6 @@ impl Renderer {
         if damage.is_empty() || self.canvas_holds != Some(target_key) {
             return None;
         }
-        let surface = Surface {
-            size,
-            origin: [0.0; 2],
-            scale,
-            texture: None,
-            draws: Vec::new(),
-        };
         let mut regions = Vec::new();
         for &rect in damage {
             add_damage(&mut regions, rect);
@@ -243,7 +236,7 @@ impl Renderer {
         Some(
             regions
                 .into_iter()
-                .map(|rect| scissor(rect, &surface))
+                .map(|rect| pixel_rect(rect, [0.0; 2], scale, size))
                 .filter(|clip| clip[2] > 0 && clip[3] > 0)
                 .collect(),
         )

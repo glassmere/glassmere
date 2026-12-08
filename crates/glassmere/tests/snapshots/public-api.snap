@@ -2868,6 +2868,7 @@ glassmere-scene enum Segment #[derive(Clone, Copy, Debug, PartialEq)] #[non_exha
 glassmere-scene enum TextAlign #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 glassmere-scene enum TextWrap #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)] #[non_exhaustive]
 glassmere-scene fn add_damage(regions: &mut Vec<Rect>, mut rect: Rect) #[doc(hidden)]
+glassmere-scene fn pixel_rect(rect: Rect, origin: [f32; 2], scale: f32, size: [u32; 2]) -> [u32; 4] #[must_use] #[doc(hidden)]
 glassmere-scene impl Default for Affine
 glassmere-scene impl Default for Fill
 glassmere-scene impl Default for Stroke
