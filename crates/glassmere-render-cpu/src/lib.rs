@@ -38,23 +38,18 @@ mod surface;
 mod text_memo;
 
 use gamma::Gamma;
+pub use glassmere_scene::MAX_GRADIENT_STOPS;
 use glassmere_scene::filter::Premultiply;
 use glassmere_text::TextSystem;
 use glassmere_text::cosmic_text::SwashCache;
 use photo::{PHOTO_BYTES, Raster};
 use std::collections::HashMap;
 use std::time::Duration;
-use text_memo::TextMemo;
+use text_memo::{TextCache, TextMemo};
 use tiny_skia::Pixmap;
 
 /// The longest side a vector image or a layer is rasterized at.
 const MAX_SIDE: u32 = 8192;
-/// Bytes of text that frames painted in part may shape, beyond the text the
-/// last whole frame held, before the next frame is painted whole.
-const STALE_TEXT_BYTES: usize = 64 * 1024;
-/// Stops of a gradient past this are dropped, as on the GPU, where the shader
-/// holds a fixed number of them.
-pub const MAX_GRADIENT_STOPS: usize = 8;
 
 /// Counters from the CPU renderer, for an inspector or a test.
 #[derive(Clone, Copy, Debug, Default)]
@@ -88,16 +83,9 @@ pub struct CpuRenderer {
     /// The size and scale the kept frame was painted at. Anything else, and
     /// what is in the target is not the previous picture.
     painted: Option<([u32; 2], u32)>,
-    /// How many shaped texts the last whole frame kept.
-    text_kept: usize,
-    /// Bytes of text the last whole frame held.
-    text_kept_bytes: usize,
-    /// How many shaped texts the cache held, and how many bytes of text
-    /// they came to, when the last frame ended or, for a frame painted in
-    /// part, when it last grew. The count of blocks alone does not bound the
-    /// memory, for a block of text can be large.
-    text_seen: usize,
-    text_seen_bytes: usize,
+    /// How much shaped text the last whole frame kept and the cache has
+    /// grown to since.
+    text_cache: TextCache,
     /// What the last whole frame asked of the text cache, to be checked
     /// against rather than asked again.
     text_memo: TextMemo,
@@ -107,6 +95,10 @@ pub struct CpuRenderer {
     /// frames and up to `photo_budget` bytes, anything else for two frames.
     rasters: HashMap<(u64, [u32; 2]), Raster>,
     photo_budget: usize,
+    /// Raster images drawn at their own size that have no translucent texel,
+    /// by image, with the frame that drew them last. Finding that out reads
+    /// every texel, so it is not done again for each frame that draws one.
+    settled: HashMap<u64, u64>,
     gamma: Gamma,
     premultiply: Premultiply,
     /// How much of each visible column the square quad being filled covers,
@@ -136,13 +128,11 @@ impl CpuRenderer {
             swash: SwashCache::new(),
             target: None,
             painted: None,
-            text_kept: 0,
-            text_kept_bytes: 0,
-            text_seen: 0,
-            text_seen_bytes: 0,
+            text_cache: TextCache::default(),
             text_memo: TextMemo::default(),
             rasters: HashMap::new(),
             photo_budget: PHOTO_BYTES,
+            settled: HashMap::new(),
             gamma: Gamma::new(),
             premultiply: Premultiply::new(),
             columns: Vec::new(),

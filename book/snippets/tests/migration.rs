@@ -7,11 +7,12 @@
 )]
 
 use glassmere::devtools::{ExportStatus, InspectorModel};
+use glassmere::render::{RenderFrame, RenderResult, Renderer, wgpu};
 use glassmere::{
     App, AppOptions, Button, Cap, CellValue, Color, CoreError, CustomWidget, Dash, Effects, Event,
-    EventArea, Fill, FrameStats, Join, Key, Modifiers, Path, Point, PointerButton, Primitive, Role,
-    Semantics, Size, Stroke, Style, TextDocument, TextStyle, Transition, Ui, UiEvent,
-    WidgetBuilder,
+    EventArea, Fill, FontFamily, FrameStats, Join, Key, Modifiers, Path, Point, PointerButton,
+    Primitive, Rect, Role, Scene, Semantics, Size, Stroke, Style, TextDocument, TextStyle,
+    Transition, Ui, UiEvent, WidgetBuilder,
 };
 use glassmere_testing::Harness;
 
@@ -193,6 +194,39 @@ fn inspector_model(model: &mut InspectorModel) -> usize {
     count
 }
 // ANCHOR_END: inspector_model
+// ANCHOR: font_family
+fn font_family(name: &str) -> (FontFamily, String, bool) {
+    // 0.1.9: FontFamily::Named(name.to_owned())
+    let family = FontFamily::Named(name.into());
+    // 0.1.9: FontFamily::Named(name) => name.clone()
+    let shown = match &family {
+        FontFamily::Named(name) => name.to_string(),
+        _ => String::from("a generic family"),
+    };
+    // 0.1.9: matches!(&family, FontFamily::Named(name) if name == "Inter")
+    let is_inter = matches!(&family, FontFamily::Named(name) if &**name == "Inter");
+    (family, shown, is_inter)
+}
+// ANCHOR_END: font_family
+
+// ANCHOR: render_frame
+fn draw(
+    renderer: &mut Renderer,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    target: &wgpu::TextureView,
+    scene: &Scene,
+    exposed_only: bool,
+    damage: &[Rect],
+) -> RenderResult<()> {
+    // 0.1.9: renderer.render_cached(device, queue, target, [800, 600], 1.0,
+    //            scene, Color::WHITE, !exposed_only, damage)
+    let mut frame = RenderFrame::new(device, queue, target, [800, 600], 1.0, scene, Color::WHITE);
+    frame.scene_changed = !exposed_only;
+    frame.damage = damage;
+    renderer.render_cached(frame)
+}
+// ANCHOR_END: render_frame
 
 struct Nothing;
 
@@ -229,6 +263,10 @@ fn the_snippets_do_what_the_guide_says() {
     harness.press(Key::Tab);
     let _ = EventArea::default();
 
+    assert_eq!(
+        font_family("Inter"),
+        (FontFamily::Named("Inter".into()), "Inter".to_owned(), true)
+    );
     assert!(!messages().is_empty());
     assert_eq!(
         set_cell(0, 0, CellValue::Bool(true))

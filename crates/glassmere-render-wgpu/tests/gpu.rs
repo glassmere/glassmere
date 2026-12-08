@@ -1,4 +1,4 @@
-use glassmere_render_wgpu::{CustomDraw, Renderer, TextSystem, wgpu};
+use glassmere_render_wgpu::{CustomDraw, RenderFrame, Renderer, TextSystem, wgpu};
 use glassmere_scene::{
     Affine, Brush, Color, Dash, Fill, FillRule, FontFamily, GradientStop, Image, Path, Point,
     Primitive, Rect, Scene, Size, Stroke, TextMeasurer, TextSpan, TextStyle, TextWrap, VectorImage,
@@ -149,19 +149,18 @@ fn render_and_reuse(
         )
         .unwrap();
     for _ in 0..4 {
-        renderer
-            .render_cached(
-                device,
-                queue,
-                &texture.create_view(&wgpu::TextureViewDescriptor::default()),
-                [128, 128],
-                2.0,
-                scene,
-                Color::rgb(0, 0, 0),
-                false,
-                &[],
-            )
-            .unwrap();
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let mut frame = RenderFrame::new(
+            device,
+            queue,
+            &view,
+            [128, 128],
+            2.0,
+            scene,
+            Color::rgb(0, 0, 0),
+        );
+        frame.scene_changed = false;
+        renderer.render_cached(frame).unwrap();
     }
     assert_eq!(
         renderer.stats().preparations,
@@ -174,19 +173,18 @@ fn render_and_reuse(
     // A changed scene and a DPI change each invalidate prepared data, while
     // updates that fit the existing quad buffer do not allocate another one.
     for (scale, changed) in [(2.0, true), (1.0, false), (2.0, false)] {
-        renderer
-            .render_cached(
-                device,
-                queue,
-                &texture.create_view(&wgpu::TextureViewDescriptor::default()),
-                [128, 128],
-                scale,
-                scene,
-                Color::rgb(0, 0, 0),
-                changed,
-                &[],
-            )
-            .unwrap();
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let mut frame = RenderFrame::new(
+            device,
+            queue,
+            &view,
+            [128, 128],
+            scale,
+            scene,
+            Color::rgb(0, 0, 0),
+        );
+        frame.scene_changed = changed;
+        renderer.render_cached(frame).unwrap();
     }
     assert_eq!(renderer.stats().preparations, 4);
     assert_eq!(renderer.stats().quad_buffer_allocations, 1);
@@ -459,6 +457,19 @@ impl Gpu {
 
     /// Requests those of `wanted` the adapter has, as a host would.
     fn with_features(wanted: wgpu::Features) -> Self {
+        Self::request(wanted, wgpu::Limits::default())
+    }
+
+    /// A device that holds no buffer over `max_buffer_size` bytes.
+    fn with_buffer_limit(max_buffer_size: u64) -> Self {
+        let limits = wgpu::Limits {
+            max_buffer_size,
+            ..wgpu::Limits::default()
+        };
+        Self::request(wgpu::Features::empty(), limits)
+    }
+
+    fn request(wanted: wgpu::Features, limits: wgpu::Limits) -> Self {
         let turn = turn();
         pollster::block_on(async {
             let instance = wgpu::Instance::new(
@@ -471,6 +482,7 @@ impl Gpu {
             let (device, queue) = adapter
                 .request_device(&wgpu::DeviceDescriptor {
                     required_features: adapter.features() & wanted,
+                    required_limits: limits,
                     ..Default::default()
                 })
                 .await
@@ -519,21 +531,21 @@ impl Gpu {
             size: Size::new(SIDE as f32 / scale, SIDE as f32 / scale),
             primitives: primitives.to_vec(),
         };
-        self.renderer
-            .render_cached(
-                &self.device,
-                &self.queue,
-                &self
-                    .texture
-                    .create_view(&wgpu::TextureViewDescriptor::default()),
-                [SIDE as u32; 2],
-                scale,
-                &scene,
-                Color::WHITE,
-                changed,
-                damage,
-            )
-            .unwrap();
+        let view = self
+            .texture
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        let mut frame = RenderFrame::new(
+            &self.device,
+            &self.queue,
+            &view,
+            [SIDE as u32; 2],
+            scale,
+            &scene,
+            Color::WHITE,
+        );
+        frame.scene_changed = changed;
+        frame.damage = damage;
+        self.renderer.render_cached(frame).unwrap();
         readback(&self.device, &self.queue, &self.texture, SIDE, SIDE)
     }
 }
@@ -837,6 +849,23 @@ fn oversized_layers_render_at_a_capped_resolution() {
     assert_pixel(&pixels, 120, 120, [255; 3]);
     // Twice the target per side, not 4000×4000.
     assert_eq!(gpu.renderer.stats().layer_texture_bytes, 256 * 256 * 4);
+}
+
+#[test]
+#[ignore = "requires a graphics adapter"]
+fn a_scene_past_the_largest_buffer_draws_what_fits() {
+    // The 64 KiB that reading the frame back takes holds 247 of these 400 quads.
+    let mut gpu = Gpu::with_buffer_limit(64 * 1024);
+    let grid: Vec<_> = (0..400)
+        .map(|n| {
+            let (x, y) = ((n % 20) as f32 * 6.0, (n / 20) as f32 * 6.0);
+            quad(rect(x, y, 6.0, 6.0), RED)
+        })
+        .collect();
+    let pixels = gpu.render(1.0, &grid, true);
+    assert_pixel(&pixels, 3, 3, [255, 0, 0]);
+    assert_pixel(&pixels, 117, 117, [255; 3]);
+    assert_eq!(gpu.renderer.stats().quads, 247);
 }
 
 /// Four red then four blue 9.6 px `FiraMono` cells starting at x = 8, over a
@@ -1660,19 +1689,19 @@ fn a_resized_target_redraws_in_full_however_small_the_damage() {
         size: Size::new(SMALL as f32, SMALL as f32),
         primitives: vec![quad(rect(0.0, 0.0, 10.0, 10.0), BLUE)],
     };
-    gpu.renderer
-        .render_cached(
-            &gpu.device,
-            &gpu.queue,
-            &small.create_view(&wgpu::TextureViewDescriptor::default()),
-            [SMALL as u32; 2],
-            1.0,
-            &scene,
-            Color::WHITE,
-            true,
-            &[rect(0.0, 0.0, 4.0, 4.0)],
-        )
-        .unwrap();
+    let view = small.create_view(&wgpu::TextureViewDescriptor::default());
+    let mut frame = RenderFrame::new(
+        &gpu.device,
+        &gpu.queue,
+        &view,
+        [SMALL as u32; 2],
+        1.0,
+        &scene,
+        Color::WHITE,
+    );
+    let damage = [rect(0.0, 0.0, 4.0, 4.0)];
+    frame.damage = &damage;
+    gpu.renderer.render_cached(frame).unwrap();
     let stats = gpu.renderer.stats();
     assert_eq!(stats.redrawn, (SMALL * SMALL) as u64);
     assert_eq!(stats.memory.canvas, (SMALL * SMALL * 4) as u64);

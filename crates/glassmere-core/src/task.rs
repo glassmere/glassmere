@@ -318,6 +318,12 @@ impl<K: Clone + Eq + Hash, T> Tasks<K, T> {
         self.live.contains_key(key)
     }
 
+    /// How many jobs are still known: running, or ended with results not yet
+    /// drained.
+    pub(crate) fn pending(&self) -> usize {
+        self.live.len()
+    }
+
     /// The keys of the jobs that have not ended. Cancelling a job, or starting
     /// another under its key, takes it out of this list at once, whether or
     /// not its thread has stopped.

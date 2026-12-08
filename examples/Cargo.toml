@@ -106,6 +106,7 @@ path = "localization.rs"
 [[example]]
 name = "embedded"
 path = "embedded.rs"
+test = true
 
 [[example]]
 name = "markup"
@@ -114,6 +115,7 @@ path = "markup.rs"
 [[example]]
 name = "memo"
 path = "memo.rs"
+test = true
 
 [[example]]
 name = "panes"

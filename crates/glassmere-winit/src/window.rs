@@ -9,7 +9,7 @@ use crate::{
     wakeup::WakeHandle,
 };
 use glassmere_render_cpu::CpuRenderer;
-use glassmere_render_wgpu::Renderer;
+use glassmere_render_wgpu::{RenderFrame, Renderer};
 use glassmere_scene::{Color, Scene};
 use std::{
     cell::RefCell,
@@ -461,7 +461,7 @@ impl WindowState {
         let started = Instant::now();
         {
             let _render_span = tracing::trace_span!("glassmere.render").entered();
-            renderer.render_cached(
+            let mut input = RenderFrame::new(
                 &device,
                 &queue,
                 &target,
@@ -469,9 +469,10 @@ impl WindowState {
                 scale,
                 frame.scene,
                 frame.clear,
-                frame.changed,
-                frame.damage,
-            )?;
+            );
+            input.scene_changed = frame.changed;
+            input.damage = frame.damage;
+            renderer.render_cached(input)?;
         }
         if frame.first {
             diagnostics::checkpoint("first_render", Some(&device));

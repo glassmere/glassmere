@@ -117,18 +117,6 @@ fn harness() -> Harness<Overlays> {
     Harness::app(Size::new(800.0, 600.0), Overlays::default())
 }
 
-fn center(harness: &Harness<Overlays>, label: &str) -> Point {
-    let bounds = harness
-        .context()
-        .node(harness.by_label(label))
-        .unwrap()
-        .bounds;
-    Point {
-        x: bounds.x + bounds.width / 2.0,
-        y: bounds.y + bounds.height / 2.0,
-    }
-}
-
 #[test]
 fn a_popover_opens_by_message_and_a_message_closes_it_on_escape_or_an_outside_press() {
     let mut harness = harness();
@@ -198,7 +186,7 @@ fn a_dialog_button_sends_its_own_message_through_the_dialog() {
 #[test]
 fn a_context_menu_pick_sends_the_index_of_the_item_once() {
     let mut harness = harness();
-    let point = center(&harness, "Target");
+    let point = harness.center(harness.by_label("Target"));
     harness.event(Event::ContextMenu(point));
     harness.run();
     let stats = harness.click(harness.by_label("Paste"));

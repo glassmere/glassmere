@@ -9,22 +9,14 @@
 use glassmere::UiWidgets;
 use glassmere::fluent::{FluentError, FluentMessages};
 use glassmere::{
-    App, Button, Context, CustomWidget, Effects, Event, EventArea, Key, Length, Messages, Point,
-    Role, Semantics, Size, Style, StyleSheet, Theme, Ui, UiEvent, WidgetBuilder,
+    App, Button, Context, CustomWidget, Effects, Event, EventArea, Key, Length, Messages, Role,
+    Semantics, Size, Style, StyleSheet, Theme, Ui, UiEvent, WidgetBuilder,
 };
 use glassmere_testing::Harness;
 use std::cell::Cell;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
-
-fn center(ui: &Harness<impl App>, label: &str) -> Point {
-    let bounds = ui.context().node(ui.by_label(label)).unwrap().bounds;
-    Point {
-        x: bounds.x + bounds.width / 2.0,
-        y: bounds.y + bounds.height / 2.0,
-    }
-}
 
 /// Runs batches until `done` holds, for at most ten seconds.
 fn until<A: App>(ui: &mut Harness<A>, done: impl Fn(&A) -> bool) {
@@ -114,7 +106,7 @@ impl App for Counter {
 fn ten_clicks_in_one_batch_are_ten_updates_and_one_view() {
     let mut ui = Harness::app(Size::new(300.0, 200.0), Counter::default());
     assert_eq!(ui.state().views.get(), 1);
-    let at = center(&ui, "Increase");
+    let at = ui.center(ui.by_label("Increase"));
     for _ in 0..10 {
         ui.event(Event::pointer_moved(at));
         ui.event(Event::pointer_down());
@@ -147,7 +139,7 @@ fn a_newer_job_under_the_same_key_supersedes_the_older() {
     let mut ui = Harness::app(Size::new(300.0, 200.0), Counter::default());
     ui.send(Msg::Start(1));
     ui.send(Msg::Start(2));
-    until(&mut ui, |app| !app.got.is_empty());
+    ui.settle();
     // The first job wakes up after 150 ms and sends; it must not arrive.
     until(&mut ui, |app| app.sent.load(Ordering::Acquire) == 2);
     ui.run();
@@ -161,7 +153,7 @@ fn a_newer_job_under_the_same_key_supersedes_the_older() {
 fn a_result_arrives_in_the_next_batch_beside_the_input_waiting_for_it() {
     let mut ui = Harness::app(Size::new(300.0, 200.0), Counter::default());
     ui.send(Msg::Start(2));
-    until(&mut ui, |app| !app.got.is_empty());
+    ui.settle();
     assert_eq!(ui.state().got, [2]);
 
     ui.send(Msg::Start(3));
@@ -172,12 +164,8 @@ fn a_result_arrives_in_the_next_batch_beside_the_input_waiting_for_it() {
         assert!(start.elapsed() < Duration::from_secs(10), "timed out");
         std::thread::sleep(Duration::from_millis(1));
     }
-    let at = center(&ui, "Increase");
-    ui.event(Event::pointer_moved(at));
-    ui.event(Event::pointer_down());
-    ui.event(Event::pointer_up());
     let before = ui.state().views.get();
-    let stats = ui.run();
+    let stats = ui.click(ui.by_label("Increase"));
     assert_eq!(stats.messages, 2);
     assert_eq!((ui.state().count, ui.state().got.len()), (1, 2));
     assert_eq!(ui.state().views.get(), before + 1);
@@ -191,7 +179,7 @@ fn a_result_arrives_in_the_next_batch_beside_the_input_waiting_for_it() {
 fn a_newer_job_under_the_same_key_supersedes_the_older_whatever_it_sends() {
     let mut ui = Harness::app(Size::new(300.0, 200.0), Counter::default());
     ui.send(Msg::Same);
-    until(&mut ui, |app| !app.names.is_empty());
+    ui.settle();
     // The first job has answered, or would have, once it has counted itself.
     until(&mut ui, |app| app.sent.load(Ordering::Acquire) == 1);
     ui.run();
