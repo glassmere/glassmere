@@ -20,8 +20,8 @@ impl Context {
         // no handler is kept.
         let mut handlers = Vec::new();
         self.declare(size, measurer, &mut handlers, view);
-        self.handler_moves.clear();
-        self.freed_handlers.clear();
+        self.dispatch.handler_moves.clear();
+        self.dispatch.freed_handlers.clear();
         self.note_batch(true, 0)
     }
 
@@ -39,15 +39,15 @@ impl Context {
             spent: Duration::ZERO,
         };
         self.begin_frame(size);
-        self.preparing.valid = false;
-        self.preparing.epoch += 1;
+        self.census.preparing.valid = false;
+        self.census.preparing.epoch += 1;
         let declare_started = Instant::now();
         let declare_span = tracing::trace_span!("glassmere.declare").entered();
-        let mut clicks = core::mem::take(&mut self.clicks);
-        let mut updates = core::mem::take(&mut self.updates);
+        let mut clicks = core::mem::take(&mut self.dispatch.clicks);
+        let mut updates = core::mem::take(&mut self.dispatch.updates);
         // A submit is only ever a handler's: nothing declared reads one.
-        self.submitted.clear();
-        let mut warnings = core::mem::take(&mut self.style_warnings);
+        self.dispatch.submitted.clear();
+        let mut warnings = core::mem::take(&mut self.config.style_warnings);
         let mut observed = None;
         let mut redraw = false;
         let mut focus = None;
@@ -55,10 +55,10 @@ impl Context {
         let mut layers = Vec::new();
         self.begin_declaration();
         self.mark_awaiting(clicks.iter().chain(updates.keys()).copied().collect());
-        self.skipped.set(0);
-        self.declared.set(0);
-        self.declared_bytes.set(0);
-        self.families.borrow_mut().clear();
+        self.declaration.skipped.set(0);
+        self.declaration.declared.set(0);
+        self.declaration.declared_bytes.set(0);
+        self.declaration.families.borrow_mut().clear();
         live_mut(&mut self.nodes, self.root).resolved = self.root_text();
         let panics = self.misuse_panics();
         // The view measures through the same measurer the layout will use. It
@@ -102,34 +102,34 @@ impl Context {
             self.misuse(None, message);
         }
         append_layers(&mut elements, layers, &mut host);
-        self.style_warnings = warnings;
+        self.config.style_warnings = warnings;
         // After the view, so the graph holds what this frame read.
         self.state_graph = observed
             .as_ref()
             .map(crate::Store::graph)
             .unwrap_or_default();
-        self.redraw_requested = redraw;
-        self.view_reads_scroll = self.reading_scroll.get();
+        self.host.redraw_requested = redraw;
+        self.redeclare.view_reads_scroll = self.redeclare.reading_scroll.get();
         self.apply_outbox(host);
         let size = Size::new(size.width.max(0.0), size.height.max(0.0));
         self.resize_root(size);
         self.reconcile(self.root, elements, measurer);
-        self.observed_new.borrow_mut().clear();
-        self.bound_new.borrow_mut().clear();
+        self.declaration.observed_new.borrow_mut().clear();
+        self.declaration.bound_new.borrow_mut().clear();
         self.refresh_bound(measurer);
-        self.stats.skipped = self.skipped.get();
+        self.stats.skipped = self.declaration.skipped.get();
         self.after_reconcile(focus);
         drop(declare_span);
         self.stats.declare = declare_started.elapsed();
         self.layout_pass(size, measurer);
-        if core::mem::take(&mut self.hidden_changed) {
+        if core::mem::take(&mut self.paint.hidden_changed) {
             self.repair_interaction();
             self.note_focus();
         }
         self.prepare_controls(measurer);
         self.update_hover();
-        self.stats.elements = self.declared.get();
-        self.stats.element_bytes = self.declared_bytes.get();
+        self.stats.elements = self.declaration.declared.get();
+        self.stats.element_bytes = self.declaration.declared_bytes.get();
         self.paint_and_finish(size, measurer);
     }
 
@@ -137,14 +137,17 @@ impl Context {
     fn begin_declaration(&mut self) {
         // What reached the nodes is in the maps the declaration reads, or
         // was resolved into messages already.
-        self.queued.clear();
-        self.observed_new.borrow_mut().clear();
-        self.bound_new.borrow_mut().clear();
-        self.view_stale = false;
-        self.view_stale_handled = false;
-        self.reading_scroll.set(false);
-        core::mem::swap(self.viewports.get_mut(), &mut self.last_viewports);
-        self.viewports.get_mut().clear();
+        self.dispatch.queued.clear();
+        self.declaration.observed_new.borrow_mut().clear();
+        self.declaration.bound_new.borrow_mut().clear();
+        self.redeclare.view_stale = false;
+        self.redeclare.view_stale_handled = false;
+        self.redeclare.reading_scroll.set(false);
+        core::mem::swap(
+            self.redeclare.viewports.get_mut(),
+            &mut self.redeclare.last_viewports,
+        );
+        self.redeclare.viewports.get_mut().clear();
     }
 
     /// Paints what is dirty and closes the frame's statistics.
@@ -166,11 +169,11 @@ impl Context {
     /// anything is declared.
     pub(super) fn begin_frame(&mut self, size: Size) {
         self.stats = FrameStats::default();
-        self.size = size;
+        self.window.size = size;
         self.frame += 1;
         self.stats.frame = self.frame;
-        self.damage.clear();
-        self.resizing = size != self.scene.size;
+        self.paint.damage.clear();
+        self.window.resizing = size != self.paint.scene.size;
         self.begin_animation_frame();
         self.update_images();
         self.update_toasts();
@@ -180,10 +183,10 @@ impl Context {
     /// Ancestors of everything with input waiting, so that a memoized
     /// container knows in one lookup whether it must declare again.
     fn mark_awaiting(&mut self, waiting: Vec<NodeId>) {
-        self.awaiting.clear();
+        self.declaration.awaiting.clear();
         for id in waiting {
             let mut ancestor = Some(id);
-            while let Some(node) = ancestor.filter(|id| self.awaiting.insert(*id)) {
+            while let Some(node) = ancestor.filter(|id| self.declaration.awaiting.insert(*id)) {
                 ancestor = self.nodes.get(&node).and_then(|node| node.parent);
             }
         }
@@ -198,33 +201,34 @@ impl Context {
             // The command's button reports this on the next declaration, and
             // no input follows a menu pick to bring one.
             if self.event(crate::Event::Command(id)) {
-                self.redraw_requested = true;
+                self.host.redraw_requested = true;
             }
         }
         #[cfg(feature = "std")]
         {
-            self.watch_requests = host.watched;
+            self.files.watch_requests = host.watched;
         }
         if let Some(menu) = host.menu
-            && self.menu_shown.as_ref() != Some(&menu)
+            && self.host.menu_shown.as_ref() != Some(&menu)
         {
-            self.menu_shown = Some(menu.clone());
-            self.menu_out = Some(menu);
+            self.host.menu_shown = Some(menu.clone());
+            self.host.menu_out = Some(menu);
         }
-        self.menu_drawn = self
+        self.host.menu_drawn = self
+            .host
             .menu_shown
             .as_ref()
             .is_some_and(|menu| host.drawn_menus.contains(menu));
-        self.frameless = host.frameless;
+        self.window.frameless = host.frameless;
         if let Some(tray) = host.tray
-            && self.tray_shown != tray
+            && self.host.tray_shown != tray
         {
-            self.tray_shown.clone_from(&tray);
-            self.tray_out = Some(tray);
+            self.host.tray_shown.clone_from(&tray);
+            self.host.tray_out = Some(tray);
         }
         #[cfg(feature = "std")]
         {
-            self.image_requests = host.images;
+            self.files.image_requests = host.images;
             self.trim_images();
         }
         self.apply_toasts(host.toasts);
@@ -232,13 +236,13 @@ impl Context {
 
     /// Gives the root the window's size, when that changed.
     pub(super) fn resize_root(&mut self, size: Size) {
-        if self.scene.size == size {
+        if self.paint.scene.size == size {
             return;
         }
         let root = live_mut(&mut self.nodes, self.root);
         root.style.width = Length::Px(size.width);
         root.style.height = Length::Px(size.height);
-        let direction = self.direction;
+        let direction = self.config.direction;
         self.layout
             .set_style(
                 root.layout_id,
@@ -281,12 +285,12 @@ impl Context {
                 .find(|(_, node)| node.control == control)
                 .map(|(id, _)| *id)
         };
-        self.caption_buttons = [
+        self.window.caption_buttons = [
             caption(Control::MinimizeButton),
             caption(Control::MaximizeButton),
             caption(Control::CloseButton),
         ];
-        self.areas = self
+        self.dispatch.areas = self
             .nodes
             .iter()
             .filter_map(|(id, node)| match node.control {
@@ -301,9 +305,10 @@ impl Context {
             })
             .filter(|(id, _)| self.attached(*id))
             .collect();
-        self.pending_area_events
+        self.dispatch
+            .pending_area_events
             .borrow_mut()
-            .retain(|id, _| self.areas.contains_key(id));
+            .retain(|id, _| self.dispatch.areas.contains_key(id));
         self.repair_interaction();
         self.enforce_modal();
         self.focus_new_popovers();
@@ -391,14 +396,14 @@ impl Context {
                 )
                 .unwrap();
             self.stats.layout_passes = 1;
-            self.geometry_dirty = true;
+            self.paint.geometry_dirty = true;
             self.pending |= Dirty::PAINT;
         }
-        if self.geometry_dirty {
+        if self.paint.geometry_dirty {
             self.refresh_bounds(size);
         }
         // A tab that became the selected one is brought into its strip.
-        for tab in core::mem::take(&mut self.reveal_tabs) {
+        for tab in core::mem::take(&mut self.census.reveal_tabs) {
             if let Some(strip) = self.nodes.get(&tab).and_then(|node| node.parent) {
                 self.reveal_in_strip(strip, tab);
             }
@@ -415,7 +420,8 @@ impl Context {
     /// virtual range from their size.
     pub(crate) fn read_viewport(&self, id: NodeId) -> Option<Rect> {
         let bounds = self.nodes.get(&id)?.bounds;
-        self.viewports
+        self.redeclare
+            .viewports
             .borrow_mut()
             .push((id, Size::new(bounds.width, bounds.height)));
         Some(bounds)
@@ -427,13 +433,14 @@ impl Context {
     /// which ends a layout that depends on its own range after one round; a
     /// window resize always is.
     fn follow_viewports(&mut self) {
-        let moved = self.viewports.borrow().iter().any(|&(id, used)| {
+        let moved = self.redeclare.viewports.borrow().iter().any(|&(id, used)| {
             self.nodes.get(&id).is_some_and(|node| {
                 let now = Size::new(node.bounds.width, node.bounds.height);
-                now != used && (self.resizing || !self.last_viewports.contains(&(id, now)))
+                now != used
+                    && (self.window.resizing || !self.redeclare.last_viewports.contains(&(id, now)))
             })
         });
-        self.redraw_requested |= moved;
+        self.host.redraw_requested |= moved;
     }
 
     /// Follows the pointer to whatever is under it after layout moved things.
@@ -467,7 +474,7 @@ impl Context {
         }
         // The chunks that nothing was written over, a removed node's among
         // them, are let go.
-        self.spare_chunks.clear();
+        self.paint.spare_chunks.clear();
         let mut over = Scene {
             size,
             primitives: Vec::new(),
@@ -476,7 +483,7 @@ impl Context {
         // Whatever the overlays drew last time is repainted whether they
         // draw it again or not, because nothing else knows they were
         // there.
-        for rect in core::mem::take(&mut self.painted_overlays) {
+        for rect in core::mem::take(&mut self.paint.painted_overlays) {
             self.add_damage(rect);
         }
         self.paint_dock_drag(&mut over, measurer);
@@ -484,9 +491,9 @@ impl Context {
         // Nothing from here on runs the application's code. The chunks are
         // written over the last scene's primitives, and what they do not
         // reach is cut off.
-        self.assembly += 1;
-        let assembly = self.assembly;
-        let mut primitives = core::mem::take(&mut self.scene.primitives);
+        self.paint.assembly += 1;
+        let assembly = self.paint.assembly;
+        let mut primitives = core::mem::take(&mut self.paint.scene.primitives);
         let mut at = 0;
         for chunk in core::iter::once(root).chain(above) {
             #[cfg(debug_assertions)]
@@ -504,9 +511,9 @@ impl Context {
         if scene.primitives.capacity() > len.max(256).saturating_mul(4) {
             scene.primitives.shrink_to(len.saturating_mul(2));
         }
-        self.scene = scene;
+        self.paint.scene = scene;
         self.stats.scene_rebuilt = true;
-        self.damage.append(&mut self.pending_damage);
+        self.paint.damage.append(&mut self.paint.pending_damage);
         self.stats.paint = paint_started.elapsed();
     }
 
@@ -584,7 +591,7 @@ impl Context {
                 }
             };
             if handler.is_some() || self.nodes[&id].handler.is_some() {
-                self.handler_moves.push((id, handler));
+                self.dispatch.handler_moves.push((id, handler));
             }
             if !kept {
                 self.reconcile(id, grandchildren, measurer);
@@ -661,7 +668,11 @@ impl Context {
         let WidgetKey::Panel(panel) = &element.key else {
             return None;
         };
-        let id = *self.panels.get(&self.dock.get()?)?.get(panel)?;
+        let id = *self
+            .declaration
+            .panels
+            .get(&self.declaration.dock.get()?)?
+            .get(panel)?;
         if let Some(old) = self.nodes[&id].parent {
             let siblings = self.nodes[&old]
                 .children
@@ -671,7 +682,7 @@ impl Context {
                 .collect();
             self.adopt_children(old, siblings);
         }
-        self.clips_valid = false;
+        self.paint.clips_valid = false;
         self.nodes.get_mut(&id)?.parent = Some(parent);
         Some(id)
     }
@@ -681,13 +692,14 @@ impl Context {
     /// put it somewhere else. [`Context::release_panels`] removes what no
     /// one took and no group shows.
     fn park_panel(&mut self, id: NodeId) -> bool {
-        let Some(dock) = self.dock.get() else {
+        let Some(dock) = self.declaration.dock.get() else {
             return false;
         };
         let WidgetKey::Panel(panel) = &self.nodes[&id].key else {
             return false;
         };
         let kept = self
+            .declaration
             .panels
             .get(&dock)
             .is_some_and(|panels| panels.get(panel) == Some(&id));
@@ -709,7 +721,7 @@ impl Context {
     fn release_panels(&mut self, dock: NodeId) {
         let mut shown = Vec::new();
         self.shown_panels(dock, &mut shown);
-        let Some(panels) = self.panels.get_mut(&dock) else {
+        let Some(panels) = self.declaration.panels.get_mut(&dock) else {
             return;
         };
         let mut gone = Vec::new();
@@ -782,13 +794,13 @@ impl Context {
         }
         // Whether it is hidden is worked out by the bounds walk.
         if node.style.hidden != element.style.hidden {
-            self.geometry_dirty = true;
+            self.paint.geometry_dirty = true;
             self.pending |= Dirty::PAINT | Dirty::ACCESSIBILITY;
         }
         if element.control.tab().is_some_and(|(_, selected)| selected)
             && !node.control.tab().is_some_and(|(_, selected)| selected)
         {
-            self.reveal_tabs.push(id);
+            self.census.reveal_tabs.push(id);
         }
         // Taking leaves an empty value in the element, so each old value is
         // dropped here, in this order, and not when the declared elements
@@ -802,8 +814,8 @@ impl Context {
         // the move would copy a whole widget or control to leave everything
         // as it was.
         node.text = core::mem::take(&mut element.text);
-        self.z_count -= usize::from(node.style.z_index != 0);
-        self.z_count += usize::from(element.style.z_index != 0);
+        self.census.z_count -= usize::from(node.style.z_index != 0);
+        self.census.z_count += usize::from(element.style.z_index != 0);
         node.style = core::mem::take(&mut element.style);
         node.resolved = resolved;
         node.tooltip = element.tooltip.take();
@@ -821,7 +833,7 @@ impl Context {
             && node.scroll.offset != offset
         {
             node.scroll.offset = offset;
-            self.geometry_dirty = true;
+            self.paint.geometry_dirty = true;
         }
         sync_editor(node, element);
         // The rows of a suggestion list draw what of them was typed.
@@ -913,7 +925,7 @@ impl Context {
         if node.tooltip != element.tooltip {
             self.pending |= Dirty::ACCESSIBILITY;
             // The bubble on show is drawn from it.
-            if self.tooltip.is_some_and(|(owner, _)| owner == id) {
+            if self.overlays.tooltip.is_some_and(|(owner, _)| owner == id) {
                 self.pending |= Dirty::PAINT;
             }
         }
@@ -973,14 +985,15 @@ impl Context {
             .next_id
             .checked_add(1)
             .expect("node identity exhausted");
-        if let (WidgetKey::Panel(panel), Some(dock)) = (&element.key, self.dock.get()) {
-            self.panels
+        if let (WidgetKey::Panel(panel), Some(dock)) = (&element.key, self.declaration.dock.get()) {
+            self.declaration
+                .panels
                 .entry(dock)
                 .or_default()
                 .insert(panel.clone(), id);
         }
         if element.control.tab().is_some_and(|(_, selected)| selected) {
-            self.reveal_tabs.push(id);
+            self.census.reveal_tabs.push(id);
         }
         let editor = new_editor(&element);
         self.count_created(&element);
@@ -998,7 +1011,12 @@ impl Context {
                 layout_rect: Rect::default(),
                 handler: None,
                 observed: core::cell::Cell::new(
-                    element.seq != 0 && self.observed_new.borrow().contains(&element.seq),
+                    element.seq != 0
+                        && self
+                            .declaration
+                            .observed_new
+                            .borrow()
+                            .contains(&element.seq),
                 ),
                 observing: core::cell::Cell::new(false),
                 bound: None,
@@ -1053,7 +1071,7 @@ impl Context {
                 }
             )
         {
-            self.new_popovers.push(id);
+            self.overlays.new_popovers.push(id);
         }
         self.attach_bound(id, element.seq);
         self.stats.created += 1;
@@ -1085,25 +1103,25 @@ impl Context {
 
     /// Counts a new node among what is counted by its kind and its z-index.
     fn count_created(&mut self, element: &Element) {
-        self.z_count += usize::from(element.style.z_index != 0);
+        self.census.z_count += usize::from(element.style.z_index != 0);
         if element.kind == Kind::Popover {
-            self.popover_count += 1;
+            self.census.popover_count += 1;
         }
         if element.kind == Kind::Popup {
-            self.popup_count += 1;
+            self.census.popup_count += 1;
         }
         if element.kind == Kind::TextArea {
-            self.text_area_count += 1;
+            self.census.text_area_count += 1;
         }
         if element.kind == Kind::RichEditor {
-            self.rich_editor_count += 1;
+            self.census.rich_editor_count += 1;
         }
     }
 
     /// Gives `parent` its new list of children, in the tree and in Taffy.
     /// Only a declaration does this: see `Preparing::valid`.
     fn adopt_children(&mut self, parent: NodeId, children: Vec<NodeId>) {
-        self.clips_valid = false;
+        self.paint.clips_valid = false;
         let layout_children: Vec<_> = children.iter().map(|id| self.nodes[id].layout_id).collect();
         self.layout
             .set_children(self.nodes[&parent].layout_id, &layout_children)
@@ -1121,35 +1139,37 @@ impl Context {
 
     /// Only a declaration removes nodes: see `Preparing::valid`.
     pub(super) fn remove(&mut self, id: NodeId) {
-        self.clips_valid = false;
+        self.paint.clips_valid = false;
         if self.park_panel(id) {
             return;
         }
         let node = self.nodes.remove(&id).unwrap();
         if self
+            .input
             .taken_range
             .as_ref()
             .is_some_and(|(taken, _)| *taken == id)
         {
-            self.taken_range = None;
+            self.input.taken_range = None;
         }
-        self.z_count -= usize::from(node.style.z_index != 0);
+        self.census.z_count -= usize::from(node.style.z_index != 0);
         if node.kind == Kind::Popover {
-            self.popover_count -= 1;
+            self.census.popover_count -= 1;
         }
         if node.kind == Kind::Popup {
-            self.popup_count -= 1;
+            self.census.popup_count -= 1;
         }
         if node.kind == Kind::TextArea {
-            self.text_area_count -= 1;
+            self.census.text_area_count -= 1;
         }
         if node.kind == Kind::RichEditor {
-            self.rich_editor_count -= 1;
+            self.census.rich_editor_count -= 1;
         }
         if node.kind == Kind::Dock {
             // The panels parked while their tabs were not selected go with it;
             // the others are children, removed below.
             for panel in self
+                .declaration
                 .panels
                 .remove(&id)
                 .into_iter()
@@ -1185,12 +1205,12 @@ impl Context {
         }
         self.layout.remove(node.layout_id).expect(TAFFY_NODE);
         if let Some(slot) = node.handler {
-            self.freed_handlers.push(slot);
+            self.dispatch.freed_handlers.push(slot);
         }
-        self.clicks.remove(&id);
-        self.updates.remove(&id);
+        self.dispatch.clicks.remove(&id);
+        self.dispatch.updates.remove(&id);
         self.widget_states.remove(&id);
-        self.submitted.remove(&id);
+        self.dispatch.submitted.remove(&id);
         self.stats.removed += 1;
         self.pending |= Dirty::TREE | Dirty::LAYOUT | Dirty::PAINT | Dirty::ACCESSIBILITY;
     }
@@ -1206,8 +1226,10 @@ impl Context {
                     .is_some_and(|node| node.enabled)
         });
         if let Some(depth) = gone {
-            self.popup = (depth > 0).then(|| self.popup_parents[depth - 1]);
-            self.popup_parents.truncate(depth.saturating_sub(1));
+            self.overlays.popup = (depth > 0).then(|| self.overlays.popup_parents[depth - 1]);
+            self.overlays
+                .popup_parents
+                .truncate(depth.saturating_sub(1));
         }
         let valid = |this: &Self, id: NodeId| {
             this.attached(id) && this.nodes.get(&id).is_some_and(Node::focusable)
@@ -1229,14 +1251,15 @@ impl Context {
             !self.attached(id) || !self.nodes.get(&id).is_some_and(Node::takes_pointer)
         }) {
             self.pointer.captured = None;
-            self.taken_range = None;
+            self.input.taken_range = None;
             self.pending |= Dirty::PAINT;
         }
         if self
+            .input
             .keyboard_pressed
             .is_some_and(|(id, _)| !valid(self, id))
         {
-            self.keyboard_pressed = None;
+            self.input.keyboard_pressed = None;
             self.pending |= Dirty::PAINT;
         }
         if let Some(target) = restored {

@@ -82,20 +82,20 @@ impl<'a> PaintCx<'a> {
     /// The window's theme.
     #[must_use]
     pub fn theme(&self) -> &crate::Theme {
-        &self.context.theme
+        &self.context.config.theme
     }
 
     /// Whether the window skips animations.
     #[must_use]
     pub fn reduced_motion(&self) -> bool {
-        self.context.reduced_motion
+        self.context.config.reduced_motion
     }
 
     /// Whether the system asks for high contrast and the host follows it;
     /// see [`Context::high_contrast`](crate::Context::high_contrast).
     #[must_use]
     pub fn high_contrast(&self) -> bool {
-        self.context.high_contrast
+        self.context.config.high_contrast
     }
 
     /// The corner radius as it is shown, mid-transition included.

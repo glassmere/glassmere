@@ -83,7 +83,7 @@ pub(super) fn line_boxes(geometry: &TextGeometry, range: Range<usize>) -> Vec<Re
 impl Context {
     pub(super) fn prepare_rich_text(&mut self, ids: &[NodeId], measurer: &mut impl TextMeasurer) {
         let frame = self.frame;
-        let accent = self.theme.accent;
+        let accent = self.config.theme.accent;
         for id in ids.iter().copied() {
             let node = live_mut(&mut self.nodes, id);
             let Control::RichText { runs, links } = &node.control else {
@@ -114,7 +114,7 @@ impl Context {
         else {
             return;
         };
-        let theme = &self.theme;
+        let theme = &self.config.theme;
         let content = aligned(node, state);
         let origin = Point {
             x: content.x,

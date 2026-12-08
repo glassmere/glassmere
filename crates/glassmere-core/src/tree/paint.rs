@@ -78,7 +78,7 @@ impl Opener {
 
 impl Context {
     pub(super) fn refresh_bounds(&mut self, size: Size) {
-        self.has_unclipped = false;
+        self.paint.has_unclipped = false;
         self.update_bounds(
             self.root,
             Point::default(),
@@ -89,22 +89,22 @@ impl Context {
                 height: size.height,
             },
         );
-        self.geometry_dirty = false;
-        self.clips_valid = true;
+        self.paint.geometry_dirty = false;
+        self.paint.clips_valid = true;
         self.pending |= Dirty::ACCESSIBILITY;
     }
 
     pub(super) fn update_bounds(&mut self, id: NodeId, origin: Point, clip: Rect) {
         #[cfg(test)]
-        if self.reference_walk {
+        if self.paint.reference_walk {
             return self.update_bounds_reference(id, origin, clip);
         }
         let node = &self.nodes[&id];
         let hidden =
             node.style.hidden || node.parent.is_some_and(|parent| self.nodes[&parent].hidden);
         let unclipped = node.unclipped();
-        self.has_unclipped |= unclipped;
-        self.hidden_changed |= node.hidden != hidden;
+        self.paint.has_unclipped |= unclipped;
+        self.paint.hidden_changed |= node.hidden != hidden;
         let old_bounds = node.bounds;
         let old_clip = node.clip;
         let old_scroll = node.scroll;
@@ -185,7 +185,7 @@ impl Context {
         let mut children = if node.children.is_empty() {
             Vec::new()
         } else {
-            self.id_spare.pop().unwrap_or_default()
+            self.declaration.id_spare.pop().unwrap_or_default()
         };
         children.extend_from_slice(&node.children);
         let bounds = node.bounds;
@@ -299,14 +299,15 @@ impl Context {
     /// its rectangle is damaged now and again on the frame it goes.
     pub(super) fn painted_overlay(&mut self, rect: Rect) {
         self.add_damage(rect);
-        self.painted_overlays.push(rect);
+        self.paint.painted_overlays.push(rect);
     }
 
     /// The drop shadow a node casts: its style's, or, for a drop-down list,
     /// a menu or a popover that sets none, the theme's popup shadow.
     pub(super) fn shadow_of(&self, node: &Node) -> Option<crate::Shadow> {
         node.style.shadow.as_deref().copied().or_else(|| {
-            matches!(node.kind, Kind::Popup | Kind::Popover).then(|| self.theme.popup_shadow())
+            matches!(node.kind, Kind::Popup | Kind::Popover)
+                .then(|| self.config.theme.popup_shadow())
         })
     }
 
@@ -321,7 +322,7 @@ impl Context {
 
     /// Records `rect` as changed.
     pub(super) fn add_damage(&mut self, rect: Rect) {
-        glassmere_scene::add_damage(&mut self.pending_damage, rect);
+        glassmere_scene::add_damage(&mut self.paint.pending_damage, rect);
     }
 
     /// Damages everything the last scene covered.
@@ -329,8 +330,8 @@ impl Context {
         self.add_damage(Rect {
             x: 0.0,
             y: 0.0,
-            width: self.scene.size.width,
-            height: self.scene.size.height,
+            width: self.paint.scene.size.width,
+            height: self.paint.scene.size.height,
         });
     }
 
@@ -345,7 +346,7 @@ impl Context {
             next = node.parent;
             match node.paint_cache.take() {
                 Some(chunk) => {
-                    self.spare_chunks.insert(id, chunk);
+                    self.paint.spare_chunks.insert(id, chunk);
                 }
                 None => break,
             }
@@ -356,10 +357,11 @@ impl Context {
     /// Background, text color and radius for the node's current interaction
     /// state: theme defaults for the widget kind, then the style's overrides.
     pub(super) fn appearance(&self, id: NodeId, node: &Node) -> crate::animation::Shown {
-        let theme = &self.theme;
+        let theme = &self.config.theme;
         // A menu is held down while its dropdown is open.
         let pressed = self.pressed(id)
-            || (node.kind == Kind::MenuButton && self.popup.is_some_and(|popup| popup.owner == id));
+            || (node.kind == Kind::MenuButton
+                && self.overlays.popup.is_some_and(|popup| popup.owner == id));
         let hovered = self.pointer.hovered == Some(id);
         let focused = self.focus.current == Some(id);
         let mut background = node
@@ -458,7 +460,7 @@ impl Context {
     /// The theme's background for the kind of widget `node` is, in the state it
     /// is in.
     fn default_background(&self, node: &Node, hovered: bool, pressed: bool) -> Option<Color> {
-        let theme = &self.theme;
+        let theme = &self.config.theme;
         match node.kind {
             Kind::Button
             | Kind::TextInput
@@ -496,7 +498,7 @@ impl Context {
         // What the chunk of this node was before its paint was invalidated.
         // The new chunk is written over it when nothing else holds it, which
         // saves the allocations of the chunk, its primitives and its text.
-        let mut spare = self.spare_chunks.remove(&id);
+        let mut spare = self.paint.spare_chunks.remove(&id);
         // A child of a tab strip is drawn only where the strip shows tabs,
         // which stops short of a pinned panel menu.
         let node = &self.nodes[&id];
@@ -561,7 +563,14 @@ impl Context {
                 .as_ref()
                 .is_some_and(|field| field.error.is_some())
         {
-            stroke_inside(node.bounds, radius, 1.5, self.theme.danger, 0.0, &mut scene);
+            stroke_inside(
+                node.bounds,
+                radius,
+                1.5,
+                self.config.theme.danger,
+                0.0,
+                &mut scene,
+            );
         }
         // After the node and its children, so that neither hides it; what a
         // calendar marks its days with stays on top.
@@ -577,7 +586,7 @@ impl Context {
             scene.primitives.push(Primitive::PopClip);
         }
         let mut children = children;
-        if self.z_count > 0 {
+        if self.census.z_count > 0 {
             // Stable: siblings that tie keep the order they were declared in.
             children.sort_by_key(|child| self.nodes[child].style.z_index);
         }
@@ -671,7 +680,7 @@ impl Context {
                     height: 1.0,
                     ..inner
                 },
-                color: self.theme.track,
+                color: self.config.theme.track,
                 radius: 0.0,
             });
         } else if !node.text.is_empty() {
@@ -755,11 +764,11 @@ impl Context {
                 node.bounds,
                 radius,
                 1.0,
-                self.theme.popup_border,
+                self.config.theme.popup_border,
                 0.0,
                 scene,
             );
-        } else if self.high_contrast
+        } else if self.config.high_contrast
             && node.style.border_color.is_none()
             && matches!(
                 node.kind,
@@ -773,7 +782,14 @@ impl Context {
         {
             // Over the edge of the padding, as a popup's: a control with no
             // border of its own is set apart from the window by its edge.
-            stroke_inside(node.bounds, radius, 2.0, self.theme.track, 0.0, scene);
+            stroke_inside(
+                node.bounds,
+                radius,
+                2.0,
+                self.config.theme.track,
+                0.0,
+                scene,
+            );
         }
     }
 
@@ -791,21 +807,21 @@ impl Context {
     /// box and inside its border, over whatever the node shows.
     fn paint_focus_ring(&self, node: &Node, radius: f32, scene: &mut Scene) {
         let ring = node.style.focus_ring.unwrap_or(FocusRing::new(2.0));
-        let color = ring.color.unwrap_or(self.theme.focus);
+        let color = ring.color.unwrap_or(self.config.theme.focus);
         let inset = ring.inset.max(0.0) + node.style.border.max(0.0);
         stroke_inside(node.bounds, radius, ring.width, color, inset, scene);
         // A custom widget may have painted the ring's own colour under it: a
         // line in the window's colour sets the two apart.
         if node.custom.is_some() && ring.width > 0.0 {
             let inside = inset + ring.width;
-            let window = self.theme.window;
+            let window = self.config.theme.window;
             stroke_inside(node.bounds, radius, 1.0, window, inside, scene);
         }
     }
 
     /// The node's border: a stroke along its rounded edge, inside its box.
     fn paint_border(&self, node: &Node, radius: f32, scene: &mut Scene) {
-        let color = node.style.border_color.unwrap_or(self.theme.track);
+        let color = node.style.border_color.unwrap_or(self.config.theme.track);
         stroke_inside(node.bounds, radius, node.style.border, color, 0.0, scene);
     }
 
@@ -815,7 +831,7 @@ impl Context {
         let Some(sides) = node.style.border_sides else {
             return;
         };
-        let color = node.style.border_color.unwrap_or(self.theme.track);
+        let color = node.style.border_color.unwrap_or(self.config.theme.track);
         let Rect {
             x,
             y,
@@ -869,9 +885,9 @@ impl Context {
         };
         let text = self.text_place(node).0;
         let color = if self.focus.current == Some(id) {
-            self.theme.highlight
+            self.config.theme.highlight
         } else {
-            self.theme.selection_inactive
+            self.config.theme.selection_inactive
         };
         for rect in selection_boxes(&editor.geometry, editor.selection.range()) {
             scene.primitives.push(Primitive::Quad {
@@ -1114,9 +1130,9 @@ impl Context {
                 text: hint.clone(),
                 style: node.text_style(),
                 color: if node.enabled {
-                    on_fill.unwrap_or(self.theme.text_muted)
+                    on_fill.unwrap_or(self.config.theme.text_muted)
                 } else {
-                    self.theme.text_disabled
+                    self.config.theme.text_disabled
                 },
             });
         }
@@ -1128,7 +1144,7 @@ impl Context {
         for bar in self.bars(id, width).into_iter().flatten() {
             scene.primitives.push(Primitive::Quad {
                 rect: bar.thumb,
-                color: self.theme.scrollbar,
+                color: self.config.theme.scrollbar,
                 radius: width / 2.0,
             });
         }
@@ -1143,7 +1159,7 @@ impl Context {
         }
         let (left, right) = self.strip_area(id);
         let rtl = node.resolved.rtl();
-        let shade = self.theme.scrim;
+        let shade = self.config.theme.scrim;
         let scroll = node.scroll;
         // The start side is on the right in a right-to-left strip.
         for (hidden, at_left) in [
@@ -1198,7 +1214,10 @@ impl Context {
     /// links and the next `refresh_bounds`, which a frame that unwinds in
     /// between leaves open.
     pub(super) fn can_prune_at(&self) -> bool {
-        self.clips_valid && self.popover_count == 0 && self.popup_count == 0 && !self.has_unclipped
+        self.paint.clips_valid
+            && self.census.popover_count == 0
+            && self.census.popup_count == 0
+            && !self.paint.has_unclipped
     }
 
     /// What `order` followed by a search from the back returns: the last
@@ -1223,7 +1242,7 @@ impl Context {
         if prune && (clip.width == 0.0 || clip.height == 0.0 || at.x < clip.x || at.y < clip.y) {
             return None;
         }
-        if self.z_count > 0 {
+        if self.census.z_count > 0 {
             let mut stacked = node.children.clone();
             stacked.sort_by_key(|child| self.nodes[child].style.z_index);
             for child in stacked.iter().rev() {
@@ -1514,10 +1533,11 @@ impl Context {
     fn popup_anchor(&self, node: &Node) -> Option<Point> {
         (node.kind == Kind::Popup)
             .then(|| {
-                self.popup_parents
+                self.overlays
+                    .popup_parents
                     .iter()
                     .copied()
-                    .chain(self.popup)
+                    .chain(self.overlays.popup)
                     .find(|popup| Some(popup.owner) == node.parent)
                     .and_then(|popup| popup.anchor)
             })

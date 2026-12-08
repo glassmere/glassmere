@@ -139,7 +139,7 @@ impl Context {
     /// Families a style named during the last declaration, for a host that
     /// can tell whether they are installed.
     pub fn requested_families(&self) -> Vec<String> {
-        self.families.borrow().iter().cloned().collect()
+        self.declaration.families.borrow().iter().cloned().collect()
     }
 
     /// Whether a misuse of the API panics, as it does in debug builds, or is

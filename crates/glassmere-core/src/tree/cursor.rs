@@ -26,7 +26,7 @@ impl Context {
         let Some(node) = self.nodes.get(&id) else {
             return Cursor::Default;
         };
-        if self.caption_buttons.contains(&Some(id)) {
+        if self.window.caption_buttons.contains(&Some(id)) {
             return Cursor::Default;
         }
         // A disabled field takes no typing, so it does not ask for the I-beam.
@@ -51,7 +51,7 @@ impl Context {
         // A scroll container is focusable for the keyboard and is not
         // something to press.
         if node.kind != Kind::Scroll && (node.focus_kind() || node.activatable()) {
-            self.pressable_cursor
+            self.config.pressable_cursor
         } else {
             Cursor::Default
         }

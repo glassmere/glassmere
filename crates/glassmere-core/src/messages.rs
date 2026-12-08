@@ -222,14 +222,15 @@ impl crate::Context {
     /// next declaration shows the new texts, so this is also how the language
     /// changes while the app runs.
     pub fn set_messages(&mut self, messages: Option<Box<dyn Messages>>) {
-        self.messages = messages;
-        self.missing_messages.borrow_mut().clear();
+        self.config.messages = messages;
+        self.config.missing_messages.borrow_mut().clear();
         self.repaint_all();
     }
 
     /// Locale of the installed messages; `en` for the built-in texts alone.
     pub fn locale(&self) -> &str {
-        self.messages
+        self.config
+            .messages
             .as_ref()
             .map_or("en", |messages| messages.locale())
     }
@@ -239,6 +240,7 @@ impl crate::Context {
     /// `missing_messages`.
     pub fn tr(&self, key: &str, args: &[(&str, MessageArg)]) -> String {
         if let Some(text) = self
+            .config
             .messages
             .as_ref()
             .and_then(|messages| messages.text(key, args))
@@ -248,7 +250,7 @@ impl crate::Context {
         if let Some(pattern) = builtin(key) {
             return substitute(pattern, args);
         }
-        let mut missing = self.missing_messages.borrow_mut();
+        let mut missing = self.config.missing_messages.borrow_mut();
         // A linear scan of at most 256 keys; a set if apps miss more.
         if missing.len() < 256 && !missing.iter().any(|known| known == key) {
             missing.push(key.to_owned());
@@ -259,7 +261,7 @@ impl crate::Context {
     /// Keys that were asked for and had no text anywhere, in the order they
     /// were first missed, since the messages were last installed.
     pub fn missing_messages(&self) -> Vec<String> {
-        self.missing_messages.borrow().clone()
+        self.config.missing_messages.borrow().clone()
     }
 }
 

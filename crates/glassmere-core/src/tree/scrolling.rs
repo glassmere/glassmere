@@ -83,9 +83,9 @@ impl Context {
     /// Whether everything scrolled since the last call was plain scroll areas
     /// whose offsets the view does not read.
     pub(super) fn take_plain_scroll(&mut self) -> bool {
-        let plain = core::mem::take(&mut self.wheel_moved_plain);
-        let other = core::mem::take(&mut self.wheel_moved_other);
-        plain && !other && !self.view_reads_scroll
+        let plain = core::mem::take(&mut self.redeclare.wheel_moved_plain);
+        let other = core::mem::take(&mut self.redeclare.wheel_moved_other);
+        plain && !other && !self.redeclare.view_reads_scroll
     }
 
     /// After an offset changed: children move, and the pointer may be over
@@ -94,14 +94,14 @@ impl Context {
         // A scroll area's offset is the kernel's alone; a list, an editor or a
         // text area gives it back to the view.
         if self.nodes[&id].kind == Kind::Scroll {
-            self.wheel_moved_plain = true;
+            self.redeclare.wheel_moved_plain = true;
         } else {
-            self.wheel_moved_other = true;
+            self.redeclare.wheel_moved_other = true;
         }
         self.invalidate_paint(id);
-        self.geometry_dirty = true;
+        self.paint.geometry_dirty = true;
         self.pending |= Dirty::PAINT | Dirty::ACCESSIBILITY;
-        self.refresh_bounds(self.size);
+        self.refresh_bounds(self.window.size);
         let hovered = self
             .pointer
             .position

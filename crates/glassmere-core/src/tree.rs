@@ -175,15 +175,38 @@ pub struct Context {
     next_id: u64,
     /// Which node has the keyboard, and how it got there.
     focus: focus_state::FocusState,
-    /// The word or paragraph a double or triple press took in a selectable
-    /// label, as a byte range of its text, while that press is held.
-    taken_range: Option<(NodeId, core::ops::Range<usize>)>,
-    keyboard_pressed: Option<(NodeId, Key)>,
-    clicks: HashSet<NodeId>,
-    /// The clicks a pointer made, as opposed to keys or assistive
-    /// technology: a widget that hears pointer events gets no `Activate` for them.
-    pointer_clicks: HashSet<NodeId>,
     pending: Dirty,
+    stats: FrameStats,
+    /// Where the pointer is, what it is over and holds, and its drags.
+    pointer: pointer::PointerState,
+    diagnostic: diagnostics::DiagnosticState,
+    toast: toasts::ToastState,
+    state_graph: Vec<crate::GraphNode>,
+    now: Duration,
+    /// Where the cursor of each calendar is, which the view does not hold.
+    /// What widgets keep on their nodes between declarations, see
+    /// [`InputCx::set_state`].
+    widget_states: HashMap<NodeId, Box<dyn core::any::Any>>,
+    paint: PaintState,
+    census: Census,
+    declaration: Declaration,
+    dispatch: Dispatch,
+    pub(crate) overlays: Overlays,
+    input: InputState,
+    touch: TouchState,
+    host: HostLink,
+    #[cfg(feature = "std")]
+    files: FileState,
+    window: WindowState,
+    pub(crate) config: Config,
+    animation: AnimationState,
+    collections: CollectionState,
+    redeclare: Redeclare,
+}
+
+/// The scene last painted, the chunks and damage it is assembled from, and
+/// what the bounds walk found.
+struct PaintState {
     scene: Scene,
     /// The number of the last scene assembly begun, which paint chunks
     /// remember. It starts at 1 and is raised before each assembly, so the
@@ -194,7 +217,12 @@ pub struct Context {
     /// when nothing else holds it. A node is cached by its `paint_cache` alone;
     /// what is here is not, and is never looked at to tell.
     spare_chunks: crate::collections::FastMap<NodeId, Rc<PaintChunk>>,
-    stats: FrameStats,
+    pending_damage: Vec<Rect>,
+    damage: Vec<Rect>,
+    /// What the overlays painted straight into the last scene. They are not
+    /// nodes, so nothing invalidates them: the frame one appears, moves or
+    /// goes has to name its rectangle itself.
+    painted_overlays: Vec<Rect>,
     geometry_dirty: bool,
     /// A node was hidden or shown by the last bounds walk, so what the user
     /// was focused on or holding may no longer be there to be.
@@ -208,6 +236,31 @@ pub struct Context {
     /// Whether every clip was cut from its parent's by the last
     /// `refresh_bounds` and no node has been given another parent since.
     clips_valid: bool,
+}
+
+impl Default for PaintState {
+    fn default() -> Self {
+        Self {
+            scene: Scene::default(),
+            assembly: 1,
+            spare_chunks: HashMap::default(),
+            pending_damage: Vec::new(),
+            damage: Vec::new(),
+            painted_overlays: Vec::new(),
+            geometry_dirty: false,
+            hidden_changed: false,
+            has_unclipped: false,
+            #[cfg(test)]
+            reference_walk: false,
+            clips_valid: false,
+        }
+    }
+}
+
+/// What the tree holds, counted so that painting, hit testing and
+/// `prepare_controls` can skip what is not there.
+#[derive(Default)]
+struct Census {
     /// How many popovers the tree holds.
     popover_count: usize,
     /// How many popups the tree holds.
@@ -224,16 +277,12 @@ pub struct Context {
     /// Tabs that became selected in this declaration; layout scrolls their
     /// strips to show them.
     reveal_tabs: Vec<NodeId>,
-    pending_damage: Vec<Rect>,
-    damage: Vec<Rect>,
-    updates: HashMap<NodeId, ControlUpdate>,
-    bindings: HashMap<String, Option<Shortcut>>,
-    /// Event areas of the last declaration, and what has reached each of them
-    /// since. Both are empty in a view that declares none, and the dispatch
-    /// then costs a lookup.
-    areas: HashMap<NodeId, crate::EventArea>,
-    /// A cell because `Ui` holds the context by a shared reference.
-    pending_area_events: core::cell::RefCell<HashMap<NodeId, Vec<crate::UiEvent>>>,
+}
+
+/// What declaring a view tallies, recycles and finds; much of it is in cells
+/// because `Ui` holds the context by a shared reference.
+#[derive(Default)]
+struct Declaration {
     /// Nodes that contain something with input waiting, so that a memoized
     /// container above it declares again. Rebuilt for each declaration.
     awaiting: HashSet<NodeId>,
@@ -252,7 +301,56 @@ pub struct Context {
     /// Emptied lists of node ids, which placing the children of a node copies
     /// them into.
     id_spare: Vec<Vec<NodeId>>,
+    /// Elements whose hover or focus the view read before their node existed.
+    observed_new: core::cell::RefCell<Vec<u32>>,
+    /// Elements declared with a text source this frame, with the version of
+    /// it they were declared at, in the order they were declared.
+    bound_new: core::cell::RefCell<Vec<DeclaredBound>>,
+    /// The nodes that follow a text source.
+    bound_nodes: Vec<NodeId>,
+    /// The dock being declared or reconciled, whose panels are found by id
+    /// wherever they sit. A cell because `Ui` only holds a shared reference
+    /// to the context.
+    dock: core::cell::Cell<Option<NodeId>>,
+    /// The node of each panel's content, by dock and panel id. The content
+    /// of a panel whose tab is not selected stays here, parked: its nodes
+    /// have no parent and the tree does not reach them.
+    panels: HashMap<NodeId, HashMap<String, NodeId>>,
+}
+
+/// What nodes send: the handler slab of the application, and what has reached
+/// the nodes since the last batch.
+#[derive(Default)]
+struct Dispatch {
+    /// The handler slab of the `App` driving this context, typed by its
+    /// message; `None` before an `App` has declared.
+    handlers: Option<Box<dyn core::any::Any>>,
+    /// What reconcile did to handlers, for the typed code to apply: the
+    /// declared handler each node now has, and the slots of removed nodes.
+    handler_moves: Vec<(NodeId, Option<u32>)>,
+    freed_handlers: Vec<u32>,
+    clicks: HashSet<NodeId>,
+    /// The clicks a pointer made, as opposed to keys or assistive
+    /// technology: a widget that hears pointer events gets no `Activate` for them.
+    pointer_clicks: HashSet<NodeId>,
     submitted: HashSet<NodeId>,
+    updates: HashMap<NodeId, ControlUpdate>,
+    /// Activations, edits and submissions in the order they arrived, beside
+    /// the per-kind maps.
+    queued: Vec<(NodeId, Queued)>,
+    /// Nodes whose text the user edited in the batch being resolved.
+    text_typed: HashSet<NodeId>,
+    /// Event areas of the last declaration, and what has reached each of them
+    /// since. Both are empty in a view that declares none, and the dispatch
+    /// then costs a lookup.
+    areas: HashMap<NodeId, crate::EventArea>,
+    /// A cell because `Ui` holds the context by a shared reference.
+    pending_area_events: core::cell::RefCell<HashMap<NodeId, Vec<crate::UiEvent>>>,
+}
+
+/// The popup menus, popovers and tooltips on show or about to be.
+#[derive(Default)]
+pub(crate) struct Overlays {
     pub(crate) popup: Option<PopupState>,
     /// The menus the open popup is a submenu of, outermost first. `popup`
     /// is the innermost, which has the keyboard. Empty whenever `popup` is
@@ -261,30 +359,78 @@ pub struct Context {
     /// The row of an open menu the pointer is resting on, which opens a
     /// submenu or closes the open one when the wait is over.
     menu_dwell: Option<submenu_hover::MenuDwell>,
-    /// Where the pointer is, what it is over and holds, and its drags.
-    pointer: pointer::PointerState,
+    new_popovers: Vec<NodeId>,
+    hover_since: Option<(NodeId, Duration)>,
+    /// The tooltip on show, and what brought it.
+    tooltip: Option<(NodeId, overlay_input::Dwell)>,
+    /// When a tooltip last went because its widget was left.
+    tooltip_left: Option<Duration>,
+}
+
+/// What keys and presses leave between events, apart from the focus, the
+/// pointer and touch contacts.
+struct InputState {
+    /// The word or paragraph a double or triple press took in a selectable
+    /// label, as a byte range of its text, while that press is held.
+    taken_range: Option<(NodeId, core::ops::Range<usize>)>,
+    keyboard_pressed: Option<(NodeId, Key)>,
+    /// The last press of the pointer, for counting a double and a triple
+    /// click.
+    last_press: Option<press_count::Press>,
+    /// Which press of a quick row the press being handled is (1, 2 or 3).
+    /// Set only while `Context::event` hands a press on, and 1 at every other
+    /// time, so that a press reaching `handle_event` another way (touch) is
+    /// always a single one.
+    press_count: u8,
     /// Source of a drag the host handed to the operating system.
     exported_drag: Option<NodeId>,
+    /// The node whose scrollbar the pointer is on, drawn wider.
+    bar_hovered: Option<NodeId>,
+    /// When a selection drag held outside an editor last scrolled it.
+    edge_scroll_at: Option<Duration>,
+    /// The find bar's query, to focus and select at the next declaration.
+    find_query_wanted: Option<NodeId>,
+}
+
+impl Default for InputState {
+    fn default() -> Self {
+        Self {
+            taken_range: None,
+            keyboard_pressed: None,
+            last_press: None,
+            press_count: 1,
+            exported_drag: None,
+            bar_hovered: None,
+            edge_scroll_at: None,
+            find_query_wanted: None,
+        }
+    }
+}
+
+/// The contacts of a touch screen and what they are turning into.
+#[derive(Default)]
+struct TouchState {
     /// Whether the events being handled are a contact's, which may yet turn
     /// out to be a pan and no tap.
     touching: bool,
     /// A contact has just touched down: its press leaves the text being
     /// composed alone, since it may yet pan.
     may_pan: bool,
-    /// The node whose scrollbar the pointer is on, drawn wider.
-    bar_hovered: Option<NodeId>,
+    touches: HashMap<u64, touch_input::Touch>,
+    /// When and where the last tap ended, for telling a double tap.
+    last_tap: Option<(Duration, Point)>,
+    fling: Option<touch_input::Fling>,
+}
+
+/// What the host has been given and what it has said back, apart from files
+/// and the window.
+#[derive(Default)]
+struct HostLink {
     /// What `Effects::copy` left for the host, what `Effects::paste` asked
     /// for, and what the host last read back.
     clip_out: Option<crate::Clip>,
     paste_requested: bool,
     clip_in: Option<crate::Clip>,
-    /// What the host has been asked for, and what it has answered.
-    #[cfg(feature = "std")]
-    file_request: Option<crate::FileRequest>,
-    #[cfg(feature = "std")]
-    chosen_files: Option<Vec<std::path::PathBuf>>,
-    #[cfg(feature = "std")]
-    opened_files: Vec<std::path::PathBuf>,
     notifications: Vec<crate::Notification>,
     menu_out: Option<crate::Menu>,
     tray_out: Option<Option<crate::Tray>>,
@@ -294,12 +440,34 @@ pub struct Context {
     /// The view drew `menu_shown` itself in the last frame, in an app bar or
     /// with `Ui::menu_bar`.
     menu_drawn: bool,
+    tray_shown: Option<crate::Tray>,
+    redraw_requested: bool,
+    hot_save: bool,
+    hot_state: Option<String>,
+}
+
+/// What the host has been asked for among files and images, and what it has
+/// answered.
+#[cfg(feature = "std")]
+#[derive(Default)]
+struct FileState {
+    file_request: Option<crate::FileRequest>,
+    chosen_files: Option<Vec<std::path::PathBuf>>,
+    opened_files: Vec<std::path::PathBuf>,
+    watched: HashMap<std::path::PathBuf, Watched>,
+    watch_requests: Vec<std::path::PathBuf>,
+    images: HashMap<std::path::PathBuf, image::LoadedImage>,
+    image_requests: Vec<std::path::PathBuf>,
+}
+
+/// The window the context is in: its size and zoom, and what its title bar
+/// and the host say about it.
+struct WindowState {
     /// The view placed a title bar of its own in the last frame, so the
     /// window has no use for the system's.
     frameless: bool,
     /// The window's title, which an app bar shows unless it is given another.
     window_title: String,
-    tray_shown: Option<crate::Tray>,
     /// What a title bar of the application's own asked the window to do,
     /// what the host says about the window, and the size it was last given.
     window_commands: Vec<crate::WindowCommand>,
@@ -313,81 +481,87 @@ pub struct Context {
     /// than their rectangles, because they are found when the tree is
     /// reconciled and only laid out after.
     caption_buttons: [Option<NodeId>; 3],
-    /// What the overlays painted straight into the last scene. They are not
-    /// nodes, so nothing invalidates them: the frame one appears, moves or
-    /// goes has to name its rectangle itself.
-    painted_overlays: Vec<Rect>,
-    redraw_requested: bool,
-    caret_movement: crate::CaretMovement,
-    /// The pointer over a widget that takes a press, unless a style says
-    /// otherwise; a hand by default.
-    pressable_cursor: crate::Cursor,
-    direction: crate::Direction,
-    #[cfg(feature = "std")]
-    watched: HashMap<std::path::PathBuf, Watched>,
-    #[cfg(feature = "std")]
-    watch_requests: Vec<std::path::PathBuf>,
-    #[cfg(feature = "std")]
-    images: HashMap<std::path::PathBuf, image::LoadedImage>,
-    #[cfg(feature = "std")]
-    image_requests: Vec<std::path::PathBuf>,
-    /// Animated images being shown, by the node that shows them.
-    image_plays: HashMap<NodeId, image::Play>,
-    hot_save: bool,
-    /// How many theme, messages and format requests of the app this context
-    /// has applied.
-    pub(crate) settings: (u64, u64, u64),
+    resizing: bool,
     /// How much bigger than the system's scale the host draws the window;
     /// see `Context::zoom`.
     zoom: f32,
     /// How many zoom requests of the app this context has applied.
     zoom_applied: u64,
-    hot_state: Option<String>,
-    diagnostic: diagnostics::DiagnosticState,
-    toast: toasts::ToastState,
-    touches: HashMap<u64, touch_input::Touch>,
-    /// When and where the last tap ended, for telling a double tap.
-    last_tap: Option<(Duration, Point)>,
-    /// The last press of the pointer, for counting a double and a triple
-    /// click.
-    last_press: Option<press_count::Press>,
-    /// Which press of a quick row the press being handled is (1, 2 or 3).
-    /// Set only while `Context::event` hands a press on, and 1 at every other
-    /// time, so that a press reaching `handle_event` another way (touch) is
-    /// always a single one.
-    press_count: u8,
-    fling: Option<touch_input::Fling>,
-    /// When a selection drag held outside an editor last scrolled it.
-    edge_scroll_at: Option<Duration>,
-    pub(crate) messages: Option<Box<dyn crate::Messages>>,
-    pub(crate) format: Option<Box<dyn crate::LocaleFormat>>,
-    pub(crate) missing_messages: core::cell::RefCell<Vec<String>>,
+}
+
+impl Default for WindowState {
+    fn default() -> Self {
+        Self {
+            frameless: false,
+            window_title: String::new(),
+            window_commands: Vec::new(),
+            window_info: crate::WindowInfo::default(),
+            size: Size::default(),
+            last_title_press: None,
+            caption_buttons: [None; 3],
+            resizing: false,
+            zoom: 1.0,
+            zoom_applied: 0,
+        }
+    }
+}
+
+/// What the host and the application configure: the theme and style sheet,
+/// the accessibility switches, the language, and the key bindings.
+pub(crate) struct Config {
     theme: Theme,
     stylesheet: StyleSheet,
     style_warnings: Vec<String>,
-    state_graph: Vec<crate::GraphNode>,
-    now: Duration,
-    hover_since: Option<(NodeId, Duration)>,
-    /// The tooltip on show, and what brought it.
-    tooltip: Option<(NodeId, overlay_input::Dwell)>,
-    /// When a tooltip last went because its widget was left.
-    tooltip_left: Option<Duration>,
-    new_popovers: Vec<NodeId>,
-    /// The find bar's query, to focus and select at the next declaration.
-    find_query_wanted: Option<NodeId>,
-    reduced_motion: bool,
     high_contrast: bool,
-    resizing: bool,
+    reduced_motion: bool,
+    direction: crate::Direction,
+    caret_movement: crate::CaretMovement,
+    /// The pointer over a widget that takes a press, unless a style says
+    /// otherwise; a hand by default.
+    pressable_cursor: crate::Cursor,
+    bindings: HashMap<String, Option<Shortcut>>,
+    /// How many theme, messages and format requests of the app this context
+    /// has applied.
+    pub(crate) settings: (u64, u64, u64),
+    pub(crate) messages: Option<Box<dyn crate::Messages>>,
+    pub(crate) format: Option<Box<dyn crate::LocaleFormat>>,
+    pub(crate) missing_messages: core::cell::RefCell<Vec<String>>,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            theme: Theme::dark(),
+            stylesheet: StyleSheet::default(),
+            style_warnings: Vec::new(),
+            high_contrast: false,
+            reduced_motion: false,
+            direction: crate::Direction::Ltr,
+            caret_movement: crate::CaretMovement::Visual,
+            pressable_cursor: crate::Cursor::Pointer,
+            bindings: HashMap::new(),
+            settings: (0, 0, 0),
+            messages: None,
+            format: None,
+            missing_messages: core::cell::RefCell::new(Vec::new()),
+        }
+    }
+}
+
+/// What is moving: animated nodes, the ghosts of removed ones, and images
+/// that play.
+#[derive(Default)]
+struct AnimationState {
     animating_nodes: Vec<NodeId>,
     ghosts: Vec<animation_state::Ghost>,
     progress_memo: Option<animation_state::ProgressMemo>,
-    /// The handler slab of the `App` driving this context, typed by its
-    /// message; `None` before an `App` has declared.
-    handlers: Option<Box<dyn core::any::Any>>,
-    /// What reconcile did to handlers, for the typed code to apply: the
-    /// declared handler each node now has, and the slots of removed nodes.
-    handler_moves: Vec<(NodeId, Option<u32>)>,
-    freed_handlers: Vec<u32>,
+    /// Animated images being shown, by the node that shows them.
+    image_plays: HashMap<NodeId, image::Play>,
+}
+
+/// What the grids and lists of the message form keep between declarations.
+#[derive(Default)]
+struct CollectionState {
     /// Pending filters each grid declared, read by the next batch.
     grid_filters: core::cell::RefCell<Vec<(NodeId, crate::collection::FilterNote)>>,
     /// The filter delays of grids, by the node of their rows.
@@ -397,8 +571,6 @@ pub struct Context {
     grid_nodes: core::cell::RefCell<HashMap<NodeId, crate::collection::GridNode>>,
     /// Collection input a declaration queued for the next batch.
     grid_pending: core::cell::RefCell<Vec<(NodeId, crate::collection::CollectionInput)>>,
-    /// Nodes whose text the user edited in the batch being resolved.
-    text_typed: HashSet<NodeId>,
     /// The selection a message-form collection last scrolled into view.
     revealed: core::cell::RefCell<HashMap<NodeId, (Option<crate::ItemId>, u32)>>,
     /// The top row of each message-form list, kept in place across a reorder.
@@ -406,16 +578,10 @@ pub struct Context {
     /// The selection each message-form collection last reported as lost, so
     /// an application that keeps it is told once, not every batch.
     lost_selections: core::cell::RefCell<HashMap<NodeId, crate::ItemId>>,
-    /// Activations, edits and submissions in the order they arrived, beside
-    /// the per-kind maps.
-    queued: Vec<(NodeId, Queued)>,
-    /// Elements whose hover or focus the view read before their node existed.
-    observed_new: core::cell::RefCell<Vec<u32>>,
-    /// Elements declared with a text source this frame, with the version of
-    /// it they were declared at, in the order they were declared.
-    bound_new: core::cell::RefCell<Vec<DeclaredBound>>,
-    /// The nodes that follow a text source.
-    bound_nodes: Vec<NodeId>,
+}
+
+/// What decides whether the view is declared again.
+struct Redeclare {
     /// Something the view reads may have changed since it last declared.
     view_stale: bool,
     /// Input arrived that handlers answered in full. It declares the view
@@ -437,18 +603,21 @@ pub struct Context {
     /// offset only the kernel uses, and anything else, which the view reads.
     wheel_moved_plain: bool,
     wheel_moved_other: bool,
-    /// The dock being declared or reconciled, whose panels are found by id
-    /// wherever they sit. A cell because `Ui` only holds a shared reference
-    /// to the context.
-    dock: core::cell::Cell<Option<NodeId>>,
-    /// The node of each panel's content, by dock and panel id. The content
-    /// of a panel whose tab is not selected stays here, parked: its nodes
-    /// have no parent and the tree does not reach them.
-    panels: HashMap<NodeId, HashMap<String, NodeId>>,
-    /// Where the cursor of each calendar is, which the view does not hold.
-    /// What widgets keep on their nodes between declarations, see
-    /// [`InputCx::set_state`].
-    widget_states: HashMap<NodeId, Box<dyn core::any::Any>>,
+}
+
+impl Default for Redeclare {
+    fn default() -> Self {
+        Self {
+            view_stale: true,
+            view_stale_handled: false,
+            reading_scroll: core::cell::Cell::new(false),
+            view_reads_scroll: false,
+            viewports: core::cell::RefCell::default(),
+            last_viewports: Vec::new(),
+            wheel_moved_plain: false,
+            wheel_moved_other: false,
+        }
+    }
 }
 
 /// What reached a node, in the order of `Context::queued`.

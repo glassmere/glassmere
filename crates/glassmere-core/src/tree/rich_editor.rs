@@ -287,7 +287,7 @@ impl Context {
                 _ => None,
             };
         }
-        match self.updates.get_mut(&id) {
+        match self.dispatch.updates.get_mut(&id) {
             Some(ControlUpdate::RichOps(ops)) => ops.push(op),
             _ => {
                 self.queue_update(id, ControlUpdate::RichOps(vec![op]));
@@ -370,7 +370,7 @@ impl Context {
         select: bool,
         word: bool,
     ) -> Option<RichOp> {
-        if self.caret_movement != crate::CaretMovement::Visual {
+        if self.config.caret_movement != crate::CaretMovement::Visual {
             return None;
         }
         let node = self.nodes.get(&id)?;
@@ -549,7 +549,7 @@ impl Context {
     /// A press in a rich editor: it takes focus and the pointer, and a second or
     /// third click in the same place selects the word or the block.
     fn rich_pointer_down(&mut self, select: bool) -> Option<bool> {
-        if self.rich_editor_count == 0 {
+        if self.census.rich_editor_count == 0 {
             return None;
         }
         let point = self.pointer.position?;
@@ -722,7 +722,7 @@ impl Context {
     ) {
         for id in ids.iter().copied() {
             // Operations still queued have not reached the document.
-            let queued = self.updates.contains_key(&id);
+            let queued = self.dispatch.updates.contains_key(&id);
             let node = live_mut(&mut self.nodes, id);
             let Control::RichEditor {
                 blocks,
@@ -835,7 +835,7 @@ impl Context {
         else {
             return;
         };
-        let theme = &self.theme;
+        let theme = &self.config.theme;
         let focused = self.focus.current == Some(id);
         let area = node.content_box();
         let base = editor_style(node);
@@ -912,7 +912,7 @@ impl Context {
         area: Rect,
         top: f32,
     ) {
-        let theme = &self.theme;
+        let theme = &self.config.theme;
         let kind = layout.view.kind;
         match kind {
             BlockKind::Code => scene.primitives.push(Primitive::Quad {
@@ -979,7 +979,7 @@ impl Context {
         origin: Point,
         focused: bool,
     ) {
-        let theme = &self.theme;
+        let theme = &self.config.theme;
         let from = if index == start.block {
             start.offset
         } else {
@@ -1023,7 +1023,7 @@ impl Context {
         origin: Point,
         foreground: Color,
     ) {
-        let theme = &self.theme;
+        let theme = &self.config.theme;
         let mut rule = |range: core::ops::Range<usize>, at: f32, color: Color| {
             for rect in line_boxes(&layout.geometry, range) {
                 scene.primitives.push(Primitive::Quad {

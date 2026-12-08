@@ -69,7 +69,7 @@ impl Context {
     }
 
     fn queue_toast(&mut self, id: ToastId, toast: Toast) -> ToastId {
-        self.redraw_requested = true;
+        self.host.redraw_requested = true;
         if let Some(same) = self.toast.queue.iter_mut().find(|same| same.toast == toast) {
             // The newest caller's id is the one that stays valid.
             same.id = id;
@@ -98,7 +98,7 @@ impl Context {
     pub fn dismiss_toast(&mut self, id: ToastId) {
         self.toast.queue.retain(|queued| queued.id != id);
         self.pending |= Dirty::PAINT;
-        self.view_stale = true;
+        self.redeclare.view_stale = true;
     }
 
     /// How `ToastSender::send` wakes this context's window; hosts install it.
@@ -191,7 +191,7 @@ impl Context {
                 .queue
                 .retain(|queued| queued.expires.is_none_or(|expires| expires > now));
             // The toasts are declared, so one leaving declares again.
-            self.view_stale |= self.toast.queue.len() != before;
+            self.redeclare.view_stale |= self.toast.queue.len() != before;
         }
         // After the leavers are gone, so that toasts moving up from the wait
         // start their time now and the next wake already knows about them.
@@ -229,7 +229,7 @@ impl Context {
                 });
                 // Hosts redraw while this is true, so the action is delivered
                 // as a message in the next batch even with no input.
-                self.redraw_requested = true;
+                self.host.redraw_requested = true;
             }
             self.dismiss_toast(id);
         }

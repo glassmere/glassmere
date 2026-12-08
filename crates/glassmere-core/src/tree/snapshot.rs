@@ -154,7 +154,8 @@ impl Context {
     fn active_descendant_of(&self, id: NodeId, node: &Node) -> Option<NodeId> {
         // The row with the keyboard is in the innermost menu, and is
         // reported on the owner of the outermost, which has the focus.
-        self.popup
+        self.overlays
+            .popup
             .filter(|_| {
                 self.popup_levels()
                     .next()

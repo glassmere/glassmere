@@ -36,7 +36,7 @@ impl Context {
         let (source, payload) = (drag.source, drag.payload.clone());
         self.cancel_drag();
         self.pointer.captured = None;
-        self.exported_drag = Some(source);
+        self.input.exported_drag = Some(source);
         Some(payload)
     }
     /// Takes over a drag that started in another window of the same
@@ -87,7 +87,7 @@ impl Context {
 
     /// Tells the source of an exported drag how it ended.
     pub fn finish_exported_drag(&mut self, outcome: crate::DragOutcome) {
-        if let Some(source) = self.exported_drag.take()
+        if let Some(source) = self.input.exported_drag.take()
             && self.nodes.contains_key(&source)
         {
             self.queue_update(source, ControlUpdate::DragEnded(outcome));
@@ -116,7 +116,7 @@ impl Context {
                 reason = "the file-merging arm needs the `std` feature"
             )
         )]
-        match (self.updates.get_mut(&target), payload) {
+        match (self.dispatch.updates.get_mut(&target), payload) {
             #[cfg(feature = "std")]
             (
                 Some(ControlUpdate::Drop(DragPayload::Files(existing))),
@@ -177,7 +177,7 @@ impl Context {
                 key: Key::Escape, ..
             } if self.pointer.drag.is_some() => {
                 self.pointer.captured = None;
-                self.keyboard_pressed = None;
+                self.input.keyboard_pressed = None;
                 return Some(self.cancel_drag());
             }
             Event::PointerDown { .. } => {
@@ -205,7 +205,7 @@ impl Context {
                 drag.over = target;
                 self.pointer.position = Some(*point);
                 self.pointer.captured = None;
-                self.keyboard_pressed = None;
+                self.input.keyboard_pressed = None;
                 for id in [Some(source), old, target].into_iter().flatten() {
                     self.invalidate_paint(id);
                 }

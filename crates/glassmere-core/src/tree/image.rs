@@ -82,13 +82,13 @@ impl Context {
     /// through `set_image_file`.
     #[cfg(feature = "std")]
     pub fn image_paths(&self) -> &[PathBuf] {
-        &self.image_requests
+        &self.files.image_requests
     }
 
     /// Whether the host has delivered this image (or an error for it) yet.
     #[cfg(feature = "std")]
     pub fn image_known(&self, path: &Path) -> bool {
-        self.images.contains_key(path)
+        self.files.images.contains_key(path)
     }
 
     /// Delivers a decoded image file or the reason it could not be loaded. An
@@ -100,7 +100,7 @@ impl Context {
         path: &Path,
         image: core::result::Result<Image, String>,
     ) -> bool {
-        let entry = self.images.entry(path.to_owned()).or_default();
+        let entry = self.files.images.entry(path.to_owned()).or_default();
         match image {
             Ok(image) => {
                 entry.image = Some(image);
@@ -111,26 +111,26 @@ impl Context {
                     return false;
                 }
                 self.diagnose_resource(path, &error);
-                let entry = self.images.entry(path.to_owned()).or_default();
+                let entry = self.files.images.entry(path.to_owned()).or_default();
                 entry.error = Some(error);
             }
         }
         self.pending |= Dirty::PAINT;
         // A background image is resolved while declaring.
-        self.view_stale = true;
+        self.redeclare.view_stale = true;
         true
     }
 
     /// Why the last load of an image file failed, if it did.
     #[cfg(feature = "std")]
     pub fn image_error(&self, path: &Path) -> Option<&str> {
-        self.images.get(path)?.error.as_deref()
+        self.files.images.get(path)?.error.as_deref()
     }
 
     /// The image to show and whether there is none because loading failed.
     #[cfg(feature = "std")]
     pub(crate) fn image_file(&self, path: &Path) -> (Option<Image>, bool) {
-        self.images.get(path).map_or((None, false), |loaded| {
+        self.files.images.get(path).map_or((None, false), |loaded| {
             (
                 loaded.image.clone(),
                 loaded.image.is_none() && loaded.error.is_some(),
@@ -149,11 +149,11 @@ impl Context {
             image: Some(image), ..
         } = &node.control
         else {
-            self.image_plays.remove(&id);
+            self.animation.image_plays.remove(&id);
             return None;
         };
         if image.frames().is_empty() {
-            self.image_plays.remove(&id);
+            self.animation.image_plays.remove(&id);
             return None;
         }
         let now = self.now;
@@ -162,11 +162,11 @@ impl Context {
             start: now,
             next: None,
         };
-        let play = self.image_plays.entry(id).or_insert_with(fresh);
+        let play = self.animation.image_plays.entry(id).or_insert_with(fresh);
         if play.image != image.id() {
             *play = fresh();
         }
-        let (index, next) = if self.reduced_motion {
+        let (index, next) = if self.config.reduced_motion {
             (0, None)
         } else {
             frame_at(image, now.saturating_sub(play.start))
@@ -184,7 +184,8 @@ impl Context {
 
     /// When the next animated image on screen changes frame.
     pub(super) fn image_wake(&self) -> Option<Duration> {
-        self.image_plays
+        self.animation
+            .image_plays
             .iter()
             .filter(|(id, _)| self.image_visible(**id))
             .filter_map(|(_, play)| play.next)
@@ -195,8 +196,11 @@ impl Context {
     /// whose frame is due to change.
     pub(super) fn update_images(&mut self) {
         let now = self.now;
-        self.image_plays.retain(|id, _| self.nodes.contains_key(id));
+        self.animation
+            .image_plays
+            .retain(|id, _| self.nodes.contains_key(id));
         let due: Vec<NodeId> = self
+            .animation
             .image_plays
             .iter()
             .filter(|(id, play)| {
@@ -212,8 +216,10 @@ impl Context {
     /// After a declaration: forget images nothing shows once they add up.
     #[cfg(feature = "std")]
     pub(super) fn trim_images(&mut self) {
-        let unused = |(path, _): &(&PathBuf, &LoadedImage)| !self.image_requests.contains(path);
+        let unused =
+            |(path, _): &(&PathBuf, &LoadedImage)| !self.files.image_requests.contains(path);
         let bytes: usize = self
+            .files
             .images
             .iter()
             .filter(unused)
@@ -221,8 +227,8 @@ impl Context {
             .map(pixel_bytes)
             .sum();
         if bytes > UNUSED_IMAGE_BYTES {
-            let requests = &self.image_requests;
-            self.images.retain(|path, _| requests.contains(path));
+            let requests = &self.files.image_requests;
+            self.files.images.retain(|path, _| requests.contains(path));
         }
     }
 
@@ -297,7 +303,7 @@ impl Context {
             // Still loading, or failed: a quiet box, with the name if loading failed.
             scene.primitives.push(Primitive::Quad {
                 rect: node.bounds,
-                color: self.theme.track,
+                color: self.config.theme.track,
                 radius,
             });
             if *failed && !node.text.is_empty() {

@@ -17,13 +17,13 @@ impl Context {
     /// load them, watch them for changes and report through `set_watched_file`.
     #[cfg(feature = "std")]
     pub fn watched_paths(&self) -> &[std::path::PathBuf] {
-        &self.watch_requests
+        &self.files.watch_requests
     }
 
     /// Whether the host has delivered this file (or an error for it) yet.
     #[cfg(feature = "std")]
     pub fn watched_known(&self, path: &std::path::Path) -> bool {
-        self.watched.contains_key(path)
+        self.files.watched.contains_key(path)
     }
 
     /// Delivers a file's content or a read error. An error keeps the last good
@@ -34,14 +34,14 @@ impl Context {
         path: &std::path::Path,
         content: core::result::Result<Vec<u8>, String>,
     ) -> bool {
-        let old = self.watched.get(path);
+        let old = self.files.watched.get(path);
         let changed = match content {
             Ok(bytes) => {
                 if old.is_some_and(|old| *old.bytes == *bytes && old.error.is_none()) {
                     return false;
                 }
                 let text = core::str::from_utf8(&bytes).ok().map(Arc::from);
-                self.watched.insert(
+                self.files.watched.insert(
                     path.to_owned(),
                     Watched {
                         bytes: bytes.into(),
@@ -52,11 +52,15 @@ impl Context {
                 true
             }
             Err(error) => {
-                let entry = self.watched.entry(path.to_owned()).or_insert(Watched {
-                    bytes: Arc::from([]),
-                    text: None,
-                    error: None,
-                });
+                let entry = self
+                    .files
+                    .watched
+                    .entry(path.to_owned())
+                    .or_insert(Watched {
+                        bytes: Arc::from([]),
+                        text: None,
+                        error: None,
+                    });
                 let first = entry.error.as_deref() != Some(&error);
                 entry.error = Some(error.clone());
                 if first {
@@ -67,7 +71,7 @@ impl Context {
         };
         if changed {
             self.pending |= Dirty::PAINT;
-            self.view_stale = true;
+            self.redeclare.view_stale = true;
         }
         changed
     }
@@ -75,75 +79,75 @@ impl Context {
     /// Why the last load of a watched file failed, if it did.
     #[cfg(feature = "std")]
     pub fn watch_error(&self, path: &std::path::Path) -> Option<&str> {
-        self.watched.get(path)?.error.as_deref()
+        self.files.watched.get(path)?.error.as_deref()
     }
 
     #[cfg(feature = "std")]
     pub(crate) fn watched_bytes(&self, path: &std::path::Path) -> Option<Arc<[u8]>> {
-        let watched = self.watched.get(path)?;
+        let watched = self.files.watched.get(path)?;
         // A file that never loaded has no content to show.
         (watched.error.is_none() || !watched.bytes.is_empty()).then(|| watched.bytes.clone())
     }
 
     #[cfg(feature = "std")]
     pub(crate) fn watched_text(&self, path: &std::path::Path) -> Option<Arc<str>> {
-        self.watched.get(path)?.text.clone()
+        self.files.watched.get(path)?.text.clone()
     }
 
     /// Asks for the app's state through `App::save_state` at the next
     /// batch; hosts call this before a development restart.
     pub fn request_hot_save(&mut self) {
-        self.hot_save = true;
+        self.host.hot_save = true;
     }
 
     /// Answers a hot-save request with the state an `App` saves, and spends it.
     pub(crate) fn answer_hot_save(&mut self, state: impl FnOnce() -> Option<String>) {
-        if self.hot_save {
-            self.hot_save = false;
-            self.hot_state = state();
+        if self.host.hot_save {
+            self.host.hot_save = false;
+            self.host.hot_state = state();
         }
     }
 
     /// The state text the last declaration saved, once.
     pub fn take_hot_state(&mut self) -> Option<String> {
-        self.hot_state.take()
+        self.host.hot_state.take()
     }
 
     /// What `Effects::copy` left, for the host to put on the clipboard.
     pub fn take_clip(&mut self) -> Option<crate::Clip> {
-        self.clip_out.take()
+        self.host.clip_out.take()
     }
 
     /// Whether the application asked for what is on the clipboard. Answer with
     /// `set_clip`, which asks for a declaration of its own.
     pub fn take_paste_request(&mut self) -> bool {
-        core::mem::take(&mut self.paste_requested)
+        core::mem::take(&mut self.host.paste_requested)
     }
 
     /// What the host read from the clipboard.
     pub fn set_clip(&mut self, clip: crate::Clip) {
-        self.clip_in = Some(clip);
-        self.redraw_requested = true;
+        self.host.clip_in = Some(clip);
+        self.host.redraw_requested = true;
     }
 
     /// What the application asked the window to do: move it, resize it, minimize,
     /// maximize or close it. Hosts take these after a declaration.
     pub fn take_window_commands(&mut self) -> Vec<crate::WindowCommand> {
-        core::mem::take(&mut self.window_commands)
+        core::mem::take(&mut self.window.window_commands)
     }
 
     /// What the host says about the window. Hosts set it before declaring;
     /// a view reads it through `Ui::window`.
     pub fn set_window_info(&mut self, info: crate::WindowInfo) {
-        if self.window_info != info {
-            self.window_info = info;
+        if self.window.window_info != info {
+            self.window.window_info = info;
             self.pending |= Dirty::PAINT;
-            self.view_stale = true;
+            self.redeclare.view_stale = true;
         }
     }
 
     pub(crate) fn window_info(&self) -> crate::WindowInfo {
-        self.window_info
+        self.window.window_info
     }
 
     /// Whether a node is a title bar or inside one.
@@ -181,13 +185,13 @@ impl Context {
     /// Where a caption button was last laid out.
     fn caption_button(&self, index: usize) -> Option<Rect> {
         self.nodes
-            .get(&self.caption_buttons[index]?)
+            .get(&self.window.caption_buttons[index]?)
             .map(|node| node.bounds)
     }
 
     /// The logical size the window was last declared at.
     pub fn size(&self) -> Size {
-        self.size
+        self.window.size
     }
 
     /// The edge a node resizes the window by, for a host choosing a cursor.
@@ -202,38 +206,38 @@ impl Context {
     /// declaration and answer with `set_chosen_files`.
     #[cfg(feature = "std")]
     pub fn take_file_request(&mut self) -> Option<crate::FileRequest> {
-        self.file_request.take()
+        self.files.file_request.take()
     }
 
     /// What the dialog answered; an empty list means it was cancelled.
     #[cfg(feature = "std")]
     pub fn set_chosen_files(&mut self, paths: Vec<std::path::PathBuf>) {
-        self.chosen_files = Some(paths);
-        self.redraw_requested = true;
+        self.files.chosen_files = Some(paths);
+        self.host.redraw_requested = true;
     }
 
     /// Files the operating system asked the application to open. Hosts set
     /// this before the first declaration and whenever more arrive.
     #[cfg(feature = "std")]
     pub fn set_opened_files(&mut self, paths: Vec<std::path::PathBuf>) {
-        self.opened_files = paths;
-        self.redraw_requested = true;
+        self.files.opened_files = paths;
+        self.host.redraw_requested = true;
     }
 
     #[cfg(feature = "std")]
     pub(crate) fn opened_files(&self) -> &[std::path::PathBuf] {
-        &self.opened_files
+        &self.files.opened_files
     }
 
     /// Notifications a view asked for, in the order it asked.
     pub fn take_notifications(&mut self) -> Vec<crate::Notification> {
-        core::mem::take(&mut self.notifications)
+        core::mem::take(&mut self.host.notifications)
     }
 
     /// The native menu a view last declared, taken once so that a host
     /// rebuilds it only when it changes.
     pub fn take_menu(&mut self) -> Option<crate::Menu> {
-        self.menu_out.take()
+        self.host.menu_out.take()
     }
 
     /// Whether the view drew the menu it declared with `Ui::set_menu` itself
@@ -241,31 +245,31 @@ impl Context {
     /// has a menu bar of its own for the window leaves it out then, so the
     /// menu is not shown twice.
     pub fn menu_drawn(&self) -> bool {
-        self.menu_drawn
+        self.host.menu_drawn
     }
 
     /// Whether the view placed a title bar of its own in the last frame,
     /// with `Ui::app_bar` or `Ui::title_bar`. A host turns the system's
     /// title bar off for a window that did.
     pub fn wants_frameless(&self) -> bool {
-        self.frameless
+        self.window.frameless
     }
 
     pub(crate) fn window_title(&self) -> &str {
-        &self.window_title
+        &self.window.window_title
     }
 
     /// The window's title, for an app bar that is not given one.
     pub fn set_window_title(&mut self, title: &str) {
-        if self.window_title != title {
-            title.clone_into(&mut self.window_title);
-            self.view_stale = true;
+        if self.window.window_title != title {
+            title.clone_into(&mut self.window.window_title);
+            self.redeclare.view_stale = true;
         }
     }
 
     /// The tray icon a view last declared, or `Some(None)` to take it away.
     pub fn take_tray(&mut self) -> Option<Option<crate::Tray>> {
-        self.tray_out.take()
+        self.host.tray_out.take()
     }
 
     /// A press on a title bar of the application's own moves the window, and
@@ -284,12 +288,12 @@ impl Context {
         let at = self.pointer.position.unwrap_or_default();
         match control {
             Control::TitleBar => {
-                let again = self.last_title_press.is_some_and(|(when, from)| {
+                let again = self.window.last_title_press.is_some_and(|(when, from)| {
                     self.now.saturating_sub(when) <= TITLE_DOUBLE_PRESS
                         && (from.x - at.x).hypot(from.y - at.y) <= TITLE_DOUBLE_PRESS_NEAR
                 });
-                self.last_title_press = (!again).then_some((self.now, at));
-                self.window_commands.push(if again {
+                self.window.last_title_press = (!again).then_some((self.now, at));
+                self.window.window_commands.push(if again {
                     crate::WindowCommand::ToggleMaximize
                 } else {
                     crate::WindowCommand::Drag
@@ -298,7 +302,8 @@ impl Context {
                 self.pointer.captured = None;
             }
             Control::ResizeGrip(edge) => {
-                self.window_commands
+                self.window
+                    .window_commands
                     .push(crate::WindowCommand::Resize(edge));
                 self.pointer.captured = None;
             }

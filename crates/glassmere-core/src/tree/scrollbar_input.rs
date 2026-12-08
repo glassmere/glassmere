@@ -168,7 +168,7 @@ impl Context {
             .pointer
             .scrollbar_grab
             .is_some_and(|grab| grab.node == id);
-        if held || self.bar_hovered == Some(id) {
+        if held || self.input.bar_hovered == Some(id) {
             WIDE
         } else {
             THIN
@@ -334,7 +334,7 @@ impl Context {
             next: self.now + REPEAT_INTERVAL,
             ..hold
         });
-        self.view_stale = true;
+        self.redeclare.view_stale = true;
     }
 
     pub(super) fn track_wake(&self) -> Option<Duration> {
@@ -381,11 +381,11 @@ impl Context {
                     self.pointer.track_hold = None;
                 }
                 let over = self.bar_under(*point).map(|(id, _)| id);
-                if over != self.bar_hovered {
-                    for id in [self.bar_hovered, over].into_iter().flatten() {
+                if over != self.input.bar_hovered {
+                    for id in [self.input.bar_hovered, over].into_iter().flatten() {
                         self.invalidate_paint(id);
                     }
-                    self.bar_hovered = over;
+                    self.input.bar_hovered = over;
                 }
                 let grab = self.pointer.scrollbar_grab?;
                 self.pointer.position = Some(*point);
@@ -435,7 +435,7 @@ impl Context {
             Event::PointerLeft | Event::FocusLost => {
                 self.pointer.track_hold = None;
                 for id in [
-                    self.bar_hovered.take(),
+                    self.input.bar_hovered.take(),
                     self.pointer.scrollbar_grab.take().map(|grab| grab.node),
                 ]
                 .into_iter()

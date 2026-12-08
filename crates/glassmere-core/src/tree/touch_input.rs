@@ -228,9 +228,9 @@ impl Context {
             touch.pointer.drag = None;
         }
         self.swap_touch(touch);
-        self.touching = true;
+        self.touch.touching = true;
         let handled = events(self);
-        self.touching = false;
+        self.touch.touching = false;
         self.swap_touch(touch);
         handled
     }
@@ -249,13 +249,15 @@ impl Context {
 
     /// Whether some contact presses `id`, for its pressed appearance.
     pub(super) fn touch_pressed(&self, id: NodeId) -> bool {
-        self.touches
+        self.touch
+            .touches
             .values()
             .any(|touch| touch.pointer.captured == Some(id) && touch.pointer.hovered == Some(id))
     }
 
     pub(super) fn touch_wake(&self) -> Option<Duration> {
-        self.touches
+        self.touch
+            .touches
             .values()
             .filter(|touch| touch.awaits_long_press())
             .map(|touch| touch.since + LONG_PRESS)
@@ -263,12 +265,12 @@ impl Context {
     }
 
     pub(super) fn flinging(&self) -> bool {
-        self.fling.is_some()
+        self.touch.fling.is_some()
     }
 
     pub(super) fn stop_touches(&mut self) {
-        self.fling = None;
-        for (_, mut touch) in core::mem::take(&mut self.touches) {
+        self.touch.fling = None;
+        for (_, mut touch) in core::mem::take(&mut self.touch.touches) {
             self.take_away(&mut touch);
         }
     }
@@ -323,7 +325,7 @@ impl Context {
             TouchPhase::Started => self.touch_started(id, position, force, pen),
             TouchPhase::Moved => self.touch_moved(id, position, force, pen),
             TouchPhase::Ended => self.touch_ended(id, position),
-            TouchPhase::Cancelled => self.touches.remove(&id).is_some_and(|mut touch| {
+            TouchPhase::Cancelled => self.touch.touches.remove(&id).is_some_and(|mut touch| {
                 self.take_away(&mut touch);
                 true
             }),
@@ -341,9 +343,9 @@ impl Context {
         force: Option<f32>,
         pen: Option<Pen>,
     ) -> bool {
-        self.fling = None;
+        self.touch.fling = None;
         // A contact the host never ended must not leave its press behind.
-        if let Some(mut stale) = self.touches.remove(&id) {
+        if let Some(mut stale) = self.touch.touches.remove(&id) {
             self.take_away(&mut stale);
         }
         let mut touch = Touch {
@@ -364,7 +366,7 @@ impl Context {
         let target = self.hit_test(position);
         if let Some(area) = self.gesture_area_at(position, target) {
             touch.mode = Mode::Gesture(area);
-            self.touches.insert(id, touch);
+            self.touch.touches.insert(id, touch);
             // The area reports that fingers are down, even before they move.
             self.gesture(area, position, |_, _| {});
             return true;
@@ -379,12 +381,17 @@ impl Context {
                 self.pointer
                     .pressed_on
                     .is_some_and(|on| self.path_to(on).contains(&widget))
-                    || self.touches.values().any(|other| other.drives == driven)
+                    || self
+                        .touch
+                        .touches
+                        .values()
+                        .any(|other| other.drives == driven)
             }
             None => {
                 target.is_some()
                     && (self.pointer.captured == target
                         || self
+                            .touch
                             .touches
                             .values()
                             .any(|other| other.pointer.captured == target))
@@ -392,7 +399,7 @@ impl Context {
         };
         if taken {
             touch.mode = Mode::Held;
-            self.touches.insert(id, touch);
+            self.touch.touches.insert(id, touch);
             return false;
         }
         let drives = driven.is_some();
@@ -408,9 +415,9 @@ impl Context {
                 return true;
             }
             let before = context.focus.current;
-            context.may_pan = true;
+            context.touch.may_pan = true;
             context.finger_event(drives, Event::pointer_down());
-            context.may_pan = false;
+            context.touch.may_pan = false;
             follows |= context.pointer.scrollbar_grab.is_some()
                 || context.pointer.track_hold.is_some()
                 || context.pointer.captured.is_some_and(|id| {
@@ -424,9 +431,9 @@ impl Context {
                     context.cancel_compositions_except(context.focus.current);
                 } else {
                     focus = Some(context.focus.current);
-                    context.may_pan = true;
+                    context.touch.may_pan = true;
                     context.give_keyboard(before);
-                    context.may_pan = false;
+                    context.touch.may_pan = false;
                 }
             }
             true
@@ -435,7 +442,7 @@ impl Context {
         if follows {
             touch.mode = Mode::Dragging;
         }
-        self.touches.insert(id, touch);
+        self.touch.touches.insert(id, touch);
         true
     }
 
@@ -446,7 +453,7 @@ impl Context {
         force: Option<f32>,
         pen: Option<Pen>,
     ) -> bool {
-        let Some(mut touch) = self.touches.remove(&id) else {
+        let Some(mut touch) = self.touch.touches.remove(&id) else {
             return false;
         };
         (touch.force, touch.pen) = (force, pen);
@@ -500,12 +507,12 @@ impl Context {
                 })
             }
         };
-        self.touches.insert(id, touch);
+        self.touch.touches.insert(id, touch);
         handled
     }
 
     fn touch_ended(&mut self, id: u64, position: Point) -> bool {
-        let Some(mut touch) = self.touches.remove(&id) else {
+        let Some(mut touch) = self.touch.touches.remove(&id) else {
             return false;
         };
         // A tap is what the areas that the finger does not drive hear of it.
@@ -541,7 +548,7 @@ impl Context {
                     true
                 });
             }
-            Mode::Panning if !self.reduced_motion => {
+            Mode::Panning if !self.config.reduced_motion => {
                 let (first, latest) = (touch.samples.front(), touch.samples.back());
                 if let (Some((from, start)), Some((to, end))) = (first, latest) {
                     let seconds = to.saturating_sub(*from).as_secs_f32();
@@ -551,7 +558,7 @@ impl Context {
                         y: (start.y - end.y) / seconds.max(0.001),
                     };
                     if seconds > 0.0 && velocity.x.hypot(velocity.y) >= FLING_MINIMUM {
-                        self.fling = Some(Fling {
+                        self.touch.fling = Some(Fling {
                             at: touch.start,
                             velocity,
                             last: self.now,
@@ -592,13 +599,14 @@ impl Context {
     /// so it is due to declare.
     pub(crate) fn update_long_presses(&mut self) {
         let due: Vec<u64> = self
+            .touch
             .touches
             .iter()
             .filter(|(_, touch)| touch.awaits_long_press() && self.now >= touch.since + LONG_PRESS)
             .map(|(id, _)| *id)
             .collect();
         for id in due {
-            let mut touch = self.touches.remove(&id).unwrap();
+            let mut touch = self.touch.touches.remove(&id).unwrap();
             let at = touch.start;
             touch.rested = true;
             if let Mode::Gesture(area) = touch.mode {
@@ -612,9 +620,9 @@ impl Context {
                 {
                     touch.mode = Mode::Held;
                     self.pending |= Dirty::PAINT;
-                    self.view_stale = true;
+                    self.redeclare.view_stale = true;
                 }
-                self.touches.insert(id, touch);
+                self.touch.touches.insert(id, touch);
                 continue;
             }
             let (waits, focus) = (core::mem::take(&mut touch.waits), touch.focus.take());
@@ -626,7 +634,7 @@ impl Context {
             // drag that follows extends the selection.
             if self.as_touch(&mut touch, |context| context.select_word_at(at)) {
                 touch.mode = Mode::Dragging;
-                self.touches.insert(id, touch);
+                self.touch.touches.insert(id, touch);
                 self.pending |= Dirty::PAINT;
                 continue;
             }
@@ -649,20 +657,20 @@ impl Context {
                 touch.mode = Mode::Dragging;
             } else {
                 // A context menu, if one opened, is declared by the view.
-                self.view_stale = true;
+                self.redeclare.view_stale = true;
             }
-            self.touches.insert(id, touch);
+            self.touch.touches.insert(id, touch);
             self.pending |= Dirty::PAINT;
         }
     }
 
     fn update_flings(&mut self) {
-        let Some(mut fling) = self.fling.take() else {
+        let Some(mut fling) = self.touch.fling.take() else {
             return;
         };
         let seconds = self.now.saturating_sub(fling.last).as_secs_f32();
         if seconds <= 0.0 {
-            self.fling = Some(fling);
+            self.touch.fling = Some(fling);
             return;
         }
         fling.last = self.now;
@@ -682,24 +690,25 @@ impl Context {
         // A list declares its rows by its offset: without a declaration a
         // fling would run past the rows there are.
         if !self.take_plain_scroll() && (vertical || horizontal) {
-            self.view_stale = true;
+            self.redeclare.view_stale = true;
         }
         // Against the end of the content there is nothing left to do.
         if (vertical || horizontal) && fling.velocity.x.hypot(fling.velocity.y) >= FLING_MINIMUM {
-            self.fling = Some(fling);
+            self.touch.fling = Some(fling);
         }
     }
 
     /// Whether contact `id` is moving the content.
     pub(super) fn panning(&self, id: u64) -> bool {
-        self.touches
+        self.touch
+            .touches
             .get(&id)
             .is_some_and(|touch| touch.mode == Mode::Panning)
     }
 
     /// What contact `id` holds while it may still be a tap.
     pub(super) fn pressed_by(&self, id: u64) -> Option<NodeId> {
-        let touch = self.touches.get(&id)?;
+        let touch = self.touch.touches.get(&id)?;
         touch
             .pointer
             .captured
@@ -709,7 +718,8 @@ impl Context {
     /// Contacts that are down: their id, position, pressure from 0 to 1 where
     /// the device reports it, and what a pen reports.
     pub fn touches(&self) -> impl Iterator<Item = (u64, Point, Option<f32>, Option<Pen>)> + '_ {
-        self.touches
+        self.touch
+            .touches
             .iter()
             .map(|(id, touch)| (*id, touch.last_seen(), touch.force, touch.pen))
     }
@@ -720,12 +730,12 @@ impl Context {
     /// does not is recorded, so that the next one can follow it; one that does
     /// is not, so that a third tap starts again.
     fn tapped_again(&mut self, position: Point) -> bool {
-        let again = self.last_tap.is_some_and(|(when, at)| {
+        let again = self.touch.last_tap.is_some_and(|(when, at)| {
             self.now.saturating_sub(when) <= DOUBLE_TAP
                 && (at.x - position.x).hypot(at.y - position.y) <= DOUBLE_TAP_NEAR
         });
         // A third tap starts again rather than counting as another double.
-        self.last_tap = (!again).then_some((self.now, position));
+        self.touch.last_tap = (!again).then_some((self.now, position));
         again
     }
 
@@ -783,7 +793,8 @@ impl Context {
     /// and the position it was last counted at. A third finger moves the
     /// picture against that one only.
     fn gesture_partner(&self, area: NodeId) -> Option<Point> {
-        self.touches
+        self.touch
+            .touches
             .iter()
             .filter(|(_, touch)| touch.mode == Mode::Gesture(area))
             .min_by_key(|(id, _)| **id)
@@ -806,6 +817,7 @@ impl Context {
         };
         self.note_update(area);
         let update = self
+            .dispatch
             .updates
             .entry(area)
             .or_insert_with(|| ControlUpdate::Gesture(GestureResponse::default()));
@@ -875,6 +887,7 @@ impl Context {
     /// Whether fingers are down in the area, and the firmest of them.
     pub(crate) fn gesture_contacts(&self, area: NodeId) -> (bool, Option<f32>) {
         let mut contacts = self
+            .touch
             .touches
             .values()
             .filter(|touch| touch.mode == Mode::Gesture(area))

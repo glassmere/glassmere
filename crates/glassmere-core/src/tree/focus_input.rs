@@ -122,7 +122,7 @@ impl Context {
             order[index]
         }) else {
             self.focus.current = None;
-            self.keyboard_pressed = None;
+            self.input.keyboard_pressed = None;
             return;
         };
         // Entering a scope lands on the child it remembers.
@@ -150,7 +150,7 @@ impl Context {
             }
         }
         self.focus.current = Some(next);
-        self.keyboard_pressed = None;
+        self.input.keyboard_pressed = None;
     }
 
     /// Records focus movement into scopes: what to restore and what to remember.
@@ -235,7 +235,7 @@ impl Context {
 
     fn consumes_arrows(&self, id: NodeId) -> bool {
         let node = &self.nodes[&id];
-        self.popup.is_some()
+        self.overlays.popup.is_some()
             || matches!(
                 node.kind,
                 Kind::Slider
@@ -330,12 +330,12 @@ impl Context {
             } => {
                 if let Some(popover) = self.focused_popover() {
                     self.pointer.captured = None;
-                    self.keyboard_pressed = None;
+                    self.input.keyboard_pressed = None;
                     return Some(self.dismiss_popover(popover));
                 }
                 let target = self.escape_target()?;
                 self.pointer.captured = None;
-                self.keyboard_pressed = None;
+                self.input.keyboard_pressed = None;
                 Some(self.dismiss(target))
             }
             Event::PointerDown { .. } => {
@@ -344,7 +344,7 @@ impl Context {
                     return None;
                 }
                 self.pointer.captured = Some(id);
-                self.keyboard_pressed = None;
+                self.input.keyboard_pressed = None;
                 Some(true)
             }
             Event::PointerUp { .. } => {

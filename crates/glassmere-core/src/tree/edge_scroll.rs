@@ -116,7 +116,7 @@ impl Context {
         if self.edge_drag().is_none() && self.field_drag().is_none() {
             return None;
         }
-        Some(self.edge_scroll_at.unwrap_or(self.now) + TICK)
+        Some(self.input.edge_scroll_at.unwrap_or(self.now) + TICK)
     }
 
     /// Scrolls the field under a held drag by `step` and extends the
@@ -152,10 +152,10 @@ impl Context {
             .edge_drag()
             .or(field.map(|(id, over)| (id, Point { x: over, y: 0.0 })))
         else {
-            self.edge_scroll_at = None;
+            self.input.edge_scroll_at = None;
             return;
         };
-        let last = *self.edge_scroll_at.get_or_insert(self.now);
+        let last = *self.input.edge_scroll_at.get_or_insert(self.now);
         let seconds = self
             .now
             .saturating_sub(last)
@@ -164,7 +164,7 @@ impl Context {
         if seconds <= 0.0 {
             return;
         }
-        self.edge_scroll_at = Some(self.now);
+        self.input.edge_scroll_at = Some(self.now);
         let step = |distance: f32| {
             let speed = (BASE_SPEED + SPEED_PER_PIXEL * distance.abs()).min(TOP_SPEED);
             distance.signum() * speed * seconds

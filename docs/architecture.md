@@ -50,7 +50,7 @@ Inside `glassmere-core`, code is grouped by layer:
 | `src/*.rs` | Models and value types an application uses directly: `dock.rs`, `collection.rs`, `calendar.rs`, `rich_document.rs`, `style.rs`, `theme.rs`. |
 | `src/ui.rs`, `src/ui/` | `Ui`, the builder a view calls: one method per widget, which declares nodes. |
 | `src/controls.rs` | `Control`, the closed enum of built-in widget kinds a node can be, and `ControlUpdate`, what input sends back. |
-| `src/tree.rs`, `src/tree/` | `Context` and the retained tree: reconciliation (`run.rs`), events (`events.rs`), input per widget family (`*_input.rs`), paint (`paint.rs`, `control_paint.rs`), accessibility snapshots (`snapshot.rs`). |
+| `src/tree.rs`, `src/tree/` | `Context` and the retained tree, with what is not the tree itself in a few parts declared beside it (`PaintState`, `Overlays`, `HostLink`, `Config` and others, one for each thing it serves): reconciliation (`run.rs`), events (`events.rs`), input per widget family (`*_input.rs`), paint (`paint.rs`, `control_paint.rs`), accessibility snapshots (`snapshot.rs`). |
 
 ## Anatomy of a built-in widget
 

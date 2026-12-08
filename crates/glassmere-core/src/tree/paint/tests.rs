@@ -19,8 +19,8 @@ impl Context {
         let hidden =
             node.style.hidden || node.parent.is_some_and(|parent| self.nodes[&parent].hidden);
         let unclipped = node.unclipped();
-        self.has_unclipped |= unclipped;
-        self.hidden_changed |= node.hidden != hidden;
+        self.paint.has_unclipped |= unclipped;
+        self.paint.hidden_changed |= node.hidden != hidden;
         let old_bounds = node.bounds;
         let old_clip = node.clip;
         let old_scroll = node.scroll;
@@ -57,8 +57,8 @@ impl Context {
         let clip = if matches!(node.kind, Kind::Popup | Kind::Popover) {
             place_popup_reference(
                 node,
-                &self.popup_parents,
-                self.popup,
+                &self.overlays.popup_parents,
+                self.overlays.popup,
                 beside,
                 viewport,
                 origin,
@@ -347,7 +347,7 @@ impl Twins {
     fn new(direction: Direction) -> Self {
         let mut walked = Context::new();
         let mut reference = Context::new();
-        reference.reference_walk = true;
+        reference.paint.reference_walk = true;
         walked.set_direction(direction);
         reference.set_direction(direction);
         Self { walked, reference }
@@ -433,6 +433,7 @@ impl Twins {
         // than there is room for depends on it.
         let damage = |context: &Context| {
             context
+                .paint
                 .pending_damage
                 .iter()
                 .map(|rect| bits(*rect))
@@ -444,14 +445,14 @@ impl Twins {
             "bounds changed"
         );
         assert_eq!(
-            sorted(walked.spare_chunks.keys().copied()),
-            sorted(reference.spare_chunks.keys().copied()),
+            sorted(walked.paint.spare_chunks.keys().copied()),
+            sorted(reference.paint.spare_chunks.keys().copied()),
             "spare chunks"
         );
         assert_eq!(walked.pointer.hovered, reference.pointer.hovered);
         assert_eq!(walked.pending, reference.pending);
-        assert_eq!(walked.geometry_dirty, reference.geometry_dirty);
-        assert_eq!(walked.clips_valid, reference.clips_valid);
+        assert_eq!(walked.paint.geometry_dirty, reference.paint.geometry_dirty);
+        assert_eq!(walked.paint.clips_valid, reference.paint.clips_valid);
         let regions = |context: &Context| {
             context
                 .damage_regions()
@@ -748,7 +749,7 @@ fn gallery_stale_state(twins: &mut Twins, page: &Page) {
         for node in context.nodes.values_mut() {
             node.clip.x += 3.0;
         }
-        context.refresh_bounds(context.size);
+        context.refresh_bounds(context.window.size);
     });
     twins.frame(BIG, page);
     for path in [&["outer"][..], &["list"], &["tabs", "$strip"]] {
@@ -757,7 +758,7 @@ fn gallery_stale_state(twins: &mut Twins, page: &Page) {
             let scroll = &mut live_mut(&mut context.nodes, id).scroll;
             scroll.maximum = 99.0;
             scroll.maximum_x = 99.0;
-            context.refresh_bounds(context.size);
+            context.refresh_bounds(context.window.size);
         });
         twins.frame(BIG, page);
     }
@@ -771,7 +772,7 @@ fn gallery_stale_state(twins: &mut Twins, page: &Page) {
             node.clip.x += 20.0;
             node.layout_rect.x += 5.0;
         }
-        context.refresh_bounds(context.size);
+        context.refresh_bounds(context.window.size);
     });
     twins.frame(BIG, page);
 }

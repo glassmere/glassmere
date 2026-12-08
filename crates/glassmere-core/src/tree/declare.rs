@@ -16,13 +16,17 @@ impl Context {
     /// Whether anything in the subtree has input waiting to be applied. Kept
     /// as a set of ancestors so that asking is a lookup, not a walk.
     pub(crate) fn awaits_declaration(&self, id: NodeId) -> bool {
-        self.awaiting.contains(&id)
+        self.declaration.awaiting.contains(&id)
     }
 
     /// An empty element vector, reusing one from an earlier frame when
     /// there is one.
     pub(crate) fn take_spare(&self) -> Vec<Element> {
-        self.spare.borrow_mut().pop().unwrap_or_default()
+        self.declaration
+            .spare
+            .borrow_mut()
+            .pop()
+            .unwrap_or_default()
     }
 
     /// Keeps an emptied vector for the next declaration. The cap is well
@@ -30,7 +34,7 @@ impl Context {
     /// nothing that matters.
     pub(crate) fn give_spare(&self, mut vector: Vec<Element>) {
         const KEEP: usize = 512;
-        let mut spare = self.spare.borrow_mut();
+        let mut spare = self.declaration.spare.borrow_mut();
         if spare.len() < KEEP && vector.capacity() > 0 {
             vector.clear();
             spare.push(vector);
@@ -43,16 +47,17 @@ impl Context {
     pub(super) fn give_ids(&mut self, mut ids: Vec<NodeId>) {
         const KEEP: usize = 256;
         const LARGEST: usize = 4096;
-        if ids.capacity() > 0 && ids.capacity() <= LARGEST && self.id_spare.len() < KEEP {
+        if ids.capacity() > 0 && ids.capacity() <= LARGEST && self.declaration.id_spare.len() < KEEP
+        {
             ids.clear();
-            self.id_spare.push(ids);
+            self.declaration.id_spare.push(ids);
         }
     }
 
     /// A font family a style named, kept for the host to check once the
     /// declaration is over.
     pub(crate) fn note_family(&self, name: &str) {
-        let mut families = self.families.borrow_mut();
+        let mut families = self.declaration.families.borrow_mut();
         if !families.contains(name) {
             families.insert(name.to_owned());
         }
@@ -61,9 +66,11 @@ impl Context {
     /// One more element, with the bytes its key and text carry.
     /// Returns which element of the declaration it is, from 1.
     pub(crate) fn count_element(&self, bytes: usize) -> u32 {
-        let count = self.declared.get() + 1;
-        self.declared.set(count);
-        self.declared_bytes.set(self.declared_bytes.get() + bytes);
+        let count = self.declaration.declared.get() + 1;
+        self.declaration.declared.set(count);
+        self.declaration
+            .declared_bytes
+            .set(self.declaration.declared_bytes.get() + bytes);
         count as u32
     }
 
@@ -76,23 +83,28 @@ impl Context {
 
     /// The view read the offset of a scroll area to decide what to declare.
     pub(crate) fn note_scroll_read(&self) {
-        self.reading_scroll.set(true);
+        self.redeclare.reading_scroll.set(true);
     }
 
     /// The view read the hover or focus of an element whose node does not
     /// exist yet; it is observed from the moment it is created.
     pub(crate) fn observe_element(&self, seq: u32) {
-        self.observed_new.borrow_mut().push(seq);
+        self.declaration.observed_new.borrow_mut().push(seq);
     }
 
     /// The element just declared follows `source`, which was at `version`
     /// when its text was read.
     pub(crate) fn bind_element(&self, seq: u32, source: Rc<dyn crate::TextSource>, version: u64) {
-        self.bound_new.borrow_mut().push((seq, source, version));
+        self.declaration
+            .bound_new
+            .borrow_mut()
+            .push((seq, source, version));
     }
 
     pub(crate) fn count_skipped(&self) {
-        self.skipped.set(self.skipped.get() + 1);
+        self.declaration
+            .skipped
+            .set(self.declaration.skipped.get() + 1);
     }
 
     pub(crate) fn child(
@@ -103,7 +115,11 @@ impl Context {
     ) -> Option<NodeId> {
         let id = match key {
             // A panel's content is wherever the dock last put it.
-            WidgetKey::Panel(panel) => *self.panels.get(&self.dock.get()?)?.get(panel)?,
+            WidgetKey::Panel(panel) => *self
+                .declaration
+                .panels
+                .get(&self.declaration.dock.get()?)?
+                .get(panel)?,
             _ => *self.nodes.get(&parent?)?.children_by_key.get(key)?,
         };
         (self.nodes[&id].kind == kind).then_some(id)
@@ -112,10 +128,10 @@ impl Context {
     /// Declares the panels of `dock` to be the ones `child` finds, until
     /// [`Context::leave_dock`] is given what this returns.
     pub(crate) fn enter_dock(&self, dock: Option<NodeId>) -> Option<NodeId> {
-        self.dock.replace(dock)
+        self.declaration.dock.replace(dock)
     }
 
     pub(crate) fn leave_dock(&self, outer: Option<NodeId>) {
-        self.dock.set(outer);
+        self.declaration.dock.set(outer);
     }
 }
