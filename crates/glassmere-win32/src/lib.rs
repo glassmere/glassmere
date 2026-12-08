@@ -428,6 +428,58 @@ fn is_button(wparam: WPARAM) -> bool {
 }
 
 #[cfg(test)]
+mod caption_tests {
+    use super::{HITS, HTCLOSE, HTMAXBUTTON, HTMINBUTTON, Shared, WPARAM, is_button};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{HTCAPTION, HTCLIENT};
+
+    #[test]
+    fn a_point_hits_the_button_it_is_inside_and_no_button_when_none_is_set() {
+        let shared = Shared::default();
+        assert_eq!(shared.hit(10, 10), None);
+        shared.set(0, Some((0, 0, 40, 30)));
+        shared.set(1, Some((40, 0, 80, 30)));
+        shared.set(2, Some((80, 0, 120, 30)));
+        assert_eq!(shared.hit(10, 10), Some(HTMINBUTTON));
+        assert_eq!(shared.hit(50, 10), Some(HTMAXBUTTON));
+        assert_eq!(shared.hit(100, 10), Some(HTCLOSE));
+        assert_eq!(shared.hit(100, 40), None, "below the buttons");
+        assert_eq!(shared.hit(-1, 10), None, "left of them");
+        shared.set(1, None);
+        assert_eq!(shared.hit(50, 10), None, "a button taken away is not hit");
+        assert_eq!(shared.hit(10, 10), Some(HTMINBUTTON));
+    }
+
+    #[test]
+    fn a_button_includes_its_left_and_top_edges_and_not_its_right_and_bottom() {
+        let shared = Shared::default();
+        shared.set(1, Some((40, 5, 80, 30)));
+        assert_eq!(shared.hit(40, 5), Some(HTMAXBUTTON));
+        assert_eq!(shared.hit(79, 29), Some(HTMAXBUTTON));
+        assert_eq!(shared.hit(39, 10), None);
+        assert_eq!(shared.hit(80, 10), None);
+        assert_eq!(shared.hit(50, 4), None);
+        assert_eq!(shared.hit(50, 30), None);
+    }
+
+    #[test]
+    fn where_buttons_overlap_the_first_in_order_wins() {
+        let shared = Shared::default();
+        shared.set(2, Some((0, 0, 50, 50)));
+        shared.set(1, Some((0, 0, 50, 50)));
+        assert_eq!(shared.hit(10, 10), Some(HTMAXBUTTON));
+    }
+
+    #[test]
+    fn only_the_three_caption_button_codes_are_buttons() {
+        for hit in HITS {
+            assert!(is_button(hit as WPARAM));
+        }
+        assert!(!is_button(HTCLIENT as WPARAM));
+        assert!(!is_button(HTCAPTION as WPARAM));
+    }
+}
+
+#[cfg(test)]
 mod app_id_tests {
     use std::process::Command;
 
