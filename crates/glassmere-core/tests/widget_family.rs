@@ -901,6 +901,31 @@ fn a_column_sizer_is_filled_alike() {
     assert_eq!(fills(&app, &SIZER), [track]);
 }
 
+/// A finger on the handle at `path`, while the pointer is nowhere near it.
+fn held_by_a_finger<S: 'static>(app: &mut Driven<S>, path: &[&str]) {
+    let (track, accent) = (app.context.theme().track, app.context.theme().accent);
+    let point = center(&app.context, path);
+    touch(&mut app.context, TouchPhase::Started, point);
+    app.frame();
+    assert_eq!(app.context.hovered(), None, "{path:?}");
+    assert_eq!(fills(app, path), [accent], "{path:?} held");
+    touch(&mut app.context, TouchPhase::Ended, point);
+    app.frame();
+    assert_eq!(fills(app, path), [track], "{path:?} let go");
+}
+
+#[test]
+fn a_handle_held_down_by_a_finger_is_filled_with_accent_without_the_pointer_over_it() {
+    held_by_a_finger(
+        &mut Driven::new(ROOT, Shares { share: 0.5 }, split_view),
+        &["split", "$divider"],
+    );
+    let mut app = floating();
+    held_by_a_finger(&mut app, &GRIP);
+    held_by_a_finger(&mut app, &RESIZE);
+    held_by_a_finger(&mut gridded(), &SIZER);
+}
+
 // ---------------------------------------------------------------------------
 // f. The note a form field gives its control.
 
