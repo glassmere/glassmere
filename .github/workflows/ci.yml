@@ -56,6 +56,11 @@ jobs:
       - name: Documentation examples
         if: runner.os == 'Linux'
         run: cargo test --workspace --doc --all-features --locked
+      # The benchmark stops on a frame that declares when it should not, so a
+      # debug run keeps its scenarios from rotting; the numbers mean nothing here.
+      - name: Benchmark scenarios
+        if: runner.os == 'Linux'
+        run: cargo run -p glassmere-bench --example bench --locked
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       - run: cargo check -p glassmere --no-default-features --locked
       - name: Each crate without its default features
