@@ -63,6 +63,14 @@ jobs:
         run: cargo run -p glassmere-bench --example bench --locked
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       - run: cargo check -p glassmere --no-default-features --locked
+      # A feature that compiles only next to another one hides a missing
+      # `cfg` or a missing `dep:`; the names are read from the manifest.
+      - name: Each feature of glassmere alone
+        if: runner.os == 'Linux'
+        run: |
+          for feature in $(sed -n '/^\[features\]/,/^\[dependencies\]/s/^\([a-z0-9-]*\) = .*/\1/p' crates/glassmere/Cargo.toml | grep -vx default); do
+            cargo check -p glassmere --no-default-features --features "$feature" --locked
+          done
       - name: Each crate without its default features
         if: runner.os == 'Linux'
         run: |
@@ -171,12 +179,10 @@ jobs:
       - run: cargo test --release -p glassmere-core -p glassmere-markup -p glassmere-testing -p glassmere-image -p glassmere-devtools --locked
 
   # The GPU tests are ignored because they need an adapter; Mesa's software
-  # Vulkan driver (lavapipe) is one. Not required yet: it becomes required
-  # once it has been seen green on lavapipe.
+  # Vulkan driver (lavapipe) is one. A missing adapter fails them.
   gpu:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
