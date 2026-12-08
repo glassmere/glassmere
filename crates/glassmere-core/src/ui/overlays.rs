@@ -64,6 +64,9 @@ impl<M: 'static> Ui<'_, M> {
     pub fn tooltip_with(&mut self, tooltip: impl Into<Tooltip>) {
         if let Some(element) = self.declared() {
             element.tooltip = Some(Box::new(tooltip.into()));
+        } else if self.elements.is_empty() {
+            // A widget that was left out has been reported already.
+            self.misuse("tooltip needs a preceding widget in the same parent".to_owned());
         }
     }
 
