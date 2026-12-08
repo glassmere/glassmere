@@ -563,9 +563,6 @@ pub enum Control {
     },
 }
 
-/// What input did to a control since it was last declared. The tree queues
-/// one per node, and the control's next declaration takes it and turns it
-/// into the application's message.
 impl Control {
     /// The room at the start of a menu row or a tab for an icon or a check
     /// mark, which the text comes after.
@@ -604,6 +601,9 @@ impl Control {
     }
 }
 
+/// What input did to a control since it was last declared. The tree queues
+/// one per node, and the control's next declaration takes it and turns it
+/// into the application's message.
 #[derive(Clone, Debug)]
 #[expect(
     missing_docs,
