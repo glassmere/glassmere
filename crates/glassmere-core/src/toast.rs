@@ -163,7 +163,7 @@ impl ToastSender {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             if inbox.len() >= MAX_WAITING {
-                inbox.remove(0);
+                drop(inbox.remove(0));
             }
             inbox.push(toast);
         }
