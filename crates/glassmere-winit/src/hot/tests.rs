@@ -32,6 +32,42 @@ fn state_files_round_trip_with_and_without_window_geometry() {
 }
 
 #[test]
+fn a_saved_state_is_read_back_whole_and_leaves_no_temporary_file() {
+    let directory = scratch("save");
+    let path = directory.join("state");
+    let window = SavedWindow {
+        x: 3,
+        y: 4,
+        width: 500.0,
+        height: 400.0,
+    };
+    save_to(
+        &path,
+        Some(window),
+        "count 3
+",
+    )
+    .unwrap();
+    save_to(
+        &path, None, "count 4
+",
+    )
+    .unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert_eq!(
+        parse(&text),
+        Some((
+            None,
+            "count 4
+"
+            .to_owned()
+        ))
+    );
+    assert_eq!(std::fs::read_dir(&directory).unwrap().count(), 1);
+    std::fs::remove_dir_all(&directory).unwrap();
+}
+
+#[test]
 fn the_poller_reports_new_changed_and_missing_files_once() {
     let directory = std::env::temp_dir().join(format!("glassmere-poller-{}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();

@@ -46,6 +46,11 @@ const MAIN: AppWindow = AppWindow::MAIN;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct WindowKey(pub u64);
 
+/// The key of the window `run` opens first.
+const MAIN_KEY: WindowKey = WindowKey(1);
+/// The key of the second window; each window after it takes the next number.
+const FIRST_EXTRA_KEY: u64 = 2;
+
 /// The application's first window. Its setup also returns the host of the
 /// windows `update` opens.
 pub(crate) fn run_single(
@@ -84,13 +89,18 @@ pub(crate) fn run_single(
     crate::platform::wake_on_menu_events(wake.clone());
     diagnostics::checkpoint("event_loop", None);
     let graphics = options.graphics.clone();
-    let mut desktop = Desktop::new(proxy, wake, Arc::new(AtomicU64::new(2)), graphics);
+    let mut desktop = Desktop::new(
+        proxy,
+        wake,
+        Arc::new(AtomicU64::new(FIRST_EXTRA_KEY)),
+        graphics,
+    );
     if hosting.is_some() {
-        desktop.app_windows.insert(MAIN, WindowKey(1));
+        desktop.app_windows.insert(MAIN, MAIN_KEY);
     }
     desktop.hosting = hosting;
     desktop.pending.push(Pending {
-        key: WindowKey(1),
+        key: MAIN_KEY,
         options,
         view,
         owner: None,
@@ -130,6 +140,20 @@ fn window_options(main: &AppOptions, request: glassmere_core::WindowRequest) -> 
         window_state: None,
         ..main.clone()
     }
+}
+
+/// Whether the failure of a window ends the application: only the main
+/// window's does, and its error is what `run` returns. Any other window's is
+/// reported and the window closes alone.
+fn ends_application(run_error: &mut Option<RunError>, key: WindowKey, error: RunError) -> bool {
+    if key == MAIN_KEY {
+        *run_error = Some(error);
+        return true;
+    }
+    crate::report(format_args!(
+        "glassmere: a window was closed after an error: {error}"
+    ));
+    false
 }
 
 /// A raster image as winit's window icon, which takes straight alpha.
@@ -341,7 +365,7 @@ pub(crate) fn run_app<A: App>(options: AppOptions, app: A) -> Result<()> {
     run_single(options, |wake| {
         let shared = Rc::new(RefCell::new(Shared {
             app,
-            driver: AppDriver::new(move || wake.request_redraw()),
+            driver: AppDriver::new(move || wake.wake()),
             windows: HashMap::new(),
             opened: Vec::new(),
             closed: Vec::new(),
@@ -969,8 +993,7 @@ impl Desktop {
                     }
                 }
                 if let Err(error) = app.load_stylesheet() {
-                    self.error = Some(RunError::Stylesheet(error));
-                    event_loop.exit();
+                    self.window_failed(event_loop, key, RunError::Stylesheet(error));
                     return false;
                 }
                 // GLASSMERE_INSPECT opens the inspector immediately, for smoke
@@ -979,6 +1002,10 @@ impl Desktop {
                     app.options.devtools && std::env::var_os("GLASSMERE_INSPECT").is_some();
                 if app.options.decorations {
                     app.show_settled(event_loop);
+                    if let Some(error) = app.error.take() {
+                        self.window_failed(event_loop, key, error);
+                        return false;
+                    }
                 }
                 self.windows.insert(key, app);
                 if let Some(owner) = owner {
@@ -988,20 +1015,32 @@ impl Desktop {
                 true
             }
             Err(error) => {
-                self.error = Some(error);
-                event_loop.exit();
+                self.window_failed(event_loop, key, error);
                 false
             }
         }
     }
 
+    /// A window failed to open or to draw a frame. The main window's error
+    /// ends the application; another window is closed alone, and the
+    /// application hears of it as of any window closed from outside.
+    fn window_failed(&mut self, event_loop: &ActiveEventLoop, key: WindowKey, error: RunError) {
+        if ends_application(&mut self.error, key, error) {
+            event_loop.exit();
+        } else if let Some(app) = self.windows.get_mut(&key) {
+            app.close_requested = true;
+        }
+    }
+
     fn finish(&mut self, event_loop: &ActiveEventLoop) {
         self.apply_app_requests(event_loop);
-        for app in self.windows.values_mut() {
-            if let Some(error) = app.error.take() {
-                self.error = Some(error);
-                event_loop.exit();
-            }
+        let failed: Vec<_> = self
+            .windows
+            .iter_mut()
+            .filter_map(|(key, app)| app.error.take().map(|error| (*key, error)))
+            .collect();
+        for (key, error) in failed {
+            self.window_failed(event_loop, key, error);
         }
         self.ask_to_close();
         for app in self.windows.values().filter(|app| app.close_requested) {
@@ -1054,7 +1093,7 @@ impl Desktop {
     /// A later start handed itself over: the main window comes to the front,
     /// out of the taskbar if it was minimized, and the application is told.
     fn launched_again(&mut self, arrival: crate::instance::Arrival) {
-        let main = self.app_windows.get(&MAIN).copied().unwrap_or(WindowKey(1));
+        let main = self.app_windows.get(&MAIN).copied().unwrap_or(MAIN_KEY);
         if let Some(state) = self.windows.get(&main).and_then(|app| app.state.as_ref()) {
             state.window.set_minimized(false);
             state.window.focus_window();
@@ -1073,7 +1112,11 @@ impl Desktop {
         let (opened, closed) = hosting.take_requests();
         for window in closed {
             if let Some(key) = self.app_windows.remove(&window) {
-                self.windows.remove(&key);
+                // Where it was is saved as when the user closes it; a window
+                // removed here is gone before `exiting` could save it.
+                if let Some(app) = self.windows.remove(&key) {
+                    app.remember_window();
+                }
                 if let Some(hosting) = self.hosting.as_mut() {
                     hosting.closed(window, true);
                 }
@@ -1107,6 +1150,8 @@ impl Desktop {
             };
             if self.open(event_loop, key, options, view, owner) {
                 self.app_windows.insert(window, key);
+            } else if let Some(hosting) = self.hosting.as_mut() {
+                hosting.closed(window, false);
             }
         }
     }
@@ -1342,9 +1387,10 @@ impl ApplicationHandler<UserEvent> for Desktop {
             match self.attach(event_loop, &options, None) {
                 Ok(state) => self.windows.get_mut(&key).unwrap().state = Some(state),
                 Err(error) => {
-                    self.error = Some(error);
-                    event_loop.exit();
-                    return;
+                    self.window_failed(event_loop, key, error);
+                    if key == MAIN_KEY {
+                        return;
+                    }
                 }
             }
         }

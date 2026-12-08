@@ -112,9 +112,15 @@ pub(crate) fn saved_window() -> Option<SavedWindow> {
 
 pub(crate) fn save(window: Option<SavedWindow>, state: &str) -> std::io::Result<()> {
     match env_path(STATE_ENV) {
-        Some(path) => std::fs::write(path, format(window, state)),
+        Some(path) => save_to(&path, window, state),
         None => Ok(()),
     }
+}
+
+/// Writes the state file through a temporary one, so that a restart that
+/// reads it while a stop is being saved never sees half of it.
+fn save_to(path: &Path, window: Option<SavedWindow>, state: &str) -> std::io::Result<()> {
+    crate::window_memory::write_atomically(path, &format(window, state))
 }
 
 pub(crate) fn stop_requested() -> bool {

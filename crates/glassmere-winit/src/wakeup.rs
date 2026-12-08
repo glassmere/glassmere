@@ -21,7 +21,8 @@ impl From<accesskit_winit::Event> for UserEvent {
 }
 
 struct WakeState {
-    proxy: EventLoopProxy<UserEvent>,
+    /// Hands one wake to the event loop; false once the loop is gone.
+    send: Box<dyn Fn() -> bool + Send + Sync>,
     pending: AtomicBool,
     closed: AtomicBool,
 }
@@ -38,22 +39,31 @@ pub(crate) struct WakeHandle(Arc<WakeState>);
 
 impl WakeHandle {
     pub(crate) fn new(proxy: EventLoopProxy<UserEvent>) -> Self {
+        Self::with_sender(move || proxy.send_event(UserEvent::Wake).is_ok())
+    }
+
+    /// A handle that hands its wakes to `send`, which says whether the loop
+    /// took it.
+    fn with_sender(send: impl Fn() -> bool + Send + Sync + 'static) -> Self {
         Self(Arc::new(WakeState {
-            proxy,
+            send: Box::new(send),
             pending: AtomicBool::new(false),
             closed: AtomicBool::new(false),
         }))
     }
 
-    /// Returns false after shutdown. This wakes the event loop without polling.
-    pub(crate) fn request_redraw(&self) -> bool {
+    /// Wakes the event loop, which then gives every window a frame to take
+    /// what the producers published. It is not `Window::request_redraw`: it
+    /// may come from any thread, and wakes the loop itself. Returns false
+    /// after shutdown. This wakes the event loop without polling.
+    pub(crate) fn wake(&self) -> bool {
         if self.0.closed.load(Ordering::Acquire) {
             return false;
         }
         if self.0.pending.swap(true, Ordering::AcqRel) {
             return true;
         }
-        if self.0.proxy.send_event(UserEvent::Wake).is_err() {
+        if !(self.0.send)() {
             self.close();
             return false;
         }
@@ -67,5 +77,93 @@ impl WakeHandle {
     }
     pub(crate) fn close(&self) {
         self.0.closed.store(true, Ordering::Release);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::WakeHandle;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+        mpsc,
+    };
+    use std::time::Duration;
+
+    #[test]
+    fn wakes_that_find_one_pending_send_nothing_until_it_is_acknowledged() {
+        let sent = Arc::new(AtomicUsize::new(0));
+        let wake = WakeHandle::with_sender({
+            let sent = sent.clone();
+            move || {
+                sent.fetch_add(1, Ordering::SeqCst);
+                true
+            }
+        });
+        std::thread::scope(|scope| {
+            for _ in 0..8 {
+                scope.spawn(|| assert!(wake.wake()));
+            }
+        });
+        assert_eq!(sent.load(Ordering::SeqCst), 1, "eight wakes, one send");
+        wake.acknowledge();
+        assert!(wake.wake());
+        assert_eq!(sent.load(Ordering::SeqCst), 2, "acknowledging re-arms");
+        wake.close();
+        wake.acknowledge();
+        assert!(!wake.wake());
+        assert_eq!(
+            sent.load(Ordering::SeqCst),
+            2,
+            "nothing is sent after close"
+        );
+    }
+
+    #[test]
+    fn a_wake_that_could_not_be_sent_closes_the_handle() {
+        let wake = WakeHandle::with_sender(|| false);
+        assert!(!wake.wake());
+        assert!(!wake.wake());
+    }
+
+    /// The protocol of the module comment: producers publish and then wake,
+    /// the loop acknowledges and then reads. However they interleave, the
+    /// last read sees everything published, so no wake is lost.
+    #[test]
+    fn publishing_then_waking_and_acknowledging_then_reading_loses_nothing() {
+        const PRODUCERS: usize = 4;
+        const EACH: usize = 2000;
+        let published = Arc::new(AtomicUsize::new(0));
+        let (tx, rx) = mpsc::channel();
+        let wake = WakeHandle::with_sender(move || tx.send(()).is_ok());
+        let consumer = {
+            let (wake, published) = (wake.clone(), published.clone());
+            std::thread::spawn(move || {
+                loop {
+                    // A lost wake shows as a timeout here, not as a hang.
+                    rx.recv_timeout(Duration::from_secs(20))
+                        .expect("a wake for what was published");
+                    wake.acknowledge();
+                    if published.load(Ordering::SeqCst) == PRODUCERS * EACH {
+                        return;
+                    }
+                }
+            })
+        };
+        let producers: Vec<_> = (0..PRODUCERS)
+            .map(|_| {
+                let (wake, published) = (wake.clone(), published.clone());
+                std::thread::spawn(move || {
+                    for _ in 0..EACH {
+                        published.fetch_add(1, Ordering::SeqCst);
+                        wake.wake();
+                    }
+                })
+            })
+            .collect();
+        for producer in producers {
+            producer.join().unwrap();
+        }
+        consumer.join().unwrap();
     }
 }

@@ -283,7 +283,9 @@ const ID: usize = 0x7275_6769;
 pub fn attach(window: isize) -> Option<Caption> {
     let window = window as HWND;
     let shared = Arc::new(Shared::default());
-    // The procedure holds a reference of its own, released by `detach`.
+    // The procedure holds a reference of its own, released by `Caption::drop`
+    // when it removes the subclass. A window destroyed first makes that removal
+    // fail, and the reference, a few bytes, is left.
     let reference = Arc::into_raw(Arc::clone(&shared)) as usize;
     // SAFETY: `window` is a live window of this thread, `caption` is a
     // `SUBCLASSPROC`, and `reference` is a pointer the procedure only reads
@@ -330,6 +332,9 @@ impl Drop for Caption {
     fn drop(&mut self) {
         // SAFETY: the same window and id the subclass was attached with.
         let removed = unsafe { RemoveWindowSubclass(self.window, Some(caption), ID) } != 0;
+        // A removal that fails (the window is gone, or this is not its
+        // thread) leaves the reference, as `attach` says: the procedure may
+        // still read it.
         if removed {
             // SAFETY: the procedure's reference, which it can no longer use.
             drop(unsafe { Arc::from_raw(Arc::as_ptr(&self.shared)) });
@@ -420,6 +425,58 @@ fn to_client(window: HWND, mut point: POINT) -> Option<(i32, i32)> {
 /// Whether a hit-test code a message carries is one of the caption buttons.
 fn is_button(wparam: WPARAM) -> bool {
     HITS.iter().any(|&hit| wparam == hit as WPARAM)
+}
+
+#[cfg(test)]
+mod caption_tests {
+    use super::{HITS, HTCLOSE, HTMAXBUTTON, HTMINBUTTON, Shared, WPARAM, is_button};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{HTCAPTION, HTCLIENT};
+
+    #[test]
+    fn a_point_hits_the_button_it_is_inside_and_no_button_when_none_is_set() {
+        let shared = Shared::default();
+        assert_eq!(shared.hit(10, 10), None);
+        shared.set(0, Some((0, 0, 40, 30)));
+        shared.set(1, Some((40, 0, 80, 30)));
+        shared.set(2, Some((80, 0, 120, 30)));
+        assert_eq!(shared.hit(10, 10), Some(HTMINBUTTON));
+        assert_eq!(shared.hit(50, 10), Some(HTMAXBUTTON));
+        assert_eq!(shared.hit(100, 10), Some(HTCLOSE));
+        assert_eq!(shared.hit(100, 40), None, "below the buttons");
+        assert_eq!(shared.hit(-1, 10), None, "left of them");
+        shared.set(1, None);
+        assert_eq!(shared.hit(50, 10), None, "a button taken away is not hit");
+        assert_eq!(shared.hit(10, 10), Some(HTMINBUTTON));
+    }
+
+    #[test]
+    fn a_button_includes_its_left_and_top_edges_and_not_its_right_and_bottom() {
+        let shared = Shared::default();
+        shared.set(1, Some((40, 5, 80, 30)));
+        assert_eq!(shared.hit(40, 5), Some(HTMAXBUTTON));
+        assert_eq!(shared.hit(79, 29), Some(HTMAXBUTTON));
+        assert_eq!(shared.hit(39, 10), None);
+        assert_eq!(shared.hit(80, 10), None);
+        assert_eq!(shared.hit(50, 4), None);
+        assert_eq!(shared.hit(50, 30), None);
+    }
+
+    #[test]
+    fn where_buttons_overlap_the_first_in_order_wins() {
+        let shared = Shared::default();
+        shared.set(2, Some((0, 0, 50, 50)));
+        shared.set(1, Some((0, 0, 50, 50)));
+        assert_eq!(shared.hit(10, 10), Some(HTMAXBUTTON));
+    }
+
+    #[test]
+    fn only_the_three_caption_button_codes_are_buttons() {
+        for hit in HITS {
+            assert!(is_button(hit as WPARAM));
+        }
+        assert!(!is_button(HTCLIENT as WPARAM));
+        assert!(!is_button(HTCAPTION as WPARAM));
+    }
 }
 
 #[cfg(test)]

@@ -81,11 +81,17 @@ pub(crate) fn save(path: &Path, remembered: &Remembered) -> std::io::Result<()> 
     {
         std::fs::create_dir_all(directory)?;
     }
+    write_atomically(path, &remembered.format())
+}
+
+/// Writes `text` to a temporary file beside `path` and renames it over
+/// `path`, so that a crash midway leaves the last file whole.
+pub(crate) fn write_atomically(path: &Path, text: &str) -> std::io::Result<()> {
     let mut temporary = path.as_os_str().to_owned();
     // One per process, so that two instances closing at once do not write
     // the same temporary file.
     temporary.push(format!(".{}.tmp", std::process::id()));
-    std::fs::write(&temporary, remembered.format())?;
+    std::fs::write(&temporary, text)?;
     std::fs::rename(&temporary, path)
 }
 
@@ -177,6 +183,23 @@ mod tests {
         assert_eq!(load(&path), Some(changed));
         std::fs::remove_dir_all(&directory).unwrap();
         assert_eq!(load(&path), None);
+    }
+
+    #[test]
+    fn a_file_written_atomically_leaves_no_temporary_file_and_replaces_the_last() {
+        let directory =
+            std::env::temp_dir().join(format!("glassmere-atomic-write-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("state");
+        write_atomically(&path, "first").unwrap();
+        write_atomically(&path, "second").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "second");
+        let names: Vec<_> = std::fs::read_dir(&directory)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(names, ["state"]);
+        std::fs::remove_dir_all(&directory).unwrap();
     }
 
     #[test]
