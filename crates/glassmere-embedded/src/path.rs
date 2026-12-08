@@ -25,7 +25,8 @@ struct Edge {
 }
 
 /// Scratch space for filling one path at a time, kept between frames so that
-/// drawing does not allocate once it has grown.
+/// drawing reuses its buffers, which keep the size of the biggest path drawn.
+/// Only the small fan of a round join or cap is allocated for each use.
 #[derive(Default)]
 pub(crate) struct PathScratch {
     points: Vec<Pt>,
