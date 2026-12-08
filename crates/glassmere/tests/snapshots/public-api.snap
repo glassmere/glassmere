@@ -2813,6 +2813,7 @@ glassmere-scene   fn TextSpan::family(mut self, family: FontFamily) -> Self
 glassmere-scene   fn TextSpan::italic(mut self, italic: bool) -> Self
 glassmere-scene   fn TextSpan::new(text: impl Into<String>) -> Self
 glassmere-scene   fn TextSpan::weight(mut self, weight: u16) -> Self
+glassmere-scene   fn TextStyle::resolved_line_height(&self) -> f32 #[must_use] #[doc(hidden)]
 glassmere-scene   fn VectorImage::rasterize(&self, width: u32, height: u32) -> Vec<u8>
 glassmere-scene   fn VectorImage::size(&self) -> Size
 glassmere-scene   variant Affinity::Downstream
