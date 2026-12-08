@@ -604,7 +604,9 @@ impl RichDocument {
     }
 
     fn snapshot(&self) -> Snapshot {
-        let run = |run: &InlineRun| size_of::<InlineRun>() + run.text.len();
+        let run = |run: &InlineRun| {
+            size_of::<InlineRun>() + run.text.len() + run.marks.link.as_deref().map_or(0, str::len)
+        };
         let block = |block: &Block| size_of::<Block>() + block.runs.iter().map(run).sum::<usize>();
         Snapshot {
             blocks: self.blocks.clone(),

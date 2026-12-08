@@ -332,3 +332,12 @@ fn the_history_is_capped_in_bytes_and_still_undoes_and_redoes() {
     }
     assert!(document.plain_text() == text(steps - 1));
 }
+
+#[test]
+fn a_snapshot_counts_the_link_targets_of_its_runs() {
+    let target = "x".repeat(1 << 20);
+    let mut document = RichDocument::from_blocks(vec![Block::new(BlockKind::Paragraph, "a")]);
+    document.select_all();
+    document.set_link(Some(&target));
+    assert!(document.snapshot().bytes >= target.len());
+}
