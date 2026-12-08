@@ -246,6 +246,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The single-instance listener (`AppOptions::single_instance`) reads at most 16 connections at a time, closing the rest, and waits briefly after a connection it could not accept instead of spinning on the error.
 - `GLASSMERE_SYSTEM_MOTION=off` keeps the system's reduced-motion preference from being asked at all on Linux, as `AppOptions::reduced_motion` documents; the `gsettings` tool was still started, and only its answer was ignored.
 - `glassmere-dev` makes its state directory with a name that is not taken, owner-only on Unix, where it reused a directory of the same name in the temporary folder; the state a restarting app saves is written through a temporary file and renamed, so a restart never reads half of it.
+- On Windows 10 1809 the menu bar's dark dropdowns (`platform` feature) are not asked for through uxtheme ordinals that are another function there; they need build 18362 (1903) or later.
 
 ## [0.1.9] - 2026-11-29
 
