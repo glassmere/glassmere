@@ -18,6 +18,7 @@ use std::{
     io::{self, Read, Write},
     net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream},
     path::{Path, PathBuf},
+    sync::atomic::{AtomicUsize, Ordering},
     thread,
     time::{Duration, Instant},
 };
@@ -34,6 +35,13 @@ const MAX_TOKEN: usize = 64;
 /// The first line of the file of the port and token, so that a damaged or
 /// foreign file is not taken for one.
 const HEADER: &str = "glassmere-instance v1";
+/// How many connections are read at once. A start is a few bytes sent in
+/// one go, so more than this at a time is not a start; the rest are closed.
+const MAX_READERS: usize = 16;
+/// How long the listener waits after a connection it could not accept, so
+/// that an error that does not go away, such as no file handle left, does not
+/// keep it spinning.
+const ACCEPT_RETRY: Duration = Duration::from_millis(50);
 
 /// What the start that claims the instance does.
 pub(crate) enum Claim {
@@ -396,7 +404,7 @@ impl Instance {
     /// answered. Once the application takes no more (its event loop ended),
     /// the listening stops and the lock goes, so a later start runs on its
     /// own. Each connection is read on a thread of its own, so a slow one
-    /// holds up no other.
+    /// holds up no other, and at most `MAX_READERS` are read at once.
     pub(crate) fn serve(self, arrived: impl Fn(Arrival) -> bool + Send + Sync + 'static) {
         let Instance {
             lock,
@@ -407,29 +415,7 @@ impl Instance {
         if let Err(error) = thread::Builder::new()
             .name("glassmere-instance".into())
             .spawn(move || {
-                let (closed_tx, closed_rx) = std::sync::mpsc::channel::<()>();
-                for stream in listener.incoming().flatten() {
-                    if closed_rx.try_recv().is_ok() {
-                        break;
-                    }
-                    let shared = shared.clone();
-                    let closed = closed_tx.clone();
-                    if let Err(error) = thread::Builder::new()
-                        .name("glassmere-instance-read".into())
-                        .spawn(move || {
-                            let (token, arrived) = &*shared;
-                            if receive(stream, token, arrived.as_ref()) == Some(false) {
-                                #[expect(
-                                    clippy::let_underscore_must_use,
-                                    reason = "the listener loop has already ended"
-                                )]
-                                let _ = closed.send(());
-                            }
-                        })
-                    {
-                        tracing::warn!("instance reader not started: {error}");
-                    }
-                }
+                listen(&listener, &shared);
                 drop(lock);
             })
         {
@@ -446,6 +432,66 @@ impl Instance {
             true
         })?;
         taken.into_inner().unwrap()
+    }
+}
+
+/// A connection being read, counted while it is.
+struct Reading(std::sync::Arc<AtomicUsize>);
+
+impl Reading {
+    fn begin(count: &std::sync::Arc<AtomicUsize>) -> Self {
+        count.fetch_add(1, Ordering::AcqRel);
+        Self(count.clone())
+    }
+}
+
+impl Drop for Reading {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+/// Accepts the connections of `listener` and reads each on a thread of its
+/// own, until the application takes no more starts.
+fn listen(listener: &TcpListener, shared: &std::sync::Arc<Taker>) {
+    let (closed_tx, closed_rx) = std::sync::mpsc::channel::<()>();
+    let readers = std::sync::Arc::new(AtomicUsize::new(0));
+    for stream in listener.incoming() {
+        let stream = match stream {
+            Ok(stream) => stream,
+            Err(error) => {
+                tracing::warn!("instance connection not accepted: {error}");
+                thread::sleep(ACCEPT_RETRY);
+                continue;
+            }
+        };
+        if closed_rx.try_recv().is_ok() {
+            break;
+        }
+        // Only this thread adds readers, so the count can only fall between
+        // the look and the start.
+        if readers.load(Ordering::Acquire) >= MAX_READERS {
+            continue;
+        }
+        let reading = Reading::begin(&readers);
+        let shared = shared.clone();
+        let closed = closed_tx.clone();
+        if let Err(error) = thread::Builder::new()
+            .name("glassmere-instance-read".into())
+            .spawn(move || {
+                let _reading = reading;
+                let (token, arrived) = &*shared;
+                if receive(stream, token, arrived.as_ref()) == Some(false) {
+                    #[expect(
+                        clippy::let_underscore_must_use,
+                        reason = "the listener loop has already ended"
+                    )]
+                    let _ = closed.send(());
+                }
+            })
+        {
+            tracing::warn!("instance reader not started: {error}");
+        }
     }
 }
 
@@ -546,6 +592,39 @@ mod tests {
             "a later start is the first again"
         );
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn connections_past_the_cap_are_closed_without_a_reader() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let shared: std::sync::Arc<Taker> =
+            std::sync::Arc::new(("token".into(), Box::new(|_| true)));
+        // Ends with the test process, as it only ends when a start is refused.
+        thread::spawn(move || listen(&listener, &shared));
+        // Silent connections: each holds a reader until `IO_TIMEOUT`.
+        let mut clients: Vec<TcpStream> = (0..=MAX_READERS)
+            .map(|_| TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap())
+            .collect();
+        let held = |client: &mut TcpStream| {
+            client
+                .set_read_timeout(Some(Duration::from_millis(300)))
+                .unwrap();
+            matches!(
+                client.read(&mut [0]),
+                Err(error) if matches!(
+                    error.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                )
+            )
+        };
+        let mut extra = clients.pop().unwrap();
+        assert!(!held(&mut extra), "the connection past the cap is closed");
+        assert!(held(&mut clients[0]), "the first one is being read");
+        assert!(
+            held(&mut clients[MAX_READERS - 1]),
+            "so is the last under the cap"
+        );
     }
 
     #[test]
