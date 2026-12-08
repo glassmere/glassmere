@@ -793,7 +793,7 @@ impl Context {
                     indent
                 };
                 // A reused layout takes the number and rules declared now.
-                if layout.preedit.is_none() {
+                if layout.preedit.is_none() && layout.view != *view {
                     layout.view = view.clone();
                 }
                 if index > 0 {

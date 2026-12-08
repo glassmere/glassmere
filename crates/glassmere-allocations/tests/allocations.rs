@@ -586,6 +586,26 @@ fn an_idle_batch_with_a_text_input_allocates_nothing() {
     assert_eq!(allocated, 0, "an idle batch allocated");
 }
 
+fn idle_rich_editor_cost(blocks: usize) -> usize {
+    let blocks = (0..blocks)
+        .map(|n| Block::new(BlockKind::Paragraph, &format!("paragraph {n}")))
+        .collect();
+    let mut running = Running::new(Notes {
+        document: RichDocument::from_blocks(blocks),
+    });
+    running.allocated_by(|_| {})
+}
+
+// A frame that changed nothing does not copy the blocks of a rich editor.
+#[test]
+fn an_idle_batch_with_a_rich_editor_allocates_the_same_at_20_and_200_blocks() {
+    let (small, large) = (idle_rich_editor_cost(20), idle_rich_editor_cost(200));
+    assert!(
+        large <= small + 8,
+        "an idle batch over 20 blocks allocated {small} times and over 200 blocks {large}"
+    );
+}
+
 #[test]
 fn a_pointer_over_an_unobserved_button_does_not_declare() {
     let mut running = Running::new(Counter::new(20, true));
