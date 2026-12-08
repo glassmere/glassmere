@@ -89,8 +89,8 @@ impl ColorPicker {
 
     /// Replaces the default style of the picker's column, which is 280
     /// pixels wide with a gap of 8. Its text is the theme's unless the style
-    /// has a `foreground`. The sliders and the hex field keep their own
-    /// sizes, so a width past 280 leaves them at 280, and in a
+    /// has a `foreground`. The sliders are at most 280 wide, narrower in a
+    /// narrower column, and the hex field fills its row; in a
     /// [`color_button`](crate::UiWidgets::color_button) a pixel width sets the
     /// popover's.
     pub fn style(mut self, style: Style) -> Self {

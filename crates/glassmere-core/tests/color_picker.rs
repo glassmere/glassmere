@@ -116,6 +116,31 @@ fn a_style_replaces_the_width_and_gap_of_the_default_column() {
 }
 
 #[test]
+fn the_sliders_stop_at_280_and_the_hex_field_fills_the_column() {
+    let widths = |column: f32| {
+        let app = Driven::new(ROOT, State::default(), move |state: &State, ui| {
+            ui.keyed("picker", |ui| {
+                ui.color_picker(
+                    ColorPicker::new("Accent").style(Style {
+                        width: Length::Px(column),
+                        ..Style::default()
+                    }),
+                    state.color,
+                    on(|s: &mut State, color| s.color = color),
+                );
+            });
+        });
+        (
+            node(&app, &["picker", "$hue"]).bounds.width,
+            node(&app, &["picker", "$code", "$hex"]).bounds.width,
+        )
+    };
+    // The preview is 44 wide and the gap 8.
+    assert_eq!(widths(400.0), (280.0, 400.0 - 44.0 - 8.0));
+    assert_eq!(widths(200.0), (200.0, 200.0 - 44.0 - 8.0));
+}
+
+#[test]
 fn a_swatch_sends_its_colour() {
     let mut app = Driven::new(ROOT, State::default(), view);
     let point = center(&app.context, &["picker", "$swatches", "1"]);
