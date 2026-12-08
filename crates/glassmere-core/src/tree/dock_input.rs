@@ -189,7 +189,7 @@ impl Context {
         };
         self.nodes[&strip]
             .children_by_key
-            .get(&WidgetKey::Named("$menu".into()))
+            .get(&WidgetKey::named(STRIP_MENU))
             .copied()
             .filter(|menu| self.nodes[menu].enabled)
     }
