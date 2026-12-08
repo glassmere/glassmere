@@ -145,15 +145,28 @@ pub struct ToastSender {
     pub(crate) wake: Arc<Mutex<Box<dyn Fn() + Send>>>,
 }
 
+/// How many toasts wait for the window to take them.
+#[cfg(feature = "std")]
+const MAX_WAITING: usize = 256;
+
 #[cfg(feature = "std")]
 impl ToastSender {
     /// Raises `toast` in the window this sender was made for, from any thread.
+    /// At most 256 toasts wait for the window to take them; past that the
+    /// oldest is dropped. The window's wake function, which
+    /// `Context::set_toast_wake` installs, runs on the calling thread.
     pub fn send(&self, toast: Toast) {
-        // A worker that panicked while holding the lock must not silence the rest.
-        self.inbox
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push(toast);
+        {
+            // A worker that panicked while holding the lock must not silence the rest.
+            let mut inbox = self
+                .inbox
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if inbox.len() >= MAX_WAITING {
+                inbox.remove(0);
+            }
+            inbox.push(toast);
+        }
         (self
             .wake
             .lock()
