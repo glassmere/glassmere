@@ -193,7 +193,8 @@ cargo run -p glassmere-designer -- examples/markup.glass
 | [The Glassmere Guide](book/src/introduction.md) | From an empty directory to a tested, themed app, one chapter at a time. |
 | [Migrating from 0.1](MIGRATION.md) | Every breaking change in 0.2, with the compiler's message and the fix. |
 | [Architecture](docs/architecture.md) | How a frame works and what invalidates what. |
-| [Extending](docs/extending.md) | Adding a widget, a style property, a renderer primitive, a platform request or a message string, and why the framework is built as it is. |
+| [Extending](docs/extending.md) | Adding a widget, a style property, a renderer primitive, a platform request, a message string, a host, a role or an action, and why the framework is built as it is. |
+| [Writing a host](docs/hosts.md) | What a host owns, the turn it runs and what it answers. |
 | [State](docs/state.md) | Where state lives, threads, docking layouts and the reactive store. |
 | [Widgets](docs/widgets.md) | The built-in controls and writing your own. |
 | [Styling](docs/styling.md) | Styles, themes, stylesheets, motion and direction. |
