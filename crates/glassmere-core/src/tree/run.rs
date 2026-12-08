@@ -305,10 +305,7 @@ impl Context {
             })
             .filter(|(id, _)| self.attached(*id))
             .collect();
-        self.dispatch
-            .pending_area_events
-            .borrow_mut()
-            .retain(|id, _| self.dispatch.areas.contains_key(id));
+        self.prune_side_tables();
         self.repair_interaction();
         self.enforce_modal();
         self.focus_new_popovers();
@@ -1118,6 +1115,41 @@ impl Context {
         node.children_by_key = children_by_key;
         self.invalidate_paint(parent);
         self.pending |= Dirty::TREE | Dirty::LAYOUT | Dirty::PAINT | Dirty::ACCESSIBILITY;
+    }
+
+    /// Drops what the tables keyed by node hold for nodes that are gone, and
+    /// the events waiting for areas that are gone. A table kept per node that
+    /// `remove` does not empty is listed here, once. Only a declaration
+    /// removes nodes: see `Preparing::valid`.
+    fn prune_side_tables(&mut self) {
+        let nodes = &self.nodes;
+        let collections = &mut self.collections;
+        collections
+            .grid_timers
+            .retain(|id, _| nodes.contains_key(id));
+        collections
+            .grid_nodes
+            .get_mut()
+            .retain(|id, _| nodes.contains_key(id));
+        collections
+            .revealed
+            .get_mut()
+            .retain(|id, _| nodes.contains_key(id));
+        collections
+            .list_anchors
+            .get_mut()
+            .retain(|id, _| nodes.contains_key(id));
+        collections
+            .lost_selections
+            .get_mut()
+            .retain(|id, _| nodes.contains_key(id));
+        self.animation
+            .image_plays
+            .retain(|id, _| nodes.contains_key(id));
+        self.dispatch
+            .pending_area_events
+            .borrow_mut()
+            .retain(|id, _| self.dispatch.areas.contains_key(id));
     }
 
     /// Only a declaration removes nodes: see `Preparing::valid`.

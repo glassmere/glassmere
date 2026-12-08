@@ -62,26 +62,6 @@ impl Context {
                 }
             }
         }
-        let nodes = &self.nodes;
-        self.collections
-            .grid_timers
-            .retain(|id, _| nodes.contains_key(id));
-        self.collections
-            .grid_nodes
-            .get_mut()
-            .retain(|id, _| nodes.contains_key(id));
-        self.collections
-            .revealed
-            .get_mut()
-            .retain(|id, _| nodes.contains_key(id));
-        self.collections
-            .list_anchors
-            .get_mut()
-            .retain(|id, _| nodes.contains_key(id));
-        self.collections
-            .lost_selections
-            .get_mut()
-            .retain(|id, _| nodes.contains_key(id));
     }
 
     /// Whether a collection's lost selection is news: `lost` is the selected
