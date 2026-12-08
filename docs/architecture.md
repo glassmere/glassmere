@@ -65,7 +65,7 @@ A built-in widget is spread over those layers, so a change to one usually touche
 
 | Widget | Builder | Input | Paint | Model |
 | --- | --- | --- | --- | --- |
-| Text input, combo box | `ui/controls.rs`, `ui/fields.rs` | `tree/control_input.rs` | `tree/control_paint.rs` | `editor.rs` |
+| Text input, combo box | `ui/controls.rs`, `ui/fields.rs` | `tree/field_input.rs` (text input), `tree/popup_input.rs` (combo box) | `tree/control_paint.rs` | `editor.rs` |
 | Calendar | `glassmere-widgets/src/calendar.rs` | `glassmere-widgets/src/calendar/kinds.rs` | `calendar/kinds.rs` (today and the cursor) | `calendar/model.rs` |
 | Date picker, typed date and time fields | `glassmere-widgets/src/calendar.rs`, `time.rs` | `calendar/kinds.rs` (forwards keys to its calendar); the time list is an autocomplete popup | the field's own style | `calendar/model.rs` |
 | List, tree, data grid | `ui/collections.rs`, `ui/collections/` (the grid and its cells are widgets) | `tree/collection_input.rs`, which reads the `Collection` and `CollectionRow` controls; the grid's scrollbar in `tree/scrollbar_input.rs` | built from ordinary nodes | `collection.rs` |
@@ -77,7 +77,7 @@ A built-in widget is spread over those layers, so a change to one usually touche
 | Tabs | `widgets/tabs.rs` | `widgets/tabs.rs`; the strip's scrolling and its edge buttons in `tree/scrolling.rs` and `tree/scrollbar_input.rs`, shared with the dock | built from ordinary nodes; a tab's icon in `tree/paint.rs` (`paint_lead`) | `widgets/tabs.rs` |
 | Split panes | `widgets/split.rs` | `widgets/split.rs` (the divider's drag, keys and the number assistive technology sets) | built from ordinary nodes; the divider's hover in `tree/paint.rs` | `widgets/split.rs` |
 | Checkbox | `glassmere-widgets/src/checkbox.rs`; the control, which the text area's find bar declares too, in `widgets/checkbox.rs` | presses and keys through the node's handler | `widgets/checkbox.rs` | none |
-| Slider, range slider | `glassmere-widgets/src/slider.rs` | the press and drag on the track in `tree/control_input.rs` (drag, keys and actions, through `WidgetKind::set_number`, which snaps the number) | `glassmere-widgets/src/slider.rs`; a range slider's track in `tree/control_paint.rs` | none |
+| Slider, range slider | `glassmere-widgets/src/slider.rs` | the press and drag on the track in `tree/slider_input.rs` (drag, keys and actions, through `WidgetKind::set_number`, which snaps the number) | `glassmere-widgets/src/slider.rs`; a range slider's track in `tree/control_paint.rs` | none |
 | Colour picker, colour button | `glassmere-widgets/src/color.rs` | the sliders, buttons and text field it is built from | built from ordinary nodes | none |
 | Radio, switch, progress, spinner, collapsible section | `glassmere-widgets/src/<name>.rs` | presses and keys through the node's handler; a radio set's Tab stop in `tree/focus_input.rs` | `glassmere-widgets/src/<name>.rs` | none |
 
