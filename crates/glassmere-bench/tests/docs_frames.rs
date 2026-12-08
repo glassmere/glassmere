@@ -3,8 +3,8 @@
 //! use and on two small applications of their own.
 
 use glassmere_bench::{
-    Change, Form, FormMsg, List, ListMsg, Outline, Run, SHOWN, Source, Table, WINDOW, part,
-    scenarios,
+    Change, Controls, ControlsMsg, Form, FormMsg, List, ListMsg, Outline, Run, SHOWN, Source,
+    Table, WINDOW, controls_part, part, scenarios,
 };
 use glassmere_core::{
     Action, App, AppDriver, Context, Dirty, Easing, Effects, Event, Label, Length,
@@ -146,15 +146,63 @@ fn the_table_the_tree_and_the_source_open_declaring_and_then_idle() {
 /// takes two cycles of each.
 #[test]
 fn every_input_of_the_interaction_scenarios_reaches_a_widget() {
-    for scenario in scenarios()
-        .into_iter()
-        .filter(|scenario| ["form/interact", "combo/navigate"].contains(&scenario.name))
-    {
+    for scenario in scenarios().into_iter().filter(|scenario| {
+        ["form/interact", "controls/interact", "combo/navigate"].contains(&scenario.name)
+    }) {
         let mut built = (scenario.build)();
         for _ in 0..12 {
             built.step();
         }
     }
+}
+
+/// The first `rows` rows of the controls, every part of them, in the window.
+fn controls_parts_are_in_the_window(context: &Context, rows: usize) {
+    for row in 0..rows {
+        for index in 0..8 {
+            let rect = controls_part(context, row, index);
+            assert!(
+                rect.width > 0.0 && rect.height > 0.0,
+                "row {row} part {index}"
+            );
+            assert!(
+                rect.x >= 0.0
+                    && rect.y >= 0.0
+                    && rect.x + rect.width <= WINDOW.width
+                    && rect.y + rect.height <= WINDOW.height,
+                "row {row} part {index}: {rect:?}"
+            );
+        }
+    }
+}
+
+/// The controls scenarios hover and click parts of the first `SHOWN` rows,
+/// which must be in the window to be hit, and the sections `controls/interact`
+/// opens stay short enough that its eight rows stay in it too.
+#[test]
+fn the_controls_scenarios_act_on_parts_that_are_in_the_window() {
+    let mut run = Run::new(Controls::new(100), MonospaceMeasurer);
+    run.frame([ControlsMsg::Tick]);
+    controls_parts_are_in_the_window(&run.context, SHOWN);
+    run.frame((0..8).map(|row| ControlsMsg::Open(row, true)));
+    controls_parts_are_in_the_window(&run.context, 8);
+}
+
+/// Enter on a section header opens it when the key is let go, so the scenario
+/// that presses Enter there must let go of it.
+#[test]
+fn the_controls_interaction_scenario_opens_a_section() {
+    let scenario = scenarios()
+        .into_iter()
+        .find(|scenario| scenario.name == "controls/interact")
+        .expect("the scenario");
+    let mut built = (scenario.build)();
+    assert!(!built.describe().contains("expanded: Some(true)"));
+    // The header is the fourth step.
+    for _ in 0..4 {
+        built.step();
+    }
+    assert!(built.describe().contains("expanded: Some(true)"));
 }
 
 struct Wall {

@@ -2,8 +2,9 @@
 //! the applications and steps of the other modules.
 
 use crate::apps::{
-    Article, Change, Form, FormMsg, List, ListMsg, NODES, Outline, OutlineMsg, Picker, ROWS, SHOWN,
-    Source, SourceMsg, Table, TableMsg, Wall, WallMsg, part,
+    Article, Change, Controls, ControlsMsg, Form, FormMsg, List, ListMsg, NODES, Outline,
+    OutlineMsg, Picker, ROWS, SHOWN, Source, SourceMsg, Table, TableMsg, Wall, WallMsg,
+    controls_part, part,
 };
 use crate::harness::{Step, WINDOW, frames, text_system};
 use crate::steps::{Paint, Paints, Photo, Shapes, Visit};
@@ -36,6 +37,7 @@ pub fn scenarios() -> Vec<Scenario> {
     [
         form_frames(),
         form_input(),
+        controls_frames(),
         applications(),
         lists(),
         rendering(),
@@ -178,6 +180,67 @@ fn form_input() -> Vec<Scenario> {
                         run.frame([]);
                     },
                 )
+            },
+        },
+    ]
+}
+
+/// The settings page: a switch, radio buttons, a progress bar, a spinner and
+/// a collapsible section in each row, declared, hovered and used.
+fn controls_frames() -> Vec<Scenario> {
+    vec![
+        Scenario {
+            name: "controls/redeclare",
+            about: "100 rows of a switch, radios, progress, spinner and section declared again, found unchanged",
+            build: || {
+                frames(Controls::new(100), MonospaceMeasurer, |run| {
+                    run.frame([ControlsMsg::Tick]);
+                })
+            },
+        },
+        Scenario {
+            name: "controls/hover",
+            about: "the pointer moves to the next part of a row, then of the next row: a hit test and two repaints",
+            build: || {
+                let mut at = 0usize;
+                frames(Controls::new(100), MonospaceMeasurer, move |run| {
+                    at += 1;
+                    let over = controls_part(&run.context, at / 8 % SHOWN, at % 8);
+                    run.context.event(Event::pointer_moved(Point {
+                        x: over.x + over.width / 2.0,
+                        y: over.y + over.height / 2.0,
+                    }));
+                    run.frame([]);
+                })
+            },
+        },
+        Scenario {
+            name: "controls/interact",
+            about: "a switch and a radio clicked, ArrowDown in the radios, Enter on a section header, Tab",
+            build: || {
+                let mut at = 0usize;
+                frames(Controls::new(100), MonospaceMeasurer, move |run| {
+                    let row = at / 5 % 8;
+                    let handled = match at % 5 {
+                        0 => run.click(controls_part(&run.context, row, 1)),
+                        1 => run.click(controls_part(&run.context, row, 2 + row % 3)),
+                        2 => run.key(Key::ArrowDown),
+                        3 => {
+                            let header = run
+                                .context
+                                .find(&["controls", &row.to_string(), "section", "$header"])
+                                .expect("the section header");
+                            // The section opens when the key is let go.
+                            run.context.action(header, Action::Focus)
+                                && run.key(Key::Enter)
+                                && run.context.event(Event::KeyUp(Key::Enter))
+                        }
+                        _ => run.key(Key::Tab),
+                    };
+                    debug_assert!(handled, "step {at}: the input reached no widget");
+                    at += 1;
+                    run.frame([]);
+                })
             },
         },
     ]
