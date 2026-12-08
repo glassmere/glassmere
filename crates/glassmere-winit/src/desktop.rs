@@ -135,6 +135,20 @@ fn window_options(main: &AppOptions, request: glassmere_core::WindowRequest) -> 
     }
 }
 
+/// Whether the failure of a window ends the application: only the main
+/// window's does, and its error is what `run` returns. Any other window's is
+/// reported and the window closes alone.
+fn ends_application(run_error: &mut Option<RunError>, key: WindowKey, error: RunError) -> bool {
+    if key == MAIN_KEY {
+        *run_error = Some(error);
+        return true;
+    }
+    crate::report(format_args!(
+        "glassmere: a window was closed after an error: {error}"
+    ));
+    false
+}
+
 /// A raster image as winit's window icon, which takes straight alpha.
 fn window_icon(image: &glassmere_scene::Image) -> Option<winit::window::Icon> {
     let (width, height, pixels) = image.pixels()?;
@@ -972,8 +986,7 @@ impl Desktop {
                     }
                 }
                 if let Err(error) = app.load_stylesheet() {
-                    self.error = Some(RunError::Stylesheet(error));
-                    event_loop.exit();
+                    self.window_failed(event_loop, key, RunError::Stylesheet(error));
                     return false;
                 }
                 // GLASSMERE_INSPECT opens the inspector immediately, for smoke
@@ -982,6 +995,10 @@ impl Desktop {
                     app.options.devtools && std::env::var_os("GLASSMERE_INSPECT").is_some();
                 if app.options.decorations {
                     app.show_settled(event_loop);
+                    if let Some(error) = app.error.take() {
+                        self.window_failed(event_loop, key, error);
+                        return false;
+                    }
                 }
                 self.windows.insert(key, app);
                 if let Some(owner) = owner {
@@ -991,20 +1008,32 @@ impl Desktop {
                 true
             }
             Err(error) => {
-                self.error = Some(error);
-                event_loop.exit();
+                self.window_failed(event_loop, key, error);
                 false
             }
         }
     }
 
+    /// A window failed to open or to draw a frame. The main window's error
+    /// ends the application; another window is closed alone, and the
+    /// application hears of it as of any window closed from outside.
+    fn window_failed(&mut self, event_loop: &ActiveEventLoop, key: WindowKey, error: RunError) {
+        if ends_application(&mut self.error, key, error) {
+            event_loop.exit();
+        } else if let Some(app) = self.windows.get_mut(&key) {
+            app.close_requested = true;
+        }
+    }
+
     fn finish(&mut self, event_loop: &ActiveEventLoop) {
         self.apply_app_requests(event_loop);
-        for app in self.windows.values_mut() {
-            if let Some(error) = app.error.take() {
-                self.error = Some(error);
-                event_loop.exit();
-            }
+        let failed: Vec<_> = self
+            .windows
+            .iter_mut()
+            .filter_map(|(key, app)| app.error.take().map(|error| (*key, error)))
+            .collect();
+        for (key, error) in failed {
+            self.window_failed(event_loop, key, error);
         }
         self.ask_to_close();
         for app in self.windows.values().filter(|app| app.close_requested) {
@@ -1114,6 +1143,8 @@ impl Desktop {
             };
             if self.open(event_loop, key, options, view, owner) {
                 self.app_windows.insert(window, key);
+            } else if let Some(hosting) = self.hosting.as_mut() {
+                hosting.closed(window, false);
             }
         }
     }
@@ -1349,9 +1380,10 @@ impl ApplicationHandler<UserEvent> for Desktop {
             match self.attach(event_loop, &options, None) {
                 Ok(state) => self.windows.get_mut(&key).unwrap().state = Some(state),
                 Err(error) => {
-                    self.error = Some(error);
-                    event_loop.exit();
-                    return;
+                    self.window_failed(event_loop, key, error);
+                    if key == MAIN_KEY {
+                        return;
+                    }
                 }
             }
         }

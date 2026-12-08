@@ -240,6 +240,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The `bench` example, which makes the table of `docs/performance.md`, moved from `glassmere-core` to `glassmere-bench` (`cargo run -p glassmere-bench --example bench --release`) and runs on the benchmark crate's table, outline, source and wall apps, which it had written a second time; its phases and counters are the same. It warns on a debug build.
 - `LiveMarkup` says so over the view when its file is not UTF-8 text (a UTF-16 save from Notepad or PowerShell), and keeps the last good version; it showed nothing new and no message.
 - Closing the main window with `Effects::close_window` saves its `AppOptions::window_state`, as closing it by hand does; it lost the window's place and size.
+- A window the application opened that fails to open or to draw a frame (a stylesheet that does not parse, a surface that cannot be made, a frame that cannot be presented) is closed alone and reported, and the application is told as for any window closed from outside (`App::window_closed`); it no longer ends every window. The main window's error still ends `run` with its `RunError`.
 
 ## [0.1.9] - 2026-11-29
 
