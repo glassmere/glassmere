@@ -115,10 +115,19 @@ for package in metadata["packages"]:
 # Dependabot opens its pull requests against `target-branch`, and a branch that
 # is gone (a release that was merged) stops it without a word. Skipped without
 # a network or an `origin`.
-heads = subprocess.run(
-    ["git", "ls-remote", "--heads", "origin"], cwd=root, capture_output=True, text=True
-)
-if heads.returncode == 0:
+try:
+    heads = subprocess.run(
+        ["git", "ls-remote", "--heads", "origin"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+except subprocess.TimeoutExpired:
+    heads = None
+if heads is None or heads.returncode != 0:
+    print("skipped: Dependabot target branches (origin could not be read)")
+else:
     existing = {line.split("refs/heads/", 1)[1] for line in heads.stdout.splitlines()}
     configuration = (root / ".github/dependabot.yml").read_text(encoding="utf-8")
     for branch in sorted(set(re.findall(r"^\s*target-branch:\s*(\S+)", configuration, re.M))):

@@ -91,6 +91,15 @@ To make an exception, put `#[expect(clippy::lint_name, reason = "why")]` on the 
 
 A mistake a caller can make is a typed error, or, in a view or a `Context` call, a misuse that panics in debug builds and records a diagnostic in release ([docs/api-stability.md](docs/api-stability.md)). `.unwrap()` and `.expect(..)` are for an invariant the code has just established, and `expect` names it, as in `.expect("a tracking frame")`. No lint gates `unwrap`, `expect`, indexing or `as` casts; `cast_lossless` is on, so a widening conversion is written with `From` or `into`.
 
+## Tests
+
+- One test: `cargo test -p <crate> --test <file> <name>`. CI runs `cargo test --workspace --all-targets --all-features --locked`.
+- An application's behaviour is tested with `glassmere_testing::Harness`, which runs the real frame loop with no window, finds nodes by label or role and sends input.
+- The kernel and the widgets are tested without the harness, which depends on both: tests drive a `Context` through `crates/glassmere-core/tests/support/mod.rs` (`Driven`, `Host`, `act`, `center`, `key`, `bounds`). The widgets' tests include that file with `#[path]`. A helper that a second test file needs goes there.
+- A snapshot (`assert_snapshot`, the API record, the CPU gallery) is accepted with `UPDATE_SNAPSHOTS=1`; read the diff before committing it.
+- The GPU tests are `#[ignore]`d because they need an adapter: `cargo test -p glassmere-render-wgpu --test gpu -- --ignored --test-threads=1`, which CI's `gpu` job runs.
+- A test finds files through `env!("CARGO_MANIFEST_DIR")`, not the working directory, and deletes what it leaves in the temp directory, passed or failed.
+
 ## Commit messages
 
 ```

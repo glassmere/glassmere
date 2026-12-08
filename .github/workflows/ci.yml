@@ -69,7 +69,9 @@ jobs:
       - name: Each feature of glassmere alone
         if: runner.os == 'Linux'
         run: |
-          for feature in $(sed -n '/^\[features\]/,/^\[dependencies\]/s/^\([a-z0-9-]*\) = .*/\1/p' crates/glassmere/Cargo.toml | grep -vx default); do
+          features=$(sed -n '/^\[features\]/,/^\[dependencies\]/s/^\([a-z0-9_-]*\) = .*/\1/p' crates/glassmere/Cargo.toml | grep -vx default)
+          test -n "$features"
+          for feature in $features; do
             cargo check -p glassmere --no-default-features --features "$feature" --locked
           done
       - name: Each crate without its default features
@@ -179,7 +181,7 @@ jobs:
         with:
           toolchain: stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      - run: cargo test --release -p glassmere-core -p glassmere-markup -p glassmere-testing -p glassmere-image -p glassmere-devtools --locked
+      - run: cargo test --release -p glassmere-core -p glassmere-widgets -p glassmere-markup -p glassmere-testing -p glassmere-image -p glassmere-devtools --locked
 
   # The GPU tests are ignored because they need an adapter; Mesa's software
   # Vulkan driver (lavapipe) is one. A missing adapter fails them.

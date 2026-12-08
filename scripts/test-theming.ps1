@@ -1,10 +1,13 @@
 param([string]$Executable = 'target/release/examples/theming.exe')
 # Opens the theming example, switches themes through UI Automation, edits the
 # stylesheet on disk to exercise hot reload and saves screenshots under target/.
+# It fails when a theme button does not change the theme named in the window,
+# or when the stylesheet edit does not change what the window shows.
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 Add-Type -AssemblyName System.Drawing
+. (Join-Path $(if ($PSScriptRoot) { $PSScriptRoot } else { 'scripts' }) 'uia.ps1')
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
@@ -23,19 +26,6 @@ function Wait-Window([string]$Prefix) {
         Start-Sleep -Milliseconds 100
     }
     throw "Window not found: $Prefix"
-}
-function Wait-Element($Root, [string]$Name) {
-    $condition = New-Object System.Windows.Automation.PropertyCondition -ArgumentList @(
-        [System.Windows.Automation.AutomationElement]::NameProperty, $Name)
-    for ($attempt = 0; $attempt -lt 70; $attempt++) {
-        $element = $Root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
-        if ($null -ne $element) { return $element }
-        Start-Sleep -Milliseconds 100
-    }
-    throw "Accessible element not found: $Name"
-}
-function Invoke-Element($Element) {
-    ([System.Windows.Automation.InvokePattern]$Element.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)).Invoke()
 }
 function Save-Window($Window, [string]$Name) {
     $rectangle = $Window.Current.BoundingRectangle
@@ -63,6 +53,8 @@ try {
     Start-Sleep -Seconds 2
     Save-Window $window 'theming-initial'
     Invoke-Element (Wait-Element $window 'Light theme')
+    # The heading names the theme in use; the dot between the words is U+00B7.
+    $null = Wait-Element $window "Theming $([char]0x00B7) light theme"
     Start-Sleep -Seconds 1
     Save-Window $window 'theming-light'
     # Hot reload: retint the primary class and the accent token, then restore.
@@ -70,7 +62,11 @@ try {
     [System.IO.File]::WriteAllText($stylesheet, $edited)
     Start-Sleep -Seconds 2
     Save-Window $window 'theming-reloaded'
+    if ((Get-FileHash -LiteralPath 'target/theming-light.png').Hash -eq (Get-FileHash -LiteralPath 'target/theming-reloaded.png').Hash) {
+        throw 'The stylesheet edit did not change the window: hot reload failed'
+    }
     Invoke-Element (Wait-Element $window 'Dark theme')
+    $null = Wait-Element $window "Theming $([char]0x00B7) dark theme"
     Start-Sleep -Seconds 1
     Save-Window $window 'theming-dark-reloaded'
     Write-Output 'THEMING_OK'
