@@ -86,9 +86,9 @@ glassmere-markup = { workspace = true, optional = true }
 [dev-dependencies]
 glassmere-testing.workspace = true
 # Reads the crates' own sources for the public-surface snapshot.
-syn = { version = "3.0", features = ["full", "parsing", "printing"] }
-quote = "1.0"
-proc-macro2 = "1.0"
+syn = { workspace = true, default-features = true, features = ["full"] }
+quote = { workspace = true, default-features = true }
+proc-macro2 = { workspace = true, default-features = true }
 
 # The README and snippet tests run what the documentation shows, and the
 # documentation shows the default features, so they are built only with the

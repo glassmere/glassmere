@@ -1,0 +1,2 @@
+# A package built before is not part of the next one.
+*.vsix

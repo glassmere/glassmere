@@ -3,16 +3,15 @@
     reason = "a test ignores a send that fails only when the receiver is gone"
 )]
 use glassmere_core::{
-    Action, App, Button, Component, Effects, Event, Key, MessageSender, Style, TextEdit, TextInput,
-    Ui,
+    Action, App, Button, Component, Easing, Effects, Event, Key, Label, MessageSender, Style,
+    TextEdit, TextInput, Transition, Ui,
 };
-use glassmere_scene::Size;
+use glassmere_scene::{Color, Size};
 use glassmere_testing::Harness;
 use glassmere_widgets::UiWidgets;
 use std::cell::Cell;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::sync::mpsc::{Sender, channel};
+use std::time::Duration;
 
 #[derive(Clone, Debug, PartialEq)]
 enum Msg {
@@ -193,7 +192,9 @@ enum Pipe {
 #[derive(Default)]
 struct Pipes {
     sender: Option<MessageSender<String>>,
-    finished: Arc<AtomicBool>,
+    /// Told by the job once it has sent, so a test can wait for that without
+    /// running the batch that drains it.
+    sent: Option<Sender<()>>,
     messages: Vec<Pipe>,
 }
 
@@ -206,12 +207,14 @@ impl App for Pipes {
 
     fn update(&mut self, message: Pipe, effects: &mut Effects<'_, Pipe>) {
         if message == Pipe::Start {
-            let finished = self.finished.clone();
+            let sent = self.sent.clone();
             let _ = effects.spawn(
                 "job",
                 move |sender| {
                     let _ = sender.send("spawned".to_owned());
-                    finished.store(true, Ordering::Release);
+                    if let Some(sent) = sent {
+                        let _ = sent.send(());
+                    }
                 },
                 Pipe::Spawned,
             );
@@ -227,19 +230,19 @@ impl App for Pipes {
 
 #[test]
 fn spawned_and_channel_messages_arrive_after_the_input_of_their_batch() {
-    let mut harness = Harness::app(Size::new(400.0, 300.0), Pipes::default());
+    let (sent, job_sent) = channel();
+    let pipes = Pipes {
+        sent: Some(sent),
+        ..Pipes::default()
+    };
+    let mut harness = Harness::app(Size::new(400.0, 300.0), pipes);
     harness.click(harness.by_label("Start"));
     // The job's result is only drained by the next batch, never the one that
     // started it, so this is the same whether or not the job has finished.
     assert_eq!(harness.state().messages, [Pipe::Start]);
-    let started = Instant::now();
-    while !harness.state().finished.load(Ordering::Acquire) {
-        assert!(
-            started.elapsed() < Duration::from_secs(10),
-            "the job never ran"
-        );
-        std::thread::sleep(Duration::from_millis(1));
-    }
+    job_sent
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the job ran");
     let sender = harness.state().sender.as_ref().expect("opened in init");
     sender.try_send("channel".to_owned()).expect("room");
     harness.click(harness.by_label("Target"));
@@ -327,4 +330,130 @@ fn a_component_effect_result_reaches_the_parent_as_the_parent_message() {
         ]
     );
     assert_eq!(harness.state().fetch.loaded.as_deref(), Some("data"));
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum Hop {
+    Go,
+    Job(u32),
+    Heard(String),
+}
+
+/// Starts a job whose result starts the next job, three in all, and opens a
+/// channel.
+#[derive(Default)]
+struct Relay {
+    sender: Option<MessageSender<String>>,
+    heard: Vec<Hop>,
+}
+
+impl App for Relay {
+    type Message = Hop;
+
+    fn init(&mut self, effects: &mut Effects<'_, Hop>) {
+        self.sender = Some(effects.channel(4, Hop::Heard));
+    }
+
+    fn update(&mut self, message: Hop, effects: &mut Effects<'_, Hop>) {
+        let next = match &message {
+            Hop::Go => Some(1),
+            Hop::Job(done) if *done < 3 => Some(done + 1),
+            _ => None,
+        };
+        if let Some(number) = next {
+            let _ = effects.spawn(
+                format!("hop-{number}"),
+                move |out| {
+                    let _ = out.send(number);
+                },
+                Hop::Job,
+            );
+        }
+        self.heard.push(message);
+    }
+
+    fn view(&self, ui: &mut Ui<'_, Hop>) {
+        ui.button(Button::new("Go").on_click(Hop::Go));
+    }
+}
+
+#[test]
+fn settle_waits_for_jobs_that_start_jobs_and_for_what_a_channel_holds() {
+    let mut harness = Harness::app(Size::new(400.0, 300.0), Relay::default());
+    harness.click(harness.by_label("Go"));
+    let sender = harness.state().sender.as_ref().expect("opened in init");
+    sender.try_send("hello".to_owned()).expect("room");
+    harness.settle();
+    let heard = &harness.state().heard;
+    assert_eq!(heard.first(), Some(&Hop::Go));
+    assert!(heard.contains(&Hop::Heard("hello".to_owned())));
+    // Which of the channel's value and the first job's result comes first
+    // depends on when the job ran; the jobs come in their order.
+    let jobs: Vec<_> = heard
+        .iter()
+        .filter(|hop| matches!(hop, Hop::Job(_)))
+        .collect();
+    assert_eq!(jobs, [&Hop::Job(1), &Hop::Job(2), &Hop::Job(3)]);
+}
+
+#[derive(Clone)]
+struct Toggle;
+
+#[derive(Default)]
+struct Fade {
+    blue: bool,
+}
+
+impl App for Fade {
+    type Message = Toggle;
+
+    fn update(&mut self, _: Toggle, _: &mut Effects<'_, Toggle>) {
+        self.blue = !self.blue;
+    }
+
+    fn view(&self, ui: &mut Ui<'_, Toggle>) {
+        let color = if self.blue {
+            Color(0, 0, 200, 255)
+        } else {
+            Color(200, 0, 0, 255)
+        };
+        ui.label(
+            Label::new("x").style(
+                Style::default()
+                    .background(color)
+                    .transition(Transition::new(100).easing(Easing::Linear)),
+            ),
+        );
+    }
+}
+
+#[test]
+fn settle_takes_an_animation_to_its_end_on_the_harness_clock() {
+    let mut harness = Harness::app(Size::new(200.0, 100.0), Fade::default());
+    harness.send(Toggle);
+    assert!(harness.context().animating());
+    assert!(!harness.snapshot_scene().contains("#0000c8"));
+    harness.settle();
+    assert!(!harness.context().animating());
+    assert!(harness.snapshot_scene().contains("#0000c8"));
+    assert!(harness.context().now() >= Duration::from_millis(100));
+}
+
+/// Asks for another frame every time it declares.
+struct Spinner;
+
+impl App for Spinner {
+    type Message = ();
+
+    fn update(&mut self, _: (), _: &mut Effects<'_, ()>) {}
+
+    fn view(&self, ui: &mut Ui<'_, ()>) {
+        ui.request_redraw();
+    }
+}
+
+#[test]
+#[should_panic(expected = "still animating after 1000 frames")]
+fn settle_names_what_it_gave_up_on() {
+    Harness::app(Size::new(200.0, 100.0), Spinner).settle();
 }

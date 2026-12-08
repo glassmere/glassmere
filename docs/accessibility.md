@@ -72,7 +72,7 @@ harness.action(harness.by_label("Save"), Action::Activate);
 harness.run(); // an action is handled by the next batch
 ```
 
-`snapshot_accessibility` prints the whole tree with roles, names, values, numbers, checked, selected and expanded states and what has focus, which is what a snapshot test should assert on rather than pixels. `by_label` finds a node the way assistive technology would, so a test that cannot find a control is a control a screen reader cannot find either.
+`snapshot_accessibility` prints the whole tree with roles, names, values, numbers, checked, selected and expanded states, live regions, descriptions, the invalid, required and modal marks, the place in a list, grid or tree, drag state, a text selection and what has focus, which is what a snapshot test should assert on rather than pixels. `by_label` finds a node the way assistive technology would, so a test that cannot find a control is a control a screen reader cannot find either.
 
 `Action` is the platform's vocabulary: `Focus`, `Activate`, `Increment`, `Decrement`, `Expand`, `Collapse`, `SetText`, `SetNumber`, `SetSelection`, `ScrollBy`, `ScrollTo`, `ScrollByX`, `ScrollToX`, `ScrollIntoView`, `StartDrag`, `Drop`. It is how assistive technology drives the window and how the tests do.
 

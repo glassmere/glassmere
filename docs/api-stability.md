@@ -37,12 +37,17 @@ Whether an addition breaks an application depends on how the application uses th
 
 - An enum marked `#[non_exhaustive]` can gain a variant in any release. A `match` on it needs a `_` arm. Closed sets stay exhaustive and gain a variant only in a minor version. In `glassmere` (core): `Axis`, `Cursor`, `Direction`, `Granularity`, `Live`, `MessageArg` (which every message catalog has to format in full), `Motion`, `ResizeEdge`, `RichGranularity`, `SortDirection`, `SwipeDirection`, `TextDecoration`, `TextOverflow`, `TooltipPlacement` and `Weekday`. Besides these, `Affinity` and `TextAlign` in `glassmere-scene`, `ImageFilter` in `glassmere-embedded` and `Value` in `glassmere-markup`. The snapshot is the check: an enum in it without `#[non_exhaustive]` is closed.
 - A struct marked `#[non_exhaustive]` is one the framework fills in and the application reads: `FrameStats`, `NodeSnapshot`, `RenderStats`, `GestureResponse`, the error types and the like. It can gain a field in any release, and it cannot be built outside its crate.
+- A `#[non_exhaustive]` struct that the host builds is made with its `new`, which takes what has no default, and has its other public fields assigned: `RenderFrame` for `Renderer::render_cached`. It can gain a field in any release as long as `new` sets it to a default, and it cannot be built with a struct literal outside its crate.
 - A struct with public fields that implements `Default` is built with `..Default::default()`, or with `..` from another value of the same type: `Style`, `AppOptions`, the `*Options` structs, `Semantics`, `Stroke`, and the items the controls take, `Command`, `MenuItem`, `Tab`, `TreeItem` and `Toast`. It can gain a field in any release. A literal that names every field and has no `..` is not covered.
 - Any other struct with public fields, such as `Shadow` or `Gradient`, is a record written out in full. A new field in one is a breaking change and waits for a minor version. `Theme` is one: every token is a field. It has no `Default` and is not `#[non_exhaustive]`, because that would stop `..Theme::dark()` from compiling in an application. Start from `Theme::dark()`, `Theme::light()` or one of the high-contrast themes, change tokens with `..` or `Theme::set_token`, and a token added in a later minor version takes that theme's colour.
 
 ## Types of other crates
 
 A few signatures name types of crates the framework builds on: `wgpu` (`Renderer::new`, `Renderer::render` and `CustomDraw` take or carry its `Device`, `Queue`, `TextureFormat`, `TextureView` and `RenderPass`), `cosmic-text` (`glassmere-text` re-exports the whole crate as `glassmere_text::cosmic_text`) and `bitflags` (`Dirty` implements `bitflags::Flags`, and `Dirty::iter` returns its iterator). Those types follow their own crates' versions, not this one's, so a release that moves to a new major version of any of them is a breaking release here, as 0.2 was for wgpu 30.
+
+## Text the test harness prints
+
+The text of `Harness::snapshot_tree`, `snapshot_layout`, `snapshot_accessibility` and `snapshot_scene`, and the CSV header of `FrameRecord::CSV_HEADER`, are outside the signature snapshot, and a release may add to them: a field a node or a primitive did not show before, a column at the end of the header. A snapshot file that holds one changes then. Regenerate it with `UPDATE_SNAPSHOTS=1`, read the diff, and compare a CSV by column name, not by position. The changelog names such a change under Changed.
 
 ## Deprecation
 

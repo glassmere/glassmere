@@ -19,9 +19,28 @@ targets = [
 [advisories]
 version = 2
 yanked = "deny"
-# Only the crates the workspace names itself; one that a dependency pulls in
-# is not ours to replace, and a vulnerability in it still fails the check.
-unmaintained = "workspace"
+# Every advisory counts, also in a crate that a dependency pulls in. One that
+# cannot be fixed here is accepted below, with why and when to look at it
+# again; a new one fails the check, and the weekly run (weekly.yml) finds it.
+unmaintained = "all"
+unsound = "all"
+ignore = [
+    # Through syntect, which glassmere-syntax uses for the code editor.
+    { id = "RUSTSEC-2024-0320", reason = "yaml-rust is unmaintained; syntect's YAML loader needs it; review 2027-03" },
+    { id = "RUSTSEC-2025-0141", reason = "bincode 1 is unmaintained; syntect reads its packed syntax set with it; review 2027-03" },
+    # Through cosmic-text and fontdb, which glassmere-text shapes with.
+    { id = "RUSTSEC-2026-0192", reason = "ttf-parser is unmaintained; fontdb and owned_ttf_parser need it, and skrifa, the alternative, is for cosmic-text to adopt; review 2027-03" },
+    # Through glyphon, which glassmere-render-wgpu draws text with.
+    { id = "RUSTSEC-2026-0253", reason = "lru is unsound only when a key's Drop panics inside catch_unwind, and the cache is glyphon's; review 2027-03" },
+    # glassmere-winit uses `drag` on Windows and macOS only, and its GTK 3 backend
+    # is Linux only: no target in [graph] builds these (`cargo tree -i glib` is empty).
+    { id = "RUSTSEC-2024-0429", reason = "glib 0.18 is unsound in VariantStrIter; it comes with drag's GTK backend, which no supported target builds; review 2027-03" },
+    { id = "RUSTSEC-2024-0370", reason = "proc-macro-error is unmaintained; glib-macros and gtk3-macros, the same GTK chain, need it; review 2027-03" },
+    # Through zbus, the D-Bus of AccessKit's Linux adapter; Linux only.
+    { id = "RUSTSEC-2026-0370", reason = "zvariant is unmaintained; zbus needs it, and it is built on Linux only; review 2027-03" },
+    { id = "RUSTSEC-2026-0371", reason = "zbus_names is unmaintained; zbus needs it, and it is built on Linux only; review 2027-03" },
+    { id = "RUSTSEC-2026-0372", reason = "zvariant_derive is unmaintained; zvariant needs it, and it is built on Linux only; review 2027-03" },
+]
 
 [licenses]
 version = 2

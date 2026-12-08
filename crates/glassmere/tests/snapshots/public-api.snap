@@ -740,6 +740,7 @@ glassmere-core   fn AppDriver::has_messages(&self) -> bool #[must_use] [impl<M: 
 glassmere-core   fn AppDriver::invalidate(&mut self) [impl<M: Clone + 'static> AppDriver<M>]
 glassmere-core   fn AppDriver::launched_again<A: App<Message = M>>(&mut self, app: &mut A, launch: crate::Launch) #[cfg(feature = "std")] [impl<M: Clone + 'static> AppDriver<M>]
 glassmere-core   fn AppDriver::new(wake: impl Fn() -> bool + Send + Sync + 'static) -> Self [impl<M: Clone + 'static> AppDriver<M>]
+glassmere-core   fn AppDriver::pending_tasks(&self) -> usize #[cfg(feature = "std")] #[must_use] [impl<M: Clone + 'static> AppDriver<M>]
 glassmere-core   fn AppDriver::send(&mut self, message: M) [impl<M: Clone + 'static> AppDriver<M>]
 glassmere-core   fn AppDriver::take_windows(&mut self) -> (Vec<(WindowId, WindowRequest)>, Vec<WindowId>) [impl<M: Clone + 'static> AppDriver<M>]
 glassmere-core   fn AppDriver::window_closed<A: App<Message = M>>(&mut self, app: &mut A, window: WindowId) [impl<M: Clone + 'static> AppDriver<M>]
@@ -3119,7 +3120,7 @@ glassmere-scene   variant Cap::Square
 glassmere-scene   variant FillRule::EvenOdd
 glassmere-scene   variant FillRule::NonZero
 glassmere-scene   variant FontFamily::Monospace
-glassmere-scene   variant FontFamily::Named(String)
+glassmere-scene   variant FontFamily::Named(Arc<str>)
 glassmere-scene   variant FontFamily::SansSerif
 glassmere-scene   variant FontFamily::Serif
 glassmere-scene   variant Join::Bevel
@@ -3273,6 +3274,15 @@ glassmere-render-wgpu   field MemoryStats::layers: u64
 glassmere-render-wgpu   field MemoryStats::peak: u64
 glassmere-render-wgpu   field MemoryStats::profiling: u64
 glassmere-render-wgpu   field MemoryStats::total: u64
+glassmere-render-wgpu   field RenderFrame::clear: Color
+glassmere-render-wgpu   field RenderFrame::damage: &'a [Rect]
+glassmere-render-wgpu   field RenderFrame::device: &'a wgpu::Device
+glassmere-render-wgpu   field RenderFrame::physical_size: [u32; 2]
+glassmere-render-wgpu   field RenderFrame::queue: &'a wgpu::Queue
+glassmere-render-wgpu   field RenderFrame::scale: f32
+glassmere-render-wgpu   field RenderFrame::scene: &'a Scene
+glassmere-render-wgpu   field RenderFrame::scene_changed: bool
+glassmere-render-wgpu   field RenderFrame::target: &'a wgpu::TextureView
 glassmere-render-wgpu   field RenderStats::atlas_pages: usize
 glassmere-render-wgpu   field RenderStats::draw_calls: usize
 glassmere-render-wgpu   field RenderStats::frames: u64
@@ -3295,12 +3305,13 @@ glassmere-render-wgpu   field RenderStats::redrawn: u64
 glassmere-render-wgpu   field RenderStats::shadows: usize
 glassmere-render-wgpu   field RenderStats::text_batches: usize
 glassmere-render-wgpu   field RenderStats::text_renderer_allocations: u64
+glassmere-render-wgpu   fn RenderFrame::new(device: &'a wgpu::Device, queue: &'a wgpu::Queue, target: &'a wgpu::TextureView, physical_size: [u32; 2], scale: f32, scene: &'a Scene, clear: Color) -> Self #[must_use] [impl<'a> RenderFrame<'a>]
 glassmere-render-wgpu   fn Renderer::driver_memory(device: &wgpu::Device) -> Option<DriverMemory> #[must_use]
 glassmere-render-wgpu   fn Renderer::gpu_profile(&self) -> Option<&GpuProfile>
 glassmere-render-wgpu   fn Renderer::new(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self #[must_use]
 glassmere-render-wgpu   fn Renderer::profiling(&self) -> bool
 glassmere-render-wgpu   fn Renderer::render(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, target: &wgpu::TextureView, physical_size: [u32; 2], scale: f32, scene: &Scene, clear: Color) -> RenderResult<()>
-glassmere-render-wgpu   fn Renderer::render_cached(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, target: &wgpu::TextureView, physical_size: [u32; 2], scale: f32, scene: &Scene, clear: Color, scene_changed: bool, damage: &[Rect]) -> RenderResult<()>
+glassmere-render-wgpu   fn Renderer::render_cached(&mut self, frame: RenderFrame<'_>) -> RenderResult<()>
 glassmere-render-wgpu   fn Renderer::reset_peak(&mut self)
 glassmere-render-wgpu   fn Renderer::set_custom_draw(&mut self, id: u64, draw: Option<CustomDrawFn>)
 glassmere-render-wgpu   fn Renderer::set_image_budget(&mut self, bytes: u64)
@@ -3320,6 +3331,7 @@ glassmere-render-wgpu struct DriverMemory #[derive(Clone, Copy, Debug, Default, 
 glassmere-render-wgpu struct GpuPassTime #[derive(Clone, Debug, Eq, PartialEq)] #[non_exhaustive]
 glassmere-render-wgpu struct GpuProfile #[derive(Clone, Debug, Eq, PartialEq)] #[non_exhaustive]
 glassmere-render-wgpu struct MemoryStats #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)] #[non_exhaustive]
+glassmere-render-wgpu struct RenderFrame<'a> #[non_exhaustive]
 glassmere-render-wgpu struct RenderStats #[derive(Clone, Copy, Debug, Default)] #[non_exhaustive]
 glassmere-render-wgpu struct Renderer (private fields)
 glassmere-render-wgpu type CustomDrawFn = Box<dyn FnMut(CustomDraw<'_>)>
@@ -3441,16 +3453,19 @@ glassmere-winit use Mailbox = glassmere_core::Mailbox
 glassmere-winit use MessageSender = glassmere_core::MessageSender
 glassmere-winit use RunError = error::RunError
 glassmere-testing   fn Harness::action(&mut self, id: NodeId, action: Action) -> bool [impl<S> Harness<S>]
+glassmere-testing   fn Harness::advance(&mut self, by: Duration) -> FrameStats [impl<S> Harness<S>]
 glassmere-testing   fn Harness::app(size: Size, app: A) -> Self [impl<A: App> Harness<A>]
 glassmere-testing   fn Harness::app_mut(&mut self) -> &mut A [impl<A: App> Harness<A>]
-glassmere-testing   fn Harness::by_label(&self, label: &str) -> NodeId [impl<S> Harness<S>]
-glassmere-testing   fn Harness::click(&mut self, id: NodeId) -> FrameStats [impl<S> Harness<S>]
-glassmere-testing   fn Harness::click_with(&mut self, id: NodeId, button: PointerButton, modifiers: Modifiers) -> FrameStats [impl<S> Harness<S>]
+glassmere-testing   fn Harness::bounds(&self, id: NodeId) -> Rect #[track_caller] [impl<S> Harness<S>]
+glassmere-testing   fn Harness::by_label(&self, label: &str) -> NodeId #[track_caller] [impl<S> Harness<S>]
+glassmere-testing   fn Harness::center(&self, id: NodeId) -> Point #[track_caller] [impl<S> Harness<S>]
+glassmere-testing   fn Harness::click(&mut self, id: NodeId) -> FrameStats #[track_caller] [impl<S> Harness<S>]
+glassmere-testing   fn Harness::click_with(&mut self, id: NodeId, button: PointerButton, modifiers: Modifiers) -> FrameStats #[track_caller] [impl<S> Harness<S>]
 glassmere-testing   fn Harness::context(&self) -> &Context [impl<S> Harness<S>]
 glassmere-testing   fn Harness::event(&mut self, event: Event) -> bool [impl<S> Harness<S>]
-glassmere-testing   fn Harness::find(&self, path: &[&str]) -> NodeId [impl<S> Harness<S>]
+glassmere-testing   fn Harness::find(&self, path: &[&str]) -> NodeId #[track_caller] [impl<S> Harness<S>]
 glassmere-testing   fn Harness::focus(&mut self, id: NodeId) -> FrameStats [impl<S> Harness<S>]
-glassmere-testing   fn Harness::hover(&mut self, id: NodeId) -> FrameStats [impl<S> Harness<S>]
+glassmere-testing   fn Harness::hover(&mut self, id: NodeId) -> FrameStats #[track_caller] [impl<S> Harness<S>]
 glassmere-testing   fn Harness::path(&self, id: NodeId) -> String [impl<S> Harness<S>]
 glassmere-testing   fn Harness::press(&mut self, key: Key) -> FrameStats [impl<S> Harness<S>]
 glassmere-testing   fn Harness::press_shift(&mut self, key: Key) -> FrameStats [impl<S> Harness<S>]
@@ -3459,6 +3474,7 @@ glassmere-testing   fn Harness::resize(&mut self, size: Size) -> FrameStats [imp
 glassmere-testing   fn Harness::run(&mut self) -> FrameStats [impl<S> Harness<S>]
 glassmere-testing   fn Harness::send(&mut self, message: A::Message) -> FrameStats [impl<A: App> Harness<A>]
 glassmere-testing   fn Harness::set_now(&mut self, now: std::time::Duration) [impl<S> Harness<S>]
+glassmere-testing   fn Harness::settle(&mut self) -> FrameStats #[track_caller] [impl<A: App> Harness<A>]
 glassmere-testing   fn Harness::snapshot_accessibility(&self) -> String [impl<S> Harness<S>]
 glassmere-testing   fn Harness::snapshot_layout(&self) -> String [impl<S> Harness<S>]
 glassmere-testing   fn Harness::snapshot_scene(&self) -> String [impl<S> Harness<S>]
@@ -3466,7 +3482,7 @@ glassmere-testing   fn Harness::snapshot_tree(&self) -> String [impl<S> Harness<
 glassmere-testing   fn Harness::state(&self) -> &S [impl<S> Harness<S>]
 glassmere-testing   fn Harness::stats(&self) -> FrameStats [impl<S> Harness<S>]
 glassmere-testing   fn Harness::type_text(&mut self, text: &str) -> FrameStats [impl<S> Harness<S>]
-glassmere-testing fn assert_snapshot(dir: impl AsRef<Path>, name: &str, actual: &str)
+glassmere-testing fn assert_snapshot(dir: impl AsRef<Path>, name: &str, actual: &str) #[track_caller]
 glassmere-testing struct Harness<S> (private fields)
 glassmere-devtools   const FrameRecord::CSV_HEADER: &'static str
 glassmere-devtools   field EventRecord::description: String

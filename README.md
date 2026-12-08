@@ -77,7 +77,7 @@ Nothing here is a separate project to find and glue on.
 | Screenshots in CI | A CPU renderer that needs no graphics adapter, compared with the GPU renderer's output by tests that run where an adapter exists (`cargo test -p glassmere-render-cpu --test compare_gpu -- --ignored`). [`glassmere-render-cpu`](crates/glassmere-render-cpu) | [Renderers](docs/renderers.md) |
 | A small footprint | A `no_std` kernel and a framebuffer renderer for microcontroller displays. [`glassmere-embedded`](crates/glassmere-embedded) | [Embedded](docs/embedded.md) |
 
-`unsafe` is forbidden in every library crate of the workspace except [`glassmere-win32`](crates/glassmere-win32), which holds the Windows-only calls (a window procedure for the snap layouts flyout, the window frame's shadow, the system's animation setting and, with its `menu` feature, the menu bar) and is empty off Windows. Outside it the repository has `unsafe` in two places: the counting allocator in the test of `glassmere-allocations`, and the bump allocator of `examples/embedded-firmware`, which is not a workspace member.
+`unsafe` is forbidden in every library crate of the workspace except [`glassmere-win32`](crates/glassmere-win32), which holds the Windows-only calls (a window procedure for the snap layouts flyout, the window frame's shadow, the system's animation setting and, with its `menu` feature, the menu bar) and is empty off Windows. Outside it the repository has `unsafe` in two places: the counting allocator in the test of `glassmere-allocations`, and the bump allocator of `examples/embedded-firmware`, which keeps its own lint table.
 
 ## Get started
 

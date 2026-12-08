@@ -1,0 +1,54 @@
+name: Weekly
+
+# What a push cannot show: an advisory published against a dependency that did
+# not change, and a dependency release that breaks the build. GitHub runs a
+# schedule from the default branch only, so this does nothing until the file is
+# on `main`.
+
+on:
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # The same packages as in ci.yml.
+  LINUX_DEV_PACKAGES: >-
+    libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev
+    libx11-dev libxcursor-dev libxi-dev libxrandr-dev
+
+jobs:
+  # The advisories half of the `deny` job in ci.yml, with the tool pinned as
+  # there. `deny.toml` holds the policy and the advisories accepted for now.
+  advisories:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2
+        with:
+          tool: cargo-deny@0.22.3
+      - run: cargo deny --locked check advisories
+
+  # The tests on the newest release of every dependency that Cargo.toml allows,
+  # which is what an application that has no lock file for ours resolves to.
+  latest-dependencies:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: stable
+      - name: Linux packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y $LINUX_DEV_PACKAGES fonts-dejavu-core xvfb xauth mesa-vulkan-drivers
+      - run: cargo update
+      - run: cargo test --workspace --all-targets --all-features

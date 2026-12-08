@@ -4,6 +4,7 @@ on:
   push:
     branches: [main, 'release/**']
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -13,6 +14,9 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  # The toolchain of the jobs that run clippy, rustfmt and rustdoc with `-D warnings`, so that
+  # a new stable release cannot turn them red on its own. Bump it on purpose.
+  RUST_STABLE: 1.100.1
   LINUX_DEV_PACKAGES: >-
     libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev
     libx11-dev libxcursor-dev libxi-dev libxrandr-dev
@@ -24,11 +28,14 @@ jobs:
       matrix:
         os: [windows-latest, ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
         with:
-          toolchain: stable
+          toolchain: ${{ env.RUST_STABLE }}
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
@@ -46,10 +53,27 @@ jobs:
           sudo apt-get install -y $LINUX_DEV_PACKAGES fonts-dejavu-core xvfb xauth mesa-vulkan-drivers
 
       - run: cargo test --workspace --all-targets --all-features --locked
-      # `--all-targets` leaves out the doc tests.
-      - run: cargo test --workspace --doc --all-features --locked
+      # `--all-targets` leaves the examples in the documentation out.
+      - name: Documentation examples
+        if: runner.os == 'Linux'
+        run: cargo test --workspace --doc --all-features --locked
+      # The benchmark stops on a frame that declares when it should not, so a
+      # debug run keeps its scenarios from rotting; the numbers mean nothing here.
+      - name: Benchmark scenarios
+        if: runner.os == 'Linux'
+        run: cargo run -p glassmere-bench --example bench --locked
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       - run: cargo check -p glassmere --no-default-features --locked
+      # A feature that compiles only next to another one hides a missing
+      # `cfg` or a missing `dep:`; the names are read from the manifest.
+      - name: Each feature of glassmere alone
+        if: runner.os == 'Linux'
+        run: |
+          features=$(sed -n '/^\[features\]/,/^\[dependencies\]/s/^\([a-z0-9_-]*\) = .*/\1/p' crates/glassmere/Cargo.toml | grep -vx default)
+          test -n "$features"
+          for feature in $features; do
+            cargo check -p glassmere --no-default-features --features "$feature" --locked
+          done
       - name: Each crate without its default features
         if: runner.os == 'Linux'
         run: |
@@ -106,13 +130,16 @@ jobs:
 
   docs:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     env:
       RUSTDOCFLAGS: -D warnings
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
         with:
-          toolchain: stable
+          toolchain: ${{ env.RUST_STABLE }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: Linux packages
         run: |
@@ -122,8 +149,11 @@ jobs:
 
   msrv:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
         with:
           # Must match rust-version in Cargo.toml's [workspace.package].
@@ -136,25 +166,32 @@ jobs:
       - run: cargo check --workspace --all-features --locked
 
   # A misuse of the API panics only with debug assertions; a release build
-  # records a diagnostic and goes on. The kernel's tests hold in both.
+  # records a diagnostic and goes on. The tests of the crates named here hold in
+  # both. glassmere-winit also branches on `debug_assertions` (the inspector is
+  # off by default in a release build) and is left out: its release build needs
+  # wgpu and the Linux packages, too much for one assertion.
   release-tests:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
         with:
           toolchain: stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      - run: cargo test --release -p glassmere-core -p glassmere-widgets --locked
+      - run: cargo test --release -p glassmere-core -p glassmere-widgets -p glassmere-markup -p glassmere-testing -p glassmere-image -p glassmere-devtools --locked
 
   # The GPU tests are ignored because they need an adapter; Mesa's software
-  # Vulkan driver (lavapipe) is one. Not required yet: it becomes required
-  # once it has been seen green on lavapipe.
+  # Vulkan driver (lavapipe) is one. A missing adapter fails them.
   gpu:
     runs-on: ubuntu-latest
-    continue-on-error: true
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
         with:
           toolchain: stable
@@ -174,8 +211,11 @@ jobs:
   # Members with `publish = false` are skipped by the command itself.
   package:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
         with:
           toolchain: stable
@@ -185,8 +225,11 @@ jobs:
   # for every crate that is published.
   metadata:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
         with:
           toolchain: stable
@@ -195,11 +238,14 @@ jobs:
   # `cargo generate` renders templates/app; this builds and tests the result.
   template:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
         with:
-          toolchain: stable
+          toolchain: ${{ env.RUST_STABLE }}
           components: clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: Linux packages
@@ -212,11 +258,14 @@ jobs:
   # that the book itself builds, so that no include points at a missing file.
   book:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2
         with:
-          tool: mdbook
+          tool: mdbook@0.5.4
       - run: mdbook build book
 
   # Known vulnerabilities, licenses outside the allowed list, registries and
@@ -224,8 +273,11 @@ jobs:
   # advisory can fail a build that did not change, which is the point.
   deny:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2
         with:
           tool: cargo-deny@0.22.3

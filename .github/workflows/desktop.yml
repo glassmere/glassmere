@@ -20,6 +20,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # A workflow file that GitHub cannot parse is not run, and shows no check on
+  # a pull request, so this job lives here and not in ci.yml: a broken ci.yml
+  # must turn a check red, not make it vanish.
+  workflows:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: python3 scripts/check-workflows.py
+
   windows:
     runs-on: windows-latest
     timeout-minutes: 60
@@ -31,6 +43,8 @@ jobs:
       GLASSMERE_SYSTEM_MOTION: 'off'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
         with:
           toolchain: stable
