@@ -504,12 +504,14 @@ glassmere-core   field ScrollState::offset: f32
 glassmere-core   field ScrollState::offset_x: f32
 glassmere-core   field Selection::anchor: usize
 glassmere-core   field Selection::cursor: usize
+glassmere-core   field Semantics::busy: bool
 glassmere-core   field Semantics::checked: Option<bool>
 glassmere-core   field Semantics::disabled: bool
 glassmere-core   field Semantics::expanded: Option<bool>
 glassmere-core   field Semantics::focusable: bool
 glassmere-core   field Semantics::label: String
 glassmere-core   field Semantics::numeric: Option<NumericValue>
+glassmere-core   field Semantics::read_only: bool
 glassmere-core   field Semantics::role: Role
 glassmere-core   field Semantics::selected: Option<bool>
 glassmere-core   field Semantics::switch: bool
@@ -1828,6 +1830,7 @@ glassmere-core   variant Role::Grid
 glassmere-core   variant Role::Group
 glassmere-core   variant Role::Image
 glassmere-core   variant Role::Label
+glassmere-core   variant Role::Link
 glassmere-core   variant Role::ListBox
 glassmere-core   variant Role::Menu
 glassmere-core   variant Role::MenuButton
@@ -1835,6 +1838,7 @@ glassmere-core   variant Role::MenuItem
 glassmere-core   variant Role::MultilineTextInput
 glassmere-core   variant Role::Option
 glassmere-core   variant Role::PasswordInput
+glassmere-core   variant Role::ProgressBar
 glassmere-core   variant Role::Radio
 glassmere-core   variant Role::Row
 glassmere-core   variant Role::RowGroup

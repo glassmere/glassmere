@@ -81,7 +81,7 @@ pub(super) struct RichEditorState {
     /// Absolute caret rectangle, for the IME and paging.
     caret: Option<Rect>,
     cursor: Option<RichPosition>,
-    last_click: Option<(Duration, Point, u8)>,
+    last_click: Option<press_count::Press>,
     /// Column that consecutive vertical moves return to, in content pixels.
     goal_x: Option<f32>,
     /// Which neighbour the caret belongs to, at direction boundaries and
@@ -562,17 +562,13 @@ impl Context {
         self.set_rich_affinity(id, affinity);
         let now = self.now;
         let state = self.nodes.get_mut(&id)?.rich_editor.as_mut()?;
-        let count = match state.last_click {
-            Some((at, last, count))
-                if now.saturating_sub(at) < Duration::from_millis(400)
-                    && (last.x - point.x).abs() < 4.0
-                    && (last.y - point.y).abs() < 4.0 =>
-            {
-                count % 3 + 1
-            }
-            _ => 1,
-        };
-        state.last_click = Some((now, point, count));
+        let count = press_count::next(state.last_click, now, point, Some(id));
+        state.last_click = Some(press_count::Press {
+            when: now,
+            point,
+            node: Some(id),
+            count,
+        });
         self.focus_in_place(id);
         self.pointer.captured = Some(id);
         self.rich_op(
@@ -797,7 +793,7 @@ impl Context {
                     indent
                 };
                 // A reused layout takes the number and rules declared now.
-                if layout.preedit.is_none() {
+                if layout.preedit.is_none() && layout.view != *view {
                     layout.view = view.clone();
                 }
                 if index > 0 {
@@ -1049,7 +1045,7 @@ impl Context {
                 rule(range.clone(), 0.88, color);
             }
             if decorated.strikethrough {
-                rule(range, 0.55, color);
+                rule(range, rich_text::STRIKETHROUGH_AT, color);
             }
         }
         if let Some((at, len)) = layout.preedit {

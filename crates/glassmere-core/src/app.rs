@@ -695,6 +695,61 @@ impl<M: 'static> Effects<'_, M> {
     /// error on the `glassmere::diagnostics` target; a job the application
     /// must hear a failure from catches it and sends it.
     ///
+    /// ```
+    /// use glassmere_core::{App, AppDriver, Context, Effects, MonospaceMeasurer, Ui};
+    /// use glassmere_scene::Size;
+    /// use std::time::Duration;
+    ///
+    /// #[derive(Clone)]
+    /// enum Message {
+    ///     Load,
+    ///     Loaded(u32),
+    /// }
+    ///
+    /// #[derive(Default)]
+    /// struct Loader {
+    ///     value: Option<u32>,
+    /// }
+    ///
+    /// impl App for Loader {
+    ///     type Message = Message;
+    ///
+    ///     fn update(&mut self, message: Message, effects: &mut Effects<'_, Message>) {
+    ///         match message {
+    ///             // The job's answer arrives as `Loaded(42)`, in a later batch.
+    ///             Message::Load => {
+    ///                 let _ = effects.spawn(
+    ///                     "load",
+    ///                     |out| {
+    ///                         let _ = out.send_blocking(42);
+    ///                     },
+    ///                     Message::Loaded,
+    ///                 );
+    ///             }
+    ///             Message::Loaded(value) => self.value = Some(value),
+    ///         }
+    ///     }
+    ///
+    ///     fn view(&self, ui: &mut Ui<'_, Message>) {
+    ///         ui.label(format!("{:?}", self.value));
+    ///     }
+    /// }
+    ///
+    /// // A host runs a batch when the driver's wake-up asks it to; this one
+    /// // waits on a channel for the job to do so.
+    /// let (wake, woken) = std::sync::mpsc::channel();
+    /// let mut driver = AppDriver::new(move || wake.send(()).is_ok());
+    /// let (mut app, mut context) = (Loader::default(), Context::new());
+    /// let size = Size::new(200.0, 100.0);
+    /// driver.send(Message::Load);
+    /// driver.frame(&mut app, &mut context, size, &mut MonospaceMeasurer);
+    /// while app.value.is_none() {
+    ///     woken.recv_timeout(Duration::from_secs(10)).expect("the job woke the host");
+    ///     driver.frame(&mut app, &mut context, size, &mut MonospaceMeasurer);
+    /// }
+    /// assert_eq!(app.value, Some(42));
+    /// ```
+    ///
     /// # Panics
     ///
     /// Panics if the task table kept for the result type `T` holds another

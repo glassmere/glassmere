@@ -29,7 +29,7 @@ Then `cargo check` and look the compiler's message up in this table.
 | `no method named switch` (or `radio`, `progress`, `spinner`, `collapsible`, `checkbox`, `slider`, `range_slider`, `color_picker`, `color_button`, `calendar`, `date_picker`, `date_input`, `time_input`) `found for mutable reference &mut Ui`, with a note that `UiWidgets` is implemented but not in scope | [10](#10-widgets-are-methods-of-uiwidgets) |
 | `expected value, found struct variant Event::PointerDown` (or `PointerUp`, `PointerMoved`, `Scroll`), `no variant named PointerDownWithShift`, ``missing field `modifiers` in initializer of `Event` ``, `expected unit struct, unit variant or constant, found struct variant`, or `expected tuple struct or tuple variant, found struct variant UiEvent::PointerDown` | [12](#12-pointer-events-carry-the-button-and-the-modifiers) |
 | `mismatched types`, expected `Box<dyn Error>`, found `RunError`, or expected `String`, found `CoreError`, `ImageError` or `IcuError` | [11](#11-fallible-calls-return-error-types) |
-| `no field export_path on type InspectorModel`, or `field nodes of struct InspectorModel is private` | [13](#13-the-inspectors-model-keeps-its-node-list-private) |
+| `no field export_path on type InspectorModel`, or `field nodes of struct InspectorModel is private` | [15](#15-the-inspectors-model-keeps-its-node-list-private) |
 | Nothing: a test or a screenshot differs | [7](#7-behaviour-that-changed-without-an-error) |
 
 ## 1. `match` on an enum needs a `_` arm
@@ -83,7 +83,7 @@ TextStyle {
 | `AppOptions` | `min_size`, `max_size`, `pressable_cursor`, `stylesheet_text` |
 | `NumberOptions` | `field_style`, `stepper_style`, `steppers` |
 | `VirtualListOptions` | `fill` |
-| `Semantics` | `switch`, `checked`, `selected`, `expanded` |
+| `Semantics` | `switch`, `checked`, `selected`, `expanded`, `read_only`, `busy` |
 | `TextStyle` | `align`, `line_height`, `letter_spacing` |
 | `Style` | many, for margins, borders, wrapping, `z_index`, `hidden`, `cursor` and the like; see the changelog |
 | `CustomWidget` | `hole` |
@@ -214,6 +214,7 @@ WidgetBuilder::new(|input: &WidgetInput| CustomWidget {
 ```
 
 - **A switch is a switch to assistive technology.** `Ui::switch` is published to AccessKit with the role `Switch`, where it was `CheckBox`. `Role` is unchanged: a switch is still a `Role::Checkbox`, with `Semantics::switch` set.
+- **A link is a link and a progress bar is a progress bar to assistive technology.** `Ui::link` is `Role::Link`, where it was `Role::Button`, and `Ui::progress` and `Ui::spinner` are `Role::ProgressBar`, where they were `Role::Status`. A test that finds a link as a `Button` or a progress bar as a `Status` needs the new role, and stored `snapshot_accessibility` text changes the same way. A widget of your own with `Role::Link` is pressed like one with `Button`.
 - **A gradient whose start and end are the same point** paints its last stop on the GPU, as it already did on the CPU. The GPU used to paint the first.
 - **The focus ring of a rounded node** is a stroked rounded outline inside its box, drawn over its fill. A node with a gradient or a translucent background no longer loses it while focused.
 - **A refused edit in `Ui::data_grid` is painted in `theme.danger`**, with `theme.window` for the text, not in a fixed dark red.
@@ -324,7 +325,7 @@ let clicked = match heard {
 
 Nothing but the primary button presses, focuses or clicks a widget, as before. What changed is who hears the others: the winit host now sends the middle button, Back, Forward and the secondary button as presses and releases that reach event areas and widgets of your own (`Event::ContextMenu` follows the secondary release as it did). A handler that matched `PointerDown { .. }` or `PointerUp { .. }` without a button now reacts to a middle click, so give it `button: PointerButton::Primary`. `Event::Scroll { delta_x, delta_y }` is `Event::scroll(delta_x, delta_y)` or takes a `modifiers` field. `Harness::click_with(id, button, modifiers)` clicks with a button and modifiers in a test.
 
-## 13. The inspector's model keeps its node list private
+## 15. The inspector's model keeps its node list private
 
 `InspectorModel::nodes` is read through `InspectorModel::nodes()`, so that nothing can change the list out of step with the lookup behind `InspectorModel::node`. `InspectorModel::export_path`, a `String` that began with `failed: ` when the export failed, is `InspectorModel::export`, an `Option<ExportStatus>`: `Written(PathBuf)` or `Failed(String)`. A host or a test that reads or sets either changes; the inspector itself does not.
 

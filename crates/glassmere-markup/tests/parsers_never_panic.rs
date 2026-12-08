@@ -10,6 +10,11 @@
 //! prints an input that reproduces it; `GLASSMERE_FUZZ_ROUNDS` runs more
 //! rounds than CI does.
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::{Mutex, PoisonError};
+
+/// The panic hook is the process's, and the tests of this file run at once: each
+/// holds this while its own hook is set, so that none restores another's.
+static HOOK: Mutex<()> = Mutex::new(());
 
 /// A xorshift generator: deterministic, and enough to pick mutations.
 struct Rng(u64);
@@ -118,12 +123,14 @@ fn never_panics(name: &str, seeds: &[&str], tokens: &[&str], parse: impl Fn(&str
         let seed = seeds[round % seeds.len()];
         inputs.push(mutate(&mut rng, seed, tokens));
     }
+    let swap = HOOK.lock().unwrap_or_else(PoisonError::into_inner);
     let hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(|_| {}));
     let failed = inputs
         .iter()
         .find(|input| catch_unwind(AssertUnwindSafe(|| parse(input))).is_err());
     std::panic::set_hook(hook);
+    drop(swap);
     if let Some(input) = failed {
         panic!("the {name} parser panicked on {input:?}");
     }

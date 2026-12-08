@@ -269,7 +269,7 @@ impl App for Live {
 /// last version that parsed when a later one does not, and says what is wrong.
 #[test]
 fn live_markup() {
-    let path = Path::new("audit-r8-live.glass");
+    let path = Path::new("live.glass");
     let mut app = Live {
         view: LiveMarkup::new(path),
     };
@@ -298,7 +298,7 @@ fn live_markup() {
         .into_iter()
         .map(|node| node.semantics.label)
         .collect();
-    assert_eq!(labels[1], format!("audit-r8-live.glass: {error}"));
+    assert_eq!(labels[1], format!("live.glass: {error}"));
     assert_eq!(labels[2], "first");
 }
 
@@ -306,7 +306,7 @@ fn live_markup() {
 /// the line over it says why, until a UTF-8 save comes.
 #[test]
 fn live_markup_says_when_the_file_is_not_utf8() {
-    let path = Path::new("audit-r8-live-utf16.glass");
+    let path = Path::new("live-utf16.glass");
     let mut app = Live {
         view: LiveMarkup::new(path),
     };

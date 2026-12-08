@@ -133,6 +133,26 @@ fn movement_covers_graphemes_words_and_block_boundaries() {
 }
 
 #[test]
+fn an_indented_closing_fence_ends_a_code_block_like_an_indented_opening_one() {
+    let document = RichDocument::from_markdown("  ```\ncode\n  ```\nafter");
+    assert_eq!(
+        shape(&document),
+        [
+            (BlockKind::Code, "code".to_owned()),
+            (BlockKind::Paragraph, "after".to_owned()),
+        ]
+    );
+}
+
+#[test]
+fn a_code_block_with_indented_backtick_lines_round_trips() {
+    let code = "a\n  ```\n\t```\nb";
+    let document = RichDocument::from_blocks(vec![Block::new(BlockKind::Code, code)]);
+    let back = RichDocument::from_markdown(&document.to_markdown());
+    assert_eq!(shape(&back), [(BlockKind::Code, code.to_owned())]);
+}
+
+#[test]
 fn markdown_round_trips_blocks_marks_links_and_escapes() {
     let source = "# Title\n\nSome **bold *both*** and `code` with ~~gone~~, <u>under</u> and [a link](https://example.test/x).\n\n- first\n- second \\*literal\\*\n\n1. one\n2. two\n\n> quoted\n\n```\nfn main() {}\n\nlet x = *p;\n```\n";
     let document = RichDocument::from_markdown(source);
@@ -281,4 +301,43 @@ fn inserting_nothing_over_a_selection_deletes_it_as_one_step() {
     assert_eq!(document.plain_text(), "aef");
     assert!(document.undo());
     assert_eq!(document.plain_text(), "abcdef");
+}
+
+#[test]
+fn the_history_is_capped_in_bytes_and_still_undoes_and_redoes() {
+    let text = |n: u8| String::from(char::from(b'a' + n)).repeat(4 << 20);
+    let steps = 26;
+    let mut document = RichDocument::from_blocks(vec![Block::new(BlockKind::Paragraph, &text(0))]);
+    for n in 1..steps {
+        document.select_all();
+        document.insert_text(&text(n));
+    }
+    let kept = document.undo.len();
+    assert!(kept >= 2, "kept {kept}");
+    assert!(
+        document
+            .undo
+            .iter()
+            .map(|snapshot| snapshot.bytes)
+            .sum::<usize>()
+            <= HISTORY_BYTES
+    );
+    for _ in 0..kept {
+        assert!(document.undo());
+    }
+    assert!(!document.can_undo());
+    assert!(document.plain_text() == text(steps - 1 - kept as u8));
+    for _ in 0..kept {
+        assert!(document.redo());
+    }
+    assert!(document.plain_text() == text(steps - 1));
+}
+
+#[test]
+fn a_snapshot_counts_the_link_targets_of_its_runs() {
+    let target = "x".repeat(1 << 20);
+    let mut document = RichDocument::from_blocks(vec![Block::new(BlockKind::Paragraph, "a")]);
+    document.select_all();
+    document.set_link(Some(&target));
+    assert!(document.snapshot().bytes >= target.len());
 }

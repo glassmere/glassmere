@@ -79,6 +79,15 @@ All changes go through pull requests, including propagation merges.
 
 To make an exception, put `#[expect(clippy::lint_name, reason = "why")]` on the smallest item that needs it. `expect` fails the build once the lint no longer fires, so an exception cannot outlive its cause. Use `#[allow(..., reason = "...")]` only where the lint fires on some targets or compiler versions and not others. `glassmere-win32` and `glassmere-allocations` hold unsafe code and keep their own tables; copy a change to the clippy list into them.
 
+## Tests
+
+- One test: `cargo test -p <crate> --test <file> <name>`. CI runs `cargo test --workspace --all-targets --all-features --locked`.
+- An application's behaviour is tested with `glassmere_testing::Harness`, which runs the real frame loop with no window, finds nodes by label or role and sends input.
+- The kernel and the widgets are tested without the harness, which depends on both: tests drive a `Context` through `crates/glassmere-core/tests/support/mod.rs` (`Driven`, `Host`, `act`, `center`, `key`, `bounds`). The widgets' tests include that file with `#[path]`. A helper that a second test file needs goes there.
+- A snapshot (`assert_snapshot`, the API record, the CPU gallery) is accepted with `UPDATE_SNAPSHOTS=1`; read the diff before committing it.
+- The GPU tests are `#[ignore]`d because they need an adapter: `cargo test -p glassmere-render-wgpu --test gpu -- --ignored --test-threads=1`, which CI's `gpu` job runs.
+- A test finds files through `env!("CARGO_MANIFEST_DIR")`, not the working directory, and deletes what it leaves in the temp directory, passed or failed.
+
 ## Parser fuzzing
 
 `crates/glassmere-markup/tests/parsers_never_panic.rs` damages real inputs at random and feeds them to the parsers of the text formats read at run time; CI runs 3000 rounds per parser. `GLASSMERE_FUZZ_ROUNDS=200000 cargo test --release -p glassmere-markup --test parsers_never_panic` runs more. A failure prints the input that panicked: fix the parser and keep that input as a test beside it.

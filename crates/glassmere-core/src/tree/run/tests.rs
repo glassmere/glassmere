@@ -2,18 +2,12 @@
 
 use super::*;
 use crate::collections::FastSet;
+use crate::testing_rng::next_random;
 use crate::{CustomWidget, Effect, Label, MonospaceMeasurer};
 use alloc::vec;
 use glassmere_scene::Primitive;
 
 const SIZE: Size = Size::new(400.0, 4000.0);
-
-fn next_random(state: &mut u64) -> u64 {
-    *state ^= *state << 13;
-    *state ^= *state >> 7;
-    *state ^= *state << 17;
-    *state
-}
 
 /// A random number below `below`.
 fn below(state: &mut u64, below: usize) -> usize {

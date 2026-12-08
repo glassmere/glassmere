@@ -29,6 +29,9 @@ pub(super) struct DockDrag {
 const INDICATOR: f32 = 32.0;
 const FLOAT_SIZE: (f32, f32) = (360.0, 260.0);
 const WINDOW_SIZE: (f32, f32) = (640.0, 480.0);
+/// Where in a float the pointer holds it when a tab released over no
+/// indicator becomes one: near its top left, on its title.
+const FLOAT_GRAB: (f32, f32) = (40.0, 10.0);
 
 fn square(center: Point) -> Rect {
     Rect {
@@ -137,8 +140,8 @@ fn drop_loose(
     if area != DockArea::Main {
         return native.then_some((window.clone(), Rect::default()));
     }
-    let x = (point.x - bounds.x - 40.0).clamp(0.0, (bounds.width - FLOAT_SIZE.0).max(0.0));
-    let y = (point.y - bounds.y - 10.0).clamp(0.0, (bounds.height - FLOAT_SIZE.1).max(0.0));
+    let x = (point.x - bounds.x - FLOAT_GRAB.0).clamp(0.0, (bounds.width - FLOAT_SIZE.0).max(0.0));
+    let y = (point.y - bounds.y - FLOAT_GRAB.1).clamp(0.0, (bounds.height - FLOAT_SIZE.1).max(0.0));
     Some((
         DockTarget::Float {
             x,
@@ -186,7 +189,7 @@ impl Context {
         };
         self.nodes[&strip]
             .children_by_key
-            .get(&WidgetKey::Named("$menu".into()))
+            .get(&WidgetKey::named(STRIP_MENU))
             .copied()
             .filter(|menu| self.nodes[menu].enabled)
     }
@@ -253,7 +256,7 @@ impl Context {
             } => {
                 let drag = self.pointer.dock_drag.as_ref()?;
                 let (dx, dy) = (point.x - drag.start.x, point.y - drag.start.y);
-                if !drag.active && dx * dx + dy * dy < 36.0 {
+                if !drag.active && dx * dx + dy * dy < DRAG_SLOP * DRAG_SLOP {
                     return None;
                 }
                 let (group, target) = self.dock_target(drag.dock, *point);
