@@ -5,6 +5,7 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 Add-Type -AssemblyName System.Drawing
+. (Join-Path $PSScriptRoot 'uia.ps1')
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
@@ -23,19 +24,6 @@ function Wait-Window([string]$Prefix) {
         Start-Sleep -Milliseconds 100
     }
     throw "Window not found: $Prefix"
-}
-function Wait-Element($Root, [string]$Name) {
-    $condition = New-Object System.Windows.Automation.PropertyCondition -ArgumentList @(
-        [System.Windows.Automation.AutomationElement]::NameProperty, $Name)
-    for ($attempt = 0; $attempt -lt 70; $attempt++) {
-        $element = $Root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
-        if ($null -ne $element) { return $element }
-        Start-Sleep -Milliseconds 100
-    }
-    throw "Accessible element not found: $Name"
-}
-function Invoke-Element($Element) {
-    ([System.Windows.Automation.InvokePattern]$Element.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)).Invoke()
 }
 function Save-Window($Window, [string]$Name) {
     $rectangle = $Window.Current.BoundingRectangle

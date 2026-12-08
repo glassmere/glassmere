@@ -6,6 +6,7 @@ param([string]$Executable = 'target/debug/examples/titlebar.exe')
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
+. (Join-Path $PSScriptRoot 'uia.ps1')
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
@@ -26,17 +27,6 @@ function Move-Pointer([double]$X, [double]$Y) {
 }
 function Press-Pointer { [BarNative]::mouse_event($LEFTDOWN, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 90 }
 function Release-Pointer { [BarNative]::mouse_event($LEFTUP, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 250 }
-function Wait-Window([string]$Prefix) {
-    for ($attempt = 0; $attempt -lt 100; $attempt++) {
-        foreach ($window in [System.Windows.Automation.AutomationElement]::RootElement.FindAll(
-                [System.Windows.Automation.TreeScope]::Children,
-                [System.Windows.Automation.Condition]::TrueCondition)) {
-            if ($window.Current.Name.StartsWith($Prefix)) { return $window }
-        }
-        Start-Sleep -Milliseconds 100
-    }
-    throw "Window not found: $Prefix"
-}
 function Get-Rect($Window) { $Window.Current.BoundingRectangle }
 function Get-State($Window) {
     $pattern = $Window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern)

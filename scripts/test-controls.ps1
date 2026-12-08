@@ -2,6 +2,7 @@ param([string]$Executable = 'target/release/examples/controls.exe', [switch]$Scr
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
+. (Join-Path $PSScriptRoot 'uia.ps1')
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
@@ -25,9 +26,6 @@ function Wait-Element($Root, [string]$Name) {
     $Root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) |
         ForEach-Object { Write-Information "Child: $($_.Current.Name) $($_.Current.ControlType.ProgrammaticName)" -InformationAction Continue }
     throw "Accessible element not found: $Name"
-}
-function Invoke-Element($Element) {
-    ([System.Windows.Automation.InvokePattern]$Element.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)).Invoke()
 }
 function Focus-Element($Element) {
     for ($attempt = 0; $attempt -lt 30; $attempt++) {

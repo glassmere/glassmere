@@ -11,6 +11,7 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 Add-Type -AssemblyName System.Windows.Forms
+. (Join-Path $PSScriptRoot 'uia.ps1')
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
@@ -30,17 +31,6 @@ function Move-Pointer([double]$X, [double]$Y, [uint32]$Extra = 0) {
     $ny = [int](($Y * 65535) / ($height - 1))
     [DragNative]::mouse_event($MOVE -bor $ABSOLUTE -bor $Extra, $nx, $ny, 0, [UIntPtr]::Zero)
     Start-Sleep -Milliseconds 40
-}
-function Wait-Window([string]$Prefix) {
-    for ($attempt = 0; $attempt -lt 100; $attempt++) {
-        foreach ($window in [System.Windows.Automation.AutomationElement]::RootElement.FindAll(
-                [System.Windows.Automation.TreeScope]::Children,
-                [System.Windows.Automation.Condition]::TrueCondition)) {
-            if ($window.Current.Name.StartsWith($Prefix)) { return $window }
-        }
-        Start-Sleep -Milliseconds 100
-    }
-    throw "Window not found: $Prefix"
 }
 function Find-Element($Root, [string]$Name) {
     $condition = New-Object System.Windows.Automation.PropertyCondition -ArgumentList @(
