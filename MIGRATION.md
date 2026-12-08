@@ -29,6 +29,7 @@ Then `cargo check` and look the compiler's message up in this table.
 | `no method named switch` (or `radio`, `progress`, `spinner`, `collapsible`, `checkbox`, `slider`, `range_slider`, `color_picker`, `color_button`, `calendar`, `date_picker`, `date_input`, `time_input`) `found for mutable reference &mut Ui`, with a note that `UiWidgets` is implemented but not in scope | [10](#10-widgets-are-methods-of-uiwidgets) |
 | `expected value, found struct variant Event::PointerDown` (or `PointerUp`, `PointerMoved`, `Scroll`), `no variant named PointerDownWithShift`, ``missing field `modifiers` in initializer of `Event` ``, `expected unit struct, unit variant or constant, found struct variant`, or `expected tuple struct or tuple variant, found struct variant UiEvent::PointerDown` | [12](#12-pointer-events-carry-the-button-and-the-modifiers) |
 | `mismatched types`, expected `Box<dyn Error>`, found `RunError`, or expected `String`, found `CoreError`, `ImageError` or `IcuError` | [11](#11-fallible-calls-return-error-types) |
+| `mismatched types`, expected `Arc<str>`, found `String` (or `&str`) on `FontFamily::Named`, or expected `String`, found `Arc<str>` | [13](#13-a-named-font-family-is-an-arcstr) |
 | Nothing: a test or a screenshot differs | [7](#7-behaviour-that-changed-without-an-error) |
 
 ## 1. `match` on an enum needs a `_` arm
@@ -322,6 +323,21 @@ let clicked = match heard {
 ```
 
 Nothing but the primary button presses, focuses or clicks a widget, as before. What changed is who hears the others: the winit host now sends the middle button, Back, Forward and the secondary button as presses and releases that reach event areas and widgets of your own (`Event::ContextMenu` follows the secondary release as it did). A handler that matched `PointerDown { .. }` or `PointerUp { .. }` without a button now reacts to a middle click, so give it `button: PointerButton::Primary`. `Event::Scroll { delta_x, delta_y }` is `Event::scroll(delta_x, delta_y)` or takes a `modifiers` field. `Harness::click_with(id, button, modifiers)` clicks with a button and modifiers in a test.
+
+## 13. A named font family is an `Arc<str>`
+
+`FontFamily::Named` holds an `Arc<str>` where 0.1 had a `String`. Every element resolves its text properties from its parent's on each declaration, and a name that is shared costs a reference count there, where a `String` was allocated and copied for each element. `FontFamily::Named("Inter".into())`, `font-family: "Inter"` in a stylesheet and the `Theme::font_family` you copy from a theme compile as before. A name you build with `String::from`, `to_owned` or `format!` needs `.into()`, and one you read from a `match` is an `Arc<str>`: it is used where a `&str` is wanted as it was, and `to_string()` makes the `String` that you stored.
+
+```rust
+// 0.1.9: FontFamily::Named(name.to_owned())
+let family = FontFamily::Named(name.into());
+// 0.1.9: FontFamily::Named(name) => name.clone()
+let shown = match &family {
+    FontFamily::Named(name) => name.to_string(),
+    _ => String::from("a generic family"),
+};
+```
+
 ## What 0.2 left alone
 
 `Style::default()` still has a 12 px `gap` and a `shrink` of 0. The notes of 0.1.9 said that changing them waited for 0.2.0, and they were not changed: every row and column you wrote is laid out with them, and other values would have moved them all without a compile error. There is nothing to do. For a container that should behave as `display: flex` does in a browser, start from `Style::web()`, which has `gap` 0, `shrink` 1 and stretching `align_items`; [Coming from the web](docs/from-the-web.md) lists the other defaults that differ.

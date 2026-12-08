@@ -2826,7 +2826,7 @@ glassmere-scene   variant Cap::Square
 glassmere-scene   variant FillRule::EvenOdd
 glassmere-scene   variant FillRule::NonZero
 glassmere-scene   variant FontFamily::Monospace
-glassmere-scene   variant FontFamily::Named(String)
+glassmere-scene   variant FontFamily::Named(Arc<str>)
 glassmere-scene   variant FontFamily::SansSerif
 glassmere-scene   variant FontFamily::Serif
 glassmere-scene   variant Join::Bevel

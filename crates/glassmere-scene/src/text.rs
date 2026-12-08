@@ -12,6 +12,7 @@
 use crate::float::FloatExt as _;
 use crate::{Point, Rect, Size};
 use alloc::string::String;
+use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::ops::Range;
@@ -31,8 +32,9 @@ pub enum FontFamily {
     /// The system's default monospace face.
     Monospace,
     /// A family looked up by name. What is drawn when no such font is installed is
-    /// up to the shaper.
-    Named(String),
+    /// up to the shaper. Cloning it, which resolving the text of every element
+    /// does, shares the name rather than copying it.
+    Named(Arc<str>),
 }
 
 /// Whether a block of text is broken into lines to fit a width.

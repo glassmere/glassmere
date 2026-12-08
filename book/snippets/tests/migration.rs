@@ -8,9 +8,9 @@
 
 use glassmere::{
     App, AppOptions, Button, Cap, CellValue, Color, CoreError, CustomWidget, Dash, Effects, Event,
-    EventArea, Fill, FrameStats, Join, Key, Modifiers, Path, Point, PointerButton, Primitive, Role,
-    Semantics, Size, Stroke, Style, TextDocument, TextStyle, Transition, Ui, UiEvent,
-    WidgetBuilder,
+    EventArea, Fill, FontFamily, FrameStats, Join, Key, Modifiers, Path, Point, PointerButton,
+    Primitive, Role, Semantics, Size, Stroke, Style, TextDocument, TextStyle, Transition, Ui,
+    UiEvent, WidgetBuilder,
 };
 use glassmere_testing::Harness;
 
@@ -184,6 +184,19 @@ fn set_cell(_row: usize, _column: usize, _value: CellValue) -> Result<(), CoreEr
 }
 // ANCHOR_END: errors
 
+// ANCHOR: font_family
+fn font_family(name: &str) -> (FontFamily, String) {
+    // 0.1.9: FontFamily::Named(name.to_owned())
+    let family = FontFamily::Named(name.into());
+    // 0.1.9: FontFamily::Named(name) => name.clone()
+    let shown = match &family {
+        FontFamily::Named(name) => name.to_string(),
+        _ => String::from("a generic family"),
+    };
+    (family, shown)
+}
+// ANCHOR_END: font_family
+
 struct Nothing;
 
 impl App for Nothing {
@@ -219,6 +232,10 @@ fn the_snippets_do_what_the_guide_says() {
     harness.press(Key::Tab);
     let _ = EventArea::default();
 
+    assert_eq!(
+        font_family("Inter"),
+        (FontFamily::Named("Inter".into()), "Inter".to_owned())
+    );
     assert!(!messages().is_empty());
     assert_eq!(
         set_cell(0, 0, CellValue::Bool(true))
