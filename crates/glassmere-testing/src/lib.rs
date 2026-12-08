@@ -841,3 +841,154 @@ pub fn assert_snapshot(dir: impl AsRef<Path>, name: &str, actual: &str) {
         "snapshot {name} mismatch at line {line}:\n  expected: {old}\n  actual:   {new}\nset UPDATE_SNAPSHOTS=1 to accept the new output"
     );
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glassmere_scene::{Affine, Color, Dash, Image, Path, TextSpan, TextStyle};
+
+    fn at(x: f32, y: f32, width: f32, height: f32) -> Rect {
+        Rect {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+    const RED: Color = Color(255, 0, 0, 255);
+    const BLUE: Color = Color(0, 0, 255, 128);
+
+    fn triangle() -> Path {
+        let mut path = Path::new();
+        path.move_to(Point { x: 0.0, y: 0.0 })
+            .line_to(Point { x: 10.0, y: 0.0 })
+            .line_to(Point { x: 5.0, y: 8.0 })
+            .close();
+        path
+    }
+
+    #[test]
+    fn a_primitive_prints_on_one_line() {
+        let stop = |at, color| GradientStop { at, color };
+        let image = Image::from_rgba8(2, 3, vec![255; 24]).unwrap();
+        let cases = [
+            (
+                Primitive::Quad {
+                    rect: at(1.0, 2.0, 30.0, 40.0),
+                    color: RED,
+                    radius: 4.0,
+                },
+                "Quad 1.0,2.0 30.0×40.0 #ff0000 r=4.0",
+            ),
+            (
+                Primitive::Gradient {
+                    rect: at(0.0, 0.0, 8.0, 8.0),
+                    radius: 0.0,
+                    from: Point { x: 0.0, y: 0.0 },
+                    to: Point { x: 1.0, y: 1.0 },
+                    stops: vec![stop(0.0, RED), stop(1.0, BLUE)],
+                    radial: true,
+                },
+                "Gradient 0.0,0.0 8.0×8.0 r=0.0 radial 0.00,0.00..1.00,1.00 0.00:#ff0000 1.00:#0000ff80",
+            ),
+            (
+                Primitive::Shadow {
+                    rect: at(0.0, 0.0, 8.0, 8.0),
+                    radius: 2.0,
+                    color: BLUE,
+                    blur: 3.0,
+                    spread: 1.0,
+                    offset: Point { x: 1.0, y: 2.0 },
+                    inset: true,
+                },
+                "Shadow 0.0,0.0 8.0×8.0 r=2.0 #0000ff80 blur=3.0 spread=1.0 at=1.0,2.0 inset",
+            ),
+            (
+                Primitive::Custom {
+                    rect: at(0.0, 0.0, 8.0, 8.0),
+                    id: 7,
+                },
+                "Custom 0.0,0.0 8.0×8.0 #7",
+            ),
+            (
+                Primitive::Text {
+                    rect: at(0.0, 0.0, 80.0, 20.0),
+                    text: "hi".into(),
+                    font_size: 14.0,
+                    color: RED,
+                },
+                "Text 0.0,0.0 80.0×20.0 14.0 \"hi\" #ff0000",
+            ),
+            (
+                Primitive::StyledText {
+                    rect: at(0.0, 0.0, 80.0, 20.0),
+                    text: "hi".into(),
+                    style: TextStyle::default(),
+                    color: RED,
+                },
+                "StyledText 0.0,0.0 80.0×20.0 16.0 SansSerif \"hi\" #ff0000",
+            ),
+            (
+                Primitive::RichText {
+                    rect: at(0.0, 0.0, 80.0, 20.0),
+                    spans: vec![TextSpan::new("a"), TextSpan::new("b").weight(700)],
+                    style: TextStyle::default(),
+                    color: RED,
+                },
+                "RichText 0.0,0.0 80.0×20.0 16.0 SansSerif \"ab\" #ff0000",
+            ),
+            (
+                Primitive::Image {
+                    rect: at(0.0, 0.0, 4.0, 6.0),
+                    image,
+                    source: at(0.0, 0.0, 2.0, 3.0),
+                    tint: Some(BLUE),
+                    radius: 1.0,
+                },
+                "Image 0.0,0.0 4.0×6.0 2x3 source=0.0,0.0 2.0×3.0 r=1.0 tint=#0000ff80",
+            ),
+            (
+                Primitive::PushClip(at(1.0, 1.0, 5.0, 5.0)),
+                "PushClip 1.0,1.0 5.0×5.0",
+            ),
+            (Primitive::PopClip, "PopClip"),
+            (
+                Primitive::PushLayer {
+                    bounds: at(0.0, 0.0, 9.0, 9.0),
+                    opacity: 0.5,
+                    transform: Affine::IDENTITY,
+                },
+                "PushLayer 0.0,0.0 9.0×9.0 opacity=0.50 transform=[1.000 0.000 0.000 1.000 0.0 0.0]",
+            ),
+            (Primitive::PopLayer, "PopLayer"),
+        ];
+        for (primitive, line) in cases {
+            assert_eq!(describe(&primitive), line);
+        }
+    }
+
+    #[test]
+    fn a_path_prints_its_fill_and_stroke() {
+        let fill = Fill {
+            rule: FillRule::EvenOdd,
+            ..Fill::from(RED)
+        };
+        let stroke = Stroke {
+            width: 2.0,
+            color: BLUE,
+            join: Join::Round,
+            cap: Cap::Square,
+            dash: Some(Dash::new([4.0, 2.0])),
+            ..Stroke::default()
+        };
+        assert_eq!(
+            path_line(&triangle(), Some(&fill), Some(&stroke)),
+            "Path 0.0,0.0 10.0×8.0 segments=4 fill=#ff0000 even-odd \
+             stroke=2.0 #0000ff80 join=Round cap=Square dash=[4.0, 2.0]"
+        );
+        assert_eq!(
+            path_line(&triangle(), None, Some(&Stroke::default())),
+            "Path 0.0,0.0 10.0×8.0 segments=4 stroke=1.0 #000000"
+        );
+    }
+}
