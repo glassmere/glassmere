@@ -149,6 +149,7 @@ An entry marked (breaking) needs an edit in code that compiled against 0.1.9, an
 - A copy, cut or paste the system clipboard refuses logs a `tracing` warning, as a copy of an image or of text from an editor already did.
 - `FontFamily::Named` holds an `Arc<str>`, not a `String` (breaking), so that the family of the theme or of a style is shared, not copied, each time an element is declared and its text properties are resolved, which allocated for every element with a named family. `FontFamily::Named("Inter".into())` compiles as before; a name built from a `String` needs `.into()`, and one read back is an `Arc<str>`. See [MIGRATION.md](MIGRATION.md).
 - `Renderer::render_cached` takes one `RenderFrame` instead of nine arguments (breaking). `RenderFrame::new(device, queue, target, physical_size, scale, scene, clear)` is what `Renderer::render` takes, and its fields `scene_changed` (the old `bool`, `true` unless set) and `damage` (empty unless set) are set after it. `RenderFrame` is `#[non_exhaustive]`, so a later release can add a field without another break. `render` keeps its signature. See [MIGRATION.md](MIGRATION.md).
+- `Button::default()` and `Link::default()` are enabled, like `Button::new("")` and `Link::new("")`. They were disabled, so a button built from `..Default::default()` or `Default::default()` did not answer until `.enabled(true)`.
 
 ### Removed
 

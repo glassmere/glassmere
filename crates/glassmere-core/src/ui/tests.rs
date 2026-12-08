@@ -621,3 +621,9 @@ fn the_builders_that_write_every_field_give_the_base_element_with_what_they_set(
         );
     }
 }
+
+#[test]
+fn a_default_button_and_link_are_enabled_like_new_ones() {
+    assert!(Button::<()>::default().enabled);
+    assert!(Link::<()>::default().enabled);
+}
