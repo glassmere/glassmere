@@ -336,3 +336,18 @@ fn the_host_forwards_the_end_of_the_event_loop_to_the_app() {
     host.exiting();
     assert_eq!(shared.borrow().app.exited, 1);
 }
+
+#[test]
+fn only_the_main_windows_failure_ends_the_application() {
+    let mut run_error = None;
+    let failed = RunError::Graphics("a second window".into());
+    assert!(!ends_application(&mut run_error, WindowKey(2), failed));
+    assert!(
+        run_error.is_none(),
+        "another window's error is not the run's"
+    );
+
+    let failed = RunError::Graphics("the main window".into());
+    assert!(ends_application(&mut run_error, MAIN_KEY, failed));
+    assert!(matches!(run_error, Some(RunError::Graphics(text)) if text == "the main window"));
+}

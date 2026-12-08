@@ -140,7 +140,7 @@ impl Application {
         // `ToastSender::send` from any thread wakes the loop; the next frame shows the toast.
         let toast_wake = wake.clone();
         context.set_toast_wake(move || {
-            toast_wake.request_redraw();
+            toast_wake.wake();
         });
         let mut application = Self {
             options,

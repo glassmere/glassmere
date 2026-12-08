@@ -12,6 +12,10 @@ use winit::{
     keyboard::ModifiersState,
 };
 
+/// How far one notch of a mouse wheel that counts in lines scrolls, in
+/// logical pixels.
+const WHEEL_LINE_PIXELS: f32 = 40.0;
+
 impl Application {
     pub(crate) fn input(&mut self, event: Event) {
         self.offer(event);
@@ -111,9 +115,10 @@ impl Application {
         self.request_redraw();
     }
 
-    pub(super) fn fail(&mut self, event_loop: &ActiveEventLoop, error: RunError) {
+    /// Notes that this window failed. The desktop decides what that means
+    /// for the application, and closes the window.
+    pub(super) fn fail(&mut self, error: RunError) {
         self.error = Some(error);
-        event_loop.exit();
     }
 
     pub(crate) fn accessibility(
@@ -131,7 +136,7 @@ impl Application {
             accesskit_winit::WindowEvent::InitialTreeRequested => {
                 self.accessibility_requested = true;
                 if let Err(error) = self.redraw(event_loop) {
-                    self.fail(event_loop, error);
+                    self.fail(error);
                 }
             }
             accesskit_winit::WindowEvent::ActionRequested(request) => {
@@ -207,7 +212,7 @@ impl Application {
             WindowEvent::Moved(_) => self.track_window(),
             WindowEvent::RedrawRequested => {
                 if let Err(error) = self.redraw(event_loop) {
-                    self.fail(event_loop, error);
+                    self.fail(error);
                 }
             }
             WindowEvent::Occluded(false) => state.window.request_redraw(),
@@ -377,7 +382,7 @@ impl Application {
             return;
         };
         let (mut delta_x, mut delta_y) = match delta {
-            MouseScrollDelta::LineDelta(x, y) => (-x * 40.0, -y * 40.0),
+            MouseScrollDelta::LineDelta(x, y) => (-x * WHEEL_LINE_PIXELS, -y * WHEEL_LINE_PIXELS),
             MouseScrollDelta::PixelDelta(position) => {
                 let scale = state.scale();
                 (-(position.x / scale) as f32, -(position.y / scale) as f32)

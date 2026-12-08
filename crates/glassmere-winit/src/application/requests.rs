@@ -158,7 +158,7 @@ impl Application {
     pub(crate) fn show_settled(&mut self, event_loop: &ActiveEventLoop) {
         for _ in 0..2 {
             if let Err(error) = self.redraw(event_loop) {
-                self.fail(event_loop, error);
+                self.fail(error);
                 return;
             }
             self.platform_requests();

@@ -63,7 +63,7 @@ impl ImageFiles {
                 self.loader
                     .get_or_insert_with(|| {
                         glassmere_image::Loader::new(move || {
-                            wake.request_redraw();
+                            wake.wake();
                         })
                     })
                     .request(path.clone());
