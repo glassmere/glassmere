@@ -466,15 +466,14 @@ mod devtools_tests {
     }
 }
 
+/// Collects the `tracing` events a closure logs, for tests.
 #[cfg(test)]
-mod report_tests {
-    use super::{report, traced};
+mod collected {
     use std::sync::{Arc, Mutex};
     use tracing::field::{Field, Visit};
     use tracing::span::{Attributes, Id, Record};
     use tracing::{Event, Metadata, Subscriber};
 
-    /// The target and message of every event it is given.
     struct Collector(Arc<Mutex<Vec<(String, String)>>>);
 
     struct Message(String);
@@ -499,12 +498,24 @@ mod report_tests {
         fn event(&self, event: &Event<'_>) {
             let mut message = Message(String::new());
             event.record(&mut message);
-            let target = event.metadata().target().to_owned();
-            self.0.lock().unwrap().push((target, message.0));
+            let level = event.metadata().level().to_string();
+            self.0.lock().unwrap().push((level, message.0));
         }
         fn enter(&self, _: &Id) {}
         fn exit(&self, _: &Id) {}
     }
+
+    /// The level and message of every event `run` logs on this thread.
+    pub(crate) fn events(run: impl FnOnce()) -> Vec<(String, String)> {
+        let events = Arc::new(Mutex::new(Vec::new()));
+        tracing::subscriber::with_default(Collector(events.clone()), run);
+        events.lock().unwrap().clone()
+    }
+}
+
+#[cfg(test)]
+mod report_tests {
+    use super::{collected, report, traced};
 
     #[test]
     fn a_report_is_a_tracing_warning_where_one_is_collected_and_standard_error_where_not() {
@@ -512,17 +523,13 @@ mod report_tests {
             !traced(),
             "no subscriber: the report goes to standard error"
         );
-        let events = Arc::new(Mutex::new(Vec::new()));
-        tracing::subscriber::with_default(Collector(events.clone()), || {
+        let events = collected::events(|| {
             assert!(traced());
             report(format_args!("glassmere: {} not loaded", "a file"));
         });
         assert_eq!(
-            *events.lock().unwrap(),
-            [(
-                "glassmere".to_owned(),
-                "glassmere: a file not loaded".to_owned()
-            )]
+            events,
+            [("WARN".to_owned(), "glassmere: a file not loaded".to_owned())]
         );
     }
 }

@@ -373,6 +373,7 @@ fn execute(
                 return false;
             };
             if clipboard.write(selected).is_err() {
+                tracing::warn!("selection not copied to the clipboard");
                 return false;
             }
             matches!(command, Command::Cut)
@@ -382,10 +383,13 @@ fn execute(
                     Event::Text(TextEdit::Insert(String::new())),
                 )
         }
-        Command::Paste => clipboard
-            .read()
-            .ok()
-            .is_some_and(|text| deliver(context, recorder, Event::Text(TextEdit::Insert(text)))),
+        Command::Paste => match clipboard.read() {
+            Ok(text) => deliver(context, recorder, Event::Text(TextEdit::Insert(text))),
+            Err(()) => {
+                tracing::warn!("text not pasted from the clipboard");
+                false
+            }
+        },
     }
 }
 
@@ -589,6 +593,36 @@ mod tests {
             Size::new(400.0, 200.0),
             &mut MonospaceMeasurer,
         );
+    }
+
+    #[test]
+    fn a_clipboard_that_fails_is_logged_for_copy_cut_and_paste() {
+        let mut context = Context::new();
+        let mut field = Field {
+            value: "text".into(),
+        };
+        frame(&mut context, &mut field);
+        context.action(context.find(&["input"]).unwrap(), Action::Focus);
+        context.event(Event::Text(TextEdit::SelectAll));
+        let mut clipboard = Clipboard {
+            fail: true,
+            ..Clipboard::default()
+        };
+        let events = crate::collected::events(|| {
+            assert!(!execute(&mut context, None, &mut clipboard, Command::Copy));
+            assert!(!execute(&mut context, None, &mut clipboard, Command::Cut));
+            assert!(!execute(&mut context, None, &mut clipboard, Command::Paste));
+        });
+        let messages: Vec<_> = events.iter().map(|(_, message)| message.as_str()).collect();
+        assert_eq!(
+            messages,
+            [
+                "selection not copied to the clipboard",
+                "selection not copied to the clipboard",
+                "text not pasted from the clipboard",
+            ]
+        );
+        assert!(events.iter().all(|(level, _)| level == "WARN"));
     }
 
     #[test]
