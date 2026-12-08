@@ -7,8 +7,9 @@
 //!   source, and the public records the tree hands out.
 //! - `run`, `handlers`, `measure`, `animation_state`: one declaration, what
 //!   nodes send, text measurement and layout styles, and animations.
-//! - `paint`, `paint_chunk`, `control_paint`, `ellipsis`, `image`, `rich_text`:
-//!   painting and the chunks the scene is assembled from.
+//! - `bounds`, `appearance`, `paint`, `paint_chunk`, `control_paint`, `ellipsis`,
+//!   `image`, `rich_text`: where nodes are, how they look, painting and the
+//!   chunks the scene is assembled from.
 //! - `events`, `actions`, `cursor`, `press_count`, `scrolling`, `edge_scroll`
 //!   and the `*_input` modules: routing input and what each kind of widget
 //!   does with it.
@@ -47,7 +48,9 @@ use glassmere_scene::{
 };
 mod actions;
 mod animation_state;
+mod appearance;
 mod bound;
+mod bounds;
 mod collection_input;
 mod context;
 mod control_input;

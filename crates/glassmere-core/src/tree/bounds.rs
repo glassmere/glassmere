@@ -1,0 +1,441 @@
+//! Where each node is: its bounds, clip and scroll limits as a layout is placed,
+//! and where a popup or popover opens.
+
+use super::paint::{grown, shadow_reach};
+use super::*;
+
+/// How far a submenu's panel laps the row it opens beside.
+const LAP: f32 = 2.0;
+
+/// The row a submenu's panel opens beside, and the menu that row is in.
+#[derive(Clone, Copy)]
+pub(super) struct Opener {
+    pub(super) row: Rect,
+    /// The row's own padding, inside which a panel may lie.
+    pub(super) padding: f32,
+    pub(super) menu: Rect,
+    pub(super) rtl: bool,
+}
+
+impl Opener {
+    /// Where a panel of `size` goes inside `viewport`: at the end side of the
+    /// row, or at the other side when the window ends first, `level` with the
+    /// row. With room at neither side it keeps inside the window over the
+    /// least of the menu, and clear of the row's content, below the row or
+    /// else above it, when it can.
+    pub(super) fn place(self, size: Size, level: f32, viewport: Rect) -> Point {
+        let Self {
+            row,
+            padding,
+            menu,
+            rtl,
+        } = self;
+        let after = row.x + row.width - LAP;
+        let before = row.x - size.width + LAP;
+        let fits = |x: f32| x >= 0.0 && x + size.width <= viewport.width;
+        let (first, second) = if rtl {
+            (before, after)
+        } else {
+            (after, before)
+        };
+        if let Some(x) = [first, second].into_iter().find(|x| fits(*x)) {
+            return Point { x, y: level };
+        }
+        // How far a panel at `x` reaches across `over`.
+        let across = |x: f32, over: Rect| (x + size.width).min(over.x + over.width) - x.max(over.x);
+        let ends = [0.0, viewport.width - size.width];
+        let x = if rtl { ends } else { [ends[1], ends[0]] }
+            .into_iter()
+            .min_by(|a, b| across(*a, menu).total_cmp(&across(*b, menu)))
+            .unwrap_or(0.0);
+        let content = Rect {
+            x: row.x + padding,
+            width: (row.width - 2.0 * padding).max(0.0),
+            ..row
+        };
+        let below = row.y + row.height;
+        let above = row.y - size.height;
+        let y = if across(x, content) <= 0.0 {
+            level
+        } else if below + size.height <= viewport.height {
+            below
+        } else if above >= 0.0 {
+            above
+        } else {
+            level
+        };
+        Point { x, y }
+    }
+}
+
+impl Context {
+    pub(super) fn refresh_bounds(&mut self, size: Size) {
+        self.paint.has_unclipped = false;
+        self.update_bounds(
+            self.root,
+            Point::default(),
+            Rect {
+                x: 0.0,
+                y: 0.0,
+                width: size.width,
+                height: size.height,
+            },
+        );
+        self.paint.geometry_dirty = false;
+        self.paint.clips_valid = true;
+        self.pending |= Dirty::ACCESSIBILITY;
+    }
+
+    pub(super) fn update_bounds(&mut self, id: NodeId, origin: Point, clip: Rect) {
+        #[cfg(test)]
+        if self.paint.reference_walk {
+            return self.update_bounds_reference(id, origin, clip);
+        }
+        let node = &self.nodes[&id];
+        let hidden =
+            node.style.hidden || node.parent.is_some_and(|parent| self.nodes[&parent].hidden);
+        let unclipped = node.unclipped();
+        self.paint.has_unclipped |= unclipped;
+        self.paint.hidden_changed |= node.hidden != hidden;
+        let old_bounds = node.bounds;
+        let old_clip = node.clip;
+        let old_scroll = node.scroll;
+        // The kinds that scroll down, and those that scroll or overflow across:
+        // the only nodes that go by how far their children reach.
+        let scrolls_down = matches!(node.kind, Kind::Scroll | Kind::Popup | Kind::Collection);
+        let scrolls_across = matches!(node.kind, Kind::Scroll | Kind::Collection | Kind::TabList);
+        // The window a popup or popover keeps inside of. It is read when the
+        // node is reached, after the walk has updated the root.
+        let viewport = if matches!(node.kind, Kind::Popup | Kind::Popover) {
+            self.nodes[&self.root].bounds
+        } else {
+            Rect::default()
+        };
+        // How far the children reach past the node's own box, per side.
+        let (content_left, content_right, content_bottom) = if scrolls_down || scrolls_across {
+            self.children_reach(node)
+        } else {
+            (0.0, 0.0, 0.0)
+        };
+        let beside = self.submenu_opener(node);
+        let anchored = self.popup_anchor(node);
+        let node = live_mut(&mut self.nodes, id);
+        let layout = self.layout.layout(node.layout_id).expect(TAFFY_NODE);
+        node.bounds = Rect {
+            x: origin.x + layout.location.x,
+            y: origin.y + layout.location.y,
+            width: layout.size.width,
+            height: layout.size.height,
+        };
+        let layout_rect = Rect {
+            x: layout.location.x,
+            y: layout.location.y,
+            width: layout.size.width,
+            height: layout.size.height,
+        };
+        let old_layout_rect = core::mem::replace(&mut node.layout_rect, layout_rect);
+        let clip = if matches!(node.kind, Kind::Popup | Kind::Popover) {
+            place_popup(node, anchored, beside, viewport, origin);
+            viewport
+        } else {
+            clip
+        };
+        // Hit tests skip what a clip rules out (`last_at`). Whatever else sets
+        // a clip must keep that true of every node but a popup or popover: a
+        // non-empty clip of a child starts no further left or up than its
+        // parent's, and a clip is empty where its parent's is. The one empty
+        // clip that does not start inside its parent's is that of a hidden
+        // strip scroll button.
+        node.clip = clip.intersect(node.bounds);
+        node.hidden = hidden;
+        if hidden {
+            node.clip.width = 0.0;
+            node.clip.height = 0.0;
+        }
+        fit_scroll(
+            node,
+            scrolls_down,
+            scrolls_across,
+            (content_left, content_right, content_bottom),
+        );
+        let rtl = node.resolved.rtl();
+        let origin = Point {
+            x: node.bounds.x
+                + if rtl {
+                    node.scroll.offset_x
+                } else {
+                    -node.scroll.offset_x
+                },
+            y: node.bounds.y - node.scroll.offset,
+        };
+        // Children are cut by this box unless it is unclipped, when they
+        // are cut by what cuts it.
+        let clip = if unclipped { clip } else { node.clip };
+        // Placing a child needs the tree mutably, so the children are copied,
+        // into a list from an earlier frame when there is one. A node with no
+        // children has nothing to copy and takes none.
+        let mut children = if node.children.is_empty() {
+            Vec::new()
+        } else {
+            self.declaration.id_spare.pop().unwrap_or_default()
+        };
+        children.extend_from_slice(&node.children);
+        let bounds = node.bounds;
+        let moved = old_bounds != bounds;
+        let changed = moved || old_clip != node.clip || old_scroll != node.scroll;
+        if moved {
+            self.diagnostic.bounds_changed = true;
+        }
+        if changed {
+            // Where its shadow fell before is repainted too.
+            let reach = self
+                .shadow_of(&self.nodes[&id])
+                .map_or(0.0, |shadow| shadow_reach(&shadow));
+            self.add_damage(grown(old_clip, reach));
+            self.invalidate_paint(id);
+        }
+        self.note_layout_change(id, old_layout_rect, layout_rect);
+        self.place_children(id, &children, origin, clip);
+        self.give_ids(children);
+    }
+
+    /// Places the children of node `id`, which is placed. `origin` is where their
+    /// own origin is, and `clip` the clip they are cut by. A tab strip that
+    /// scrolls has its menu and scroll buttons placed too.
+    #[inline]
+    fn place_children(&mut self, id: NodeId, children: &[NodeId], origin: Point, clip: Rect) {
+        let node = &self.nodes[&id];
+        let bounds = node.bounds;
+        let rtl = node.resolved.rtl();
+        // A tab strip that scrolls keeps its panel menu at the end edge, and
+        // the tabs stop where the menu starts.
+        let (offset_x, maximum_x) = (node.scroll.offset_x, node.scroll.maximum_x);
+        let strip = node.kind == Kind::TabList;
+        let pinned = (node.kind == Kind::TabList && node.scroll.maximum_x > 0.0)
+            .then(|| {
+                node.children_by_key
+                    .get(&WidgetKey::named(STRIP_MENU))
+                    .copied()
+            })
+            .flatten()
+            .map(|menu| {
+                let layout = self
+                    .layout
+                    .layout(self.nodes[&menu].layout_id)
+                    .expect(TAFFY_NODE);
+                (menu, layout.location.x, layout.size.width)
+            });
+        let tabs = (strip && maximum_x > 0.0).then(|| {
+            let menu = pinned.map_or(0.0, |(_, _, width)| width);
+            strip_tabs_rect(bounds, rtl, offset_x, maximum_x, menu)
+        });
+        for &child in children {
+            // The scroll buttons sit over the edges of the part that shows
+            // tabs, and only on a side with tabs hidden past it.
+            if let Control::StripScroll { end } = self.nodes[&child].control {
+                let hidden = if end { maximum_x - offset_x } else { offset_x };
+                let menu = pinned.map_or(0.0, |(_, _, width)| width);
+                let (left, right) = if rtl {
+                    (bounds.x + menu, bounds.x + bounds.width)
+                } else {
+                    (bounds.x, bounds.x + bounds.width - menu)
+                };
+                // The start side is on the right in a right-to-left strip.
+                let x = if end == rtl {
+                    left
+                } else {
+                    right - STRIP_BUTTON
+                };
+                let layout_x = self
+                    .layout
+                    .layout(self.nodes[&child].layout_id)
+                    .expect(TAFFY_NODE)
+                    .location
+                    .x;
+                let origin = Point {
+                    x: x - layout_x,
+                    y: origin.y,
+                };
+                let shown = if hidden >= 0.5 {
+                    clip
+                } else {
+                    Rect {
+                        width: 0.0,
+                        height: 0.0,
+                        ..bounds
+                    }
+                };
+                self.update_bounds(child, origin, shown);
+                continue;
+            }
+            match (pinned, tabs) {
+                (Some((menu, x, width)), _) if menu == child => {
+                    let edge = if rtl {
+                        bounds.x
+                    } else {
+                        bounds.x + bounds.width - width
+                    };
+                    let origin = Point {
+                        x: edge - x,
+                        y: origin.y,
+                    };
+                    self.update_bounds(child, origin, clip);
+                }
+                (_, Some(tabs)) => self.update_bounds(child, origin, clip.intersect(tabs)),
+                _ => self.update_bounds(child, origin, clip),
+            }
+        }
+    }
+
+    /// How far a scrolling node's children reach from its own origin: the
+    /// leftmost start, the rightmost end and the lowest bottom, by their
+    /// laid-out boxes. Popups, popovers and a strip's scroll buttons float
+    /// over the content and are left out.
+    fn children_reach(&self, node: &Node) -> (f32, f32, f32) {
+        node.children
+            .iter()
+            .filter(|child| {
+                !matches!(self.nodes[*child].kind, Kind::Popup | Kind::Popover)
+                    && !matches!(self.nodes[*child].control, Control::StripScroll { .. })
+            })
+            .map(|child| {
+                *self
+                    .layout
+                    .layout(self.nodes[child].layout_id)
+                    .expect(TAFFY_NODE)
+            })
+            .fold(
+                (0.0_f32, 0.0_f32, 0.0_f32),
+                |(left, right, bottom), layout| {
+                    (
+                        left.min(layout.location.x),
+                        right.max(layout.location.x + layout.size.width),
+                        bottom.max(layout.location.y + layout.size.height),
+                    )
+                },
+            )
+    }
+
+    /// The row a submenu's panel opens beside, when `node` is that panel.
+    fn submenu_opener(&self, node: &Node) -> Option<Opener> {
+        node.parent
+            .filter(|_| node.kind == Kind::Popup)
+            .map(|parent| &self.nodes[&parent])
+            .filter(|parent| matches!(parent.control, Control::Submenu { .. }))
+            .and_then(|row| {
+                Some(Opener {
+                    row: row.bounds,
+                    padding: row.style.inset(),
+                    menu: self.nodes[&row.parent?].bounds,
+                    rtl: row.resolved.rtl(),
+                })
+            })
+    }
+
+    /// Where a context menu was asked for, when `node` is one: it opens at that
+    /// point instead of below its owner.
+    fn popup_anchor(&self, node: &Node) -> Option<Point> {
+        (node.kind == Kind::Popup)
+            .then(|| {
+                self.overlays
+                    .popup_parents
+                    .iter()
+                    .copied()
+                    .chain(self.overlays.popup)
+                    .find(|popup| Some(popup.owner) == node.parent)
+                    .and_then(|popup| popup.anchor)
+            })
+            .flatten()
+    }
+}
+
+/// Works out how far a node scrolls from how far its children reach past its
+/// box, and keeps its offsets inside that.
+#[inline]
+fn fit_scroll(
+    node: &mut Node,
+    scrolls_down: bool,
+    scrolls_across: bool,
+    (content_left, content_right, content_bottom): (f32, f32, f32),
+) {
+    if scrolls_down {
+        node.scroll.maximum = (content_bottom + node.style.inset() - node.bounds.height).max(0.0);
+        node.scroll.offset = node.scroll.offset.clamp(0.0, node.scroll.maximum);
+    }
+    let rtl = node.resolved.rtl();
+    if scrolls_across {
+        // Content overflows at the end side: past the right edge, or past
+        // the left edge in a right-to-left container.
+        let padding = node.style.inset();
+        let overflow = if rtl {
+            padding - content_left
+        } else {
+            content_right + padding - node.bounds.width
+        };
+        // A fraction of a pixel from rounding is not worth a scrollbar.
+        node.scroll.maximum_x = if overflow >= 0.5 { overflow } else { 0.0 };
+        node.scroll.offset_x = node.scroll.offset_x.clamp(0.0, node.scroll.maximum_x);
+    }
+}
+
+/// Moves a popup or popover whose box is laid out below its owner to where it
+/// opens: at its anchor, beside the submenu row that opened it, or below its
+/// owner, and then inside the window, flipping above when there is no room
+/// below. `origin` is where its owner's children start.
+fn place_popup(
+    node: &mut Node,
+    anchored: Option<Point>,
+    beside: Option<Opener>,
+    viewport: Rect,
+    origin: Point,
+) {
+    if let Some(anchor) = anchored {
+        node.bounds.x = if node.resolved.rtl() {
+            anchor.x - node.bounds.width
+        } else {
+            anchor.x
+        };
+        node.bounds.y = anchor.y;
+    }
+    node.bounds.width = node.bounds.width.min(viewport.width);
+    node.bounds.height = node.bounds.height.min(viewport.height);
+    if let Some(opener) = beside {
+        let level = (opener.row.y - node.style.inset())
+            .min(viewport.height - node.bounds.height)
+            .max(0.0);
+        let size = Size {
+            width: node.bounds.width,
+            height: node.bounds.height,
+        };
+        let at = opener.place(size, level, viewport);
+        node.bounds.x = at.x;
+        node.bounds.y = at.y;
+    }
+    node.bounds.x = node
+        .bounds
+        .x
+        .clamp(0.0, (viewport.width - node.bounds.width).max(0.0));
+    if beside.is_none() && node.bounds.y + node.bounds.height > viewport.height {
+        let above = anchored.map_or(origin.y, |anchor| anchor.y);
+        node.bounds.y = (above - node.bounds.height).max(0.0);
+    }
+}
+
+/// What a scrolling tab strip shows of its tabs: its box, less the panel menu
+/// at the end edge and less the scroll button over each side that has tabs
+/// hidden past it, so nothing of a tab is drawn under a button.
+fn strip_tabs_rect(bounds: Rect, rtl: bool, offset_x: f32, maximum_x: f32, menu: f32) -> Rect {
+    let (start, end) = (offset_x >= 0.5, maximum_x - offset_x >= 0.5);
+    // The start side is on the right in a right-to-left strip.
+    let (left_button, right_button) = if rtl { (end, start) } else { (start, end) };
+    let left =
+        bounds.x + if rtl { menu } else { 0.0 } + if left_button { STRIP_BUTTON } else { 0.0 };
+    let right = bounds.x + bounds.width
+        - if rtl { 0.0 } else { menu }
+        - if right_button { STRIP_BUTTON } else { 0.0 };
+    Rect {
+        x: left,
+        width: (right - left).max(0.0),
+        ..bounds
+    }
+}

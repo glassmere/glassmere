@@ -1,5 +1,6 @@
 //! Unit tests for the parent module, kept in their own file so the module itself stays short.
 
+use super::super::bounds::Opener;
 use super::*;
 use crate::{
     Action, Button, Command, Direction, Event, ItemId, Key, Label, ListModel, ListState, Menu,
@@ -13,7 +14,7 @@ impl Context {
     /// The bounds walk written the plain way, which the walk the context
     /// runs by must give the same results as: it works out everything for
     /// every node and copies the children of each.
-    pub(super) fn update_bounds_reference(&mut self, id: NodeId, origin: Point, clip: Rect) {
+    pub(crate) fn update_bounds_reference(&mut self, id: NodeId, origin: Point, clip: Rect) {
         let viewport = self.nodes[&self.root].bounds;
         let node = &self.nodes[&id];
         let hidden =
