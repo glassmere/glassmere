@@ -456,15 +456,21 @@ impl Drop for Reading {
 fn listen(listener: &TcpListener, shared: &std::sync::Arc<Taker>) {
     let (closed_tx, closed_rx) = std::sync::mpsc::channel::<()>();
     let readers = std::sync::Arc::new(AtomicUsize::new(0));
+    // A listener that keeps failing says so once, not on every retry.
+    let mut failing = false;
     for stream in listener.incoming() {
         let stream = match stream {
             Ok(stream) => stream,
             Err(error) => {
-                tracing::warn!("instance connection not accepted: {error}");
+                if !failing {
+                    tracing::warn!("instance connection not accepted: {error}");
+                }
+                failing = true;
                 thread::sleep(ACCEPT_RETRY);
                 continue;
             }
         };
+        failing = false;
         if closed_rx.try_recv().is_ok() {
             break;
         }
@@ -606,10 +612,8 @@ mod tests {
         let mut clients: Vec<TcpStream> = (0..=MAX_READERS)
             .map(|_| TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap())
             .collect();
-        let held = |client: &mut TcpStream| {
-            client
-                .set_read_timeout(Some(Duration::from_millis(300)))
-                .unwrap();
+        let held = |client: &mut TcpStream, wait: Duration| {
+            client.set_read_timeout(Some(wait)).unwrap();
             matches!(
                 client.read(&mut [0]),
                 Err(error) if matches!(
@@ -619,10 +623,17 @@ mod tests {
             )
         };
         let mut extra = clients.pop().unwrap();
-        assert!(!held(&mut extra), "the connection past the cap is closed");
-        assert!(held(&mut clients[0]), "the first one is being read");
+        // The read ends as soon as the listener closes the connection. The
+        // wait is how long a starved listener thread is given, and is short
+        // of `IO_TIMEOUT`, when a reader would have closed it anyway.
         assert!(
-            held(&mut clients[MAX_READERS - 1]),
+            !held(&mut extra, IO_TIMEOUT * 3 / 4),
+            "the connection past the cap is closed"
+        );
+        let short = Duration::from_millis(300);
+        assert!(held(&mut clients[0], short), "the first one is being read");
+        assert!(
+            held(&mut clients[MAX_READERS - 1], short),
             "so is the last under the cap"
         );
     }
