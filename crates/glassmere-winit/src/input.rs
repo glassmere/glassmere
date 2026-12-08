@@ -79,13 +79,21 @@ fn named(key: &WinitKey) -> Option<Key> {
     })
 }
 
+/// The modifier of shortcuts: Command on macOS, Ctrl elsewhere.
+const COMMAND: ModifiersState = if cfg!(target_os = "macos") {
+    ModifiersState::SUPER
+} else {
+    ModifiersState::CONTROL
+};
+
+/// Whether the modifier of shortcuts is held.
+fn command_held(modifiers: ModifiersState) -> bool {
+    modifiers.intersects(COMMAND)
+}
+
 /// Keys of a focused code editor that are not text editing.
 fn editor_command(key: &WinitKey, modifiers: ModifiersState) -> Option<EditorCommand> {
-    let command = if cfg!(target_os = "macos") {
-        modifiers.super_key()
-    } else {
-        modifiers.control_key()
-    };
+    let command = command_held(modifiers);
     match key {
         WinitKey::Named(NamedKey::F3) if modifiers.shift_key() => Some(EditorCommand::FindPrevious),
         WinitKey::Named(NamedKey::F3) => Some(EditorCommand::FindNext),
@@ -123,11 +131,7 @@ fn pressed(
     editing: bool,
     composing: bool,
 ) -> Option<Command> {
-    let command = if cfg!(target_os = "macos") {
-        modifiers.super_key()
-    } else {
-        modifiers.control_key()
-    };
+    let command = command_held(modifiers);
     let shift = modifiers.shift_key();
     // The IME owns character and navigation keys until it commits/cancels.
     if composing && !matches!(key, WinitKey::Named(NamedKey::Escape | NamedKey::Tab)) {
@@ -210,7 +214,9 @@ fn pressed(
 // The clipboard is opened on first use and kept for the life of the
 // application, which also keeps X11 clipboard data alive after a copy.
 trait ClipboardAccess {
-    fn read(&mut self) -> Result<String, ()>;
+    /// The text on the clipboard, `None` when it holds none (empty, or only an
+    /// image or files), and an error when the clipboard could not be read.
+    fn read(&mut self) -> Result<Option<String>, ()>;
     fn write(&mut self, text: &str) -> Result<(), ()>;
 }
 
@@ -263,7 +269,7 @@ impl HostClipboard {
     /// What is on the clipboard now. Private bytes come back only while the
     /// text beside them is still the one they were copied with.
     pub(crate) fn read_clip(&mut self) -> Clip {
-        let text = self.read().unwrap_or_default();
+        let text = self.read().ok().flatten().unwrap_or_default();
         let mut clip = Clip::text(text.clone());
         #[cfg(feature = "images")]
         if let Ok(system) = self.system()
@@ -305,8 +311,12 @@ pub(crate) fn straight_rgba(premultiplied: &[u8]) -> Vec<u8> {
 }
 
 impl ClipboardAccess for HostClipboard {
-    fn read(&mut self) -> Result<String, ()> {
-        self.system()?.get_text().map_err(|_| ())
+    fn read(&mut self) -> Result<Option<String>, ()> {
+        match self.system()?.get_text() {
+            Ok(text) => Ok(Some(text)),
+            Err(arboard::Error::ContentNotAvailable) => Ok(None),
+            Err(_) => Err(()),
+        }
     }
     fn write(&mut self, text: &str) -> Result<(), ()> {
         self.system()?.set_text(text).map_err(|_| ())
@@ -373,6 +383,7 @@ fn execute(
                 return false;
             };
             if clipboard.write(selected).is_err() {
+                tracing::warn!("selection not copied to the clipboard");
                 return false;
             }
             matches!(command, Command::Cut)
@@ -382,10 +393,14 @@ fn execute(
                     Event::Text(TextEdit::Insert(String::new())),
                 )
         }
-        Command::Paste => clipboard
-            .read()
-            .ok()
-            .is_some_and(|text| deliver(context, recorder, Event::Text(TextEdit::Insert(text)))),
+        Command::Paste => match clipboard.read() {
+            Ok(Some(text)) => deliver(context, recorder, Event::Text(TextEdit::Insert(text))),
+            Ok(None) => false,
+            Err(()) => {
+                tracing::warn!("text not pasted from the clipboard");
+                false
+            }
+        },
     }
 }
 
@@ -394,12 +409,7 @@ fn execute(
 /// back to 100%, and `None` for any other key. Alt must not be held, so
 /// `AltGr` layouts keep their characters.
 fn zoom_key(key: &WinitKey, modifiers: ModifiersState) -> Option<Option<bool>> {
-    let primary = if cfg!(target_os = "macos") {
-        modifiers.super_key()
-    } else {
-        modifiers.control_key()
-    };
-    if !primary || modifiers.alt_key() {
+    if !command_held(modifiers) || modifiers.alt_key() {
         return None;
     }
     match key {
@@ -519,12 +529,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn zoom_keys_need_the_primary_modifier_and_no_alt() {
-        let primary = if cfg!(target_os = "macos") {
-            ModifiersState::SUPER
-        } else {
+    fn the_shortcut_modifier_is_command_on_macos_and_ctrl_elsewhere() {
+        let other = if cfg!(target_os = "macos") {
             ModifiersState::CONTROL
+        } else {
+            ModifiersState::SUPER
         };
+        assert!(command_held(COMMAND));
+        assert!(command_held(
+            COMMAND | ModifiersState::SHIFT | ModifiersState::ALT
+        ));
+        assert!(!command_held(ModifiersState::empty()));
+        assert!(!command_held(other | ModifiersState::SHIFT));
+    }
+
+    #[test]
+    fn zoom_keys_need_the_primary_modifier_and_no_alt() {
+        let primary = COMMAND;
         let key = |text: &str| WinitKey::Character(text.into());
         assert_eq!(zoom_key(&key("="), primary), Some(Some(true)));
         assert_eq!(
@@ -547,11 +568,11 @@ mod tests {
         writes: usize,
     }
     impl ClipboardAccess for Clipboard {
-        fn read(&mut self) -> Result<String, ()> {
+        fn read(&mut self) -> Result<Option<String>, ()> {
             if self.fail {
                 Err(())
             } else {
-                Ok(self.text.clone())
+                Ok((!self.text.is_empty()).then(|| self.text.clone()))
             }
         }
         fn write(&mut self, text: &str) -> Result<(), ()> {
@@ -589,6 +610,53 @@ mod tests {
             Size::new(400.0, 200.0),
             &mut MonospaceMeasurer,
         );
+    }
+
+    #[test]
+    fn a_clipboard_that_fails_is_logged_for_copy_cut_and_paste() {
+        let mut context = Context::new();
+        let mut field = Field {
+            value: "text".into(),
+        };
+        frame(&mut context, &mut field);
+        context.action(context.find(&["input"]).unwrap(), Action::Focus);
+        context.event(Event::Text(TextEdit::SelectAll));
+        let mut clipboard = Clipboard {
+            fail: true,
+            ..Clipboard::default()
+        };
+        let events = crate::collected::events(|| {
+            assert!(!execute(&mut context, None, &mut clipboard, Command::Copy));
+            assert!(!execute(&mut context, None, &mut clipboard, Command::Cut));
+            assert!(!execute(&mut context, None, &mut clipboard, Command::Paste));
+        });
+        let messages: Vec<_> = events.iter().map(|(_, message)| message.as_str()).collect();
+        assert_eq!(
+            messages,
+            [
+                "selection not copied to the clipboard",
+                "selection not copied to the clipboard",
+                "text not pasted from the clipboard",
+            ]
+        );
+        assert!(events.iter().all(|(level, _)| level == "WARN"));
+    }
+
+    #[test]
+    fn a_clipboard_with_no_text_is_not_logged_on_paste() {
+        let mut context = Context::new();
+        let mut field = Field {
+            value: "text".into(),
+        };
+        frame(&mut context, &mut field);
+        context.action(context.find(&["input"]).unwrap(), Action::Focus);
+        context.event(Event::Text(TextEdit::SelectAll));
+        let mut clipboard = Clipboard::default();
+        let events = crate::collected::events(|| {
+            assert!(!execute(&mut context, None, &mut clipboard, Command::Paste));
+        });
+        assert_eq!(events, []);
+        assert_eq!(context.selected_text(), Some("text"));
     }
 
     #[test]
@@ -685,11 +753,7 @@ mod tests {
 
     #[test]
     fn keyboard_shortcuts_altgr_and_ime_ownership_are_distinct() {
-        let command = if cfg!(target_os = "macos") {
-            ModifiersState::SUPER
-        } else {
-            ModifiersState::CONTROL
-        };
+        let command = COMMAND;
         let character = WinitKey::Character("z".into());
         assert!(matches!(
             pressed(&character, Some("z"), command, false, true, false),
@@ -750,11 +814,7 @@ mod tests {
 
     #[test]
     fn text_that_takes_no_input_still_selects_copies_and_hears_typing() {
-        let command = if cfg!(target_os = "macos") {
-            ModifiersState::SUPER
-        } else {
-            ModifiersState::CONTROL
-        };
+        let command = COMMAND;
         // `editing` is false: a selectable label, a read-only editor, a grid.
         let outside = |key: &str, modifiers| {
             let character = WinitKey::Character(key.into());

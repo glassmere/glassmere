@@ -6,10 +6,16 @@
 //! is why they are here and not in the host.
 
 use muda::{Menu, MenuTheme};
-use windows_sys::Win32::{
-    Foundation::HWND,
-    System::LibraryLoader::{GetProcAddress, LoadLibraryA},
-    UI::WindowsAndMessaging::IsWindow,
+use windows_sys::{
+    Wdk::System::SystemServices::RtlGetVersion,
+    Win32::{
+        Foundation::HWND,
+        System::{
+            LibraryLoader::{GetProcAddress, LoadLibraryA},
+            SystemInformation::OSVERSIONINFOW,
+        },
+        UI::WindowsAndMessaging::IsWindow,
+    },
 };
 
 /// A menu shown in a window's menu bar. Dropping it takes the bar away.
@@ -19,23 +25,52 @@ pub struct MenuBar {
     dark: bool,
 }
 
+/// The first build of Windows 10 (1903) where uxtheme's ordinals 135 and 136
+/// are `SetPreferredAppMode` and `FlushMenuThemes`. Build 1809 has 135 as
+/// `AllowDarkModeForApp(BOOL)`, which would take 2 and 3 as true.
+const FIRST_BUILD_WITH_POPUP_MODE: u32 = 18362;
+
+/// Whether this build of Windows has the two uxtheme functions `popups` calls.
+fn popups_supported(build: u32) -> bool {
+    build >= FIRST_BUILD_WITH_POPUP_MODE
+}
+
+/// The build number of the running Windows, from `RtlGetVersion`, which says
+/// the truth to a process without a compatibility manifest where
+/// `GetVersionEx` does not.
+fn windows_build() -> Option<u32> {
+    // SAFETY: `OSVERSIONINFOW` is plain integers and an array of integers, for
+    // which all zeroes is a value.
+    let mut info: OSVERSIONINFOW = unsafe { std::mem::zeroed() };
+    info.dwOSVersionInfoSize = size_of::<OSVERSIONINFOW>() as u32;
+    // SAFETY: `info` is a live local with its size set, which is all the call
+    // needs; it only writes into it.
+    let status = unsafe { RtlGetVersion(&raw mut info) };
+    (status == 0).then_some(info.dwBuildNumber)
+}
+
 /// Makes the menus the window opens, its bar's dropdowns among them, dark or
 /// light. muda draws only the bar; Windows draws the dropdowns, and does so
 /// dark only for a process that asked to be, through two functions uxtheme
-/// exports by ordinal alone. A Windows without them keeps light dropdowns.
+/// exports by ordinal alone. A Windows older than `FIRST_BUILD_WITH_POPUP_MODE`
+/// keeps its dropdowns as they are.
 fn popups(dark: bool) {
     // `SetPreferredAppMode`: 2 forces dark, 3 forces light.
     type SetPreferredAppMode = unsafe extern "system" fn(i32) -> i32;
     type FlushMenuThemes = unsafe extern "system" fn();
+    if !windows_build().is_some_and(popups_supported) {
+        return;
+    }
     // SAFETY: the name is a NUL-terminated string; uxtheme is part of every
     // Windows this runs on, and a missing one gives a null handle.
     let uxtheme = unsafe { LoadLibraryA(c"uxtheme.dll".as_ptr().cast()) };
     if uxtheme.is_null() {
         return;
     }
-    // SAFETY: ordinals 135 and 136 are these two functions since Windows 10
-    // 1903, with the signatures above; an older uxtheme without them gives
-    // `None`. The library stays loaded for the life of the process.
+    // SAFETY: from `FIRST_BUILD_WITH_POPUP_MODE` on, which was checked above,
+    // ordinals 135 and 136 are these two functions with the signatures above;
+    // a uxtheme that exports neither gives `None`. The library stays loaded
+    // for the life of the process.
     unsafe {
         let set = GetProcAddress(uxtheme, 135 as *const u8);
         let flush = GetProcAddress(uxtheme, 136 as *const u8);
@@ -116,5 +151,27 @@ impl Drop for MenuBar {
             // in `attach_menu`; the menu is dropped only after this.
             let _ = unsafe { self.menu.remove_for_hwnd(self.window) };
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{popups_supported, windows_build};
+
+    #[test]
+    fn the_popup_functions_are_used_from_1903_and_not_from_1809() {
+        assert!(
+            !popups_supported(17763),
+            "1809: ordinal 135 is another function"
+        );
+        assert!(!popups_supported(18361));
+        assert!(popups_supported(18362), "1903");
+        assert!(popups_supported(22631));
+    }
+
+    #[test]
+    fn the_running_windows_has_a_build_number() {
+        // Windows 10 1507 was build 10240; nothing older runs Rust.
+        assert!(windows_build().is_some_and(|build| build >= 10240));
     }
 }
