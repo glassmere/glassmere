@@ -4,10 +4,10 @@
 use super::LayerTexture;
 use crate::{
     RenderError, RenderResult, Renderer,
-    recording::{Draw, Recording, Surface, scissor},
+    recording::{Draw, Recording},
     vertex::{UNIT_QUAD, Vertex},
 };
-use glassmere_scene::{Rect, add_damage};
+use glassmere_scene::{Rect, add_damage, pixel_rect};
 use glyphon::{Resolution, TextArea, TextBounds, TextRenderer, Viewport};
 
 impl Renderer {
@@ -79,6 +79,7 @@ impl Renderer {
         queue: &wgpu::Queue,
         rec: &mut Recording,
     ) {
+        fit_buffers(rec, device.limits().max_buffer_size);
         // Last in the buffer, at the corners of the target: the canvas blit.
         self.blit = rec.vertices.len() as u32;
         rec.vertices.extend(UNIT_QUAD.map(|[u, v]| Vertex {
@@ -88,34 +89,24 @@ impl Renderer {
             color: [0.0, 0.0, 0.0, 1.0],
             radius: 0.0,
         }));
-        let bytes = bytemuck::cast_slice(&rec.vertices);
-        if !bytes.is_empty() {
-            if bytes.len() as u64 > self.stats.quad_buffer_bytes {
-                let capacity = (bytes.len() as u64).next_power_of_two().max(256);
-                self.quad_buffer = Some(device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("glassmere retained quad vertices"),
-                    size: capacity,
-                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                }));
-                self.stats.quad_buffer_bytes = capacity;
-                self.stats.quad_buffer_allocations += 1;
-            }
-            queue.write_buffer(self.quad_buffer.as_ref().unwrap(), 0, bytes);
+        if upload(
+            device,
+            queue,
+            "glassmere retained quad vertices",
+            &mut self.quad_buffer,
+            &mut self.stats.quad_buffer_bytes,
+            bytemuck::cast_slice(&rec.vertices),
+        ) {
+            self.stats.quad_buffer_allocations += 1;
         }
-        let bytes = bytemuck::cast_slice(&rec.image_vertices);
-        if !bytes.is_empty() {
-            if bytes.len() as u64 > self.image_buffer_bytes {
-                self.image_buffer_bytes = (bytes.len() as u64).next_power_of_two();
-                self.image_buffer = Some(device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("glassmere retained image vertices"),
-                    size: self.image_buffer_bytes,
-                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                }));
-            }
-            queue.write_buffer(self.image_buffer.as_ref().unwrap(), 0, bytes);
-        }
+        upload(
+            device,
+            queue,
+            "glassmere retained image vertices",
+            &mut self.image_buffer,
+            &mut self.image_buffer_bytes,
+            bytemuck::cast_slice(&rec.image_vertices),
+        );
         upload(
             device,
             queue,
@@ -229,13 +220,6 @@ impl Renderer {
         if damage.is_empty() || self.canvas_holds != Some(target_key) {
             return None;
         }
-        let surface = Surface {
-            size,
-            origin: [0.0; 2],
-            scale,
-            texture: None,
-            draws: Vec::new(),
-        };
         let mut regions = Vec::new();
         for &rect in damage {
             add_damage(&mut regions, rect);
@@ -243,7 +227,7 @@ impl Renderer {
         Some(
             regions
                 .into_iter()
-                .map(|rect| scissor(rect, &surface))
+                .map(|rect| pixel_rect(rect, [0.0; 2], scale, size))
                 .filter(|clip| clip[2] > 0 && clip[3] > 0)
                 .collect(),
         )
@@ -304,8 +288,48 @@ impl Renderer {
     }
 }
 
-/// Puts `bytes` in `buffer`, growing it to the next power of two first where
-/// they do not fit. `capacity` is what the buffer holds now.
+/// Cuts what cannot fit a buffer of at most `limit` bytes: the vertices past
+/// it, and the draws that read them. A scene too big for the device draws what
+/// comes first.
+fn fit_buffers(rec: &mut Recording, limit: u64) {
+    /// Whether `vertices` held more than fit; `spare` are left room for.
+    fn cut<T>(vertices: &mut Vec<T>, limit: u64, spare: usize) -> bool {
+        let room = (limit / size_of::<T>() as u64).saturating_sub(spare as u64) as usize;
+        let over = vertices.len() > room;
+        vertices.truncate(room);
+        over
+    }
+    let trimmed = [
+        // The quad buffer keeps room for the canvas blit.
+        cut(&mut rec.vertices, limit, UNIT_QUAD.len()),
+        cut(&mut rec.image_vertices, limit, 0),
+        cut(&mut rec.gradient_vertices, limit, 0),
+        cut(&mut rec.shadow_vertices, limit, 0),
+        cut(&mut rec.path_vertices, limit, 0),
+    ];
+    if !trimmed.contains(&true) {
+        return;
+    }
+    let quads = rec.vertices.len() as u32;
+    let images = rec.image_vertices.len() as u32;
+    let gradients = rec.gradient_vertices.len() as u32;
+    let shadows = rec.shadow_vertices.len() as u32;
+    let paths = rec.path_vertices.len() as u32;
+    for surface in &mut rec.surfaces {
+        surface.draws.retain(|draw| match *draw {
+            Draw::Quad { start, .. } | Draw::Layer { start, .. } => start + 6 <= quads,
+            Draw::Image { start, count, .. } => start + count <= images,
+            Draw::Gradient { start, count, .. } => start + count <= gradients,
+            Draw::Shadow { start, .. } => start + 6 <= shadows,
+            Draw::Path { start, count, .. } => start + count <= paths,
+            Draw::Text(_) | Draw::Custom { .. } => true,
+        });
+    }
+}
+
+/// Puts `bytes` in `buffer`, growing it to the next power of two, or to the
+/// device's largest buffer, first where they do not fit. `capacity` is what the
+/// buffer holds now. Says whether the buffer was created anew.
 fn upload(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -313,12 +337,15 @@ fn upload(
     buffer: &mut Option<wgpu::Buffer>,
     capacity: &mut u64,
     bytes: &[u8],
-) {
+) -> bool {
     if bytes.is_empty() {
-        return;
+        return false;
     }
-    if bytes.len() as u64 > *capacity {
-        *capacity = (bytes.len() as u64).next_power_of_two();
+    let grow = bytes.len() as u64 > *capacity;
+    if grow {
+        *capacity = (bytes.len() as u64)
+            .next_power_of_two()
+            .min(device.limits().max_buffer_size);
         *buffer = Some(device.create_buffer(&wgpu::BufferDescriptor {
             label: Some(label),
             size: *capacity,
@@ -327,4 +354,172 @@ fn upload(
         }));
     }
     queue.write_buffer(buffer.as_ref().unwrap(), 0, bytes);
+    grow
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{image::ImageVertex, recording::Surface};
+    use bytemuck::Zeroable;
+    use glassmere_scene::{Brush, Color, Fill, FillRule, GradientStop, Path, Point, Primitive};
+    use std::collections::HashSet;
+
+    /// Each kind of draw is recorded this many times, which is more than the
+    /// buffers hold at `LIMIT`.
+    const DRAWS: usize = 20;
+    /// Holds 39 quad vertices of 44 bytes with 6 left for the blit, 27 image and
+    /// 27 shadow vertices of 72, 9 gradient vertices of 216 and 83 path vertices of 24.
+    const LIMIT: u64 = 2_000;
+
+    const RED: Color = Color(255, 0, 0, 255);
+
+    /// A recording of the 64 px square `frame`, with nothing in it.
+    fn empty(frame: Rect) -> Recording {
+        Recording {
+            clips: vec![frame],
+            frames: Vec::new(),
+            current: 0,
+            surfaces: vec![Surface {
+                size: [64, 64],
+                origin: [0.0; 2],
+                scale: 1.0,
+                texture: None,
+                draws: Vec::new(),
+            }],
+            cap: [64, 64],
+            vertices: Vec::new(),
+            image_vertices: Vec::new(),
+            gradient_vertices: Vec::new(),
+            shadow_vertices: Vec::new(),
+            path_vertices: Vec::new(),
+            corners: Vec::new(),
+            text_items: Vec::new(),
+            text_ranges: Vec::new(),
+            active_text: HashSet::new(),
+        }
+    }
+
+    /// Every kind of draw `DRAWS` times, then a text and a custom draw. Quads and
+    /// layers alternate in the quad buffer.
+    fn recording() -> Recording {
+        let frame = Rect {
+            x: 0.0,
+            y: 0.0,
+            width: 64.0,
+            height: 64.0,
+        };
+        let origin = Point { x: 0.0, y: 0.0 };
+        let mut square = Path::new();
+        square
+            .move_to(origin)
+            .line_to(Point { x: 8.0, y: 0.0 })
+            .line_to(Point { x: 8.0, y: 8.0 })
+            .line_to(Point { x: 0.0, y: 8.0 })
+            .close();
+        let mut rec = empty(frame);
+        for _ in 0..DRAWS {
+            rec.quad(frame, frame, RED, 0.0);
+            let start = rec.vertices.len() as u32;
+            rec.vertices.extend([Vertex::zeroed(); 6]);
+            rec.surfaces[0].draws.push(Draw::Layer {
+                surface: 1,
+                start,
+                clip: [0; 4],
+            });
+            // Recording an image takes a device: its vertices are made up.
+            let start = rec.image_vertices.len() as u32;
+            rec.image_vertices.extend([ImageVertex::zeroed(); 6]);
+            rec.surfaces[0].draws.push(Draw::Image {
+                texture: 0,
+                start,
+                count: 6,
+                clip: [0; 4],
+            });
+            rec.gradient(
+                frame,
+                &Primitive::Gradient {
+                    rect: frame,
+                    radius: 0.0,
+                    from: origin,
+                    to: Point { x: 1.0, y: 0.0 },
+                    stops: vec![
+                        GradientStop {
+                            at: 0.0,
+                            color: RED,
+                        },
+                        GradientStop {
+                            at: 1.0,
+                            color: Color::WHITE,
+                        },
+                    ],
+                    radial: false,
+                },
+            );
+            rec.shadow(
+                frame,
+                &Primitive::Shadow {
+                    rect: frame,
+                    radius: 0.0,
+                    color: RED,
+                    blur: 0.0,
+                    spread: 0.0,
+                    offset: origin,
+                    inset: false,
+                },
+            );
+            rec.path(
+                frame,
+                &Primitive::Path {
+                    path: square.clone(),
+                    fill: Some(Fill {
+                        brush: Brush::Solid(RED),
+                        rule: FillRule::NonZero,
+                    }),
+                    stroke: None,
+                },
+            );
+        }
+        rec.surfaces[0].draws.push(Draw::Text(0));
+        rec.surfaces[0].draws.push(Draw::Custom {
+            id: 1,
+            rect: frame,
+            clip: [0; 4],
+        });
+        rec
+    }
+
+    #[test]
+    fn what_does_not_fit_the_largest_buffer_is_cut_with_the_draws_that_read_it() {
+        let mut rec = recording();
+        let draws = rec.surfaces[0].draws.len();
+        let corners = rec.path_vertices.len() / DRAWS;
+        fit_buffers(&mut rec, u64::MAX);
+        assert_eq!(
+            rec.surfaces[0].draws.len(),
+            draws,
+            "a scene that fits is kept"
+        );
+        fit_buffers(&mut rec, LIMIT);
+        assert_eq!(rec.vertices.len(), 39);
+        assert_eq!(rec.image_vertices.len(), 27);
+        assert_eq!(rec.gradient_vertices.len(), 9);
+        assert_eq!(rec.shadow_vertices.len(), 27);
+        assert_eq!(rec.path_vertices.len(), 83);
+        let count =
+            |kind: fn(&Draw) -> bool| rec.surfaces[0].draws.iter().filter(|d| kind(d)).count();
+        // The draws that read whole six-vertex runs of what is left stay: the
+        // first six of the quad buffer alternate between quads and layers.
+        assert_eq!(count(|d| matches!(d, Draw::Quad { .. })), 3);
+        assert_eq!(count(|d| matches!(d, Draw::Layer { .. })), 3);
+        assert_eq!(count(|d| matches!(d, Draw::Image { .. })), 4);
+        assert_eq!(count(|d| matches!(d, Draw::Gradient { .. })), 1);
+        assert_eq!(count(|d| matches!(d, Draw::Shadow { .. })), 4);
+        assert_eq!(count(|d| matches!(d, Draw::Path { .. })), 83 / corners);
+        // Neither reads vertices.
+        assert_eq!(
+            count(|d| matches!(d, Draw::Text(_) | Draw::Custom { .. })),
+            2
+        );
+    }
 }

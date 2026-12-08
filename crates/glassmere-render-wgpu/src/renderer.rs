@@ -8,9 +8,10 @@ mod prepare;
 mod record;
 
 use crate::{
-    CustomDrawFn, DriverMemory, GpuProfile, RenderResult, RenderStats, Renderer, TextSystem,
+    CustomDrawFn, DriverMemory, GpuProfile, RenderFrame, RenderResult, RenderStats, Renderer,
+    TextSystem,
 };
-use glassmere_scene::{Color, Rect, Scene};
+use glassmere_scene::{Color, Scene};
 use glyphon::Viewport;
 
 pub(crate) struct LayerTexture {
@@ -122,7 +123,7 @@ impl Renderer {
         scene: &Scene,
         clear: Color,
     ) -> RenderResult<()> {
-        self.render_cached(
+        self.render_cached(RenderFrame::new(
             device,
             queue,
             target,
@@ -130,42 +131,29 @@ impl Renderer {
             scale,
             scene,
             clear,
-            true,
-            &[],
-        )
+        ))
     }
 
-    /// Hosts may set `scene_changed` to false only if no scene primitive changed
-    /// since the previous successful call. Target size/scale changes force preparation.
-    /// Exposure redraws then reuse glyph and quad buffers without uploading again.
-    ///
-    /// `damage` lists the logical rectangles that changed since the last call
-    /// that drew; empty means all of it. A host that skipped a frame since
-    /// then must pass empty, or the union of what the skipped frames changed.
-    /// Where the renderer can honour damage it redraws them alone, as at most
-    /// eight regions (rectangles that overlap or nearly touch are one), and
-    /// takes the rest of the frame from an offscreen canvas, so a host may
-    /// only name damage that is the truth.
+    /// Paints `frame` as `render` does, but a frame whose `scene_changed` is
+    /// `false` reuses the glyph and quad buffers prepared by the last call
+    /// without uploading them again, and its `damage` limits what is redrawn.
+    /// See [`RenderFrame`] for what a host has to pass when.
     ///
     /// # Errors
     ///
     /// Returns a [`crate::RenderError`] when glyphs cannot be prepared or drawn.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "the wgpu objects a host owns, and what to draw with them"
-    )]
-    pub fn render_cached(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        target: &wgpu::TextureView,
-        physical_size: [u32; 2],
-        scale: f32,
-        scene: &Scene,
-        clear: Color,
-        scene_changed: bool,
-        damage: &[Rect],
-    ) -> RenderResult<()> {
+    pub fn render_cached(&mut self, frame: RenderFrame<'_>) -> RenderResult<()> {
+        let RenderFrame {
+            device,
+            queue,
+            target,
+            physical_size,
+            scale,
+            scene,
+            clear,
+            scene_changed,
+            damage,
+        } = frame;
         if physical_size.contains(&0) || !scale.is_finite() || scale <= 0.0 {
             return Ok(());
         }

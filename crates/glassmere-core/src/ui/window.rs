@@ -214,7 +214,7 @@ impl<'a, M: 'static> Ui<'a, M> {
                     background: Some(Color(0, 0, 0, 0)),
                     foreground: Some(foreground),
                     font_family: caption::FONT
-                        .map(|name| glassmere_scene::FontFamily::Named((*name).to_owned())),
+                        .map(|name| glassmere_scene::FontFamily::Named((*name).into())),
                     font_size: Some(caption::SIZE),
                     ..Style::default()
                 }

@@ -4,7 +4,7 @@
 use crate::ImageFilter;
 use crate::math::FloatMath;
 use crate::raster::{div255, rounded_sdf};
-use glassmere_scene::{Color, GradientStop, Rect};
+use glassmere_scene::{Color, GradientStop, MAX_GRADIENT_STOPS, Rect};
 
 pub(crate) trait Shader {
     /// The colour and alpha when they are the same for every pixel.
@@ -33,12 +33,16 @@ impl Shader for Solid {
     }
 }
 
-/// The most stops a gradient has, as on the GPU.
-const MAX_STOPS: usize = 8;
+/// Colours in a ramp's table, looked up by position.
+const RAMP_STEPS: usize = 256;
+/// Interpolation weights are fixed point with this many bits of fraction, so
+/// a whole one is `WEIGHT_ONE`.
+const WEIGHT_BITS: u32 = 8;
+const WEIGHT_ONE: u32 = 1 << WEIGHT_BITS;
 
-/// A ramp as a table of 256 colours, looked up by position.
+/// A ramp as a table of `RAMP_STEPS` colours, looked up by position.
 pub(crate) struct Gradient {
-    table: [[u8; 4]; 256],
+    table: [[u8; 4]; RAMP_STEPS],
     radial: bool,
     /// Whether the two ends are the same point, which makes the ramp its end colour.
     flat: bool,
@@ -64,8 +68,8 @@ impl Gradient {
         stops: &[GradientStop],
         radial: bool,
     ) -> Self {
-        let mut ramp = [(0.0f32, [0u8; 4]); MAX_STOPS];
-        let count = stops.len().min(MAX_STOPS);
+        let mut ramp = [(0.0f32, [0u8; 4]); MAX_GRADIENT_STOPS];
+        let count = stops.len().min(MAX_GRADIENT_STOPS);
         let mut last = 0.0f32;
         for (slot, stop) in ramp.iter_mut().zip(stops) {
             last = stop.at.clamp(0.0, 1.0).max(last);
@@ -75,9 +79,9 @@ impl Gradient {
             );
         }
         let ramp = &ramp[..count];
-        let mut table = [[0u8; 4]; 256];
+        let mut table = [[0u8; 4]; RAMP_STEPS];
         for (index, entry) in table.iter_mut().enumerate() {
-            let at = index as f32 / 255.0;
+            let at = index as f32 / (RAMP_STEPS - 1) as f32;
             *entry = match ramp.iter().position(|(stop, _)| *stop >= at) {
                 None => ramp[count - 1].1,
                 Some(0) => ramp[0].1,
@@ -138,7 +142,8 @@ impl Shader for Gradient {
         } else {
             self.row_base + x as f32 * self.scale[0] * self.axis[0] * self.inverse
         };
-        let [r, g, b, a] = self.table[(at.clamp(0.0, 1.0) * 255.0 + 0.5) as usize];
+        let [r, g, b, a] =
+            self.table[(at.clamp(0.0, 1.0) * (RAMP_STEPS - 1) as f32 + 0.5) as usize];
         ([r, g, b], a)
     }
 }
@@ -188,13 +193,13 @@ impl Shader for Texture<'_> {
             ImageFilter::Bilinear => {
                 let (u, v) = (u - 0.5, self.v - 0.5);
                 let (left, top) = (u.floorf(), v.floorf());
-                let fx = ((u - left) * 256.0) as u32;
-                let fy = ((v - top) * 256.0) as u32;
+                let fx = ((u - left) * WEIGHT_ONE as f32) as u32;
+                let fy = ((v - top) * WEIGHT_ONE as f32) as u32;
                 let (left, top) = (left as i32, top as i32);
                 let weights = [
-                    (256 - fx) * (256 - fy),
-                    fx * (256 - fy),
-                    (256 - fx) * fy,
+                    (WEIGHT_ONE - fx) * (WEIGHT_ONE - fy),
+                    fx * (WEIGHT_ONE - fy),
+                    (WEIGHT_ONE - fx) * fy,
                     fx * fy,
                 ];
                 let taps = [
@@ -209,7 +214,8 @@ impl Shader for Texture<'_> {
                         *sum += value * weight;
                     }
                 }
-                mixed.map(|sum| (sum + 32768) >> 16)
+                // Each weight is a product of two.
+                mixed.map(|sum| (sum + (1 << (2 * WEIGHT_BITS - 1))) >> (2 * WEIGHT_BITS))
             }
         };
         let alpha = texel[3];
@@ -230,22 +236,38 @@ impl Shader for Texture<'_> {
     }
 }
 
-/// Steps in the shadow's falloff table: eight per standard deviation, from
-/// three inside the edge to three outside it.
+/// Steps of the shadow's falloff table to a standard deviation, and how many
+/// of them it reaches inside the edge and outside it.
+const FALLOFF_PER_SIGMA: f32 = 8.0;
+const FALLOFF_SIGMAS: f32 = 3.0;
+/// Steps in the table: `2 * FALLOFF_SIGMAS * FALLOFF_PER_SIGMA + 1`.
 const FALLOFF: usize = 49;
+
+/// The falloff table: how much shadow, `0..=255`, at each step from
+/// `FALLOFF_SIGMAS` standard deviations inside the edge.
+fn falloff_table() -> [u8; FALLOFF] {
+    let mut table = [0u8; FALLOFF];
+    for (step, value) in table.iter_mut().enumerate() {
+        let t = step as f32 / FALLOFF_PER_SIGMA - FALLOFF_SIGMAS;
+        *value = (255.0 * 0.5 * (1.0 - erf(t * core::f32::consts::FRAC_1_SQRT_2)) + 0.5) as u8;
+    }
+    table
+}
 
 /// How much shadow is `t` standard deviations outside the edge of a shape,
 /// `0..=255`: the Gaussian's tail, read from a table.
 fn falloff(table: &[u8; FALLOFF], t: f32) -> u32 {
-    let at = (t + 3.0) * 8.0;
+    let at = (t + FALLOFF_SIGMAS) * FALLOFF_PER_SIGMA;
     if at <= 0.0 {
         u32::from(table[0])
     } else if at >= (FALLOFF - 1) as f32 {
         u32::from(table[FALLOFF - 1])
     } else {
         let index = at as usize;
-        let mixed = ((at - index as f32) * 256.0) as u32;
-        (u32::from(table[index]) * (256 - mixed) + u32::from(table[index + 1]) * mixed + 128) >> 8
+        let mixed = ((at - index as f32) * WEIGHT_ONE as f32) as u32;
+        let sum =
+            u32::from(table[index]) * (WEIGHT_ONE - mixed) + u32::from(table[index + 1]) * mixed;
+        (sum + WEIGHT_ONE / 2) >> WEIGHT_BITS
     }
 }
 
@@ -284,15 +306,10 @@ impl Shadow {
         radius: f32,
         inset: bool,
     ) -> Self {
-        let mut table = [0u8; FALLOFF];
-        for (step, value) in table.iter_mut().enumerate() {
-            let t = step as f32 / 8.0 - 3.0;
-            *value = (255.0 * 0.5 * (1.0 - erf(t * core::f32::consts::FRAC_1_SQRT_2)) + 0.5) as u8;
-        }
         Self {
             rgb: [color.0, color.1, color.2],
             alpha: u32::from(color.3),
-            table,
+            table: falloff_table(),
             inverse_sigma: 1.0 / sigma,
             center,
             half,
@@ -330,11 +347,7 @@ mod tests {
 
     #[test]
     fn the_falloff_is_a_gaussian_tail() {
-        let mut table = [0u8; FALLOFF];
-        for (step, value) in table.iter_mut().enumerate() {
-            let t = step as f32 / 8.0 - 3.0;
-            *value = (255.0 * 0.5 * (1.0 - erf(t * core::f32::consts::FRAC_1_SQRT_2)) + 0.5) as u8;
-        }
+        let table = falloff_table();
         assert_eq!(table[0], 255);
         assert_eq!(table[FALLOFF - 1], 0);
         // Half at the edge, a sixth one standard deviation out.

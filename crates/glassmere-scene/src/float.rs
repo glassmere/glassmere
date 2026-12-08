@@ -6,6 +6,7 @@
 )]
 pub(crate) trait FloatExt {
     fn floor(self) -> Self;
+    fn ceil(self) -> Self;
     fn powf(self, exponent: Self) -> Self;
     fn sin_cos(self) -> (Self, Self)
     where
@@ -15,6 +16,10 @@ pub(crate) trait FloatExt {
 impl FloatExt for f32 {
     fn floor(self) -> Self {
         libm::floorf(self)
+    }
+
+    fn ceil(self) -> Self {
+        libm::ceilf(self)
     }
 
     fn powf(self, exponent: Self) -> Self {
