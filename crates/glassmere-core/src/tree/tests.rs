@@ -730,8 +730,8 @@ fn a_node_that_draws_eight_primitives_or_fewer_holds_them_in_a_vector_of_eight()
         let chunk = painted(&context, &[path]);
         assert_eq!(chunk.primitives.len(), drawn, "{path}");
         // Room for eight whatever the node draws: the vector did not start
-        // with less, grow to what it holds or shrink to it afterwards. The
-        // allocator may give a little more than it was asked for.
+        // with less, grow to what it holds or shrink to it afterwards.
+        // `with_capacity` promises at least what it was asked for, not exactly.
         let room = chunk.primitives.capacity();
         assert!((8..=16).contains(&room), "{path}: room for {room}");
     }
@@ -1206,6 +1206,10 @@ fn what_the_side_tables_keep_for_a_node_goes_when_a_declaration_removes_the_node
             .lost_selections
             .get_mut()
             .insert(id, crate::ItemId(1));
+        context
+            .animation
+            .image_plays
+            .insert(id, super::image::Play::resting());
     }
     frame(&mut context, |ui| ui.keyed("kept", |ui| ui.label("b")));
     let held = |id: NodeId| {
@@ -1216,8 +1220,9 @@ fn what_the_side_tables_keep_for_a_node_goes_when_a_declaration_removes_the_node
             tables.revealed.borrow().contains_key(&id),
             tables.list_anchors.borrow().contains_key(&id),
             tables.lost_selections.borrow().contains_key(&id),
+            context.animation.image_plays.contains_key(&id),
         ]
     };
-    assert_eq!(held(gone), [false; 5]);
-    assert_eq!(held(kept), [true; 5]);
+    assert_eq!(held(gone), [false; 6]);
+    assert_eq!(held(kept), [true; 6]);
 }

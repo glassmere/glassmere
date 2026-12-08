@@ -41,6 +41,18 @@ pub(super) struct Play {
     next: Option<Duration>,
 }
 
+#[cfg(test)]
+impl Play {
+    /// A play at rest, for a test that only needs the table to hold one.
+    pub(super) fn resting() -> Self {
+        Self {
+            image: 0,
+            start: Duration::ZERO,
+            next: None,
+        }
+    }
+}
+
 /// Decoded bytes an image holds, all frames of an animation included.
 #[cfg(feature = "std")]
 fn pixel_bytes(image: &Image) -> usize {
