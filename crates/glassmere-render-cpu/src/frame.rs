@@ -172,7 +172,10 @@ impl CpuRenderer {
                 height: physical_size[1] as f32 / scale,
             }],
         };
-        self.painted = Some((physical_size, scale.to_bits()));
+        // The target is out of the renderer until the frame is painted, so a
+        // frame that unwinds must not leave it saying that the target holds
+        // the last picture.
+        self.painted = None;
         self.stats.frames += 1;
         self.stats.layers = 0;
         self.stats.glyphs = 0;
@@ -197,6 +200,7 @@ impl CpuRenderer {
             }
             root = self.paint(scene, region, root, partial);
         }
+        self.painted = Some((physical_size, scale.to_bits()));
         // A frame painted in part leaves the text cache alone, so text
         // that has gone is still in it. When that has let it grow well past
         // what the last whole frame needed, the next frame is painted whole,

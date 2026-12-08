@@ -211,3 +211,55 @@ fn idle_limit_and_budget_drop_the_least_recently_drawn_photos() {
         assert!(!renderer.rasters.contains_key(&photo_key), "{partial}");
     }
 }
+
+/// A vector image that panics when it is rasterized, which happens while a
+/// frame is being painted.
+struct Panics;
+
+impl VectorImage for Panics {
+    fn size(&self) -> Size {
+        Size::new(8.0, 8.0)
+    }
+    fn rasterize(&self, _: u32, _: u32) -> Vec<u8> {
+        panic!("a vector image that cannot be drawn");
+    }
+}
+
+#[test]
+fn a_frame_that_panics_leaves_the_next_damaged_frame_to_paint_whole() {
+    let page = scene(vec![quad()]);
+    let breaks = scene(vec![
+        quad(),
+        draw(&Image::from_vector(Panics), rect(0.0, 0.0, 8.0, 8.0)),
+    ]);
+    let whole = renderer()
+        .render([64, 64], 1.0, &page, Color::WHITE)
+        .to_vec();
+
+    let mut renderer = renderer();
+    renderer.render([64, 64], 1.0, &page, Color::WHITE);
+    let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        renderer.render_damaged(
+            [64, 64],
+            1.0,
+            &breaks,
+            Color::WHITE,
+            &[rect(0.0, 0.0, 8.0, 8.0)],
+        );
+    }));
+    assert!(caught.is_err());
+
+    // The target went with the frame that panicked: a frame of damage alone
+    // would paint a corner of a blank one.
+    let after = renderer
+        .render_damaged(
+            [64, 64],
+            1.0,
+            &page,
+            Color::WHITE,
+            &[rect(0.0, 0.0, 8.0, 8.0)],
+        )
+        .to_vec();
+    assert_eq!(after, whole);
+    assert_eq!(renderer.stats().redrawn, 64 * 64);
+}
