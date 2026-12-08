@@ -1,7 +1,5 @@
 [workspace]
 resolver = "2"
-# Built for a bare-metal target, with its own lock file.
-exclude = ["examples/embedded-firmware"]
 members = [
     "crates/glassmere",
     "crates/glassmere-core",
@@ -82,6 +80,13 @@ accesskit_winit = "0.34"
 unicode-segmentation = "1.13"
 arboard = { version = "3.7", default-features = false }
 sys-locale = "0.3.2"
+# `muda` and `tray-icon` without the GTK 3 and libappindicator defaults; see glassmere-winit.
+muda = { version = "0.22", default-features = false }
+tray-icon = { version = "0.27", default-features = false }
+# The macro crates of glassmere-derive and of the API snapshot test: each asks for its own features.
+syn = { version = "3.0", default-features = false }
+quote = { version = "1.0", default-features = false }
+proc-macro2 = { version = "1.0", default-features = false }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

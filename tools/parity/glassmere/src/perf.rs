@@ -9,11 +9,14 @@
 //! - memo: the rows sit in a `Ui::memo` that is skipped while they are
 //!   unchanged,
 //! - virtual: only the rows in view are declared.
-use glassmere_core::{Align, App, AppDriver, Button, Context, Effects, Event, GridMsg, ItemId, Length, ListModel, ListState, Style, Ui, VirtualListOptions};
-use glassmere_widgets::{UiWidgets};
+use glassmere_core::{
+    Align, App, AppDriver, Button, Context, Effects, Event, GridMsg, ItemId, Length, ListModel,
+    ListState, Style, Ui, VirtualListOptions,
+};
 use glassmere_render_cpu::CpuRenderer;
 use glassmere_scene::{Color, Point, Size};
 use glassmere_text::TextSystem;
+use glassmere_widgets::UiWidgets;
 use serde_json::{Map, Value, json};
 use std::path::Path;
 use std::time::Instant;

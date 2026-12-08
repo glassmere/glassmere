@@ -4,6 +4,10 @@
 
 /// The workspace's own tools build every target for the host as well.
 #[cfg(not(target_os = "none"))]
+#[expect(
+    clippy::print_stderr,
+    reason = "the host build only says that it is not the firmware"
+)]
 fn main() {
     eprintln!(
         "embedded-firmware is built for a bare-metal target; try `cargo run --example embedded`"

@@ -5,6 +5,7 @@
   "version": "0.2.0",
   "publisher": "glassmere",
   "license": "Apache-2.0",
+  "repository": { "type": "git", "url": "https://github.com/glassmere/glassmere", "directory": "editors/vscode" },
   "engines": { "vscode": "^1.85.0" },
   "categories": ["Programming Languages", "Visualization"],
   "main": "./extension.js",
