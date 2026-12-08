@@ -16,6 +16,24 @@ fn frame(context: &mut Context, view: impl FnOnce(&mut Ui<'_>)) {
     context.run(ROOT, &mut MonospaceMeasurer, view);
 }
 
+#[test]
+fn a_command_is_built_with_setters_for_what_it_starts_with() {
+    let save = Command::with_id("save", "Save", None)
+        .shortcut(Shortcut::primary('s'))
+        .enabled(false)
+        .while_editing();
+    assert_eq!(
+        save,
+        Command {
+            shortcut: Some(Shortcut::primary('s')),
+            enabled: false,
+            while_editing: true,
+            ..Command::with_id("save", "Save", None)
+        }
+    );
+    assert!(Command::with_id("save", "Save", None).enabled(true).enabled);
+}
+
 /// Focuses a field and presses Enter in it.
 fn submit(context: &mut Context, field: glassmere_core::NodeId) {
     assert!(context.action(field, Action::Focus));

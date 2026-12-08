@@ -154,6 +154,25 @@ impl Command {
         }
     }
 
+    /// Sets [`Command::shortcut`].
+    pub fn shortcut(mut self, shortcut: Shortcut) -> Self {
+        self.shortcut = Some(shortcut);
+        self
+    }
+
+    /// Sets [`Command::enabled`].
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+
+    /// Sets [`Command::while_editing`]: the shortcut works while a text field
+    /// has the keyboard.
+    pub fn while_editing(mut self) -> Self {
+        self.while_editing = true;
+        self
+    }
+
     /// Only while the focus is inside the scope that declares it.
     pub fn scoped(mut self) -> Self {
         self.scoped = true;
