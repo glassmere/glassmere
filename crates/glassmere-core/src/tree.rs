@@ -158,6 +158,9 @@ const STRIP_SHADE: f32 = 14.0;
 /// "maximize" rather than another move.
 const TITLE_DOUBLE_PRESS: Duration = Duration::from_millis(400);
 const TITLE_DOUBLE_PRESS_NEAR: f32 = 24.0;
+/// How far the pointer moves from a press, in logical pixels, before the
+/// press is a drag.
+const DRAG_SLOP: f32 = 6.0;
 
 /// The retained state of one window: the node tree and its layout, focus,
 /// hover and pointer capture, queued input, the scene last painted and the

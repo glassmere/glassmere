@@ -5,6 +5,11 @@ use super::*;
 use alloc::vec;
 use alloc::vec::Vec;
 
+/// How far an arrow key scrolls a scroll view, in logical pixels.
+const KEY_SCROLL_STEP: f32 = 40.0;
+/// How much of its height Page Up and Page Down scroll a scroll view by.
+const PAGE_FRACTION: f32 = 0.9;
+
 impl Context {
     /// What has reached an event area since its last declaration.
     pub(crate) fn take_area_events(&self, id: NodeId) -> Vec<crate::UiEvent> {
@@ -808,16 +813,20 @@ impl Context {
         while let Some(id) = target {
             let node = &self.nodes[&id];
             if node.kind == Kind::Scroll && matches!(key, Key::ArrowLeft | Key::ArrowRight) {
-                let step = if key == Key::ArrowRight { 40.0 } else { -40.0 };
+                let step = if key == Key::ArrowRight {
+                    KEY_SCROLL_STEP
+                } else {
+                    -KEY_SCROLL_STEP
+                };
                 if self.scroll_x_by(id, step) {
                     return true;
                 }
             } else if node.kind == Kind::Scroll {
                 let offset = match key {
-                    Key::ArrowUp => node.scroll.offset - 40.0,
-                    Key::ArrowDown => node.scroll.offset + 40.0,
-                    Key::PageUp => node.scroll.offset - node.bounds.height * 0.9,
-                    Key::PageDown => node.scroll.offset + node.bounds.height * 0.9,
+                    Key::ArrowUp => node.scroll.offset - KEY_SCROLL_STEP,
+                    Key::ArrowDown => node.scroll.offset + KEY_SCROLL_STEP,
+                    Key::PageUp => node.scroll.offset - node.bounds.height * PAGE_FRACTION,
+                    Key::PageDown => node.scroll.offset + node.bounds.height * PAGE_FRACTION,
                     Key::Home => 0.0,
                     Key::End => node.scroll.maximum,
                     _ => unreachable!(),
