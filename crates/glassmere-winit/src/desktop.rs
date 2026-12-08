@@ -1076,7 +1076,11 @@ impl Desktop {
         let (opened, closed) = hosting.take_requests();
         for window in closed {
             if let Some(key) = self.app_windows.remove(&window) {
-                self.windows.remove(&key);
+                // Where it was is saved as when the user closes it; a window
+                // removed here is gone before `exiting` could save it.
+                if let Some(app) = self.windows.remove(&key) {
+                    app.remember_window();
+                }
                 if let Some(hosting) = self.hosting.as_mut() {
                     hosting.closed(window, true);
                 }
