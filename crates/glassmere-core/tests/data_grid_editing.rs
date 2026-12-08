@@ -471,6 +471,20 @@ fn arrows_move_the_cell_cursor_typing_replaces_and_tab_moves_sideways() {
 }
 
 #[test]
+fn pasted_text_on_the_grid_opens_the_cell_as_typed_text_does() {
+    let mut app = App::new();
+    app.driven
+        .context
+        .event(Event::Text(TextEdit::Paste("Z".into())));
+    app.frame();
+    let editor = app.editor(0).unwrap();
+    assert_eq!(
+        app.driven.context.node(editor).unwrap().value.as_deref(),
+        Some("Z")
+    );
+}
+
+#[test]
 fn numbers_parse_clamp_and_refuse_what_is_not_a_number() {
     let mut app = App::new();
     app.key(Key::ArrowRight);
