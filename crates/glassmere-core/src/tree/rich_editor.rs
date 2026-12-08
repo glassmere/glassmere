@@ -370,7 +370,7 @@ impl Context {
         select: bool,
         word: bool,
     ) -> Option<RichOp> {
-        if self.caret_movement != crate::CaretMovement::Visual {
+        if self.config.caret_movement != crate::CaretMovement::Visual {
             return None;
         }
         let node = self.nodes.get(&id)?;
@@ -835,7 +835,7 @@ impl Context {
         else {
             return;
         };
-        let theme = &self.theme;
+        let theme = &self.config.theme;
         let focused = self.focus.current == Some(id);
         let area = node.content_box();
         let base = editor_style(node);
@@ -912,7 +912,7 @@ impl Context {
         area: Rect,
         top: f32,
     ) {
-        let theme = &self.theme;
+        let theme = &self.config.theme;
         let kind = layout.view.kind;
         match kind {
             BlockKind::Code => scene.primitives.push(Primitive::Quad {
@@ -979,7 +979,7 @@ impl Context {
         origin: Point,
         focused: bool,
     ) {
-        let theme = &self.theme;
+        let theme = &self.config.theme;
         let from = if index == start.block {
             start.offset
         } else {
@@ -1023,7 +1023,7 @@ impl Context {
         origin: Point,
         foreground: Color,
     ) {
-        let theme = &self.theme;
+        let theme = &self.config.theme;
         let mut rule = |range: core::ops::Range<usize>, at: f32, color: Color| {
             for rect in line_boxes(&layout.geometry, range) {
                 scene.primitives.push(Primitive::Quad {

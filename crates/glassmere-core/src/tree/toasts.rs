@@ -69,7 +69,7 @@ impl Context {
     }
 
     fn queue_toast(&mut self, id: ToastId, toast: Toast) -> ToastId {
-        self.redraw_requested = true;
+        self.host.redraw_requested = true;
         if let Some(same) = self.toast.queue.iter_mut().find(|same| same.toast == toast) {
             // The newest caller's id is the one that stays valid.
             same.id = id;
@@ -229,7 +229,7 @@ impl Context {
                 });
                 // Hosts redraw while this is true, so the action is delivered
                 // as a message in the next batch even with no input.
-                self.redraw_requested = true;
+                self.host.redraw_requested = true;
             }
             self.dismiss_toast(id);
         }

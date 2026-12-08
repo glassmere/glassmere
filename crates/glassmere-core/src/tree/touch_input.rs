@@ -548,7 +548,7 @@ impl Context {
                     true
                 });
             }
-            Mode::Panning if !self.reduced_motion => {
+            Mode::Panning if !self.config.reduced_motion => {
                 let (first, latest) = (touch.samples.front(), touch.samples.back());
                 if let (Some((from, start)), Some((to, end))) = (first, latest) {
                     let seconds = to.saturating_sub(*from).as_secs_f32();

@@ -101,7 +101,7 @@ impl Context {
         self.invalidate_paint(id);
         self.paint.geometry_dirty = true;
         self.pending |= Dirty::PAINT | Dirty::ACCESSIBILITY;
-        self.refresh_bounds(self.size);
+        self.refresh_bounds(self.window.size);
         let hovered = self
             .pointer
             .position

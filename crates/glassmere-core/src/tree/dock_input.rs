@@ -482,7 +482,7 @@ impl Context {
         };
         // Nothing here is a node, so every rectangle names itself as damage.
         let mut painted = Vec::new();
-        let theme = &self.theme;
+        let theme = &self.config.theme;
         let accent = theme.accent;
         if let Some((_, preview)) = &drag.target
             && preview.width > 0.0

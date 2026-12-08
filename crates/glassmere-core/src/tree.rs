@@ -177,86 +177,12 @@ pub struct Context {
     focus: focus_state::FocusState,
     pending: Dirty,
     stats: FrameStats,
-    bindings: HashMap<String, Option<Shortcut>>,
     /// Where the pointer is, what it is over and holds, and its drags.
     pointer: pointer::PointerState,
-    /// What `Effects::copy` left for the host, what `Effects::paste` asked
-    /// for, and what the host last read back.
-    clip_out: Option<crate::Clip>,
-    paste_requested: bool,
-    clip_in: Option<crate::Clip>,
-    /// What the host has been asked for, and what it has answered.
-    #[cfg(feature = "std")]
-    file_request: Option<crate::FileRequest>,
-    #[cfg(feature = "std")]
-    chosen_files: Option<Vec<std::path::PathBuf>>,
-    #[cfg(feature = "std")]
-    opened_files: Vec<std::path::PathBuf>,
-    notifications: Vec<crate::Notification>,
-    menu_out: Option<crate::Menu>,
-    tray_out: Option<Option<crate::Tray>>,
-    /// What the host has been given, so that declaring the same menu or
-    /// tray again asks for nothing.
-    menu_shown: Option<crate::Menu>,
-    /// The view drew `menu_shown` itself in the last frame, in an app bar or
-    /// with `Ui::menu_bar`.
-    menu_drawn: bool,
-    /// The view placed a title bar of its own in the last frame, so the
-    /// window has no use for the system's.
-    frameless: bool,
-    /// The window's title, which an app bar shows unless it is given another.
-    window_title: String,
-    tray_shown: Option<crate::Tray>,
-    /// What a title bar of the application's own asked the window to do,
-    /// what the host says about the window, and the size it was last given.
-    window_commands: Vec<crate::WindowCommand>,
-    window_info: crate::WindowInfo,
-    size: Size,
-    /// When and where the title bar was last pressed, for telling a second
-    /// press that means "maximize" from two separate ones.
-    last_title_press: Option<(Duration, Point)>,
-    /// Minimize, maximize and close of a title bar the view draws, for a
-    /// host that has to tell the platform where they are. The nodes rather
-    /// than their rectangles, because they are found when the tree is
-    /// reconciled and only laid out after.
-    caption_buttons: [Option<NodeId>; 3],
-    redraw_requested: bool,
-    caret_movement: crate::CaretMovement,
-    /// The pointer over a widget that takes a press, unless a style says
-    /// otherwise; a hand by default.
-    pressable_cursor: crate::Cursor,
-    direction: crate::Direction,
-    #[cfg(feature = "std")]
-    watched: HashMap<std::path::PathBuf, Watched>,
-    #[cfg(feature = "std")]
-    watch_requests: Vec<std::path::PathBuf>,
-    #[cfg(feature = "std")]
-    images: HashMap<std::path::PathBuf, image::LoadedImage>,
-    #[cfg(feature = "std")]
-    image_requests: Vec<std::path::PathBuf>,
-    hot_save: bool,
-    /// How many theme, messages and format requests of the app this context
-    /// has applied.
-    pub(crate) settings: (u64, u64, u64),
-    /// How much bigger than the system's scale the host draws the window;
-    /// see `Context::zoom`.
-    zoom: f32,
-    /// How many zoom requests of the app this context has applied.
-    zoom_applied: u64,
-    hot_state: Option<String>,
     diagnostic: diagnostics::DiagnosticState,
     toast: toasts::ToastState,
-    pub(crate) messages: Option<Box<dyn crate::Messages>>,
-    pub(crate) format: Option<Box<dyn crate::LocaleFormat>>,
-    pub(crate) missing_messages: core::cell::RefCell<Vec<String>>,
-    theme: Theme,
-    stylesheet: StyleSheet,
-    style_warnings: Vec<String>,
     state_graph: Vec<crate::GraphNode>,
     now: Duration,
-    reduced_motion: bool,
-    high_contrast: bool,
-    resizing: bool,
     /// Where the cursor of each calendar is, which the view does not hold.
     /// What widgets keep on their nodes between declarations, see
     /// [`InputCx::set_state`].
@@ -268,6 +194,11 @@ pub struct Context {
     pub(crate) overlays: Overlays,
     input: InputState,
     touch: TouchState,
+    host: HostLink,
+    #[cfg(feature = "std")]
+    files: FileState,
+    window: WindowState,
+    pub(crate) config: Config,
     animation: AnimationState,
     collections: CollectionState,
     redeclare: Redeclare,
@@ -489,6 +420,132 @@ struct TouchState {
     /// When and where the last tap ended, for telling a double tap.
     last_tap: Option<(Duration, Point)>,
     fling: Option<touch_input::Fling>,
+}
+
+/// What the host has been given and what it has said back, apart from files
+/// and the window.
+#[derive(Default)]
+struct HostLink {
+    /// What `Effects::copy` left for the host, what `Effects::paste` asked
+    /// for, and what the host last read back.
+    clip_out: Option<crate::Clip>,
+    paste_requested: bool,
+    clip_in: Option<crate::Clip>,
+    notifications: Vec<crate::Notification>,
+    menu_out: Option<crate::Menu>,
+    tray_out: Option<Option<crate::Tray>>,
+    /// What the host has been given, so that declaring the same menu or
+    /// tray again asks for nothing.
+    menu_shown: Option<crate::Menu>,
+    /// The view drew `menu_shown` itself in the last frame, in an app bar or
+    /// with `Ui::menu_bar`.
+    menu_drawn: bool,
+    tray_shown: Option<crate::Tray>,
+    redraw_requested: bool,
+    hot_save: bool,
+    hot_state: Option<String>,
+}
+
+/// What the host has been asked for among files and images, and what it has
+/// answered.
+#[cfg(feature = "std")]
+#[derive(Default)]
+struct FileState {
+    file_request: Option<crate::FileRequest>,
+    chosen_files: Option<Vec<std::path::PathBuf>>,
+    opened_files: Vec<std::path::PathBuf>,
+    watched: HashMap<std::path::PathBuf, Watched>,
+    watch_requests: Vec<std::path::PathBuf>,
+    images: HashMap<std::path::PathBuf, image::LoadedImage>,
+    image_requests: Vec<std::path::PathBuf>,
+}
+
+/// The window the context is in: its size and zoom, and what its title bar
+/// and the host say about it.
+struct WindowState {
+    /// The view placed a title bar of its own in the last frame, so the
+    /// window has no use for the system's.
+    frameless: bool,
+    /// The window's title, which an app bar shows unless it is given another.
+    window_title: String,
+    /// What a title bar of the application's own asked the window to do,
+    /// what the host says about the window, and the size it was last given.
+    window_commands: Vec<crate::WindowCommand>,
+    window_info: crate::WindowInfo,
+    size: Size,
+    /// When and where the title bar was last pressed, for telling a second
+    /// press that means "maximize" from two separate ones.
+    last_title_press: Option<(Duration, Point)>,
+    /// Minimize, maximize and close of a title bar the view draws, for a
+    /// host that has to tell the platform where they are. The nodes rather
+    /// than their rectangles, because they are found when the tree is
+    /// reconciled and only laid out after.
+    caption_buttons: [Option<NodeId>; 3],
+    resizing: bool,
+    /// How much bigger than the system's scale the host draws the window;
+    /// see `Context::zoom`.
+    zoom: f32,
+    /// How many zoom requests of the app this context has applied.
+    zoom_applied: u64,
+}
+
+impl Default for WindowState {
+    fn default() -> Self {
+        Self {
+            frameless: false,
+            window_title: String::new(),
+            window_commands: Vec::new(),
+            window_info: crate::WindowInfo::default(),
+            size: Size::default(),
+            last_title_press: None,
+            caption_buttons: [None; 3],
+            resizing: false,
+            zoom: 1.0,
+            zoom_applied: 0,
+        }
+    }
+}
+
+/// What the host and the application configure: the theme and style sheet,
+/// the accessibility switches, the language, and the key bindings.
+pub(crate) struct Config {
+    theme: Theme,
+    stylesheet: StyleSheet,
+    style_warnings: Vec<String>,
+    high_contrast: bool,
+    reduced_motion: bool,
+    direction: crate::Direction,
+    caret_movement: crate::CaretMovement,
+    /// The pointer over a widget that takes a press, unless a style says
+    /// otherwise; a hand by default.
+    pressable_cursor: crate::Cursor,
+    bindings: HashMap<String, Option<Shortcut>>,
+    /// How many theme, messages and format requests of the app this context
+    /// has applied.
+    pub(crate) settings: (u64, u64, u64),
+    pub(crate) messages: Option<Box<dyn crate::Messages>>,
+    pub(crate) format: Option<Box<dyn crate::LocaleFormat>>,
+    pub(crate) missing_messages: core::cell::RefCell<Vec<String>>,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            theme: Theme::dark(),
+            stylesheet: StyleSheet::default(),
+            style_warnings: Vec::new(),
+            high_contrast: false,
+            reduced_motion: false,
+            direction: crate::Direction::Ltr,
+            caret_movement: crate::CaretMovement::Visual,
+            pressable_cursor: crate::Cursor::Pointer,
+            bindings: HashMap::new(),
+            settings: (0, 0, 0),
+            messages: None,
+            format: None,
+            missing_messages: core::cell::RefCell::new(Vec::new()),
+        }
+    }
 }
 
 /// What is moving: animated nodes, the ghosts of removed ones, and images

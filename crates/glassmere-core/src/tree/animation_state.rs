@@ -252,8 +252,8 @@ impl Context {
     /// Animations are skipped (transitions jump, keyframes hold their last
     /// frame, enter/exit effects do not run) while set.
     pub fn set_reduced_motion(&mut self, reduced: bool) {
-        if self.reduced_motion != reduced {
-            self.reduced_motion = reduced;
+        if self.config.reduced_motion != reduced {
+            self.config.reduced_motion = reduced;
             self.animation.ghosts.clear();
             for node in self.nodes.values_mut() {
                 node.paint_cache = None;
@@ -276,7 +276,7 @@ impl Context {
     pub fn animating(&self) -> bool {
         !self.animation.animating_nodes.is_empty()
             || !self.animation.ghosts.is_empty()
-            || self.redraw_requested
+            || self.host.redraw_requested
             || self.flinging()
     }
 
@@ -305,7 +305,7 @@ impl Context {
     /// Advances one node's animation state toward `target` and returns what to paint.
     pub(super) fn displayed(&mut self, id: NodeId, target: Shown) -> Displayed {
         let now = self.now;
-        let reduced = self.reduced_motion;
+        let reduced = self.config.reduced_motion;
         let node = live_mut(&mut self.nodes, id);
         let bounds = node.bounds;
         let animated = node.style.transition.is_some() || node.style.animation.is_some();
@@ -349,9 +349,9 @@ impl Context {
     pub(super) fn note_layout_change(&mut self, id: NodeId, old: Rect, new: Rect) {
         if old == new
             || (old.width == 0.0 && old.height == 0.0)
-            || self.reduced_motion
+            || self.config.reduced_motion
             // Following a window resize live is the point; easing behind it lags.
-            || self.resizing
+            || self.window.resizing
         {
             return;
         }
@@ -376,7 +376,7 @@ impl Context {
 
     /// Keeps a removed subtree's paint as a ghost when it declares an exit effect.
     pub(super) fn remove_with_exit(&mut self, id: NodeId) {
-        if !self.reduced_motion {
+        if !self.config.reduced_motion {
             self.capture_ghosts(id);
         }
         self.remove(id);

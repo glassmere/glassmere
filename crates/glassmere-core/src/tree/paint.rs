@@ -306,7 +306,8 @@ impl Context {
     /// a menu or a popover that sets none, the theme's popup shadow.
     pub(super) fn shadow_of(&self, node: &Node) -> Option<crate::Shadow> {
         node.style.shadow.as_deref().copied().or_else(|| {
-            matches!(node.kind, Kind::Popup | Kind::Popover).then(|| self.theme.popup_shadow())
+            matches!(node.kind, Kind::Popup | Kind::Popover)
+                .then(|| self.config.theme.popup_shadow())
         })
     }
 
@@ -356,7 +357,7 @@ impl Context {
     /// Background, text color and radius for the node's current interaction
     /// state: theme defaults for the widget kind, then the style's overrides.
     pub(super) fn appearance(&self, id: NodeId, node: &Node) -> crate::animation::Shown {
-        let theme = &self.theme;
+        let theme = &self.config.theme;
         // A menu is held down while its dropdown is open.
         let pressed = self.pressed(id)
             || (node.kind == Kind::MenuButton
@@ -459,7 +460,7 @@ impl Context {
     /// The theme's background for the kind of widget `node` is, in the state it
     /// is in.
     fn default_background(&self, node: &Node, hovered: bool, pressed: bool) -> Option<Color> {
-        let theme = &self.theme;
+        let theme = &self.config.theme;
         match node.kind {
             Kind::Button
             | Kind::TextInput
@@ -562,7 +563,14 @@ impl Context {
                 .as_ref()
                 .is_some_and(|field| field.error.is_some())
         {
-            stroke_inside(node.bounds, radius, 1.5, self.theme.danger, 0.0, &mut scene);
+            stroke_inside(
+                node.bounds,
+                radius,
+                1.5,
+                self.config.theme.danger,
+                0.0,
+                &mut scene,
+            );
         }
         // After the node and its children, so that neither hides it; what a
         // calendar marks its days with stays on top.
@@ -672,7 +680,7 @@ impl Context {
                     height: 1.0,
                     ..inner
                 },
-                color: self.theme.track,
+                color: self.config.theme.track,
                 radius: 0.0,
             });
         } else if !node.text.is_empty() {
@@ -756,11 +764,11 @@ impl Context {
                 node.bounds,
                 radius,
                 1.0,
-                self.theme.popup_border,
+                self.config.theme.popup_border,
                 0.0,
                 scene,
             );
-        } else if self.high_contrast
+        } else if self.config.high_contrast
             && node.style.border_color.is_none()
             && matches!(
                 node.kind,
@@ -774,7 +782,14 @@ impl Context {
         {
             // Over the edge of the padding, as a popup's: a control with no
             // border of its own is set apart from the window by its edge.
-            stroke_inside(node.bounds, radius, 2.0, self.theme.track, 0.0, scene);
+            stroke_inside(
+                node.bounds,
+                radius,
+                2.0,
+                self.config.theme.track,
+                0.0,
+                scene,
+            );
         }
     }
 
@@ -792,21 +807,21 @@ impl Context {
     /// box and inside its border, over whatever the node shows.
     fn paint_focus_ring(&self, node: &Node, radius: f32, scene: &mut Scene) {
         let ring = node.style.focus_ring.unwrap_or(FocusRing::new(2.0));
-        let color = ring.color.unwrap_or(self.theme.focus);
+        let color = ring.color.unwrap_or(self.config.theme.focus);
         let inset = ring.inset.max(0.0) + node.style.border.max(0.0);
         stroke_inside(node.bounds, radius, ring.width, color, inset, scene);
         // A custom widget may have painted the ring's own colour under it: a
         // line in the window's colour sets the two apart.
         if node.custom.is_some() && ring.width > 0.0 {
             let inside = inset + ring.width;
-            let window = self.theme.window;
+            let window = self.config.theme.window;
             stroke_inside(node.bounds, radius, 1.0, window, inside, scene);
         }
     }
 
     /// The node's border: a stroke along its rounded edge, inside its box.
     fn paint_border(&self, node: &Node, radius: f32, scene: &mut Scene) {
-        let color = node.style.border_color.unwrap_or(self.theme.track);
+        let color = node.style.border_color.unwrap_or(self.config.theme.track);
         stroke_inside(node.bounds, radius, node.style.border, color, 0.0, scene);
     }
 
@@ -816,7 +831,7 @@ impl Context {
         let Some(sides) = node.style.border_sides else {
             return;
         };
-        let color = node.style.border_color.unwrap_or(self.theme.track);
+        let color = node.style.border_color.unwrap_or(self.config.theme.track);
         let Rect {
             x,
             y,
@@ -870,9 +885,9 @@ impl Context {
         };
         let text = self.text_place(node).0;
         let color = if self.focus.current == Some(id) {
-            self.theme.highlight
+            self.config.theme.highlight
         } else {
-            self.theme.selection_inactive
+            self.config.theme.selection_inactive
         };
         for rect in selection_boxes(&editor.geometry, editor.selection.range()) {
             scene.primitives.push(Primitive::Quad {
@@ -1115,9 +1130,9 @@ impl Context {
                 text: hint.clone(),
                 style: node.text_style(),
                 color: if node.enabled {
-                    on_fill.unwrap_or(self.theme.text_muted)
+                    on_fill.unwrap_or(self.config.theme.text_muted)
                 } else {
-                    self.theme.text_disabled
+                    self.config.theme.text_disabled
                 },
             });
         }
@@ -1129,7 +1144,7 @@ impl Context {
         for bar in self.bars(id, width).into_iter().flatten() {
             scene.primitives.push(Primitive::Quad {
                 rect: bar.thumb,
-                color: self.theme.scrollbar,
+                color: self.config.theme.scrollbar,
                 radius: width / 2.0,
             });
         }
@@ -1144,7 +1159,7 @@ impl Context {
         }
         let (left, right) = self.strip_area(id);
         let rtl = node.resolved.rtl();
-        let shade = self.theme.scrim;
+        let shade = self.config.theme.scrim;
         let scroll = node.scroll;
         // The start side is on the right in a right-to-left strip.
         for (hidden, at_left) in [

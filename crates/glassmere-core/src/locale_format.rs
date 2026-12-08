@@ -264,7 +264,7 @@ pub(crate) fn plain_parse(text: &str) -> Option<f64> {
 impl crate::Context {
     /// Installs locale-aware formatting, or removes it with `None`.
     pub fn set_format(&mut self, format: Option<Box<dyn LocaleFormat>>) {
-        self.format = format;
+        self.config.format = format;
         self.repaint_all();
     }
 
@@ -273,7 +273,7 @@ impl crate::Context {
     /// does; without one it has no grouping and a decimal point, such as
     /// `1234.50`.
     pub fn format_number(&self, value: f64, decimals: usize) -> String {
-        match &self.format {
+        match &self.config.format {
             Some(format) => format.number(value, decimals),
             None => plain_number(value, decimals),
         }
@@ -284,7 +284,7 @@ impl crate::Context {
     /// comma, a minus sign or U+2212, and no grouping. `None` when the text is
     /// not a number.
     pub fn parse_number(&self, text: &str) -> Option<f64> {
-        match &self.format {
+        match &self.config.format {
             Some(format) => format.parse_number(text),
             None => plain_parse(text),
         }
@@ -292,7 +292,7 @@ impl crate::Context {
 
     /// `2026-09-21` without an installed format.
     pub fn format_date(&self, date: Date, style: DateStyle) -> String {
-        match &self.format {
+        match &self.config.format {
             Some(format) => format.date(date, style),
             None => format!("{:04}-{:02}-{:02}", date.year, date.month, date.day),
         }
@@ -300,7 +300,7 @@ impl crate::Context {
 
     /// `14:05` or `14:05:09` without an installed format.
     pub fn format_time(&self, time: Time, seconds: bool) -> String {
-        match &self.format {
+        match &self.config.format {
             Some(format) => format.time(time, seconds),
             None if seconds => {
                 format!("{:02}:{:02}:{:02}", time.hour, time.minute, time.second)

@@ -82,7 +82,7 @@ impl Context {
         let Some(editor) = &mut node.editor else {
             return false;
         };
-        editor.visual = self.caret_movement == crate::CaretMovement::Visual;
+        editor.visual = self.config.caret_movement == crate::CaretMovement::Visual;
         let old_text = editor.text.clone();
         if !editor.apply(edit) {
             return false;

@@ -749,7 +749,7 @@ fn gallery_stale_state(twins: &mut Twins, page: &Page) {
         for node in context.nodes.values_mut() {
             node.clip.x += 3.0;
         }
-        context.refresh_bounds(context.size);
+        context.refresh_bounds(context.window.size);
     });
     twins.frame(BIG, page);
     for path in [&["outer"][..], &["list"], &["tabs", "$strip"]] {
@@ -758,7 +758,7 @@ fn gallery_stale_state(twins: &mut Twins, page: &Page) {
             let scroll = &mut live_mut(&mut context.nodes, id).scroll;
             scroll.maximum = 99.0;
             scroll.maximum_x = 99.0;
-            context.refresh_bounds(context.size);
+            context.refresh_bounds(context.window.size);
         });
         twins.frame(BIG, page);
     }
@@ -772,7 +772,7 @@ fn gallery_stale_state(twins: &mut Twins, page: &Page) {
             node.clip.x += 20.0;
             node.layout_rect.x += 5.0;
         }
-        context.refresh_bounds(context.size);
+        context.refresh_bounds(context.window.size);
     });
     twins.frame(BIG, page);
 }

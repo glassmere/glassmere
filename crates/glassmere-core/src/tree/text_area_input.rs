@@ -370,7 +370,7 @@ impl Context {
     /// right-to-left text. Other lines, several cursors and logical movement
     /// use the document's own motions.
     fn area_visual(&mut self, id: NodeId, right: bool, select: bool, word: bool) -> Option<TextOp> {
-        if self.caret_movement != crate::CaretMovement::Visual {
+        if self.config.caret_movement != crate::CaretMovement::Visual {
             return None;
         }
         let node = self.nodes.get(&id)?;
@@ -819,7 +819,7 @@ impl Context {
         else {
             return;
         };
-        let theme = &self.theme;
+        let theme = &self.config.theme;
         let focused = self.focus.current == Some(id);
         let content = node.content_box();
         let text_x = content.x + area.gutter;

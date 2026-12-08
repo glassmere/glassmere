@@ -278,7 +278,11 @@ impl Context {
     /// while motion is off, and while nobody can see it.
     pub(super) fn keep_busy(&mut self, id: NodeId) {
         let node = &self.nodes[&id];
-        if node.busy() && !self.reduced_motion && node.clip.width > 0.0 && node.clip.height > 0.0 {
+        if node.busy()
+            && !self.config.reduced_motion
+            && node.clip.width > 0.0
+            && node.clip.height > 0.0
+        {
             self.animation.animating_nodes.push(id);
         }
     }
@@ -287,7 +291,7 @@ impl Context {
     /// including 1; fixed at the start while motion is off, and for a period
     /// of zero.
     pub(super) fn busy_phase(&self, period: Duration) -> f32 {
-        if self.reduced_motion || period.is_zero() {
+        if self.config.reduced_motion || period.is_zero() {
             return 0.0;
         }
         let elapsed = self.now.as_nanos() % period.as_nanos();
@@ -312,7 +316,7 @@ impl Context {
         }
         if self.pointer.drag.as_ref().is_some_and(|drag| drag.active && (drag.over == Some(id) || (self.focus.current == Some(id) && matches!(node.control, Control::DropTarget { accepts, .. } if accepts == drag.payload.kind())))) {
             for rect in [Rect { height: 2.0, ..node.bounds }, Rect { y: node.bounds.y + node.bounds.height - 2.0, height: 2.0, ..node.bounds }] {
-                scene.primitives.push(Primitive::Quad { rect, color: self.theme.accent, radius: 0.0 });
+                scene.primitives.push(Primitive::Quad { rect, color: self.config.theme.accent, radius: 0.0 });
             }
         }
         if let Some(editor) = node.editor.as_ref().filter(|_| !node.read_only()) {
@@ -328,9 +332,9 @@ impl Context {
                     scene.primitives.push(Primitive::Quad {
                         rect: rect.translated(origin),
                         color: if self.focus.current == Some(id) {
-                            self.theme.highlight
+                            self.config.theme.highlight
                         } else {
-                            self.theme.selection_inactive
+                            self.config.theme.selection_inactive
                         },
                         radius: 0.0,
                     });
@@ -359,7 +363,7 @@ impl Context {
                     ..node.text_style()
                 },
                 color: if display.is_empty() || !node.enabled {
-                    self.theme.text_muted
+                    self.config.theme.text_muted
                 } else {
                     node.resolved.foreground
                 },
@@ -373,7 +377,7 @@ impl Context {
                             ..rect
                         }
                         .translated(origin),
-                        color: self.theme.accent,
+                        color: self.config.theme.accent,
                         radius: 0.0,
                     });
                 }
@@ -427,9 +431,9 @@ impl Context {
         scene.primitives.push(Primitive::Quad {
             rect: track,
             color: if node.enabled {
-                self.theme.track
+                self.config.theme.track
             } else {
-                self.theme.control
+                self.config.theme.control
             },
             radius: 2.0,
         });
@@ -440,9 +444,9 @@ impl Context {
                 ..track
             },
             color: if node.enabled {
-                self.theme.accent
+                self.config.theme.accent
             } else {
-                self.theme.text_disabled
+                self.config.theme.text_disabled
             },
             radius: 2.0,
         });
@@ -453,9 +457,9 @@ impl Context {
     /// What a busy indicator is drawn in: the accent, unless its style says.
     pub(super) fn busy_color(&self, node: &Node) -> Color {
         if node.enabled {
-            node.style.foreground.unwrap_or(self.theme.accent)
+            node.style.foreground.unwrap_or(self.config.theme.accent)
         } else {
-            self.theme.text_disabled
+            self.config.theme.text_disabled
         }
     }
 

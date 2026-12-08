@@ -173,7 +173,7 @@ impl Context {
                 }
                 (Queued::Click, Handler::Window(command)) => {
                     if enabled && self.dispatch.clicks.contains(&id) {
-                        self.window_commands.push(*command);
+                        self.window.window_commands.push(*command);
                     }
                 }
                 (Queued::Click, Handler::Step(steps)) => {
@@ -501,8 +501,8 @@ impl Context {
     pub(crate) fn view_wanted(&self, size: Size, before: Interaction, covered: bool) -> bool {
         if self.redeclare.view_stale
             || (self.redeclare.view_stale_handled && !covered)
-            || self.redraw_requested
-            || size != self.size
+            || self.host.redraw_requested
+            || size != self.window.size
         {
             return true;
         }
@@ -543,21 +543,21 @@ impl Context {
     /// of it, and so has to declare.
     pub(crate) fn apply_requests(&mut self, window: WindowId, requests: &mut Requests) -> bool {
         let mut changed = false;
-        if self.settings.0 != requests.theme.0 {
-            self.settings.0 = requests.theme.0;
+        if self.config.settings.0 != requests.theme.0 {
+            self.config.settings.0 = requests.theme.0;
             if let Some(theme) = requests.theme.1.clone()
-                && !self.high_contrast
+                && !self.config.high_contrast
             {
                 self.set_theme(theme);
             }
             changed = true;
         }
-        if self.zoom_applied != requests.zoom.0 {
-            self.zoom_applied = requests.zoom.0;
+        if self.window.zoom_applied != requests.zoom.0 {
+            self.window.zoom_applied = requests.zoom.0;
             changed |= self.set_zoom(requests.zoom.1);
         }
-        if self.settings.1 != requests.messages.0 {
-            self.settings.1 = requests.messages.0;
+        if self.config.settings.1 != requests.messages.0 {
+            self.config.settings.1 = requests.messages.0;
             self.set_messages(
                 requests
                     .messages
@@ -567,8 +567,8 @@ impl Context {
             );
             changed = true;
         }
-        if self.settings.2 != requests.format.0 {
-            self.settings.2 = requests.format.0;
+        if self.config.settings.2 != requests.format.0 {
+            self.config.settings.2 = requests.format.0;
             self.set_format(requests.format.1.clone().map(|f| Box::new(Shared(f)) as _));
             changed = true;
         }
@@ -577,12 +577,12 @@ impl Context {
             changed = true;
         }
         if let Some(clip) = requests.clip.take() {
-            self.clip_out = Some(clip);
+            self.host.clip_out = Some(clip);
         }
         if requests.paste.contains(&window) {
             requests.paste.retain(|target| *target != window);
-            self.clip_in = None;
-            self.paste_requested = true;
+            self.host.clip_in = None;
+            self.host.paste_requested = true;
         }
         // One dialog at a time: the next waits for the answer to this one.
         #[cfg(feature = "std")]
@@ -594,11 +594,11 @@ impl Context {
         {
             let (_, files) = requests.files.remove(first);
             requests.file_busy.push(window);
-            self.chosen_files = None;
-            self.file_request = Some(files);
+            self.files.chosen_files = None;
+            self.files.file_request = Some(files);
         }
-        self.notifications.append(&mut requests.notifications);
-        self.window_commands.extend(
+        self.host.notifications.append(&mut requests.notifications);
+        self.window.window_commands.extend(
             requests
                 .window_commands
                 .extract_if(.., |(target, _)| *target == window)
@@ -617,12 +617,12 @@ impl Context {
     }
 
     pub(crate) fn take_pasted(&mut self) -> Option<crate::Clip> {
-        self.clip_in.take()
+        self.host.clip_in.take()
     }
 
     #[cfg(feature = "std")]
     pub(crate) fn take_chosen_files(&mut self) -> Option<Vec<std::path::PathBuf>> {
-        self.chosen_files.take()
+        self.files.chosen_files.take()
     }
 
     /// Focuses the focusable widget declared with this key, wherever it is.

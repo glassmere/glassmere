@@ -365,7 +365,7 @@ impl Context {
             font_size: custom.and_then(|style| style.font_size).unwrap_or(13.0),
             family: custom
                 .and_then(|style| style.font_family.clone())
-                .unwrap_or_else(|| self.theme.font_family.clone()),
+                .unwrap_or_else(|| self.config.theme.font_family.clone()),
             weight: custom.and_then(|style| style.font_weight).unwrap_or(400),
             italic: custom.and_then(|style| style.italic).unwrap_or(false),
             wrap: TextWrap::Word,
@@ -414,7 +414,7 @@ impl Context {
             style,
             color: custom
                 .and_then(|style| style.foreground)
-                .unwrap_or(self.theme.text),
+                .unwrap_or(self.config.theme.text),
         });
     }
 
@@ -429,7 +429,7 @@ impl Context {
     ) {
         let shadow = custom
             .and_then(|style| style.shadow.as_deref().copied())
-            .unwrap_or_else(|| self.theme.tooltip_shadow());
+            .unwrap_or_else(|| self.config.theme.tooltip_shadow());
         self.painted_overlay(super::paint::grown(
             rect,
             super::paint::shadow_reach(&shadow),
@@ -457,10 +457,10 @@ impl Context {
                 border,
                 custom
                     .and_then(|style| style.border_color)
-                    .unwrap_or(self.theme.track),
+                    .unwrap_or(self.config.theme.track),
             )
         } else {
-            (1.0, self.theme.popup_border)
+            (1.0, self.config.theme.popup_border)
         };
         scene.primitives.push(Primitive::Quad {
             rect: super::paint::grown(rect, width),
@@ -471,7 +471,7 @@ impl Context {
             rect,
             color: custom
                 .and_then(|style| style.background)
-                .unwrap_or(self.theme.popup),
+                .unwrap_or(self.config.theme.popup),
             radius,
         });
     }

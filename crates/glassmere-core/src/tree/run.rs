@@ -47,7 +47,7 @@ impl Context {
         let mut updates = core::mem::take(&mut self.dispatch.updates);
         // A submit is only ever a handler's: nothing declared reads one.
         self.dispatch.submitted.clear();
-        let mut warnings = core::mem::take(&mut self.style_warnings);
+        let mut warnings = core::mem::take(&mut self.config.style_warnings);
         let mut observed = None;
         let mut redraw = false;
         let mut focus = None;
@@ -102,13 +102,13 @@ impl Context {
             self.misuse(None, message);
         }
         append_layers(&mut elements, layers, &mut host);
-        self.style_warnings = warnings;
+        self.config.style_warnings = warnings;
         // After the view, so the graph holds what this frame read.
         self.state_graph = observed
             .as_ref()
             .map(crate::Store::graph)
             .unwrap_or_default();
-        self.redraw_requested = redraw;
+        self.host.redraw_requested = redraw;
         self.redeclare.view_reads_scroll = self.redeclare.reading_scroll.get();
         self.apply_outbox(host);
         let size = Size::new(size.width.max(0.0), size.height.max(0.0));
@@ -169,11 +169,11 @@ impl Context {
     /// anything is declared.
     pub(super) fn begin_frame(&mut self, size: Size) {
         self.stats = FrameStats::default();
-        self.size = size;
+        self.window.size = size;
         self.frame += 1;
         self.stats.frame = self.frame;
         self.paint.damage.clear();
-        self.resizing = size != self.paint.scene.size;
+        self.window.resizing = size != self.paint.scene.size;
         self.begin_animation_frame();
         self.update_images();
         self.update_toasts();
@@ -201,33 +201,34 @@ impl Context {
             // The command's button reports this on the next declaration, and
             // no input follows a menu pick to bring one.
             if self.event(crate::Event::Command(id)) {
-                self.redraw_requested = true;
+                self.host.redraw_requested = true;
             }
         }
         #[cfg(feature = "std")]
         {
-            self.watch_requests = host.watched;
+            self.files.watch_requests = host.watched;
         }
         if let Some(menu) = host.menu
-            && self.menu_shown.as_ref() != Some(&menu)
+            && self.host.menu_shown.as_ref() != Some(&menu)
         {
-            self.menu_shown = Some(menu.clone());
-            self.menu_out = Some(menu);
+            self.host.menu_shown = Some(menu.clone());
+            self.host.menu_out = Some(menu);
         }
-        self.menu_drawn = self
+        self.host.menu_drawn = self
+            .host
             .menu_shown
             .as_ref()
             .is_some_and(|menu| host.drawn_menus.contains(menu));
-        self.frameless = host.frameless;
+        self.window.frameless = host.frameless;
         if let Some(tray) = host.tray
-            && self.tray_shown != tray
+            && self.host.tray_shown != tray
         {
-            self.tray_shown.clone_from(&tray);
-            self.tray_out = Some(tray);
+            self.host.tray_shown.clone_from(&tray);
+            self.host.tray_out = Some(tray);
         }
         #[cfg(feature = "std")]
         {
-            self.image_requests = host.images;
+            self.files.image_requests = host.images;
             self.trim_images();
         }
         self.apply_toasts(host.toasts);
@@ -241,7 +242,7 @@ impl Context {
         let root = live_mut(&mut self.nodes, self.root);
         root.style.width = Length::Px(size.width);
         root.style.height = Length::Px(size.height);
-        let direction = self.direction;
+        let direction = self.config.direction;
         self.layout
             .set_style(
                 root.layout_id,
@@ -284,7 +285,7 @@ impl Context {
                 .find(|(_, node)| node.control == control)
                 .map(|(id, _)| *id)
         };
-        self.caption_buttons = [
+        self.window.caption_buttons = [
             caption(Control::MinimizeButton),
             caption(Control::MaximizeButton),
             caption(Control::CloseButton),
@@ -436,10 +437,10 @@ impl Context {
             self.nodes.get(&id).is_some_and(|node| {
                 let now = Size::new(node.bounds.width, node.bounds.height);
                 now != used
-                    && (self.resizing || !self.redeclare.last_viewports.contains(&(id, now)))
+                    && (self.window.resizing || !self.redeclare.last_viewports.contains(&(id, now)))
             })
         });
-        self.redraw_requested |= moved;
+        self.host.redraw_requested |= moved;
     }
 
     /// Follows the pointer to whatever is under it after layout moved things.
