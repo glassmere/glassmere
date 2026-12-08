@@ -720,7 +720,8 @@ impl DockLayout {
 
     /// Moves a panel. False (and no change) when the panel is not in the
     /// layout, the target names an anchor panel or a detached window the layout
-    /// does not have, or the move would change nothing. The zones of the
+    /// does not have, a new window would need an id past `u64::MAX`, or the
+    /// move would change nothing. The zones of the
     /// target are sides of the layout, not of the screen: see [`DockZone`].
     pub fn move_panel(&mut self, panel: &str, target: DockTarget) -> bool {
         if !self.contains(panel) {
@@ -885,14 +886,17 @@ impl DockLayout {
                 true
             }
             DockTarget::Window { width, height } => {
-                let id = DockWindowId(
-                    self.windows
-                        .iter()
-                        .map(|window| window.id.0)
-                        .max()
-                        .unwrap_or(0)
-                        + 1,
-                );
+                let Some(next) = self
+                    .windows
+                    .iter()
+                    .map(|window| window.id.0)
+                    .max()
+                    .unwrap_or(0)
+                    .checked_add(1)
+                else {
+                    return false;
+                };
+                let id = DockWindowId(next);
                 self.windows.push(DockWindow {
                     id,
                     width: *width,
