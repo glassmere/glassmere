@@ -6,6 +6,19 @@
 
 /// What the system's high-contrast setting asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    not(any(
+        windows,
+        all(
+            unix,
+            not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+        )
+    )),
+    allow(
+        dead_code,
+        reason = "no platform query builds one here; only the tests do"
+    )
+)]
 pub(crate) enum SystemContrast {
     /// No contrast theme.
     Off,
