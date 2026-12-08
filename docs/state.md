@@ -77,7 +77,7 @@ for row in &self.rows {
 }
 ```
 
-A key that changes every frame throws all of it away. After eight declarations in a row in which a parent created as many children as it removed, the framework says so as an `UnstableIds` diagnostic, and in debug builds the host prints it once on stderr as well.
+A key that changes every frame throws all of it away. After eight declarations in a row in which a parent created as many children as it removed, the framework says so as an `UnstableIds` diagnostic, and in debug builds the host prints it once on stderr as well, unless a `tracing` subscriber collects it.
 
 State an application does want to hold and pass in has an explicit type: `ListState`, `GridState`, `PropertyGridState`, `FindState`, `TextDocument`, `RichDocument`, `DockLayout`. All but `ListState` have an `apply` for the messages their widget sends; for a list or a tree, `update` reads the `GridMsg` and calls `ListState::select` or `ListState::reveal` itself.
 

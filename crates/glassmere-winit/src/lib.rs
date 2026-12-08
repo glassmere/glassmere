@@ -33,14 +33,24 @@ use reduced_motion::FOLLOW_SYSTEM_MOTION;
 use startup::STARTED;
 use std::{path::PathBuf, sync::atomic::Ordering, time::Instant};
 
-/// Writes a problem to standard error, where a developer sees it in an
-/// application that collects no `tracing` events.
+/// Whether an application collects the host's warnings as `tracing` events.
+fn traced() -> bool {
+    tracing::enabled!(target: "glassmere", tracing::Level::WARN)
+}
+
+/// Reports a problem as a `tracing` warning on the `glassmere` target when
+/// the application collects such events, and on standard error otherwise,
+/// where a developer sees it in an application that collects none.
 #[expect(
     clippy::print_stderr,
     reason = "a failed reload or a fall back has to show without a subscriber"
 )]
 pub(crate) fn report(message: std::fmt::Arguments<'_>) {
-    eprintln!("{message}");
+    if traced() {
+        tracing::warn!(target: "glassmere", "{message}");
+    } else {
+        eprintln!("{message}");
+    }
 }
 
 /// What an application draws itself, registered once the window's renderer
@@ -453,6 +463,67 @@ mod devtools_tests {
         } else {
             assert!(!on, "a release build has no inspector it was not asked for");
         }
+    }
+}
+
+#[cfg(test)]
+mod report_tests {
+    use super::{report, traced};
+    use std::sync::{Arc, Mutex};
+    use tracing::field::{Field, Visit};
+    use tracing::span::{Attributes, Id, Record};
+    use tracing::{Event, Metadata, Subscriber};
+
+    /// The target and message of every event it is given.
+    struct Collector(Arc<Mutex<Vec<(String, String)>>>);
+
+    struct Message(String);
+
+    impl Visit for Message {
+        fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
+            if field.name() == "message" {
+                self.0 = format!("{value:?}");
+            }
+        }
+    }
+
+    impl Subscriber for Collector {
+        fn enabled(&self, _: &Metadata<'_>) -> bool {
+            true
+        }
+        fn new_span(&self, _: &Attributes<'_>) -> Id {
+            Id::from_u64(1)
+        }
+        fn record(&self, _: &Id, _: &Record<'_>) {}
+        fn record_follows_from(&self, _: &Id, _: &Id) {}
+        fn event(&self, event: &Event<'_>) {
+            let mut message = Message(String::new());
+            event.record(&mut message);
+            let target = event.metadata().target().to_owned();
+            self.0.lock().unwrap().push((target, message.0));
+        }
+        fn enter(&self, _: &Id) {}
+        fn exit(&self, _: &Id) {}
+    }
+
+    #[test]
+    fn a_report_is_a_tracing_warning_where_one_is_collected_and_standard_error_where_not() {
+        assert!(
+            !traced(),
+            "no subscriber: the report goes to standard error"
+        );
+        let events = Arc::new(Mutex::new(Vec::new()));
+        tracing::subscriber::with_default(Collector(events.clone()), || {
+            assert!(traced());
+            report(format_args!("glassmere: {} not loaded", "a file"));
+        });
+        assert_eq!(
+            *events.lock().unwrap(),
+            [(
+                "glassmere".to_owned(),
+                "glassmere: a file not loaded".to_owned()
+            )]
+        );
     }
 }
 

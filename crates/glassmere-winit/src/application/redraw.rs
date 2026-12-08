@@ -152,19 +152,16 @@ impl Application {
             let clip = self.clipboard.borrow_mut().read_clip();
             self.context.set_clip(clip);
         }
-        // Each new framework diagnostic is printed once; the inspector (F12)
-        // lists them with their nodes. They are collected in debug builds.
+        // Each new framework diagnostic is printed once, unless the kernel's
+        // `tracing` event for it is collected; the inspector (F12) lists them
+        // with their nodes. They are collected in debug builds.
         let diagnostics = self.context.diagnostics();
         for entry in diagnostics.iter().skip(self.diagnostics_seen) {
-            #[expect(
-                clippy::print_stderr,
-                reason = "diagnostics reach an app that collects no tracing events only this way"
-            )]
-            {
-                eprintln!(
+            if !tracing::enabled!(target: "glassmere::diagnostics", tracing::Level::WARN) {
+                crate::report(format_args!(
                     "glassmere diagnostic: {:?} at `{}`: {}",
                     entry.kind, entry.path, entry.message
-                );
+                ));
             }
         }
         self.diagnostics_seen = diagnostics.len();
