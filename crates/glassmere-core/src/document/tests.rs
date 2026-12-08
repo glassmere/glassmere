@@ -1,6 +1,7 @@
 //! Unit tests for the parent module, kept in their own file so the module itself stays short.
 
 use super::*;
+use crate::testing_rng::next_random;
 
 fn carets(document: &TextDocument) -> Vec<usize> {
     document.selections().iter().map(|s| s.cursor).collect()
@@ -148,12 +149,7 @@ fn the_widest_line_stays_right_through_edits_without_reading_the_text_again() {
     assert_eq!(document.widest_line(), 1);
     // A small generator, so that the same edits run every time.
     let mut seed = 0x2545_f491_4f6c_dd1d_u64;
-    let mut next = |limit: usize| {
-        seed ^= seed << 13;
-        seed ^= seed >> 7;
-        seed ^= seed << 17;
-        (seed % limit.max(1) as u64) as usize
-    };
+    let mut next = |limit: usize| (next_random(&mut seed) % limit.max(1) as u64) as usize;
     let pieces = [
         "x",
         "wide wide wide wide",
@@ -371,12 +367,7 @@ fn undo_and_redo_across_the_history_cap_follow_a_plain_model() {
     let mut future: Vec<String> = Vec::new();
     let mut current = String::new();
     let mut seed = 0x9e37_79b9_7f4a_7c15_u64;
-    let mut next = |limit: usize| {
-        seed ^= seed << 13;
-        seed ^= seed >> 7;
-        seed ^= seed << 17;
-        (seed % limit as u64) as usize
-    };
+    let mut next = |limit: usize| (next_random(&mut seed) % limit as u64) as usize;
     for step in 0..5_000 {
         // Mostly edits, so that the history fills and stays full.
         match next(8) {
