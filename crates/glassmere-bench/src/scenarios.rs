@@ -159,19 +159,17 @@ fn form_input() -> Vec<Scenario> {
                     MonospaceMeasurer,
                     move |run| {
                         let row = at / 6 % 8;
-                        match at % 6 {
+                        let handled = match at % 6 {
                             0 => run.click(part(&run.context, row, 2)),
                             1 => run.click(part(&run.context, row, 1)),
-                            2 => {
-                                run.context.event(Event::Text(TextEdit::Insert("a".into())));
-                            }
-                            3 => {
-                                run.context
-                                    .event(Event::Text(TextEdit::Backspace { word: false }));
-                            }
+                            2 => run.context.event(Event::Text(TextEdit::Insert("a".into()))),
+                            3 => run
+                                .context
+                                .event(Event::Text(TextEdit::Backspace { word: false })),
                             4 => run.key(Key::Tab),
                             _ => run.click(part(&run.context, row, 3)),
-                        }
+                        };
+                        debug_assert!(handled, "step {at}: the input reached no widget");
                         at += 1;
                         run.frame([]);
                     },
@@ -199,15 +197,16 @@ fn applications() -> Vec<Scenario> {
             build: || {
                 let mut at = 0usize;
                 frames(Picker::new(), MonospaceMeasurer, move |run| {
-                    match at % 6 {
+                    let handled = match at % 6 {
                         0 => {
                             let combo = run.context.find(&["page", "pick"]).expect("the combo box");
-                            run.context.action(combo, Action::Expand);
+                            run.context.action(combo, Action::Expand)
                         }
                         1..=3 => run.key(Key::ArrowDown),
                         4 => run.key(Key::Enter),
-                        _ => {}
-                    }
+                        _ => true,
+                    };
+                    debug_assert!(handled, "step {at}: the input reached no widget");
                     at += 1;
                     run.frame([]);
                 })

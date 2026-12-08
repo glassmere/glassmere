@@ -266,10 +266,22 @@ fn app() -> Vec<Timing> {
     vec![
         measure("app", "idle", RUNS, |_| frame(&mut app, &mut context)),
         measure("app", "hover", RUNS, |run| {
+            // The middle of one of the ten buttons in the window after
+            // another, from their boxes.
+            let name = format!("button{}", run % 10);
+            let button = context.find(&["buttons", &name]).expect("a button");
+            let over = context.node(button).expect("the button").bounds;
             context.event(Event::pointer_moved(Point {
-                x: 40.0,
-                y: (run % 20) as f32 * 30.0 + 10.0,
+                x: over.x + over.width / 2.0,
+                y: over.y + over.height / 2.0,
             }));
+            assert!(
+                context.hovered().is_some_and(|hovered| hovered == button
+                    || context
+                        .node(hovered)
+                        .is_some_and(|node| node.parent == Some(button))),
+                "app hover: the pointer is not over {name}"
+            );
             frame(&mut app, &mut context)
         }),
     ]
@@ -284,10 +296,17 @@ fn click() -> Vec<Timing> {
         .context
         .find(&["buttons", "button0"])
         .expect("the first button");
-    vec![measure("app", "click", RUNS, |_| {
-        run.context.action(button, Action::Activate);
-        run.frame(Vec::new())
-    })]
+    let timing = measure("app", "click", RUNS, |_| {
+        assert!(
+            run.context.action(button, Action::Activate),
+            "app click: the button refused the click"
+        );
+        let stats = run.frame(Vec::new());
+        assert!(stats.declared, "app click: a click declares");
+        stats
+    });
+    assert_eq!(run.app.clicks, RUNS + 1, "every frame of the phase clicked");
+    vec![timing]
 }
 
 fn main() {
