@@ -93,6 +93,23 @@ fn a_shortcut_is_written_the_way_a_menu_shows_it() {
     assert!(MenuItem::new("Plain").hint.is_empty());
 }
 
+#[test]
+fn a_shortcut_displays_as_a_menu_writes_it_and_a_function_key_by_its_number() {
+    let f5 = Shortcut {
+        key: ShortcutKey::Named(Key::F(5)),
+        control: false,
+        alt: true,
+        shift: false,
+        super_key: false,
+    };
+    assert_eq!(f5.to_string(), "Alt+F5");
+    assert_eq!(f5.describe(), "Alt+F5");
+    assert_eq!(
+        Shortcut::primary('s').to_string(),
+        Shortcut::primary('s').describe()
+    );
+}
+
 #[derive(Default)]
 struct Scopes {
     fired: Vec<&'static str>,

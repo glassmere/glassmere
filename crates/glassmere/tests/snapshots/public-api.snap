@@ -2386,6 +2386,7 @@ glassmere-core impl core::fmt::Display for ModelError
 glassmere-core impl core::fmt::Display for StyleSheetError
 glassmere-core impl core::hash::Hash for WidgetKey
 glassmere-core impl fmt::Display for CoreError
+glassmere-core impl fmt::Display for Shortcut
 glassmere-core impl<F, M> core::fmt::Debug for WidgetBuilder<F, M>
 glassmere-core impl<K, T> Drop for TaskSender<K, T> #[cfg(feature = "std")]
 glassmere-core impl<M> Default for Autocomplete<M>
