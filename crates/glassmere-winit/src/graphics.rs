@@ -114,12 +114,20 @@ impl GpuPresentMode {
 
     /// The mode if the surface offers it, else `Fifo`.
     pub(crate) fn among(self, offered: &[wgpu::PresentMode]) -> wgpu::PresentMode {
-        let mode = self.mode();
-        if offered.contains(&mode) {
-            mode
-        } else {
-            wgpu::PresentMode::Fifo
-        }
+        offered_or_fifo(self.mode(), offered)
+    }
+}
+
+/// `mode` if the surface offers it, else `Fifo`, which every surface has. A new
+/// window takes the first window's mode through this, as its surface can differ.
+pub(crate) fn offered_or_fifo(
+    mode: wgpu::PresentMode,
+    offered: &[wgpu::PresentMode],
+) -> wgpu::PresentMode {
+    if offered.contains(&mode) {
+        mode
+    } else {
+        wgpu::PresentMode::Fifo
     }
 }
 
@@ -392,6 +400,11 @@ mod tests {
         );
         assert_eq!(
             GpuPresentMode::Immediate.among(&offered),
+            wgpu::PresentMode::Fifo
+        );
+        // A window opened later checks the first window's mode the same way.
+        assert_eq!(
+            offered_or_fifo(wgpu::PresentMode::Mailbox, &[wgpu::PresentMode::Fifo]),
             wgpu::PresentMode::Fifo
         );
     }
