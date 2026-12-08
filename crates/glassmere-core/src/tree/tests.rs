@@ -42,7 +42,7 @@ fn styled(x: f32, text: &str) -> Primitive {
         text: text.into(),
         style: TextStyle {
             font_size: 10.0 + x,
-            family: FontFamily::Named(format!("family {x}")),
+            family: FontFamily::Named(format!("family {x}").into()),
             weight: 700,
             ..TextStyle::default()
         },
