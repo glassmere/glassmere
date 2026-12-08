@@ -133,6 +133,18 @@ fn movement_covers_graphemes_words_and_block_boundaries() {
 }
 
 #[test]
+fn an_indented_closing_fence_ends_a_code_block_like_an_indented_opening_one() {
+    let document = RichDocument::from_markdown("  ```\ncode\n  ```\nafter");
+    assert_eq!(
+        shape(&document),
+        [
+            (BlockKind::Code, "code".to_owned()),
+            (BlockKind::Paragraph, "after".to_owned()),
+        ]
+    );
+}
+
+#[test]
 fn markdown_round_trips_blocks_marks_links_and_escapes() {
     let source = "# Title\n\nSome **bold *both*** and `code` with ~~gone~~, <u>under</u> and [a link](https://example.test/x).\n\n- first\n- second \\*literal\\*\n\n1. one\n2. two\n\n> quoted\n\n```\nfn main() {}\n\nlet x = *p;\n```\n";
     let document = RichDocument::from_markdown(source);

@@ -1072,7 +1072,7 @@ impl RichDocument {
         let normalized = text.replace("\r\n", "\n");
         for line in normalized.lines() {
             if let Some((fence, lines)) = &mut code {
-                let end = line.trim_end();
+                let end = line.trim();
                 if backticks(end) >= *fence && backticks(end) == end.len() {
                     blocks.push(Block::new(BlockKind::Code, &lines.join("\n")));
                     code = None;
