@@ -241,6 +241,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `LiveMarkup` says so over the view when its file is not UTF-8 text (a UTF-16 save from Notepad or PowerShell), and keeps the last good version; it showed nothing new and no message.
 - `LiveMarkup` says so over the view when its file cannot be read (a path that is not there, a file another program has locked), and keeps the last good version; it showed nothing. The line is drawn in the theme's `danger` and `window` colours, no longer a fixed dark red.
 - `glassmere-designer` with a mistyped option (`--styel x.style`) prints the usage and exits with 2, where it created a file with the option's name; a file it cannot create or read is named in the error, and its event log keeps the last 200 lines, where it grew without bound.
+- The inspector opens the collapsed nodes above a node it is asked to show (a diagnostic's node), so that the node's row is in the tree; it was selected in a row that was not there.
 
 ## [0.1.9] - 2026-11-29
 

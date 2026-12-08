@@ -51,7 +51,8 @@ pub enum InspectorMsg {
     /// Ask for a node of the inspected window to be given keyboard focus, through
     /// [`InspectorResponse::focus`].
     Focus(NodeId),
-    /// A diagnostic's node: select it in the tree and show the tree.
+    /// A diagnostic's node: select it in the tree, opening the nodes above it,
+    /// and show the tree.
     ShowNode(NodeId),
 }
 
@@ -146,6 +147,12 @@ impl Inspector {
             InspectorMsg::ExportCsv => response.export_csv = true,
             InspectorMsg::Focus(id) => response.focus = Some(id),
             InspectorMsg::ShowNode(id) => {
+                // A collapsed ancestor hides the row, so each is opened.
+                let mut above = model.node(id).and_then(|node| node.snapshot.parent);
+                while let Some(parent) = above {
+                    self.collapsed.remove(&parent);
+                    above = model.node(parent).and_then(|node| node.snapshot.parent);
+                }
                 self.tree.select(Some(ItemId(id.0)));
                 self.tab = Tab::Tree;
             }

@@ -1,7 +1,7 @@
 mod support;
 
 use glassmere_core::{Action, Context, Dirty, Event, Key, Length, MonospaceMeasurer, Store, Style};
-use glassmere_devtools::{Inspector, InspectorModel, Recorder, Tab};
+use glassmere_devtools::{Inspector, InspectorModel, InspectorMsg, Recorder, Tab};
 use glassmere_scene::Size;
 use std::time::Duration;
 use support::Shown;
@@ -153,6 +153,34 @@ fn the_diagnostics_tab_lists_entries_and_selecting_one_shows_its_node_in_the_tre
         "{:?}",
         shown.context.diagnostics()
     );
+}
+
+/// A node shown from a diagnostic is in a row that is there: the nodes above it
+/// that were collapsed are opened.
+#[test]
+fn showing_a_node_opens_the_collapsed_nodes_above_it() {
+    let mut context = Context::new();
+    let mut recorder = Recorder::new(8);
+    declare(&mut context, &mut recorder, "Hello");
+    let model = InspectorModel::capture(&context, "Target", TARGET, &recorder);
+    let mut shown = Shown::new(Inspector::default(), model);
+    shown.frame();
+    let tree = shown.context.find(&["inspector", "body", "tree"]).unwrap();
+    let rows = |shown: &Shown| shown.context.node(tree).unwrap().collection.unwrap().total;
+    shown.context.action(tree, Action::Focus);
+    key(&mut shown.context, Key::Home);
+    key(&mut shown.context, Key::ArrowLeft);
+    shown.frame();
+    assert_eq!(rows(&shown), 1, "collapsing the root hides its subtree");
+
+    let save = context.find(&["page", "save"]).unwrap();
+    shown
+        .host
+        .inspector
+        .update(InspectorMsg::ShowNode(save), &shown.host.model);
+    shown.frame();
+    assert_eq!(rows(&shown), 4, "the root is open again");
+    assert_eq!(shown.host.inspector.selected(), Some(save));
 }
 
 #[test]
