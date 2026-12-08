@@ -376,7 +376,10 @@ pub enum Kind {
     Custom,
     /// A leaf or container whose facts come from its
     /// [`WidgetKind`](crate::widget_kind::WidgetKind). Two widgets of
-    /// different types under one key are different nodes.
+    /// different types under one key are different nodes. The widget must be
+    /// in `Element::control` when the element is pushed: a control set
+    /// afterwards with `set_control` is not seen by the lookup that builds
+    /// the [`Response`], which then reports no hover, press or focus.
     Widget,
     TextInput,
     Checkbox,
