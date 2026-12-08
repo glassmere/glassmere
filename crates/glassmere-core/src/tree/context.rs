@@ -94,6 +94,13 @@ impl Context {
     pub fn theme(&self) -> &Theme {
         &self.config.theme
     }
+    /// The design tokens before a style sheet's are applied to them: what
+    /// [`Context::set_theme`] was given last. A host that shows another theme
+    /// for a while keeps this one to put back, not [`Context::theme`], which
+    /// would carry the sheet's tokens into the theme.
+    pub fn base_theme(&self) -> &Theme {
+        &self.config.base_theme
+    }
     /// Switches design tokens at runtime. Paint is regenerated; layout only
     /// when the resolved fonts change.
     pub fn set_theme(&mut self, theme: Theme) {

@@ -98,6 +98,7 @@ An entry marked (breaking) needs an edit in code that compiled against 0.1.9, an
 - `Theme::is_dark()`: whether a theme is dark, by the luma of its `window`, for what has to follow the theme and is not a token (a syntax highlighter's colours). The window's menu bar and the `editor`, `ide`, `dashboard` and `richtext` examples use it.
 - `GraphicsOptions::power_preference` (`GpuPowerPreference::LowPower`, the default, or `HighPerformance`) chooses the adapter on a machine with more than one, and `GraphicsOptions::present_mode` (`GpuPresentMode::Fifo`, the default, `Mailbox` or `Immediate`) chooses when a frame is shown. Both were fixed at the low-power adapter and vertical sync. A program that builds `GraphicsOptions` without `..Default::default()` needs the two fields.
 - `Semantics::placeholder` is the hint of an empty text field, and a text field's `placeholder` is passed to assistive technology through it (AccessKit's placeholder property). A custom widget can set it too. A program that builds a `Semantics` literal without `..Semantics::default()` needs the field.
+- `Context::base_theme`, the design tokens before a style sheet's are applied. The desktop host keeps it while it shows a high-contrast theme, so the theme it puts back no longer carries the sheet's colours as its own.
 
 ### Changed
 

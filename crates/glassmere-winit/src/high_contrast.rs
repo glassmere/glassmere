@@ -99,7 +99,7 @@ impl Contrast {
         self.seen = generation;
         match (shown, self.own.take()) {
             (Some(theme), None) => {
-                self.own = Some(context.theme().clone());
+                self.own = Some(context.base_theme().clone());
                 context.set_high_contrast(true);
                 context.set_theme(theme);
             }
@@ -145,7 +145,7 @@ mod tests {
         Contrast, FOLLOW_SYSTEM_CONTRAST, contrast_theme, system_contrast_followed, system_motion,
     };
     use crate::{follow_system_high_contrast, system_motion::SystemContrast};
-    use glassmere_core::{Context, Theme};
+    use glassmere_core::{Context, StyleSheet, Theme};
     use std::{ffi::OsStr, sync::atomic::Ordering};
 
     #[test]
@@ -252,6 +252,20 @@ mod tests {
         contrast.take_from(&mut context, false, || unreachable!("not asked"));
         assert_eq!(context.theme().name, "dark");
         assert!(!context.high_contrast());
+    }
+
+    /// The theme put back is the one the style sheet was applied to, so a
+    /// sheet replaced afterwards still gives back the tokens it leaves out.
+    #[test]
+    fn the_theme_a_window_gets_back_does_not_keep_the_style_sheets_tokens() {
+        let mut context = Context::new();
+        context.set_stylesheet(StyleSheet::parse("token accent #ff00ff").unwrap());
+        let mut contrast = Contrast::default();
+        contrast.take_from(&mut context, true, || (1, Some(SystemContrast::Dark)));
+        contrast.take_from(&mut context, true, || (2, None));
+        assert_ne!(context.theme().accent, Theme::dark().accent);
+        context.set_stylesheet(StyleSheet::default());
+        assert_eq!(context.theme().accent, Theme::dark().accent);
     }
 
     #[test]

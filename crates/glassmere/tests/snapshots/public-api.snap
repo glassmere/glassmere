@@ -797,6 +797,7 @@ glassmere-core   fn Context::accepts_text(&self) -> bool
 glassmere-core   fn Context::action(&mut self, target: NodeId, action: Action) -> bool
 glassmere-core   fn Context::adopt_drag(&mut self, payload: DragPayload, at: Point) -> bool
 glassmere-core   fn Context::animating(&self) -> bool
+glassmere-core   fn Context::base_theme(&self) -> &Theme
 glassmere-core   fn Context::binding(&self, id: &str) -> Option<&Option<Shortcut>>
 glassmere-core   fn Context::captured(&self) -> Option<NodeId>
 glassmere-core   fn Context::caret_movement(&self) -> crate::CaretMovement
