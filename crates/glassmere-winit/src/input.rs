@@ -2,10 +2,9 @@
 //! events, text edits and editor commands, with the platform's shortcut
 //! modifier (Command on macOS, Ctrl elsewhere), and copy, cut and paste go
 //! through the system clipboard.
-use crate::application::Application;
+use crate::application::{Application, modifiers_of};
 use glassmere_core::{
-    Action, Clip, Context, EditorCommand, Event, Key, Modifiers, NodeId, Role, ShortcutKey,
-    TextEdit, TextMove,
+    Action, Clip, Context, EditorCommand, Event, Key, NodeId, Role, ShortcutKey, TextEdit, TextMove,
 };
 use glassmere_devtools::Recorder;
 #[cfg(feature = "images")]
@@ -193,10 +192,7 @@ fn pressed(
                 _ => {
                     return Some(Command::Input(Event::KeyDown {
                         key,
-                        modifiers: Modifiers {
-                            shift,
-                            ..Modifiers::default()
-                        },
+                        modifiers: modifiers_of(modifiers),
                         repeat,
                     }));
                 }
@@ -221,10 +217,7 @@ fn pressed(
     named(key).map(|key| {
         Command::Input(Event::KeyDown {
             key,
-            modifiers: Modifiers {
-                shift,
-                ..Modifiers::default()
-            },
+            modifiers: modifiers_of(modifiers),
             repeat,
         })
     })
@@ -452,10 +445,7 @@ impl Application {
         {
             self.input(Event::KeyDown {
                 key: Key::ContextMenu,
-                modifiers: Modifiers {
-                    shift: true,
-                    ..Modifiers::default()
-                },
+                modifiers: self.held(),
                 repeat: false,
             });
             return;
@@ -832,6 +822,25 @@ mod tests {
             matches!(pressed(&WinitKey::Character("@".into()), Some("@"), ModifiersState::CONTROL | ModifiersState::ALT, false, true, false), Some(Command::Input(Event::Text(TextEdit::Insert(text)))) if text == "@")
         );
         assert!(pressed(&character, Some("z"), command, false, false, false).is_none());
+    }
+
+    #[test]
+    fn a_key_press_carries_every_modifier_held() {
+        let held = ModifiersState::CONTROL
+            | ModifiersState::ALT
+            | ModifiersState::SHIFT
+            | ModifiersState::SUPER;
+        let down = |modifiers| {
+            let key = WinitKey::Named(NamedKey::ArrowUp);
+            match pressed(&key, None, modifiers, false, false, false) {
+                Some(Command::Input(Event::KeyDown { modifiers, .. })) => modifiers,
+                _ => panic!("an arrow key is a key press"),
+            }
+        };
+        let all = down(held);
+        assert!(all.control && all.alt && all.shift && all.super_key);
+        let alt = down(ModifiersState::ALT);
+        assert!(alt.alt && !alt.control && !alt.shift && !alt.super_key);
     }
 
     #[test]

@@ -444,7 +444,7 @@ fn pointer_button(button: MouseButton) -> PointerButton {
 }
 
 /// The winit modifier state as the context names it.
-fn modifiers_of(state: ModifiersState) -> Modifiers {
+pub(crate) fn modifiers_of(state: ModifiersState) -> Modifiers {
     Modifiers {
         control: state.control_key(),
         alt: state.alt_key(),
