@@ -151,6 +151,18 @@ fn a_builtin_message_inserts_text_as_it_is_and_writes_numbers_plainly() {
 }
 
 #[test]
+fn a_theme_is_dark_when_its_window_is() {
+    for (theme, dark) in [
+        (Theme::dark(), true),
+        (Theme::light(), false),
+        (Theme::high_contrast(), true),
+        (Theme::high_contrast_light(), false),
+    ] {
+        assert_eq!(theme.is_dark(), dark, "{}", theme.name);
+    }
+}
+
+#[test]
 fn tokens_are_hyphenated_and_each_names_one_colour() {
     assert_eq!(glassmere_core::TOKENS.len(), 26);
     let theme = Theme::dark();

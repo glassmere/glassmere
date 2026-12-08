@@ -84,6 +84,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `Style::is_property(name)`: whether `Style::set_property` knows a property name, whatever the value.
 - `Command::shortcut`, `Command::enabled` and `Command::while_editing`, builders for the fields that had none, so a command is built without struct update or a positional `None`. The `application` and `ide` examples use them.
 - `TreeModel::expand_many(ids)`: opens a saved set of rows and works the visible rows out once, where `set_expanded` for each does it every time (k open rows cost k passes over the tree).
+- `Theme::is_dark()`: whether a theme is dark, by the luma of its `window`, for what has to follow the theme and is not a token (a syntax highlighter's colours). The window's menu bar and the `editor`, `ide` and `dashboard` examples use it.
 
 ### Changed
 

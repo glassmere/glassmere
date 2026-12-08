@@ -887,9 +887,7 @@ impl Ide {
         let Some(buffer) = self.buffers.get(&file) else {
             return;
         };
-        let theme = ui.theme();
-        let window = theme.window;
-        let dark = u32::from(window.0) + u32::from(window.1) + u32::from(window.2) < 384;
+        let dark = ui.theme().is_dark();
         let highlighter: &RefCell<dyn Highlighter> =
             if dark { &buffer.dark } else { &buffer.light };
         ui.code_editor(

@@ -674,8 +674,7 @@ impl Dashboard {
 
     fn controls(&self, ui: &mut Ui<'_, Msg>) {
         let theme = ui.theme().clone();
-        let dark =
-            u32::from(theme.window.0) + u32::from(theme.window.1) + u32::from(theme.window.2) < 384;
+        let dark = theme.is_dark();
         ui.row(
             Style::default()
                 .width(Length::Percent(1.0))

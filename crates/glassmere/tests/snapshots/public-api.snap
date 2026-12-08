@@ -1386,6 +1386,7 @@ glassmere-core   fn Theme::contrast_issues(&self) -> Vec<ContrastIssue> #[must_u
 glassmere-core   fn Theme::dark() -> Self #[must_use]
 glassmere-core   fn Theme::high_contrast() -> Self #[must_use]
 glassmere-core   fn Theme::high_contrast_light() -> Self #[must_use]
+glassmere-core   fn Theme::is_dark(&self) -> bool #[must_use]
 glassmere-core   fn Theme::light() -> Self #[must_use]
 glassmere-core   fn Theme::set_token(&mut self, name: &str, color: Color) -> bool
 glassmere-core   fn Theme::token(&self, name: &str) -> Option<Color>
