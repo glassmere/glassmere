@@ -412,16 +412,11 @@ impl<'a, M: 'static> Ui<'a, M> {
         else {
             return Vec::new();
         };
-        let selection = self.context.theme().selection;
-        let rule = {
-            let Color(r, g, b, _) = self.context.theme().text;
-            Color(r, g, b, 48)
+        let (selection, text) = {
+            let theme = self.context.theme();
+            (theme.selection, theme.text)
         };
-        let rows = items
-            .iter()
-            .map(|item| if item.is_separator() { 11.0 } else { 34.0 })
-            .sum::<f32>()
-            + 8.0;
+        let rows = popup_rows_height(items);
         // A list is cut short and scrolls; a menu shows every row the window
         // has room for.
         let height = if menu { rows } else { rows.min(280.0) };
@@ -430,52 +425,17 @@ impl<'a, M: 'static> Ui<'a, M> {
         child.group(
             WidgetKey::named("$popup"),
             Kind::Popup,
-            Style {
-                // Percent widths match the owner; compact owners pass pixels.
-                width,
-                height: Length::Px(height),
-                gap: 2.0,
-                padding: 4.0,
-                ..Style::default()
-            },
+            // Percent widths match the owner; compact owners pass pixels.
+            popup_style(width, height),
             |ui| {
                 for (index, item) in items.iter().enumerate() {
                     if item.is_separator() {
-                        // A rule across the middle of a short row. The row
-                        // keeps its index, so the keyboard and the highlight
-                        // count it like any other, and it is no choice, so
-                        // nothing can pick it.
-                        ui.push(Element {
-                            style: Style {
-                                width: Length::Percent(1.0),
-                                height: Length::Px(9.0),
-                                justify_content: crate::Justify::Center,
-                                ..Style::default()
-                            },
-                            enabled: false,
-                            children: vec![Element {
-                                style: Style {
-                                    width: Length::Percent(1.0),
-                                    height: Length::Px(1.0),
-                                    background: Some(rule),
-                                    ..Style::default()
-                                },
-                                ..Element::new(WidgetKey::named("$rule"), Kind::Container)
-                            }],
-                            ..Element::new(WidgetKey::Named(index.to_string()), Kind::Container)
-                        });
+                        ui.push(separator_row(WidgetKey::Named(index.to_string()), text));
                         continue;
                     }
                     ui.push(Element {
                         text: item.label.clone(),
-                        style: Style {
-                            width: Length::Percent(1.0),
-                            height: Length::Px(32.0),
-                            padding: 5.0,
-                            background: (index == popup.highlighted).then_some(selection),
-                            radius: 4.0,
-                            ..Style::default()
-                        },
+                        style: item_style(index == popup.highlighted, selection),
                         enabled: item.enabled,
                         control: Control::Choice {
                             hint: item.hint.clone(),
@@ -493,6 +453,64 @@ impl<'a, M: 'static> Ui<'a, M> {
         );
         child.elements[0].control = Control::Popup { menu };
         child.elements
+    }
+}
+
+/// The height of a popup that shows every one of `items`, with its padding.
+pub(super) fn popup_rows_height(items: &[MenuItem]) -> f32 {
+    items
+        .iter()
+        .map(|item| if item.is_separator() { 11.0 } else { 34.0 })
+        .sum::<f32>()
+        + 8.0
+}
+
+/// The panel of a combo box or menu popup, `height` tall.
+pub(super) fn popup_style(width: Length, height: f32) -> Style {
+    Style {
+        width,
+        height: Length::Px(height),
+        gap: 2.0,
+        padding: 4.0,
+        ..Style::default()
+    }
+}
+
+/// A rule across the middle of a short row, in the text colour `text` made
+/// faint. The row keeps its index, so the keyboard and the highlight count it
+/// like any other, and it is no choice, so nothing can pick it.
+pub(super) fn separator_row(key: WidgetKey, text: Color) -> Element {
+    let Color(r, g, b, _) = text;
+    Element {
+        style: Style {
+            width: Length::Percent(1.0),
+            height: Length::Px(9.0),
+            justify_content: crate::Justify::Center,
+            ..Style::default()
+        },
+        enabled: false,
+        children: vec![Element {
+            style: Style {
+                width: Length::Percent(1.0),
+                height: Length::Px(1.0),
+                background: Some(Color(r, g, b, 48)),
+                ..Style::default()
+            },
+            ..Element::new(WidgetKey::named("$rule"), Kind::Container)
+        }],
+        ..Element::new(key, Kind::Container)
+    }
+}
+
+/// The row of one choice of a popup.
+pub(super) fn item_style(highlighted: bool, selection: Color) -> Style {
+    Style {
+        width: Length::Percent(1.0),
+        height: Length::Px(32.0),
+        padding: 5.0,
+        background: highlighted.then_some(selection),
+        radius: 4.0,
+        ..Style::default()
     }
 }
 

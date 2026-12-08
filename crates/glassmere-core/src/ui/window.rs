@@ -2,6 +2,7 @@
 //! and the parts of a window that draws its own frame (title bar, caption
 //! buttons, resize grips, menu bar and the ready-made `AppBar`).
 
+use super::controls::{item_style, popup_rows_height, popup_style, separator_row};
 use super::*;
 use alloc::borrow::ToOwned;
 use alloc::format;
@@ -480,65 +481,25 @@ impl<'a, M: 'static> Ui<'a, M> {
         else {
             return Vec::new();
         };
-        let selection = self.context.theme().selection;
-        let rule = {
-            let Color(r, g, b, _) = self.context.theme().text;
-            Color(r, g, b, 48)
+        let (selection, text) = {
+            let theme = self.context.theme();
+            (theme.selection, theme.text)
         };
         let lead = crate::MenuItem::lead(items);
         let mut child = self.scope(owner);
         child.group(
             WidgetKey::named("$popup"),
             Kind::Popup,
-            Style {
-                width,
-                // As tall as its rows: the window is what cuts it short.
-                height: crate::Length::Px(
-                    items
-                        .iter()
-                        .map(|item| if item.is_separator() { 11.0 } else { 34.0 })
-                        .sum::<f32>()
-                        + 8.0,
-                ),
-                gap: 2.0,
-                padding: 4.0,
-                ..Style::default()
-            },
+            // As tall as its rows: the window is what cuts it short.
+            popup_style(width, popup_rows_height(items)),
             |ui| {
                 for (index, (entry, item)) in entries.iter().zip(items).enumerate() {
                     let key = WidgetKey::Named(index.to_string());
                     if item.is_separator() {
-                        // A rule, as in a flat menu: the row keeps its index
-                        // and nothing can pick it.
-                        ui.push(Element {
-                            style: Style {
-                                width: crate::Length::Percent(1.0),
-                                height: crate::Length::Px(9.0),
-                                justify_content: crate::Justify::Center,
-                                ..Style::default()
-                            },
-                            enabled: false,
-                            children: vec![Element {
-                                style: Style {
-                                    width: crate::Length::Percent(1.0),
-                                    height: crate::Length::Px(1.0),
-                                    background: Some(rule),
-                                    ..Style::default()
-                                },
-                                ..Element::new(WidgetKey::named("$rule"), Kind::Container)
-                            }],
-                            ..Element::new(key, Kind::Container)
-                        });
+                        ui.push(separator_row(key, text));
                         continue;
                     }
-                    let style = Style {
-                        width: crate::Length::Percent(1.0),
-                        height: crate::Length::Px(32.0),
-                        padding: 5.0,
-                        background: (index == popup.highlighted).then_some(selection),
-                        radius: 4.0,
-                        ..Style::default()
-                    };
+                    let style = item_style(index == popup.highlighted, selection);
                     let (children, control) = match entry {
                         crate::MenuEntry::Submenu { entries, .. } => {
                             let row = ui.context.child(ui.parent, &key, Kind::Choice);
