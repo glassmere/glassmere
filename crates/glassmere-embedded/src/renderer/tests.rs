@@ -404,6 +404,59 @@ fn filled_and_stroked_paths_are_painted_in_that_order() {
 }
 
 #[test]
+fn a_path_outside_the_clip_is_not_turned_into_edges() {
+    let mut path = Path::new();
+    path.move_to(Point { x: 100.0, y: 5.0 })
+        .line_to(Point { x: 120.0, y: 5.0 })
+        .line_to(Point { x: 110.0, y: 15.0 })
+        .close();
+    let mut pixels = vec![Rgb888::default(); 40 * 20];
+    let mut target = Framebuffer::new(&mut pixels, 40, 20);
+    let mut renderer = EmbeddedRenderer::default();
+    let primitive = Primitive::Path {
+        path,
+        fill: Some(RED.into()),
+        stroke: Some(Stroke {
+            width: 2.0,
+            color: RED,
+            ..Stroke::default()
+        }),
+    };
+    renderer.render(&scene(vec![primitive]), &mut target, Some(Color::WHITE));
+    assert!(renderer.path.bounds().is_empty());
+}
+
+#[test]
+fn a_mitre_that_starts_outside_the_clip_is_drawn_up_to_the_miter_limit() {
+    // A corner at x = 25 that turns back on itself, drawn as a spike about
+    // 16 pixels long: it ends at x = 41, past the points of the path.
+    let mut path = Path::new();
+    path.move_to(Point { x: 5.0, y: 10.0 })
+        .line_to(Point { x: 25.0, y: 10.0 })
+        .line_to(Point { x: 15.3, y: 12.4 });
+    let pixels = draw(vec![
+        Primitive::PushClip(Rect {
+            x: 36.0,
+            y: 0.0,
+            width: 4.0,
+            height: 20.0,
+        }),
+        Primitive::Path {
+            path,
+            fill: None,
+            stroke: Some(Stroke {
+                width: 4.0,
+                color: RED,
+                miter_limit: 10.0,
+                ..Stroke::default()
+            }),
+        },
+        Primitive::PopClip,
+    ]);
+    assert_ne!(at(&pixels, 37, 8), [255; 3], "the spike is inside the clip");
+}
+
+#[test]
 fn a_damage_rectangle_leaves_everything_else_alone() {
     let mut pixels = vec![Rgb888([7, 7, 7]); 40 * 20];
     let mut target = Framebuffer::new(&mut pixels, 40, 20);

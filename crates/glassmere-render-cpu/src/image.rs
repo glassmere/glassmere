@@ -271,7 +271,11 @@ impl CpuRenderer {
             }
             // Texels that are opaque or clear need no conversion, which is
             // most images: only their alpha would have been divided out.
-            Some((_, _, pixels)) if pixels.as_chunks::<4>().0.iter().all(settled) => {
+            Some((_, _, pixels))
+                if self.settled.contains_key(&image.id())
+                    || pixels.as_chunks::<4>().0.iter().all(settled) =>
+            {
+                self.settled.insert(image.id(), frame);
                 return false;
             }
             Some((width, height, pixels)) => {

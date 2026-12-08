@@ -102,3 +102,27 @@ pub(crate) const UNIT_QUAD: [[f32; 2]; 6] = [
     [1.0, 0.0],
     [1.0, 1.0],
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The shader and the vertex layout are written out for as many stops as
+    /// `MAX_GRADIENT_STOPS`, which the CPU and embedded renderers drop at too.
+    #[test]
+    fn the_gradient_shader_and_vertex_hold_as_many_stops_as_the_constant() {
+        let shader = include_str!("gradient.wgsl");
+        let stops = MAX_GRADIENT_STOPS;
+        assert!(shader.contains(&format!("array<f32, {stops}>(")));
+        assert!(shader.contains(&format!("array<vec4<f32>, {stops}>(")));
+        assert!(shader.contains(&format!("i < {stops};")));
+        assert!(shader.contains(&format!("color{}: vec4<f32>", stops - 1)));
+        assert!(!shader.contains(&format!("color{stops}: vec4<f32>")));
+        // The position, local, ends, shape, and offsets in groups of four,
+        // before a colour for every stop.
+        assert_eq!(
+            GradientVertex::ATTRIBUTES.len(),
+            4 + stops.div_ceil(4) + stops
+        );
+    }
+}

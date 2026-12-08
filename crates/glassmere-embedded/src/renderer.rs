@@ -254,6 +254,19 @@ fn translation(transform: &Affine) -> Option<[f32; 2]> {
         .then_some([transform.e, transform.f])
 }
 
+/// How far past the points of a path its stroke reaches. A mitred corner
+/// reaches half the miter limit times the width, a cap or a round join half the
+/// width or so: the limit counts as at least 2, and as 2 when it is not a
+/// number, which `PathScratch::stroke` bevels.
+fn stroke_reach(stroke: &Stroke) -> f32 {
+    let limit = if stroke.miter_limit.is_finite() {
+        stroke.miter_limit.max(2.0)
+    } else {
+        2.0
+    };
+    stroke.width * limit / 2.0 + 1.0
+}
+
 /// One pass over a scene: the renderer's scratch, the buffer and the state
 /// the clips and groups so far have set.
 struct Painter<'a, 'b, P: Pixel> {
@@ -272,6 +285,23 @@ impl<P: Pixel> Painter<'_, '_, P> {
             x: self.offset[0],
             y: self.offset[1],
         })
+    }
+
+    /// Whether any pixel of `bounds` is inside the clip. Setting up a shader or
+    /// the edges of a path costs more than finding out that they are not.
+    fn shows(&self, bounds: IRect) -> bool {
+        !bounds.intersect(self.clip).is_empty()
+    }
+
+    /// Whether a path whose points lie in `bounds` can show in the clip when it
+    /// is drawn `reach` past them.
+    fn reaches(&self, bounds: Rect, reach: f32) -> bool {
+        self.shows(IRect::outward(self.moved(Rect {
+            x: bounds.x - reach,
+            y: bounds.y - reach,
+            width: bounds.width + reach * 2.0,
+            height: bounds.height + reach * 2.0,
+        })))
     }
 
     fn primitive(&mut self, primitive: &Primitive) {
@@ -504,6 +534,9 @@ impl<P: Pixel> Painter<'_, '_, P> {
         let Some(shape) = Shape::new(rect, radius) else {
             return;
         };
+        if !self.shows(shape.bounds()) {
+            return;
+        }
         let mut ramp = Gradient::new(rect, [from.x, from.y], [to.x, to.y], stops, radial);
         self.fill_shape(&shape, &mut ramp);
     }
@@ -551,6 +584,9 @@ impl<P: Pixel> Painter<'_, '_, P> {
             let Some(shape) = Shape::new(rect, radius) else {
                 return;
             };
+            if !self.shows(shape.bounds()) {
+                return;
+            }
             if shaped {
                 let corner = (radius + spread).clamp(0.0, half[0].min(half[1]));
                 let mut shadow = Shadow::new(color, sigma, center, half, corner, true);
@@ -564,18 +600,18 @@ impl<P: Pixel> Painter<'_, '_, P> {
             }
         } else {
             let corner = (radius + spread).clamp(0.0, half[0].min(half[1]));
-            let mut shadow = Shadow::new(color, sigma, center, half, corner, false);
             // A Gaussian is spent three standard deviations out.
             let reach = 3.0 * sigma;
-            self.fill_rect(
-                IRect::outward(Rect {
-                    x: center[0] - half[0] - reach,
-                    y: center[1] - half[1] - reach,
-                    width: (half[0] + reach) * 2.0,
-                    height: (half[1] + reach) * 2.0,
-                }),
-                &mut shadow,
-            );
+            let area = IRect::outward(Rect {
+                x: center[0] - half[0] - reach,
+                y: center[1] - half[1] - reach,
+                width: (half[0] + reach) * 2.0,
+                height: (half[1] + reach) * 2.0,
+            });
+            if self.shows(area) {
+                let mut shadow = Shadow::new(color, sigma, center, half, corner, false);
+                self.fill_rect(area, &mut shadow);
+            }
         }
     }
 
@@ -632,7 +668,10 @@ impl<P: Pixel> Painter<'_, '_, P> {
     /// has its caps and joins but is drawn whole: a dash is not applied.
     fn path(&mut self, path: &Path, fill: Option<&Fill>, stroke: Option<&Stroke>) {
         let offset = self.offset;
-        if let Some(fill) = fill {
+        let bounds = path.bounds();
+        if let Some(fill) = fill
+            && self.reaches(bounds, 1.0)
+        {
             let color = match &fill.brush {
                 Brush::Solid(color) => Some(*color),
                 Brush::Linear { stops, .. } | Brush::Radial { stops, .. } => {
@@ -645,7 +684,9 @@ impl<P: Pixel> Painter<'_, '_, P> {
                 self.cover_path(color);
             }
         }
-        if let Some(stroke) = stroke {
+        if let Some(stroke) = stroke
+            && self.reaches(bounds, stroke_reach(stroke))
+        {
             self.r.path.stroke(path, offset, stroke);
             self.cover_path(stroke.color);
         }

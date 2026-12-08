@@ -457,12 +457,7 @@ impl TextSystem {
         };
         let width_bits = width.map(f32::to_bits);
         // Bits, so the key stays hashable; -0.0 and NaN are folded away first.
-        let line_height = if style.line_height.is_finite() && style.line_height > 0.0 {
-            style.line_height
-        } else {
-            1.4
-        }
-        .to_bits();
+        let line_height = style.resolved_line_height().to_bits();
         let letter_spacing = if style.letter_spacing.is_finite() && style.letter_spacing != 0.0 {
             style.letter_spacing
         } else {
@@ -532,11 +527,7 @@ impl TextSystem {
         font_size: f32,
         width: Option<f32>,
     ) -> Buffer {
-        let line_height = if style.line_height.is_finite() && style.line_height > 0.0 {
-            style.line_height
-        } else {
-            1.4
-        };
+        let line_height = style.resolved_line_height();
         let spacing = if style.letter_spacing.is_finite() {
             style.letter_spacing / font_size
         } else {
