@@ -97,7 +97,9 @@ impl Context {
     /// Switches design tokens at runtime. Paint is regenerated; layout only
     /// when the resolved fonts change.
     pub fn set_theme(&mut self, theme: Theme) {
-        let theme = self.styled(&theme);
+        let base = self.base_of(theme);
+        let theme = self.config.stylesheet.apply_tokens_to(&base);
+        self.config.base_theme = base;
         if self.config.theme == theme {
             return;
         }
@@ -115,14 +117,14 @@ impl Context {
         self.repaint_all();
     }
 
-    /// `theme` with the installed style sheet applied. While high contrast is
-    /// on the sheet's tokens apply but its base theme does not, which would
-    /// put the application's own colours back.
-    fn styled(&self, theme: &Theme) -> Theme {
-        if self.config.high_contrast {
-            self.config.stylesheet.apply_tokens_to(theme)
-        } else {
-            self.config.stylesheet.apply_to(theme)
+    /// `theme`, or the installed style sheet's base theme in its place: what
+    /// the sheet's tokens apply to. While high contrast is on the sheet's
+    /// tokens apply but its base theme does not, which would put the
+    /// application's own colours back.
+    fn base_of(&self, theme: Theme) -> Theme {
+        match &self.config.stylesheet.theme {
+            Some(base) if !self.config.high_contrast => base.clone(),
+            _ => theme,
         }
     }
 
@@ -238,8 +240,7 @@ impl Context {
     /// Installs named classes and, if the sheet declares one, its theme.
     pub fn set_stylesheet(&mut self, sheet: StyleSheet) {
         self.config.stylesheet = sheet;
-        let theme = self.styled(&self.config.theme);
-        self.set_theme(theme);
+        self.set_theme(self.config.base_theme.clone());
         self.config.style_warnings.clear();
         self.pending |= Dirty::PAINT;
         self.redeclare.view_stale = true;

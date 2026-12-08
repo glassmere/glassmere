@@ -294,6 +294,7 @@ Everything under this heading is breaking. [MIGRATION.md](MIGRATION.md), section
 - `Path::from_svg_data` takes time in proportion to the data. Each arc walked the whole path to find its start, so a path of many arcs was quadratic.
 - `Motion::Lines(isize::MAX)` moves to the end of the document and `Motion::Lines(isize::MIN)` to its start; from below the first line the first panicked in a debug build and went to the start in a release build.
 - `RichDocument::from_markdown` ends a code block at an indented closing fence, as it starts one at an indented opening fence; the block ran on to the end of the text.
+- Replacing the style sheet with `Context::set_stylesheet` puts back the tokens the old sheet set and the new one does not, where they stayed as the old sheet left them; the sheet is applied again to the theme it was applied to.
 
 ## [0.1.9] - 2026-11-29
 

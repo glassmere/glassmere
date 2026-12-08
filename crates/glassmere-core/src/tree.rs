@@ -516,6 +516,9 @@ impl Default for WindowState {
 /// the accessibility switches, the language, and the key bindings.
 pub(crate) struct Config {
     theme: Theme,
+    /// `theme` before the style sheet's tokens: what the sheet is applied to
+    /// again when it is replaced.
+    base_theme: Theme,
     stylesheet: StyleSheet,
     style_warnings: Vec<String>,
     high_contrast: bool,
@@ -538,6 +541,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             theme: Theme::dark(),
+            base_theme: Theme::dark(),
             stylesheet: StyleSheet::default(),
             style_warnings: Vec::new(),
             high_contrast: false,
