@@ -127,7 +127,7 @@ pub trait WidgetKind: WidgetValue + Any + Debug + Send + Sync {
     /// Follows the pointer that a press on it captured, for a widget that is
     /// dragged, such as a split's divider. `None` when it is not, which
     /// leaves the drag to the kernel, as for a column sizer. Any `Some` is an
-    /// answer, and the kernel redraws whatever its bool says.
+    /// answer, and the kernel redraws for it whichever its bool is.
     fn drag(&self, _cx: &mut InputCx<'_>, _position: glassmere_scene::Point) -> Option<bool> {
         None
     }
