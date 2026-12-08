@@ -309,7 +309,7 @@ fn the_markdown_reader_never_panics() {
 }
 
 #[test]
-fn the_number_parsers_never_panic() {
+fn the_number_and_hex_parsers_never_panic() {
     let seeds = [
         "1234.50",
         "-1,5",
@@ -318,14 +318,19 @@ fn the_number_parsers_never_panic() {
         "  42 ",
         ".5",
         "1,234.5",
+        // Hex colours, typed into the colour picker and the property grid.
+        "#1a2B3c",
+        "fff",
+        "#12345678",
     ];
     let tokens = [
         ",", ".", "-", "\u{2212}", "+", "e", "E", "kg", "%", " ", "\u{a0}", "\u{202f}", "'", "0",
-        "1e309", "NaN", "inf",
+        "1e309", "NaN", "inf", "#",
     ];
     let options = glassmere_core::NumberOptions::default().suffix("kg");
     let context = glassmere_core::Context::new();
     never_panics("number", &seeds, &tokens, |text| {
         let _parsed = (options.parse(text), options.parse_in(&context, text));
+        let _colour = glassmere_core::kernel::parse_hex(text, true, 255);
     });
 }
