@@ -642,7 +642,7 @@ impl Context {
         if let Some(handled) = self.control_event(event) {
             return Some(handled);
         }
-        if let Some(handled) = self.dialog_event(event) {
+        if let Some(handled) = self.navigation_event(event) {
             return Some(handled);
         }
         if let Event::Scroll {

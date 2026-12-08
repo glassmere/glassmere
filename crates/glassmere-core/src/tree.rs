@@ -183,7 +183,6 @@ pub struct Context {
     toast: toasts::ToastState,
     state_graph: Vec<crate::GraphNode>,
     now: Duration,
-    /// Where the cursor of each calendar is, which the view does not hold.
     /// What widgets keep on their nodes between declarations, see
     /// [`InputCx::set_state`].
     widget_states: HashMap<NodeId, Box<dyn core::any::Any>>,

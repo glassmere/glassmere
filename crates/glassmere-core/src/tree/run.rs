@@ -1001,15 +1001,6 @@ impl Context {
             id,
             Node {
                 anim: animation_state::NodeAnim::entering(element.style.enter.as_deref().copied()),
-                area: None,
-                rich: None,
-                rich_editor: None,
-                label_width: 0.0,
-                hint_width: 0.0,
-                ellipsis: None,
-                churn: 0,
-                layout_rect: Rect::default(),
-                handler: None,
                 observed: core::cell::Cell::new(
                     element.seq != 0
                         && self
@@ -1018,19 +1009,8 @@ impl Context {
                             .borrow()
                             .contains(&element.seq),
                 ),
-                observing: core::cell::Cell::new(false),
-                bound: None,
-                key: element.key,
-                kind: element.kind,
-                parent: Some(parent),
-                children: Vec::new(),
-                children_by_key: HashMap::default(),
                 text: element.text,
-                style: element.style,
                 enabled: element.enabled,
-                layout_id,
-                bounds: Rect::default(),
-                clip: Rect::default(),
                 scroll: ScrollState {
                     offset: if let Control::Collection { offset, .. } = element.control {
                         offset
@@ -1041,14 +1021,9 @@ impl Context {
                     ..ScrollState::default()
                 },
                 custom: element.custom,
-                paint_cache: None,
                 editor,
                 control: element.control,
-                changed: Dirty::all(),
                 changed_frame: self.frame,
-                painted_frame: 0,
-                resolved,
-                hidden: false,
                 scope: matches!(
                     element.kind,
                     Kind::FocusScope | Kind::Dialog | Kind::Popover
@@ -1056,6 +1031,14 @@ impl Context {
                 .then(|| Box::new(ScopeState::default())),
                 tooltip: element.tooltip,
                 field: element.field,
+                ..Node::new(
+                    element.key,
+                    element.kind,
+                    Some(parent),
+                    element.style,
+                    layout_id,
+                    resolved,
+                )
             },
         );
         // Popovers and autofocus scopes take focus when they appear.
