@@ -145,6 +145,14 @@ fn an_indented_closing_fence_ends_a_code_block_like_an_indented_opening_one() {
 }
 
 #[test]
+fn a_code_block_with_indented_backtick_lines_round_trips() {
+    let code = "a\n  ```\n\t```\nb";
+    let document = RichDocument::from_blocks(vec![Block::new(BlockKind::Code, code)]);
+    let back = RichDocument::from_markdown(&document.to_markdown());
+    assert_eq!(shape(&back), [(BlockKind::Code, code.to_owned())]);
+}
+
+#[test]
 fn markdown_round_trips_blocks_marks_links_and_escapes() {
     let source = "# Title\n\nSome **bold *both*** and `code` with ~~gone~~, <u>under</u> and [a link](https://example.test/x).\n\n- first\n- second \\*literal\\*\n\n1. one\n2. two\n\n> quoted\n\n```\nfn main() {}\n\nlet x = *p;\n```\n";
     let document = RichDocument::from_markdown(source);

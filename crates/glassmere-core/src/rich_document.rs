@@ -960,8 +960,10 @@ impl RichDocument {
             }
             if block.kind == BlockKind::Code {
                 let text = block.text();
-                // Longer than any line of backticks the code holds itself.
-                let fence = "`".repeat(text.lines().map(backticks).max().unwrap_or(0).max(2) + 1);
+                // Longer than any line of backticks the code holds itself,
+                // indented or not: the reader trims a closing fence.
+                let longest = text.lines().map(|line| backticks(line.trim_start()));
+                let fence = "`".repeat(longest.max().unwrap_or(0).max(2) + 1);
                 for part in [&fence, "\n", &text, "\n", &fence, "\n"] {
                     out.push_str(part);
                 }
@@ -1061,7 +1063,8 @@ impl RichDocument {
     /// `-` and `*` bullets, numbered items (digits, a full stop and a space)
     /// and `> ` quotes, each at the start of the line, with the inline marks
     /// `to_markdown` writes and backslash escapes. A line that starts with
-    /// three backticks or more, with no backtick after them, opens a code
+    /// three backticks or more (after any indentation), with no backtick
+    /// after them, opens a code
     /// block that a line of at least as many closes, or the end of the text
     /// does. Blank lines are skipped, and
     /// anything not recognised stays literal text.
