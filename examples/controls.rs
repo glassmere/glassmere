@@ -1,3 +1,7 @@
+//! Text and controls: text and password fields, choices, a number field, a
+//! suggesting field, menus, toasts and a toggle the application paints itself.
+//! `--rtl` mirrors the window.
+//! Run it with `cargo run -p glassmere-examples --example controls`.
 #![expect(
     clippy::let_underscore_must_use,
     reason = "a send fails only when the receiver is gone, and the sender has nothing left to do then"

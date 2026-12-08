@@ -16,7 +16,7 @@ Put it in the first place that fits:
 | Where | When | What it can reach |
 | --- | --- | --- |
 | An application crate | It draws itself from primitives and keeps its own state. | The public API only. |
-| `glassmere-widgets` | It belongs to the framework and needs kernel hooks: eased thumbs, its own press and key handling, a role of its own. | The public API and `glassmere_core::kernel`, a hidden module that the API snapshot records by name only. |
+| `glassmere-widgets` | It belongs to the framework and needs kernel hooks: eased thumbs, its own press and key handling, a role of its own. | The public API and `glassmere_core::kernel`, a hidden module that the API snapshot records, though it is not a stable API. |
 | `glassmere-core` | It needs an engine on `Context`: virtual rows, an editor, a window-wide drag. | Everything. |
 
 A widget that needs none of the kernel's private state belongs in an application crate. What stays in the core, and why, is in [architecture](architecture.md#anatomy-of-a-built-in-widget).
