@@ -39,7 +39,12 @@ pub struct DialogOptions {
     /// [`DialogOptions::new`] sets 420 logical pixels.
     pub width: Length,
     /// Panel style. A background left `None` takes the theme's `popup` colour,
-    /// and a radius or padding left at 0 takes 12 or 20 logical pixels.
+    /// and a radius or padding left at 0 takes 12 or 20 logical pixels, so
+    /// 0 itself cannot be asked for. A shadow left `None` takes the theme's
+    /// dialog shadow, and a `border` of 0 with no `border_color` gets a 1 px
+    /// edge in the theme's `popup_border`; a shadow, a `border` or a
+    /// `border_color` of your own replaces them (a `border_color` with a
+    /// `border` of 0 draws no edge).
     pub style: Style,
 }
 
