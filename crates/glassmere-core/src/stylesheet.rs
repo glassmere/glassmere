@@ -1167,7 +1167,7 @@ fn apply_font(style: &mut Style, key: &str, value: &str) -> Result<bool, String>
                             "font family `{value}` must be sans, serif, monospace or a quoted name"
                         )
                     })?
-                    .to_owned(),
+                    .into(),
             ),
         }),
         "italic" => {

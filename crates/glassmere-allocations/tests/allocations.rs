@@ -2,9 +2,9 @@
 //! own, so the tests of this binary do not count each other.
 use glassmere_core::app::{Action as Change, bind};
 use glassmere_core::{
-    Action, App, AppDriver, Block, BlockKind, Button, Context, Effects, Event, FrameStats, Label,
-    Length, MonospaceMeasurer, NodeId, RichDocument, RichEditorOptions, RichOp, RichPosition, Role,
-    Shadow, Style, TextEdit, Transition, Ui,
+    Action, App, AppDriver, Block, BlockKind, Button, Context, Effects, Event, FontFamily,
+    FrameStats, Label, Length, MonospaceMeasurer, NodeId, RichDocument, RichEditorOptions, RichOp,
+    RichPosition, Role, Shadow, Style, TextEdit, Theme, Transition, Ui,
 };
 use glassmere_scene::{Color, Point, Size};
 use glassmere_widgets::UiWidgets;
@@ -368,6 +368,28 @@ impl App for Leaves {
     fn view(&self, ui: &mut Ui<'_, Msg>) {
         for index in 0..self.count {
             ui.keyed(format!("leaf{index}"), |ui| ui.label("leaf"));
+        }
+    }
+}
+
+/// `count` keyed labels, each styled with `family`.
+struct Typeset {
+    count: usize,
+    family: FontFamily,
+}
+
+impl App for Typeset {
+    type Message = Msg;
+
+    fn update(&mut self, _: Msg, _: &mut Effects<'_, Msg>) {}
+
+    fn view(&self, ui: &mut Ui<'_, Msg>) {
+        for index in 0..self.count {
+            ui.keyed(format!("leaf{index}"), |ui| {
+                ui.label(
+                    Label::new("leaf").style(Style::default().font_family(self.family.clone())),
+                );
+            });
         }
     }
 }
@@ -829,6 +851,38 @@ fn a_sweep_that_cancels_compositions_does_not_copy_field_texts() {
             "a sweep over {count} fields with text allocated {with_text} times, {without} without"
         );
     }
+}
+
+/// What a declaration of `count` labels allocates when the theme's font and
+/// the style of each label name `family`.
+fn typeset_cost(count: usize, family: FontFamily) -> usize {
+    let mut running = Running::new(Typeset {
+        count,
+        family: family.clone(),
+    });
+    running.context.set_theme(Theme {
+        font_family: family,
+        ..running.context.theme().clone()
+    });
+    running.frame();
+    running.allocated_by(|running| running.driver.invalidate())
+}
+
+// A named family is shared, not copied: the theme's and a style's are
+// inherited and resolved for every element, which costs a reference count. The
+// declaration keeps the name of each family it met once, whatever the count.
+#[test]
+fn a_named_font_family_costs_no_allocation_per_declared_element() {
+    let extra = |count| {
+        typeset_cost(count, FontFamily::Named("Inter".into())) as isize
+            - typeset_cost(count, FontFamily::Serif) as isize
+    };
+    let (small, large) = (extra(20), extra(200));
+    assert_eq!(
+        large, small,
+        "a named family allocated {small} times more than a generic one in a declaration of 20 \
+         labels and {large} in one of 200"
+    );
 }
 
 /// What a declaration of `count` rows allocates.

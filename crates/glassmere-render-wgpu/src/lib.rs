@@ -11,7 +11,7 @@ pub use glassmere_text::{Font, TextSystem};
 pub use profile::{DriverMemory, GpuPassTime, GpuProfile, MAX_TIMED_PASSES, MemoryStats};
 pub use wgpu;
 
-use glassmere_scene::Rect;
+use glassmere_scene::{Color, Rect, Scene};
 use glyphon::{Cache, SwashCache, TextAtlas, TextRenderer, Viewport};
 use recording::Surface;
 use renderer::LayerTexture;
@@ -153,6 +153,72 @@ pub struct RenderStats {
     pub redrawn: u64,
     /// GPU memory the renderer allocated, by category.
     pub memory: MemoryStats,
+}
+
+/// What `Renderer::render_cached` draws and where: the host's wgpu objects, the
+/// target and the scene, with what the host knows about how the scene differs
+/// from the last frame. `RenderFrame::new` takes what has no default; set
+/// `scene_changed` and `damage` after it to let the renderer reuse the last
+/// frame.
+#[non_exhaustive]
+pub struct RenderFrame<'a> {
+    /// The device the renderer was made with.
+    pub device: &'a wgpu::Device,
+    /// The queue the frame is submitted to.
+    pub queue: &'a wgpu::Queue,
+    /// What to draw into. It has to have the format given to `Renderer::new`.
+    pub target: &'a wgpu::TextureView,
+    /// The size of `target` in physical pixels. A zero side draws nothing.
+    pub physical_size: [u32; 2],
+    /// Physical pixels to a logical pixel. The scene's geometry stays in
+    /// logical pixels. One that is not positive and finite draws nothing.
+    pub scale: f32,
+    /// What to paint, in display-list order.
+    pub scene: &'a Scene,
+    /// The colour the target is cleared to.
+    pub clear: Color,
+    /// Whether any primitive of `scene` differs from the one the previous
+    /// successful call drew. Pass `false` only when none does, as for an
+    /// exposure redraw, and the renderer draws again from what it prepared;
+    /// pass `true` whenever unsure, which is what `new` sets and what
+    /// `Renderer::render` always does. A change of `physical_size` or `scale`
+    /// forces preparation either way.
+    pub scene_changed: bool,
+    /// The logical rectangles that changed since the last call that drew;
+    /// empty, which is what `new` sets, means all of it. A host that skipped a
+    /// frame since then must pass empty, or the union of what the skipped
+    /// frames changed. Where the renderer can honour damage it redraws them
+    /// alone, as at most eight regions (rectangles that overlap or nearly touch
+    /// are one), and takes the rest of the frame from an offscreen canvas, so a
+    /// host may only name damage that is the truth.
+    pub damage: &'a [Rect],
+}
+
+impl<'a> RenderFrame<'a> {
+    /// A frame that draws `scene` into `target` whole, as `Renderer::render`
+    /// does: `scene_changed` is `true` and `damage` empty.
+    #[must_use]
+    pub fn new(
+        device: &'a wgpu::Device,
+        queue: &'a wgpu::Queue,
+        target: &'a wgpu::TextureView,
+        physical_size: [u32; 2],
+        scale: f32,
+        scene: &'a Scene,
+        clear: Color,
+    ) -> Self {
+        Self {
+            device,
+            queue,
+            target,
+            physical_size,
+            scale,
+            scene,
+            clear,
+            scene_changed: true,
+            damage: &[],
+        }
+    }
 }
 
 /// Draws a `Scene` with wgpu into a texture view the host provides, usually
