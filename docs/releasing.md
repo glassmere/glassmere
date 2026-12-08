@@ -69,6 +69,7 @@ Fix it on a `hotfix/*` branch into `main`, release X.Y.(Z+1) the same way, and m
 
 A file cannot set these. Each is a one-time change for the repository's owner.
 
+- **Required checks.** Settings, Rules, Rulesets, New branch ruleset: target `main` and `release/**`, and require `workflows` (the `Desktop` workflow, which parses every file under `.github`) and the jobs of the `Rust` workflow. A required check that is never reported blocks the merge, so a workflow file that does not parse can no longer pass as green; at the time of writing `main` requires only `msrv`, `docs` and the three `test` jobs, and `release/**` nothing.
 - **A rule for the version tags.** Settings, Rules, Rulesets, New tag ruleset: target `v*`, enforcement active, and restrict deletions and updates, so that a version that was pushed cannot move. `latest` and `rollback` do not match `v*` and stay movable.
 - **Signed tags.** With a signing key set (`git config user.signingkey <key>`), tag with `git tag -s vX.Y.Z -m "X.Y.Z"` in place of `-a`, and check one with `git tag -v vX.Y.Z`.
 - **A second owner on crates.io.** Run `cargo owner --add <login> <crate>` for every published crate, and `cargo owner --list <crate>` to see the result.
