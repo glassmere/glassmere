@@ -239,6 +239,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The inspector's details panel lists the rest of the node's style that differs from the default (margin, border, opacity, z-index, hidden, offset, transform, cursor and the like); it showed 29 of the 70 fields, and none of those that tell why a box is where it is.
 - The `bench` example, which makes the table of `docs/performance.md`, moved from `glassmere-core` to `glassmere-bench` (`cargo run -p glassmere-bench --example bench --release`) and runs on the benchmark crate's table, outline, source and wall apps, which it had written a second time; its phases and counters are the same. It warns on a debug build.
 - `LiveMarkup` says so over the view when its file is not UTF-8 text (a UTF-16 save from Notepad or PowerShell), and keeps the last good version; it showed nothing new and no message.
+- `LiveMarkup` says so over the view when its file cannot be read (a path that is not there, a file another program has locked), and keeps the last good version; it showed nothing. The line is drawn in the theme's `danger` and `window` colours, no longer a fixed dark red.
 
 ## [0.1.9] - 2026-11-29
 
