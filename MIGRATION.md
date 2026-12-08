@@ -25,14 +25,14 @@ Then `cargo check` and look the compiler's message up in this table.
 | `mismatched types`, expected `Box<...>` (or `Option<Box<...>>`) on a `Style` field | [4](#4-style-keeps-its-rare-fields-in-a-box) |
 | `unresolved import ... LineCap` / `no method named dashed`, `with_cap`; `mismatched types`, expected `Fill`, found `Color` | [5](#5-strokes-say-how-they-are-drawn) |
 | `no method named rope` / `state_mut`, or `no field changed` on `RichEditorResponse` | [6](#6-removed) |
-| Nothing: a test or a screenshot differs | [7](#7-behaviour-that-changed-without-an-error) |
 | `unresolved import glassmere::syntax` or `glassmere::fluent`, or `could not find syntax in glassmere`, with a note that the item is gated behind a feature | [9](#9-three-features-are-no-longer-on-by-default) |
 | `no method named switch` (or `radio`, `progress`, `spinner`, `collapsible`, `checkbox`, `slider`, `range_slider`, `color_picker`, `color_button`, `calendar`, `date_picker`, `date_input`, `time_input`) `found for mutable reference &mut Ui`, with a note that `UiWidgets` is implemented but not in scope | [10](#10-widgets-are-methods-of-uiwidgets) |
-| `mismatched types`, expected `Box<dyn Error>`, found `RunError`, or expected `String`, found `CoreError`, `ImageError` or `IcuError` | [11](#11-fallible-calls-return-error-types) |
 | `expected value, found struct variant Event::PointerDown` (or `PointerUp`, `PointerMoved`, `Scroll`), `no variant named PointerDownWithShift`, ``missing field `modifiers` in initializer of `Event` ``, `expected unit struct, unit variant or constant, found struct variant`, or `expected tuple struct or tuple variant, found struct variant UiEvent::PointerDown` | [12](#12-pointer-events-carry-the-button-and-the-modifiers) |
+| `mismatched types`, expected `Box<dyn Error>`, found `RunError`, or expected `String`, found `CoreError`, `ImageError` or `IcuError` | [11](#11-fallible-calls-return-error-types) |
 | `mismatched types`, expected `Arc<str>`, found `String` (or `&str`) on `FontFamily::Named`, or expected `String`, found `Arc<str>`; ``can't compare `Arc<str>` with `str` `` on `name == "Inter"`; ``use of unstable library feature `str_as_str` `` on `name.as_str()` | [13](#13-a-named-font-family-is-an-arcstr) |
 | `this method takes 1 argument but 9 arguments were supplied` on `render_cached` | [14](#14-render_cached-takes-a-renderframe) |
 | `no field export_path on type InspectorModel`, or `field nodes of struct InspectorModel is private` | [15](#15-the-inspectors-model-keeps-its-node-list-private) |
+| Nothing: a test or a screenshot differs | [7](#7-behaviour-that-changed-without-an-error) |
 
 ## 1. `match` on an enum needs a `_` arm
 
