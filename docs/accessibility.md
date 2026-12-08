@@ -16,6 +16,8 @@ pub struct Semantics {
     pub selected: Option<bool>,  // the chosen one, for a radio, a tab or an option
     pub expanded: Option<bool>,  // open or closed, for a disclosure or a menu button
     pub switch: bool,            // a Checkbox reported as a switch
+    pub read_only: bool,         // text that is selected and copied but not changed
+    pub busy: bool,              // work whose end it cannot say: a spinner, a progress bar with no value
 }
 ```
 
@@ -90,7 +92,7 @@ The winit host shows `Theme::high_contrast()`, or `Theme::high_contrast_light()`
 
 ## A widget of your own
 
-Fill in `Semantics` and it is announced like anything else: `focusable` puts it in the tab order whatever its role, `value` and `numeric` are what is read out, and a role that is pressed (`Button`, `Checkbox`, `Radio`, `Tab`, `MenuButton`, `MenuItem`, `Option`) opts into the same activation path as a built-in button. `checked`, `selected` and `expanded` carry the state a screen reader reads out, so a painted checkbox is announced as a checked checkbox and not as a button. A dial that reports neither value nor numeric is a dial that says nothing; `examples/dial-widget` shows one that does. A widget with `numeric` and a handler hears what assistive technology asks of a slider as `UiEvent::SetNumber`: the number it sets, or the declared one moved by `step` and kept in `min..=max`.
+Fill in `Semantics` and it is announced like anything else: `focusable` puts it in the tab order whatever its role, `value` and `numeric` are what is read out, and a role that is pressed (`Button`, `Link`, `Checkbox`, `Radio`, `Tab`, `MenuButton`, `MenuItem`, `Option`) opts into the same activation path as a built-in button. `checked`, `selected` and `expanded` carry the state a screen reader reads out, so a painted checkbox is announced as a checked checkbox and not as a button. `read_only` and `busy` are passed on as AccessKit's read-only and busy states. A dial that reports neither value nor numeric is a dial that says nothing; `examples/dial-widget` shows one that does. A widget with `numeric` and a handler hears what assistive technology asks of a slider as `UiEvent::SetNumber`: the number it sets, or the declared one moved by `step` and kept in `min..=max`.
 
 ## What has not been checked
 

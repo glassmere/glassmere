@@ -8,10 +8,10 @@ use glassmere_core::{
     Action, Align, CodeEditorOptions, Command, Context, Direction, Event, Label, Length, Menu,
     MenuEntry, RichText, Shortcut, Style, TextDocument, TextInput, TextOp, TouchPhase, Ui,
 };
-use glassmere_scene::{Point, Rect, Size};
+use glassmere_scene::{Point, Size};
 use glassmere_widgets::UiWidgets;
 use std::time::Duration;
-use support::{Driven, act, on};
+use support::{Driven, act, bounds, on};
 
 const ROOT: Size = Size::new(500.0, 400.0);
 
@@ -128,10 +128,6 @@ fn settle(driven: &mut Driven<Page>, count: usize) {
     for _ in 0..count {
         assert!(!driven.frame().declared, "the frame declared");
     }
-}
-
-fn bounds(context: &Context, path: &[&str]) -> Rect {
-    context.node(context.find(path).unwrap()).unwrap().bounds
 }
 
 #[test]

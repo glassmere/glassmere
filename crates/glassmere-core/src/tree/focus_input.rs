@@ -301,7 +301,9 @@ impl Context {
         }
     }
 
-    pub(super) fn dialog_event(&mut self, event: &Event) -> Option<bool> {
+    /// Tab and the arrows move focus, Escape and a press on a modal's scrim
+    /// dismiss, and a wheel turn that a modal blocks goes no further.
+    pub(super) fn navigation_event(&mut self, event: &Event) -> Option<bool> {
         match event {
             Event::KeyDown {
                 key: Key::Tab,

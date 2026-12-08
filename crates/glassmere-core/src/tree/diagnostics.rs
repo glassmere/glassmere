@@ -287,6 +287,7 @@ impl Context {
                 let interactive = matches!(
                     semantics.role,
                     Role::Button
+                        | Role::Link
                         | Role::TextInput
                         | Role::MultilineTextInput
                         | Role::PasswordInput

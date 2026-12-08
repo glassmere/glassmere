@@ -27,7 +27,7 @@ impl App for Opener {
 
 #[test]
 fn files_are_the_arguments_that_exist_made_absolute() {
-    let directory = std::env::current_dir().unwrap();
+    let directory = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let launch = Launch::new(
         vec![
             OsString::from("Cargo.toml"),
@@ -45,7 +45,7 @@ fn files_are_the_arguments_that_exist_made_absolute() {
 fn the_app_is_told_in_its_own_update() {
     let mut host = Host::new(Opener::default(), glassmere_scene::Size::new(200.0, 100.0));
     host.frame();
-    let directory = std::env::current_dir().unwrap();
+    let directory = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let launch = Launch::new(vec![OsString::from("Cargo.toml")], directory);
     host.driver.launched_again(&mut host.app, launch);
     host.frame();

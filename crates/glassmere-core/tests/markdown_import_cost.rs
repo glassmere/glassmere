@@ -1,10 +1,10 @@
 //! Reading Markdown costs time in proportion to its length, also for one very
 //! long line of openers that never close.
 //!
-//! Four times the input takes about four times as long when the reading is
-//! linear and sixteen times as long when it is quadratic, so each test allows
-//! ten. The fastest of a few runs of each size is compared, which keeps a busy
-//! machine from failing them.
+//! Sixteen times the input takes about sixteen times as long when the reading
+//! is linear and 256 times as long when it is quadratic, so each test allows
+//! 64: a factor of four either way, which a busy machine does not reach. The
+//! fastest of a few runs of each size is compared.
 use glassmere_core::RichDocument;
 use std::time::{Duration, Instant};
 
@@ -24,15 +24,15 @@ fn fastest(input: &str) -> Duration {
     fastest
 }
 
-/// Reads `make(n)` for two sizes, one four times the other.
+/// Reads `make(n)` for two sizes, one sixteen times the other.
 fn assert_linear(what: &str, units: usize, make: impl Fn(usize) -> String) {
-    let (small, large) = (make(units), make(4 * units));
+    let (small, large) = (make(units), make(16 * units));
     let (small_time, large_time) = (fastest(&small), fastest(&large));
     // A floor under the small time, so that a reading too quick to measure
     // does not make the ratio meaningless.
     let floor = small_time.max(Duration::from_micros(200));
     assert!(
-        large_time < 10 * floor,
+        large_time < 64 * floor,
         "{what}: {} bytes took {small_time:?} and {} bytes took {large_time:?}",
         small.len(),
         large.len()

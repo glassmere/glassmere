@@ -47,7 +47,7 @@ fn isolates_are_off_until_asked_for_and_add_reports_what_it_did() {
         Some("Skrýt sloupec X")
     );
     // A missing folder is not an error.
-    assert_eq!(messages.load_dir("/nonexistent/audit-r10"), Ok(0));
+    assert_eq!(messages.load_dir("/nonexistent/messages"), Ok(0));
 }
 
 /// The crate documentation's example: build, load a folder, install, look up
@@ -57,7 +57,7 @@ fn the_crate_example_builds_loads_installs_and_looks_up() -> Result<(), Box<dyn 
 {
     use glassmere_core::{Context, MonospaceMeasurer};
     use glassmere_scene::Size;
-    let dir = std::env::temp_dir().join(format!("audit-r10-fluent-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glassmere-fluent-docs-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("en"))?;
     std::fs::write(dir.join("cs.ftl"), "files-deleted = Smazáno { $count }\n")?;
     std::fs::write(dir.join("en").join("a.ftl"), "other = x\n")?;
