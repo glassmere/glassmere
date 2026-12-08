@@ -292,9 +292,7 @@ fn explorer(files: &[ProjectFile]) -> TreeModel {
         }
     }
     let mut tree = TreeModel::new(items).expect("every path is its own item");
-    for number in 0..directories.len() as u64 {
-        tree.set_expanded(ItemId(DIRECTORY + number), true);
-    }
+    tree.expand_many((0..directories.len() as u64).map(|number| ItemId(DIRECTORY + number)));
     tree
 }
 
@@ -1061,9 +1059,7 @@ impl App for Ide {
     }
 
     fn view(&self, ui: &mut Ui<'_, Msg>) {
-        let theme = ui.theme().clone();
-        let dark =
-            u32::from(theme.window.0) + u32::from(theme.window.1) + u32::from(theme.window.2) < 384;
+        let dark = ui.theme().is_dark();
         let modified = self
             .current
             .and_then(|file| self.buffers.get(&file))
