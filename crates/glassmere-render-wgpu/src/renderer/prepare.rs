@@ -356,3 +356,170 @@ fn upload(
     queue.write_buffer(buffer.as_ref().unwrap(), 0, bytes);
     grow
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{image::ImageVertex, recording::Surface};
+    use bytemuck::Zeroable;
+    use glassmere_scene::{Brush, Color, Fill, FillRule, GradientStop, Path, Point, Primitive};
+    use std::collections::HashSet;
+
+    /// Each kind of draw is recorded this many times, which is more than the
+    /// buffers hold at `LIMIT`.
+    const DRAWS: usize = 20;
+    /// Holds 39 quad vertices of 44 bytes with 6 left for the blit, 27 image and
+    /// 27 shadow vertices of 72, 9 gradient vertices of 216 and 83 path vertices of 24.
+    const LIMIT: u64 = 2_000;
+
+    const RED: Color = Color(255, 0, 0, 255);
+
+    /// A recording of the 64 px square `frame`, with nothing in it.
+    fn empty(frame: Rect) -> Recording {
+        Recording {
+            clips: vec![frame],
+            frames: Vec::new(),
+            current: 0,
+            surfaces: vec![Surface {
+                size: [64, 64],
+                origin: [0.0; 2],
+                scale: 1.0,
+                texture: None,
+                draws: Vec::new(),
+            }],
+            cap: [64, 64],
+            vertices: Vec::new(),
+            image_vertices: Vec::new(),
+            gradient_vertices: Vec::new(),
+            shadow_vertices: Vec::new(),
+            path_vertices: Vec::new(),
+            corners: Vec::new(),
+            text_items: Vec::new(),
+            text_ranges: Vec::new(),
+            active_text: HashSet::new(),
+        }
+    }
+
+    /// Every kind of draw `DRAWS` times, then a text and a custom draw. Quads and
+    /// layers alternate in the quad buffer.
+    fn recording() -> Recording {
+        let frame = Rect {
+            x: 0.0,
+            y: 0.0,
+            width: 64.0,
+            height: 64.0,
+        };
+        let origin = Point { x: 0.0, y: 0.0 };
+        let mut square = Path::new();
+        square
+            .move_to(origin)
+            .line_to(Point { x: 8.0, y: 0.0 })
+            .line_to(Point { x: 8.0, y: 8.0 })
+            .line_to(Point { x: 0.0, y: 8.0 })
+            .close();
+        let mut rec = empty(frame);
+        for _ in 0..DRAWS {
+            rec.quad(frame, frame, RED, 0.0);
+            let start = rec.vertices.len() as u32;
+            rec.vertices.extend([Vertex::zeroed(); 6]);
+            rec.surfaces[0].draws.push(Draw::Layer {
+                surface: 1,
+                start,
+                clip: [0; 4],
+            });
+            // Recording an image takes a device: its vertices are made up.
+            let start = rec.image_vertices.len() as u32;
+            rec.image_vertices.extend([ImageVertex::zeroed(); 6]);
+            rec.surfaces[0].draws.push(Draw::Image {
+                texture: 0,
+                start,
+                count: 6,
+                clip: [0; 4],
+            });
+            rec.gradient(
+                frame,
+                &Primitive::Gradient {
+                    rect: frame,
+                    radius: 0.0,
+                    from: origin,
+                    to: Point { x: 1.0, y: 0.0 },
+                    stops: vec![
+                        GradientStop {
+                            at: 0.0,
+                            color: RED,
+                        },
+                        GradientStop {
+                            at: 1.0,
+                            color: Color::WHITE,
+                        },
+                    ],
+                    radial: false,
+                },
+            );
+            rec.shadow(
+                frame,
+                &Primitive::Shadow {
+                    rect: frame,
+                    radius: 0.0,
+                    color: RED,
+                    blur: 0.0,
+                    spread: 0.0,
+                    offset: origin,
+                    inset: false,
+                },
+            );
+            rec.path(
+                frame,
+                &Primitive::Path {
+                    path: square.clone(),
+                    fill: Some(Fill {
+                        brush: Brush::Solid(RED),
+                        rule: FillRule::NonZero,
+                    }),
+                    stroke: None,
+                },
+            );
+        }
+        rec.surfaces[0].draws.push(Draw::Text(0));
+        rec.surfaces[0].draws.push(Draw::Custom {
+            id: 1,
+            rect: frame,
+            clip: [0; 4],
+        });
+        rec
+    }
+
+    #[test]
+    fn what_does_not_fit_the_largest_buffer_is_cut_with_the_draws_that_read_it() {
+        let mut rec = recording();
+        let draws = rec.surfaces[0].draws.len();
+        let corners = rec.path_vertices.len() / DRAWS;
+        fit_buffers(&mut rec, u64::MAX);
+        assert_eq!(
+            rec.surfaces[0].draws.len(),
+            draws,
+            "a scene that fits is kept"
+        );
+        fit_buffers(&mut rec, LIMIT);
+        assert_eq!(rec.vertices.len(), 39);
+        assert_eq!(rec.image_vertices.len(), 27);
+        assert_eq!(rec.gradient_vertices.len(), 9);
+        assert_eq!(rec.shadow_vertices.len(), 27);
+        assert_eq!(rec.path_vertices.len(), 83);
+        let count =
+            |kind: fn(&Draw) -> bool| rec.surfaces[0].draws.iter().filter(|d| kind(d)).count();
+        // The draws that read whole six-vertex runs of what is left stay: the
+        // first six of the quad buffer alternate between quads and layers.
+        assert_eq!(count(|d| matches!(d, Draw::Quad { .. })), 3);
+        assert_eq!(count(|d| matches!(d, Draw::Layer { .. })), 3);
+        assert_eq!(count(|d| matches!(d, Draw::Image { .. })), 4);
+        assert_eq!(count(|d| matches!(d, Draw::Gradient { .. })), 1);
+        assert_eq!(count(|d| matches!(d, Draw::Shadow { .. })), 4);
+        assert_eq!(count(|d| matches!(d, Draw::Path { .. })), 83 / corners);
+        // Neither reads vertices.
+        assert_eq!(
+            count(|d| matches!(d, Draw::Text(_) | Draw::Custom { .. })),
+            2
+        );
+    }
+}
