@@ -600,6 +600,12 @@ impl Editor {
         true
     }
 
+    /// Applies one edit. True when the text, the selection, the composition or
+    /// the caret's affinity changed; false when it left all four as they were.
+    /// `CancelComposition` returns at once through
+    /// [`cancel_composition`](Self::cancel_composition), without the copies
+    /// of the text and the composition that this makes to tell. Every other
+    /// edit forgets the column a run of vertical moves keeps.
     pub fn apply(&mut self, edit: TextEdit) -> bool {
         if matches!(edit, TextEdit::CancelComposition) {
             return self.cancel_composition();

@@ -6,7 +6,7 @@ use glassmere_core::{
 };
 use glassmere_scene::{Point, Primitive, Size};
 use std::time::Duration;
-use support::{Driven, center, click, on, shows};
+use support::{Driven, bounds, center, click, key, on, shows};
 
 const ROOT: Size = Size::new(500.0, 400.0);
 
@@ -17,24 +17,11 @@ fn frame(context: &mut Context, view: impl FnOnce(&mut Ui<'_>)) -> glassmere_cor
     context.run(ROOT, &mut MonospaceMeasurer, view)
 }
 
-fn key(context: &mut Context, key: Key) {
-    context.event(Event::KeyDown {
-        key,
-        shift: false,
-        repeat: false,
-    });
-    context.event(Event::KeyUp(key));
-}
-
 fn focused_key(context: &Context) -> String {
     context
         .focused()
         .and_then(|id| context.details(id))
         .map_or_else(|| "none".into(), |details| details.key)
-}
-
-fn bounds(context: &Context, path: &[&str]) -> glassmere_scene::Rect {
-    context.node(context.find(path).unwrap()).unwrap().bounds
 }
 
 fn click_at(context: &mut Context, path: &[&str]) {

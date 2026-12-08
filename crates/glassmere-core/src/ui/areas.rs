@@ -19,6 +19,15 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// struct of its own, passed in. Styling is `ui.theme()` and
     /// `ui.class(..)` like anywhere else, and the `style` here is the node's,
     /// so padding, size and background work as they do on a container.
+    ///
+    /// # Panics
+    ///
+    /// In a debug build, if the widget's size is not finite and nonnegative,
+    /// its clips or layers are not balanced, or it has `on_click` and a role
+    /// that is not pressed. A release build leaves out a widget of the first
+    /// two kinds, drops the `on_click` of the third, and reports a
+    /// [`DiagnosticKind::Misuse`](crate::DiagnosticKind::Misuse)
+    /// diagnostic.
     #[track_caller]
     pub fn widget<F>(&mut self, style: Style, widget: crate::WidgetBuilder<F, M>) -> Response<'a>
     where
@@ -128,6 +137,13 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// A leaf the application paints, which sends `on_click` when it is
     /// activated: a click, or Enter or Space on it, or an accessibility
     /// Activate. A leaf that only paints is a [`Ui::widget`].
+    ///
+    /// # Panics
+    ///
+    /// In a debug build, if the widget's size is not finite and nonnegative
+    /// or its clips or layers are not balanced. A release build leaves the
+    /// widget out and reports a [`DiagnosticKind::Misuse`](crate::DiagnosticKind::Misuse)
+    /// diagnostic.
     #[track_caller]
     pub fn custom(&mut self, style: Style, widget: CustomWidget, on_click: M) -> Response<'a> {
         if let Err(message) = widget.validate() {
