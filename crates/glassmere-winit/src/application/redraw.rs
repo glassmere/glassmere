@@ -10,7 +10,7 @@ use crate::{
     startup::report_startup,
     window::{Frame, Painter, Presented, SharedRenderer, WindowState},
 };
-use glassmere_core::{Context, Event, FrameStats};
+use glassmere_core::{Context, Event, FrameStats, Role};
 use glassmere_devtools::Recorder;
 use glassmere_render_wgpu::Renderer;
 use glassmere_scene::{Point, Primitive, Scene, Size};
@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use winit::{
     dpi::{PhysicalPosition, PhysicalSize},
     event_loop::{ActiveEventLoop, ControlFlow},
-    window::CursorIcon,
+    window::{CursorIcon, ImePurpose},
 };
 
 impl Application {
@@ -304,8 +304,18 @@ impl Application {
             if state.ime_target.is_some() {
                 state.window.set_ime_allowed(false);
             }
-            if ime_target.is_some() {
+            if let Some(id) = ime_target {
                 state.window.set_ime_allowed(true);
+                // A password is not learned or suggested from; only the
+                // platforms that support a purpose (Wayland) act on it.
+                let password = context
+                    .node(id)
+                    .is_some_and(|node| node.semantics.role == Role::PasswordInput);
+                state.window.set_ime_purpose(if password {
+                    ImePurpose::Password
+                } else {
+                    ImePurpose::Normal
+                });
             }
             state.ime_target = ime_target;
         }

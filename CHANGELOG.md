@@ -249,6 +249,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A grid `areas` template of 65,535 or more rows or columns is an error (it wrapped the `u16` the layout engine counts in and gave a wrong grid). `Style::set_property` leaves the style as it was when it fails; `hover.background` with a bad colour left an empty set of state paints behind.
 - `NumberOptions::constrain` returns a finite number for a finite one on an option with no maximum; past about 1.8e299 it returned infinity, as it rounded to nine decimals by scaling up first.
 - A dock layout read from text with a window id of 2^64 - 1 no longer panics (a debug build) or reuses id 0 (a release build) when a panel is moved to a new window; `DockLayout::move_panel` returns false and changes nothing.
+- The winit host sets the input method purpose to password while a password field has the keyboard, so that an input method does not learn or suggest from it. Only Wayland acts on the purpose; winit ignores it on Windows, X11 and macOS.
 
 ## [0.1.9] - 2026-11-29
 
