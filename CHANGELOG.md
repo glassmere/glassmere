@@ -302,6 +302,7 @@ Everything under this heading is breaking. [MIGRATION.md](MIGRATION.md), section
 - On `wasm32-unknown-unknown` the kernel's frame timer and the CPU renderer's called `std::time::Instant::now()`, which panics there, on the first frame. They read no clock on that target now, and `FrameStats` timings and `CpuStats::render` are zero, as the kernel's already were without `std`.
 - Pasting a single bracket or quote into a code editor with `auto_close` on inserts just that character, and no longer adds the partner. A host sends a paste as the new `TextEdit::Paste`, and the editor reports it as the new `TextOp::Paste`, which `TextDocument::apply` treats as `Insert`.
 - The tooltips of the rich editor's toolbar write the shortcut the host binds (`Cmd+B` on macOS, `Ctrl+B` elsewhere) instead of a fixed `Ctrl`. The five mark messages (`glassmere-rich-bold`, `-italic`, `-underline`, `-strikethrough`, `-code`) take a `{ $shortcut }` argument, in the shipped Czech and German catalogs too; an application catalog that overrides them should write `{ $shortcut }` where the key goes.
+- A window's toast queue holds at most 256 toasts, showing and waiting, and drops the oldest past that. A program that raised toasts in a loop, from the view or through `Context::push_toast`, grew it without end; only a `ToastSender`'s inbox was capped.
 
 ## [0.1.9] - 2026-11-29
 
