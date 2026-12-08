@@ -11,5 +11,5 @@ mod model;
 mod record;
 
 pub use inspector::{Inspector, InspectorMsg, InspectorResponse};
-pub use model::{InspectedNode, InspectorModel, LayerRow, Tab};
+pub use model::{ExportStatus, InspectedNode, InspectorModel, LayerRow, Tab};
 pub use record::{EventRecord, FrameRecord, GpuSnapshot, Recorder};

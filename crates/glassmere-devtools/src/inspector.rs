@@ -15,7 +15,7 @@ use tabs::{diagnostics_tab, gpu_tab, scene_tab, state_tab};
 #[non_exhaustive]
 pub struct InspectorResponse {
     /// Write [`Recorder::csv`](crate::Recorder::csv) to a file and report the result in
-    /// [`InspectorModel::export_path`].
+    /// [`InspectorModel::export`].
     pub export_csv: bool,
     /// A node of the inspected window to give keyboard focus.
     pub focus: Option<NodeId>,
@@ -51,7 +51,8 @@ pub enum InspectorMsg {
     /// Ask for a node of the inspected window to be given keyboard focus, through
     /// [`InspectorResponse::focus`].
     Focus(NodeId),
-    /// A diagnostic's node: select it in the tree and show the tree.
+    /// A diagnostic's node: select it in the tree, opening the nodes above it,
+    /// and show the tree.
     ShowNode(NodeId),
 }
 
@@ -146,6 +147,12 @@ impl Inspector {
             InspectorMsg::ExportCsv => response.export_csv = true,
             InspectorMsg::Focus(id) => response.focus = Some(id),
             InspectorMsg::ShowNode(id) => {
+                // A collapsed ancestor hides the row, so each is opened.
+                let mut above = model.node(id).and_then(|node| node.snapshot.parent);
+                while let Some(parent) = above {
+                    self.collapsed.remove(&parent);
+                    above = model.node(parent).and_then(|node| node.snapshot.parent);
+                }
                 self.tree.select(Some(ItemId(id.0)));
                 self.tab = Tab::Tree;
             }
@@ -200,7 +207,7 @@ impl Inspector {
                     model.title,
                     model.size.width,
                     model.size.height,
-                    model.nodes.len(),
+                    model.nodes().len(),
                     model.frames.last().map_or(0, |frame| frame.stats.frame)
                 );
                 ui.keyed("title", |ui| {
@@ -298,7 +305,7 @@ impl Inspector {
             }
         }
         if self.show_repaints {
-            for node in &model.nodes {
+            for node in model.nodes() {
                 if node.details.painted && node.snapshot.id != model.root {
                     outline(
                         &mut out,

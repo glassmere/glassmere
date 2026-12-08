@@ -42,11 +42,13 @@ loop {
     if ui.update(timer.now()) {
         for damage in ui.damage().to_vec() {
             // Paint `damage` a band at a time and send each band to the panel.
-            let bottom = (damage.y + damage.height) as i32 + 1;
+            let bottom = ((damage.y + damage.height) as i32 + 1).min(240);
             for y in (damage.y as i32..bottom).step_by(24) {
-                let mut frame = Framebuffer::new(&mut band, 320, 24).at(0, y);
+                // The last band is shorter when the panel ends inside it.
+                let rows = 24.min(240 - y) as u32;
+                let mut frame = Framebuffer::new(&mut band, 320, rows).at(0, y);
                 ui.render(&mut frame);
-                panel.send(0, y, &band);
+                panel.send(0, y, &band[..320 * rows as usize]);
             }
         }
         ui.presented();
@@ -70,7 +72,7 @@ loop {
 
 ## What is different
 
-- Text is on a character grid, left to right, in the face whose cell height is nearest the style's font size. The font family and italic are ignored; a weight of 600 or more is bold. `EmbeddedMeasurer` and the renderer share their layout code, so text fits where it was measured.
+- Text is on a character grid, left to right, in the face whose cell height is nearest the style's font size. The style's `align`, `line_height` and `letter_spacing`, the font family and italic are ignored; a weight of 600 or more is bold. `EmbeddedMeasurer` and the renderer share their layout code, so text fits where it was measured.
 - Colours blend as sRGB numbers, not in linear light, so anti-aliased edges are slightly darker than on the desktop renderers. Opaque areas are identical.
 - A layer applies its opacity, and its transform when that is only a move; a transform with any scale, rotation or skew is ignored whole, its move included. Vector images and `Primitive::Custom` are skipped. `RenderOptions::shadows` turns shadows off.
 - Without `std`, `glassmere-core` has no threads, files or channels: `Effects::spawn`, `choose_files`, watched files, `Ui::image_file` and `MessageSender` are absent, and so are `text_area` and `code_editor`, whose text storage needs `std`. A stylesheet is parsed from a string (`include_str!`) and may not use `background-image`. Messages from interrupts or other tasks reach the app through `EmbeddedUi::send` from the loop.

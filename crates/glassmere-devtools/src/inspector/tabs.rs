@@ -5,7 +5,7 @@
 use super::details::details;
 use super::rows::{EventRows, FrameRows, Rows};
 use super::{ACCENT, Inspector, InspectorMsg, MUTED};
-use crate::model::{InspectorModel, Tab};
+use crate::model::{ExportStatus, InspectorModel, Tab};
 use crate::record::{FrameRecord, GpuSnapshot, millis};
 use glassmere_core::{Button, Label};
 use glassmere_core::{Length, NodeId, StateKind, Style, TextWrap, Ui, VirtualListOptions};
@@ -158,11 +158,13 @@ impl Inspector {
                 ui.keyed("export", |ui| {
                     ui.button(Button::new("Export CSV").on_click(InspectorMsg::ExportCsv))
                 });
-                if let Some(path) = &model.export_path {
+                if let Some(export) = &model.export {
                     ui.keyed("path", |ui| {
-                        let text = match path.strip_prefix("failed: ") {
-                            Some(error) => format!("Export failed: {error}"),
-                            None => format!("Written to {path}"),
+                        let text = match export {
+                            ExportStatus::Written(path) => {
+                                format!("Written to {}", path.display())
+                            }
+                            ExportStatus::Failed(error) => format!("Export failed: {error}"),
                         };
                         ui.label(Label::new(text).style(Style {
                             font_size: Some(13.0),

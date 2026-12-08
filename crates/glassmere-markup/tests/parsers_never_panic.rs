@@ -1,6 +1,7 @@
-//! The three text formats Glassmere reads at run time (stylesheets, markup and
-//! SVG path data) come from files an application's users can edit, so a parser
-//! must answer any text with a value or an error, never a panic.
+//! The text formats Glassmere reads at run time (stylesheets, markup, SVG path
+//! data, dock layouts, Markdown and typed numbers) come from files and fields
+//! an application's users can edit, so a parser must answer any text with a
+//! value or an error, never a panic.
 //!
 //! Each test starts from real inputs (the examples' files and documented
 //! snippets), damages them at random (cut, splice, repeat, swap in a token or a
@@ -232,5 +233,111 @@ fn the_svg_path_parser_never_panics() {
     ];
     never_panics("SVG path", &seeds, &tokens, |data| {
         let _parsed = glassmere_scene::Path::from_svg_data(data);
+    });
+}
+
+#[test]
+fn the_dock_layout_parser_never_panics() {
+    let seeds = [
+        "dock v1\nmain {\n    split horizontal 0.25 {\n        tabs 0 \"files\" \"search\"\n        split vertical 0.7 {\n            tabs 1 \"editor\" \"preview\"\n            tabs 0 \"output\"\n        }\n    }\n}\nfloat 120 80 320 240 { tabs 0 \"inspector\" }\nwindow 1 640 480 { tabs 0 \"console\" }\n",
+        "dock v1\n// a comment\nmain { tabs 0 \"a \\\" b\" }\n",
+    ];
+    let tokens = [
+        "dock",
+        "v1",
+        "main",
+        "float",
+        "window",
+        "split",
+        "horizontal",
+        "vertical",
+        "tabs",
+        "{",
+        "}",
+        "\"",
+        "\\",
+        "\\u",
+        "//",
+        "/",
+        "0",
+        "0.5",
+        "-1",
+        "4294967296",
+        "1e309",
+    ];
+    never_panics("dock layout", &seeds, &tokens, |text| {
+        // What is read is written and read again as it is.
+        if let Ok(layout) = glassmere_core::DockLayout::parse(text) {
+            assert_eq!(
+                glassmere_core::DockLayout::parse(&layout.to_text()).unwrap(),
+                layout
+            );
+        }
+    });
+}
+
+#[test]
+fn the_markdown_reader_never_panics() {
+    let seeds = [
+        "# Title\n\n- a **bold** and *italic* item\n- `code` and ~~strike~~\n\n1. one\n2. <u>two</u>\n\n> [a link](https://e.test/a_(b)?c=)\n\n```\nfenced\n```\n",
+        "### small\n\\# not a heading\n***both***\n`` a ` b ``\n",
+    ];
+    let tokens = [
+        "#",
+        "##",
+        "###",
+        "####",
+        "-",
+        "*",
+        "**",
+        "***",
+        "~~",
+        "`",
+        "``",
+        "```",
+        "````",
+        ">",
+        "1.",
+        "99999999999999999999.",
+        "<u>",
+        "</u>",
+        "[",
+        "](",
+        ")",
+        "\\",
+        "\n",
+        "\r\n",
+        "  ",
+    ];
+    never_panics("Markdown", &seeds, &tokens, |text| {
+        let written = glassmere_core::RichDocument::from_markdown(text).to_markdown();
+        let _again = glassmere_core::RichDocument::from_markdown(&written).to_markdown();
+    });
+}
+
+#[test]
+fn the_number_and_hex_parsers_never_panic() {
+    let seeds = [
+        "1234.50",
+        "-1,5",
+        "\u{2212}12 kg",
+        "1e3",
+        "  42 ",
+        ".5",
+        "1,234.5",
+        // Hex colours, typed into the colour picker and the property grid.
+        "#1a2B3c",
+        "fff",
+        "#12345678",
+    ];
+    let tokens = [
+        ",", ".", "-", "\u{2212}", "+", "e", "E", "kg", "%", " ", "\u{a0}", "\u{202f}", "'", "0",
+        "1e309", "NaN", "inf", "#",
+    ];
+    let options = glassmere_core::NumberOptions::default().suffix("kg");
+    let context = glassmere_core::Context::new();
+    never_panics("number", &seeds, &tokens, |text| {
+        let _parsed = (options.parse(text), options.parse_in(&context, text));
+        let _colour = glassmere_core::kernel::parse_hex(text, true, 255);
     });
 }

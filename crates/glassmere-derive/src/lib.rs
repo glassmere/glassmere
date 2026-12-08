@@ -412,25 +412,114 @@ type Carried = (syn::Ident, Tokens, Tokens);
 /// The message form of one row. It declares the editor with a closure that
 /// sends the field's message variant, and returns that variant with the field
 /// and its type; a read-only row carries nothing.
-#[expect(
-    clippy::too_many_lines,
-    reason = "one builder: its branches share a dozen locals and three closures"
-)]
 fn message_row(
     field: &syn::Field,
     options: &Options,
     message: &syn::Ident,
 ) -> syn::Result<(Option<Carried>, Tokens)> {
-    let ident = field.ident.as_ref().unwrap();
-    let ty = &field.ty;
-    let name = options
-        .name
-        .clone()
-        .unwrap_or_else(|| title(&ident.to_string()));
-    let variant = variant_name(ident);
-    let send =
-        quote! { { let __on = __on.clone(); move |__value| (*__on)(#message::#variant(__value)) } };
+    let editor = Editor::new(field, options, message);
     if options.flatten {
+        return editor.flatten();
+    }
+    if options.readonly {
+        return Ok((None, editor.readonly()));
+    }
+    let carried = Some(editor.carried());
+    if let Some(with) = &options.with {
+        return Ok((carried, editor.custom(with)));
+    }
+    editor.check_number_only()?;
+    let row = if !options.choices.is_empty() {
+        editor.choices()?
+    } else if editor.numeric() {
+        editor.number()
+    } else {
+        match editor.kind.as_str() {
+            "bool" => editor.boolean(),
+            "String" => editor.text(),
+            "Color" => editor.color(),
+            // Any other type is an enum that derives `PropertyChoice`.
+            _ => editor.choice_enum(),
+        }
+    };
+    Ok((carried, row))
+}
+
+/// What the rows of one field are built from, and a method for each kind of row.
+struct Editor<'a> {
+    field: &'a syn::Field,
+    ident: &'a syn::Ident,
+    options: &'a Options,
+    message: &'a syn::Ident,
+    name: String,
+    variant: syn::Ident,
+    /// Whether the field is an `Option<T>`, edited as `T` beside a toggle for
+    /// whether it is there.
+    optional: bool,
+    /// The type the editor edits: the field's, or the `T` of an `Option<T>`.
+    inner: &'a Type,
+    /// The last segment of that type's path, which picks the editor.
+    kind: String,
+}
+
+impl<'a> Editor<'a> {
+    fn new(field: &'a syn::Field, options: &'a Options, message: &'a syn::Ident) -> Self {
+        let ident = field.ident.as_ref().unwrap();
+        let name = options
+            .name
+            .clone()
+            .unwrap_or_else(|| title(&ident.to_string()));
+        let (inner, optional) = match option_inner(&field.ty) {
+            Some(inner) => (inner, true),
+            None => (&field.ty, false),
+        };
+        let kind = match inner {
+            Type::Path(path) => path
+                .path
+                .segments
+                .last()
+                .map(|segment| segment.ident.to_string())
+                .unwrap_or_default(),
+            _ => String::new(),
+        };
+        Self {
+            field,
+            ident,
+            options,
+            message,
+            name,
+            variant: variant_name(ident),
+            optional,
+            inner,
+            kind,
+        }
+    }
+
+    fn numeric(&self) -> bool {
+        self.kind == "f64" || self.kind == "f32" || INTEGERS.contains(&self.kind.as_str())
+    }
+
+    /// The closure that sends a new value of the field as its message variant.
+    fn send(&self) -> Tokens {
+        let (message, variant) = (self.message, &self.variant);
+        quote! { { let __on = __on.clone(); move |__value| (*__on)(#message::#variant(__value)) } }
+    }
+
+    /// The message variant, the type it carries and the `apply` arm that stores it.
+    fn carried(&self) -> Carried {
+        let (message, variant, ident, ty) =
+            (self.message, &self.variant, self.ident, &self.field.ty);
+        (
+            variant.clone(),
+            quote! { #ty },
+            quote! { #message::#variant(__value) => self.#ident = __value, },
+        )
+    }
+
+    fn flatten(&self) -> syn::Result<(Option<Carried>, Tokens)> {
+        let (message, variant, ident, ty) =
+            (self.message, &self.variant, self.ident, &self.field.ty);
+        let (name, send) = (&self.name, self.send());
         let Type::Path(path) = ty else {
             return Err(Error::new_spanned(
                 ty,
@@ -443,7 +532,7 @@ fn message_row(
             .map_err(|_| Error::new_spanned(ty, "`flatten` needs a plain path to the struct"))?;
         // A nested type is only known to have `properties`; `many` says it
         // has `properties_many` too, and can show where the objects differ.
-        let nested = if options.many {
+        let nested = if self.options.many {
             quote! {
                 let __inner: ::std::vec::Vec<&#ty> =
                     objects.iter().map(|__object| &__object.#ident).collect();
@@ -452,7 +541,7 @@ fn message_row(
         } else {
             quote! { __first.#ident.properties(grid, #send); }
         };
-        return Ok((
+        Ok((
             Some((
                 variant.clone(),
                 inner,
@@ -463,74 +552,60 @@ fn message_row(
                     #nested
                 });
             },
-        ));
+        ))
     }
-    let carried = Some((
-        variant.clone(),
-        quote! { #ty },
-        quote! { #message::#variant(__value) => self.#ident = __value, },
-    ));
-    if options.readonly {
-        return Ok((
-            None,
-            quote! {
-                {
-                    let __text = ::std::format!("{}", __first.#ident);
-                    grid.mixed(
-                        __others
-                            .iter()
-                            .any(|__other| ::std::format!("{}", __other.#ident) != __text),
-                    );
-                    grid.readonly(#name, __text);
-                }
-            },
-        ));
+
+    fn readonly(&self) -> Tokens {
+        let (ident, name) = (self.ident, &self.name);
+        quote! {
+            {
+                let __text = ::std::format!("{}", __first.#ident);
+                grid.mixed(
+                    __others
+                        .iter()
+                        .any(|__other| ::std::format!("{}", __other.#ident) != __text),
+                );
+                grid.readonly(#name, __text);
+            }
+        }
     }
-    if let Some(with) = &options.with {
-        return Ok((
-            carried,
-            quote! { grid.custom(#name, |ui, label| #with(ui, label, &__first.#ident, #send)); },
-        ));
+
+    fn custom(&self, with: &Path) -> Tokens {
+        let (ident, name, send) = (self.ident, &self.name, self.send());
+        quote! { grid.custom(#name, |ui, label| #with(ui, label, &__first.#ident, #send)); }
     }
-    // `Option<T>` is edited as `T`, beside a toggle for whether it is there.
-    let (inner, optional) = match option_inner(ty) {
-        Some(inner) => (inner, true),
-        None => (ty, false),
-    };
-    let kind = match inner {
-        Type::Path(path) => path
-            .path
-            .segments
-            .last()
-            .map(|segment| segment.ident.to_string())
-            .unwrap_or_default(),
-        _ => String::new(),
-    };
-    let numeric = kind == "f64" || kind == "f32" || INTEGERS.contains(&kind.as_str());
-    let number_only = [
-        (&options.min, "min"),
-        (&options.max, "max"),
-        (&options.step, "step"),
-        (&options.decimals, "decimals"),
-    ];
-    if let Some((_, option)) = number_only
-        .iter()
-        .find(|(value, _)| value.is_some() && !numeric)
-    {
-        return Err(Error::new_spanned(
-            field,
-            format!("`{option}` applies to number fields only"),
-        ));
+
+    /// `min`, `max`, `step`, `decimals` and `suffix` are for number fields only.
+    fn check_number_only(&self) -> syn::Result<()> {
+        let options = self.options;
+        let number_only = [
+            (&options.min, "min"),
+            (&options.max, "max"),
+            (&options.step, "step"),
+            (&options.decimals, "decimals"),
+        ];
+        if let Some((_, option)) = number_only
+            .iter()
+            .find(|(value, _)| value.is_some() && !self.numeric())
+        {
+            return Err(Error::new_spanned(
+                self.field,
+                format!("`{option}` applies to number fields only"),
+            ));
+        }
+        if options.suffix.is_some() && !self.numeric() {
+            return Err(Error::new_spanned(
+                self.field,
+                "`suffix` applies to number fields only",
+            ));
+        }
+        Ok(())
     }
-    if options.suffix.is_some() && !numeric {
-        return Err(Error::new_spanned(
-            field,
-            "`suffix` applies to number fields only",
-        ));
-    }
-    // What the editor sends as the message's value: `Some` of it for an `Option`.
-    let sender = |param: Tokens, value: Tokens| {
-        let value = if optional {
+
+    /// What the editor sends as the message's value: `Some` of it for an `Option`.
+    fn sender(&self, param: &Tokens, value: Tokens) -> Tokens {
+        let (message, variant) = (self.message, &self.variant);
+        let value = if self.optional {
             quote! { ::std::option::Option::Some(#value) }
         } else {
             value
@@ -541,10 +616,12 @@ fn message_row(
                 move |__value: #param| (*__on)(#message::#variant(#value))
             }
         }
-    };
-    // The toggle of an optional property: on gives it `starts`, off removes it.
-    let toggle = |starts: Tokens| {
-        optional.then(|| {
+    }
+
+    /// The toggle of an optional property: on gives it `starts`, off removes it.
+    fn toggle(&self, starts: &Tokens) -> Option<Tokens> {
+        let (message, variant, ident) = (self.message, &self.variant, self.ident);
+        self.optional.then(|| {
             quote! {
                 grid.optional(
                     objects.iter().all(|__object| __object.#ident.is_some()),
@@ -561,21 +638,30 @@ fn message_row(
                 );
             }
         })
-    };
-    // Where the objects disagree about this field.
-    let mixed = quote! {
-        grid.mixed(__others.iter().any(|__other| __other.#ident != __first.#ident));
-    };
-    // The value the editor shows: that of the field, or `initial` while an
-    // optional field has none.
-    let shown = |plain: Tokens, some: Tokens| if optional { some } else { plain };
-    if !options.choices.is_empty() {
-        if kind != "usize" {
+    }
+
+    /// Where the objects disagree about this field.
+    fn mixed(&self) -> Tokens {
+        let ident = self.ident;
+        quote! {
+            grid.mixed(__others.iter().any(|__other| __other.#ident != __first.#ident));
+        }
+    }
+
+    /// The value the editor shows: `plain`, that of the field, or `some` while
+    /// an optional field has none.
+    fn shown(&self, plain: Tokens, some: Tokens) -> Tokens {
+        if self.optional { some } else { plain }
+    }
+
+    fn choices(&self) -> syn::Result<Tokens> {
+        if self.kind != "usize" {
             return Err(Error::new_spanned(
-                field,
+                self.field,
                 "`choices(...)` needs a `usize` field holding the chosen index",
             ));
         }
+        let (options, ident, name) = (self.options, self.ident, &self.name);
         let choices = &options.choices;
         let initial = options
             .default
@@ -585,24 +671,24 @@ fn message_row(
             .default
             .as_ref()
             .map(|default| quote! { grid.default::<usize>(#default); });
-        let toggle = toggle(initial.clone());
-        let shown = shown(
+        let toggle = self.toggle(&initial);
+        let shown = self.shown(
             quote! { __first.#ident },
             quote! { __first.#ident.unwrap_or(#initial) },
         );
-        let send = sender(quote! { usize }, quote! { __value });
-        return Ok((
-            carried,
-            quote! {
-                #default
-                #toggle
-                #mixed
-                grid.choice_with(#name, #shown, &[#(#choices),*], #send);
-            },
-        ));
+        let send = self.sender(&quote! { usize }, quote! { __value });
+        let mixed = self.mixed();
+        Ok(quote! {
+            #default
+            #toggle
+            #mixed
+            grid.choice_with(#name, #shown, &[#(#choices),*], #send);
+        })
     }
-    if numeric {
-        let number = number_options(options, &kind);
+
+    fn number(&self) -> Tokens {
+        let (options, ident, name, inner) = (self.options, self.ident, &self.name, self.inner);
+        let number = number_options(options, &self.kind);
         let initial = match &options.default {
             Some(default) => quote! { (#default) as f64 },
             None => quote! { (#number).constrain(0.0) },
@@ -611,125 +697,121 @@ fn message_row(
             .default
             .as_ref()
             .map(|default| quote! { grid.default::<f64>((#default) as f64); });
-        let toggle = toggle(quote! { (#initial) as #inner });
-        let shown = shown(
+        let toggle = self.toggle(&quote! { (#initial) as #inner });
+        let shown = self.shown(
             quote! { __first.#ident as f64 },
             quote! { __first.#ident.map_or(#initial, |__number| __number as f64) },
         );
-        let send = sender(quote! { f64 }, quote! { __value as #inner });
-        return Ok((
-            carried,
-            quote! {
-                #default
-                #toggle
-                #mixed
-                grid.number_with(#name, #shown, #number, #send);
-            },
-        ));
+        let send = self.sender(&quote! { f64 }, quote! { __value as #inner });
+        let mixed = self.mixed();
+        quote! {
+            #default
+            #toggle
+            #mixed
+            grid.number_with(#name, #shown, #number, #send);
+        }
     }
-    let (row, default, toggle, mixed) = match kind.as_str() {
-        "bool" => {
-            let initial = options
-                .default
-                .as_ref()
-                .map_or(quote! { false }, |d| quote! { #d });
-            let shown = shown(
-                quote! { __first.#ident },
-                quote! { __first.#ident.unwrap_or(#initial) },
-            );
-            let send = sender(quote! { bool }, quote! { __value });
-            (
-                quote! { grid.bool_with(#name, #shown, #send); },
-                options
-                    .default
-                    .as_ref()
-                    .map(|default| quote! { grid.default::<bool>(#default); }),
-                toggle(initial),
-                mixed,
-            )
-        }
-        "String" => {
-            let initial = options
-                .default
-                .as_ref()
-                .map_or(quote! { "" }, |d| quote! { #d });
-            let shown = shown(
-                quote! { &__first.#ident },
-                quote! { __first.#ident.as_deref().unwrap_or(#initial) },
-            );
-            let send = sender(quote! { ::std::string::String }, quote! { __value });
-            (
-                quote! { grid.text_with(#name, #shown, #send); },
-                options.default.as_ref().map(|default| {
-                    quote! {
-                        grid.default::<::std::string::String>(
-                            ::std::string::String::from(#default)
-                        );
-                    }
-                }),
-                toggle(quote! { ::std::string::String::from(#initial) }),
-                mixed,
-            )
-        }
-        "Color" => {
-            let initial = options
-                .default
-                .as_ref()
-                .map_or(quote! { ::glassmere::Color::WHITE }, |d| quote! { #d });
-            let shown = shown(
-                quote! { __first.#ident },
-                quote! { __first.#ident.unwrap_or(#initial) },
-            );
-            let send = sender(quote! { ::glassmere::Color }, quote! { __value });
-            (
-                quote! { grid.color_with(#name, #shown, #send); },
-                options
-                    .default
-                    .as_ref()
-                    .map(|default| quote! { grid.default::<::glassmere::Color>(#default); }),
-                toggle(initial),
-                mixed,
-            )
-        }
-        // Any other type is an enum that derives `PropertyChoice`.
-        _ => {
-            let choice = quote! { <#inner as ::glassmere::PropertyChoice> };
-            let initial = options
-                .default
-                .as_ref()
-                .map_or(quote! { 0usize }, |d| quote! { #choice::index(&(#d)) });
-            let shown = shown(
-                quote! { #choice::index(&__first.#ident) },
-                quote! { __first.#ident.as_ref().map_or(#initial, #choice::index) },
-            );
-            let send = sender(quote! { usize }, quote! { #choice::from_index(__value) });
-            // Compared by position, which needs no `PartialEq`.
-            let mixed = if optional {
-                quote! {
-                    grid.mixed(__others.iter().any(|__other| {
-                        __other.#ident.as_ref().map(#choice::index)
-                            != __first.#ident.as_ref().map(#choice::index)
-                    }));
-                }
-            } else {
-                quote! {
-                    grid.mixed(__others.iter().any(|__other| {
-                        #choice::index(&__other.#ident) != #choice::index(&__first.#ident)
-                    }));
-                }
-            };
-            (
-                quote! { grid.choice_with(#name, #shown, #choice::NAMES, #send); },
-                options
-                    .default
-                    .as_ref()
-                    .map(|_| quote! { grid.default::<usize>(#initial); }),
-                toggle(quote! { #choice::from_index(#initial) }),
-                mixed,
-            )
-        }
-    };
-    Ok((carried, quote! { #default #toggle #mixed #row }))
+
+    fn boolean(&self) -> Tokens {
+        let (options, ident, name) = (self.options, self.ident, &self.name);
+        let initial = options
+            .default
+            .as_ref()
+            .map_or(quote! { false }, |d| quote! { #d });
+        let shown = self.shown(
+            quote! { __first.#ident },
+            quote! { __first.#ident.unwrap_or(#initial) },
+        );
+        let send = self.sender(&quote! { bool }, quote! { __value });
+        let row = quote! { grid.bool_with(#name, #shown, #send); };
+        let default = options
+            .default
+            .as_ref()
+            .map(|default| quote! { grid.default::<bool>(#default); });
+        let (toggle, mixed) = (self.toggle(&initial), self.mixed());
+        quote! { #default #toggle #mixed #row }
+    }
+
+    fn text(&self) -> Tokens {
+        let (options, ident, name) = (self.options, self.ident, &self.name);
+        let initial = options
+            .default
+            .as_ref()
+            .map_or(quote! { "" }, |d| quote! { #d });
+        let shown = self.shown(
+            quote! { &__first.#ident },
+            quote! { __first.#ident.as_deref().unwrap_or(#initial) },
+        );
+        let send = self.sender(&quote! { ::std::string::String }, quote! { __value });
+        let row = quote! { grid.text_with(#name, #shown, #send); };
+        let default = options.default.as_ref().map(|default| {
+            quote! {
+                grid.default::<::std::string::String>(
+                    ::std::string::String::from(#default)
+                );
+            }
+        });
+        let toggle = self.toggle(&quote! { ::std::string::String::from(#initial) });
+        let mixed = self.mixed();
+        quote! { #default #toggle #mixed #row }
+    }
+
+    fn color(&self) -> Tokens {
+        let (options, ident, name) = (self.options, self.ident, &self.name);
+        let initial = options
+            .default
+            .as_ref()
+            .map_or(quote! { ::glassmere::Color::WHITE }, |d| quote! { #d });
+        let shown = self.shown(
+            quote! { __first.#ident },
+            quote! { __first.#ident.unwrap_or(#initial) },
+        );
+        let send = self.sender(&quote! { ::glassmere::Color }, quote! { __value });
+        let row = quote! { grid.color_with(#name, #shown, #send); };
+        let default = options
+            .default
+            .as_ref()
+            .map(|default| quote! { grid.default::<::glassmere::Color>(#default); });
+        let (toggle, mixed) = (self.toggle(&initial), self.mixed());
+        quote! { #default #toggle #mixed #row }
+    }
+
+    /// A drop-down of the variants of an enum that derives `PropertyChoice`.
+    fn choice_enum(&self) -> Tokens {
+        let (options, ident, name, inner) = (self.options, self.ident, &self.name, self.inner);
+        let choice = quote! { <#inner as ::glassmere::PropertyChoice> };
+        let initial = options
+            .default
+            .as_ref()
+            .map_or(quote! { 0usize }, |d| quote! { #choice::index(&(#d)) });
+        let shown = self.shown(
+            quote! { #choice::index(&__first.#ident) },
+            quote! { __first.#ident.as_ref().map_or(#initial, #choice::index) },
+        );
+        let send = self.sender(&quote! { usize }, quote! { #choice::from_index(__value) });
+        // Compared by position, which needs no `PartialEq`.
+        let mixed = if self.optional {
+            quote! {
+                grid.mixed(__others.iter().any(|__other| {
+                    __other.#ident.as_ref().map(#choice::index)
+                        != __first.#ident.as_ref().map(#choice::index)
+                }));
+            }
+        } else {
+            quote! {
+                grid.mixed(__others.iter().any(|__other| {
+                    #choice::index(&__other.#ident) != #choice::index(&__first.#ident)
+                }));
+            }
+        };
+        let row = quote! { grid.choice_with(#name, #shown, #choice::NAMES, #send); };
+        let default = options
+            .default
+            .as_ref()
+            .map(|_| quote! { grid.default::<usize>(#initial); });
+        let toggle = self.toggle(&quote! { #choice::from_index(#initial) });
+        quote! { #default #toggle #mixed #row }
+    }
 }
 
 /// `T` of `Option<T>`.
@@ -843,4 +925,119 @@ fn expand_choice(input: &DeriveInput) -> syn::Result<Tokens> {
             }
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use syn::parse_quote;
+
+    const NAMED_STRUCTS: &str = "Properties can be derived for structs with named fields";
+    const NO_FIELDS: &str = "PropertyChoice can be derived for enums whose variants have no fields";
+
+    fn properties(input: DeriveInput) -> String {
+        expand(&input)
+            .expect_err("the derive rejects it")
+            .to_string()
+    }
+
+    fn choice(input: DeriveInput) -> String {
+        expand_choice(&input)
+            .expect_err("the derive rejects it")
+            .to_string()
+    }
+
+    #[test]
+    fn properties_is_for_structs_with_named_fields_and_no_generics() {
+        assert_eq!(properties(parse_quote! { enum Card { A } }), NAMED_STRUCTS);
+        assert_eq!(
+            properties(parse_quote! { struct Card(u8, u8); }),
+            NAMED_STRUCTS
+        );
+        assert_eq!(properties(parse_quote! { struct Card; }), NAMED_STRUCTS);
+        assert_eq!(
+            properties(parse_quote! { struct Card<T> { value: T } }),
+            "Properties cannot be derived for a struct with generics"
+        );
+    }
+
+    #[test]
+    fn a_flattened_field_needs_a_path() {
+        assert_eq!(
+            properties(parse_quote! { struct Card { #[property(flatten)] pair: (u8, u8) } }),
+            "`flatten` needs a path to a struct that derives Properties"
+        );
+        assert!(expand(&parse_quote! { struct Card { #[property(flatten)] pair: Pair } }).is_ok());
+    }
+
+    #[test]
+    fn number_options_are_for_number_fields() {
+        for option in ["min = 1", "max = 9", "step = 2", "decimals = 1"] {
+            let name = option.split(' ').next().unwrap();
+            let input: DeriveInput = syn::parse_str(&format!(
+                "struct Card {{ #[property({option})] title: String }}"
+            ))
+            .unwrap();
+            assert_eq!(
+                properties(input),
+                format!("`{name}` applies to number fields only")
+            );
+        }
+        assert_eq!(
+            properties(parse_quote! { struct Card { #[property(suffix = "px")] on: bool } }),
+            "`suffix` applies to number fields only"
+        );
+        let numbers = parse_quote! {
+            struct Card {
+                #[property(min = 1, max = 9, step = 2, decimals = 1, suffix = "px")] width: f64,
+                #[property(min = 1)] steps: Option<u8>,
+            }
+        };
+        assert!(expand(&numbers).is_ok());
+    }
+
+    #[test]
+    fn choices_are_for_a_usize_field() {
+        assert_eq!(
+            properties(parse_quote! { struct Card { #[property(choices("A", "B"))] pick: u8 } }),
+            "`choices(...)` needs a `usize` field holding the chosen index"
+        );
+        assert!(
+            expand(&parse_quote! { struct Card { #[property(choices("A", "B"))] pick: usize } })
+                .is_ok()
+        );
+    }
+
+    #[test]
+    fn an_unknown_property_option_lists_the_known_ones() {
+        let message =
+            properties(parse_quote! { struct Card { #[property(colour = "red")] on: bool } });
+        assert!(message.starts_with("unknown property option; expected name, group, "));
+        assert!(message.ends_with("with or skip"));
+    }
+
+    #[test]
+    fn property_choice_is_for_enums_of_unit_variants() {
+        assert_eq!(choice(parse_quote! { struct Side; }), NO_FIELDS);
+        assert_eq!(
+            choice(parse_quote! { enum Side { Left, Right(u8) } }),
+            NO_FIELDS
+        );
+        assert_eq!(
+            choice(parse_quote! { enum Side { Left { by: u8 } } }),
+            NO_FIELDS
+        );
+        assert_eq!(
+            choice(parse_quote! { enum Side<T> { Left, Right(T) } }),
+            "PropertyChoice cannot be derived for an enum with generics"
+        );
+        assert_eq!(
+            choice(parse_quote! { enum Side {} }),
+            "PropertyChoice needs at least one variant"
+        );
+        assert_eq!(
+            choice(parse_quote! { enum Side { #[property(group = "x")] Left } }),
+            "unknown property option; a variant takes name"
+        );
+    }
 }

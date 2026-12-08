@@ -165,8 +165,9 @@ pub struct EventRecord {
     /// The number of the core's latest frame (`FrameStats::frame`) when the event
     /// was recorded.
     pub frame: u64,
-    /// Text the host gave for the event. `glassmere-winit` uses the event's
-    /// `Debug` form.
+    /// Text the host gave for the event, cut to 300 characters and an ellipsis,
+    /// so that a large paste is not kept whole. `glassmere-winit` uses the
+    /// event's `Debug` form.
     pub description: String,
     /// Whether the host reports that the window handled the event.
     /// `glassmere-winit` gives what `Context::event` returned, which is true when
@@ -174,8 +175,11 @@ pub struct EventRecord {
     pub handled: bool,
 }
 
+/// The most characters of an event's description a recorder keeps.
+const DESCRIPTION_CHARS: usize = 300;
+
 /// Bounded per-window history. Recording a frame allocates nothing; an event
-/// keeps the description string it is given.
+/// keeps its description, cut to a few hundred characters.
 pub struct Recorder {
     frames: VecDeque<FrameRecord>,
     events: VecDeque<EventRecord>,
@@ -250,6 +254,11 @@ impl Recorder {
     /// `FrameStats::frame` number, was the core's latest, and whether the window
     /// `handled` it.
     pub fn event(&mut self, frame: u64, description: String, handled: bool) {
+        // A new string, so that the memory of a large one is given back.
+        let description = match description.char_indices().nth(DESCRIPTION_CHARS) {
+            Some((end, _)) => format!("{}…", &description[..end]),
+            None => description,
+        };
         if self.events.len() == self.capacity {
             self.events.pop_front();
         }

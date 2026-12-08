@@ -3,10 +3,7 @@
 Glassmere is a native GUI framework for Rust with one unusual idea: you write the view the way you would in an immediate-mode library, and you get the guarantees of a retained one.
 
 ```rust,ignore
-fn view(&self, ui: &mut Ui<'_, Msg>) {
-    ui.label(format!("Count: {}", self.count));
-    ui.button(Button::new("Increase").on_click(Msg::Increase));
-}
+{{#include ../snippets/examples/first_app.rs:view}}
 ```
 
 That function is plain Rust. It reads `&self` and declares what the window should look like *now*. It runs after a batch of input that sent messages, and again when something else it read has changed, such as the window's size. There is no widget tree for you to build, hold or patch.

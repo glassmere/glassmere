@@ -24,6 +24,9 @@ use std::sync::Arc;
 /// What a new file starts as.
 pub const STARTER: &str = "data { name: \"world\" }\n\ncolumn { padding: 24; gap: 12\n    label \"Hello, {name}\" { font-size: 24 }\n    input \"Name\" { bind: name }\n}\n";
 
+/// How many lines of the event log are kept.
+const LOG_LINES: usize = 200;
+
 const SIZES: [(&str, Option<(f32, f32)>); 5] = [
     ("Fill the window", None),
     ("320 x 240", Some((320.0, 240.0))),
@@ -278,7 +281,8 @@ impl Designer {
     ///
     /// # Errors
     ///
-    /// Returns the I/O error when the file cannot be read.
+    /// Returns the I/O error, with the file's name in its message, when the
+    /// file cannot be read.
     pub fn open(path: impl Into<PathBuf>) -> std::io::Result<Self> {
         let path = path.into();
         let mut document = Document {
@@ -289,7 +293,10 @@ impl Designer {
             delivered: None,
             unsaved: None,
         };
-        document.load(&std::fs::read_to_string(&path)?, None);
+        let source = std::fs::read_to_string(&path).map_err(|error| {
+            std::io::Error::new(error.kind(), format!("{}: {error}", path.display()))
+        })?;
+        document.load(&source, None);
         Ok(Self {
             path,
             document: RefCell::new(document),
@@ -477,6 +484,10 @@ impl App for Designer {
                     };
                     self.log
                         .push(format!("{}({}){value}", event.name, args.join(", ")));
+                    // The oldest lines go, so that a view that sends events
+                    // all day does not fill the memory.
+                    let excess = self.log.len().saturating_sub(LOG_LINES);
+                    self.log.drain(..excess);
                 }
             }
             Msg::TogglePick => self.pick = !self.pick,
@@ -981,5 +992,36 @@ impl Designer {
             ui.button(Button::new("Add inside").on_click(Msg::Add(true)));
             ui.button(Button::new("Add after").on_click(Msg::Add(false)));
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Designer, LOG_LINES, Msg, STARTER};
+    use glassmere::Size;
+    use glassmere::markup::MarkupEvent;
+    use glassmere_testing::Harness;
+
+    /// A view that sends events for as long as the designer is open leaves the
+    /// newest lines in the log, not all of them.
+    #[test]
+    fn the_event_log_keeps_the_newest_lines() {
+        let path = std::env::temp_dir().join(format!(
+            "glassmere-designer-log-{}.glass",
+            std::process::id()
+        ));
+        std::fs::write(&path, STARTER).unwrap();
+        let mut harness = Harness::app(Size::new(1280.0, 800.0), Designer::open(&path).unwrap());
+        for index in 0..LOG_LINES + 50 {
+            harness.send(Msg::View(MarkupEvent {
+                name: format!("go{index}"),
+                ..MarkupEvent::default()
+            }));
+        }
+        std::fs::remove_file(&path).unwrap();
+        let log = &harness.state().log;
+        assert_eq!(log.len(), LOG_LINES);
+        assert_eq!(log.last().unwrap(), &format!("go{}()", LOG_LINES + 49));
+        assert_eq!(log[0], "go50()");
     }
 }
