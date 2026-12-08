@@ -13,22 +13,25 @@ impl Context {
     /// Records what a grid's view wants of its filters. The next batch
     /// starts or fires their delay.
     pub(crate) fn note_grid_filters(&self, rows: NodeId, note: FilterNote) {
-        self.grid_filters.borrow_mut().push((rows, note));
+        self.collections
+            .grid_filters
+            .borrow_mut()
+            .push((rows, note));
     }
 
     /// Starts or restarts the filter delays of the grids that declared
     /// filters since the last batch. Firing is in `due_grid_filters`.
     pub(crate) fn start_grid_timers(&mut self) {
         let now = self.now;
-        for (rows, note) in core::mem::take(&mut *self.grid_filters.borrow_mut()) {
+        for (rows, note) in core::mem::take(&mut *self.collections.grid_filters.borrow_mut()) {
             match note {
                 FilterNote::Applied => {
-                    self.grid_timers.remove(&rows);
+                    self.collections.grid_timers.remove(&rows);
                 }
                 // Sent without a delay: remembered as fired, so a model that
                 // stays behind them is not sent them again.
                 FilterNote::Sent(filters) => {
-                    self.grid_timers.insert(
+                    self.collections.grid_timers.insert(
                         rows,
                         FilterTimer {
                             due: now,
@@ -41,12 +44,13 @@ impl Context {
                 // only different filters start a new delay.
                 FilterNote::Waiting(filters) => {
                     if self
+                        .collections
                         .grid_timers
                         .get(&rows)
                         .is_none_or(|timer| timer.filters != filters)
                     {
                         let due = now + FILTER_DELAY;
-                        self.grid_timers.insert(
+                        self.collections.grid_timers.insert(
                             rows,
                             FilterTimer {
                                 due,
@@ -59,17 +63,23 @@ impl Context {
             }
         }
         let nodes = &self.nodes;
-        self.grid_timers.retain(|id, _| nodes.contains_key(id));
-        self.grid_nodes
+        self.collections
+            .grid_timers
+            .retain(|id, _| nodes.contains_key(id));
+        self.collections
+            .grid_nodes
             .get_mut()
             .retain(|id, _| nodes.contains_key(id));
-        self.revealed
+        self.collections
+            .revealed
             .get_mut()
             .retain(|id, _| nodes.contains_key(id));
-        self.list_anchors
+        self.collections
+            .list_anchors
             .get_mut()
             .retain(|id, _| nodes.contains_key(id));
-        self.lost_selections
+        self.collections
+            .lost_selections
             .get_mut()
             .retain(|id, _| nodes.contains_key(id));
     }
@@ -77,7 +87,7 @@ impl Context {
     /// Whether a collection's lost selection is news: `lost` is the selected
     /// id its model no longer has, if any. Each lost id is reported once.
     pub(crate) fn report_lost_selection(&self, rows: NodeId, lost: Option<crate::ItemId>) -> bool {
-        let mut reported = self.lost_selections.borrow_mut();
+        let mut reported = self.collections.lost_selections.borrow_mut();
         match lost {
             Some(id) => reported.insert(rows, id) != Some(id),
             None => {
@@ -89,11 +99,11 @@ impl Context {
 
     /// The top row of a message-form list as its last declaration left it.
     pub(crate) fn list_anchor(&self, rows: NodeId) -> Option<ListAnchor> {
-        self.list_anchors.borrow().get(&rows).copied()
+        self.collections.list_anchors.borrow().get(&rows).copied()
     }
 
     pub(crate) fn set_list_anchor(&self, rows: NodeId, anchor: Option<ListAnchor>) {
-        let mut anchors = self.list_anchors.borrow_mut();
+        let mut anchors = self.collections.list_anchors.borrow_mut();
         if let Some(anchor) = anchor {
             anchors.insert(rows, anchor);
         } else {
@@ -104,25 +114,29 @@ impl Context {
     /// The kernel state of a message-form grid, for the declaration to change.
     /// `put_grid` gives it back.
     pub(crate) fn take_grid(&self, rows: NodeId) -> GridNode {
-        self.grid_nodes
+        self.collections
+            .grid_nodes
             .borrow_mut()
             .remove(&rows)
             .unwrap_or_default()
     }
 
     pub(crate) fn put_grid(&self, rows: NodeId, grid: GridNode) {
-        self.grid_nodes.borrow_mut().insert(rows, grid);
+        self.collections.grid_nodes.borrow_mut().insert(rows, grid);
     }
 
     /// Input for a collection that the next batch resolves, as if it came
     /// from the user: what a declaration cannot send itself.
     pub(crate) fn queue_grid_input(&self, rows: NodeId, input: CollectionInput) {
-        self.grid_pending.borrow_mut().push((rows, input));
+        self.collections
+            .grid_pending
+            .borrow_mut()
+            .push((rows, input));
     }
 
     /// Moves what declarations queued into the collections' input.
     pub(super) fn flush_grid_pending(&mut self) {
-        let pending = core::mem::take(self.grid_pending.get_mut());
+        let pending = core::mem::take(self.collections.grid_pending.get_mut());
         for (rows, input) in pending {
             self.collection_queue(rows, input);
         }
@@ -135,7 +149,8 @@ impl Context {
 
     /// Whether typed filters of this grid are still waiting out their delay.
     pub(crate) fn grid_filters_waiting(&self, rows: NodeId) -> bool {
-        self.grid_timers
+        self.collections
+            .grid_timers
             .get(&rows)
             .is_some_and(|timer| !timer.fired)
     }
@@ -147,7 +162,8 @@ impl Context {
         rows: NodeId,
         filters: &crate::collection::Filters,
     ) -> bool {
-        self.grid_timers
+        self.collections
+            .grid_timers
             .get(&rows)
             .is_some_and(|timer| timer.fired && timer.filters == *filters)
     }
@@ -159,7 +175,7 @@ impl Context {
         rows: NodeId,
         target: (Option<crate::ItemId>, u32),
     ) -> bool {
-        self.revealed.borrow_mut().insert(rows, target) != Some(target)
+        self.collections.revealed.borrow_mut().insert(rows, target) != Some(target)
     }
 
     /// The grids whose filter delay has passed since it was started, each once.
@@ -167,7 +183,7 @@ impl Context {
     pub(crate) fn due_grid_filters(&mut self) -> Vec<NodeId> {
         let now = self.now;
         let mut due = Vec::new();
-        for (id, timer) in &mut self.grid_timers {
+        for (id, timer) in &mut self.collections.grid_timers {
             if !timer.fired && timer.due <= now {
                 timer.fired = true;
                 due.push(*id);
@@ -178,7 +194,8 @@ impl Context {
 
     /// When the earliest filter delay that has not fired is due.
     pub(crate) fn grid_wake(&self) -> Option<Duration> {
-        self.grid_timers
+        self.collections
+            .grid_timers
             .values()
             .filter(|timer| !timer.fired)
             .map(|timer| timer.due)
@@ -199,10 +216,10 @@ impl Context {
         // What only a grid understands goes to its kernel state, which its
         // next declaration reads, when it keeps one.
         if (input.for_grid() || matches!(input, CollectionInput::Activate))
-            && let Some(grid) = self.grid_nodes.get_mut().get_mut(&owner)
+            && let Some(grid) = self.collections.grid_nodes.get_mut().get_mut(&owner)
         {
             grid.inbox.push(input);
-            self.view_stale = true;
+            self.redeclare.view_stale = true;
             self.invalidate_paint(owner);
             self.pending |= Dirty::ACCESSIBILITY;
             return true;

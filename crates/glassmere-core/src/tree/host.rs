@@ -67,7 +67,7 @@ impl Context {
         };
         if changed {
             self.pending |= Dirty::PAINT;
-            self.view_stale = true;
+            self.redeclare.view_stale = true;
         }
         changed
     }
@@ -138,7 +138,7 @@ impl Context {
         if self.window_info != info {
             self.window_info = info;
             self.pending |= Dirty::PAINT;
-            self.view_stale = true;
+            self.redeclare.view_stale = true;
         }
     }
 
@@ -259,7 +259,7 @@ impl Context {
     pub fn set_window_title(&mut self, title: &str) {
         if self.window_title != title {
             title.clone_into(&mut self.window_title);
-            self.view_stale = true;
+            self.redeclare.view_stale = true;
         }
     }
 

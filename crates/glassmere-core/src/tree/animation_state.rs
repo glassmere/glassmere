@@ -254,12 +254,18 @@ impl Context {
     pub fn set_reduced_motion(&mut self, reduced: bool) {
         if self.reduced_motion != reduced {
             self.reduced_motion = reduced;
-            self.ghosts.clear();
+            self.animation.ghosts.clear();
             for node in self.nodes.values_mut() {
                 node.paint_cache = None;
             }
             // An animated image changes frame on screen.
-            for id in self.image_plays.keys().copied().collect::<Vec<_>>() {
+            for id in self
+                .animation
+                .image_plays
+                .keys()
+                .copied()
+                .collect::<Vec<_>>()
+            {
                 self.invalidate_paint(id);
             }
             self.pending |= Dirty::PAINT;
@@ -268,23 +274,28 @@ impl Context {
 
     /// Whether another frame is needed without input. Hosts redraw while true.
     pub fn animating(&self) -> bool {
-        !self.animating_nodes.is_empty()
-            || !self.ghosts.is_empty()
+        !self.animation.animating_nodes.is_empty()
+            || !self.animation.ghosts.is_empty()
             || self.redraw_requested
             || self.flinging()
     }
 
     /// Marks last frame's animated nodes dirty so this frame re-evaluates them.
     pub(super) fn begin_animation_frame(&mut self) {
-        for id in core::mem::take(&mut self.animating_nodes) {
+        for id in core::mem::take(&mut self.animation.animating_nodes) {
             self.invalidate_paint(id);
         }
-        if !self.ghosts.is_empty() {
+        if !self.animation.ghosts.is_empty() {
             self.pending |= Dirty::PAINT;
             // A ghost is clipped before its layer is transformed, so whatever
             // it draws, moved or faded, lands inside its clip. That includes
             // the frame it ends on: it was drawn there last time.
-            let clips: Vec<_> = self.ghosts.iter().map(|ghost| ghost.clip).collect();
+            let clips: Vec<_> = self
+                .animation
+                .ghosts
+                .iter()
+                .map(|ghost| ghost.clip)
+                .collect();
             for clip in clips {
                 self.add_damage(clip);
             }
@@ -309,14 +320,19 @@ impl Context {
         let layout_rect = node.layout_rect;
         let anim = node.anim.get_or_insert_with(Default::default);
 
-        let mut running =
-            anim.advance_track(&mut self.progress_memo, target, transition, now, reduced);
+        let mut running = anim.advance_track(
+            &mut self.animation.progress_memo,
+            target,
+            transition,
+            now,
+            reduced,
+        );
         let mut shown = anim.shown.unwrap_or(target);
         running |= anim.overlay_keyframes(&mut shown, &animation, now, reduced);
         let mut affine = shown.transform.to_affine(bounds);
         running |= anim.advance_flip(&mut affine, bounds, layout_rect, now, reduced);
         if running {
-            self.animating_nodes.push(id);
+            self.animation.animating_nodes.push(id);
         }
         if !affine.is_identity() {
             // Transformed pixels land outside the node's clip, so damage the
@@ -381,7 +397,7 @@ impl Context {
         let mut primitives = Vec::new();
         self.paint(id).append_to(&mut primitives);
         let node = &self.nodes[&id];
-        self.ghosts.push(Ghost {
+        self.animation.ghosts.push(Ghost {
             primitives,
             bounds: node.bounds,
             clip: node.clip,
@@ -394,7 +410,7 @@ impl Context {
     /// Paints ghosts after normal content and drops the finished ones.
     pub(super) fn paint_ghosts(&mut self, scene: &mut Scene) {
         let now = self.now;
-        self.ghosts.retain(|ghost| {
+        self.animation.ghosts.retain(|ghost| {
             let (progress, finished) = ghost
                 .effect
                 .transition

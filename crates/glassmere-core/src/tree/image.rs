@@ -117,7 +117,7 @@ impl Context {
         }
         self.pending |= Dirty::PAINT;
         // A background image is resolved while declaring.
-        self.view_stale = true;
+        self.redeclare.view_stale = true;
         true
     }
 
@@ -149,11 +149,11 @@ impl Context {
             image: Some(image), ..
         } = &node.control
         else {
-            self.image_plays.remove(&id);
+            self.animation.image_plays.remove(&id);
             return None;
         };
         if image.frames().is_empty() {
-            self.image_plays.remove(&id);
+            self.animation.image_plays.remove(&id);
             return None;
         }
         let now = self.now;
@@ -162,7 +162,7 @@ impl Context {
             start: now,
             next: None,
         };
-        let play = self.image_plays.entry(id).or_insert_with(fresh);
+        let play = self.animation.image_plays.entry(id).or_insert_with(fresh);
         if play.image != image.id() {
             *play = fresh();
         }
@@ -184,7 +184,8 @@ impl Context {
 
     /// When the next animated image on screen changes frame.
     pub(super) fn image_wake(&self) -> Option<Duration> {
-        self.image_plays
+        self.animation
+            .image_plays
             .iter()
             .filter(|(id, _)| self.image_visible(**id))
             .filter_map(|(_, play)| play.next)
@@ -195,8 +196,11 @@ impl Context {
     /// whose frame is due to change.
     pub(super) fn update_images(&mut self) {
         let now = self.now;
-        self.image_plays.retain(|id, _| self.nodes.contains_key(id));
+        self.animation
+            .image_plays
+            .retain(|id, _| self.nodes.contains_key(id));
         let due: Vec<NodeId> = self
+            .animation
             .image_plays
             .iter()
             .filter(|(id, play)| {

@@ -405,12 +405,12 @@ impl Context {
             }
             Event::Zoom(factor) => {
                 let handled = self.pointer_gesture(factor, 0.0);
-                self.view_stale |= handled;
+                self.redeclare.view_stale |= handled;
                 return handled;
             }
             Event::Rotate(radians) => {
                 let handled = self.pointer_gesture(1.0, radians);
-                self.view_stale |= handled;
+                self.redeclare.view_stale |= handled;
                 return handled;
             }
             Event::FocusLost => {

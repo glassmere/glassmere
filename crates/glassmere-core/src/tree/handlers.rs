@@ -21,7 +21,7 @@ impl Context {
             .get(&id)
             .is_none_or(|node| node.handler.is_none())
         {
-            self.view_stale = true;
+            self.redeclare.view_stale = true;
         }
     }
 
@@ -36,9 +36,9 @@ impl Context {
                     .is_some_and(|node| node.handler.is_some())
             });
         if answered {
-            self.view_stale_handled = true;
+            self.redeclare.view_stale_handled = true;
         } else {
-            self.view_stale = true;
+            self.redeclare.view_stale = true;
         }
     }
 
@@ -499,8 +499,8 @@ impl Context {
     /// the messages of this batch changed, which is all that input answered
     /// by handlers does.
     pub(crate) fn view_wanted(&self, size: Size, before: Interaction, covered: bool) -> bool {
-        if self.view_stale
-            || (self.view_stale_handled && !covered)
+        if self.redeclare.view_stale
+            || (self.redeclare.view_stale_handled && !covered)
             || self.redraw_requested
             || size != self.size
         {

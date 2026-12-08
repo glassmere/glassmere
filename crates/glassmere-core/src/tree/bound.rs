@@ -20,7 +20,7 @@ impl Context {
     /// Only a declaration does this.
     pub(super) fn attach_bound(&mut self, id: NodeId, seq: u32) {
         let declared = {
-            let bound = self.bound_new.borrow();
+            let bound = self.declaration.bound_new.borrow();
             if bound.is_empty() || seq == 0 {
                 None
             } else {
@@ -37,7 +37,7 @@ impl Context {
         match declared {
             Some((source, seen)) => {
                 if node.bound.is_none() {
-                    self.bound_nodes.push(id);
+                    self.declaration.bound_nodes.push(id);
                 }
                 node.bound = Some(Box::new(Bound { source, seen }));
             }
@@ -50,15 +50,15 @@ impl Context {
     /// shown. Runs after a declaration and on a frame without one, so a
     /// change made by `update` is on screen whether or not the view ran.
     pub(super) fn refresh_bound(&mut self, measurer: &mut impl TextMeasurer) {
-        if self.bound_nodes.is_empty() {
+        if self.declaration.bound_nodes.is_empty() {
             return;
         }
-        let mut nodes = core::mem::take(&mut self.bound_nodes);
+        let mut nodes = core::mem::take(&mut self.declaration.bound_nodes);
         nodes.retain(|id| self.refresh_bound_node(*id, measurer));
         // A node that was bound during the refresh cannot happen, but keep
         // whatever was pushed in case it does.
-        nodes.append(&mut self.bound_nodes);
-        self.bound_nodes = nodes;
+        nodes.append(&mut self.declaration.bound_nodes);
+        self.declaration.bound_nodes = nodes;
     }
 
     /// Returns whether the node still follows a source.

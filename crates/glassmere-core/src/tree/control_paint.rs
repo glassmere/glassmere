@@ -167,7 +167,7 @@ impl Context {
         // Each kind used to walk them all itself, which was seven walks a
         // frame whether anything had changed or not.
         let frame = self.frame;
-        let mut found = core::mem::take(&mut self.preparing);
+        let mut found = core::mem::take(&mut self.census.preparing);
         let epoch = found.epoch;
         if found.valid {
             // Nodes come, go and change kind, style, children or editor only
@@ -259,7 +259,7 @@ impl Context {
         // The lists keep their room for the next frame, and stand for the
         // nodes until the next declaration.
         found.valid = true;
-        self.preparing = found;
+        self.census.preparing = found;
         if let Some(popup) = self.overlays.popup
             && popup.reveal_highlight
             && let Some(panel) = self
@@ -279,7 +279,7 @@ impl Context {
     pub(super) fn keep_busy(&mut self, id: NodeId) {
         let node = &self.nodes[&id];
         if node.busy() && !self.reduced_motion && node.clip.width > 0.0 && node.clip.height > 0.0 {
-            self.animating_nodes.push(id);
+            self.animation.animating_nodes.push(id);
         }
     }
 
@@ -537,9 +537,9 @@ mod tests {
                 ui.text_input(TextInput::new("Name"), "Ada", |_| ());
             });
         });
-        assert!(context.preparing.valid);
+        assert!(context.census.preparing.valid);
         let root = context.root();
-        context.preparing.editors.push(root);
+        context.census.preparing.editors.push(root);
         context.refresh(WINDOW, &mut MonospaceMeasurer);
     }
 }

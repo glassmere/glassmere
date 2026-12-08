@@ -655,7 +655,7 @@ fn the_chunks_of_a_painted_tree_count_what_they_flatten_to() {
     );
     let root = context.nodes[&context.root].paint_cache.clone().unwrap();
     // Nothing is drawn over the tree, so the scene is the root's chunk.
-    assert_eq!(root.count(), context.scene.primitives.len());
+    assert_eq!(root.count(), context.paint.scene.primitives.len());
     counted(&root);
 
     // A row draws a clip, its text and the pop, which is 3, and a row the
@@ -958,7 +958,7 @@ fn frame(context: &mut Context, view: impl FnOnce(&mut Ui<'_>)) {
 }
 
 fn ids(context: &Context) -> Vec<u64> {
-    let mut ids: Vec<u64> = context.spare_chunks.keys().map(|id| id.0).collect();
+    let mut ids: Vec<u64> = context.paint.spare_chunks.keys().map(|id| id.0).collect();
     ids.sort_unstable();
     ids
 }
@@ -1089,16 +1089,19 @@ fn a_list_of_ids_is_kept_emptied_and_only_while_it_is_small_and_few_are_kept() {
     // One with no room, and one with too much, are let go.
     context.give_ids(Vec::new());
     context.give_ids(id_list(4097, 4097));
-    assert!(context.id_spare.is_empty());
+    assert!(context.declaration.id_spare.is_empty());
     // The largest is kept, emptied.
     context.give_ids(id_list(4096, 4096));
-    assert_eq!(context.id_spare.len(), 1);
-    assert!(context.id_spare[0].is_empty() && context.id_spare[0].capacity() >= 4096);
+    assert_eq!(context.declaration.id_spare.len(), 1);
+    assert!(
+        context.declaration.id_spare[0].is_empty()
+            && context.declaration.id_spare[0].capacity() >= 4096
+    );
     for _ in 0..400 {
         context.give_ids(id_list(3, 4));
     }
-    assert_eq!(context.id_spare.len(), 256);
-    assert!(context.id_spare.iter().all(Vec::is_empty));
+    assert_eq!(context.declaration.id_spare.len(), 256);
+    assert!(context.declaration.id_spare.iter().all(Vec::is_empty));
 }
 
 // Placing the children of a node takes a list and gives it back, so the
@@ -1117,7 +1120,7 @@ fn placing_the_children_of_many_nodes_keeps_a_list_for_each_level() {
             });
         }
     });
-    let kept = context.id_spare.len();
+    let kept = context.declaration.id_spare.len();
     assert!((1..=4).contains(&kept), "{kept}");
 }
 
@@ -1135,10 +1138,22 @@ fn the_lists_kept_for_copying_children_hold_nothing_whatever_the_frames_were() {
     }
     let mut context = Context::new();
     let kept = |context: &Context| {
-        assert!(context.id_spare.len() <= 256);
-        assert!(context.id_spare.iter().all(alloc::vec::Vec::is_empty));
-        assert!(context.id_spare.iter().all(|list| list.capacity() <= 4096));
-        context.id_spare.len()
+        assert!(context.declaration.id_spare.len() <= 256);
+        assert!(
+            context
+                .declaration
+                .id_spare
+                .iter()
+                .all(alloc::vec::Vec::is_empty)
+        );
+        assert!(
+            context
+                .declaration
+                .id_spare
+                .iter()
+                .all(|list| list.capacity() <= 4096)
+        );
+        context.declaration.id_spare.len()
     };
     for (depth, width) in [(10, 3), (10, 30), (4, 1), (0, 0), (10, 3)] {
         frame(&mut context, |ui| nested(ui, depth, width));

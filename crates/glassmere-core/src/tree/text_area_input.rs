@@ -447,7 +447,7 @@ impl Context {
                 Some(self.area_text(id, edit))
             }
             Event::Editor(EditorCommand::AddCursorAt(point)) => {
-                if self.text_area_count == 0 {
+                if self.census.text_area_count == 0 {
                     return None;
                 }
                 let id = self.hit_test(*point)?;
@@ -502,7 +502,7 @@ impl Context {
     /// A press in a text area: it takes focus and the pointer, and a second or
     /// third click in the same place selects the word or the line.
     fn area_pointer_down(&mut self, select: bool) -> Option<bool> {
-        if self.text_area_count == 0 {
+        if self.census.text_area_count == 0 {
             return None;
         }
         let point = self.pointer.position?;

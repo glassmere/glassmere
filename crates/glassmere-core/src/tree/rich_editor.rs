@@ -549,7 +549,7 @@ impl Context {
     /// A press in a rich editor: it takes focus and the pointer, and a second or
     /// third click in the same place selects the word or the block.
     fn rich_pointer_down(&mut self, select: bool) -> Option<bool> {
-        if self.rich_editor_count == 0 {
+        if self.census.rich_editor_count == 0 {
             return None;
         }
         let point = self.pointer.position?;

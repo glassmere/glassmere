@@ -620,7 +620,7 @@ impl Context {
                 {
                     touch.mode = Mode::Held;
                     self.pending |= Dirty::PAINT;
-                    self.view_stale = true;
+                    self.redeclare.view_stale = true;
                 }
                 self.touch.touches.insert(id, touch);
                 continue;
@@ -657,7 +657,7 @@ impl Context {
                 touch.mode = Mode::Dragging;
             } else {
                 // A context menu, if one opened, is declared by the view.
-                self.view_stale = true;
+                self.redeclare.view_stale = true;
             }
             self.touch.touches.insert(id, touch);
             self.pending |= Dirty::PAINT;
@@ -690,7 +690,7 @@ impl Context {
         // A list declares its rows by its offset: without a declaration a
         // fling would run past the rows there are.
         if !self.take_plain_scroll() && (vertical || horizontal) {
-            self.view_stale = true;
+            self.redeclare.view_stale = true;
         }
         // Against the end of the content there is nothing left to do.
         if (vertical || horizontal) && fling.velocity.x.hypot(fling.velocity.y) >= FLING_MINIMUM {

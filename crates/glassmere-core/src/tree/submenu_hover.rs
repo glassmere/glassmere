@@ -78,7 +78,7 @@ impl Context {
         }
         self.invalidate_paint(owner);
         self.pending |= Dirty::PAINT | Dirty::ACCESSIBILITY;
-        self.view_stale = true;
+        self.redeclare.view_stale = true;
     }
 
     /// When the row the pointer is resting on is due to take effect.

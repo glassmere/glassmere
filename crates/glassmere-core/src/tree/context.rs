@@ -66,33 +66,8 @@ impl Default for Context {
             next_id: 2,
             focus: focus_state::FocusState::default(),
             pending: Dirty::all(),
-            scene: Scene::default(),
-            assembly: 1,
-            spare_chunks: HashMap::default(),
             stats: FrameStats::default(),
-            geometry_dirty: false,
-            hidden_changed: false,
-            has_unclipped: false,
-            #[cfg(test)]
-            reference_walk: false,
-            clips_valid: false,
-            popover_count: 0,
-            popup_count: 0,
-            z_count: 0,
-            text_area_count: 0,
-            rich_editor_count: 0,
-            preparing: Preparing::default(),
-            reveal_tabs: Vec::new(),
-            pending_damage: Vec::new(),
-            damage: Vec::new(),
             bindings: HashMap::new(),
-            awaiting: HashSet::new(),
-            skipped: core::cell::Cell::new(0),
-            declared: core::cell::Cell::new(0),
-            declared_bytes: core::cell::Cell::new(0),
-            families: core::cell::RefCell::new(alloc::collections::BTreeSet::new()),
-            spare: core::cell::RefCell::new(Vec::new()),
-            id_spare: Vec::new(),
             pointer: pointer::PointerState::default(),
             clip_out: None,
             paste_requested: false,
@@ -116,7 +91,6 @@ impl Default for Context {
             size: Size::default(),
             last_title_press: None,
             caption_buttons: [None; 3],
-            painted_overlays: Vec::new(),
             redraw_requested: false,
             caret_movement: crate::CaretMovement::Visual,
             pressable_cursor: crate::Cursor::Pointer,
@@ -127,7 +101,6 @@ impl Default for Context {
             images: HashMap::new(),
             #[cfg(feature = "std")]
             image_requests: Vec::new(),
-            image_plays: HashMap::new(),
             #[cfg(feature = "std")]
             watch_requests: Vec::new(),
             hot_save: false,
@@ -148,34 +121,17 @@ impl Default for Context {
             reduced_motion: false,
             high_contrast: false,
             resizing: false,
-            animating_nodes: Vec::new(),
-            ghosts: Vec::new(),
-            progress_memo: None,
-            grid_filters: core::cell::RefCell::default(),
-            grid_timers: HashMap::new(),
-            grid_nodes: core::cell::RefCell::default(),
-            grid_pending: core::cell::RefCell::default(),
-            revealed: core::cell::RefCell::default(),
-            list_anchors: core::cell::RefCell::default(),
-            lost_selections: core::cell::RefCell::default(),
-            observed_new: core::cell::RefCell::new(Vec::new()),
-            bound_new: core::cell::RefCell::new(Vec::new()),
-            bound_nodes: Vec::new(),
-            view_stale: true,
-            view_stale_handled: false,
-            reading_scroll: core::cell::Cell::new(false),
-            view_reads_scroll: false,
-            viewports: core::cell::RefCell::default(),
-            last_viewports: Vec::new(),
-            wheel_moved_plain: false,
-            wheel_moved_other: false,
-            dock: core::cell::Cell::new(None),
-            panels: HashMap::new(),
             widget_states: HashMap::new(),
+            paint: PaintState::default(),
+            census: Census::default(),
+            declaration: Declaration::default(),
             dispatch: Dispatch::default(),
             overlays: Overlays::default(),
             input: InputState::default(),
             touch: TouchState::default(),
+            animation: AnimationState::default(),
+            collections: CollectionState::default(),
+            redeclare: Redeclare::default(),
         }
     }
 }
@@ -276,7 +232,7 @@ impl Context {
             node.paint_cache = None;
         }
         self.pending |= Dirty::STYLE | Dirty::PAINT | Dirty::ACCESSIBILITY;
-        self.view_stale = true;
+        self.redeclare.view_stale = true;
     }
     /// The style sheet installed with [`Context::set_stylesheet`]: the named
     /// classes that `Style` can refer to, and the base theme and theme tokens
@@ -337,7 +293,7 @@ impl Context {
         // A node can mirror what it draws without moving.
         self.damage_scene();
         self.pending |= Dirty::all();
-        self.view_stale = true;
+        self.redeclare.view_stale = true;
     }
 
     /// The direction of the whole window; see [`Context::set_direction`].
@@ -365,7 +321,7 @@ impl Context {
         self.set_theme(theme);
         self.style_warnings.clear();
         self.pending |= Dirty::PAINT;
-        self.view_stale = true;
+        self.redeclare.view_stale = true;
     }
     /// What this window's tree, scene and caches occupy. Walks every node,
     /// so ask for it when an inspector is open rather than every frame.
@@ -373,8 +329,8 @@ impl Context {
         let mut report = MemoryReport {
             nodes: self.nodes.len(),
             node_bytes: self.nodes.len() * core::mem::size_of::<Node>(),
-            scene_primitives: self.scene.primitives.len(),
-            scene_bytes: self.scene.primitives.len() * core::mem::size_of::<Primitive>(),
+            scene_primitives: self.paint.scene.primitives.len(),
+            scene_bytes: self.paint.scene.primitives.len() * core::mem::size_of::<Primitive>(),
             ..MemoryReport::default()
         };
         for node in self.nodes.values() {
@@ -441,7 +397,7 @@ impl Context {
     /// The ordered primitives of the last painted frame, in painter order, for a
     /// renderer to draw.
     pub fn scene(&self) -> &Scene {
-        &self.scene
+        &self.paint.scene
     }
     /// What the latest frame did and how long its phases took; see
     /// [`FrameStats`].
@@ -462,7 +418,7 @@ impl Context {
     /// renderers use to limit what they redraw. Changes that overlap or nearly
     /// touch share a rectangle, and there are never more than eight.
     pub fn damage_regions(&self) -> &[Rect] {
-        &self.damage
+        &self.paint.damage
     }
 
     /// How many parents a node has, for choosing the innermost of two.
@@ -480,14 +436,14 @@ impl Context {
     pub fn set_binding(&mut self, id: impl Into<String>, shortcut: Option<Shortcut>) {
         self.bindings.insert(id.into(), shortcut);
         self.pending |= Dirty::PAINT;
-        self.view_stale = true;
+        self.redeclare.view_stale = true;
     }
 
     /// Forgets every binding set with [`Context::set_binding`], so each command
     /// uses the shortcut it was declared with again.
     pub fn clear_bindings(&mut self) {
         self.bindings.clear();
-        self.view_stale = true;
+        self.redeclare.view_stale = true;
     }
 
     /// What the user bound a command to, when anything.

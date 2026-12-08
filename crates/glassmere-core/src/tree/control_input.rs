@@ -415,7 +415,7 @@ impl Context {
         };
         self.open_popup(heading);
         // A pointer move alone asks for no declaration, and this one needs it.
-        self.view_stale = true;
+        self.redeclare.view_stale = true;
         self.pending |= Dirty::PAINT | Dirty::ACCESSIBILITY;
         true
     }
@@ -483,7 +483,7 @@ impl Context {
         if changed {
             self.invalidate_paint(owner);
             self.pending |= Dirty::PAINT | Dirty::ACCESSIBILITY;
-            self.view_stale = true;
+            self.redeclare.view_stale = true;
         }
         changed
     }
@@ -497,7 +497,7 @@ impl Context {
         self.overlays.popup = Some(parent);
         self.invalidate_paint(parent.owner);
         self.pending |= Dirty::PAINT | Dirty::ACCESSIBILITY;
-        self.view_stale = true;
+        self.redeclare.view_stale = true;
         true
     }
 
@@ -566,7 +566,7 @@ impl Context {
             });
             self.invalidate_paint(parent);
             self.pending |= Dirty::PAINT | Dirty::ACCESSIBILITY;
-            self.view_stale = true;
+            self.redeclare.view_stale = true;
             return true;
         }
         let return_focus = self.focus.current;

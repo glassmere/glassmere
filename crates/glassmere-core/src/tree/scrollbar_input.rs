@@ -334,7 +334,7 @@ impl Context {
             next: self.now + REPEAT_INTERVAL,
             ..hold
         });
-        self.view_stale = true;
+        self.redeclare.view_stale = true;
     }
 
     pub(super) fn track_wake(&self) -> Option<Duration> {

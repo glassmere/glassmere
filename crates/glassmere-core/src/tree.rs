@@ -176,67 +176,8 @@ pub struct Context {
     /// Which node has the keyboard, and how it got there.
     focus: focus_state::FocusState,
     pending: Dirty,
-    scene: Scene,
-    /// The number of the last scene assembly begun, which paint chunks
-    /// remember. It starts at 1 and is raised before each assembly, so the
-    /// first is 2 and none is 0, the number of a chunk not yet in a scene.
-    assembly: u64,
-    /// The chunks that nodes had when their paint was invalidated, by node,
-    /// until they are painted again: the new chunk is written over the old one
-    /// when nothing else holds it. A node is cached by its `paint_cache` alone;
-    /// what is here is not, and is never looked at to tell.
-    spare_chunks: crate::collections::FastMap<NodeId, Rc<PaintChunk>>,
     stats: FrameStats,
-    geometry_dirty: bool,
-    /// A node was hidden or shown by the last bounds walk, so what the user
-    /// was focused on or holding may no longer be there to be.
-    hidden_changed: bool,
-    /// Some node is `unclipped`, so a clip says nothing about what is under
-    /// it, as when there is a popup. Set by the bounds walk.
-    has_unclipped: bool,
-    /// Whether the bounds walk is the plain one the tests compare it with.
-    #[cfg(test)]
-    reference_walk: bool,
-    /// Whether every clip was cut from its parent's by the last
-    /// `refresh_bounds` and no node has been given another parent since.
-    clips_valid: bool,
-    /// How many popovers the tree holds.
-    popover_count: usize,
-    /// How many popups the tree holds.
-    popup_count: usize,
-    /// How many nodes have a `z_index` other than 0. While there are none,
-    /// painting and hit testing go through the children as they are.
-    z_count: usize,
-    /// How many text areas the tree holds.
-    text_area_count: usize,
-    /// How many rich editors the tree holds.
-    rich_editor_count: usize,
-    /// The nodes `prepare_controls` found last frame, kept for their room.
-    preparing: Preparing,
-    /// Tabs that became selected in this declaration; layout scrolls their
-    /// strips to show them.
-    reveal_tabs: Vec<NodeId>,
-    pending_damage: Vec<Rect>,
-    damage: Vec<Rect>,
     bindings: HashMap<String, Option<Shortcut>>,
-    /// Nodes that contain something with input waiting, so that a memoized
-    /// container above it declares again. Rebuilt for each declaration.
-    awaiting: HashSet<NodeId>,
-    /// Subtrees the declaration just skipped. A cell because `Ui` only holds
-    /// a shared reference to the context.
-    skipped: core::cell::Cell<usize>,
-    /// Elements the view built, and the bytes of key and text in them.
-    declared: core::cell::Cell<usize>,
-    declared_bytes: core::cell::Cell<usize>,
-    /// Font families the declaration named, for the host to check.
-    families: core::cell::RefCell<alloc::collections::BTreeSet<String>>,
-    /// Element vectors from earlier declarations, waiting to be filled
-    /// again. A declaration is thrown away every frame; the memory it used
-    /// does not have to be.
-    spare: core::cell::RefCell<Vec<Vec<Element>>>,
-    /// Emptied lists of node ids, which placing the children of a node copies
-    /// them into.
-    id_spare: Vec<Vec<NodeId>>,
     /// Where the pointer is, what it is over and holds, and its drags.
     pointer: pointer::PointerState,
     /// What `Effects::copy` left for the host, what `Effects::paste` asked
@@ -279,10 +220,6 @@ pub struct Context {
     /// than their rectangles, because they are found when the tree is
     /// reconciled and only laid out after.
     caption_buttons: [Option<NodeId>; 3],
-    /// What the overlays painted straight into the last scene. They are not
-    /// nodes, so nothing invalidates them: the frame one appears, moves or
-    /// goes has to name its rectangle itself.
-    painted_overlays: Vec<Rect>,
     redraw_requested: bool,
     caret_movement: crate::CaretMovement,
     /// The pointer over a widget that takes a press, unless a style says
@@ -297,8 +234,6 @@ pub struct Context {
     images: HashMap<std::path::PathBuf, image::LoadedImage>,
     #[cfg(feature = "std")]
     image_requests: Vec<std::path::PathBuf>,
-    /// Animated images being shown, by the node that shows them.
-    image_plays: HashMap<NodeId, image::Play>,
     hot_save: bool,
     /// How many theme, messages and format requests of the app this context
     /// has applied.
@@ -322,25 +257,119 @@ pub struct Context {
     reduced_motion: bool,
     high_contrast: bool,
     resizing: bool,
-    animating_nodes: Vec<NodeId>,
-    ghosts: Vec<animation_state::Ghost>,
-    progress_memo: Option<animation_state::ProgressMemo>,
-    /// Pending filters each grid declared, read by the next batch.
-    grid_filters: core::cell::RefCell<Vec<(NodeId, crate::collection::FilterNote)>>,
-    /// The filter delays of grids, by the node of their rows.
-    grid_timers: HashMap<NodeId, crate::collection::FilterTimer>,
-    /// What grids declared with `data_grid` keep: cursor, sideways scroll
-    /// and the cell being edited, by the node of their rows.
-    grid_nodes: core::cell::RefCell<HashMap<NodeId, crate::collection::GridNode>>,
-    /// Collection input a declaration queued for the next batch.
-    grid_pending: core::cell::RefCell<Vec<(NodeId, crate::collection::CollectionInput)>>,
-    /// The selection a message-form collection last scrolled into view.
-    revealed: core::cell::RefCell<HashMap<NodeId, (Option<crate::ItemId>, u32)>>,
-    /// The top row of each message-form list, kept in place across a reorder.
-    list_anchors: core::cell::RefCell<HashMap<NodeId, crate::collection::ListAnchor>>,
-    /// The selection each message-form collection last reported as lost, so
-    /// an application that keeps it is told once, not every batch.
-    lost_selections: core::cell::RefCell<HashMap<NodeId, crate::ItemId>>,
+    /// Where the cursor of each calendar is, which the view does not hold.
+    /// What widgets keep on their nodes between declarations, see
+    /// [`InputCx::set_state`].
+    widget_states: HashMap<NodeId, Box<dyn core::any::Any>>,
+    paint: PaintState,
+    census: Census,
+    declaration: Declaration,
+    dispatch: Dispatch,
+    pub(crate) overlays: Overlays,
+    input: InputState,
+    touch: TouchState,
+    animation: AnimationState,
+    collections: CollectionState,
+    redeclare: Redeclare,
+}
+
+/// The scene last painted, the chunks and damage it is assembled from, and
+/// what the bounds walk found.
+struct PaintState {
+    scene: Scene,
+    /// The number of the last scene assembly begun, which paint chunks
+    /// remember. It starts at 1 and is raised before each assembly, so the
+    /// first is 2 and none is 0, the number of a chunk not yet in a scene.
+    assembly: u64,
+    /// The chunks that nodes had when their paint was invalidated, by node,
+    /// until they are painted again: the new chunk is written over the old one
+    /// when nothing else holds it. A node is cached by its `paint_cache` alone;
+    /// what is here is not, and is never looked at to tell.
+    spare_chunks: crate::collections::FastMap<NodeId, Rc<PaintChunk>>,
+    pending_damage: Vec<Rect>,
+    damage: Vec<Rect>,
+    /// What the overlays painted straight into the last scene. They are not
+    /// nodes, so nothing invalidates them: the frame one appears, moves or
+    /// goes has to name its rectangle itself.
+    painted_overlays: Vec<Rect>,
+    geometry_dirty: bool,
+    /// A node was hidden or shown by the last bounds walk, so what the user
+    /// was focused on or holding may no longer be there to be.
+    hidden_changed: bool,
+    /// Some node is `unclipped`, so a clip says nothing about what is under
+    /// it, as when there is a popup. Set by the bounds walk.
+    has_unclipped: bool,
+    /// Whether the bounds walk is the plain one the tests compare it with.
+    #[cfg(test)]
+    reference_walk: bool,
+    /// Whether every clip was cut from its parent's by the last
+    /// `refresh_bounds` and no node has been given another parent since.
+    clips_valid: bool,
+}
+
+impl Default for PaintState {
+    fn default() -> Self {
+        Self {
+            scene: Scene::default(),
+            assembly: 1,
+            spare_chunks: HashMap::default(),
+            pending_damage: Vec::new(),
+            damage: Vec::new(),
+            painted_overlays: Vec::new(),
+            geometry_dirty: false,
+            hidden_changed: false,
+            has_unclipped: false,
+            #[cfg(test)]
+            reference_walk: false,
+            clips_valid: false,
+        }
+    }
+}
+
+/// What the tree holds, counted so that painting, hit testing and
+/// `prepare_controls` can skip what is not there.
+#[derive(Default)]
+struct Census {
+    /// How many popovers the tree holds.
+    popover_count: usize,
+    /// How many popups the tree holds.
+    popup_count: usize,
+    /// How many nodes have a `z_index` other than 0. While there are none,
+    /// painting and hit testing go through the children as they are.
+    z_count: usize,
+    /// How many text areas the tree holds.
+    text_area_count: usize,
+    /// How many rich editors the tree holds.
+    rich_editor_count: usize,
+    /// The nodes `prepare_controls` found last frame, kept for their room.
+    preparing: Preparing,
+    /// Tabs that became selected in this declaration; layout scrolls their
+    /// strips to show them.
+    reveal_tabs: Vec<NodeId>,
+}
+
+/// What declaring a view tallies, recycles and finds; much of it is in cells
+/// because `Ui` holds the context by a shared reference.
+#[derive(Default)]
+struct Declaration {
+    /// Nodes that contain something with input waiting, so that a memoized
+    /// container above it declares again. Rebuilt for each declaration.
+    awaiting: HashSet<NodeId>,
+    /// Subtrees the declaration just skipped. A cell because `Ui` only holds
+    /// a shared reference to the context.
+    skipped: core::cell::Cell<usize>,
+    /// Elements the view built, and the bytes of key and text in them.
+    declared: core::cell::Cell<usize>,
+    declared_bytes: core::cell::Cell<usize>,
+    /// Font families the declaration named, for the host to check.
+    families: core::cell::RefCell<alloc::collections::BTreeSet<String>>,
+    /// Element vectors from earlier declarations, waiting to be filled
+    /// again. A declaration is thrown away every frame; the memory it used
+    /// does not have to be.
+    spare: core::cell::RefCell<Vec<Vec<Element>>>,
+    /// Emptied lists of node ids, which placing the children of a node copies
+    /// them into.
+    id_spare: Vec<Vec<NodeId>>,
     /// Elements whose hover or focus the view read before their node existed.
     observed_new: core::cell::RefCell<Vec<u32>>,
     /// Elements declared with a text source this frame, with the version of
@@ -348,27 +377,6 @@ pub struct Context {
     bound_new: core::cell::RefCell<Vec<DeclaredBound>>,
     /// The nodes that follow a text source.
     bound_nodes: Vec<NodeId>,
-    /// Something the view reads may have changed since it last declared.
-    view_stale: bool,
-    /// Input arrived that handlers answered in full. It declares the view
-    /// through the messages they send, and only when the application does
-    /// not say that the view reads nothing those change; see
-    /// `App::view_state`.
-    view_stale_handled: bool,
-    /// Whether the declaration running now read the offset of a scroll area,
-    /// as a grid that declares only the rows in view does, and whether the
-    /// last one did. A wheel step that moves a plain scroll area declares the
-    /// view again only in the second case: nothing else reads the offset.
-    reading_scroll: core::cell::Cell<bool>,
-    view_reads_scroll: bool,
-    /// The laid-out size of each node the last declaration built a virtual
-    /// range from, and of those the declaration before it did.
-    viewports: core::cell::RefCell<Vec<(NodeId, Size)>>,
-    last_viewports: Vec<(NodeId, Size)>,
-    /// What the wheel step in progress moved: a plain scroll area, whose
-    /// offset only the kernel uses, and anything else, which the view reads.
-    wheel_moved_plain: bool,
-    wheel_moved_other: bool,
     /// The dock being declared or reconciled, whose panels are found by id
     /// wherever they sit. A cell because `Ui` only holds a shared reference
     /// to the context.
@@ -377,14 +385,6 @@ pub struct Context {
     /// of a panel whose tab is not selected stays here, parked: its nodes
     /// have no parent and the tree does not reach them.
     panels: HashMap<NodeId, HashMap<String, NodeId>>,
-    /// Where the cursor of each calendar is, which the view does not hold.
-    /// What widgets keep on their nodes between declarations, see
-    /// [`InputCx::set_state`].
-    widget_states: HashMap<NodeId, Box<dyn core::any::Any>>,
-    dispatch: Dispatch,
-    pub(crate) overlays: Overlays,
-    input: InputState,
-    touch: TouchState,
 }
 
 /// What nodes send: the handler slab of the application, and what has reached
@@ -489,6 +489,78 @@ struct TouchState {
     /// When and where the last tap ended, for telling a double tap.
     last_tap: Option<(Duration, Point)>,
     fling: Option<touch_input::Fling>,
+}
+
+/// What is moving: animated nodes, the ghosts of removed ones, and images
+/// that play.
+#[derive(Default)]
+struct AnimationState {
+    animating_nodes: Vec<NodeId>,
+    ghosts: Vec<animation_state::Ghost>,
+    progress_memo: Option<animation_state::ProgressMemo>,
+    /// Animated images being shown, by the node that shows them.
+    image_plays: HashMap<NodeId, image::Play>,
+}
+
+/// What the grids and lists of the message form keep between declarations.
+#[derive(Default)]
+struct CollectionState {
+    /// Pending filters each grid declared, read by the next batch.
+    grid_filters: core::cell::RefCell<Vec<(NodeId, crate::collection::FilterNote)>>,
+    /// The filter delays of grids, by the node of their rows.
+    grid_timers: HashMap<NodeId, crate::collection::FilterTimer>,
+    /// What grids declared with `data_grid` keep: cursor, sideways scroll
+    /// and the cell being edited, by the node of their rows.
+    grid_nodes: core::cell::RefCell<HashMap<NodeId, crate::collection::GridNode>>,
+    /// Collection input a declaration queued for the next batch.
+    grid_pending: core::cell::RefCell<Vec<(NodeId, crate::collection::CollectionInput)>>,
+    /// The selection a message-form collection last scrolled into view.
+    revealed: core::cell::RefCell<HashMap<NodeId, (Option<crate::ItemId>, u32)>>,
+    /// The top row of each message-form list, kept in place across a reorder.
+    list_anchors: core::cell::RefCell<HashMap<NodeId, crate::collection::ListAnchor>>,
+    /// The selection each message-form collection last reported as lost, so
+    /// an application that keeps it is told once, not every batch.
+    lost_selections: core::cell::RefCell<HashMap<NodeId, crate::ItemId>>,
+}
+
+/// What decides whether the view is declared again.
+struct Redeclare {
+    /// Something the view reads may have changed since it last declared.
+    view_stale: bool,
+    /// Input arrived that handlers answered in full. It declares the view
+    /// through the messages they send, and only when the application does
+    /// not say that the view reads nothing those change; see
+    /// `App::view_state`.
+    view_stale_handled: bool,
+    /// Whether the declaration running now read the offset of a scroll area,
+    /// as a grid that declares only the rows in view does, and whether the
+    /// last one did. A wheel step that moves a plain scroll area declares the
+    /// view again only in the second case: nothing else reads the offset.
+    reading_scroll: core::cell::Cell<bool>,
+    view_reads_scroll: bool,
+    /// The laid-out size of each node the last declaration built a virtual
+    /// range from, and of those the declaration before it did.
+    viewports: core::cell::RefCell<Vec<(NodeId, Size)>>,
+    last_viewports: Vec<(NodeId, Size)>,
+    /// What the wheel step in progress moved: a plain scroll area, whose
+    /// offset only the kernel uses, and anything else, which the view reads.
+    wheel_moved_plain: bool,
+    wheel_moved_other: bool,
+}
+
+impl Default for Redeclare {
+    fn default() -> Self {
+        Self {
+            view_stale: true,
+            view_stale_handled: false,
+            reading_scroll: core::cell::Cell::new(false),
+            view_reads_scroll: false,
+            viewports: core::cell::RefCell::default(),
+            last_viewports: Vec::new(),
+            wheel_moved_plain: false,
+            wheel_moved_other: false,
+        }
+    }
 }
 
 /// What reached a node, in the order of `Context::queued`.

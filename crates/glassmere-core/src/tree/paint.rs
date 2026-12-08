@@ -78,7 +78,7 @@ impl Opener {
 
 impl Context {
     pub(super) fn refresh_bounds(&mut self, size: Size) {
-        self.has_unclipped = false;
+        self.paint.has_unclipped = false;
         self.update_bounds(
             self.root,
             Point::default(),
@@ -89,22 +89,22 @@ impl Context {
                 height: size.height,
             },
         );
-        self.geometry_dirty = false;
-        self.clips_valid = true;
+        self.paint.geometry_dirty = false;
+        self.paint.clips_valid = true;
         self.pending |= Dirty::ACCESSIBILITY;
     }
 
     pub(super) fn update_bounds(&mut self, id: NodeId, origin: Point, clip: Rect) {
         #[cfg(test)]
-        if self.reference_walk {
+        if self.paint.reference_walk {
             return self.update_bounds_reference(id, origin, clip);
         }
         let node = &self.nodes[&id];
         let hidden =
             node.style.hidden || node.parent.is_some_and(|parent| self.nodes[&parent].hidden);
         let unclipped = node.unclipped();
-        self.has_unclipped |= unclipped;
-        self.hidden_changed |= node.hidden != hidden;
+        self.paint.has_unclipped |= unclipped;
+        self.paint.hidden_changed |= node.hidden != hidden;
         let old_bounds = node.bounds;
         let old_clip = node.clip;
         let old_scroll = node.scroll;
@@ -185,7 +185,7 @@ impl Context {
         let mut children = if node.children.is_empty() {
             Vec::new()
         } else {
-            self.id_spare.pop().unwrap_or_default()
+            self.declaration.id_spare.pop().unwrap_or_default()
         };
         children.extend_from_slice(&node.children);
         let bounds = node.bounds;
@@ -299,7 +299,7 @@ impl Context {
     /// its rectangle is damaged now and again on the frame it goes.
     pub(super) fn painted_overlay(&mut self, rect: Rect) {
         self.add_damage(rect);
-        self.painted_overlays.push(rect);
+        self.paint.painted_overlays.push(rect);
     }
 
     /// The drop shadow a node casts: its style's, or, for a drop-down list,
@@ -321,7 +321,7 @@ impl Context {
 
     /// Records `rect` as changed.
     pub(super) fn add_damage(&mut self, rect: Rect) {
-        glassmere_scene::add_damage(&mut self.pending_damage, rect);
+        glassmere_scene::add_damage(&mut self.paint.pending_damage, rect);
     }
 
     /// Damages everything the last scene covered.
@@ -329,8 +329,8 @@ impl Context {
         self.add_damage(Rect {
             x: 0.0,
             y: 0.0,
-            width: self.scene.size.width,
-            height: self.scene.size.height,
+            width: self.paint.scene.size.width,
+            height: self.paint.scene.size.height,
         });
     }
 
@@ -345,7 +345,7 @@ impl Context {
             next = node.parent;
             match node.paint_cache.take() {
                 Some(chunk) => {
-                    self.spare_chunks.insert(id, chunk);
+                    self.paint.spare_chunks.insert(id, chunk);
                 }
                 None => break,
             }
@@ -497,7 +497,7 @@ impl Context {
         // What the chunk of this node was before its paint was invalidated.
         // The new chunk is written over it when nothing else holds it, which
         // saves the allocations of the chunk, its primitives and its text.
-        let mut spare = self.spare_chunks.remove(&id);
+        let mut spare = self.paint.spare_chunks.remove(&id);
         // A child of a tab strip is drawn only where the strip shows tabs,
         // which stops short of a pinned panel menu.
         let node = &self.nodes[&id];
@@ -578,7 +578,7 @@ impl Context {
             scene.primitives.push(Primitive::PopClip);
         }
         let mut children = children;
-        if self.z_count > 0 {
+        if self.census.z_count > 0 {
             // Stable: siblings that tie keep the order they were declared in.
             children.sort_by_key(|child| self.nodes[child].style.z_index);
         }
@@ -1199,7 +1199,10 @@ impl Context {
     /// links and the next `refresh_bounds`, which a frame that unwinds in
     /// between leaves open.
     pub(super) fn can_prune_at(&self) -> bool {
-        self.clips_valid && self.popover_count == 0 && self.popup_count == 0 && !self.has_unclipped
+        self.paint.clips_valid
+            && self.census.popover_count == 0
+            && self.census.popup_count == 0
+            && !self.paint.has_unclipped
     }
 
     /// What `order` followed by a search from the back returns: the last
@@ -1224,7 +1227,7 @@ impl Context {
         if prune && (clip.width == 0.0 || clip.height == 0.0 || at.x < clip.x || at.y < clip.y) {
             return None;
         }
-        if self.z_count > 0 {
+        if self.census.z_count > 0 {
             let mut stacked = node.children.clone();
             stacked.sort_by_key(|child| self.nodes[child].style.z_index);
             for child in stacked.iter().rev() {

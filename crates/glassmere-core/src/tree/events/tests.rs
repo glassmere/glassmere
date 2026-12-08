@@ -594,7 +594,7 @@ fn popover_in_list(ui: &mut Ui<'_>) {
 fn hit_test_and_wheel_reach_a_popover_whose_anchor_is_scrolled_out_of_view() {
     let mut context = Context::new();
     context.run(WINDOW, &mut MonospaceMeasurer, popover_in_list);
-    assert_eq!(context.popover_count, 1);
+    assert_eq!(context.census.popover_count, 1);
     assert!(!context.can_prune_at());
     let list = context.find(&["list"]).unwrap();
     let anchor = context.find(&["list", "anchor"]).unwrap();
@@ -652,7 +652,7 @@ fn strip_in_popover(ui: &mut Ui<'_>) {
 fn the_wheel_moves_a_tab_strip_in_a_popover_whose_anchor_is_scrolled_out_of_view() {
     let mut context = Context::new();
     context.run(WINDOW, &mut MonospaceMeasurer, strip_in_popover);
-    assert_eq!(context.popover_count, 1);
+    assert_eq!(context.census.popover_count, 1);
     assert!(!context.can_prune_at());
     let list = context.find(&["list"]).unwrap();
     let anchor = context.find(&["list", "anchor"]).unwrap();
@@ -858,7 +858,7 @@ fn hit_test_finds_the_rows_of_a_popup_whose_owner_is_scrolled_out_of_view() {
     press(&mut context, owner);
     context.run(WINDOW, &mut MonospaceMeasurer, pickers);
     assert_eq!(counted(&context, Kind::Popup), 1);
-    assert_eq!(context.popup_count, 1);
+    assert_eq!(context.census.popup_count, 1);
     assert!(!context.can_prune_at());
     let view = context.find(&["pickers"]).unwrap();
     let maximum = context.nodes[&view].scroll.maximum;
@@ -867,7 +867,7 @@ fn hit_test_finds_the_rows_of_a_popup_whose_owner_is_scrolled_out_of_view() {
     for offset in [0.0, 20.0, 46.0, 60.0, 90.0, maximum] {
         context.set_scroll(view, offset);
         context.run(WINDOW, &mut MonospaceMeasurer, pickers);
-        assert_eq!(context.popup_count, 1, "the popup stays open");
+        assert_eq!(context.census.popup_count, 1, "the popup stays open");
         agrees(&context, &[]);
         // The popup is over the window, whatever the view clips of its owner.
         let popup = context.popup_panels()[0];
@@ -895,7 +895,7 @@ fn hit_test_finds_a_popup_the_context_closed_before_the_next_declaration() {
     let owner = center(&context, &["pickers", "size"]);
     press(&mut context, owner);
     context.run(WINDOW, &mut MonospaceMeasurer, pickers);
-    assert_eq!(context.popup_count, 1);
+    assert_eq!(context.census.popup_count, 1);
     agrees(&context, &[]);
     context.event(Event::KeyDown {
         key: Key::Escape,
@@ -916,9 +916,12 @@ fn hit_test_finds_a_popup_the_context_closed_before_the_next_declaration() {
 #[test]
 fn the_popup_and_popover_counts_follow_the_nodes_that_come_and_go() {
     let recount = |context: &Context| {
-        assert_eq!(context.popup_count, counted(context, Kind::Popup));
-        assert_eq!(context.popover_count, counted(context, Kind::Popover));
-        (context.popup_count, context.popover_count)
+        assert_eq!(context.census.popup_count, counted(context, Kind::Popup));
+        assert_eq!(
+            context.census.popover_count,
+            counted(context, Kind::Popover)
+        );
+        (context.census.popup_count, context.census.popover_count)
     };
     let page = |ui: &mut Ui<'_>, popover: bool| {
         pickers(ui);
@@ -1086,7 +1089,10 @@ fn the_editor_counters_follow_the_nodes_that_come_and_go() {
                 });
             }
         });
-        (context.text_area_count, context.rich_editor_count)
+        (
+            context.census.text_area_count,
+            context.census.rich_editor_count,
+        )
     };
     let mut context = Context::new();
     for (first, second, rich, label, expected) in [
