@@ -545,6 +545,13 @@ pub enum Key {
     ContextMenu,
     /// Starts editing the current cell of a grid.
     F2,
+    /// A function key other than F2, as its number: `F(5)` is F5. The winit
+    /// host sends F1 and F3 to F24 this way, and F2 as [`Key::F2`], so `F(2)`
+    /// is never sent. No widget acts on one; it is for a command's shortcut
+    /// (`ShortcutKey::Named`) and for what an event area or a widget of your
+    /// own hears. A number outside 1 to 24 names no key: a host does not send
+    /// it, and nothing acts on it if one does.
+    F(u8),
 }
 
 /// The keyboard modifiers held while a pointer or key event happened. A host

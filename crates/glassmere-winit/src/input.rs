@@ -74,7 +74,30 @@ fn named(key: &WinitKey) -> Option<Key> {
         WinitKey::Named(NamedKey::Backspace) => Key::Backspace,
         WinitKey::Named(NamedKey::Delete) => Key::Delete,
         WinitKey::Named(NamedKey::ContextMenu) => Key::ContextMenu,
+        WinitKey::Named(NamedKey::F1) => Key::F(1),
         WinitKey::Named(NamedKey::F2) => Key::F2,
+        WinitKey::Named(NamedKey::F3) => Key::F(3),
+        WinitKey::Named(NamedKey::F4) => Key::F(4),
+        WinitKey::Named(NamedKey::F5) => Key::F(5),
+        WinitKey::Named(NamedKey::F6) => Key::F(6),
+        WinitKey::Named(NamedKey::F7) => Key::F(7),
+        WinitKey::Named(NamedKey::F8) => Key::F(8),
+        WinitKey::Named(NamedKey::F9) => Key::F(9),
+        WinitKey::Named(NamedKey::F10) => Key::F(10),
+        WinitKey::Named(NamedKey::F11) => Key::F(11),
+        WinitKey::Named(NamedKey::F12) => Key::F(12),
+        WinitKey::Named(NamedKey::F13) => Key::F(13),
+        WinitKey::Named(NamedKey::F14) => Key::F(14),
+        WinitKey::Named(NamedKey::F15) => Key::F(15),
+        WinitKey::Named(NamedKey::F16) => Key::F(16),
+        WinitKey::Named(NamedKey::F17) => Key::F(17),
+        WinitKey::Named(NamedKey::F18) => Key::F(18),
+        WinitKey::Named(NamedKey::F19) => Key::F(19),
+        WinitKey::Named(NamedKey::F20) => Key::F(20),
+        WinitKey::Named(NamedKey::F21) => Key::F(21),
+        WinitKey::Named(NamedKey::F22) => Key::F(22),
+        WinitKey::Named(NamedKey::F23) => Key::F(23),
+        WinitKey::Named(NamedKey::F24) => Key::F(24),
         _ => return None,
     })
 }
@@ -539,6 +562,17 @@ impl Application {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn function_keys_are_numbered_and_f2_keeps_its_own_key() {
+        let function = |key| named(&WinitKey::Named(key));
+        assert_eq!(function(NamedKey::F1), Some(Key::F(1)));
+        assert_eq!(function(NamedKey::F2), Some(Key::F2));
+        assert_eq!(function(NamedKey::F12), Some(Key::F(12)));
+        assert_eq!(function(NamedKey::F24), Some(Key::F(24)));
+        // Winit goes on to F35; the numbers above 24 name no key here.
+        assert_eq!(function(NamedKey::F25), None);
+    }
 
     #[test]
     fn the_shortcut_modifier_is_command_on_macos_and_ctrl_elsewhere() {

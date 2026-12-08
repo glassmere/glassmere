@@ -222,6 +222,23 @@ fn the_user_can_rebind_and_unbind_a_command() {
     assert_eq!(driven.state().fired, 2);
 }
 
+#[test]
+fn a_function_key_is_a_shortcut() {
+    let f5 = Shortcut {
+        key: ShortcutKey::Named(Key::F(5)),
+        control: false,
+        alt: false,
+        shift: false,
+        super_key: false,
+    };
+    let mut driven = Driven::new(ROOT, Rebind::default(), rebind_page);
+    driven.context.set_binding("save", Some(f5.clone()));
+    driven.frame();
+    assert!(driven.context.event(Event::Shortcut(f5)));
+    driven.frame();
+    assert_eq!(driven.state().fired, 1);
+}
+
 #[derive(Default)]
 struct Palette {
     open: bool,

@@ -1841,6 +1841,7 @@ glassmere-core   variant Key::Delete
 glassmere-core   variant Key::End
 glassmere-core   variant Key::Enter
 glassmere-core   variant Key::Escape
+glassmere-core   variant Key::F(u8)
 glassmere-core   variant Key::F2
 glassmere-core   variant Key::Home
 glassmere-core   variant Key::PageDown
