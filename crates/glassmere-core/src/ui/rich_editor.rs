@@ -2,6 +2,7 @@
 //! application owns: the view declares what the document shows, and every
 //! edit is sent to the application as a `RichOp`.
 
+use super::text_area::editor_node_style;
 use crate::app::Handler;
 use crate::controls::{Control, ControlUpdate};
 use crate::rich_editor::{RichOp, views};
@@ -105,13 +106,7 @@ impl<M: 'static> Ui<'_, M> {
             16.0
         };
         let accent = self.theme().accent;
-        let mut style = Style::default()
-            .width(Length::Percent(1.0))
-            .grow(1.0)
-            .shrink(1.0)
-            .padding(options.style.padding)
-            .radius(options.style.radius);
-        style.background = options.style.background;
+        let mut style = editor_node_style(&options.style);
         // As the text area's: two lines tall rather than none.
         if options.style.height == Length::Auto {
             style.min_height = Length::Px(2.0 * (font_size * 1.4 + options.style.padding));

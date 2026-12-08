@@ -29,6 +29,19 @@ fn compact() -> Style {
     }
 }
 
+/// The outer style of a code or rich editor: it fills and grows, with the
+/// padding, radius and background of `style`.
+pub(super) fn editor_node_style(style: &Style) -> Style {
+    let mut node = Style::default()
+        .width(Length::Percent(1.0))
+        .grow(1.0)
+        .shrink(1.0)
+        .padding(style.padding)
+        .radius(style.radius);
+    node.background = style.background;
+    node
+}
+
 /// The find bar: query, options, match count and, optionally, replacement.
 /// Every change is sent as a `TextOp` that `FindState::apply` handles.
 /// A check box of the find bar: `on_toggle(!checked)` on a click.
@@ -223,13 +236,7 @@ impl<M: 'static> Ui<'_, M> {
         let (marks, gutter_marks) = editor_marks(document, &options, first, last);
 
         let selections = area_selections(document, first, last);
-        let mut style = Style::default()
-            .width(Length::Percent(1.0))
-            .grow(1.0)
-            .shrink(1.0)
-            .padding(options.style.padding)
-            .radius(options.style.radius);
-        style.background = options.style.background;
+        let mut style = editor_node_style(&options.style);
         // With no height of its own and nothing to grow into, it is two
         // lines tall rather than none.
         if !framed || options.style.height == Length::Auto {
