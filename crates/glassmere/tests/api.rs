@@ -71,6 +71,41 @@ const CRATES: [&str; 18] = [
     "glassmere-markup",
 ];
 
+/// Published crates with a library that are left out of `CRATES`, and why.
+const NOT_RECORDED: [&str; 1] = [
+    // A program (`glassmere-designer view.glass`) that no application links against.
+    "glassmere-designer",
+];
+
+/// A new published library is recorded, or named above with a reason, so that
+/// it cannot be left out of the snapshot by accident.
+#[test]
+fn every_published_library_is_recorded_or_excluded() {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("the crates directory");
+    let mut missing = Vec::new();
+    for entry in std::fs::read_dir(crates).expect("the crates directory") {
+        let directory = entry.expect("a directory entry").path();
+        let name = directory
+            .file_name()
+            .and_then(|name| name.to_str())
+            .expect("a crate name");
+        let manifest = std::fs::read_to_string(directory.join("Cargo.toml")).expect("a manifest");
+        if directory.join("src/lib.rs").is_file()
+            && !manifest.contains("publish = false")
+            && !CRATES.contains(&name)
+            && !NOT_RECORDED.contains(&name)
+        {
+            missing.push(name.to_owned());
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "{missing:?} publish a library that is in neither CRATES nor NOT_RECORDED"
+    );
+}
+
 #[test]
 fn the_public_surface_is_what_was_recorded() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
