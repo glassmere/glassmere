@@ -1,3 +1,7 @@
+//! The application workbench: a ticket list, a data grid and an area tree
+//! over data the application owns, tickets created by a worker thread,
+//! commands with shortcuts, and drag and drop between windows and from the system.
+//! Run it with `cargo run -p glassmere-examples --example application`.
 #![expect(clippy::print_stdout, reason = "an example reports on standard output")]
 use glassmere::{
     App, AppOptions, Color, Command, DragPayload, DragSourceBuilder, DropKind, DropTargetBuilder,

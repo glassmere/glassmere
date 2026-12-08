@@ -1,3 +1,6 @@
+//! Tabs, panes and overlays: closable tabs with icons, split panes whose
+//! dividers drag, a popover, tooltips and menus. `--rtl` mirrors the window.
+//! Run it with `cargo run -p glassmere-examples --example panes`.
 use glassmere::{
     Align, App, AppOptions, Axis, Button, Color, DirectionChoice, Effects, Icon, Label, Length,
     MenuItem, PopoverOptions, Size, SplitOptions, Style, Tab, TextWrap, Theme, Tooltip,

@@ -1,3 +1,7 @@
+//! The architecture workbench: `Component`s with state of their own, an event
+//! area, a widget the application paints, and a worker thread that sends
+//! messages through a `MessageSender`.
+//! Run it with `cargo run -p glassmere-examples --example workbench`.
 #![expect(clippy::print_stdout, reason = "an example reports on standard output")]
 use glassmere::{
     App, AppOptions, Button, Color, Component, CustomWidget, Effects, EventArea, Label, Length,

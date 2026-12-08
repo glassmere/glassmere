@@ -1,3 +1,7 @@
+//! A code editor over a `TextDocument`: syntax highlighting, find and replace,
+//! diagnostics from a stand-in lint, and editor commands on shortcuts. `--open`
+//! starts with the find bar showing.
+//! Run it with `cargo run -p glassmere-examples --example editor`.
 use glassmere::syntax::SyntectHighlighter;
 use glassmere::{
     App, AppOptions, CodeEditorOptions, Command, Diagnostic, EditorCommand, Effects, FindState,

@@ -1,3 +1,7 @@
+//! Docking: panels as tabs in a layout that is dragged, split and floated into
+//! windows of their own, and saved to a file for the next run; `--reset`
+//! starts from the default layout.
+//! Run it with `cargo run -p glassmere-examples --example docking`.
 use glassmere::UiWidgets;
 use glassmere::{
     App, AppOptions, Button, DockAction, DockLayout, DockNode, DockOptions, DockPanel, DockTarget,

@@ -1,3 +1,7 @@
+//! The smallest complete window: buttons that change state, a details section
+//! that comes and goes, a list that reorders under stable keys and a widget the
+//! application paints itself. `--stress` sends a message every frame.
+//! Run it with `cargo run -p glassmere-examples --example counter`.
 #![expect(clippy::print_stdout, reason = "an example reports on standard output")]
 use glassmere::{
     App, AppOptions, Button, Color, CustomWidget, Effects, GpuSetup, Label, Length, Placement,
