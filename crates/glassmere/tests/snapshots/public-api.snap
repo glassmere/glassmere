@@ -3860,3 +3860,39 @@ glassmere-markup use Property = ast::Property
 glassmere-markup use Text = ast::Text
 glassmere-markup use Value = value::Value
 glassmere-markup use Values = value::Values
+glassmere-designer   fn Designer::open(path: impl Into<PathBuf>) -> std::io::Result<Self>
+glassmere-designer   fn Designer::path(&self) -> &Path
+glassmere-designer   fn Designer::selected(&self) -> Option<usize>
+glassmere-designer   fn Designer::source(&self) -> String
+glassmere-designer   variant Msg::Add(bool)
+glassmere-designer   variant Msg::AddProperty
+glassmere-designer   variant Msg::Class(String)
+glassmere-designer   variant Msg::ClearLog
+glassmere-designer   variant Msg::Data(String, Value)
+glassmere-designer   variant Msg::Delete
+glassmere-designer   variant Msg::Move(bool)
+glassmere-designer   variant Msg::NewName(String)
+glassmere-designer   variant Msg::NewValue(String)
+glassmere-designer   variant Msg::Palette(usize)
+glassmere-designer   variant Msg::PickAt(Point)
+glassmere-designer   variant Msg::Property(String, String)
+glassmere-designer   variant Msg::RemoveProperty(String)
+glassmere-designer   variant Msg::ResetData
+glassmere-designer   variant Msg::Select(usize)
+glassmere-designer   variant Msg::Size(usize)
+glassmere-designer   variant Msg::Text(String)
+glassmere-designer   variant Msg::TogglePick
+glassmere-designer   variant Msg::View(MarkupEvent)
+glassmere-designer const STARTER: &str
+glassmere-designer enum Msg #[derive(Clone, Debug)]
+glassmere-designer fn edit::add_after(source: &str, element: &Element, snippet: &str) -> String #[must_use]
+glassmere-designer fn edit::add_child(source: &str, element: &Element, snippet: &str) -> String #[must_use]
+glassmere-designer fn edit::remove_element(source: &str, element: &Element) -> String #[must_use]
+glassmere-designer fn edit::remove_property(source: &str, element: &Element, name: &str) -> String #[must_use]
+glassmere-designer fn edit::set_class(source: &str, element: &Element, class: &str) -> String #[must_use]
+glassmere-designer fn edit::set_property(source: &str, element: &Element, name: &str, value: &str) -> String #[must_use]
+glassmere-designer fn edit::set_text(source: &str, element: &Element, text: &str) -> String #[must_use]
+glassmere-designer fn edit::swap(source: &str, first: &Element, second: &Element) -> String #[must_use]
+glassmere-designer impl App for Designer
+glassmere-designer mod edit
+glassmere-designer struct Designer (private fields)

@@ -52,7 +52,7 @@ use syn::{
 const SNAPSHOTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/snapshots");
 
 /// The crates an application writes against, in the order it meets them.
-const CRATES: [&str; 18] = [
+const CRATES: [&str; 19] = [
     "glassmere",
     "glassmere-core",
     "glassmere-widgets",
@@ -71,6 +71,7 @@ const CRATES: [&str; 18] = [
     "glassmere-syntax",
     "glassmere-embedded",
     "glassmere-markup",
+    "glassmere-designer",
 ];
 
 #[test]
