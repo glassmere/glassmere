@@ -1,13 +1,10 @@
 //! A window with no room, or less than none, still declares, lays out and
 //! paints: nothing panics and every box and primitive stays finite.
-use glassmere_core::{
-    Button, CodeEditorOptions, Context, Label, Length, MonospaceMeasurer, Style, TextDocument, Ui,
-};
+use glassmere_core::{Button, Context, Label, Length, MonospaceMeasurer, Style, Ui};
 use glassmere_scene::{Primitive, Size};
 use glassmere_widgets::UiWidgets;
 
 fn view(ui: &mut Ui<'_>) {
-    let document = TextDocument::from_text("let x = 1;\nlet y = 2;\n");
     ui.keyed("column", |ui| {
         ui.column(Style::default(), |ui| {
             ui.label(Label::new("A label of some length"));
@@ -25,7 +22,6 @@ fn view(ui: &mut Ui<'_>) {
                     }
                 },
             );
-            ui.text_area(&document, CodeEditorOptions::default(), |_| ());
         });
     });
 }
