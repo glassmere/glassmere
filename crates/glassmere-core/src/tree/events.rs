@@ -8,7 +8,8 @@ use alloc::vec::Vec;
 impl Context {
     /// What has reached an event area since its last declaration.
     pub(crate) fn take_area_events(&self, id: NodeId) -> Vec<crate::UiEvent> {
-        self.pending_area_events
+        self.dispatch
+            .pending_area_events
             .borrow_mut()
             .remove(&id)
             .unwrap_or_default()
@@ -31,12 +32,12 @@ impl Context {
     /// inside it.
     pub(super) fn takes_finger(&self, at: Point) -> Option<NodeId> {
         self.deepest_at(at)
-            .filter(|_| !self.areas.is_empty())
+            .filter(|_| !self.dispatch.areas.is_empty())
             .and_then(|deepest| {
                 self.path_to(deepest).into_iter().find(|id| {
                     let node = &self.nodes[id];
                     node.enabled
-                        && self.areas.get(id).is_some_and(|area| {
+                        && self.dispatch.areas.get(id).is_some_and(|area| {
                             area.pointer
                                 && match &node.custom {
                                     Some(widget) => !widget.semantics.role.is_pressed(),
@@ -77,7 +78,7 @@ impl Context {
         // Down first: an area that captures may take the event away from the
         // widgets inside it.
         for id in path {
-            let Some(area) = self.areas.get(id).copied() else {
+            let Some(area) = self.dispatch.areas.get(id).copied() else {
                 continue;
             };
             if area.capture && area.watches(&event) {
@@ -92,7 +93,7 @@ impl Context {
         if !consumed {
             // Then up, innermost first, over what the widgets left.
             for id in path.iter().rev() {
-                let Some(area) = self.areas.get(id).copied() else {
+                let Some(area) = self.dispatch.areas.get(id).copied() else {
                     continue;
                 };
                 // Consuming here keeps the event from the areas further out,
@@ -117,13 +118,14 @@ impl Context {
     /// Hands `event` to the area or widget `id`, to be answered by its
     /// handler as if it had reached it.
     pub(super) fn send_to_area(&mut self, id: NodeId, event: crate::UiEvent) {
-        self.pending_area_events
+        self.dispatch
+            .pending_area_events
             .borrow_mut()
             .entry(id)
             .or_default()
             .push(event);
-        if !self.queued.contains(&(id, Queued::Area)) {
-            self.queued.push((id, Queued::Area));
+        if !self.dispatch.queued.contains(&(id, Queued::Area)) {
+            self.dispatch.queued.push((id, Queued::Area));
         }
         self.stale_unless_handled(id);
     }
@@ -139,7 +141,7 @@ impl Context {
 
     /// Where an event goes: what it is over, or what has the focus.
     pub(super) fn travelled(&mut self, event: &Event) -> bool {
-        if self.areas.is_empty() {
+        if self.dispatch.areas.is_empty() {
             return false;
         }
         let pointer = self.pointer.position;
@@ -156,7 +158,7 @@ impl Context {
                 .is_some_and(|node| match self.pointer.captured {
                     Some(held) => self.path_to(*id).contains(&held),
                     None => {
-                        self.touching
+                        self.touch.touching
                             || node
                                 .custom
                                 .as_ref()
@@ -258,10 +260,10 @@ impl Context {
         // A capturing area that consumes pointer events stands between the
         // pointer and everything under it, like a scrim: nothing there is
         // hovered, pressed or dragged while it is up.
-        if !self.areas.is_empty()
+        if !self.dispatch.areas.is_empty()
             && let Some(deepest) = self.deepest_at(position)
             && self.path_to(deepest).iter().any(|id| {
-                matches!(self.areas.get(id), Some(area) if area.capture && area.consume && area.pointer)
+                matches!(self.dispatch.areas.get(id), Some(area) if area.capture && area.consume && area.pointer)
                     && self.may_consume_pointer(*id)
             })
         {
@@ -333,7 +335,7 @@ impl Context {
     /// are handed it at the next declaration.
     fn other_button_event(&mut self, event: &Event) -> bool {
         let waiting = |context: &Self| {
-            let pending = context.pending_area_events.borrow();
+            let pending = context.dispatch.pending_area_events.borrow();
             pending.values().map(Vec::len).sum::<usize>()
         };
         let waited = waiting(self);
@@ -357,7 +359,7 @@ impl Context {
         // Areas see an event before and after the widgets, and may keep it
         // from them.
         let waiting = |context: &Self| -> usize {
-            let pending = context.pending_area_events.borrow();
+            let pending = context.dispatch.pending_area_events.borrow();
             pending.values().map(Vec::len).sum()
         };
         let waited = waiting(self);
@@ -376,7 +378,7 @@ impl Context {
                 force,
                 pen,
             } => {
-                let queued = self.queued.len();
+                let queued = self.dispatch.queued.len();
                 let menus = self.popup_levels().count();
                 let lifted_pan = phase == TouchPhase::Ended && self.panning(id);
                 self.take_plain_scroll();
@@ -388,7 +390,7 @@ impl Context {
                 // and a scroll of plain areas change nothing the view reads,
                 // and neither does lifting the finger after a pan.
                 let unchanged = !arrived
-                    && self.queued.len() == queued
+                    && self.dispatch.queued.len() == queued
                     && self.popup_levels().count() == menus
                     && match phase {
                         TouchPhase::Started => self.holds_handler_button(self.pressed_by(id)),
@@ -417,26 +419,26 @@ impl Context {
             }
             // Any other way of scrolling or pressing ends a fling.
             Event::PointerDown { .. } => {
-                self.fling = None;
+                self.touch.fling = None;
                 // Which press of a quick row this is, for a selectable label.
                 // A press that an area kept from the widgets is not counted,
                 // and neither is one without a pointer.
                 if let Some(point) = self.pointer.position {
                     let node = self.hit_test(point);
-                    let count = press_count::next(self.last_press, self.now, point, node);
-                    self.last_press = Some(press_count::Press {
+                    let count = press_count::next(self.input.last_press, self.now, point, node);
+                    self.input.last_press = Some(press_count::Press {
                         when: self.now,
                         point,
                         node,
                         count,
                     });
-                    self.press_count = count;
+                    self.input.press_count = count;
                 }
             }
-            Event::Scroll { .. } => self.fling = None,
+            Event::Scroll { .. } => self.touch.fling = None,
             _ => {}
         }
-        let queued = self.queued.len();
+        let queued = self.dispatch.queued.len();
         let focus = self.focus.noted;
         let menus = self.popup_levels().count();
         // The mouse only: a tap goes on to press the heading, which would
@@ -445,12 +447,12 @@ impl Context {
             matches!(event, Event::PointerMoved { position, .. } if self.follow_menu_bar(position));
         let mut handled = self.handle_event(event.clone()) || followed;
         // Only a press from here is counted: touch calls `handle_event` itself.
-        self.press_count = 1;
+        self.input.press_count = 1;
         // The range goes with the press that took it, however that ends.
-        if let Some((id, _)) = &self.taken_range
+        if let Some((id, _)) = &self.input.taken_range
             && self.pointer.captured != Some(*id)
         {
-            self.taken_range = None;
+            self.input.taken_range = None;
         }
         // A press outside a menu closes it and still goes on to what is under
         // it, which may change nothing else, and the menu has to be redrawn.
@@ -480,7 +482,7 @@ impl Context {
         // unless the view observed it; holding something while moving it
         // (a scrollbar, a drag) changes what the view reads.
         let moved = matches!(event, Event::PointerMoved { .. } | Event::PointerLeft)
-            && self.queued.len() == queued
+            && self.dispatch.queued.len() == queued
             && self.pointer.captured.is_none()
             && self.pointer.scrollbar_grab.is_none()
             && self.pointer.drag.is_none()
@@ -505,7 +507,7 @@ impl Context {
             _ => None,
         };
         let press_alone = !arrived
-            && self.queued.len() == queued
+            && self.dispatch.queued.len() == queued
             && self.popup_levels().count() == menus
             && self.holds_handler_button(held);
         moved || draft || wheel_alone || press_alone
@@ -523,7 +525,7 @@ impl Context {
             self.pointer.hovered,
             self.focus.current,
             self.pointer.captured,
-            self.keyboard_pressed,
+            self.input.keyboard_pressed,
         );
         let mut activated = false;
         // What was pressed is on screen already, see `focus_in_place`.
@@ -543,7 +545,7 @@ impl Context {
                 key: Key::Escape, ..
             } => {
                 self.pointer.captured = None;
-                self.keyboard_pressed = None;
+                self.input.keyboard_pressed = None;
             }
             Event::KeyDown {
                 key: key @ (Key::Enter | Key::Space),
@@ -571,12 +573,12 @@ impl Context {
             Event::KeyUp(key) => activated = self.release_key(key),
             Event::FocusLost => {
                 self.pointer.captured = None;
-                self.keyboard_pressed = None;
+                self.input.keyboard_pressed = None;
                 self.pointer.hovered = None;
                 self.pointer.position = None;
                 self.focus.current = None;
-                self.clicks.clear();
-                self.pointer_clicks.clear();
+                self.dispatch.clicks.clear();
+                self.dispatch.pointer_clicks.clear();
             }
             Event::Scroll { .. } => unreachable!(),
             Event::Text(_)
@@ -595,7 +597,7 @@ impl Context {
             self.pointer.hovered,
             self.focus.current,
             self.pointer.captured,
-            self.keyboard_pressed,
+            self.input.keyboard_pressed,
         );
         self.interaction_changed(before, after, activated, pressed)
     }
@@ -667,7 +669,7 @@ impl Context {
             })
             .filter(|id| self.nodes[id].focusable());
         self.focus.quiet = self.focus.current.filter(|&id| self.in_title_bar(id));
-        self.keyboard_pressed = None;
+        self.input.keyboard_pressed = None;
         self.press_window_frame();
     }
 
@@ -683,7 +685,7 @@ impl Context {
         {
             activated = self.activate(id);
             if activated {
-                self.pointer_clicks.insert(id);
+                self.dispatch.pointer_clicks.insert(id);
             }
         }
         activated
@@ -691,8 +693,8 @@ impl Context {
 
     /// Enter or Space presses the focused control until the key is released.
     fn press_key(&mut self, key: Key) {
-        if self.keyboard_pressed.is_none() {
-            self.keyboard_pressed = self
+        if self.input.keyboard_pressed.is_none() {
+            self.input.keyboard_pressed = self
                 .focus
                 .current
                 // A link answers Enter, as one on a page does, and not Space.
@@ -708,10 +710,10 @@ impl Context {
     /// whether it did.
     fn release_key(&mut self, key: Key) -> bool {
         let mut activated = false;
-        if let Some((id, pressed_key)) = self.keyboard_pressed
+        if let Some((id, pressed_key)) = self.input.keyboard_pressed
             && pressed_key == key
         {
-            self.keyboard_pressed = None;
+            self.input.keyboard_pressed = None;
             if self.focus.current == Some(id) {
                 activated = self.activate(id);
             }

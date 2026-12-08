@@ -130,7 +130,7 @@ impl Context {
 
     /// Whether the user edited this node's text in the batch just resolved.
     pub(crate) fn text_typed(&self, id: NodeId) -> bool {
-        self.text_typed.contains(&id)
+        self.dispatch.text_typed.contains(&id)
     }
 
     /// Whether typed filters of this grid are still waiting out their delay.
@@ -209,6 +209,7 @@ impl Context {
         }
         self.note_update(owner);
         let update = self
+            .dispatch
             .updates
             .entry(owner)
             .or_insert_with(|| ControlUpdate::Collection(Vec::new()));
@@ -314,7 +315,7 @@ impl Context {
                     let owner = node.parent.unwrap();
                     // The cell comes into view when chosen, which a finger
                     // that may be starting a pan must not do yet.
-                    if !self.touching {
+                    if !self.touch.touching {
                         self.grid_press(id, point);
                     }
                     self.focus_in_place(owner);
@@ -340,7 +341,7 @@ impl Context {
             Event::PointerUp { .. } => return self.collection_pointer_up(),
             Event::KeyDown { key, shift, .. }
                 if matches!(key, Key::Enter | Key::Tab | Key::Escape)
-                    && self.popup.is_none()
+                    && self.overlays.popup.is_none()
                     && self
                         .focus
                         .current
@@ -357,7 +358,7 @@ impl Context {
                     },
                 ));
             }
-            Event::Text(crate::TextEdit::Insert(text)) if self.popup.is_none() => {
+            Event::Text(crate::TextEdit::Insert(text)) if self.overlays.popup.is_none() => {
                 let id = self.focus.current?;
                 let typed = matches!(
                     self.nodes.get(&id)?.control,
@@ -380,7 +381,7 @@ impl Context {
     fn collection_pointer_up(&mut self) -> Option<bool> {
         let id = self.pointer.captured?;
         // A contact that lifts where it landed was a tap.
-        if self.touching
+        if self.touch.touching
             && self.pointer.hovered == Some(id)
             && let Some(point) = self.pointer.position
         {

@@ -260,7 +260,7 @@ impl Context {
         // nodes until the next declaration.
         found.valid = true;
         self.preparing = found;
-        if let Some(popup) = self.popup
+        if let Some(popup) = self.overlays.popup
             && popup.reveal_highlight
             && let Some(panel) = self
                 .nodes
@@ -269,7 +269,7 @@ impl Context {
             && let Some(choice) = self.nodes[panel].children.get(popup.highlighted).copied()
         {
             self.scroll_into_view(choice);
-            self.popup.as_mut().unwrap().reveal_highlight = false;
+            self.overlays.popup.as_mut().unwrap().reveal_highlight = false;
         }
     }
 

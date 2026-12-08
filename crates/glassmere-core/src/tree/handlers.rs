@@ -29,8 +29,8 @@ impl Context {
     /// everything it queued has a handler to answer it: `queued` is how many
     /// entries there were before it.
     pub(super) fn note_handled(&mut self, queued: usize) {
-        let answered = self.queued.len() > queued
-            && self.queued[queued..].iter().all(|(id, _)| {
+        let answered = self.dispatch.queued.len() > queued
+            && self.dispatch.queued[queued..].iter().all(|(id, _)| {
                 self.nodes
                     .get(id)
                     .is_some_and(|node| node.handler.is_some())
@@ -43,14 +43,14 @@ impl Context {
     }
 
     pub(super) fn queue_click(&mut self, id: NodeId) {
-        self.clicks.insert(id);
-        self.queued.push((id, Queued::Click));
+        self.dispatch.clicks.insert(id);
+        self.dispatch.queued.push((id, Queued::Click));
         self.stale_unless_handled(id);
     }
 
     pub(super) fn queue_submit(&mut self, id: NodeId) {
-        self.submitted.insert(id);
-        self.queued.push((id, Queued::Submit));
+        self.dispatch.submitted.insert(id);
+        self.dispatch.queued.push((id, Queued::Submit));
         self.stale_unless_handled(id);
     }
 
@@ -58,10 +58,10 @@ impl Context {
         // Typed text in a number field that sends messages waits for Enter or
         // for leaving the field; it is not a change the view reads.
         let typing = matches!(update, ControlUpdate::Text(_)) && self.sends_numbers(id);
-        self.updates.insert(id, update);
+        self.dispatch.updates.insert(id, update);
         if typing {
-            if !self.queued.contains(&(id, Queued::Update)) {
-                self.queued.push((id, Queued::Update));
+            if !self.dispatch.queued.contains(&(id, Queued::Update)) {
+                self.dispatch.queued.push((id, Queued::Update));
             }
         } else {
             self.note_update(id);
@@ -97,16 +97,16 @@ impl Context {
             )
         });
         if drafting {
-            self.queued.push((id, Queued::Submit));
-            self.submitted.insert(id);
+            self.dispatch.queued.push((id, Queued::Submit));
+            self.dispatch.submitted.insert(id);
         }
     }
 
     /// An update for `id` is waiting. Updates to one node merge into one
     /// entry, so it is queued once, where the first arrived.
     pub(super) fn note_update(&mut self, id: NodeId) {
-        if !self.queued.contains(&(id, Queued::Update)) {
-            self.queued.push((id, Queued::Update));
+        if !self.dispatch.queued.contains(&(id, Queued::Update)) {
+            self.dispatch.queued.push((id, Queued::Update));
         }
         self.stale_unless_handled(id);
     }
@@ -115,6 +115,7 @@ impl Context {
     /// nodes can be changed beside it. Put it back with `self.handlers`.
     fn take_slab<M: 'static>(&mut self) -> Box<dyn core::any::Any> {
         let slab = self
+            .dispatch
             .handlers
             .take()
             .unwrap_or_else(|| Box::new(HandlerSlab::<M>::default()));
@@ -129,19 +130,19 @@ impl Context {
     /// the order it arrived, through each node's handler. What reached a
     /// node without one stays where the declaration reads it.
     pub(crate) fn resolve<M: Clone + 'static>(&mut self, out: &mut Vec<M>) {
-        self.text_typed.clear();
+        self.dispatch.text_typed.clear();
         self.flush_grid_pending();
         // Grid filter delays that have passed: queued before anything else, so
         // the declaration that follows the batch does not drop them.
         for rows in self.due_grid_filters() {
             self.collection_queue(rows, CollectionInput::FiltersDue);
         }
-        if self.queued.is_empty() {
+        if self.dispatch.queued.is_empty() {
             return;
         }
         let mut boxed = self.take_slab::<M>();
         let slab = boxed.downcast_mut::<HandlerSlab<M>>().unwrap();
-        let mut queued = core::mem::take(&mut self.queued);
+        let mut queued = core::mem::take(&mut self.dispatch.queued);
         for (id, kind) in queued.drain(..) {
             let Some(node) = self.nodes.get(&id) else {
                 continue;
@@ -155,23 +156,23 @@ impl Context {
             let enabled = node.enabled;
             match (kind, handler) {
                 (Queued::Click, Handler::Message(message)) => {
-                    if enabled && self.clicks.contains(&id) {
+                    if enabled && self.dispatch.clicks.contains(&id) {
                         out.push(message.clone());
                     }
                 }
                 (Queued::Click, Handler::Widget { click, .. }) => {
-                    if enabled && self.clicks.contains(&id) {
+                    if enabled && self.dispatch.clicks.contains(&id) {
                         out.push(click.clone());
                     }
                 }
                 (Queued::Click, Handler::Refocus(message)) => {
-                    if enabled && self.clicks.contains(&id) {
+                    if enabled && self.dispatch.clicks.contains(&id) {
                         out.push(message.clone());
                         self.refocus_editor(id);
                     }
                 }
                 (Queued::Click, Handler::Window(command)) => {
-                    if enabled && self.clicks.contains(&id) {
+                    if enabled && self.dispatch.clicks.contains(&id) {
                         self.window_commands.push(*command);
                     }
                 }
@@ -182,7 +183,8 @@ impl Context {
                             .get(&WidgetKey::named("$field"))
                             .copied()
                     });
-                    if let (true, Some(field)) = (enabled && self.clicks.contains(&id), field)
+                    if let (true, Some(field)) =
+                        (enabled && self.dispatch.clicks.contains(&id), field)
                         && let Some(Handler::Number { on, options, mixed }) = self
                             .nodes
                             .get(&field)
@@ -196,7 +198,10 @@ impl Context {
                 (Queued::Submit, _) => self.resolve_submit(id, enabled, handler, out),
                 // A pointer click already reached the widget as pointer events.
                 (Queued::Click, Handler::Event(map)) => {
-                    if enabled && self.clicks.contains(&id) && !self.pointer_clicks.contains(&id) {
+                    if enabled
+                        && self.dispatch.clicks.contains(&id)
+                        && !self.dispatch.pointer_clicks.contains(&id)
+                    {
                         out.extend(map(crate::UiEvent::Activate));
                     }
                 }
@@ -221,15 +226,17 @@ impl Context {
                 _ => {}
             }
         }
-        self.queued = queued;
+        self.dispatch.queued = queued;
         // A node with a handler has been answered; the rest wait for the
         // declaration that reads them.
         let nodes = &self.nodes;
         let handled = |id: &NodeId| nodes.get(id).is_none_or(|node| node.handler.is_none());
-        self.clicks.retain(handled);
-        self.pointer_clicks.retain(|id| self.clicks.contains(id));
-        self.submitted.retain(handled);
-        self.handlers = Some(boxed);
+        self.dispatch.clicks.retain(handled);
+        self.dispatch
+            .pointer_clicks
+            .retain(|id| self.dispatch.clicks.contains(id));
+        self.dispatch.submitted.retain(handled);
+        self.dispatch.handlers = Some(boxed);
     }
 
     /// Sends what the user changed in the node `id`, through its handler.
@@ -243,18 +250,18 @@ impl Context {
         match handler {
             Handler::Number { on, options, mixed } => {
                 // Only steps commit; typed text waits for Enter or leaving.
-                if let Some(ControlUpdate::Number(steps)) = self.updates.remove(&id)
+                if let Some(ControlUpdate::Number(steps)) = self.dispatch.updates.remove(&id)
                     && enabled
                 {
                     self.commit_number(id, steps, on.as_ref(), options, *mixed, out);
                 }
             }
             Handler::Autocomplete { change, .. } => {
-                if let Some(update) = self.updates.remove(&id)
+                if let Some(update) = self.dispatch.updates.remove(&id)
                     && enabled
                 {
                     if matches!(update, ControlUpdate::Text(_)) {
-                        self.text_typed.insert(id);
+                        self.dispatch.text_typed.insert(id);
                     }
                     change(update, out);
                 }
@@ -263,11 +270,11 @@ impl Context {
             | Handler::Field {
                 change: Some(map), ..
             } => {
-                if let Some(mut update) = self.updates.remove(&id)
+                if let Some(mut update) = self.dispatch.updates.remove(&id)
                     && enabled
                 {
                     if matches!(update, ControlUpdate::Text(_)) {
-                        self.text_typed.insert(id);
+                        self.dispatch.text_typed.insert(id);
                     }
                     // Fingers down and pressure are read when the message is
                     // made, as a declaration would read them.
@@ -278,7 +285,7 @@ impl Context {
                 }
             }
             Handler::Each(each) => {
-                if let Some(update) = self.updates.remove(&id)
+                if let Some(update) = self.dispatch.updates.remove(&id)
                     && enabled
                 {
                     each(update, out);
@@ -298,20 +305,20 @@ impl Context {
     ) {
         match handler {
             Handler::Number { on, options, mixed } => {
-                if enabled && self.submitted.contains(&id) {
+                if enabled && self.dispatch.submitted.contains(&id) {
                     self.commit_number(id, 0.0, on.as_ref(), options, *mixed, out);
                 }
             }
             Handler::Field {
                 submit: Some(message),
                 ..
-            } if enabled && self.submitted.contains(&id) => {
+            } if enabled && self.dispatch.submitted.contains(&id) => {
                 out.push(message.clone());
             }
             Handler::Autocomplete {
                 submit: Some(message),
                 ..
-            } if enabled && self.submitted.contains(&id) => {
+            } if enabled && self.dispatch.submitted.contains(&id) => {
                 out.push(message.clone());
             }
             _ => {}
@@ -411,26 +418,26 @@ impl Context {
     ) -> FrameStats {
         let mut boxed = self.take_slab::<M>();
         let mut frame = core::mem::take(&mut boxed.downcast_mut::<HandlerSlab<M>>().unwrap().frame);
-        self.handlers = Some(boxed);
+        self.dispatch.handlers = Some(boxed);
         self.declare(size, measurer, &mut frame, view);
         let mut boxed = self.take_slab::<M>();
         let slab = boxed.downcast_mut::<HandlerSlab<M>>().unwrap();
         self.store_handlers(slab, &mut frame);
         slab.frame = frame;
-        self.handlers = Some(boxed);
+        self.dispatch.handlers = Some(boxed);
         self.stats
     }
 
     /// Moves what the declaration declared into the slots of the nodes it
     /// went to, and frees the slots of nodes that no longer send anything.
     fn store_handlers<M>(&mut self, slab: &mut HandlerSlab<M>, frame: &mut Vec<Handler<M>>) {
-        for slot in self.freed_handlers.drain(..) {
+        for slot in self.dispatch.freed_handlers.drain(..) {
             slab.slots[slot as usize] = None;
             slab.free.push(slot);
         }
         slab.targets.clear();
         slab.targets.resize(frame.len(), None);
-        for (id, index) in self.handler_moves.drain(..) {
+        for (id, index) in self.dispatch.handler_moves.drain(..) {
             match index {
                 Some(index) => slab.targets[index as usize] = Some(id),
                 None => {
@@ -521,7 +528,7 @@ impl Context {
                 .pointer
                 .captured
                 .filter(|id| self.pointer.hovered == Some(*id)),
-            keyboard: self.keyboard_pressed.map(|(id, _)| id),
+            keyboard: self.input.keyboard_pressed.map(|(id, _)| id),
         }
     }
 

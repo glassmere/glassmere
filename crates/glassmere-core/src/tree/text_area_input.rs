@@ -295,7 +295,7 @@ impl Context {
                 _ => None,
             };
         }
-        match self.updates.get_mut(&id) {
+        match self.dispatch.updates.get_mut(&id) {
             Some(ControlUpdate::TextOps(ops)) => ops.push(op),
             _ => {
                 self.queue_update(id, ControlUpdate::TextOps(vec![op]));
@@ -477,14 +477,14 @@ impl Context {
                 // A bar already showing does not autofocus again. Its query
                 // waits for the declaration, which may change what it holds.
                 if matches!(command, EditorCommand::Find | EditorCommand::Replace) {
-                    self.find_query_wanted = self.find_query(id);
+                    self.input.find_query_wanted = self.find_query(id);
                 }
                 Some(true)
             }
             // Escape in the find bar closes it; focus returns to the text.
             Event::KeyDown {
                 key: Key::Escape, ..
-            } if self.focused_area().is_none() && self.popup.is_none() => {
+            } if self.focused_area().is_none() && self.overlays.popup.is_none() => {
                 let id = self
                     .editor_area()
                     .filter(|id| self.nodes[id].kind == Kind::TextArea)?;
@@ -558,7 +558,7 @@ impl Context {
     }
 
     pub(super) fn focus_find_query(&mut self) {
-        let Some(id) = self.find_query_wanted.take() else {
+        let Some(id) = self.input.find_query_wanted.take() else {
             return;
         };
         if !self.nodes.get(&id).is_some_and(Node::focusable) {
@@ -705,7 +705,7 @@ impl Context {
     pub(super) fn prepare_text_areas(&mut self, ids: &[NodeId], measurer: &mut impl TextMeasurer) {
         for id in ids.iter().copied() {
             // Operations still queued have not reached the document.
-            let queued = self.updates.contains_key(&id);
+            let queued = self.dispatch.updates.contains_key(&id);
             let node = live_mut(&mut self.nodes, id);
             let Control::TextArea {
                 lines,

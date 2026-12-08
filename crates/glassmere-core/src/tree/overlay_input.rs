@@ -107,7 +107,9 @@ impl Context {
     /// When the context next wants to be run without input, on the `set_now` clock.
     pub fn next_wake(&self) -> Option<Duration> {
         let tooltip = [
-            self.hover_since.map(|dwell| (dwell, Dwell::Pointer)),
+            self.overlays
+                .hover_since
+                .map(|dwell| (dwell, Dwell::Pointer)),
             self.focus.since.map(|dwell| (dwell, Dwell::Focus)),
         ]
         .into_iter()
@@ -160,6 +162,7 @@ impl Context {
     fn tooltip_due(&self, id: NodeId, since: Duration, by: Dwell) -> Option<Duration> {
         // It is on show already, or the pointer's is.
         if self
+            .overlays
             .tooltip
             .is_some_and(|(owner, shown)| owner == id || shown == Dwell::Pointer)
         {
@@ -167,6 +170,7 @@ impl Context {
         }
         let delay = self.tooltip_for(id, by)?.delay.unwrap_or(TOOLTIP_DELAY);
         let following = self
+            .overlays
             .tooltip_left
             .is_some_and(|left| since <= left + FOLLOW_WINDOW);
         Some(
@@ -187,14 +191,14 @@ impl Context {
             event,
             Event::PointerDown { .. } | Event::FocusLost | Event::Scroll { .. }
         ) {
-            self.hover_since = None;
+            self.overlays.hover_since = None;
             self.focus.since = None;
             self.hide_tooltip(false);
             return;
         }
         // A key, or the pointer leaving the window, ends the pointer's only.
         if matches!(event, Event::KeyDown { .. } | Event::PointerLeft) {
-            self.hover_since = None;
+            self.overlays.hover_since = None;
             self.hide_pointer_tooltip(false);
             return;
         }
@@ -208,10 +212,11 @@ impl Context {
                 .get(&id)
                 .is_some_and(|node| node.kind == Kind::TextArea)
         });
-        if editor || self.hover_since.map(|(id, _)| id) != self.pointer.hovered {
-            self.hover_since = self.pointer.hovered.map(|id| (id, self.now));
+        if editor || self.overlays.hover_since.map(|(id, _)| id) != self.pointer.hovered {
+            self.overlays.hover_since = self.pointer.hovered.map(|id| (id, self.now));
             if editor
                 || self
+                    .overlays
                     .tooltip
                     .is_some_and(|(owner, _)| Some(owner) != self.pointer.hovered)
             {
@@ -223,9 +228,9 @@ impl Context {
     /// Takes the tooltip off. `left` when it went because its widget was left,
     /// which makes the next tooltip quick.
     fn hide_tooltip(&mut self, left: bool) {
-        if self.tooltip.take().is_some() {
+        if self.overlays.tooltip.take().is_some() {
             if left {
-                self.tooltip_left = Some(self.now);
+                self.overlays.tooltip_left = Some(self.now);
             }
             self.pending |= Dirty::PAINT;
         }
@@ -233,6 +238,7 @@ impl Context {
 
     fn hide_pointer_tooltip(&mut self, left: bool) {
         if self
+            .overlays
             .tooltip
             .is_some_and(|(_, shown)| shown == Dwell::Pointer)
         {
@@ -244,7 +250,11 @@ impl Context {
     /// for the widget that had it.
     pub(super) fn blur_tooltip(&mut self) {
         self.focus.since = None;
-        if self.tooltip.is_some_and(|(_, shown)| shown == Dwell::Focus) {
+        if self
+            .overlays
+            .tooltip
+            .is_some_and(|(_, shown)| shown == Dwell::Focus)
+        {
             self.hide_tooltip(true);
         }
     }
@@ -262,12 +272,17 @@ impl Context {
             return;
         }
         let acted = self
+            .dispatch
             .queued
             .get(queued..)
             .is_some_and(|new| new.iter().any(|(id, _)| Some(*id) == self.focus.current));
         if acted {
             self.focus.since = None;
-            if self.tooltip.is_some_and(|(_, shown)| shown == Dwell::Focus) {
+            if self
+                .overlays
+                .tooltip
+                .is_some_and(|(_, shown)| shown == Dwell::Focus)
+            {
                 self.hide_tooltip(false);
             }
         } else if self.focus.noted != before
@@ -292,7 +307,11 @@ impl Context {
             return false;
         }
         self.focus.since = None;
-        if self.tooltip.is_none_or(|(_, shown)| shown != Dwell::Focus) {
+        if self
+            .overlays
+            .tooltip
+            .is_none_or(|(_, shown)| shown != Dwell::Focus)
+        {
             return false;
         }
         self.hide_tooltip(false);
@@ -308,11 +327,11 @@ impl Context {
                 .map(|(id, _)| id)
         };
         // The pointer's goes first, and replaces one the keyboard brought up.
-        if let Some(id) = due(self, self.hover_since, Dwell::Pointer) {
-            self.tooltip = Some((id, Dwell::Pointer));
+        if let Some(id) = due(self, self.overlays.hover_since, Dwell::Pointer) {
+            self.overlays.tooltip = Some((id, Dwell::Pointer));
             self.focus.since = None;
         } else if let Some(id) = due(self, self.focus.since, Dwell::Focus) {
-            self.tooltip = Some((id, Dwell::Focus));
+            self.overlays.tooltip = Some((id, Dwell::Focus));
         } else {
             return;
         }
@@ -321,11 +340,11 @@ impl Context {
 
     /// Paints the visible tooltip after all content and overlays.
     pub(super) fn paint_tooltip(&mut self, scene: &mut Scene, measurer: &mut impl TextMeasurer) {
-        let Some((owner, by)) = self.tooltip else {
+        let Some((owner, by)) = self.overlays.tooltip else {
             return;
         };
         let Some(node) = self.nodes.get(&owner) else {
-            self.tooltip = None;
+            self.overlays.tooltip = None;
             return;
         };
         let (anchor, rtl, in_editor) = (
@@ -553,7 +572,7 @@ impl Context {
 
     /// Focuses the first control of popovers created by this declaration.
     pub(super) fn focus_new_popovers(&mut self) {
-        for popover in core::mem::take(&mut self.new_popovers) {
+        for popover in core::mem::take(&mut self.overlays.new_popovers) {
             if !self.nodes.contains_key(&popover) {
                 continue;
             }

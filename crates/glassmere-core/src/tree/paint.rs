@@ -359,7 +359,8 @@ impl Context {
         let theme = &self.theme;
         // A menu is held down while its dropdown is open.
         let pressed = self.pressed(id)
-            || (node.kind == Kind::MenuButton && self.popup.is_some_and(|popup| popup.owner == id));
+            || (node.kind == Kind::MenuButton
+                && self.overlays.popup.is_some_and(|popup| popup.owner == id));
         let hovered = self.pointer.hovered == Some(id);
         let focused = self.focus.current == Some(id);
         let mut background = node
@@ -1514,10 +1515,11 @@ impl Context {
     fn popup_anchor(&self, node: &Node) -> Option<Point> {
         (node.kind == Kind::Popup)
             .then(|| {
-                self.popup_parents
+                self.overlays
+                    .popup_parents
                     .iter()
                     .copied()
-                    .chain(self.popup)
+                    .chain(self.overlays.popup)
                     .find(|popup| Some(popup.owner) == node.parent)
                     .and_then(|popup| popup.anchor)
             })

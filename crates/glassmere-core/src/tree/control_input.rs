@@ -30,7 +30,7 @@ impl Context {
     /// Drops the composition of every editor but `keep`, and of `keep` too
     /// when it can no longer take a commit.
     pub(super) fn cancel_compositions_except(&mut self, keep: Option<NodeId>) {
-        if self.may_pan {
+        if self.touch.may_pan {
             return;
         }
         let mut changed = Vec::new();
@@ -100,8 +100,8 @@ impl Context {
             );
             self.queue_update(id, ControlUpdate::Text(text));
             if suggests {
-                self.popup_parents.clear();
-                self.popup = Some(PopupState {
+                self.overlays.popup_parents.clear();
+                self.overlays.popup = Some(PopupState {
                     owner: id,
                     highlighted: usize::MAX,
                     reveal_highlight: false,
@@ -245,6 +245,7 @@ impl Context {
         // A word or paragraph taken by a double or triple press stays selected
         // while the pointer moves; the selection grows from it by character.
         let taken = self
+            .input
             .taken_range
             .as_ref()
             .filter(|(taken, _)| extend && *taken == id)
@@ -295,7 +296,7 @@ impl Context {
             },
         );
         // Kept while the press is held, for the drag that may follow.
-        self.taken_range = Some((id, range));
+        self.input.taken_range = Some((id, range));
         // The end of a word that ends a wrapped line stays on that line, so
         // Home, End and Shift + Up and Down start from where the word is. The
         // range is empty only in text of nothing but line breaks, which has no
@@ -342,7 +343,7 @@ impl Context {
             self.invalidate_paint(old);
         }
         self.focus.current = Some(id);
-        self.keyboard_pressed = None;
+        self.input.keyboard_pressed = None;
         self.cancel_compositions_except(Some(id));
         self.pending |= Dirty::ACCESSIBILITY;
         self.invalidate_paint(id);
@@ -364,7 +365,11 @@ impl Context {
 
     /// The open menus, outermost first.
     pub(super) fn popup_levels(&self) -> impl Iterator<Item = PopupState> + '_ {
-        self.popup_parents.iter().copied().chain(self.popup)
+        self.overlays
+            .popup_parents
+            .iter()
+            .copied()
+            .chain(self.overlays.popup)
     }
 
     /// The open popup `owner` owns, at whatever depth.
@@ -467,8 +472,12 @@ impl Context {
             return false;
         }
         let mut changed = false;
-        while self.popup.is_some_and(|popup| popup.owner != owner) {
-            self.popup = self.popup_parents.pop();
+        while self
+            .overlays
+            .popup
+            .is_some_and(|popup| popup.owner != owner)
+        {
+            self.overlays.popup = self.overlays.popup_parents.pop();
             changed = true;
         }
         if changed {
@@ -482,10 +491,10 @@ impl Context {
     /// Closes the innermost menu: a submenu gives the keyboard back to the
     /// menu it opened from, and the outermost closes the popup.
     fn close_submenu(&mut self) -> bool {
-        let Some(parent) = self.popup_parents.pop() else {
+        let Some(parent) = self.overlays.popup_parents.pop() else {
             return self.close_popup();
         };
-        self.popup = Some(parent);
+        self.overlays.popup = Some(parent);
         self.invalidate_paint(parent.owner);
         self.pending |= Dirty::PAINT | Dirty::ACCESSIBILITY;
         self.view_stale = true;
@@ -493,10 +502,10 @@ impl Context {
     }
 
     pub(super) fn close_popup(&mut self) -> bool {
-        self.menu_dwell = None;
-        let innermost = self.popup.take();
+        self.overlays.menu_dwell = None;
+        let innermost = self.overlays.popup.take();
         // Focus goes back to where the outermost menu took it from.
-        let Some(popup) = self.popup_parents.drain(..).next().or(innermost) else {
+        let Some(popup) = self.overlays.popup_parents.drain(..).next().or(innermost) else {
             return false;
         };
         if self.nodes.get(&popup.owner).is_some_and(Node::focusable) {
@@ -515,7 +524,7 @@ impl Context {
     }
 
     pub(super) fn open_popup_at(&mut self, owner: NodeId, anchor: Option<Point>) -> bool {
-        self.menu_dwell = None;
+        self.overlays.menu_dwell = None;
         let Some(node) = self.nodes.get(&owner).filter(|node| node.enabled) else {
             return false;
         };
@@ -545,10 +554,10 @@ impl Context {
             .filter(|(parent, _)| self.is_submenu(owner) && self.popup_of(*parent).is_some())
         {
             self.close_levels_below(parent);
-            let mut outer = self.popup.take().expect("the parent menu is open");
+            let mut outer = self.overlays.popup.take().expect("the parent menu is open");
             outer.highlighted = index;
-            self.popup_parents.push(outer);
-            self.popup = Some(PopupState {
+            self.overlays.popup_parents.push(outer);
+            self.overlays.popup = Some(PopupState {
                 owner,
                 highlighted,
                 reveal_highlight: true,
@@ -562,7 +571,7 @@ impl Context {
         }
         let return_focus = self.focus.current;
         self.close_popup();
-        self.popup = Some(PopupState {
+        self.overlays.popup = Some(PopupState {
             owner,
             highlighted,
             reveal_highlight: !calendar,
@@ -708,7 +717,7 @@ impl Context {
         if !numeric {
             return false;
         }
-        let queued = match self.updates.get(&id) {
+        let queued = match self.dispatch.updates.get(&id) {
             Some(ControlUpdate::Number(queued)) => *queued,
             _ => 0.0,
         };
@@ -804,7 +813,7 @@ impl Context {
                 let siblings = self.nodes[&node.parent.unwrap()].children.clone();
                 for sibling in siblings {
                     if self.nodes[&sibling].kind == Kind::Radio {
-                        self.clicks.remove(&sibling);
+                        self.dispatch.clicks.remove(&sibling);
                     }
                 }
                 self.queue_click(id);
@@ -820,9 +829,9 @@ impl Context {
     }
 
     fn popup_key(&mut self, key: Key) -> Option<bool> {
-        let popup = self.popup?;
+        let popup = self.overlays.popup?;
         // The keyboard has the menu now, wherever the pointer rests.
-        self.menu_dwell = None;
+        self.overlays.menu_dwell = None;
         if self.nodes.get(&popup.owner).is_some_and(Node::free_popup) {
             return self.widget_popup_key(popup.owner, key);
         }
@@ -849,7 +858,7 @@ impl Context {
                 _ => return None,
             }
         }
-        let popup = self.popup?;
+        let popup = self.overlays.popup?;
         // The arrow that points the reading way opens the submenu of the
         // highlighted row, and the other one goes back out of a submenu. Where
         // there is neither, a menu bar moves to its next or previous menu.
@@ -866,7 +875,7 @@ impl Context {
                 if let Some(row) = row {
                     return Some(self.open_popup(row));
                 }
-            } else if !self.popup_parents.is_empty() {
+            } else if !self.overlays.popup_parents.is_empty() {
                 return Some(self.close_submenu());
             }
             return self.step_menu_bar(inward);
@@ -898,8 +907,8 @@ impl Context {
                     (Key::ArrowUp, Some(current)) => (current + enabled.len() - 1) % enabled.len(),
                     (_, Some(current)) => (current + 1) % enabled.len(),
                 };
-                self.popup.as_mut().unwrap().highlighted = enabled[index];
-                self.popup.as_mut().unwrap().reveal_highlight = true;
+                self.overlays.popup.as_mut().unwrap().highlighted = enabled[index];
+                self.overlays.popup.as_mut().unwrap().reveal_highlight = true;
                 self.invalidate_paint(popup.owner);
                 Some(true)
             }
@@ -963,7 +972,7 @@ impl Context {
         // the rows waits for nothing.
         if self.popup_levels().next().is_none() {
             // No menu is open, so the pointer is on no row of one.
-            self.menu_dwell = None;
+            self.overlays.menu_dwell = None;
         } else {
             match self
                 .hit_test(position)
@@ -972,7 +981,7 @@ impl Context {
                     self.popup_of(*owner).is_some() && self.popup_of(*id).is_none()
                 }) {
                 Some((id, (owner, index))) => self.hover_menu_row(id, owner, index),
-                None => self.menu_dwell = None,
+                None => self.overlays.menu_dwell = None,
             }
         }
         None
@@ -982,7 +991,7 @@ impl Context {
     /// divider, slider or text field under the pointer. `shift` extends a
     /// text selection.
     fn control_pointer_down(&mut self, shift: bool) -> Option<bool> {
-        self.taken_range = None;
+        self.input.taken_range = None;
         let position = self.pointer.position?;
         let target = self
             .hit_test(position)
@@ -1017,11 +1026,12 @@ impl Context {
                 self.pointer.captured = Some(id);
                 if kind == Kind::Slider {
                     self.slider_pointer(id, position);
-                } else if self.nodes[&id].editor.is_some() && self.press_count >= 2 && !shift {
+                } else if self.nodes[&id].editor.is_some() && self.input.press_count >= 2 && !shift
+                {
                     // Two presses in a row take the word under the
                     // pointer, three its paragraph. A press with
                     // Shift extends the selection whatever its count.
-                    self.select_around(id, position, self.press_count >= 3);
+                    self.select_around(id, position, self.input.press_count >= 3);
                 } else {
                     self.editor_pointer(id, position, shift);
                 }

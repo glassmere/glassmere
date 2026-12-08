@@ -175,14 +175,6 @@ pub struct Context {
     next_id: u64,
     /// Which node has the keyboard, and how it got there.
     focus: focus_state::FocusState,
-    /// The word or paragraph a double or triple press took in a selectable
-    /// label, as a byte range of its text, while that press is held.
-    taken_range: Option<(NodeId, core::ops::Range<usize>)>,
-    keyboard_pressed: Option<(NodeId, Key)>,
-    clicks: HashSet<NodeId>,
-    /// The clicks a pointer made, as opposed to keys or assistive
-    /// technology: a widget that hears pointer events gets no `Activate` for them.
-    pointer_clicks: HashSet<NodeId>,
     pending: Dirty,
     scene: Scene,
     /// The number of the last scene assembly begun, which paint chunks
@@ -226,14 +218,7 @@ pub struct Context {
     reveal_tabs: Vec<NodeId>,
     pending_damage: Vec<Rect>,
     damage: Vec<Rect>,
-    updates: HashMap<NodeId, ControlUpdate>,
     bindings: HashMap<String, Option<Shortcut>>,
-    /// Event areas of the last declaration, and what has reached each of them
-    /// since. Both are empty in a view that declares none, and the dispatch
-    /// then costs a lookup.
-    areas: HashMap<NodeId, crate::EventArea>,
-    /// A cell because `Ui` holds the context by a shared reference.
-    pending_area_events: core::cell::RefCell<HashMap<NodeId, Vec<crate::UiEvent>>>,
     /// Nodes that contain something with input waiting, so that a memoized
     /// container above it declares again. Rebuilt for each declaration.
     awaiting: HashSet<NodeId>,
@@ -252,27 +237,8 @@ pub struct Context {
     /// Emptied lists of node ids, which placing the children of a node copies
     /// them into.
     id_spare: Vec<Vec<NodeId>>,
-    submitted: HashSet<NodeId>,
-    pub(crate) popup: Option<PopupState>,
-    /// The menus the open popup is a submenu of, outermost first. `popup`
-    /// is the innermost, which has the keyboard. Empty whenever `popup` is
-    /// none.
-    pub(crate) popup_parents: Vec<PopupState>,
-    /// The row of an open menu the pointer is resting on, which opens a
-    /// submenu or closes the open one when the wait is over.
-    menu_dwell: Option<submenu_hover::MenuDwell>,
     /// Where the pointer is, what it is over and holds, and its drags.
     pointer: pointer::PointerState,
-    /// Source of a drag the host handed to the operating system.
-    exported_drag: Option<NodeId>,
-    /// Whether the events being handled are a contact's, which may yet turn
-    /// out to be a pan and no tap.
-    touching: bool,
-    /// A contact has just touched down: its press leaves the text being
-    /// composed alone, since it may yet pan.
-    may_pan: bool,
-    /// The node whose scrollbar the pointer is on, drawn wider.
-    bar_hovered: Option<NodeId>,
     /// What `Effects::copy` left for the host, what `Effects::paste` asked
     /// for, and what the host last read back.
     clip_out: Option<crate::Clip>,
@@ -345,20 +311,6 @@ pub struct Context {
     hot_state: Option<String>,
     diagnostic: diagnostics::DiagnosticState,
     toast: toasts::ToastState,
-    touches: HashMap<u64, touch_input::Touch>,
-    /// When and where the last tap ended, for telling a double tap.
-    last_tap: Option<(Duration, Point)>,
-    /// The last press of the pointer, for counting a double and a triple
-    /// click.
-    last_press: Option<press_count::Press>,
-    /// Which press of a quick row the press being handled is (1, 2 or 3).
-    /// Set only while `Context::event` hands a press on, and 1 at every other
-    /// time, so that a press reaching `handle_event` another way (touch) is
-    /// always a single one.
-    press_count: u8,
-    fling: Option<touch_input::Fling>,
-    /// When a selection drag held outside an editor last scrolled it.
-    edge_scroll_at: Option<Duration>,
     pub(crate) messages: Option<Box<dyn crate::Messages>>,
     pub(crate) format: Option<Box<dyn crate::LocaleFormat>>,
     pub(crate) missing_messages: core::cell::RefCell<Vec<String>>,
@@ -367,27 +319,12 @@ pub struct Context {
     style_warnings: Vec<String>,
     state_graph: Vec<crate::GraphNode>,
     now: Duration,
-    hover_since: Option<(NodeId, Duration)>,
-    /// The tooltip on show, and what brought it.
-    tooltip: Option<(NodeId, overlay_input::Dwell)>,
-    /// When a tooltip last went because its widget was left.
-    tooltip_left: Option<Duration>,
-    new_popovers: Vec<NodeId>,
-    /// The find bar's query, to focus and select at the next declaration.
-    find_query_wanted: Option<NodeId>,
     reduced_motion: bool,
     high_contrast: bool,
     resizing: bool,
     animating_nodes: Vec<NodeId>,
     ghosts: Vec<animation_state::Ghost>,
     progress_memo: Option<animation_state::ProgressMemo>,
-    /// The handler slab of the `App` driving this context, typed by its
-    /// message; `None` before an `App` has declared.
-    handlers: Option<Box<dyn core::any::Any>>,
-    /// What reconcile did to handlers, for the typed code to apply: the
-    /// declared handler each node now has, and the slots of removed nodes.
-    handler_moves: Vec<(NodeId, Option<u32>)>,
-    freed_handlers: Vec<u32>,
     /// Pending filters each grid declared, read by the next batch.
     grid_filters: core::cell::RefCell<Vec<(NodeId, crate::collection::FilterNote)>>,
     /// The filter delays of grids, by the node of their rows.
@@ -397,8 +334,6 @@ pub struct Context {
     grid_nodes: core::cell::RefCell<HashMap<NodeId, crate::collection::GridNode>>,
     /// Collection input a declaration queued for the next batch.
     grid_pending: core::cell::RefCell<Vec<(NodeId, crate::collection::CollectionInput)>>,
-    /// Nodes whose text the user edited in the batch being resolved.
-    text_typed: HashSet<NodeId>,
     /// The selection a message-form collection last scrolled into view.
     revealed: core::cell::RefCell<HashMap<NodeId, (Option<crate::ItemId>, u32)>>,
     /// The top row of each message-form list, kept in place across a reorder.
@@ -406,9 +341,6 @@ pub struct Context {
     /// The selection each message-form collection last reported as lost, so
     /// an application that keeps it is told once, not every batch.
     lost_selections: core::cell::RefCell<HashMap<NodeId, crate::ItemId>>,
-    /// Activations, edits and submissions in the order they arrived, beside
-    /// the per-kind maps.
-    queued: Vec<(NodeId, Queued)>,
     /// Elements whose hover or focus the view read before their node existed.
     observed_new: core::cell::RefCell<Vec<u32>>,
     /// Elements declared with a text source this frame, with the version of
@@ -449,6 +381,114 @@ pub struct Context {
     /// What widgets keep on their nodes between declarations, see
     /// [`InputCx::set_state`].
     widget_states: HashMap<NodeId, Box<dyn core::any::Any>>,
+    dispatch: Dispatch,
+    pub(crate) overlays: Overlays,
+    input: InputState,
+    touch: TouchState,
+}
+
+/// What nodes send: the handler slab of the application, and what has reached
+/// the nodes since the last batch.
+#[derive(Default)]
+struct Dispatch {
+    /// The handler slab of the `App` driving this context, typed by its
+    /// message; `None` before an `App` has declared.
+    handlers: Option<Box<dyn core::any::Any>>,
+    /// What reconcile did to handlers, for the typed code to apply: the
+    /// declared handler each node now has, and the slots of removed nodes.
+    handler_moves: Vec<(NodeId, Option<u32>)>,
+    freed_handlers: Vec<u32>,
+    clicks: HashSet<NodeId>,
+    /// The clicks a pointer made, as opposed to keys or assistive
+    /// technology: a widget that hears pointer events gets no `Activate` for them.
+    pointer_clicks: HashSet<NodeId>,
+    submitted: HashSet<NodeId>,
+    updates: HashMap<NodeId, ControlUpdate>,
+    /// Activations, edits and submissions in the order they arrived, beside
+    /// the per-kind maps.
+    queued: Vec<(NodeId, Queued)>,
+    /// Nodes whose text the user edited in the batch being resolved.
+    text_typed: HashSet<NodeId>,
+    /// Event areas of the last declaration, and what has reached each of them
+    /// since. Both are empty in a view that declares none, and the dispatch
+    /// then costs a lookup.
+    areas: HashMap<NodeId, crate::EventArea>,
+    /// A cell because `Ui` holds the context by a shared reference.
+    pending_area_events: core::cell::RefCell<HashMap<NodeId, Vec<crate::UiEvent>>>,
+}
+
+/// The popup menus, popovers and tooltips on show or about to be.
+#[derive(Default)]
+pub(crate) struct Overlays {
+    pub(crate) popup: Option<PopupState>,
+    /// The menus the open popup is a submenu of, outermost first. `popup`
+    /// is the innermost, which has the keyboard. Empty whenever `popup` is
+    /// none.
+    pub(crate) popup_parents: Vec<PopupState>,
+    /// The row of an open menu the pointer is resting on, which opens a
+    /// submenu or closes the open one when the wait is over.
+    menu_dwell: Option<submenu_hover::MenuDwell>,
+    new_popovers: Vec<NodeId>,
+    hover_since: Option<(NodeId, Duration)>,
+    /// The tooltip on show, and what brought it.
+    tooltip: Option<(NodeId, overlay_input::Dwell)>,
+    /// When a tooltip last went because its widget was left.
+    tooltip_left: Option<Duration>,
+}
+
+/// What keys and presses leave between events, apart from the focus, the
+/// pointer and touch contacts.
+struct InputState {
+    /// The word or paragraph a double or triple press took in a selectable
+    /// label, as a byte range of its text, while that press is held.
+    taken_range: Option<(NodeId, core::ops::Range<usize>)>,
+    keyboard_pressed: Option<(NodeId, Key)>,
+    /// The last press of the pointer, for counting a double and a triple
+    /// click.
+    last_press: Option<press_count::Press>,
+    /// Which press of a quick row the press being handled is (1, 2 or 3).
+    /// Set only while `Context::event` hands a press on, and 1 at every other
+    /// time, so that a press reaching `handle_event` another way (touch) is
+    /// always a single one.
+    press_count: u8,
+    /// Source of a drag the host handed to the operating system.
+    exported_drag: Option<NodeId>,
+    /// The node whose scrollbar the pointer is on, drawn wider.
+    bar_hovered: Option<NodeId>,
+    /// When a selection drag held outside an editor last scrolled it.
+    edge_scroll_at: Option<Duration>,
+    /// The find bar's query, to focus and select at the next declaration.
+    find_query_wanted: Option<NodeId>,
+}
+
+impl Default for InputState {
+    fn default() -> Self {
+        Self {
+            taken_range: None,
+            keyboard_pressed: None,
+            last_press: None,
+            press_count: 1,
+            exported_drag: None,
+            bar_hovered: None,
+            edge_scroll_at: None,
+            find_query_wanted: None,
+        }
+    }
+}
+
+/// The contacts of a touch screen and what they are turning into.
+#[derive(Default)]
+struct TouchState {
+    /// Whether the events being handled are a contact's, which may yet turn
+    /// out to be a pan and no tap.
+    touching: bool,
+    /// A contact has just touched down: its press leaves the text being
+    /// composed alone, since it may yet pan.
+    may_pan: bool,
+    touches: HashMap<u64, touch_input::Touch>,
+    /// When and where the last tap ended, for telling a double tap.
+    last_tap: Option<(Duration, Point)>,
+    fling: Option<touch_input::Fling>,
 }
 
 /// What reached a node, in the order of `Context::queued`.

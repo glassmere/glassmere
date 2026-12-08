@@ -16,7 +16,7 @@ impl Context {
             return false;
         }
         let focus = matches!(action, Action::Focus);
-        let queued = self.queued.len();
+        let queued = self.dispatch.queued.len();
         let handled = self.handle_action(target, action);
         self.note_focus();
         // Focus only repaints unless the view observed it.
@@ -46,7 +46,7 @@ impl Context {
                 }
                 self.focus.current = Some(target);
                 self.invalidate_paint(target);
-                self.keyboard_pressed = None;
+                self.input.keyboard_pressed = None;
                 self.scroll_into_view(target);
                 self.pending |= Dirty::PAINT | Dirty::ACCESSIBILITY;
                 true

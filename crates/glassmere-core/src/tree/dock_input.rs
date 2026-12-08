@@ -263,7 +263,7 @@ impl Context {
                 drag.target = target;
                 self.pointer.position = Some(*point);
                 self.pointer.captured = None;
-                self.keyboard_pressed = None;
+                self.input.keyboard_pressed = None;
                 self.overlay_damage();
                 Some(true)
             }

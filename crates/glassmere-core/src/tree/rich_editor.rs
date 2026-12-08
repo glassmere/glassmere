@@ -287,7 +287,7 @@ impl Context {
                 _ => None,
             };
         }
-        match self.updates.get_mut(&id) {
+        match self.dispatch.updates.get_mut(&id) {
             Some(ControlUpdate::RichOps(ops)) => ops.push(op),
             _ => {
                 self.queue_update(id, ControlUpdate::RichOps(vec![op]));
@@ -722,7 +722,7 @@ impl Context {
     ) {
         for id in ids.iter().copied() {
             // Operations still queued have not reached the document.
-            let queued = self.updates.contains_key(&id);
+            let queued = self.dispatch.updates.contains_key(&id);
             let node = live_mut(&mut self.nodes, id);
             let Control::RichEditor {
                 blocks,

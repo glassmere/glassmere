@@ -20,8 +20,8 @@ impl Context {
         // no handler is kept.
         let mut handlers = Vec::new();
         self.declare(size, measurer, &mut handlers, view);
-        self.handler_moves.clear();
-        self.freed_handlers.clear();
+        self.dispatch.handler_moves.clear();
+        self.dispatch.freed_handlers.clear();
         self.note_batch(true, 0)
     }
 
@@ -43,10 +43,10 @@ impl Context {
         self.preparing.epoch += 1;
         let declare_started = Instant::now();
         let declare_span = tracing::trace_span!("glassmere.declare").entered();
-        let mut clicks = core::mem::take(&mut self.clicks);
-        let mut updates = core::mem::take(&mut self.updates);
+        let mut clicks = core::mem::take(&mut self.dispatch.clicks);
+        let mut updates = core::mem::take(&mut self.dispatch.updates);
         // A submit is only ever a handler's: nothing declared reads one.
-        self.submitted.clear();
+        self.dispatch.submitted.clear();
         let mut warnings = core::mem::take(&mut self.style_warnings);
         let mut observed = None;
         let mut redraw = false;
@@ -137,7 +137,7 @@ impl Context {
     fn begin_declaration(&mut self) {
         // What reached the nodes is in the maps the declaration reads, or
         // was resolved into messages already.
-        self.queued.clear();
+        self.dispatch.queued.clear();
         self.observed_new.borrow_mut().clear();
         self.bound_new.borrow_mut().clear();
         self.view_stale = false;
@@ -286,7 +286,7 @@ impl Context {
             caption(Control::MaximizeButton),
             caption(Control::CloseButton),
         ];
-        self.areas = self
+        self.dispatch.areas = self
             .nodes
             .iter()
             .filter_map(|(id, node)| match node.control {
@@ -301,9 +301,10 @@ impl Context {
             })
             .filter(|(id, _)| self.attached(*id))
             .collect();
-        self.pending_area_events
+        self.dispatch
+            .pending_area_events
             .borrow_mut()
-            .retain(|id, _| self.areas.contains_key(id));
+            .retain(|id, _| self.dispatch.areas.contains_key(id));
         self.repair_interaction();
         self.enforce_modal();
         self.focus_new_popovers();
@@ -584,7 +585,7 @@ impl Context {
                 }
             };
             if handler.is_some() || self.nodes[&id].handler.is_some() {
-                self.handler_moves.push((id, handler));
+                self.dispatch.handler_moves.push((id, handler));
             }
             if !kept {
                 self.reconcile(id, grandchildren, measurer);
@@ -913,7 +914,7 @@ impl Context {
         if node.tooltip != element.tooltip {
             self.pending |= Dirty::ACCESSIBILITY;
             // The bubble on show is drawn from it.
-            if self.tooltip.is_some_and(|(owner, _)| owner == id) {
+            if self.overlays.tooltip.is_some_and(|(owner, _)| owner == id) {
                 self.pending |= Dirty::PAINT;
             }
         }
@@ -1053,7 +1054,7 @@ impl Context {
                 }
             )
         {
-            self.new_popovers.push(id);
+            self.overlays.new_popovers.push(id);
         }
         self.attach_bound(id, element.seq);
         self.stats.created += 1;
@@ -1127,11 +1128,12 @@ impl Context {
         }
         let node = self.nodes.remove(&id).unwrap();
         if self
+            .input
             .taken_range
             .as_ref()
             .is_some_and(|(taken, _)| *taken == id)
         {
-            self.taken_range = None;
+            self.input.taken_range = None;
         }
         self.z_count -= usize::from(node.style.z_index != 0);
         if node.kind == Kind::Popover {
@@ -1185,12 +1187,12 @@ impl Context {
         }
         self.layout.remove(node.layout_id).expect(TAFFY_NODE);
         if let Some(slot) = node.handler {
-            self.freed_handlers.push(slot);
+            self.dispatch.freed_handlers.push(slot);
         }
-        self.clicks.remove(&id);
-        self.updates.remove(&id);
+        self.dispatch.clicks.remove(&id);
+        self.dispatch.updates.remove(&id);
         self.widget_states.remove(&id);
-        self.submitted.remove(&id);
+        self.dispatch.submitted.remove(&id);
         self.stats.removed += 1;
         self.pending |= Dirty::TREE | Dirty::LAYOUT | Dirty::PAINT | Dirty::ACCESSIBILITY;
     }
@@ -1206,8 +1208,10 @@ impl Context {
                     .is_some_and(|node| node.enabled)
         });
         if let Some(depth) = gone {
-            self.popup = (depth > 0).then(|| self.popup_parents[depth - 1]);
-            self.popup_parents.truncate(depth.saturating_sub(1));
+            self.overlays.popup = (depth > 0).then(|| self.overlays.popup_parents[depth - 1]);
+            self.overlays
+                .popup_parents
+                .truncate(depth.saturating_sub(1));
         }
         let valid = |this: &Self, id: NodeId| {
             this.attached(id) && this.nodes.get(&id).is_some_and(Node::focusable)
@@ -1229,14 +1233,15 @@ impl Context {
             !self.attached(id) || !self.nodes.get(&id).is_some_and(Node::takes_pointer)
         }) {
             self.pointer.captured = None;
-            self.taken_range = None;
+            self.input.taken_range = None;
             self.pending |= Dirty::PAINT;
         }
         if self
+            .input
             .keyboard_pressed
             .is_some_and(|(id, _)| !valid(self, id))
         {
-            self.keyboard_pressed = None;
+            self.input.keyboard_pressed = None;
             self.pending |= Dirty::PAINT;
         }
         if let Some(target) = restored {

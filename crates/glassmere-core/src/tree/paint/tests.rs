@@ -57,8 +57,8 @@ impl Context {
         let clip = if matches!(node.kind, Kind::Popup | Kind::Popover) {
             place_popup_reference(
                 node,
-                &self.popup_parents,
-                self.popup,
+                &self.overlays.popup_parents,
+                self.overlays.popup,
                 beside,
                 viewport,
                 origin,
