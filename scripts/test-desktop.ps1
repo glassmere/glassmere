@@ -27,7 +27,10 @@ function Start-Probe([string]$Arguments) {
     $info.RedirectStandardOutput = $true
     $info.RedirectStandardError = $true
     $info.EnvironmentVariables.Remove('GLASSMERE_MEMORY_TRACE')
-    [System.Diagnostics.Process]::Start($info)
+    $process = [System.Diagnostics.Process]::Start($info)
+    # Both streams are read from the start, so that a probe that writes more
+    # than a pipe holds cannot stall.
+    @($process, $process.StandardOutput.ReadToEndAsync(), $process.StandardError.ReadToEndAsync())
 }
 
 function Close-Probe([System.Diagnostics.Process]$Process) {
@@ -38,11 +41,11 @@ function Close-Probe([System.Diagnostics.Process]$Process) {
     $Process.Dispose()
 }
 
-$wakeProbe = Start-Probe '--smoke'
+$wakeProbe, $wakeOutput, $wakeErrors = Start-Probe '--smoke'
 try {
     if (-not $wakeProbe.WaitForExit(20000)) { throw 'Worker wakeup smoke test timed out' }
-    $output = $wakeProbe.StandardOutput.ReadToEnd()
-    $errors = $wakeProbe.StandardError.ReadToEnd()
+    $output = $wakeOutput.Result
+    $errors = $wakeErrors.Result
     if ($wakeProbe.ExitCode -ne 0 -or $output -notmatch 'WAKE_SMOKE_OK' -or $output -notmatch 'WAKE_UPDATE 0' -or $output -notmatch 'WAKE_CLOSED_OK') {
         throw "Worker wakeup failed: $output $errors"
     }
@@ -70,7 +73,7 @@ function Invoke-Element($Element) {
     ([System.Windows.Automation.InvokePattern]$pattern).Invoke()
 }
 
-$accessibilityProbe = Start-Probe ''
+$accessibilityProbe, $null, $null = Start-Probe ''
 try {
     $processCondition = New-Object System.Windows.Automation.PropertyCondition -ArgumentList @(
         [System.Windows.Automation.AutomationElement]::ProcessIdProperty, [int]$accessibilityProbe.Id)
