@@ -167,6 +167,10 @@ const DRAG_SLOP: f32 = 6.0;
 /// framework diagnostics. `Context::run` declares a view into it, `event` and
 /// `action` feed it input, and `scene` hands what to draw to a renderer.
 /// A host keeps one `Context` per window.
+///
+/// A panic that unwinds out of a `Context`, from a handler or a view it was
+/// running, leaves it half updated and without its handlers: a host that
+/// catches one drops that context and makes another, and does not go on with it.
 pub struct Context {
     nodes: crate::collections::FastMap<NodeId, Node>,
     layout: taffy::TaffyTree<Measurement>,
