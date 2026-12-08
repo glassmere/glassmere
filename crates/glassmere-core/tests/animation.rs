@@ -8,7 +8,7 @@ use glassmere_core::{
 use glassmere_core::{Button, Label};
 use glassmere_scene::{Affine, Color, Point, Primitive, Rect, Size};
 use std::time::Duration;
-use support::{Driven, act};
+use support::{Driven, act, bounds};
 
 const ROOT: Size = Size::new(500.0, 400.0);
 const RED: Color = Color(200, 0, 0, 255);
@@ -17,10 +17,6 @@ const BLUE: Color = Color(0, 0, 200, 255);
 fn frame_at(context: &mut Context, milliseconds: u64, view: impl FnOnce(&mut Ui<'_>)) {
     context.set_now(Duration::from_millis(milliseconds));
     context.run(ROOT, &mut MonospaceMeasurer, view);
-}
-
-fn bounds(context: &Context, path: &[&str]) -> Rect {
-    context.node(context.find(path).unwrap()).unwrap().bounds
 }
 
 /// The layer whose bounds equal `rect`, as (opacity, transform).

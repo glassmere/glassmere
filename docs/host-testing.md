@@ -17,6 +17,8 @@ cargo build -p glassmere-examples --examples
 ./scripts/test-controls.ps1 -Executable target/debug/examples/controls.exe
 ```
 
+The scripts take over the desktop they run on: the drag, title bar and touch scripts use the real pointer and touch input, and the others move focus. Run them on a spare desktop or a virtual machine, not where you are working. A script fails when it cannot make a check; the drag and touch scripts take `-AllowSkip` to print `SKIP` and end with exit code 0 instead when another window covers the point they would touch.
+
 ## Release checklist
 
 Run these on each platform before tagging a release, and note anything new in [limitations](limitations.md). Use a release build: `cargo build -p glassmere-examples --examples --release --features platform`.

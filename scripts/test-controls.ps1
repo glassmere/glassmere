@@ -2,6 +2,7 @@ param([string]$Executable = 'target/release/examples/controls.exe', [switch]$Scr
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
+. (Join-Path $(if ($PSScriptRoot) { $PSScriptRoot } else { 'scripts' }) 'uia.ps1')
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
@@ -25,9 +26,6 @@ function Wait-Element($Root, [string]$Name) {
     $Root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) |
         ForEach-Object { Write-Information "Child: $($_.Current.Name) $($_.Current.ControlType.ProgrammaticName)" -InformationAction Continue }
     throw "Accessible element not found: $Name"
-}
-function Invoke-Element($Element) {
-    ([System.Windows.Automation.InvokePattern]$Element.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)).Invoke()
 }
 function Focus-Element($Element) {
     for ($attempt = 0; $attempt -lt 30; $attempt++) {
@@ -81,6 +79,10 @@ $info.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden
 $info.RedirectStandardOutput = $true
 $info.RedirectStandardError = $true
 $probe = [System.Diagnostics.Process]::Start($info)
+# Both streams are read from the start, so that an example that writes more
+# than a pipe holds cannot stall.
+$null = $probe.StandardOutput.ReadToEndAsync()
+$errors = $probe.StandardError.ReadToEndAsync()
 try {
     $processCondition = New-Object System.Windows.Automation.PropertyCondition -ArgumentList @(
         [System.Windows.Automation.AutomationElement]::ProcessIdProperty, [int]$probe.Id)
@@ -148,7 +150,7 @@ try {
     Write-Output 'PASS: native text ValuePattern, stable identity, checkbox TogglePattern, radio SelectionItemPattern, slider RangeValuePattern, combo expansion/selection, menus and disabled states'
 } finally {
     if (-not $probe.HasExited) { $null = $probe.CloseMainWindow(); if (-not $probe.WaitForExit(5000)) { $probe.Kill() } }
-    $errors = $probe.StandardError.ReadToEnd()
-    if ($errors) { Write-Output $errors }
+    $text = $errors.Result
+    if ($text) { Write-Output $text }
     $probe.Dispose()
 }

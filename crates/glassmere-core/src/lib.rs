@@ -45,6 +45,8 @@ mod style;
 mod stylesheet;
 #[cfg(feature = "std")]
 mod task;
+#[cfg(test)]
+mod testing_rng;
 mod text_area;
 mod theme;
 mod toast;

@@ -125,6 +125,7 @@ fn controls_without_a_name_are_reported_and_tooltips_or_labels_fix_them() {
     context.set_diagnostics(true);
     frame(&mut context, |ui| {
         ui.keyed("empty", |ui| ui.button(""));
+        ui.keyed("link", |ui| ui.link(""));
         ui.keyed("symbol", |ui| ui.button("→"));
         ui.keyed("described", |ui| ui.button("→"));
         ui.tooltip("Next page");
@@ -156,6 +157,7 @@ fn controls_without_a_name_are_reported_and_tooltips_or_labels_fix_them() {
         [
             ("empty".to_owned(), false),
             ("field".to_owned(), false),
+            ("link".to_owned(), false),
             ("symbol".to_owned(), true),
         ]
     );

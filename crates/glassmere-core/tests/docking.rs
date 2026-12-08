@@ -6,7 +6,7 @@ use glassmere_core::{
     DockWindowId, DockZone, Event, Key, Role, Ui,
 };
 use glassmere_scene::{Point, Primitive, Rect, Size};
-use support::{Driven, act, labelled, shows};
+use support::{Driven, act, key, labelled, shows};
 
 const ROOT: Size = Size::new(800.0, 600.0);
 /// For the tests of what a panel keeps: tall enough that its text area stays in
@@ -489,15 +489,6 @@ fn group_bounds(context: &Context, panel: &str) -> Rect {
         id = context.node(id).unwrap().parent.unwrap();
     }
     context.node(id).unwrap().bounds
-}
-
-fn key(context: &mut Context, key: Key) {
-    context.event(Event::KeyDown {
-        key,
-        shift: false,
-        repeat: false,
-    });
-    context.event(Event::KeyUp(key));
 }
 
 #[test]
