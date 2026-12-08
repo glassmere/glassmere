@@ -53,7 +53,7 @@ The enums affected, by crate:
 - **`glassmere-winit`:** `DirectionChoice`, `GpuMemoryPolicy`, `GraphicsBackend`, `Placement`, `ThemeChoice`.
 - **`glassmere-devtools`:** `InspectorMsg`, `Tab`.
 
-These enums stay exhaustive, and gain a variant only in a minor version: `Axis`, `Cursor`, `Direction`, `Live`, `MessageArg`, `Motion`, `ResizeEdge`, `SortDirection`, `SwipeDirection`, `TextDecoration`, `TextOverflow`, `TooltipPlacement` and `Weekday` in `glassmere` (core), and `Affinity` and `TextAlign` in `glassmere-scene`. [API stability](docs/api-stability.md#what-a-release-can-add) says what each kind of type promises.
+These enums stay exhaustive, and gain a variant only in a minor version: `Axis`, `Cursor`, `Direction`, `Granularity`, `Live`, `MessageArg`, `Motion`, `ResizeEdge`, `RichGranularity`, `SortDirection`, `SwipeDirection`, `TextDecoration`, `TextOverflow`, `TooltipPlacement` and `Weekday` in `glassmere` (core), `Affinity` and `TextAlign` in `glassmere-scene`, `ImageFilter` in `glassmere-embedded` and `Value` in `glassmere-markup`. [API stability](docs/api-stability.md#what-a-release-can-add) says what each kind of type promises.
 
 ## 2. Struct literals end with `..Default`
 
