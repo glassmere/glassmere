@@ -83,6 +83,7 @@ TextStyle {
 | Struct | New fields |
 | --- | --- |
 | `AppOptions` | `min_size`, `max_size`, `pressable_cursor`, `stylesheet_text`, `follow_system_text_size`, `fonts`, `single_instance`, `window_state`, `zoom_keys` |
+| `GraphicsOptions` | `power_preference`, `present_mode` |
 | `NumberOptions` | `field_style`, `stepper_style`, `steppers` |
 | `VirtualListOptions` | `fill` |
 | `Semantics` | `switch`, `checked`, `selected`, `expanded`, `read_only`, `busy` |

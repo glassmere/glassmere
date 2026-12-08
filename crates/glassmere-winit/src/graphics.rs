@@ -65,6 +65,54 @@ impl GpuMemoryPolicy {
     }
 }
 
+/// Which adapter the host asks for when the machine has more than one, such as
+/// an integrated and a discrete GPU. The adapter must be able to present to the
+/// window, and a backend may ignore the preference.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum GpuPowerPreference {
+    /// The adapter that draws least power, usually the integrated one.
+    #[default]
+    LowPower,
+    /// The fastest adapter, usually the discrete one.
+    HighPerformance,
+}
+
+impl GpuPowerPreference {
+    pub(crate) fn preference(self) -> wgpu::PowerPreference {
+        match self {
+            Self::LowPower => wgpu::PowerPreference::LowPower,
+            Self::HighPerformance => wgpu::PowerPreference::HighPerformance,
+        }
+    }
+}
+
+/// When a finished frame reaches the screen. A mode the surface does not offer
+/// is replaced by `Fifo`, which every surface has.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum GpuPresentMode {
+    /// A queue of frames, one shown at each refresh of the display (vertical
+    /// sync): no tearing, and a frame waits for its turn.
+    #[default]
+    Fifo,
+    /// A frame replaces the one waiting for the next refresh, so the display
+    /// shows the newest one without tearing.
+    Mailbox,
+    /// A frame is shown at once, which can tear.
+    Immediate,
+}
+
+impl GpuPresentMode {
+    pub(crate) fn mode(self) -> wgpu::PresentMode {
+        match self {
+            Self::Fifo => wgpu::PresentMode::Fifo,
+            Self::Mailbox => wgpu::PresentMode::Mailbox,
+            Self::Immediate => wgpu::PresentMode::Immediate,
+        }
+    }
+}
+
 /// Which graphics backend the desktop host renders with and how it sets up the
 /// device and the surface, part of `AppOptions`. The defaults are in the `Default`
 /// impl.
@@ -81,6 +129,10 @@ pub struct GraphicsOptions {
     pub maximum_frame_latency: u32,
     /// How the device allocates memory; see `GpuMemoryPolicy`.
     pub memory_policy: GpuMemoryPolicy,
+    /// Which adapter to ask for; see `GpuPowerPreference`.
+    pub power_preference: GpuPowerPreference,
+    /// When a frame is shown; see `GpuPresentMode`.
+    pub present_mode: GpuPresentMode,
 }
 
 impl Default for GraphicsOptions {
@@ -90,6 +142,8 @@ impl Default for GraphicsOptions {
             max_resource_bindings: 4096,
             maximum_frame_latency: 1,
             memory_policy: GpuMemoryPolicy::Compact,
+            power_preference: GpuPowerPreference::LowPower,
+            present_mode: GpuPresentMode::Fifo,
         }
     }
 }
@@ -296,6 +350,30 @@ mod tests {
         let auto = GraphicsOptions::default();
         assert!(!auto.wants_cpu(None) && !auto.wants_cpu(Some("vulkan")));
         assert!(auto.wants_cpu(Some("CPU")));
+    }
+
+    #[test]
+    fn the_defaults_ask_for_the_adapter_and_the_presentation_the_host_always_used() {
+        let options = GraphicsOptions::default();
+        assert_eq!(
+            options.power_preference.preference(),
+            wgpu::PowerPreference::LowPower
+        );
+        assert_eq!(options.present_mode.mode(), wgpu::PresentMode::Fifo);
+        let chosen = GraphicsOptions {
+            power_preference: GpuPowerPreference::HighPerformance,
+            present_mode: GpuPresentMode::Mailbox,
+            ..Default::default()
+        };
+        assert_eq!(
+            chosen.power_preference.preference(),
+            wgpu::PowerPreference::HighPerformance
+        );
+        assert_eq!(chosen.present_mode.mode(), wgpu::PresentMode::Mailbox);
+        assert_eq!(
+            GpuPresentMode::Immediate.mode(),
+            wgpu::PresentMode::Immediate
+        );
     }
 
     #[test]

@@ -240,7 +240,7 @@ impl WindowState {
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions {
                 compatible_surface: Some(&surface),
-                power_preference: wgpu::PowerPreference::LowPower,
+                power_preference: options.power_preference.preference(),
                 ..Default::default()
             })
             .await
@@ -286,13 +286,18 @@ impl WindowState {
         let mut config = surface
             .get_default_config(&adapter, width, height)
             .ok_or_else(|| RunError::Graphics("No compatible surface configuration".into()))?;
-        config.format = surface
-            .get_capabilities(&adapter)
+        let capabilities = surface.get_capabilities(&adapter);
+        config.format = capabilities
             .formats
             .into_iter()
             .find(wgpu::TextureFormat::is_srgb)
             .ok_or_else(|| RunError::Graphics("No sRGB surface format".into()))?;
-        config.present_mode = wgpu::PresentMode::Fifo;
+        let mode = options.present_mode.mode();
+        config.present_mode = if capabilities.present_modes.contains(&mode) {
+            mode
+        } else {
+            wgpu::PresentMode::Fifo
+        };
         config.desired_maximum_frame_latency = options.maximum_frame_latency.max(1);
         surface.configure(&device, &config);
         startup_stage("presentation_buffers");

@@ -96,6 +96,7 @@ An entry marked (breaking) needs an edit in code that compiled against 0.1.9, an
 - `Command::shortcut`, `Command::enabled` and `Command::while_editing`, builders for the fields that had none, so a command is built without struct update or a positional `None`. The `application` and `ide` examples use them.
 - `TreeModel::expand_many(ids)`: opens a saved set of rows and works the visible rows out once, where `set_expanded` for each does it every time (k open rows cost k passes over the tree). The `ide` example uses it.
 - `Theme::is_dark()`: whether a theme is dark, by the luma of its `window`, for what has to follow the theme and is not a token (a syntax highlighter's colours). The window's menu bar and the `editor`, `ide`, `dashboard` and `richtext` examples use it.
+- `GraphicsOptions::power_preference` (`GpuPowerPreference::LowPower`, the default, or `HighPerformance`) chooses the adapter on a machine with more than one, and `GraphicsOptions::present_mode` (`GpuPresentMode::Fifo`, the default, `Mailbox` or `Immediate`) chooses when a frame is shown. Both were fixed at the low-power adapter and vertical sync. A program that builds `GraphicsOptions` without `..Default::default()` needs the two fields.
 
 ### Changed
 
