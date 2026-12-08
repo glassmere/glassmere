@@ -1409,16 +1409,20 @@ fn inline(text: &str, marks: &Marks, out: &mut Vec<InlineRun>) {
         }
         if ch == '['
             && let Some(label_end) = find_closer(rest, "](", &mut misses)
-            && let Some(target_end) = find_closer(&rest[label_end..], ")", &mut misses)
         {
-            flush(&mut plain, out);
-            let mut inner = marks.clone();
-            inner.link = Some(unescape_target(
-                &rest[label_end + 2..label_end + target_end],
-            ));
-            inline(&rest[1..label_end], &inner, out);
-            rest = &rest[label_end + target_end + 1..];
-            continue;
+            if let Some(target_end) = find_closer(&rest[label_end..], ")", &mut misses) {
+                flush(&mut plain, out);
+                let mut inner = marks.clone();
+                inner.link = Some(unescape_target(
+                    &rest[label_end + 2..label_end + target_end],
+                ));
+                inline(&rest[1..label_end], &inner, out);
+                rest = &rest[label_end + target_end + 1..];
+                continue;
+            }
+            // No `)` follows this `](` or any later one, so a later `[` has no
+            // link to find either.
+            misses.note(Search::Closer("]("), rest.len());
         }
         plain.push(ch);
         rest = &rest[ch.len_utf8()..];

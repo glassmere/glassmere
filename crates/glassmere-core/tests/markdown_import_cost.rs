@@ -55,6 +55,11 @@ fn link_labels_without_a_closing_parenthesis_are_read_in_linear_time() {
 }
 
 #[test]
+fn openers_before_a_link_label_end_without_a_target_are_read_in_linear_time() {
+    assert_linear("[ then ](", 2_000, |n| format!("{}](", "[".repeat(n)));
+}
+
+#[test]
 fn a_line_of_arrays_is_read_in_linear_time() {
     assert_linear("[1,2,3],", 1_000, |n| "[1,2,3],".repeat(n));
 }
