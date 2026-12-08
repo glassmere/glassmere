@@ -7,8 +7,8 @@ mod support;
 
 use glassmere_core::app::Action as Message;
 use glassmere_core::{
-    Context, DockAction, DockLayout, DockNode, DockOptions, DockPanel, DockTarget, Event, Key,
-    Length, NodeId, Role, Style, Ui,
+    Action, Context, DockAction, DockArea, DockLayout, DockNode, DockOptions, DockPanel,
+    DockTarget, DockZone, Event, Key, Length, NodeId, Role, Style, Ui,
 };
 use glassmere_scene::{Point, Rect, Size};
 use support::{Driven, act, labelled};
@@ -246,4 +246,45 @@ fn a_pinned_panel_has_no_close_button_and_a_closable_one_is_closed_by_delete() {
         Some(&DockAction::Close("editor".into()))
     );
     assert!(!driven.state().layout.contains("editor"));
+}
+
+#[test]
+fn each_panel_menu_entry_sends_the_move_its_label_names() {
+    let editor = |target| DockAction::Move {
+        panel: "editor".into(),
+        target,
+    };
+    let edge = |zone| DockTarget::Edge {
+        area: DockArea::Main,
+        zone,
+    };
+    for (label, expected) in [
+        ("Dock top", editor(edge(DockZone::Top))),
+        ("Dock bottom", editor(edge(DockZone::Bottom))),
+        (
+            "Move to next group",
+            editor(DockTarget::Group {
+                anchor: "inspector".into(),
+                zone: DockZone::Center,
+            }),
+        ),
+        ("Close", DockAction::Close("editor".into())),
+    ] {
+        let mut driven = start();
+        let tab = center(labelled(&driven.context, Role::Tab, "Editor"));
+        driven.context.event(Event::pointer_moved(tab));
+        driven.context.event(Event::pointer_down());
+        driven.context.event(Event::pointer_up());
+        driven.frame();
+        driven.context.event(Event::KeyDown {
+            key: Key::ContextMenu,
+            shift: false,
+            repeat: false,
+        });
+        driven.frame();
+        let entry = find(&driven.context, |node| node.semantics.label == label);
+        assert!(driven.context.action(entry, Action::Activate), "{label}");
+        driven.frame();
+        assert_eq!(driven.state().actions.last(), Some(&expected), "{label}");
+    }
 }

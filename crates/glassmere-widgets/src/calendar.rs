@@ -14,6 +14,11 @@ use glassmere_core::{
 use glassmere_scene::Color;
 use model::{Month, WEEKS};
 
+/// The keys of a date picker's popup and of the grid of days, which `kinds`
+/// finds the grid by.
+const POPUP: &str = "$popup";
+const GRID: &str = "$grid";
+
 /// A month to pick a day from. `ui.calendar("Departure", selected, Msg::Pick)`
 /// is the short form of `Calendar::new("Departure")`.
 ///
@@ -277,7 +282,7 @@ pub(crate) fn date_picker_shown<'a, M: 'static>(
             return;
         };
         ui.group(
-            WidgetKey::named("$popup"),
+            WidgetKey::named(POPUP),
             Kind::Popup,
             Style {
                 width: Length::Px(GRID_WIDTH + 2.0 * PADDING),
@@ -318,7 +323,7 @@ fn date_popup_month<M: 'static>(
         first_weekday: picker.first_weekday,
         today: picker.today,
     };
-    let popup = WidgetKey::named("$popup");
+    let popup = WidgetKey::named(POPUP);
     Some(calendar_month(
         ui,
         &[(key, Kind::ComboBox), (&popup, Kind::Popup)],
@@ -335,7 +340,7 @@ fn calendar_month<M: 'static>(
     calendar: &Calendar,
     selected: Option<Date>,
 ) -> Month {
-    let grid_key = WidgetKey::named("$grid");
+    let grid_key = WidgetKey::named(GRID);
     let mut path = container.to_vec();
     path.push((&grid_key, Kind::Calendar));
     let grid = ui
@@ -371,7 +376,7 @@ fn calendar_body<M: 'static>(
             ..Style::default()
         },
         control: kinds::grid(label.into(), month.clone(), on_pick.is_none()),
-        ..Element::new(WidgetKey::named("$grid"), Kind::Calendar)
+        ..Element::new(WidgetKey::named(GRID), Kind::Calendar)
     };
     ui.declare_with(element, |grid| {
         calendar_weekdays(grid, month);

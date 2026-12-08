@@ -49,7 +49,7 @@ impl<M: 'static> Ui<'_, M> {
         if toasts.is_empty() {
             return;
         }
-        let theme = self.context.theme().clone();
+        let theme = self.context.theme();
         let stack = Style {
             gap: 8.0,
             align_items: Align::End,
@@ -81,7 +81,7 @@ impl<M: 'static> Ui<'_, M> {
                                 width: Length::Px(4.0),
                                 align_self: Some(Align::Stretch),
                                 radius: 2.0,
-                                background: Some(accent(toast.kind, &theme)),
+                                background: Some(accent(toast.kind, theme)),
                                 ..Style::default()
                             },
                             |_| {},

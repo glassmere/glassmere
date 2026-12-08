@@ -2,6 +2,7 @@
 //! document the application owns: the view declares the lines near the
 //! viewport, and every edit is sent to the application as a `TextOp`.
 
+use super::rich_editor::editor_node_style;
 use crate::app::Handler;
 use crate::controls::{Control, ControlUpdate};
 use crate::text_area::{
@@ -223,13 +224,7 @@ impl<M: 'static> Ui<'_, M> {
         let (marks, gutter_marks) = editor_marks(document, &options, first, last);
 
         let selections = area_selections(document, first, last);
-        let mut style = Style::default()
-            .width(Length::Percent(1.0))
-            .grow(1.0)
-            .shrink(1.0)
-            .padding(options.style.padding)
-            .radius(options.style.radius);
-        style.background = options.style.background;
+        let mut style = editor_node_style(&options.style);
         // With no height of its own and nothing to grow into, it is two
         // lines tall rather than none.
         if !framed || options.style.height == Length::Auto {

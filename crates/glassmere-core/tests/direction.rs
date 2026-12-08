@@ -3,8 +3,9 @@ mod support;
 use glassmere_core::Label;
 use glassmere_core::app::Action as Msg;
 use glassmere_core::{
-    Align, Axis, CodeEditorOptions, Context, Direction, Event, Key, Length, MonospaceMeasurer,
-    Role, SplitOptions, Style, StyleSheet, Tab, TextDocument, TextOp, TextWrap, Track, Ui,
+    Align, Axis, CodeEditorOptions, Context, Direction, Event, ItemId, Key, Length, ListState,
+    MonospaceMeasurer, Role, SplitOptions, Style, StyleSheet, Tab, TextDocument, TextOp, TextWrap,
+    Track, TreeItem, TreeModel, Ui, VirtualListOptions,
 };
 use glassmere_scene::{Point, Primitive, Size};
 use glassmere_widgets::UiWidgets;
@@ -138,6 +139,44 @@ fn text_aligns_to_the_right_in_stretched_and_wrapped_leaves() {
         "{single:?}"
     );
     assert_eq!(wrapped_rtl, Some(true));
+}
+
+#[test]
+fn a_collapsed_tree_row_points_its_mark_toward_its_content_in_both_directions() {
+    let model = TreeModel::new(vec![
+        TreeItem {
+            id: ItemId(1),
+            label: "Folder".into(),
+            ..TreeItem::default()
+        },
+        TreeItem {
+            id: ItemId(2),
+            parent: Some(ItemId(1)),
+            label: "Child".into(),
+            ..TreeItem::default()
+        },
+    ])
+    .unwrap();
+    for (direction, row) in [
+        (Direction::Ltr, "\u{25b8}  Folder"),
+        (Direction::Rtl, "\u{25c2}  Folder"),
+    ] {
+        let mut context = Context::new();
+        context.set_direction(direction);
+        frame(&mut context, |ui| {
+            ui.tree_view(
+                &model,
+                &ListState::default(),
+                VirtualListOptions::default(),
+                |_| (),
+            );
+        });
+        let drawn = context.scene().primitives.iter().any(|primitive| {
+            matches!(primitive,
+                Primitive::Text { text, .. } | Primitive::StyledText { text, .. } if text == row)
+        });
+        assert!(drawn, "{direction:?}: {row}");
+    }
 }
 
 struct Panel {

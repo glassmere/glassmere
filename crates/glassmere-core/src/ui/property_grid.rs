@@ -301,7 +301,11 @@ impl<M: 'static> PropertyGrid<'_, '_, M> {
                     background: Some(grid.ui.context.theme().track),
                     ..Style::default()
                 };
-                let arrow = if collapsed { "\u{25b8}" } else { "\u{25be}" };
+                let arrow = if collapsed {
+                    super::controls::forward_mark(grid.ui.context.direction())
+                } else {
+                    "\u{25be}"
+                };
                 let indent = "    ".repeat(depth);
                 let toggle = (grid.send)(PropertyMsg::Group {
                     path: joined.clone(),

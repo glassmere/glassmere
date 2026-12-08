@@ -13,6 +13,19 @@ use alloc::boxed::Box;
 use alloc::format;
 use alloc::rc::Rc;
 
+/// The outer style of a code or rich editor: it fills and grows, with the
+/// padding, radius and background of `style`.
+pub(super) fn editor_node_style(style: &Style) -> Style {
+    let mut node = Style::default()
+        .width(Length::Percent(1.0))
+        .grow(1.0)
+        .shrink(1.0)
+        .padding(style.padding)
+        .radius(style.radius);
+    node.background = style.background;
+    node
+}
+
 /// The mark buttons of the toolbar: the text, the message key of the tooltip
 /// and the mark.
 const MARKS: [(&str, &str, Mark); 5] = [
@@ -105,13 +118,7 @@ impl<M: 'static> Ui<'_, M> {
             16.0
         };
         let accent = self.theme().accent;
-        let mut style = Style::default()
-            .width(Length::Percent(1.0))
-            .grow(1.0)
-            .shrink(1.0)
-            .padding(options.style.padding)
-            .radius(options.style.radius);
-        style.background = options.style.background;
+        let mut style = editor_node_style(&options.style);
         // As the text area's: two lines tall rather than none.
         if options.style.height == Length::Auto {
             style.min_height = Length::Px(2.0 * (font_size * 1.4 + options.style.padding));
@@ -137,7 +144,7 @@ impl<M: 'static> Ui<'_, M> {
     /// The toolbar of [`Ui::rich_editor`]: each button sends its op.
     #[track_caller]
     fn rich_toolbar(&mut self, document: &RichDocument, on: &dyn Fn(RichOp) -> M) {
-        let theme = self.theme().clone();
+        let theme = self.context.theme();
         let marks = document.marks();
         let kind = document.block_kind();
         self.row_at("$toolbar", toolbar_row(), |ui| {
@@ -146,7 +153,7 @@ impl<M: 'static> Ui<'_, M> {
                     format!("$mark-{label}"),
                     label,
                     true,
-                    toolbar_style(&theme, marks.has(mark)),
+                    toolbar_style(theme, marks.has(mark)),
                 );
                 ui.set_handler(Handler::Refocus(on(RichOp::Toggle(mark))));
                 ui.tooltip(ui.tr(tip));
@@ -157,7 +164,7 @@ impl<M: 'static> Ui<'_, M> {
                     format!("$block-{tip}"),
                     label,
                     true,
-                    toolbar_style(&theme, kind == block),
+                    toolbar_style(theme, kind == block),
                 );
                 ui.set_handler(Handler::Refocus(on(RichOp::SetBlock(block))));
                 ui.tooltip(ui.tr(tip));

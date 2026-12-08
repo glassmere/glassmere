@@ -125,6 +125,36 @@ impl App {
         })
     }
 
+    /// Opens the menu of the header cell of column 1 at `cell` and picks the
+    /// entry with `label`; `strip` is `"$scrolling"` for a column that scrolls.
+    fn pick_from_header_menu(&mut self, cell: Rect, strip: &str, label: &str) {
+        // The sort button is disabled here, so open the menu where the header is.
+        self.driven.context.event(Event::ContextMenu(Point {
+            x: cell.x + 10.0,
+            y: cell.y + 10.0,
+        }));
+        self.frame();
+        let mut path = vec!["grid", "$header"];
+        if !strip.is_empty() {
+            path.extend([strip, "$strip"]);
+        }
+        path.extend(["1", "$popup"]);
+        let popup = self.driven.context.find(&path).unwrap();
+        let entry = self
+            .driven
+            .context
+            .node(popup)
+            .unwrap()
+            .children
+            .iter()
+            .copied()
+            .find(|entry| self.driven.context.node(*entry).unwrap().semantics.label == label)
+            .unwrap();
+        self.driven.context.action(entry, Action::Activate);
+        self.frame();
+        self.frame();
+    }
+
     fn xs(&self, column: usize, frozen: bool) -> Vec<f32> {
         self.column(column, frozen)
             .iter()
@@ -253,35 +283,11 @@ fn frozen_columns_stay_put_and_the_cursor_brings_columns_into_view() {
 fn the_header_menu_freezes_and_unfreezes() {
     let mut app = App::new(Direction::Ltr);
     let cell = app.column(1, false)[0].unwrap();
-    // The sort button is disabled here, so open the menu where the header is.
-    app.driven.context.event(Event::ContextMenu(Point {
-        x: cell.x + 10.0,
-        y: cell.y + 10.0,
-    }));
-    app.frame();
-    let popup = app
-        .driven
-        .context
-        .find(&["grid", "$header", "$scrolling", "$strip", "1", "$popup"])
-        .unwrap();
-    let entry = app
-        .driven
-        .context
-        .node(popup)
-        .unwrap()
-        .children
-        .iter()
-        .copied()
-        .find(|entry| app.driven.context.node(*entry).unwrap().semantics.label == "Freeze up to C1")
-        .unwrap();
-    app.driven.context.action(entry, Action::Activate);
-    app.frame();
-    app.frame();
+    app.pick_from_header_menu(cell, "$scrolling", "Freeze up to C1");
     assert_eq!(app.driven.state().grid.columns.frozen, 2);
-    assert!(
-        app.column(1, true)[0].is_some(),
-        "now among the frozen cells"
-    );
+    let frozen = app.column(1, true)[0].expect("now among the frozen cells");
+    app.pick_from_header_menu(frozen, "", "Unfreeze columns");
+    assert_eq!(app.driven.state().grid.columns.frozen, 0);
 }
 
 #[test]

@@ -10,8 +10,8 @@ use glassmere::UiWidgets;
 use glassmere::{
     Align, App, AppOptions, Button, Color, Cursor, CustomWidget, DirectionChoice, Effects,
     FontFamily, FormField, Label, Length, Link, MenuItem, NumberOptions, Primitive, Rect, Role,
-    Semantics, Size, Style, TextInput, TextWrap, Theme, ThemeChoice, Toast, Ui, WidgetBuilder,
-    WidgetInput, run, suggest,
+    Semantics, Size, Slider, Style, TextInput, TextWrap, Theme, ThemeChoice, Toast, Ui,
+    WidgetBuilder, WidgetInput, run, suggest,
 };
 use std::time::Duration;
 
@@ -449,7 +449,20 @@ impl Controls {
             ui.radio("Quiet", self.mode, 0, Msg::Mode);
             ui.radio("Balanced", self.mode, 1, Msg::Mode);
         });
-        ui.slider("Volume", self.volume, 0.0..=100.0, 5.0, Msg::Volume);
+        // A style replaces the default 280 by 64 pixels of a slider.
+        ui.slider_with(
+            Slider::new("Volume").style(Style {
+                width: Length::Px(220.0),
+                max_width: Length::Percent(1.0),
+                height: Length::Px(64.0),
+                padding: 10.0,
+                ..Style::button()
+            }),
+            self.volume,
+            0.0..=100.0,
+            5.0,
+            Msg::Volume,
+        );
         ui.progress("Volume level", Some(self.volume / 100.0));
         // Two thumbs that never cross; each is a slider of its own for the keyboard.
         ui.range_slider("Budget", self.budget.clone(), 0.0..=100.0, 5.0, Msg::Budget);

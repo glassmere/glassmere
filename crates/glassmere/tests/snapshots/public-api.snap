@@ -2857,6 +2857,7 @@ glassmere-widgets   fn Collapsible::new(label: impl Into<String>) -> Self
 glassmere-widgets   fn Collapsible::style(mut self, style: Style) -> Self
 glassmere-widgets   fn ColorPicker::alpha(mut self, alpha: bool) -> Self
 glassmere-widgets   fn ColorPicker::new(label: impl Into<String>) -> Self
+glassmere-widgets   fn ColorPicker::style(mut self, style: Style) -> Self
 glassmere-widgets   fn ColorPicker::swatches(mut self, swatches: impl IntoIterator<Item = Color>) -> Self
 glassmere-widgets   fn DatePicker::date_style(mut self, style: DateStyle) -> Self
 glassmere-widgets   fn DatePicker::first_weekday(mut self, weekday: Weekday) -> Self
@@ -2872,6 +2873,8 @@ glassmere-widgets   fn Radio::new(label: impl Into<String>) -> Self
 glassmere-widgets   fn Radio::style(mut self, style: Style) -> Self
 glassmere-widgets   fn RangeSlider::new(label: impl Into<String>) -> Self
 glassmere-widgets   fn RangeSlider::style(mut self, style: Style) -> Self
+glassmere-widgets   fn Slider::new(label: impl Into<String>) -> Self
+glassmere-widgets   fn Slider::style(mut self, style: Style) -> Self
 glassmere-widgets   fn Spinner::new(label: impl Into<String>) -> Self
 glassmere-widgets   fn Spinner::style(mut self, style: Style) -> Self
 glassmere-widgets   fn Switch::new(label: impl Into<String>) -> Self
@@ -2894,6 +2897,7 @@ glassmere-widgets   fn UiWidgets::radio(&mut self, label: impl Into<String>, sel
 glassmere-widgets   fn UiWidgets::radio_with(&mut self, radio: impl Into<crate::Radio>, selected: usize, option: usize, on_select: impl Fn(usize) -> M) -> Response<'a> #[track_caller]
 glassmere-widgets   fn UiWidgets::range_slider(&mut self, slider: impl Into<RangeSlider>, value: RangeInclusive<f64>, range: RangeInclusive<f64>, step: f64, on_change: impl Fn(RangeInclusive<f64>) -> M + 'static) -> Response<'a> #[track_caller]
 glassmere-widgets   fn UiWidgets::slider(&mut self, label: impl Into<String>, value: f64, range: RangeInclusive<f64>, step: f64, on_change: impl Fn(f64) -> M + 'static) -> Response<'a> #[track_caller]
+glassmere-widgets   fn UiWidgets::slider_with(&mut self, slider: impl Into<Slider>, value: f64, range: RangeInclusive<f64>, step: f64, on_change: impl Fn(f64) -> M + 'static) -> Response<'a> #[track_caller]
 glassmere-widgets   fn UiWidgets::spinner(&mut self, spinner: impl Into<Spinner>) #[track_caller]
 glassmere-widgets   fn UiWidgets::switch(&mut self, switch: impl Into<Switch>, on: bool, on_toggle: impl Fn(bool) -> M) -> Response<'a> #[track_caller]
 glassmere-widgets   fn UiWidgets::time_input(&mut self, input: impl Into<TimeInput>, value: Option<Time>, on_change: impl Fn(Option<Time>) -> M + 'static) -> Response<'a> #[track_caller]
@@ -2908,6 +2912,7 @@ glassmere-widgets impl From<&alloc::string::String> for DatePicker
 glassmere-widgets impl From<&alloc::string::String> for Progress
 glassmere-widgets impl From<&alloc::string::String> for Radio
 glassmere-widgets impl From<&alloc::string::String> for RangeSlider
+glassmere-widgets impl From<&alloc::string::String> for Slider
 glassmere-widgets impl From<&alloc::string::String> for Spinner
 glassmere-widgets impl From<&alloc::string::String> for Switch
 glassmere-widgets impl From<&alloc::string::String> for TimeInput
@@ -2919,6 +2924,7 @@ glassmere-widgets impl From<&str> for DatePicker
 glassmere-widgets impl From<&str> for Progress
 glassmere-widgets impl From<&str> for Radio
 glassmere-widgets impl From<&str> for RangeSlider
+glassmere-widgets impl From<&str> for Slider
 glassmere-widgets impl From<&str> for Spinner
 glassmere-widgets impl From<&str> for Switch
 glassmere-widgets impl From<&str> for TimeInput
@@ -2930,6 +2936,7 @@ glassmere-widgets impl From<alloc::borrow::Cow<'_, str>> for DatePicker
 glassmere-widgets impl From<alloc::borrow::Cow<'_, str>> for Progress
 glassmere-widgets impl From<alloc::borrow::Cow<'_, str>> for Radio
 glassmere-widgets impl From<alloc::borrow::Cow<'_, str>> for RangeSlider
+glassmere-widgets impl From<alloc::borrow::Cow<'_, str>> for Slider
 glassmere-widgets impl From<alloc::borrow::Cow<'_, str>> for Spinner
 glassmere-widgets impl From<alloc::borrow::Cow<'_, str>> for Switch
 glassmere-widgets impl From<alloc::borrow::Cow<'_, str>> for TimeInput
@@ -2941,6 +2948,7 @@ glassmere-widgets impl From<alloc::string::String> for DatePicker
 glassmere-widgets impl From<alloc::string::String> for Progress
 glassmere-widgets impl From<alloc::string::String> for Radio
 glassmere-widgets impl From<alloc::string::String> for RangeSlider
+glassmere-widgets impl From<alloc::string::String> for Slider
 glassmere-widgets impl From<alloc::string::String> for Spinner
 glassmere-widgets impl From<alloc::string::String> for Switch
 glassmere-widgets impl From<alloc::string::String> for TimeInput
@@ -2953,6 +2961,7 @@ glassmere-widgets struct DatePicker #[derive(Clone, Debug, Default)] #[must_use]
 glassmere-widgets struct Progress #[derive(Clone, Debug, Default)] #[must_use] (private fields)
 glassmere-widgets struct Radio #[derive(Clone, Debug, Default)] #[must_use] (private fields)
 glassmere-widgets struct RangeSlider #[derive(Clone, Debug, Default)] #[must_use] (private fields)
+glassmere-widgets struct Slider #[derive(Clone, Debug, Default)] #[must_use] (private fields)
 glassmere-widgets struct Spinner #[derive(Clone, Debug, Default)] #[must_use] (private fields)
 glassmere-widgets struct Switch #[derive(Clone, Debug, Default)] #[must_use] (private fields)
 glassmere-widgets struct TimeInput #[derive(Clone, Debug, PartialEq)] #[must_use] (private fields)
@@ -2966,6 +2975,7 @@ glassmere-widgets use DatePicker = calendar::DatePicker
 glassmere-widgets use Progress = progress::Progress
 glassmere-widgets use Radio = radio::Radio
 glassmere-widgets use RangeSlider = slider::RangeSlider
+glassmere-widgets use Slider = slider::Slider
 glassmere-widgets use Spinner = spinner::Spinner
 glassmere-widgets use Switch = switch::Switch
 glassmere-widgets use TimeInput = time::TimeInput

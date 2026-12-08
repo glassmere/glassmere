@@ -612,7 +612,7 @@ fn grid_header<Msg: 'static>(
                 gap: 0.0,
                 ..Style::default()
             };
-            let (flags, menu) = column_menu(
+            let (actions, menu) = column_menu(
                 ui.context,
                 parts,
                 column,
@@ -620,7 +620,7 @@ fn grid_header<Msg: 'static>(
                 width,
                 (&toward_start, &toward_end),
             );
-            let pick = column_pick(parts, &layout, &visible_shared, flags, column);
+            let pick = column_pick(parts, &layout, &visible_shared, actions, column);
             let domain = &domain;
             ui.at(column.to_string())
                 .context_menu_with(&menu, cell.clone(), pick, |ui| {
@@ -670,8 +670,22 @@ fn grid_header<Msg: 'static>(
     );
 }
 
-/// The entries of a column's menu, and which of them can be picked. The two
-/// labels are those of the entries that move the column.
+/// What an entry of a column's menu does.
+#[derive(Clone, Copy)]
+enum ColumnAction {
+    MoveStart,
+    MoveEnd,
+    Wider,
+    Narrower,
+    Hide,
+    ShowAll,
+    Reset,
+    Freeze,
+    Unfreeze,
+}
+
+/// The entries of a column's menu, and what each does while it can be picked.
+/// The two labels are those of the entries that move the column.
 fn column_menu<Msg: 'static>(
     context: &crate::Context,
     parts: &GridParts<'_, Msg>,
@@ -679,7 +693,7 @@ fn column_menu<Msg: 'static>(
     position: usize,
     width: f32,
     (toward_start, toward_end): (&str, &str),
-) -> ([bool; 9], [crate::MenuItem; 9]) {
+) -> ([Option<ColumnAction>; 9], [crate::MenuItem; 9]) {
     let (columns, state, visible) = (parts.columns, parts.state, parts.visible);
     let count = columns.len();
     let descriptor = &columns[column];
@@ -689,29 +703,56 @@ fn column_menu<Msg: 'static>(
         enabled,
         ..crate::MenuItem::new(label)
     };
-    let flags = [
-        position > 0,
-        position + 1 < visible.len(),
-        width < crate::GridColumns::MAX_WIDTH,
-        width > crate::GridColumns::MIN_WIDTH,
-        visible.len() > 1,
-        visible.len() < count,
-        true,
-        state.columns.frozen != position + 1,
-        state.columns.frozen > 0,
+    let entries = [
+        (ColumnAction::MoveStart, item(toward_start, position > 0)),
+        (
+            ColumnAction::MoveEnd,
+            item(toward_end, position + 1 < visible.len()),
+        ),
+        (
+            ColumnAction::Wider,
+            item(
+                &text("glassmere-grid-wider"),
+                width < crate::GridColumns::MAX_WIDTH,
+            ),
+        ),
+        (
+            ColumnAction::Narrower,
+            item(
+                &text("glassmere-grid-narrower"),
+                width > crate::GridColumns::MIN_WIDTH,
+            ),
+        ),
+        (
+            ColumnAction::Hide,
+            item(&named("glassmere-grid-hide"), visible.len() > 1),
+        ),
+        (
+            ColumnAction::ShowAll,
+            item(&text("glassmere-grid-show-all"), visible.len() < count),
+        ),
+        (
+            ColumnAction::Reset,
+            item(&text("glassmere-grid-reset"), true),
+        ),
+        (
+            ColumnAction::Freeze,
+            item(
+                &named("glassmere-grid-freeze"),
+                state.columns.frozen != position + 1,
+            ),
+        ),
+        (
+            ColumnAction::Unfreeze,
+            item(&text("glassmere-grid-unfreeze"), state.columns.frozen > 0),
+        ),
     ];
-    let menu = [
-        item(toward_start, flags[0]),
-        item(toward_end, flags[1]),
-        item(&text("glassmere-grid-wider"), flags[2]),
-        item(&text("glassmere-grid-narrower"), flags[3]),
-        item(&named("glassmere-grid-hide"), flags[4]),
-        item(&text("glassmere-grid-show-all"), flags[5]),
-        item(&text("glassmere-grid-reset"), flags[6]),
-        item(&named("glassmere-grid-freeze"), flags[7]),
-        item(&text("glassmere-grid-unfreeze"), flags[8]),
-    ];
-    (flags, menu)
+    (
+        entries
+            .each_ref()
+            .map(|(action, item)| item.enabled.then_some(*action)),
+        entries.map(|(_, item)| item),
+    )
 }
 
 /// The handler of a column's menu: what a pick sends to change the columns.
@@ -719,7 +760,7 @@ fn column_pick<Msg: 'static>(
     parts: &GridParts<'_, Msg>,
     layout: &Rc<crate::GridColumns>,
     visible_shared: &Rc<Vec<usize>>,
-    flags: [bool; 9],
+    actions: [Option<ColumnAction>; 9],
     column: usize,
 ) -> crate::app::Handler<Msg> {
     let count = parts.columns.len();
@@ -730,26 +771,25 @@ fn column_pick<Msg: 'static>(
         let ControlUpdate::Choice(index) = update else {
             return None;
         };
-        if !flags.get(index).copied().unwrap_or(false) {
-            return None;
-        }
+        let action = actions.get(index).copied().flatten()?;
         let width = layout.width(column, default_width);
-        let message = match index {
-            0 | 1 => {
+        let message = match action {
+            ColumnAction::MoveStart | ColumnAction::MoveEnd => {
                 let mut next = (*layout).clone();
-                next.shift(count, column, if index == 0 { -1 } else { 1 });
+                let start = matches!(action, ColumnAction::MoveStart);
+                next.shift(count, column, if start { -1 } else { 1 });
                 GridMsg::MoveColumn(next.order)
             }
-            2 => GridMsg::ResizeColumn(column, width + WIDTH_STEP),
-            3 => GridMsg::ResizeColumn(column, width - WIDTH_STEP),
-            4 => GridMsg::HideColumn(column),
-            5 => GridMsg::ShowAllColumns,
-            6 => GridMsg::ResetColumns,
-            7 => {
+            ColumnAction::Wider => GridMsg::ResizeColumn(column, width + WIDTH_STEP),
+            ColumnAction::Narrower => GridMsg::ResizeColumn(column, width - WIDTH_STEP),
+            ColumnAction::Hide => GridMsg::HideColumn(column),
+            ColumnAction::ShowAll => GridMsg::ShowAllColumns,
+            ColumnAction::Reset => GridMsg::ResetColumns,
+            ColumnAction::Freeze => {
                 let at = visible_now.iter().position(|other| *other == column);
                 GridMsg::FreezeColumns(at.map_or(0, |at| at + 1))
             }
-            _ => GridMsg::FreezeColumns(0),
+            ColumnAction::Unfreeze => GridMsg::FreezeColumns(0),
         };
         Some(on_pick(message))
     }))

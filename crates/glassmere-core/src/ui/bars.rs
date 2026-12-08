@@ -50,7 +50,7 @@ impl<'a, M: 'static> Ui<'a, M> {
     #[track_caller]
     pub fn tool_button(&mut self, command: &crate::Command, message: M) -> Response<'a> {
         let command = self.command(command);
-        let theme = self.theme().clone();
+        let theme = self.context.theme();
         let on = command.checked == Some(true);
         let wash = |alpha: u8| Color(theme.text.0, theme.text.1, theme.text.2, alpha);
         let style = Style {
@@ -116,7 +116,7 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// changes to it are not announced, which is what a toast is for.
     #[track_caller]
     pub fn status_bar(&mut self, content: impl FnOnce(&mut Ui<'_, M>)) {
-        let theme = self.theme().clone();
+        let theme = self.context.theme();
         let style = Style {
             align_self: Some(crate::Align::Stretch),
             align_items: crate::Align::Center,

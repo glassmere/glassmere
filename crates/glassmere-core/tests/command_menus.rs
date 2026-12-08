@@ -965,3 +965,14 @@ fn the_shortcut_of_the_item_under_the_pointer_can_be_read() {
         assert!(ratio >= 4.5, "{}: {ratio:.2}", theme.name);
     }
 }
+
+#[test]
+fn a_submenu_row_points_its_mark_the_way_the_submenu_opens() {
+    for (direction, mark) in [(Direction::Ltr, "\u{25b8}"), (Direction::Rtl, "\u{25c2}")] {
+        let mut driven = Driven::new(WIDE, Page::default(), button_page);
+        driven.context.set_direction(direction);
+        driven.frame();
+        open_button(&mut driven);
+        assert!(shows(&driven.context, mark), "{direction:?}");
+    }
+}

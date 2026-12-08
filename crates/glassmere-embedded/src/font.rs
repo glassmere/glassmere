@@ -296,7 +296,7 @@ mod tests {
                 assert!(face.glyph(ch, false).is_some(), "{ch:?} in regular");
                 assert!(face.glyph(ch, true).is_some(), "{ch:?} in bold");
             }
-            for ch in "–—‘’“”•…€←↑→↓✓☐☑●○▾▸×‹›".chars()
+            for ch in "–—‘’“”•…€←↑→↓✓☐☑●○▾▸◂×‹›".chars()
             {
                 assert!(face.glyph(ch, false).is_some(), "{ch:?} in regular");
                 // The bold fonts lack some symbols and borrow them.
