@@ -14,6 +14,19 @@ use glassmere_scene::{Primitive, Rect, Scene};
 /// An on/off switch. `ui.switch("Wi-Fi", on, Msg::Wifi)` is the short form of
 /// `Switch::new("Wi-Fi")`; the label is written beside the switch and is its
 /// accessible name.
+///
+/// # Examples
+///
+/// ```
+/// use glassmere_core::Style;
+/// use glassmere_widgets::{Switch, UiWidgets};
+/// # use glassmere_core::{Context, MonospaceMeasurer};
+/// # use glassmere_scene::Size;
+/// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+/// let wifi = Switch::new("Wi-Fi").style(Style::default().padding(4.0));
+/// ui.switch(wifi, true, |_on| ());
+/// # });
+/// ```
 #[derive(Clone, Debug, Default)]
 #[must_use]
 pub struct Switch {

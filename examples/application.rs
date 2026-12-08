@@ -1,9 +1,13 @@
+//! The application workbench: a ticket list, a data grid and an area tree
+//! over data the application owns, tickets created by a worker thread,
+//! commands with shortcuts, and drag and drop between windows and from the system.
+//! Run it with `cargo run -p glassmere-examples --example application`.
 #![expect(clippy::print_stdout, reason = "an example reports on standard output")]
 use glassmere::{
-    App, AppOptions, Color, Command, DragPayload, DragSourceBuilder, DropKind, DropTargetBuilder,
-    Effects, GridColumn, GridModel, GridMsg, GridState, ItemId, ItemOrder, Key, Label, Launch,
-    Length, ListModel, ListState, RowHeights, Shortcut, ShortcutKey, Size, SortDirection, Style,
-    TextWrap, TreeItem, TreeModel, Ui, VirtualListOptions, WindowId, WindowRequest, run,
+    App, AppOptions, Command, DragPayload, DragSourceBuilder, DropKind, DropTargetBuilder, Effects,
+    GridColumn, GridModel, GridMsg, GridState, ItemId, ItemOrder, Key, Label, Launch, Length,
+    ListModel, ListState, RowHeights, Shortcut, ShortcutKey, Size, SortDirection, Style, TextWrap,
+    TreeItem, TreeModel, Ui, VirtualListOptions, WindowId, WindowRequest, run,
 };
 use std::{sync::mpsc::TrySendError, thread, time::Duration};
 
@@ -283,7 +287,7 @@ impl App for Application {
     fn view(&self, ui: &mut Ui<'_, Message>) {
         let muted = Style {
             font_size: Some(13.0),
-            foreground: Some(Color::rgb(162, 180, 198)),
+            foreground: Some(ui.theme().text_muted),
             ..Style::default()
         };
         let heading = Style {
@@ -380,7 +384,7 @@ impl App for Application {
                 radius: 8.0,
                 width: Length::Px(380.0),
                 height: Length::Px(64.0),
-                background: Some(Color::rgb(64, 48, 96)),
+                background: Some(ui.theme().highlight),
                 ..Style::default()
             };
             let link =
@@ -395,7 +399,7 @@ impl App for Application {
                 )
                 .style(Style {
                     font_size: Some(13.0),
-                    foreground: Some(Color::rgb(162, 180, 198)),
+                    foreground: Some(ui.theme().text_muted),
                     width: Length::Px(380.0),
                     wrap: TextWrap::Word,
                     ..Style::default()
@@ -471,7 +475,7 @@ impl Application {
                             ui.keyed(format!("note-{at}"), |ui| {
                                 ui.label(Label::new(*note).style(Style {
                                     font_size: Some(12.0),
-                                    foreground: Some(Color::rgb(162, 180, 198)),
+                                    foreground: Some(ui.theme().text_muted),
                                     ..line.clone()
                                 }));
                             });
@@ -528,7 +532,7 @@ impl Application {
             );
             ui.enabled(selected.is_some(), |ui| {
                 let style = Style {
-                    background: Some(Color::rgb(22, 105, 99)),
+                    background: Some(ui.theme().selection),
                     ..panel.clone()
                 };
                 ui.drag_source(style, source, |ui| {
@@ -540,7 +544,7 @@ impl Application {
             let archive =
                 DropTargetBuilder::new("Archive", DropKind::Item).on_drop(Message::Archived);
             let style = Style {
-                background: Some(Color::rgb(64, 48, 96)),
+                background: Some(ui.theme().highlight),
                 ..panel.clone()
             };
             ui.drop_target(style, archive, |ui| {
@@ -549,7 +553,7 @@ impl Application {
             let files =
                 DropTargetBuilder::new("Drop files", DropKind::Files).on_drop(Message::Files);
             let style = Style {
-                background: Some(Color::rgb(35, 52, 74)),
+                background: Some(ui.theme().control),
                 ..panel.clone()
             };
             ui.drop_target(style, files, |ui| {

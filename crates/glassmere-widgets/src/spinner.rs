@@ -22,6 +22,19 @@ use glassmere_scene::{Color, Primitive, Rect, Scene};
 /// that turn. `ui.spinner("Loading")` is the short form of
 /// `Spinner::new("Loading")`; the label is what a screen reader announces,
 /// and is not drawn.
+///
+/// # Examples
+///
+/// ```
+/// use glassmere_core::Style;
+/// use glassmere_widgets::{Spinner, UiWidgets};
+/// # use glassmere_core::{Context, MonospaceMeasurer};
+/// # use glassmere_scene::Size;
+/// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+/// let spinner = Spinner::new("Loading").style(Style::default().padding(4.0));
+/// ui.spinner(spinner);
+/// # });
+/// ```
 #[derive(Clone, Debug, Default)]
 #[must_use]
 pub struct Spinner {

@@ -46,6 +46,48 @@ impl<Msg: 'static> Ui<'_, Msg> {
     /// editor shows it and accepts another commit; Escape cancels the edit.
     /// Messages that follow a commit (the edit itself, the move to the next
     /// row) are sent one batch later.
+    ///
+    /// # Panics
+    ///
+    /// In a debug build, if the model has no columns or a column's width is
+    /// not finite and positive, or if `options` is out of range as
+    /// [`VirtualListOptions`] says. A release build leaves the grid out and
+    /// reports a [`DiagnosticKind::Misuse`](crate::DiagnosticKind::Misuse)
+    /// diagnostic.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glassmere_core::{GridMsg, GridState, VirtualListOptions};
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # use glassmere_core::{GridColumn, GridModel, ItemId, ListModel, SortDirection};
+    /// # struct People { rows: Vec<[&'static str; 2]>, columns: Vec<GridColumn> }
+    /// # impl People {
+    /// #     fn new() -> Self {
+    /// #         let rows = vec![["Ada", "London"], ["Grace", "New York"]];
+    /// #         Self { rows, columns: vec![GridColumn::new("Name", 160.0), GridColumn::new("City", 120.0)] }
+    /// #     }
+    /// # }
+    /// # impl ListModel for People {
+    /// #     fn len(&self) -> usize { self.rows.len() }
+    /// #     fn item_id(&self, index: usize) -> ItemId { ItemId(index as u64) }
+    /// #     fn index_of(&self, id: ItemId) -> Option<usize> { Some(id.0 as usize).filter(|row| *row < self.rows.len()) }
+    /// #     fn label(&self, index: usize) -> String { self.rows[index][0].to_owned() }
+    /// # }
+    /// # impl GridModel for People {
+    /// #     fn columns(&self) -> &[GridColumn] { &self.columns }
+    /// #     fn cell(&self, row: usize, column: usize) -> String { self.rows[row][column].to_owned() }
+    /// #     fn sort(&mut self, _column: usize, _direction: SortDirection) -> bool { false }
+    /// # }
+    /// # #[derive(Clone)]
+    /// # enum Msg { Grid(GridMsg) }
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| ui.map(|_: Msg| (), |ui| {
+    /// let model = People::new();
+    /// let state = GridState::default();
+    /// ui.data_grid(&model, &state, VirtualListOptions::default(), Msg::Grid);
+    /// # }));
+    /// ```
     #[track_caller]
     #[expect(
         clippy::too_many_lines,

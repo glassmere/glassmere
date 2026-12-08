@@ -1,3 +1,6 @@
+//! Rich text: a WYSIWYG `RichDocument` beside the read-only, highlighted
+//! Markdown it converts to, which follows every edit. `--rtl` mirrors the window.
+//! Run it with `cargo run -p glassmere-examples --example richtext`.
 use glassmere::syntax::SyntectHighlighter;
 use glassmere::{
     App, AppOptions, Axis, CodeEditorOptions, DirectionChoice, Effects, Label, Length,

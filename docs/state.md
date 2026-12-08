@@ -24,6 +24,22 @@ run(options, Counter { count: 0 })
 
 There is no store to register with and no context provider. `view` reads `&self`, so only `update` changes the state; a widget says what it sends, and the framework delivers it. Small programs that would rather not name messages can use `run_with`, whose message is an `Action<S>`: a closure applied to the state.
 
+## Which one to use
+
+Start with plain fields and a message for each change, and move to another only when the left-hand column describes your case. Run an example with `cargo run -p glassmere-examples --example <name>`.
+
+| Idiom | Use it when | Example |
+| --- | --- | --- |
+| Plain fields, a named message for each change | The default: something the user did changes a field. | `counter` |
+| [`bind` and `change`](#fields-without-messages) | Many fields only need writing, and nothing beyond the field follows. | `bindings` |
+| `Component` | A part of the screen has state and messages of its own, or appears more than once. | `workbench` |
+| [State types](#what-the-framework-keeps): `ListState`, `GridState`, `TextDocument`, `FindState` | A widget keeps a selection, a scroll position or an edit history that the application holds or reads. | `application`, `editor` |
+| [`Effects::spawn`](#work-on-other-threads) | Work that takes long and can be cancelled or superseded by a newer request. | `tasks` |
+| [`Store`](#when-ordinary-state-is-not-enough) | A value is derived from several others, is expensive, and is read in several places. | `reactive` |
+| [`Ui::memo`](#declaring-less) | A large subtree that most messages leave as it is. | `memo` |
+| [`App::view_state` and `bound_label`](#declaring-nothing) | A screen is mostly a few values that change. | `bound` |
+| [`DockLayout`](#docking-layouts) | A workspace of panels that the user rearranges. | `docking` |
+
 ## Fields without messages
 
 A form with twenty fields does not need twenty message variants and twenty arms in `update`. Give the message one place for a change, and bind each field to the state:
