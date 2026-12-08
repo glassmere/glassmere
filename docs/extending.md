@@ -145,7 +145,7 @@ Each record says why the code is the way it is. A change that goes against one s
 
 - Context: a few Windows calls cannot be written safely: a window procedure for the snap layouts, the registry, the menu bar.
 - Decision: the root `Cargo.toml` sets `unsafe_code = "forbid"` for the workspace, and crates inherit it with `[lints] workspace = true`. `glassmere-win32` opts out, denies `clippy::undocumented_unsafe_blocks`, and is empty off Windows. `glassmere-allocations` also opts out, for the counting allocator in its test; its library forbids unsafe. `examples/embedded-firmware` has an `unsafe` bump allocator, so it keeps its own lint table.
-- Consequence: new unsafe code goes in `glassmere-win32` with a `// SAFETY:` comment. The two crates that opt out keep their own lint tables, so a change to the clippy list is copied into them by hand ([CONTRIBUTING](../CONTRIBUTING.md#lints)).
+- Consequence: new unsafe code goes in `glassmere-win32` with a `// SAFETY:` comment. The crates that keep their own lint tables (`glassmere-win32`, `glassmere-allocations`, `examples/embedded-firmware`) are copied by hand when the clippy list changes ([CONTRIBUTING](../CONTRIBUTING.md#lints)).
 
 ### The CPU and the GPU renderer draw the same scene
 

@@ -95,8 +95,9 @@ for source in sorted(root.glob("crates/*/src/**/*.rs")):
                 "does not resolve on docs.rs; use an intra-doc link or a full address"
             )
 
-# The two crates that hold unsafe code cannot inherit the workspace lint
-# table, so each carries a copy of its clippy list.
+# The crates that hold unsafe code (glassmere-win32, glassmere-allocations,
+# examples/embedded-firmware) cannot inherit the workspace lint table, so each
+# carries a copy of its clippy list.
 workspace_lints = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))[
     "workspace"
 ]["lints"]["clippy"]
