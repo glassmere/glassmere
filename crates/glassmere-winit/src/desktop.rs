@@ -26,7 +26,9 @@ use winit::{
 // A window of an application, as `Effects::open_window` names it.
 use glassmere_core::WindowId as AppWindow;
 use glassmere_core::{AppDriver, Effects, Pacing, TextMeasurer};
-use glassmere_devtools::{Inspector, InspectorModel, InspectorMsg, InspectorResponse};
+use glassmere_devtools::{
+    ExportStatus, Inspector, InspectorModel, InspectorMsg, InspectorResponse,
+};
 use std::{
     collections::HashMap,
     sync::atomic::{AtomicU64, Ordering},
@@ -1298,7 +1300,7 @@ impl Desktop {
             return;
         };
         let mut shared = link.shared.borrow_mut();
-        let export_path = shared.model.export_path.take();
+        let export = shared.model.export.take();
         let viewport = shared.model.viewport;
         shared.model = InspectorModel::capture(
             &target.context,
@@ -1311,7 +1313,7 @@ impl Desktop {
         } else {
             viewport
         };
-        shared.model.export_path = export_path;
+        shared.model.export = export;
         let shared = &mut *shared;
         shared.inspector.sync(&shared.model);
     }
@@ -1341,10 +1343,10 @@ impl Desktop {
                 .unwrap_or_default()
                 .join(format!("glassmere-frames-{}.csv", target_key.0));
             let written = match std::fs::write(&path, target.recorder.csv()) {
-                Ok(()) => path.display().to_string(),
-                Err(error) => format!("failed: {error}"),
+                Ok(()) => ExportStatus::Written(path),
+                Err(error) => ExportStatus::Failed(error.to_string()),
             };
-            link.shared.borrow_mut().model.export_path = Some(written);
+            link.shared.borrow_mut().model.export = Some(written);
             if let Some(state) = self.windows.get(&key).and_then(|app| app.state.as_ref()) {
                 state.window.request_redraw();
             }

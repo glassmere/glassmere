@@ -6,6 +6,7 @@ use crate::record::{EventRecord, FrameRecord, GpuSnapshot, Recorder};
 use glassmere_core::{Context, GraphNode, MemoryReport, NodeDetails, NodeId, NodeSnapshot};
 use glassmere_scene::{Affine, Primitive, Rect, Size};
 use std::collections::HashMap;
+use std::path::PathBuf;
 
 /// One node of the inspected window's tree, as captured.
 #[derive(Clone, Debug)]
@@ -21,6 +22,16 @@ pub struct InspectedNode {
     pub depth: usize,
 }
 
+/// What a host reports about the last CSV export, which the Frames tab shows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ExportStatus {
+    /// The file the frames were written to.
+    Written(PathBuf),
+    /// Why the file could not be written.
+    Failed(String),
+}
+
 /// A copy of an inspected window's state, refreshed by the host before the
 /// inspector declares.
 #[derive(Clone, Debug)]
@@ -33,8 +44,7 @@ pub struct InspectorModel {
     pub viewport: Size,
     /// The root of the inspected tree. It is left out of [`InspectorModel::path`].
     pub root: NodeId,
-    /// Parent-first order, matching `Context::snapshots`.
-    pub nodes: Vec<InspectedNode>,
+    nodes: Vec<InspectedNode>,
     index: HashMap<NodeId, usize>,
     /// The node with keyboard focus, if any.
     pub focused: Option<NodeId>,
@@ -47,10 +57,8 @@ pub struct InspectorModel {
     /// The recorder's events, oldest first.
     pub events: Vec<EventRecord>,
     /// What the host reported about the last CSV export, if anything; the Frames
-    /// tab shows it after `Written to`, or as `Export failed: ` and the error
-    /// when it starts with `failed: `. `glassmere-winit` stores the path of the
-    /// file, or `failed: ` and the error.
-    pub export_path: Option<String>,
+    /// tab shows it. `glassmere-winit` reports the file it wrote, or the error.
+    pub export: Option<ExportStatus>,
     /// Unknown style classes requested by the inspected window.
     pub warnings: Vec<String>,
     /// Framework diagnostics of the inspected window.
@@ -79,7 +87,7 @@ impl Default for InspectorModel {
             damage: Vec::new(),
             frames: Vec::new(),
             events: Vec::new(),
-            export_path: None,
+            export: None,
             warnings: Vec::new(),
             diagnostics: Vec::new(),
             gpu: None,
@@ -94,8 +102,8 @@ impl InspectorModel {
     /// Copies the state of `context` into a model: its nodes, focused and hovered
     /// node, damage, style warnings, diagnostics, reactive state, memory and scene
     /// layers, plus the frames, events and GPU report held by `recorder`. `title`
-    /// and `size` are the ones given. `viewport` and `export_path` are left at
-    /// their defaults.
+    /// and `size` are the ones given. `viewport` and `export` are left at their
+    /// defaults.
     pub fn capture(context: &Context, title: &str, size: Size, recorder: &Recorder) -> Self {
         let snapshots = context.snapshots();
         let mut nodes: Vec<InspectedNode> = Vec::with_capacity(snapshots.len());
@@ -134,6 +142,12 @@ impl InspectorModel {
             gpu: recorder.gpu_snapshot().cloned(),
             ..Self::default()
         }
+    }
+
+    /// The captured nodes, parent first, in the order of `Context::snapshots`.
+    #[must_use]
+    pub fn nodes(&self) -> &[InspectedNode] {
+        &self.nodes
     }
 
     /// The captured node with this id, or `None` if it was not captured.

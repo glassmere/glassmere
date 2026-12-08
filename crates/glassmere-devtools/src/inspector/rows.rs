@@ -36,7 +36,7 @@ impl<'a> Rows<'a> {
         self.visible.clear();
         self.position.clear();
         let mut shown = HashSet::new();
-        for (index, node) in self.model.nodes.iter().enumerate() {
+        for (index, node) in self.model.nodes().iter().enumerate() {
             let snapshot = &node.snapshot;
             let visible = match snapshot.parent {
                 None => true,
@@ -51,7 +51,7 @@ impl<'a> Rows<'a> {
     }
 
     pub(super) fn node(&self, index: usize) -> &InspectedNode {
-        &self.model.nodes[self.visible[index]]
+        &self.model.nodes()[self.visible[index]]
     }
 
     pub(super) fn text(&self, index: usize) -> String {

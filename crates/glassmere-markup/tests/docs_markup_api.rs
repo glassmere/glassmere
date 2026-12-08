@@ -2,7 +2,7 @@
 //! tree, values, events, the selection ring and `LiveMarkup`.
 use glassmere_core::{App, AppDriver, Context, Effects, MonospaceMeasurer, Ui};
 use glassmere_markup::{LiveMarkup, Markup, MarkupEvent, Node, ShowOptions, Value, Values};
-use glassmere_scene::Size;
+use glassmere_scene::{Primitive, Size};
 use glassmere_testing::Harness;
 use std::path::Path;
 
@@ -326,6 +326,49 @@ fn live_markup_says_when_the_file_is_not_utf8() {
     frame(&mut app, &mut context);
     let error = app.view.error().expect("the file is not UTF-8");
     assert!(error.message.contains("UTF-8"), "{error}");
+    assert!(app.view.markup().is_some(), "the last good version stays");
+
+    context.set_watched_file(path, Ok(b"label \"second\"".to_vec()));
+    frame(&mut app, &mut context);
+    assert!(app.view.error().is_none());
+}
+
+/// A path that cannot be read, or a file that cannot be read again, is shown as
+/// the line over the view, in the theme's `danger` colour; the last good version
+/// stays, and the next good read clears the line.
+#[test]
+fn live_markup_says_when_the_file_cannot_be_read() {
+    let path = Path::new("audit-r8-live-locked.glass");
+    let mut app = Live {
+        view: LiveMarkup::new(path),
+    };
+    let mut context = Context::new();
+    let mut driver = AppDriver::<MarkupEvent>::new(|| true);
+    let size = Size::new(400.0, 300.0);
+    let mut frame = |app: &mut Live, context: &mut Context| {
+        driver.invalidate();
+        driver.frame(app, context, size, &mut MonospaceMeasurer);
+    };
+    context.set_watched_file(path, Err("no such file".to_owned()));
+    frame(&mut app, &mut context);
+    let error = app.view.error().expect("the file cannot be read");
+    assert!(error.message.contains("no such file"), "{error}");
+    assert!(app.view.markup().is_none());
+    let danger = context.theme().danger;
+    assert!(
+        context.scene().primitives.iter().any(
+            |primitive| matches!(primitive, Primitive::Quad { color, .. } if *color == danger)
+        ),
+        "the line is drawn on `danger`"
+    );
+
+    context.set_watched_file(path, Ok(b"label \"first\"".to_vec()));
+    frame(&mut app, &mut context);
+    assert!(app.view.markup().is_some() && app.view.error().is_none());
+
+    context.set_watched_file(path, Err("locked".to_owned()));
+    frame(&mut app, &mut context);
+    assert!(app.view.error().expect("locked").message.contains("locked"));
     assert!(app.view.markup().is_some(), "the last good version stays");
 
     context.set_watched_file(path, Ok(b"label \"second\"".to_vec()));

@@ -100,6 +100,10 @@ A mistake a caller can make is a typed error, or, in a view or a `Context` call,
 - The GPU tests are `#[ignore]`d because they need an adapter: `cargo test -p glassmere-render-wgpu --test gpu -- --ignored --test-threads=1`, which CI's `gpu` job runs.
 - A test finds files through `env!("CARGO_MANIFEST_DIR")`, not the working directory, and deletes what it leaves in the temp directory, passed or failed.
 
+## Parser fuzzing
+
+`crates/glassmere-markup/tests/parsers_never_panic.rs` damages real inputs at random and feeds them to the parsers of the text formats read at run time; CI runs 3000 rounds per parser. `GLASSMERE_FUZZ_ROUNDS=200000 cargo test --release -p glassmere-markup --test parsers_never_panic` runs more. A failure prints the input that panicked: fix the parser and keep that input as a test beside it.
+
 ## Commit messages
 
 ```

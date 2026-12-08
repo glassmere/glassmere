@@ -26,7 +26,8 @@ impl<'a> Scope<'a> {
         }
     }
 
-    pub fn lookup(&self, path: &[String]) -> Value {
+    /// The value a path names, where it lies.
+    fn find(&self, path: &[String]) -> Option<&Value> {
         let (first, rest) = path.split_first().expect("a path has a name");
         let local = self.locals.iter().rev().find(|(name, _)| name == first);
         let root = match local {
@@ -34,8 +35,10 @@ impl<'a> Scope<'a> {
             None => self.values.and_then(|values| values.get(first)),
         };
         root.and_then(|root| rest.iter().try_fold(root, |value, name| value.field(name)))
-            .cloned()
-            .unwrap_or_default()
+    }
+
+    pub fn lookup(&self, path: &[String]) -> Value {
+        self.find(path).cloned().unwrap_or_default()
     }
 
     pub fn text(&self, pieces: &[Piece]) -> String {
@@ -66,12 +69,23 @@ impl<'a> Scope<'a> {
                 .eval(inner)
                 .number()
                 .map_or(Value::None, |number| Value::Number(-number)),
-            Expr::Length(inner) => Value::Number(match self.eval(inner) {
-                Value::List(items) => items.len() as f64,
-                Value::Text(text) => text.chars().count() as f64,
-                Value::Record(fields) => fields.len() as f64,
-                _ => 0.0,
-            }),
+            Expr::Length(inner) => {
+                // A path is measured where it lies, not copied first.
+                let owned;
+                let value = match &**inner {
+                    Expr::Path(path) => self.find(path),
+                    inner => {
+                        owned = self.eval(inner);
+                        Some(&owned)
+                    }
+                };
+                Value::Number(match value {
+                    Some(Value::List(items)) => items.len() as f64,
+                    Some(Value::Text(text)) => text.chars().count() as f64,
+                    Some(Value::Record(fields)) => fields.len() as f64,
+                    _ => 0.0,
+                })
+            }
             Expr::Choice(test, then, otherwise) => {
                 if self.eval(test).truthy() {
                     self.eval(then)

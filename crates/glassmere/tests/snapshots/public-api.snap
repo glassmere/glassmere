@@ -3515,14 +3515,13 @@ glassmere-devtools   field Inspector::tab: Tab
 glassmere-devtools   field InspectorModel::damage: Vec<Rect>
 glassmere-devtools   field InspectorModel::diagnostics: Vec<glassmere_core::FrameDiagnostic>
 glassmere-devtools   field InspectorModel::events: Vec<EventRecord>
-glassmere-devtools   field InspectorModel::export_path: Option<String>
+glassmere-devtools   field InspectorModel::export: Option<ExportStatus>
 glassmere-devtools   field InspectorModel::focused: Option<NodeId>
 glassmere-devtools   field InspectorModel::frames: Vec<FrameRecord>
 glassmere-devtools   field InspectorModel::gpu: Option<GpuSnapshot>
 glassmere-devtools   field InspectorModel::hovered: Option<NodeId>
 glassmere-devtools   field InspectorModel::layers: Vec<LayerRow>
 glassmere-devtools   field InspectorModel::memory: MemoryReport
-glassmere-devtools   field InspectorModel::nodes: Vec<InspectedNode>
 glassmere-devtools   field InspectorModel::root: NodeId
 glassmere-devtools   field InspectorModel::size: Size
 glassmere-devtools   field InspectorModel::state: Vec<GraphNode>
@@ -3546,6 +3545,7 @@ glassmere-devtools   fn Inspector::update(&mut self, message: InspectorMsg, mode
 glassmere-devtools   fn Inspector::view(&self, ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel) #[track_caller]
 glassmere-devtools   fn InspectorModel::capture(context: &Context, title: &str, size: Size, recorder: &Recorder) -> Self
 glassmere-devtools   fn InspectorModel::node(&self, id: NodeId) -> Option<&InspectedNode> #[must_use]
+glassmere-devtools   fn InspectorModel::nodes(&self) -> &[InspectedNode] #[must_use]
 glassmere-devtools   fn InspectorModel::path(&self, id: NodeId) -> String #[must_use]
 glassmere-devtools   fn Recorder::csv(&self) -> String #[must_use]
 glassmere-devtools   fn Recorder::event(&mut self, frame: u64, description: String, handled: bool)
@@ -3555,6 +3555,8 @@ glassmere-devtools   fn Recorder::frames(&self) -> &VecDeque<FrameRecord> #[must
 glassmere-devtools   fn Recorder::gpu(&mut self, snapshot: GpuSnapshot, completed: Option<(u64, Duration)>)
 glassmere-devtools   fn Recorder::gpu_snapshot(&self) -> Option<&GpuSnapshot> #[must_use]
 glassmere-devtools   fn Recorder::new(capacity: usize) -> Self #[must_use]
+glassmere-devtools   variant ExportStatus::Failed(String)
+glassmere-devtools   variant ExportStatus::Written(PathBuf)
 glassmere-devtools   variant InspectorMsg::Damage(bool)
 glassmere-devtools   variant InspectorMsg::Events(GridMsg)
 glassmere-devtools   variant InspectorMsg::ExportCsv
@@ -3572,6 +3574,7 @@ glassmere-devtools   variant Tab::Gpu
 glassmere-devtools   variant Tab::Scene
 glassmere-devtools   variant Tab::State
 glassmere-devtools   variant Tab::Tree
+glassmere-devtools enum ExportStatus #[derive(Clone, Debug, Eq, PartialEq)] #[non_exhaustive]
 glassmere-devtools enum InspectorMsg #[derive(Clone, Debug, PartialEq)] #[non_exhaustive]
 glassmere-devtools enum Tab #[derive(Clone, Copy, Debug, Eq, PartialEq)] #[non_exhaustive]
 glassmere-devtools impl Default for Inspector
@@ -3586,6 +3589,7 @@ glassmere-devtools struct InspectorResponse #[derive(Clone, Debug, Default)] #[n
 glassmere-devtools struct LayerRow #[derive(Clone, Copy, Debug, PartialEq)] #[non_exhaustive]
 glassmere-devtools struct Recorder (private fields)
 glassmere-devtools use EventRecord = record::EventRecord
+glassmere-devtools use ExportStatus = model::ExportStatus
 glassmere-devtools use FrameRecord = record::FrameRecord
 glassmere-devtools use GpuSnapshot = record::GpuSnapshot
 glassmere-devtools use InspectedNode = model::InspectedNode

@@ -189,6 +189,19 @@ fn expressions() {
     harness.by_label("true -3 true [1, 2, 3]");
 }
 
+/// A position counts characters in its line, not bytes, and lines from the top.
+#[test]
+fn error_positions_count_characters_and_lines() {
+    let error = Markup::parse(
+        "column {
+
+  label \"日本語\" { padding: wide }
+}",
+    )
+    .unwrap_err();
+    assert_eq!((error.line, error.column), (3, 26));
+}
+
 #[test]
 fn errors_name_the_line_and_what_is_wrong() {
     let error = |source: &str| Markup::parse(source).unwrap_err();
