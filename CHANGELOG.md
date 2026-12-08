@@ -241,6 +241,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `LiveMarkup` says so over the view when its file is not UTF-8 text (a UTF-16 save from Notepad or PowerShell), and keeps the last good version; it showed nothing new and no message.
 - The disclosure mark of a collapsed node in the default `Ui::tree_view` row is `◂` in a right-to-left window, pointing toward the row's content as `▸` does in a left-to-right one. The keys keep their left-to-right meanings, as [limitations](docs/limitations.md) says.
 - A two-digit year typed in a date field no longer overflows when `today` is at the end of the `i32` year range; it panicked in a debug build and wrapped in a release one. The year nearest `today` that does not fit in an `i32` reads as no date.
+- The ring around the day a calendar's keys are on has the round corners of the other focus rings (arcs), where they were flatter curves.
 
 ## [0.1.9] - 2026-11-29
 

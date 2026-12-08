@@ -11,7 +11,7 @@ use alloc::boxed::Box;
 use alloc::string::String;
 use glassmere_core::kernel::{Control, ControlUpdate, InputCx, NodeRef, PaintCx, WidgetKind};
 use glassmere_core::{CollectionInfo, Date, Key, NodeId, Role, Shortcut, ShortcutKey};
-use glassmere_scene::{Path, Point, Primitive, Rect, Scene, Stroke};
+use glassmere_scene::{Path, Primitive, Rect, Scene, Stroke};
 
 /// The month a calendar grid shows now, from what it kept on `grid`.
 pub(crate) fn view(grid: NodeRef<'_>) -> Option<View> {
@@ -189,25 +189,15 @@ impl CalendarGrid {
             width,
             height,
         } = cell.bounds();
-        let (left, top) = (x + WIDTH / 2.0, y + WIDTH / 2.0);
-        let (right, bottom) = (x + width - WIDTH / 2.0, y + height - WIDTH / 2.0);
-        let radius = (cell.radius() - WIDTH / 2.0)
-            .max(0.0)
-            .min((right - left) / 2.0)
-            .min((bottom - top) / 2.0);
-        let at = |x, y| Point { x, y };
-        let mut outline = Path::new();
-        outline
-            .move_to(at(left + radius, top))
-            .line_to(at(right - radius, top))
-            .quad_to(at(right, top), at(right, top + radius))
-            .line_to(at(right, bottom - radius))
-            .quad_to(at(right, bottom), at(right - radius, bottom))
-            .line_to(at(left + radius, bottom))
-            .quad_to(at(left, bottom), at(left, bottom - radius))
-            .line_to(at(left, top + radius))
-            .quad_to(at(left, top), at(left + radius, top))
-            .close();
+        let outline = Path::rounded_rect(
+            Rect {
+                x: x + WIDTH / 2.0,
+                y: y + WIDTH / 2.0,
+                width: width - WIDTH,
+                height: height - WIDTH,
+            },
+            cell.radius() - WIDTH / 2.0,
+        );
         scene.primitives.push(Primitive::Path {
             path: outline,
             fill: None,
