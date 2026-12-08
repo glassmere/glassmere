@@ -1,6 +1,7 @@
 //! Typed times and dates: what reads as a time or a date sends it, typing
 //! stays while the field has focus, clearing sends none, the time list
 //! follows the typing and the date field's calendar still picks.
+#[path = "../../glassmere-core/tests/support/mod.rs"]
 mod support;
 
 use glassmere_core::app::Action as Msg;
