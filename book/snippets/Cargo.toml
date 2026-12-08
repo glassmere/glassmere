@@ -14,5 +14,11 @@ glassmere = { path = "../../crates/glassmere", features = ["fluent"] }
 [dev-dependencies]
 glassmere-testing.workspace = true
 
+# `examples/localization.rs` of the workspace's examples has the same file
+# name, and two examples of one name are written to one executable.
+[[example]]
+name = "book_localization"
+path = "examples/localization.rs"
+
 [lints]
 workspace = true
