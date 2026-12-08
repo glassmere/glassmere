@@ -43,6 +43,6 @@ The first run writes the file and fails so that you read it; `UPDATE_SNAPSHOTS=1
 
 ## What this does not do
 
-It does not paint pixels. For that, the CPU renderer (`glassmere-render-cpu`) renders a scene to an image in any CI, and the framework's own tests compare it with the GPU renderer's output. See [renderers](https://github.com/glassmere/glassmere/blob/main/docs/renderers.md).
+It does not paint pixels. For that, the CPU renderer (`glassmere-render-cpu`) renders a scene to an image in any CI, and the framework's own tests compare it with the GPU renderer's output. Those comparisons need a graphics adapter, so they are ignored by default; run them with `cargo test -p glassmere-render-cpu --test compare_gpu -- --ignored --test-threads=1`. See [renderers](https://github.com/glassmere/glassmere/blob/main/docs/renderers.md).
 
 Next: [the inspector and hot restart](tooling.md).
