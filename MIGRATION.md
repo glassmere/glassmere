@@ -323,6 +323,7 @@ let clicked = match heard {
 ```
 
 Nothing but the primary button presses, focuses or clicks a widget, as before. What changed is who hears the others: the winit host now sends the middle button, Back, Forward and the secondary button as presses and releases that reach event areas and widgets of your own (`Event::ContextMenu` follows the secondary release as it did). A handler that matched `PointerDown { .. }` or `PointerUp { .. }` without a button now reacts to a middle click, so give it `button: PointerButton::Primary`. `Event::Scroll { delta_x, delta_y }` is `Event::scroll(delta_x, delta_y)` or takes a `modifiers` field. `Harness::click_with(id, button, modifiers)` clicks with a button and modifiers in a test.
+
 ## 13. The inspector's model keeps its node list private
 
 `InspectorModel::nodes` is read through `InspectorModel::nodes()`, so that nothing can change the list out of step with the lookup behind `InspectorModel::node`. `InspectorModel::export_path`, a `String` that began with `failed: ` when the export failed, is `InspectorModel::export`, an `Option<ExportStatus>`: `Written(PathBuf)` or `Failed(String)`. A host or a test that reads or sets either changes; the inspector itself does not.
