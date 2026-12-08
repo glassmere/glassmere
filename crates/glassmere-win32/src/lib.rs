@@ -283,7 +283,9 @@ const ID: usize = 0x7275_6769;
 pub fn attach(window: isize) -> Option<Caption> {
     let window = window as HWND;
     let shared = Arc::new(Shared::default());
-    // The procedure holds a reference of its own, released by `detach`.
+    // The procedure holds a reference of its own, released by `Caption::drop`
+    // when it removes the subclass. A window destroyed first makes that removal
+    // fail, and the reference, a few bytes, is left.
     let reference = Arc::into_raw(Arc::clone(&shared)) as usize;
     // SAFETY: `window` is a live window of this thread, `caption` is a
     // `SUBCLASSPROC`, and `reference` is a pointer the procedure only reads
@@ -330,6 +332,9 @@ impl Drop for Caption {
     fn drop(&mut self) {
         // SAFETY: the same window and id the subclass was attached with.
         let removed = unsafe { RemoveWindowSubclass(self.window, Some(caption), ID) } != 0;
+        // A removal that fails (the window is gone, or this is not its
+        // thread) leaves the reference, as `attach` says: the procedure may
+        // still read it.
         if removed {
             // SAFETY: the procedure's reference, which it can no longer use.
             drop(unsafe { Arc::from_raw(Arc::as_ptr(&self.shared)) });
