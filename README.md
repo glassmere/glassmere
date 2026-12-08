@@ -254,7 +254,7 @@ cargo test --workspace --all-features
 cargo test -p glassmere-render-wgpu --test gpu -- --ignored   # needs a GPU
 ```
 
-Every example takes `--smoke`, which opens the window, presents a fixed number of frames (each example sets its own) and exits.
+Every example except `memo` and the `dials` example of `dial-widget` takes `--smoke`, which opens the window, presents a fixed number of frames (each example sets its own) and exits.
 
 ## License
 

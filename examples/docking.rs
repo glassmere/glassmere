@@ -1,3 +1,7 @@
+//! Docking: panels as tabs in a layout that is dragged, split and floated into
+//! windows of their own, and saved to a file for the next run; `--reset`
+//! starts from the default layout.
+//! Run it with `cargo run -p glassmere-examples --example docking`.
 use glassmere::UiWidgets;
 use glassmere::{
     App, AppOptions, Button, DockAction, DockLayout, DockNode, DockOptions, DockPanel, DockTarget,
@@ -21,6 +25,8 @@ struct Docking {
     wrap: bool,
     saves: u32,
     save_to: Option<PathBuf>,
+    /// Why the last save failed, until one succeeds.
+    save_error: Option<String>,
     /// The OS window shown for each detached dock window of the layout.
     windows: Vec<(DockWindowId, WindowId)>,
 }
@@ -94,6 +100,9 @@ impl Docking {
             "inspector" => {
                 ui.checkbox("Wrap long lines", self.wrap, Msg::Wrap);
                 ui.label(format!("Layout saved {} times", self.saves));
+                if let Some(error) = &self.save_error {
+                    ui.label(format!("The last save failed: {error}"));
+                }
             }
             other => {
                 let (body, style) = text(&format!("The {other} panel."));
@@ -113,10 +122,14 @@ impl Docking {
     /// the layout's detached ones. Windows closed here are not reported back
     /// through `window_closed`.
     fn layout_changed(&mut self, effects: &mut Effects<'_, Msg>) {
-        if let Some(path) = &self.save_to
-            && std::fs::write(path, self.layout.to_text()).is_ok()
-        {
-            self.saves += 1;
+        if let Some(path) = &self.save_to {
+            match std::fs::write(path, self.layout.to_text()) {
+                Ok(()) => {
+                    self.saves += 1;
+                    self.save_error = None;
+                }
+                Err(error) => self.save_error = Some(error.to_string()),
+            }
         }
         self.sync_windows(effects);
     }
@@ -265,6 +278,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             wrap: true,
             saves: 0,
             save_to: (!smoke && !open).then_some(path),
+            save_error: None,
             windows: Vec::new(),
         },
     )?;
