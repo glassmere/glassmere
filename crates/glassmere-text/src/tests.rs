@@ -6,14 +6,11 @@ use std::ops::Range;
 
 #[test]
 fn shaped_bidirectional_text_steps_monotonically_and_reports_lines() {
-    let mut system = TextSystem::default();
+    let mut system = bundled();
     let style = TextStyle::default();
     let text = "abc \u{5d0}\u{5d1}\u{5d2} def";
     let geometry = system.geometry(text, &style, None);
-    if !geometry.clusters.iter().any(|cluster| cluster.rtl) {
-        // No installed font shaped the Hebrew letters right to left.
-        return;
-    }
+    assert!(geometry.clusters.iter().any(|cluster| cluster.rtl));
     assert_eq!(geometry.lines.len(), 1);
     assert!(!geometry.lines[0].rtl);
     assert_eq!(geometry.lines[0].bytes, 0..text.len());
@@ -146,12 +143,9 @@ fn bytes(geometry: &TextGeometry) -> Vec<Range<usize>> {
 
 #[test]
 fn a_forced_direction_orders_the_line_and_leaves_the_offsets_alone() {
-    let mut system = TextSystem::default();
+    let mut system = bundled();
     let plain = system.geometry(MIXED, &TextStyle::default(), None);
-    if !plain.clusters.iter().any(|cluster| cluster.rtl) {
-        // No installed font shaped the Hebrew letters right to left.
-        return;
-    }
+    assert!(plain.clusters.iter().any(|cluster| cluster.rtl));
     assert!(!plain.lines[0].rtl);
     let rich = [
         TextSpan::new("abc ").color(glassmere_scene::Color(255, 0, 0, 255)),

@@ -6,8 +6,9 @@
 //!
 //! Text is shaped with the bundled Fira Mono, so the pixels do not depend on
 //! the fonts installed. A pixel may differ by a little between machines (the
-//! rasterizer's float math), so a snapshot matches when almost every pixel is
-//! within a few levels. `UPDATE_SNAPSHOTS=1` writes the snapshots afresh; a
+//! rasterizer's float math), so a pixel counts as different when a channel is
+//! more than 24 levels off, and a snapshot matches when at most 0.2% of its
+//! pixels differ. `UPDATE_SNAPSHOTS=1` writes the snapshots afresh; a
 //! failed comparison writes what it drew next to the snapshot, as
 //! `<name>.actual.png`, to look at.
 use glassmere_core::{

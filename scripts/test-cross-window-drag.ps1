@@ -1,12 +1,17 @@
-param([string]$Executable = 'target/debug/examples/application.exe')
+param([string]$Executable = 'target/debug/examples/application.exe', [switch]$AllowSkip)
 # Drags a ticket out of the application workbench and into the details
 # window with real mouse input, which is the only way to exercise the
 # desktop's carrying of a drag between two of its own windows: the window the
 # drag started in keeps the pointer while a button is held, so the second
 # window never sees the move itself.
+# The windows overlapping over the drop target fails the run; -AllowSkip makes
+# it print SKIP and end with exit code 0 instead. The real pointer is used, so
+# the button is released and the pointer put back where it was at the end.
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
+Add-Type -AssemblyName System.Windows.Forms
+. (Join-Path $(if ($PSScriptRoot) { $PSScriptRoot } else { 'scripts' }) 'uia.ps1')
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
@@ -26,17 +31,6 @@ function Move-Pointer([double]$X, [double]$Y, [uint32]$Extra = 0) {
     $ny = [int](($Y * 65535) / ($height - 1))
     [DragNative]::mouse_event($MOVE -bor $ABSOLUTE -bor $Extra, $nx, $ny, 0, [UIntPtr]::Zero)
     Start-Sleep -Milliseconds 40
-}
-function Wait-Window([string]$Prefix) {
-    for ($attempt = 0; $attempt -lt 100; $attempt++) {
-        foreach ($window in [System.Windows.Automation.AutomationElement]::RootElement.FindAll(
-                [System.Windows.Automation.TreeScope]::Children,
-                [System.Windows.Automation.Condition]::TrueCondition)) {
-            if ($window.Current.Name.StartsWith($Prefix)) { return $window }
-        }
-        Start-Sleep -Milliseconds 100
-    }
-    throw "Window not found: $Prefix"
 }
 function Find-Element($Root, [string]$Name) {
     $condition = New-Object System.Windows.Automation.PropertyCondition -ArgumentList @(
@@ -59,6 +53,8 @@ $info.UseShellExecute = $false
 $info.RedirectStandardError = $true
 $process = [System.Diagnostics.Process]::Start($info)
 $errors = $process.StandardError.ReadToEndAsync()
+$restoreCursor = [System.Windows.Forms.Cursor]::Position
+$buttonDown = $false
 try {
     $main = Wait-Window 'Glassmere / Application workbench'
     Start-Sleep -Seconds 2
@@ -89,8 +85,10 @@ try {
     $rowCenter = Get-Center $row
     Move-Pointer $rowCenter.X $rowCenter.Y
     [DragNative]::mouse_event($LEFTDOWN, 0, 0, 0, [UIntPtr]::Zero)
+    $buttonDown = $true
     Start-Sleep -Milliseconds 80
     [DragNative]::mouse_event($LEFTUP, 0, 0, 0, [UIntPtr]::Zero)
+    $buttonDown = $false
     Start-Sleep -Milliseconds 400
 
     # Selecting a ticket adds lines to the details window, so where the
@@ -100,6 +98,7 @@ try {
     $mainRect = $main.Current.BoundingRectangle
     if ($drop.X -ge $mainRect.X -and $drop.X -lt $mainRect.X + $mainRect.Width -and
         $drop.Y -ge $mainRect.Y -and $drop.Y -lt $mainRect.Y + $mainRect.Height) {
+        if (-not $AllowSkip) { throw 'FAILED the windows overlap over the drop target (-AllowSkip makes this a SKIP)' }
         Write-Output 'SKIP the windows overlap over the drop target'
         return
     }
@@ -115,6 +114,7 @@ try {
     $from = Get-Center $source
     Move-Pointer $from.X $from.Y
     [DragNative]::mouse_event($LEFTDOWN, 0, 0, 0, [UIntPtr]::Zero)
+    $buttonDown = $true
     Start-Sleep -Milliseconds 120
     # Several steps, because a drag has to pass the threshold and the desktop
     # hands the payload over on the move that leaves the window.
@@ -125,6 +125,7 @@ try {
     }
     Start-Sleep -Milliseconds 200
     [DragNative]::mouse_event($LEFTUP, 0, 0, 0, [UIntPtr]::Zero)
+    $buttonDown = $false
     Start-Sleep -Milliseconds 600
 
     $label = ''
@@ -133,12 +134,11 @@ try {
         if ($element.Current.Name.StartsWith('Linked: #')) { $label = $element.Current.Name }
     }
     Write-Output "LINKED $label"
-    if ($label -notmatch 'Linked: #') {
-        Write-Output "FAILED the drop did not reach the details window"
-    } else {
-        Write-Output 'CROSS_WINDOW_DRAG_OK'
-    }
+    if ($label -notmatch 'Linked: #') { throw 'FAILED the drop did not reach the details window' }
+    Write-Output 'CROSS_WINDOW_DRAG_OK'
 } finally {
+    if ($buttonDown) { [DragNative]::mouse_event($LEFTUP, 0, 0, 0, [UIntPtr]::Zero) }
+    [System.Windows.Forms.Cursor]::Position = $restoreCursor
     if (-not $process.HasExited) { $process.Kill(); $process.WaitForExit() }
     $text = $errors.Result
     if ($text) { $text | Out-File -FilePath 'target/cross-window-drag.log' -Encoding utf8 }

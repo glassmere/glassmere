@@ -16,7 +16,7 @@ use glassmere_core::{
     App, AppDriver, Context, DiagnosticKind, Effects, FrameStats, MonospaceMeasurer, Pacing, Ui,
     WindowId, WindowRequest,
 };
-use glassmere_core::{Event, Modifiers, PointerButton, Role, UiEvent};
+use glassmere_core::{Event, Key, Modifiers, PointerButton, Role, UiEvent};
 use glassmere_scene::{
     Point, Primitive, Rect, Size, TextGeometry, TextMeasurer, TextSpan, TextStyle,
 };
@@ -392,6 +392,30 @@ pub fn misuse_reported(context: &Context, text: &str) -> bool {
         .diagnostics()
         .iter()
         .any(|entry| entry.kind == DiagnosticKind::Misuse && entry.message.contains(text))
+}
+
+/// The bounds of the node at `path`.
+pub fn bounds(context: &Context, path: &[&str]) -> Rect {
+    context.node(context.find(path).unwrap()).unwrap().bounds
+}
+
+/// A press and release of `key`, with no modifier held.
+pub fn key(context: &mut Context, key: Key) {
+    context.event(Event::KeyDown {
+        key,
+        shift: false,
+        repeat: false,
+    });
+    context.event(Event::KeyUp(key));
+}
+
+/// Without `std` the flag that says a view is declaring is one for the whole
+/// program, so tests that declare or write state take turns: hold this while
+/// one does.
+pub fn turn() -> std::sync::MutexGuard<'static, ()> {
+    static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    TURN.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// The middle of the node at `path`.

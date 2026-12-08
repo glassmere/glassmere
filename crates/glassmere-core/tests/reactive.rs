@@ -1,16 +1,10 @@
+mod support;
+
 use glassmere_core::{Context, Length, MonospaceMeasurer, StateKind, Store, Style, Ui};
 use glassmere_scene::Size;
+use support::turn;
 
 const ROOT: Size = Size::new(400.0, 300.0);
-
-/// Without `std` the flag that says a view is declaring is one for the whole
-/// program, so tests that declare or write state take turns.
-static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-fn turn() -> std::sync::MutexGuard<'static, ()> {
-    TURN.lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
 
 /// A store a view is declared from: a temperature, the same in another unit,
 /// and a sentence about it. Nothing here is the framework's business until

@@ -50,7 +50,8 @@ Performance: a long list of rows, built the ways each toolkit offers (see below)
 
 Where a toolkit cannot express a property (Qt has no wrapping row, percentage size
 or per-widget margin) the scenario says so and the property is left out, so the
-report lists it as a limitation instead of a difference.
+report lists it as a limitation instead of a difference. A scenario that needs a widget the Qt runner
+does not build (`dialog`, `grid`, `number`, `select`, `textarea`) is skipped with a note and has no Qt results.
 
 ## What is compared
 
