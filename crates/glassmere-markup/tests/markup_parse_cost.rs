@@ -3,10 +3,10 @@
 //! counting from the start of the file. Showing `len(list)` does not copy the
 //! list.
 //!
-//! Four times the input takes about four times as long when the parsing is
-//! linear and sixteen times as long when it is quadratic, so each test allows
-//! ten. The fastest of a few runs of each size is compared, which keeps a busy
-//! machine from failing them.
+//! Sixteen times the input takes about sixteen times as long when the parsing
+//! is linear and 256 times as long when it is quadratic, so each test allows
+//! 64: a narrower margin failed on a shared runner. The fastest of a few runs
+//! of each size is compared, which keeps a busy machine from failing them.
 use glassmere_core::{App, Effects, Ui};
 use glassmere_markup::{Markup, MarkupEvent, Value, Values};
 use glassmere_scene::Size;
@@ -38,14 +38,14 @@ fn parse(input: &str) -> Duration {
     started.elapsed()
 }
 
-/// Parses `make(n)` for two sizes, one four times the other.
+/// Parses `make(n)` for two sizes, one sixteen times the other.
 fn assert_linear(what: &str, units: usize, make: impl Fn(usize) -> String) {
     let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
-    let (small, large) = (make(units), make(4 * units));
+    let (small, large) = (make(units), make(16 * units));
     let small_time = fastest(Duration::ZERO, || parse(&small));
     // A floor under the small time, so that a parse too quick to measure does
     // not make the ratio meaningless.
-    let limit = 10 * small_time.max(Duration::from_micros(200));
+    let limit = 64 * small_time.max(Duration::from_micros(200));
     let large_time = fastest(limit, || parse(&large));
     assert!(
         large_time < limit,
