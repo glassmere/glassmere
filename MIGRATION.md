@@ -31,6 +31,7 @@ Then `cargo check` and look the compiler's message up in this table.
 | `mismatched types`, expected `Box<dyn Error>`, found `RunError`, or expected `String`, found `CoreError`, `ImageError` or `IcuError` | [11](#11-fallible-calls-return-error-types) |
 | `mismatched types`, expected `Arc<str>`, found `String` (or `&str`) on `FontFamily::Named`, or expected `String`, found `Arc<str>`; ``can't compare `Arc<str>` with `str` `` on `name == "Inter"`; ``use of unstable library feature `str_as_str` `` on `name.as_str()` | [13](#13-a-named-font-family-is-an-arcstr) |
 | `this method takes 1 argument but 9 arguments were supplied` on `render_cached` | [14](#14-render_cached-takes-a-renderframe) |
+| `no field export_path on type InspectorModel`, or `field nodes of struct InspectorModel is private` | [15](#15-the-inspectors-model-keeps-its-node-list-private) |
 | Nothing: a test or a screenshot differs | [7](#7-behaviour-that-changed-without-an-error) |
 
 ## 1. `match` on an enum needs a `_` arm
@@ -364,6 +365,16 @@ renderer.render_cached(frame)
 ```
 
 `scene_changed` is the old `scene_changed` argument: `false` only when no primitive of the scene changed since the previous successful call. A call of `render` is `render_cached` with the defaults, and has the signature it had.
+
+## 15. The inspector's model keeps its node list private
+
+`InspectorModel::nodes` is read through `InspectorModel::nodes()`, so that nothing can change the list out of step with the lookup behind `InspectorModel::node`. `InspectorModel::export_path`, a `String` that began with `failed: ` when the export failed, is `InspectorModel::export`, an `Option<ExportStatus>`: `Written(PathBuf)` or `Failed(String)`. A host or a test that reads or sets either changes; the inspector itself does not.
+
+```rust
+// 0.1.9: model.nodes.len() and model.export_path = Some("failed: disk full".into())
+let count = model.nodes().len();
+model.export = Some(ExportStatus::Failed("disk full".into()));
+```
 
 ## What 0.2 left alone
 

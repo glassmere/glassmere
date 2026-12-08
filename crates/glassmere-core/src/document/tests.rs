@@ -387,7 +387,12 @@ fn undo_and_redo_across_the_history_cap_follow_a_plain_model() {
             }
             _ => {
                 let at = next(current.chars().count() + 1);
-                let token = format!("[{step}]");
+                // Text with more than one byte to a character, a combining mark,
+                // a joined emoji and a line break among the digits.
+                let token = format!(
+                    "{}{step}",
+                    ["[", "é", "🦀", "e\u{301}", "\n", "👩\u{200d}💻"][step % 6]
+                );
                 assert!(document.replace_range(at..at, &token));
                 past.push(current.clone());
                 if past.len() > HISTORY {
@@ -404,6 +409,8 @@ fn undo_and_redo_across_the_history_cap_follow_a_plain_model() {
         assert_eq!(document.text(), current, "step {step}");
         assert_eq!(document.can_undo(), !past.is_empty(), "step {step}");
         assert_eq!(document.can_redo(), !future.is_empty(), "step {step}");
+        let selection = document.primary();
+        assert!(selection.cursor.max(selection.anchor) <= document.len_chars());
     }
 }
 

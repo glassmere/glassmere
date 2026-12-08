@@ -115,6 +115,8 @@ pub(crate) struct Parsed {
 
 struct Parser<'s> {
     src: &'s str,
+    /// Where each line of `src` starts, which is what `place` looks in.
+    lines: &'s [usize],
     pos: usize,
     end: usize,
     ids: usize,
@@ -141,8 +143,12 @@ type RawProperty<'s> = (&'s str, usize, Range<usize>);
 type Body<'s> = (Vec<Node>, Vec<RawProperty<'s>>, Range<usize>);
 
 pub(crate) fn parse(src: &str) -> Res<Parsed> {
+    let lines: Vec<usize> = std::iter::once(0)
+        .chain(src.match_indices('\n').map(|(at, _)| at + 1))
+        .collect();
     let mut parser = Parser {
         src,
+        lines: &lines,
         // Editors on Windows put a byte-order mark first.
         pos: if src.starts_with('\u{feff}') {
             '\u{feff}'.len_utf8()
@@ -248,13 +254,9 @@ impl<'s> Parser<'s> {
     }
 
     fn place(&self, at: usize) -> (usize, usize) {
-        let before = &self.src[..at.min(self.src.len())];
-        let line = before.matches('\n').count() + 1;
-        let column = before
-            .rsplit('\n')
-            .next()
-            .map_or(0, |tail| tail.chars().count())
-            + 1;
+        let at = at.min(self.src.len());
+        let line = self.lines.partition_point(|&start| start <= at);
+        let column = self.src[self.lines[line - 1]..at].chars().count() + 1;
         (line, column)
     }
 
@@ -429,6 +431,7 @@ impl<'s> Parser<'s> {
     fn sub(&self, range: Range<usize>) -> Parser<'s> {
         Parser {
             src: self.src,
+            lines: self.lines,
             pos: range.start,
             end: range.end,
             ids: 0,

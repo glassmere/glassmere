@@ -90,3 +90,14 @@ fn the_preview_runs_on_the_data_of_the_file() {
     harness.by_label("Hello, Ada");
     std::fs::remove_file(path).unwrap();
 }
+
+/// A file that cannot be read is named in the error, as the command line prints it.
+#[test]
+fn a_file_that_cannot_be_opened_is_named_in_the_error() {
+    let path = std::env::temp_dir().join(format!(
+        "glassmere-designer-{}-not-there.glass",
+        std::process::id()
+    ));
+    let error = Designer::open(&path).err().unwrap();
+    assert!(error.to_string().contains("not-there.glass"), "{error}");
+}

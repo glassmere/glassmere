@@ -126,6 +126,29 @@ fn recorder_is_bounded() {
     );
 }
 
+/// An event's description is cut to 300 characters and an ellipsis, on a
+/// character boundary, and the memory of the rest is given back.
+#[test]
+fn a_large_event_description_is_cut() {
+    let mut recorder = Recorder::new(4);
+    let pasted = format!("Text({:?})", "é".repeat(500_000));
+    assert!(pasted.len() > 1_000_000);
+    recorder.event(1, pasted, true);
+    recorder.event(1, "x".repeat(300), true);
+    recorder.event(1, "x".repeat(301), true);
+    let kept: Vec<&str> = recorder
+        .events()
+        .iter()
+        .map(|event| event.description.as_str())
+        .collect();
+    assert_eq!(kept[0].chars().count(), 301);
+    assert!(kept[0].starts_with("Text(\"éé"));
+    assert!(kept[0].ends_with('…'));
+    assert!(recorder.events()[0].description.capacity() < 4096);
+    assert_eq!(kept[1], "x".repeat(300), "300 characters are kept whole");
+    assert_eq!(kept[2], format!("{}…", "x".repeat(300)));
+}
+
 /// Zero capacity is treated as one, and panics in a debug build.
 #[test]
 #[cfg(debug_assertions)]
@@ -169,14 +192,14 @@ fn capture_and_paths() {
     });
     let model = InspectorModel::capture(&context, "Target", TARGET, &Recorder::new(1));
     assert_eq!((model.title.as_str(), model.size), ("Target", TARGET));
-    assert_eq!(model.export_path, None);
+    assert_eq!(model.export, None);
     assert_eq!(model.viewport, Size::new(760.0, 820.0));
     assert_eq!(model.root, context.root());
-    assert_eq!(model.nodes[0].snapshot.id, model.root);
-    let depths: Vec<usize> = model.nodes.iter().map(|node| node.depth).collect();
+    assert_eq!(model.nodes()[0].snapshot.id, model.root);
+    let depths: Vec<usize> = model.nodes().iter().map(|node| node.depth).collect();
     assert_eq!(depths, [0, 1, 2]);
     assert_eq!(model.path(model.root), "");
-    let label = model.nodes[2].snapshot.id;
+    let label = model.nodes()[2].snapshot.id;
     let path = model.path(label);
     assert!(path.starts_with("page/"), "{path}");
     assert!(path.contains("docs_devtools.rs:"), "{path}");

@@ -7,6 +7,7 @@
 )]
 
 use glassmere::render::{RenderFrame, RenderResult, Renderer, wgpu};
+use glassmere::devtools::{ExportStatus, InspectorModel};
 use glassmere::{
     App, AppOptions, Button, Cap, CellValue, Color, CoreError, CustomWidget, Dash, Effects, Event,
     EventArea, Fill, FontFamily, FrameStats, Join, Key, Modifiers, Path, Point, PointerButton,
@@ -218,6 +219,14 @@ fn draw(
     renderer.render_cached(frame)
 }
 // ANCHOR_END: render_frame
+// ANCHOR: inspector_model
+fn inspector_model(model: &mut InspectorModel) -> usize {
+    // 0.1.9: model.nodes.len() and model.export_path = Some("failed: disk full".into())
+    let count = model.nodes().len();
+    model.export = Some(ExportStatus::Failed("disk full".into()));
+    count
+}
+// ANCHOR_END: inspector_model
 
 struct Nothing;
 
@@ -265,4 +274,6 @@ fn the_snippets_do_what_the_guide_says() {
             .to_string(),
         "This grid is read-only."
     );
+
+    assert_eq!(inspector_model(&mut InspectorModel::default()), 0);
 }
