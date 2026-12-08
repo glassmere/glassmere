@@ -2,7 +2,6 @@
 //! application owns: the view declares what the document shows, and every
 //! edit is sent to the application as a `RichOp`.
 
-use super::text_area::editor_node_style;
 use crate::app::Handler;
 use crate::controls::{Control, ControlUpdate};
 use crate::rich_editor::{RichOp, views};
@@ -13,6 +12,19 @@ use crate::{
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::rc::Rc;
+
+/// The outer style of a code or rich editor: it fills and grows, with the
+/// padding, radius and background of `style`.
+pub(super) fn editor_node_style(style: &Style) -> Style {
+    let mut node = Style::default()
+        .width(Length::Percent(1.0))
+        .grow(1.0)
+        .shrink(1.0)
+        .padding(style.padding)
+        .radius(style.radius);
+    node.background = style.background;
+    node
+}
 
 /// The mark buttons of the toolbar: the text, the message key of the tooltip
 /// and the mark.

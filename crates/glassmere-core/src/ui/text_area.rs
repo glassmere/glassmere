@@ -2,6 +2,7 @@
 //! document the application owns: the view declares the lines near the
 //! viewport, and every edit is sent to the application as a `TextOp`.
 
+use super::rich_editor::editor_node_style;
 use crate::app::Handler;
 use crate::controls::{Control, ControlUpdate};
 use crate::text_area::{
@@ -27,19 +28,6 @@ fn compact() -> Style {
         radius: 6.0,
         ..Style::button()
     }
-}
-
-/// The outer style of a code or rich editor: it fills and grows, with the
-/// padding, radius and background of `style`.
-pub(super) fn editor_node_style(style: &Style) -> Style {
-    let mut node = Style::default()
-        .width(Length::Percent(1.0))
-        .grow(1.0)
-        .shrink(1.0)
-        .padding(style.padding)
-        .radius(style.radius);
-    node.background = style.background;
-    node
 }
 
 /// The find bar: query, options, match count and, optionally, replacement.
