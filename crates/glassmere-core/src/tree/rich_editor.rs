@@ -1045,7 +1045,7 @@ impl Context {
                 rule(range.clone(), 0.88, color);
             }
             if decorated.strikethrough {
-                rule(range, 0.55, color);
+                rule(range, rich_text::STRIKETHROUGH_AT, color);
             }
         }
         if let Some((at, len)) = layout.preedit {
