@@ -10,8 +10,26 @@ use glassmere_scene::{
     Affine, Brush, Color, Fill, Path, Point, Primitive, Rect, Scene, Stroke, add_damage,
 };
 use glassmere_text::TextKey;
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 use std::time::Instant;
 use tiny_skia::{FillRule, FilterQuality, Pixmap, PixmapPaint, PixmapRef, Transform};
+
+/// `std::time::Instant::now()` panics on `wasm32-unknown-unknown`, so the
+/// frame time is zero there.
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+#[derive(Clone, Copy)]
+struct Instant;
+
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+impl Instant {
+    fn now() -> Self {
+        Self
+    }
+
+    fn elapsed(self) -> std::time::Duration {
+        std::time::Duration::ZERO
+    }
+}
 
 struct LayerFrame {
     clip_depth: usize,

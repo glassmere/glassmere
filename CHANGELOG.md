@@ -298,6 +298,7 @@ Everything under this heading is breaking. [MIGRATION.md](MIGRATION.md), section
 - Replacing the style sheet with `Context::set_stylesheet` puts back the tokens the old sheet set and the new one does not, where they stayed as the old sheet left them; the sheet is applied again to the theme it was applied to.
 - `Ui::tooltip` and `Ui::tooltip_with` called with no widget before them in the same parent are reported as a misuse, as `Ui::popover` is: a debug build panics and a release build adds a diagnostic. They did nothing and said nothing.
 - A list, tree or grid with a very large `VirtualListOptions::height` (`f32::MAX` as "unbounded") panicked in a debug build when a key moved the selection, and in a release build stayed on the selected row. The window of rows around the selection saturates now.
+- On `wasm32-unknown-unknown` the kernel's frame timer and the CPU renderer's called `std::time::Instant::now()`, which panics there, on the first frame. They read no clock on that target now, and `FrameStats` timings and `CpuStats::render` are zero, as the kernel's already were without `std`.
 
 ## [0.1.9] - 2026-11-29
 
