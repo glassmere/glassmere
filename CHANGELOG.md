@@ -209,7 +209,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Task keys belong to the `Effects` they are used on. Two components, or a component and its parent, that spawned under one key such as "load" cancelled each other's jobs, and `Effects::cancel` and `Effects::running` in one component reached another's. `Effects::map` now gives a component keys of its own; see [MIGRATION.md](MIGRATION.md).
 - A job started with `Effects::spawn` or `Tasks::spawn` runs on a thread named `glassmere-task` (with the key, for `Effects::spawn`). A panic in it is logged as an error on the `glassmere::diagnostics` target, and a thread the OS cannot make is logged instead of panicking the caller.
 - `TaskSender::send` and `send_blocking` hand the value back as an error once the job was cancelled or superseded, instead of queueing it, so a stale job no longer takes room in the mailbox from the one that replaced it.
-- `RichDocument::from_markdown` takes time in proportion to the text. Many openers with no closer in a line (`[`, `<u>`, `[x](`, backticks) made it quadratic; a closer that is not there is now looked for once per line.
+- `RichDocument::from_markdown` takes time in proportion to the text. Many openers with no closer in a line (`[`, `<u>`, `[x](`, `[` before a `](` with no `)` after it, backticks) made it quadratic; a closer that is not there is now looked for once per line.
 - Shaping text for `TextSystem::geometry` and `geometry_rich` takes time in proportion to the glyphs of a run. One very long line took 16 times as long for four times the text, and each line of a wrapped paragraph walked the whole paragraph.
 - `RichDocument::insert_text("")` with nothing selected is no longer an edit: it left an undo step, dropped the redo steps and advanced `revision()`, so an empty paste or input-method commit lost the user's redo history.
 - A progress bar with little progress no longer draws past the end of its track.
@@ -239,6 +239,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The inspector's details panel lists the rest of the node's style that differs from the default (margin, border, opacity, z-index, hidden, offset, transform, cursor and the like); it showed 29 of the 70 fields, and none of those that tell why a box is where it is.
 - The `bench` example, which makes the table of `docs/performance.md`, moved from `glassmere-core` to `glassmere-bench` (`cargo run -p glassmere-bench --example bench --release`) and runs on the benchmark crate's table, outline, source and wall apps, which it had written a second time; its phases and counters are the same. It warns on a debug build.
 - `LiveMarkup` says so over the view when its file is not UTF-8 text (a UTF-16 save from Notepad or PowerShell), and keeps the last good version; it showed nothing new and no message.
+- `TextDocument` and `RichDocument` keep their undo steps within 64 MiB as well as within 1,000 and 300 steps. A few large replacements, or a large rich document, could take gigabytes of history; the newest step is always kept.
+- `Path::from_svg_data` takes time in proportion to the data. Each arc walked the whole path to find its start, so a path of many arcs was quadratic.
+- `Motion::Lines(isize::MAX)` moves to the end of the document and `Motion::Lines(isize::MIN)` to its start; from below the first line the first panicked in a debug build and went to the start in a release build.
+- `RichDocument::from_markdown` ends a code block at an indented closing fence, as it starts one at an indented opening fence; the block ran on to the end of the text.
 
 ## [0.1.9] - 2026-11-29
 
