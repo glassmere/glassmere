@@ -10,8 +10,11 @@ use criterion::{Criterion, criterion_group, criterion_main};
 
 fn frames(criterion: &mut Criterion) {
     for scenario in glassmere_bench::scenarios() {
-        let mut built = (scenario.build)();
-        criterion.bench_function(scenario.name, |bencher| bencher.iter(|| built.step()));
+        // Built when criterion runs it, so that a filter builds only what it matches.
+        criterion.bench_function(scenario.name, |bencher| {
+            let mut built = (scenario.build)();
+            bencher.iter(|| built.step());
+        });
     }
 }
 
