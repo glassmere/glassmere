@@ -97,15 +97,7 @@ fn the_example_buttons_do_what_its_comments_say() {
     // The job's message comes back in a batch of its own, and raises a toast.
     let save = h.by_label("Save");
     h.click(save);
-    for _ in 0..200 {
-        h.run();
-        if h.context().details(h.context().root()).is_some()
-            && h.snapshot_tree().contains("\"Saved 1\"")
-        {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
+    h.settle();
     h.find(&["$toasts", "1", "$text"]);
     // The theme the view reads from changes with the switch.
     let before = h.snapshot_scene();

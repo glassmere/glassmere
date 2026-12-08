@@ -12,65 +12,65 @@ Group ""
         Group ""
           Group ""
             TabList ""
-              Tab "Explorer" selected=true
-              MenuButton "Panel options" expanded=false
+              Tab "Explorer" selected=true collection=0/1
+              MenuButton "Panel options" expanded=false description="Panel options"
             TabPanel ""
-              Tree "Project files"
-                TreeItem "docs" selected=false expanded=true
+              Tree "Project files" collection=0/11
+                TreeItem "docs" selected=false expanded=true collection=0/11
                   Group ""
                     Label "▾  docs"
-                TreeItem "design.md" selected=false
+                TreeItem "design.md" selected=false collection=1/11 level=2
                   Group ""
                     Label "   design.md"
-                TreeItem "src" selected=false expanded=true
+                TreeItem "src" selected=false expanded=true collection=2/11
                   Group ""
                     Label "▾  src"
-                TreeItem "config.rs" selected=false
+                TreeItem "config.rs" selected=false collection=3/11 level=2
                   Group ""
                     Label "   config.rs"
-                TreeItem "lib.rs" selected=false
+                TreeItem "lib.rs" selected=false collection=4/11 level=2
                   Group ""
                     Label "   lib.rs"
-                TreeItem "main.rs" selected=true
+                TreeItem "main.rs" selected=true collection=5/11 level=2
                   Group ""
                     Label "   main.rs"
-                TreeItem "tokenizer.rs" selected=false
+                TreeItem "tokenizer.rs" selected=false collection=6/11 level=2
                   Group ""
                     Label "   tokenizer.rs"
-                TreeItem "tests" selected=false expanded=true
+                TreeItem "tests" selected=false expanded=true collection=7/11
                   Group ""
                     Label "▾  tests"
-                TreeItem "count.rs" selected=false
+                TreeItem "count.rs" selected=false collection=8/11 level=2
                   Group ""
                     Label "   count.rs"
-                TreeItem "Cargo.toml" selected=false
+                TreeItem "Cargo.toml" selected=false collection=9/11
                   Group ""
                     Label "   Cargo.toml"
-                TreeItem "README.md" selected=false
+                TreeItem "README.md" selected=false collection=10/11
                   Group ""
                     Label "   README.md"
-      Splitter "Splitter" number=20.0
+      Splitter "Splitter" number=20.0 orientation=Horizontal
       Group ""
         Group ""
           Group ""
             Group ""
               Group ""
                 TabList ""
-                  Tab "Welcome" selected=false
-                  Tab "main.rs" selected=true
-                  Button "Close main.rs"
-                  MenuButton "Panel options" expanded=false
-                  TabPanel ""
-                    Group ""
-                      MultilineTextInput "src/main.rs editor" value="use std::process::ExitCode;"
-          Splitter "Splitter" number=72.0
+                  Tab "Welcome" selected=false collection=0/2
+                  Tab "main.rs" selected=true collection=1/2
+                  Button "Close main.rs" description="Close main.rs"
+                  MenuButton "Panel options" expanded=false description="Panel options"
+                TabPanel ""
+                  Group ""
+                    MultilineTextInput "src/main.rs editor" value="use std::process::ExitCode;"
+          Splitter "Splitter" number=72.0 orientation=Vertical
           Group ""
             Group ""
               Group ""
                 TabList ""
-                  Tab "Problems" selected=true
-                  Tab "Outline" selected=false
-                  MenuButton "Panel options" expanded=false
+                  Tab "Problems" selected=true collection=0/2
+                  Tab "Outline" selected=false collection=1/2
+                  MenuButton "Panel options" expanded=false description="Panel options"
                 TabPanel ""
                   ScrollView ""
                     Label "No problems in the open files."
