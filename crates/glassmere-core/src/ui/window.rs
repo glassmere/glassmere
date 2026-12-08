@@ -2,7 +2,7 @@
 //! and the parts of a window that draws its own frame (title bar, caption
 //! buttons, resize grips, menu bar and the ready-made `AppBar`).
 
-use super::controls::{item_style, popup_rows_height, popup_style, separator_row};
+use super::controls::{forward_mark, item_style, popup_rows_height, popup_style, separator_row};
 use super::*;
 use alloc::borrow::ToOwned;
 use alloc::format;
@@ -507,7 +507,7 @@ impl<'a, M: 'static> Ui<'a, M> {
                             let children = ui.menu_level(row, entries, &inner, width);
                             let control = Control::Submenu {
                                 items: inner,
-                                hint: "\u{25b8}".into(),
+                                hint: forward_mark(ui.context.direction()).into(),
                                 lead,
                             };
                             (children, control)

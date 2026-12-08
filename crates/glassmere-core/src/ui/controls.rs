@@ -457,6 +457,15 @@ impl<'a, M: 'static> Ui<'a, M> {
 }
 
 /// The height of a popup that shows every one of `items`, with its padding.
+/// The mark of a collapsed row or of a submenu. It points toward what opens:
+/// right in a left-to-right window, left in a right-to-left one.
+pub(super) fn forward_mark(direction: crate::Direction) -> &'static str {
+    match direction {
+        crate::Direction::Ltr => "\u{25b8}",
+        crate::Direction::Rtl => "\u{25c2}",
+    }
+}
+
 pub(super) fn popup_rows_height(items: &[MenuItem]) -> f32 {
     items
         .iter()

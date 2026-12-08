@@ -89,12 +89,9 @@ impl<Msg: 'static> Ui<'_, Msg> {
         on: impl Fn(GridMsg) -> Msg + 'static,
     ) {
         self.tree_view_with(model, state, options, on, |ui, model, index, _| {
-            // A collapsed row points toward its content: right in a left-to-right
-            // window, left in a right-to-left one.
             let prefix = match model.expanded(index) {
                 Some(true) => "▾",
-                Some(false) if ui.context.direction() == crate::Direction::Rtl => "◂",
-                Some(false) => "▸",
+                Some(false) => super::controls::forward_mark(ui.context.direction()),
                 None => " ",
             };
             let Some(icon) = model.icon(index) else {
