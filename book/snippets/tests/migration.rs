@@ -186,6 +186,14 @@ fn set_cell(_row: usize, _column: usize, _value: CellValue) -> Result<(), CoreEr
 }
 // ANCHOR_END: errors
 
+// ANCHOR: inspector_model
+fn inspector_model(model: &mut InspectorModel) -> usize {
+    // 0.1.9: model.nodes.len() and model.export_path = Some("failed: disk full".into())
+    let count = model.nodes().len();
+    model.export = Some(ExportStatus::Failed("disk full".into()));
+    count
+}
+// ANCHOR_END: inspector_model
 // ANCHOR: font_family
 fn font_family(name: &str) -> (FontFamily, String, bool) {
     // 0.1.9: FontFamily::Named(name.to_owned())
@@ -219,14 +227,6 @@ fn draw(
     renderer.render_cached(frame)
 }
 // ANCHOR_END: render_frame
-// ANCHOR: inspector_model
-fn inspector_model(model: &mut InspectorModel) -> usize {
-    // 0.1.9: model.nodes.len() and model.export_path = Some("failed: disk full".into())
-    let count = model.nodes().len();
-    model.export = Some(ExportStatus::Failed("disk full".into()));
-    count
-}
-// ANCHOR_END: inspector_model
 
 // ANCHOR: key_down
 fn key_down(event: &Event) -> (Event, bool) {
