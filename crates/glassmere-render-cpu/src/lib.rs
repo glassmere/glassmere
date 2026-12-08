@@ -2,10 +2,16 @@
 //! export, and as the desktop host's fallback on machines where no graphics
 //! adapter works.
 //!
-//! ```ignore
+//! ```
+//! use glassmere_core::Context;
+//! use glassmere_render_cpu::CpuRenderer;
+//! use glassmere_scene::{Color, Size};
+//!
+//! let mut context = Context::new();
 //! let mut renderer = CpuRenderer::new();
-//! context.run(size, renderer.text_system(), view);
+//! context.run(Size::new(800.0, 600.0), renderer.text_system(), |ui| ui.label("Hello"));
 //! let pixels = renderer.render([800, 600], 1.0, context.scene(), Color::rgb(16, 23, 34));
+//! assert_eq!(pixels.len(), 800 * 600 * 4);
 //! ```
 //!
 //! It follows the display list as `glassmere-render-wgpu` does: the same clip

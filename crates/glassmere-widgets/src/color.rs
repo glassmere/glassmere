@@ -23,6 +23,15 @@ use glassmere_core::{Button, Length, PopoverOptions, Response, Style, Theme, Ui}
 use glassmere_scene::Color;
 
 /// The swatches a [`ColorPicker`] offers unless told otherwise.
+///
+/// # Examples
+///
+/// ```
+/// use glassmere_widgets::{ColorPicker, DEFAULT_SWATCHES};
+///
+/// // The first six of them, for a narrow picker.
+/// let picker = ColorPicker::new("Accent").swatches(DEFAULT_SWATCHES.into_iter().take(6));
+/// ```
 pub const DEFAULT_SWATCHES: [Color; 12] = [
     Color::rgb(0, 0, 0),
     Color::rgb(255, 255, 255),
@@ -42,6 +51,21 @@ pub const DEFAULT_SWATCHES: [Color; 12] = [
 /// [`UiWidgets::color_button`](crate::UiWidgets::color_button) offers.
 /// `ui.color_picker("Accent", ..)` is the short form of
 /// `ColorPicker::new("Accent")`.
+///
+/// # Examples
+///
+/// ```
+/// use glassmere_scene::Color;
+/// use glassmere_widgets::{ColorPicker, UiWidgets};
+/// # use glassmere_core::{Context, MonospaceMeasurer};
+/// # use glassmere_scene::Size;
+/// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+/// let picker = ColorPicker::new("Accent")
+///     .alpha(true)
+///     .swatches([Color::rgb(220, 38, 38), Color::rgb(37, 99, 235)]);
+/// ui.color_picker(picker, Color::rgb(37, 99, 235), |_color| ());
+/// # });
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct ColorPicker {

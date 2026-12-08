@@ -16,6 +16,22 @@ use model::{Month, WEEKS};
 
 /// A month to pick a day from. `ui.calendar("Departure", selected, Msg::Pick)`
 /// is the short form of `Calendar::new("Departure")`.
+///
+/// # Examples
+///
+/// ```
+/// use glassmere_core::{Date, Weekday};
+/// use glassmere_widgets::{Calendar, UiWidgets};
+/// # use glassmere_core::{Context, MonospaceMeasurer};
+/// # use glassmere_scene::Size;
+/// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+/// let calendar = Calendar::new("Departure")
+///     .min(Date::new(2026, 9, 1).unwrap())
+///     .max(Date::new(2026, 12, 31).unwrap())
+///     .first_weekday(Weekday::Sunday);
+/// ui.calendar(calendar, None, |_day| ());
+/// # });
+/// ```
 #[derive(Clone, Debug, Default)]
 #[must_use]
 pub struct Calendar {
@@ -72,6 +88,21 @@ impl Calendar {
 /// A field that shows a date and opens a calendar to pick another.
 /// `ui.date_picker("Departure", value, Msg::Departure)` is the short form of
 /// `DatePicker::new("Departure")`.
+///
+/// # Examples
+///
+/// ```
+/// use glassmere_core::DateStyle;
+/// use glassmere_widgets::{DatePicker, UiWidgets};
+/// # use glassmere_core::{Context, MonospaceMeasurer};
+/// # use glassmere_scene::Size;
+/// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+/// let picker = DatePicker::new("Departure")
+///     .date_style(DateStyle::Long)
+///     .placeholder("Pick a day");
+/// ui.date_picker(picker, None, |_day| ());
+/// # });
+/// ```
 #[derive(Clone, Debug, Default)]
 #[must_use]
 pub struct DatePicker {

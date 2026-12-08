@@ -10,6 +10,19 @@ use glassmere_core::{Response, Style, Ui};
 /// of [`UiWidgets::checkbox_with`](crate::UiWidgets::checkbox_with) with
 /// `Checkbox::new("Notify me")`; the label is written beside the box and is
 /// its accessible name.
+///
+/// # Examples
+///
+/// ```
+/// use glassmere_core::Style;
+/// use glassmere_widgets::{Checkbox, UiWidgets};
+/// # use glassmere_core::{Context, MonospaceMeasurer};
+/// # use glassmere_scene::Size;
+/// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+/// let checkbox = Checkbox::new("Notify me").style(Style::default().padding(4.0));
+/// ui.checkbox_with(checkbox, true, |_on| ());
+/// # });
+/// ```
 #[derive(Clone, Debug, Default)]
 #[must_use]
 pub struct Checkbox {

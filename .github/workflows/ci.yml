@@ -46,6 +46,8 @@ jobs:
           sudo apt-get install -y $LINUX_DEV_PACKAGES fonts-dejavu-core xvfb xauth mesa-vulkan-drivers
 
       - run: cargo test --workspace --all-targets --all-features --locked
+      # `--all-targets` leaves out the doc tests.
+      - run: cargo test --workspace --doc --all-features --locked
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       - run: cargo check -p glassmere --no-default-features --locked
       - name: Each crate without its default features
