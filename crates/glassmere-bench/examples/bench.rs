@@ -26,8 +26,8 @@ use glassmere_bench::{
     Outline, OutlineMsg, ROWS, Source, SourceMsg, Table, TableMsg, WINDOW, Wall, WallMsg,
 };
 use glassmere_core::{
-    Action, App, AppDriver, Button, Context, Effects, Event, FrameStats, MonospaceMeasurer, Style,
-    Ui,
+    Action, App, AppDriver, Button, Context, Effects, Event, FrameStats, MonospaceMeasurer, NodeId,
+    Style, Ui,
 };
 use glassmere_scene::Point;
 use std::time::{Duration, Instant};
@@ -263,28 +263,43 @@ fn app() -> Vec<Timing> {
         first = false;
         stats
     };
-    vec![
-        measure("app", "idle", RUNS, |_| frame(&mut app, &mut context)),
-        measure("app", "hover", RUNS, |run| {
-            // The middle of one of the ten buttons in the window after
-            // another, from their boxes.
-            let name = format!("button{}", run % 10);
+    let idle = measure("app", "idle", RUNS, |_| frame(&mut app, &mut context));
+    // The middle of each of the first ten buttons, from their boxes, and the
+    // node the pointer is over there. Found once, so that the timed frames
+    // only move the pointer and compare.
+    let targets: Vec<(Point, NodeId)> = (0..10)
+        .map(|index| {
+            let name = format!("button{index}");
             let button = context.find(&["buttons", &name]).expect("a button");
             let over = context.node(button).expect("the button").bounds;
-            context.event(Event::pointer_moved(Point {
+            let at = Point {
                 x: over.x + over.width / 2.0,
                 y: over.y + over.height / 2.0,
-            }));
+            };
+            context.event(Event::pointer_moved(at));
+            let hovered = context.hovered().expect("the pointer is over a node");
             assert!(
-                context.hovered().is_some_and(|hovered| hovered == button
+                hovered == button
                     || context
                         .node(hovered)
-                        .is_some_and(|node| node.parent == Some(button))),
+                        .is_some_and(|node| node.parent == Some(button)),
                 "app hover: the pointer is not over {name}"
             );
-            frame(&mut app, &mut context)
-        }),
-    ]
+            (at, hovered)
+        })
+        .collect();
+    let hover = measure("app", "hover", RUNS, |run| {
+        let (at, hovered) = targets[run % 10];
+        context.event(Event::pointer_moved(at));
+        assert_eq!(
+            context.hovered(),
+            Some(hovered),
+            "app hover: the pointer is not over button{}",
+            run % 10
+        );
+        frame(&mut app, &mut context)
+    });
+    vec![idle, hover]
 }
 
 /// One click: an activation that sends one message, the update it runs, and
