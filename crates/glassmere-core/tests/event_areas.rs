@@ -189,6 +189,26 @@ fn keys_and_text_follow_the_focus_and_scrolling_follows_the_pointer() {
     }));
 }
 
+#[test]
+fn pasted_text_reaches_an_area_as_the_text_typed_does() {
+    let mut driven = Driven::new(
+        ROOT,
+        Seen {
+            outer_area: EventArea::all(),
+            ..Seen::default()
+        },
+        page,
+    );
+    let field = driven.context.find(&["outer", "inner", "field"]).unwrap();
+    driven.context.action(field, glassmere_core::Action::Focus);
+    driven
+        .context
+        .event(Event::Text(TextEdit::Paste("x".into())));
+    driven.frame();
+    assert_eq!(driven.state().typed, "x", "the field still got it");
+    assert!(driven.state().outer.contains(&UiEvent::Text("x".into())));
+}
+
 #[derive(Default)]
 struct Tell {
     heard: Vec<UiEvent>,

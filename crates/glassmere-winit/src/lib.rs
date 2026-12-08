@@ -27,7 +27,9 @@ pub use glassmere_core::{Mailbox, MessageSender};
 pub use glassmere_render_wgpu::Font;
 use glassmere_render_wgpu::{Renderer, TextSystem};
 use glassmere_scene::{Color, Size};
-pub use graphics::{GpuMemoryPolicy, GraphicsBackend, GraphicsOptions};
+pub use graphics::{
+    GpuMemoryPolicy, GpuPowerPreference, GpuPresentMode, GraphicsBackend, GraphicsOptions,
+};
 use high_contrast::FOLLOW_SYSTEM_CONTRAST;
 use reduced_motion::FOLLOW_SYSTEM_MOTION;
 use startup::STARTED;

@@ -278,7 +278,7 @@ impl Context {
         if let Some(area) = self.nodes.get_mut(&id).and_then(|node| node.area.as_mut()) {
             area.pending_affinity = match op {
                 // Typed text keeps the caret with the character just entered.
-                TextOp::Insert(_) => Some(Affinity::Upstream),
+                TextOp::Insert(_) | TextOp::Paste(_) => Some(Affinity::Upstream),
                 // Set by whoever resolved the position from the shaped line.
                 TextOp::Pointer { .. } => area.pending_affinity,
                 _ => None,
@@ -592,6 +592,7 @@ impl Context {
         }
         let op = match edit {
             TextEdit::Insert(text) => TextOp::Insert(text.clone()),
+            TextEdit::Paste(text) => TextOp::Paste(text.clone()),
             TextEdit::Backspace { word } => TextOp::Backspace { word: *word },
             TextEdit::Delete { word } => TextOp::Delete { word: *word },
             TextEdit::Move {

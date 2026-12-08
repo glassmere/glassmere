@@ -429,7 +429,7 @@ fn execute(
                 )
         }
         Command::Paste => match clipboard.read() {
-            Ok(Some(text)) => deliver(context, recorder, Event::Text(TextEdit::Insert(text))),
+            Ok(Some(text)) => deliver(context, recorder, Event::Text(TextEdit::Paste(text))),
             Ok(None) => false,
             Err(()) => {
                 tracing::warn!("text not pasted from the clipboard");
@@ -734,6 +734,55 @@ mod tests {
         assert!(field.value.is_empty());
         assert!(!execute(&mut context, None, &mut clipboard, Command::Copy));
         assert_eq!(clipboard.writes, 1);
+    }
+
+    /// A code editor, which closes a bracket or a quote that is typed.
+    struct Code(glassmere_core::TextDocument);
+
+    impl App for Code {
+        type Message = glassmere_core::TextOp;
+
+        fn update(&mut self, op: glassmere_core::TextOp, _: &mut Effects<'_, Self::Message>) {
+            self.0.apply(op);
+        }
+
+        fn view(&self, ui: &mut Ui<'_, Self::Message>) {
+            ui.keyed("code", |ui| {
+                ui.code_editor(
+                    &self.0,
+                    glassmere_core::CodeEditorOptions::default(),
+                    |op| op,
+                );
+            });
+        }
+    }
+
+    #[test]
+    fn a_pasted_quote_is_not_closed_as_a_typed_one_is() {
+        let mut context = Context::new();
+        let mut code = Code(glassmere_core::TextDocument::from_text("a "));
+        let run = |context: &mut Context, code: &mut Code| {
+            AppDriver::new(|| true).frame(
+                code,
+                context,
+                Size::new(400.0, 200.0),
+                &mut MonospaceMeasurer,
+            );
+        };
+        run(&mut context, &mut code);
+        context.action(context.find(&["code", "$area"]).unwrap(), Action::Focus);
+        code.0.set_selection(2, 2);
+        let mut clipboard = Clipboard {
+            text: "\"".into(),
+            ..Clipboard::default()
+        };
+        assert!(execute(&mut context, None, &mut clipboard, Command::Paste));
+        run(&mut context, &mut code);
+        assert_eq!(code.0.text(), "a \"");
+        // The same character typed gets its partner.
+        context.event(Event::Text(TextEdit::Insert("\"".into())));
+        run(&mut context, &mut code);
+        assert_eq!(code.0.text(), "a \"\"\"");
     }
 
     struct Login;

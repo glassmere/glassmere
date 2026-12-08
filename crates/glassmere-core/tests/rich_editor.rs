@@ -139,6 +139,16 @@ fn typing_marks_enter_and_undo_flow_through_queued_operations() {
 }
 
 #[test]
+fn pasted_text_goes_into_a_rich_editor_as_typed_text_does() {
+    let mut app = started(RichDocument::new());
+    click(&mut app.context, cell(0, 0));
+    app.context
+        .event(Event::Text(TextEdit::Paste("pasted".into())));
+    app.frame();
+    assert_eq!(app.state().document.plain_text(), "pasted");
+}
+
+#[test]
 fn a_read_only_rich_editor_says_so_to_assistive_technology() {
     let mut app = started(RichDocument::new());
     let read_only = |app: &Driven<State>| {

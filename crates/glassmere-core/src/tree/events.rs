@@ -235,7 +235,7 @@ impl Context {
                 }),
                 self.focus.current,
             ),
-            Event::Text(TextEdit::Insert(text)) => {
+            Event::Text(TextEdit::Insert(text) | TextEdit::Paste(text)) => {
                 (Some(crate::UiEvent::Text(text.clone())), self.focus.current)
             }
             _ => (None, None),

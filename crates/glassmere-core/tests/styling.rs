@@ -452,6 +452,23 @@ fn views_switch_themes_and_sheet_tokens_survive_the_switch() {
     );
 }
 
+#[test]
+fn a_replaced_sheet_puts_back_the_tokens_the_new_one_leaves_out() {
+    let mut context = Context::new();
+    let magenta = Color::rgb(255, 0, 255);
+    context.set_stylesheet(StyleSheet::parse("token accent #ff00ff").unwrap());
+    assert_eq!(context.theme().accent, magenta);
+    context.set_stylesheet(StyleSheet::default());
+    assert_eq!(context.theme().accent, Theme::dark().accent);
+
+    // The theme the host switched to is what a sheet is applied to.
+    context.set_theme(Theme::light());
+    context.set_stylesheet(StyleSheet::parse("token accent #ff00ff").unwrap());
+    context.set_stylesheet(StyleSheet::parse("token focus #00ff00").unwrap());
+    assert_eq!(context.theme().accent, Theme::light().accent);
+    assert_eq!(context.theme().focus, Color::rgb(0, 255, 0));
+}
+
 /// What a window's batch asked for reaches every window, not only the one
 /// whose batch ran the update.
 #[test]

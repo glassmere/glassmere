@@ -812,4 +812,25 @@ mod tests {
         assert_eq!(labels(&context), ["after"]);
         assert!(misuses(&context)[0].contains("popover needs a preceding anchor"));
     }
+
+    #[test]
+    fn a_tooltip_without_a_widget_before_it_is_reported() {
+        let mut context = release();
+        frame(&mut context, |ui| {
+            ui.tooltip("help");
+            ui.label("after");
+        });
+        assert_eq!(labels(&context), ["after"]);
+        let reported = misuses(&context);
+        assert_eq!(reported.len(), 1, "{reported:?}");
+        assert!(reported[0].contains("tooltip needs a preceding widget"));
+    }
+
+    #[test]
+    #[should_panic(expected = "tooltip needs a preceding widget")]
+    fn a_tooltip_without_a_widget_before_it_panics_in_debug() {
+        let mut context = Context::new();
+        context.set_misuse_panics(true);
+        frame(&mut context, |ui| ui.tooltip("help"));
+    }
 }

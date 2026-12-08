@@ -355,7 +355,9 @@ impl Context {
                     },
                 ));
             }
-            Event::Text(crate::TextEdit::Insert(text)) if self.overlays.popup.is_none() => {
+            Event::Text(crate::TextEdit::Insert(text) | crate::TextEdit::Paste(text))
+                if self.overlays.popup.is_none() =>
+            {
                 let id = self.focus.current?;
                 let typed = matches!(
                     self.nodes.get(&id)?.control,

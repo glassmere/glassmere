@@ -162,6 +162,15 @@ impl Node {
         matches!(&self.control, Control::Widget(widget) if widget.busy())
     }
 
+    /// The hint of a text field, empty when it has none or the node is no text
+    /// field.
+    fn placeholder(&self) -> &str {
+        match &self.control {
+            Control::TextInput { placeholder, .. } => placeholder,
+            _ => "",
+        }
+    }
+
     /// The value, range and step of a slider or of a range slider's thumb,
     /// with the range of the whole track it sits on.
     pub(super) fn slider(&self) -> Option<(NumericValue, (f64, f64))> {
@@ -501,6 +510,7 @@ impl Node {
             switch: self.kind == Kind::Switch,
             read_only: self.editor_read_only(),
             busy: self.busy(),
+            placeholder: self.placeholder().to_owned(),
         }
     }
 }

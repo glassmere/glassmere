@@ -7,7 +7,8 @@ use crate::controls::{Control, ControlUpdate};
 use crate::rich_editor::{RichOp, views};
 use crate::ui::*;
 use crate::{
-    Align, BlockKind, Length, Mark, RichDocument, RichEditorOptions, RichEditorResponse, Theme,
+    Align, BlockKind, Length, Mark, RichDocument, RichEditorOptions, RichEditorResponse, Shortcut,
+    Theme,
 };
 use alloc::boxed::Box;
 use alloc::format;
@@ -26,14 +27,20 @@ pub(super) fn editor_node_style(style: &Style) -> Style {
     node
 }
 
-/// The mark buttons of the toolbar: the text, the message key of the tooltip
-/// and the mark.
-const MARKS: [(&str, &str, Mark); 5] = [
-    ("B", "glassmere-rich-bold", Mark::Bold),
-    ("I", "glassmere-rich-italic", Mark::Italic),
-    ("U", "glassmere-rich-underline", Mark::Underline),
-    ("S", "glassmere-rich-strikethrough", Mark::Strikethrough),
-    ("<>", "glassmere-rich-code", Mark::Code),
+/// The mark buttons of the toolbar: the text, the message key of the tooltip,
+/// the mark, and the key of its shortcut and whether Shift is held with it.
+const MARKS: [(&str, &str, Mark, char, bool); 5] = [
+    ("B", "glassmere-rich-bold", Mark::Bold, 'b', false),
+    ("I", "glassmere-rich-italic", Mark::Italic, 'i', false),
+    ("U", "glassmere-rich-underline", Mark::Underline, 'u', false),
+    (
+        "S",
+        "glassmere-rich-strikethrough",
+        Mark::Strikethrough,
+        'x',
+        true,
+    ),
+    ("<>", "glassmere-rich-code", Mark::Code, 'e', false),
 ];
 
 /// The block-kind buttons of the toolbar, as `MARKS`.
@@ -148,7 +155,12 @@ impl<M: 'static> Ui<'_, M> {
         let marks = document.marks();
         let kind = document.block_kind();
         self.row_at("$toolbar", toolbar_row(), |ui| {
-            for (label, tip, mark) in MARKS {
+            for (label, tip, mark, key, shift) in MARKS {
+                // The primary modifier is Cmd on macOS, as the host binds it.
+                let shortcut = Shortcut {
+                    shift,
+                    ..Shortcut::primary(key)
+                };
                 ui.button_at(
                     format!("$mark-{label}"),
                     label,
@@ -156,7 +168,7 @@ impl<M: 'static> Ui<'_, M> {
                     toolbar_style(theme, marks.has(mark)),
                 );
                 ui.set_handler(Handler::Refocus(on(RichOp::Toggle(mark))));
-                ui.tooltip(ui.tr(tip));
+                ui.tooltip(ui.tr_args(tip, &[("shortcut", shortcut.describe().into())]));
             }
             ui.spacer_at("$gap", Style::default().width(Length::Px(8.0)));
             for (label, tip, block) in BLOCKS {

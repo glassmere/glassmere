@@ -16,6 +16,9 @@ use {alloc::sync::Arc, std::sync::Mutex};
 
 /// Toasts on screen at once; later ones wait and their time starts when shown.
 pub(crate) const VISIBLE_TOASTS: usize = 4;
+/// Toasts showing and waiting at most; past it the oldest is dropped, as in a
+/// sender's inbox.
+const MAX_QUEUED: usize = 256;
 /// What every toast is given again after the pointer or the keyboard leaves them.
 const GRACE: Duration = Duration::from_millis(1500);
 
@@ -57,6 +60,7 @@ impl Default for ToastState {
 impl Context {
     /// Shows a toast, as `Effects::toast` does; for hosts and tests. A toast equal
     /// to one already waiting or showing restarts that one instead of stacking.
+    /// With 256 toasts showing and waiting, the oldest is dropped.
     pub fn push_toast(&mut self, toast: Toast) -> ToastId {
         let id = self.next_toast_id();
         self.queue_toast(id, toast)
@@ -81,6 +85,10 @@ impl Context {
             toast,
             expires: None,
         });
+        // A producer that outruns the window does not grow the queue without end.
+        if self.toast.queue.len() > MAX_QUEUED {
+            self.toast.queue.remove(0);
+        }
         id
     }
 

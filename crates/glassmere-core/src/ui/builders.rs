@@ -70,13 +70,9 @@ pub struct Button<M = ()> {
 }
 
 impl<M> Default for Button<M> {
+    /// `Button::new("")`: enabled, with no text.
     fn default() -> Self {
-        Self {
-            text: String::new(),
-            style: None,
-            enabled: false,
-            on_click: None,
-        }
+        Self::new(String::new())
     }
 }
 
@@ -128,13 +124,9 @@ pub struct Link<M = ()> {
 }
 
 impl<M> Default for Link<M> {
+    /// `Link::new("")`: enabled, with no text.
     fn default() -> Self {
-        Self {
-            text: String::new(),
-            style: None,
-            enabled: false,
-            on_click: None,
-        }
+        Self::new(String::new())
     }
 }
 

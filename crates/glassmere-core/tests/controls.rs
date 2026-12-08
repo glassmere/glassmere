@@ -83,6 +83,21 @@ fn input_binding_selection_graphemes_undo_and_submit_are_delivered_once() {
 }
 
 #[test]
+fn pasted_text_replaces_the_selection_of_a_text_input_as_typed_text_does() {
+    let mut app = input("abc");
+    let id = app.context.find(&["input"]).unwrap();
+    app.context.action(id, Action::Focus);
+    app.context.event(Event::Text(TextEdit::SelectAll));
+    let pasted = "one\ntwo".to_owned();
+    app.context.event(Event::Text(TextEdit::Paste(pasted)));
+    app.frame();
+    assert_eq!(app.state().value, "one two");
+    app.context.event(Event::Text(TextEdit::Undo));
+    app.frame();
+    assert_eq!(app.state().value, "abc");
+}
+
+#[test]
 fn ime_preedit_is_uncommitted_cancels_on_disable_and_external_edits_reset_history() {
     let mut app = input("initial");
     let id = app.context.find(&["input"]).unwrap();

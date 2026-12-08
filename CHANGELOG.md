@@ -98,6 +98,9 @@ An entry marked (breaking) needs an edit in code that compiled against 0.1.9, an
 - `Command::shortcut`, `Command::enabled` and `Command::while_editing`, builders for the fields that had none, so a command is built without struct update or a positional `None`. The `application` and `ide` examples use them.
 - `TreeModel::expand_many(ids)`: opens a saved set of rows and works the visible rows out once, where `set_expanded` for each does it every time (k open rows cost k passes over the tree). The `ide` example uses it.
 - `Theme::is_dark()`: whether a theme is dark, by the luma of its `window`, for what has to follow the theme and is not a token (a syntax highlighter's colours). The window's menu bar and the `editor`, `ide`, `dashboard` and `richtext` examples use it.
+- `GraphicsOptions::power_preference` (`GpuPowerPreference::LowPower`, the default, or `HighPerformance`) chooses the adapter on a machine with more than one, and `GraphicsOptions::present_mode` (`GpuPresentMode::Fifo`, the default, `Mailbox` or `Immediate`) chooses when a frame is shown. Both were fixed at the low-power adapter and vertical sync. A program that builds `GraphicsOptions` without `..Default::default()` needs the two fields.
+- `Semantics::placeholder` is the hint of an empty text field, and a text field's `placeholder` is passed to assistive technology through it (AccessKit's placeholder property). A custom widget can set it too. A program that builds a `Semantics` literal without `..Semantics::default()` needs the field.
+- `Context::base_theme`, the design tokens before a style sheet's are applied. The desktop host keeps it while it shows a high-contrast theme, so the theme it puts back no longer carries the sheet's colours as its own.
 
 ### Changed
 
@@ -153,6 +156,7 @@ An entry marked (breaking) needs an edit in code that compiled against 0.1.9, an
 - A copy, cut or paste the system clipboard refuses logs a `tracing` warning, as a copy of an image or of text from an editor already did.
 - `FontFamily::Named` holds an `Arc<str>`, not a `String` (breaking), so that the family of the theme or of a style is shared, not copied, each time an element is declared and its text properties are resolved, which allocated for every element with a named family. `FontFamily::Named("Inter".into())` compiles as before; a name built from a `String` needs `.into()`, and one read back is an `Arc<str>`. See [MIGRATION.md](MIGRATION.md).
 - `Renderer::render_cached` takes one `RenderFrame` instead of nine arguments (breaking). `RenderFrame::new(device, queue, target, physical_size, scale, scene, clear)` is what `Renderer::render` takes, and its fields `scene_changed` (the old `bool`, `true` unless set) and `damage` (empty unless set) are set after it. `RenderFrame` is `#[non_exhaustive]`, so a later release can add a field without another break. `render` keeps its signature. See [MIGRATION.md](MIGRATION.md).
+- `Button::default()` and `Link::default()` are enabled, like `Button::new("")` and `Link::new("")`. They were disabled, so a button built from `..Default::default()` or `Default::default()` did not answer until `.enabled(true)`.
 
 ### Removed
 
@@ -298,6 +302,13 @@ Everything under this heading is breaking. [MIGRATION.md](MIGRATION.md), section
 - `Path::from_svg_data` takes time in proportion to the data. Each arc walked the whole path to find its start, so a path of many arcs was quadratic.
 - `Motion::Lines(isize::MAX)` moves to the end of the document and `Motion::Lines(isize::MIN)` to its start; from below the first line the first panicked in a debug build and went to the start in a release build.
 - `RichDocument::from_markdown` ends a code block at an indented closing fence, as it starts one at an indented opening fence; the block ran on to the end of the text.
+- Replacing the style sheet with `Context::set_stylesheet` puts back the tokens the old sheet set and the new one does not, where they stayed as the old sheet left them; the sheet is applied again to the theme it was applied to.
+- `Ui::tooltip` and `Ui::tooltip_with` called with no widget before them in the same parent are reported as a misuse, as `Ui::popover` is: a debug build panics and a release build adds a diagnostic. They did nothing and said nothing.
+- A list, tree or grid with a very large `VirtualListOptions::height` (`f32::MAX` as "unbounded") panicked in a debug build as soon as it was declared, and in a release build a key could not move the selection off the selected row. The window of rows around the selection saturates now.
+- On `wasm32-unknown-unknown` the kernel's frame timer and the CPU renderer's called `std::time::Instant::now()`, which panics there, on the first frame. They read no clock on that target now, and `FrameStats` timings and `CpuStats::render` are zero, as the kernel's already were without `std`.
+- Pasting a single bracket or quote into a code editor with `auto_close` on inserts just that character, and no longer adds the partner. A host sends a paste as the new `TextEdit::Paste`, and the editor reports it as the new `TextOp::Paste`, which `TextDocument::apply` treats as `Insert`. A paste reaches `update` as `TextOp::Paste`, no longer as `TextOp::Insert` or `TextOp::InsertPaired`; code that matches `Insert` to filter or limit input must match `Paste` too.
+- The tooltips of the rich editor's toolbar write the shortcut the host binds (`Cmd+B` on macOS, `Ctrl+B` elsewhere) instead of a fixed `Ctrl`. The five mark messages (`glassmere-rich-bold`, `-italic`, `-underline`, `-strikethrough`, `-code`) take a `{ $shortcut }` argument, in the shipped Czech and German catalogs too; an application catalog that overrides them should write `{ $shortcut }` where the key goes.
+- A window's toast queue holds at most 256 toasts, showing and waiting, and drops the oldest past that. A program that raised toasts in a loop, from the view or through `Context::push_toast`, grew it without end; only a `ToastSender`'s inbox was capped.
 
 ## [0.1.9] - 2026-11-29
 

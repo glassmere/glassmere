@@ -883,6 +883,26 @@ fn a_read_only_text_area_is_read_only_and_a_custom_progress_bar_can_be_busy() {
 }
 
 #[test]
+fn a_text_fields_placeholder_is_a_hint_beside_its_name() {
+    let mut context = Context::new();
+    context.run(Size::new(400.0, 200.0), &mut MonospaceMeasurer, |ui| {
+        ui.keyed("hinted", |ui| {
+            ui.text_input(
+                TextInput::new("Search").placeholder("Type to filter"),
+                "",
+                |_| (),
+            )
+        });
+        ui.keyed("plain", |ui| ui.text_input("Name", "", |_| ()));
+    });
+    let update = tree(&context, "Placeholder", 1.0);
+    let node = |key: &str| node_in(&update, NodeId(context.find(&[key]).unwrap().0));
+    assert_eq!(node("hinted").label(), Some("Search"));
+    assert_eq!(node("hinted").placeholder(), Some("Type to filter"));
+    assert_eq!(node("plain").placeholder(), None);
+}
+
+#[test]
 fn a_link_is_a_link_that_can_be_clicked_until_it_is_disabled() {
     let mut context = Context::new();
     context.run(Size::new(400.0, 300.0), &mut MonospaceMeasurer, |ui| {

@@ -100,6 +100,8 @@ glassmere use Fill = glassmere_scene::Fill
 glassmere use FillRule = glassmere_scene::FillRule
 glassmere use Font = glassmere_winit::Font #[cfg(feature = "desktop")]
 glassmere use GpuMemoryPolicy = glassmere_winit::GpuMemoryPolicy #[cfg(feature = "desktop")]
+glassmere use GpuPowerPreference = glassmere_winit::GpuPowerPreference #[cfg(feature = "desktop")]
+glassmere use GpuPresentMode = glassmere_winit::GpuPresentMode #[cfg(feature = "desktop")]
 glassmere use GpuSetup = glassmere_winit::GpuSetup #[cfg(feature = "desktop")]
 glassmere use GraphicsBackend = glassmere_winit::GraphicsBackend #[cfg(feature = "desktop")]
 glassmere use GraphicsOptions = glassmere_winit::GraphicsOptions #[cfg(feature = "desktop")]
@@ -511,6 +513,7 @@ glassmere-core   field Semantics::expanded: Option<bool>
 glassmere-core   field Semantics::focusable: bool
 glassmere-core   field Semantics::label: String
 glassmere-core   field Semantics::numeric: Option<NumericValue>
+glassmere-core   field Semantics::placeholder: String
 glassmere-core   field Semantics::read_only: bool
 glassmere-core   field Semantics::role: Role
 glassmere-core   field Semantics::selected: Option<bool>
@@ -794,6 +797,7 @@ glassmere-core   fn Context::accepts_text(&self) -> bool
 glassmere-core   fn Context::action(&mut self, target: NodeId, action: Action) -> bool
 glassmere-core   fn Context::adopt_drag(&mut self, payload: DragPayload, at: Point) -> bool
 glassmere-core   fn Context::animating(&self) -> bool
+glassmere-core   fn Context::base_theme(&self) -> &Theme
 glassmere-core   fn Context::binding(&self, id: &str) -> Option<&Option<Shortcut>>
 glassmere-core   fn Context::captured(&self) -> Option<NodeId>
 glassmere-core   fn Context::caret_movement(&self) -> crate::CaretMovement
@@ -1984,6 +1988,7 @@ glassmere-core   variant TextEdit::Commit(String)
 glassmere-core   variant TextEdit::Delete { word: bool }
 glassmere-core   variant TextEdit::Insert(String)
 glassmere-core   variant TextEdit::Move { direction: TextMove, select: bool, word: bool }
+glassmere-core   variant TextEdit::Paste(String)
 glassmere-core   variant TextEdit::Preedit { text: String, selection: Option<(usize, usize)> }
 glassmere-core   variant TextEdit::Redo
 glassmere-core   variant TextEdit::Select { anchor: usize, cursor: usize }
@@ -2008,6 +2013,7 @@ glassmere-core   variant TextOp::InsertPaired(String)
 glassmere-core   variant TextOp::Move { motion: Motion, select: bool }
 glassmere-core   variant TextOp::Newline
 glassmere-core   variant TextOp::Outdent
+glassmere-core   variant TextOp::Paste(String)
 glassmere-core   variant TextOp::Pointer { line: usize, byte: usize, select: bool, granularity: Granularity, add: bool }
 glassmere-core   variant TextOp::Redo
 glassmere-core   variant TextOp::SelectAll
@@ -3402,6 +3408,8 @@ glassmere-winit   field GraphicsOptions::backend: GraphicsBackend
 glassmere-winit   field GraphicsOptions::max_resource_bindings: u32
 glassmere-winit   field GraphicsOptions::maximum_frame_latency: u32
 glassmere-winit   field GraphicsOptions::memory_policy: GpuMemoryPolicy
+glassmere-winit   field GraphicsOptions::power_preference: GpuPowerPreference
+glassmere-winit   field GraphicsOptions::present_mode: GpuPresentMode
 glassmere-winit   field hot::SavedWindow::height: f32
 glassmere-winit   field hot::SavedWindow::width: f32
 glassmere-winit   field hot::SavedWindow::x: i32
@@ -3414,6 +3422,11 @@ glassmere-winit   variant DirectionChoice::Ltr
 glassmere-winit   variant DirectionChoice::Rtl
 glassmere-winit   variant GpuMemoryPolicy::Balanced
 glassmere-winit   variant GpuMemoryPolicy::Compact
+glassmere-winit   variant GpuPowerPreference::HighPerformance
+glassmere-winit   variant GpuPowerPreference::LowPower
+glassmere-winit   variant GpuPresentMode::Fifo
+glassmere-winit   variant GpuPresentMode::Immediate
+glassmere-winit   variant GpuPresentMode::Mailbox
 glassmere-winit   variant GraphicsBackend::Auto
 glassmere-winit   variant GraphicsBackend::Cpu
 glassmere-winit   variant GraphicsBackend::Direct3D12
@@ -3436,6 +3449,8 @@ glassmere-winit const hot::STATE_ENV: &str
 glassmere-winit const hot::STOP_ENV: &str
 glassmere-winit enum DirectionChoice #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)] #[non_exhaustive]
 glassmere-winit enum GpuMemoryPolicy #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)] #[non_exhaustive]
+glassmere-winit enum GpuPowerPreference #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)] #[non_exhaustive]
+glassmere-winit enum GpuPresentMode #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)] #[non_exhaustive]
 glassmere-winit enum GraphicsBackend #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)] #[non_exhaustive]
 glassmere-winit enum Placement #[derive(Clone, Debug, Default, Eq, PartialEq)] #[non_exhaustive]
 glassmere-winit enum RunError #[derive(Debug)] #[non_exhaustive]
@@ -3459,6 +3474,8 @@ glassmere-winit struct GraphicsOptions #[derive(Clone, Debug)]
 glassmere-winit struct hot::SavedWindow #[derive(Clone, Copy, Debug, PartialEq)]
 glassmere-winit use Font = glassmere_render_wgpu::Font
 glassmere-winit use GpuMemoryPolicy = graphics::GpuMemoryPolicy
+glassmere-winit use GpuPowerPreference = graphics::GpuPowerPreference
+glassmere-winit use GpuPresentMode = graphics::GpuPresentMode
 glassmere-winit use GraphicsBackend = graphics::GraphicsBackend
 glassmere-winit use GraphicsOptions = graphics::GraphicsOptions
 glassmere-winit use Mailbox = glassmere_core::Mailbox

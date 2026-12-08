@@ -523,6 +523,10 @@ impl WindowState {
         let config = wgpu::SurfaceConfiguration {
             width,
             height,
+            present_mode: graphics::offered_or_fifo(
+                config.present_mode,
+                &capabilities.present_modes,
+            ),
             ..config.clone()
         };
         surface.configure(device, &config);
