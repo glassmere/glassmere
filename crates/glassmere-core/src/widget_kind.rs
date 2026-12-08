@@ -29,8 +29,8 @@ pub trait WidgetKind: WidgetValue + Any + Debug + Send + Sync {
         None
     }
 
-    /// What inspectors and test dumps call its node, in place of the node's
-    /// kind, which for every widget is only "Widget".
+    /// What inspectors and test dumps call a `Kind::Widget` node, in place of
+    /// the word "Widget". A node of another kind keeps its own name.
     fn name(&self) -> &'static str {
         "Widget"
     }
@@ -205,9 +205,10 @@ pub trait WidgetKind: WidgetValue + Any + Debug + Send + Sync {
         None
     }
 
-    /// What fills its box in the state it is in, when its style does not set
-    /// a background: `None` for no fill. The style's own background, and the
-    /// colours its states give, replace it.
+    /// What fills the box of a `Kind::Widget` node in the state it is in, when
+    /// its style does not set a background: `None` for no fill. The style's own
+    /// background, and the colours its states give, replace it. A node of
+    /// another kind is filled as its kind says, and this is not asked.
     fn background(
         &self,
         _theme: &Theme,
