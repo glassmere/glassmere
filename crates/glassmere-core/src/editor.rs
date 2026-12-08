@@ -51,6 +51,8 @@ pub enum TextMove {
 pub enum TextEdit {
     /// Type this text, replacing the selection. A text input also ends any composition.
     Insert(String),
+    /// Paste this text, replacing the selection. Every field takes it as it takes [`Insert`](Self::Insert), but a code editor with auto-close does not close a bracket or a quote that is all of it, as it does one that is typed.
+    Paste(String),
     /// Delete the selection, or else the grapheme before the caret.
     Backspace {
         /// Delete back to the start of the word before the caret instead of one grapheme. What counts as a word depends on the field.
@@ -628,7 +630,10 @@ impl Editor {
         ) {
             self.typed_to = None;
         }
-        let typed = matches!(edit, TextEdit::Insert(_) | TextEdit::Commit(_));
+        let typed = matches!(
+            edit,
+            TextEdit::Insert(_) | TextEdit::Paste(_) | TextEdit::Commit(_)
+        );
         match edit {
             TextEdit::Preedit { text, selection } => {
                 self.composition = (!text.is_empty()).then(|| Composition {
@@ -638,7 +643,7 @@ impl Editor {
             }
             // `cancel_composition` handles this edit before the match.
             TextEdit::CancelComposition => self.composition = None,
-            TextEdit::Insert(text) | TextEdit::Commit(text) => {
+            TextEdit::Insert(text) | TextEdit::Paste(text) | TextEdit::Commit(text) => {
                 self.composition = None;
                 self.replace(&text);
             }

@@ -1985,6 +1985,7 @@ glassmere-core   variant TextEdit::Commit(String)
 glassmere-core   variant TextEdit::Delete { word: bool }
 glassmere-core   variant TextEdit::Insert(String)
 glassmere-core   variant TextEdit::Move { direction: TextMove, select: bool, word: bool }
+glassmere-core   variant TextEdit::Paste(String)
 glassmere-core   variant TextEdit::Preedit { text: String, selection: Option<(usize, usize)> }
 glassmere-core   variant TextEdit::Redo
 glassmere-core   variant TextEdit::Select { anchor: usize, cursor: usize }
@@ -2009,6 +2010,7 @@ glassmere-core   variant TextOp::InsertPaired(String)
 glassmere-core   variant TextOp::Move { motion: Motion, select: bool }
 glassmere-core   variant TextOp::Newline
 glassmere-core   variant TextOp::Outdent
+glassmere-core   variant TextOp::Paste(String)
 glassmere-core   variant TextOp::Pointer { line: usize, byte: usize, select: bool, granularity: Granularity, add: bool }
 glassmere-core   variant TextOp::Redo
 glassmere-core   variant TextOp::SelectAll

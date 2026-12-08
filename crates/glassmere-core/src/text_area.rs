@@ -415,6 +415,8 @@ pub enum TextOp {
     Insert(String),
     /// Typing with auto-close: an opening bracket or quote also inserts its partner (or wraps the selection), and typing a closer that is already there steps over it. Other text is inserted as `Insert` does.
     InsertPaired(String),
+    /// Replace every selection with pasted text, as `Insert` does, and never pair a bracket or a quote, which `InsertPaired` does for one that is typed: pasting a single `"` inserts one.
+    Paste(String),
     /// Delete backward: the selection, or the grapheme before each caret.
     Backspace {
         /// Delete back to where `Motion::WordLeft` stops instead of one grapheme.
@@ -506,6 +508,7 @@ impl TextOp {
         match self {
             Self::Insert(_)
             | Self::InsertPaired(_)
+            | Self::Paste(_)
             | Self::Backspace { .. }
             | Self::BackspacePaired
             | Self::Delete { .. }
@@ -603,7 +606,7 @@ impl TextDocument {
             },
             // The find bar's own edits belong to `FindState::apply`.
             TextOp::Find(_) => {}
-            TextOp::Insert(text) => {
+            TextOp::Insert(text) | TextOp::Paste(text) => {
                 self.insert(&text);
             }
             TextOp::InsertPaired(text) => {

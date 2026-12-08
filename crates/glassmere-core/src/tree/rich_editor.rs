@@ -638,7 +638,7 @@ impl Context {
             context.invalidate_paint(id);
         };
         let op = match edit {
-            TextEdit::Insert(text) => RichOp::Insert(text.clone()),
+            TextEdit::Insert(text) | TextEdit::Paste(text) => RichOp::Insert(text.clone()),
             TextEdit::Backspace { word } => RichOp::Backspace { word: *word },
             TextEdit::Delete { word } => RichOp::Delete { word: *word },
             TextEdit::Move {
