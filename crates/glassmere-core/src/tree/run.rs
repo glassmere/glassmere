@@ -883,7 +883,7 @@ impl Context {
         // is made once, and what follows from two things being equal is not
         // computed to find that out again: a style that is the same lays
         // out the same, and text resolved the same has the same text style.
-        let style_same = node.style == element.style;
+        let style_same = node.style.same_as(&element.style);
         let control_same = node.control == element.control;
         let resolved_same = node.resolved == *resolved;
         let text_same = node.text == element.text;

@@ -6,6 +6,7 @@
 //! - `values`: state paint, cursors, edges, focus rings, gradients, shadows.
 //! - `builder`: the presets and setters of `Style`.
 //! - `engine`: the conversion to the layout engine's style.
+//! - `equal`: `same_as`, the comparison made for every node on every frame.
 //! - `text`: `ResolvedText` and text inheritance.
 
 use crate::Theme;
@@ -20,6 +21,7 @@ use glassmere_scene::{Color, FontFamily, TextAlign, TextStyle, TextWrap};
 
 mod builder;
 mod engine;
+mod equal;
 mod layout;
 mod text;
 mod values;
