@@ -185,6 +185,8 @@ let app = harness.app_mut();
 
 With the `diagnostics` feature, `GLASSMERE_MEMORY_PROFILE`, `GLASSMERE_FRAME_LATENCY` and `GLASSMERE_BINDING_LIMIT` are no longer read. Set `GraphicsOptions::memory_policy`, `maximum_frame_latency` and `max_resource_bindings` in `AppOptions::graphics` instead. `GLASSMERE_MEMORY_TRACE` stays.
 
+`TreeModel`, `TreeItem`, `Command`, `Tab`, `Menu`, `MenuItem` and `MenuEntry` are no longer `UnwindSafe` and `RefUnwindSafe`, since each can hold an `Icon`. Code that carries one across `std::panic::catch_unwind` wraps it in `AssertUnwindSafe`.
+
 ## 7. Behaviour that changed without an error
 
 These compile unchanged. Look at them when a test, a snapshot or a screenshot differs.
@@ -415,7 +417,7 @@ Eight variants of `Kind` are gone: `Progress`, `Spinner`, `Checkbox`, `Calendar`
 | It was | It says |
 | --- | --- |
 | `Kind::Progress`, `Kind::Spinner` | `name`, `role` `ProgressBar`; the progress bar also `background`, the theme's `track` (its `control` colour while it is disabled) |
-| `Kind::Checkbox` | `name`, `role` `Checkbox`, `focus_stop`, `flags` `TEXT_LEAF` and `TAKES_VALUE`, `lead` (the box and its gap) |
+| `Kind::Checkbox` | `name`, `role` `Checkbox`, `checked`, `focus_stop`, `flags` `TEXT_LEAF` and `TAKES_VALUE`, `lead` (the box and its gap) |
 | `Kind::Switch` | the same, with `SWITCH` added to `flags` and the room of its track and its gap as `lead` |
 | `Kind::Radio` | `name`, `role` `Radio`, `selected` (whether it is the chosen one of its set), `focus_stop`, `flags` `TEXT_LEAF` and `TAKES_VALUE`, `lead` (the ring and its gap) |
 | `Kind::Disclosure`, the header of a collapsible section | `name` `"Disclosure"`, `role` `Button`, `focus_stop`, `flags` `TEXT_LEAF`, `lead` (the chevron and its gap), `expanded`, `key`, and `background`: the theme's hover and press colours, none while it is disabled |
