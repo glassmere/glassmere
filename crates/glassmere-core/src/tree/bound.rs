@@ -14,13 +14,14 @@ pub(super) struct Bound {
     seen: u64,
 }
 
-impl Context {
-    /// Gives the node declared as element `seq` the text source it was
+impl Declaration {
+    /// Gives `node`, declared as element `seq`, the text source it was
     /// declared with, or takes the one it had if it was declared without.
     /// Only a declaration does this.
-    pub(super) fn attach_bound(&mut self, id: NodeId, seq: u32) {
+    #[inline]
+    pub(super) fn attach_bound(&mut self, id: NodeId, node: &mut Node, seq: u32) {
         let declared = {
-            let bound = self.declaration.bound_new.borrow();
+            let bound = self.bound_new.borrow();
             if bound.is_empty() || seq == 0 {
                 None
             } else {
@@ -31,13 +32,10 @@ impl Context {
                     .map(|at| (bound[at].1.clone(), bound[at].2))
             }
         };
-        let Some(node) = self.nodes.get_mut(&id) else {
-            return;
-        };
         match declared {
             Some((source, seen)) => {
                 if node.bound.is_none() {
-                    self.declaration.bound_nodes.push(id);
+                    self.bound_nodes.push(id);
                 }
                 node.bound = Some(Box::new(Bound { source, seen }));
             }
@@ -45,7 +43,9 @@ impl Context {
             None => node.bound = None,
         }
     }
+}
 
+impl Context {
     /// Shows the text of every label whose source has moved since it was
     /// shown. Runs after a declaration and on a frame without one, so a
     /// change made by `update` is on screen whether or not the view ran.

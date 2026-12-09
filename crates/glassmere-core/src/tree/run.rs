@@ -761,10 +761,10 @@ impl Context {
         resolved: ResolvedText,
         measurer: &mut impl TextMeasurer,
     ) -> Vec<Element> {
-        self.attach_bound(id, element.seq);
         let (style_same, paint_changed) =
             self.compare_and_remeasure(id, element, &resolved, measurer);
         let node = live_mut(&mut self.nodes, id);
+        self.declaration.attach_bound(id, node, element.seq);
         // The layout style comes from the style, the kind, the direction
         // and, for a text leaf that anchors an overlay, its measured size.
         // With none of those changed it is the one the layout already has.
@@ -1074,7 +1074,8 @@ impl Context {
         {
             self.overlays.new_popovers.push(id);
         }
-        self.attach_bound(id, element.seq);
+        let node = live_mut(&mut self.nodes, id);
+        self.declaration.attach_bound(id, node, element.seq);
         self.stats.created += 1;
         self.pending |= Dirty::all();
         (id, element.children)
