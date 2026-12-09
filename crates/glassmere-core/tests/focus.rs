@@ -1,9 +1,9 @@
 mod support;
 
 use glassmere_core::{
-    Action, Button, Context, CustomWidget, DialogOptions, Event, FocusRing, FocusScope, ItemId,
-    Key, Length, ListModel, ListState, Modifiers, MonospaceMeasurer, Role, Semantics, Style, Ui,
-    VirtualListOptions, WidgetBuilder, WidgetInput,
+    Action, Axis, Button, Context, CustomWidget, DialogOptions, Event, FocusRing, FocusScope,
+    ItemId, Key, Length, ListModel, ListState, Modifiers, MonospaceMeasurer, Role, Semantics,
+    SplitOptions, Style, Ui, VirtualListOptions, WidgetBuilder, WidgetInput,
 };
 use glassmere_scene::{Color, Point, Primitive, Rect, Size};
 use glassmere_widgets::UiWidgets;
@@ -517,6 +517,51 @@ fn arrow_navigation_moves_between_scope_children_by_geometry_but_leaves_arrow_co
         .action(driven.context.find(&["outside"]).unwrap(), Action::Focus);
     key(&mut driven.context, Key::ArrowUp);
     assert_eq!(focused_key(&driven.context), "outside");
+}
+
+/// A split between two buttons, in a scope whose arrows move the focus.
+fn divided(_: &(), ui: &mut Ui<'_, Handler<()>>) {
+    ui.keyed("pad", |ui| {
+        ui.focus_scope(
+            FocusScope {
+                arrows: true,
+                ..FocusScope::default()
+            },
+            Style::default(),
+            |ui| {
+                ui.keyed("above", |ui| ui.button("Above"));
+                ui.keyed("split", |ui| {
+                    ui.split(
+                        0.5,
+                        Axis::Horizontal,
+                        SplitOptions {
+                            style: Style::default()
+                                .width(Length::Px(300.0))
+                                .height(Length::Px(100.0)),
+                            ..SplitOptions::default()
+                        },
+                        on(|_: &mut (), _: f32| ()),
+                        |ui| ui.keyed("a", |ui| ui.label("A")),
+                        |ui| ui.keyed("b", |ui| ui.label("B")),
+                    );
+                });
+                ui.keyed("below", |ui| ui.button("Below"));
+            },
+        );
+    });
+}
+
+#[test]
+fn an_arrow_a_split_divider_does_not_take_leaves_the_focus_on_it() {
+    let mut driven = Driven::new(ROOT, (), divided);
+    let divider = driven.context.find(&["pad", "split", "$divider"]).unwrap();
+    driven.context.action(divider, Action::Focus);
+    // A horizontal divider moves with Left and Right; Up and Down are no
+    // key of its own, and the scope must not take them to the buttons.
+    for arrow in [Key::ArrowUp, Key::ArrowDown] {
+        key(&mut driven.context, arrow);
+        assert_eq!(focused_key(&driven.context), "$divider", "{arrow:?}");
+    }
 }
 
 #[test]

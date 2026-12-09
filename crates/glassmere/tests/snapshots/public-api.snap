@@ -161,6 +161,7 @@ glassmere-core   const fn Edges::xy(horizontal: f32, vertical: f32) -> Self #[mu
 glassmere-core   const fn FocusRing::color(mut self, color: Color) -> Self
 glassmere-core   const fn FocusRing::inset(mut self, inset: f32) -> Self
 glassmere-core   const fn FocusRing::new(width: f32) -> Self
+glassmere-core   const kernel::WidgetFlags::HANDLE: WidgetFlags
 glassmere-core   const kernel::WidgetFlags::SWITCH: WidgetFlags
 glassmere-core   const kernel::WidgetFlags::TAKES_VALUE: WidgetFlags
 glassmere-core   const kernel::WidgetFlags::TEXT_LEAF: WidgetFlags
@@ -2176,7 +2177,6 @@ glassmere-core   variant kernel::Kind::Divider
 glassmere-core   variant kernel::Kind::Dock
 glassmere-core   variant kernel::Kind::DockFloat
 glassmere-core   variant kernel::Kind::DockGroup
-glassmere-core   variant kernel::Kind::DockHandle
 glassmere-core   variant kernel::Kind::DragSource
 glassmere-core   variant kernel::Kind::DropTarget
 glassmere-core   variant kernel::Kind::EventArea

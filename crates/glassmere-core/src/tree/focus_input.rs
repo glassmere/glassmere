@@ -245,12 +245,11 @@ impl Context {
                     | Kind::Scroll
                     | Kind::Choice
                     | Kind::Tab
-                    | Kind::Divider
-                    | Kind::DockHandle
                     | Kind::TextArea
                     | Kind::RichEditor
             )
             || node.radio()
+            || node.handle()
     }
 
     /// Moves focus within a scope that asks for arrow navigation to the

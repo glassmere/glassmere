@@ -350,11 +350,11 @@ pub enum Kind {
     TabPanel,
     Split,
     SplitRow,
+    /// The data grid's column sizer: pointer only, no focus.
     Divider,
     Dock,
     DockGroup,
     DockFloat,
-    DockHandle,
     TextArea,
     CodeEditor,
     RichEditor,

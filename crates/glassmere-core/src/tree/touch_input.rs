@@ -422,7 +422,8 @@ impl Context {
                 || context.pointer.track_hold.is_some()
                 || context.pointer.captured.is_some_and(|id| {
                     let node = &context.nodes[&id];
-                    matches!(node.kind, Kind::Slider | Kind::Divider | Kind::DockHandle)
+                    matches!(node.kind, Kind::Slider | Kind::Divider)
+                        || node.handle()
                         || matches!(node.control, Control::GridScrollbar { .. })
                 });
             // A finger that may be starting a pan takes the keyboard nowhere.
