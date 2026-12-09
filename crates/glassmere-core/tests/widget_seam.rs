@@ -228,6 +228,7 @@ impl WidgetKind for Pill {
 }
 
 /// The switch `Ui::switch` builds, as a view of the application's own would.
+#[track_caller]
 fn pill<M: 'static>(ui: &mut Ui<'_, M>, label: &str, on: bool, on_toggle: impl Fn(bool) -> M) {
     let key = ui.next_key();
     ui.push(Element {
@@ -752,6 +753,60 @@ fn the_scratch_switch_and_the_real_one_under_one_key_replace_each_other() {
     }
 }
 
+struct Led {
+    lead: bool,
+}
+
+/// Four widgets known by the lines that declare them, and a leading four that
+/// come and go: with no key, a helper that is not `#[track_caller]` shows.
+fn led_view(state: &Led, ui: &mut Ui<'_, Msg<Led>>) {
+    if state.lead {
+        ui.switch("Wi-Fi", false, on(|_: &mut Led, _: bool| ()));
+        pill(ui, "Wi-Fi", false, on(|_: &mut Led, _: bool| ()));
+        ui.slider(
+            "Volume",
+            50.0,
+            LOW..=HIGH,
+            STEP,
+            on(|_: &mut Led, _: f64| ()),
+        );
+        rail(ui, "Volume", 50.0, on(|_: &mut Led, _: f64| ()));
+    }
+    ui.switch("Wi-Fi", false, on(|_: &mut Led, _: bool| ()));
+    pill(ui, "Wi-Fi", false, on(|_: &mut Led, _: bool| ()));
+    ui.slider(
+        "Volume",
+        50.0,
+        LOW..=HIGH,
+        STEP,
+        on(|_: &mut Led, _: f64| ()),
+    );
+    rail(ui, "Volume", 50.0, on(|_: &mut Led, _: f64| ()));
+}
+
+#[test]
+fn the_widgets_after_a_conditional_four_keep_their_nodes_as_the_real_ones_do() {
+    let mut app = Driven::new(ROOT, Led { lead: false }, led_view);
+    let declared = |app: &Driven<Led>| {
+        app.context
+            .node(app.context.root())
+            .expect("the root is in the tree")
+            .children
+    };
+    let before = declared(&app);
+    assert_eq!(before.len(), 4);
+    app.state_mut().lead = true;
+    app.frame();
+    let after = declared(&app);
+    assert_eq!(after.len(), 8);
+    for (index, name) in ["switch", "scratch switch", "slider", "scratch slider"]
+        .into_iter()
+        .enumerate()
+    {
+        assert_eq!(after[4 + index], before[index], "the {name} keeps its node");
+    }
+}
+
 // ---------------------------------------------------------------------------
 // A slider that the track engine serves.
 
@@ -836,6 +891,7 @@ impl WidgetKind for Rail {
 }
 
 /// The slider `Ui::slider` builds, with the range and step above.
+#[track_caller]
 fn rail<M: 'static>(
     ui: &mut Ui<'_, M>,
     label: &str,
