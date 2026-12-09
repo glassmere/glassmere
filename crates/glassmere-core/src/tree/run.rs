@@ -904,6 +904,11 @@ impl Context {
         // Colors repaint; only font and wrapping changes re-measure.
         let text_style_same = (resolved_same && node.style.wrap == element.style.wrap)
             || node.text_style() == resolved.text_style(element.style.wrap);
+        // An editor shaped with the old text style need not build and compare
+        // the new one, which is the same.
+        if text_style_same && let Some(editor) = &mut node.editor {
+            editor.keep_style(self.census.preparing.epoch);
+        }
         let text_changed = !text_same
             || !text_style_same
             // Bold, italic and code runs change advances without changing the text.

@@ -782,6 +782,19 @@ impl Editor {
         self.prepare_in(measurer, || style, None, width, rtl)
     }
 
+    /// A declaration in `epoch` found the style of this editor's node as it
+    /// was, so what [`prepare_in`](Self::prepare_in) knew of it in the epoch
+    /// before holds in this one too.
+    #[inline]
+    pub(crate) fn keep_style(&mut self, epoch: u64) {
+        if epoch
+            .checked_sub(1)
+            .is_some_and(|before| self.style_epoch == Some(before))
+        {
+            self.style_epoch = Some(epoch);
+        }
+    }
+
     /// [`prepare`](Self::prepare) for a caller that knows the style cannot
     /// have changed since `epoch` last saw this editor: then `style` is not
     /// called, unless the text has to be shaped again.
