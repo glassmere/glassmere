@@ -234,7 +234,7 @@ impl WidgetKind for CalendarGrid {
         !self.popup
     }
 
-    /// A stop of the Tab order, as `Kind::Calendar` was.
+    /// A stop of the Tab order.
     fn focus_stop(&self) -> bool {
         true
     }
