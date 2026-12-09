@@ -1019,6 +1019,8 @@ fn dials(direction: Direction) -> Driven<Dials> {
     app
 }
 
+type Setup<'a> = &'a dyn Fn(&mut Driven<Dials>, &[&str]);
+
 /// What the slider `which` answers, what it has sent, what it holds, what the
 /// tree says of it and what it paints, in a fresh view of the two, once
 /// `script` is done to it.
@@ -1140,7 +1142,7 @@ fn a_scratch_slider_is_painted_like_the_real_one_along_its_track() {
 
 #[test]
 fn a_scratch_slider_is_painted_like_the_real_one_under_the_pointer_and_disabled() {
-    let states: [(&str, &dyn Fn(&mut Driven<Dials>, &[&str])); 4] = [
+    let states: [(&str, Setup<'_>); 4] = [
         ("at rest", &|_, _| ()),
         ("hovered", &|app, path| hover(app, path)),
         ("pressed", &|app, path| {
@@ -1152,7 +1154,7 @@ fn a_scratch_slider_is_painted_like_the_real_one_under_the_pointer_and_disabled(
         }),
     ];
     for direction in [Direction::Ltr, Direction::Rtl] {
-        let painted = |which: usize, prepare: &dyn Fn(&mut Driven<Dials>, &[&str])| {
+        let painted = |which: usize, prepare: Setup<'_>| {
             let mut app = dials(direction);
             prepare(&mut app, PATHS[which]);
             drawn(&app, PATHS[which])
