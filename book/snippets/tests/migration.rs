@@ -318,6 +318,37 @@ impl WidgetKind for Tick {
         MARK + 10.0
     }
 }
+
+#[derive(Clone, Debug, PartialEq)]
+struct Dot(bool);
+
+impl WidgetKind for Dot {
+    fn name(&self) -> &'static str {
+        "Dot"
+    }
+
+    // The role makes it a radio button of the ones declared beside it.
+    fn role(&self) -> Option<Role> {
+        Some(Role::Radio)
+    }
+
+    fn selected(&self) -> Option<bool> {
+        Some(self.0)
+    }
+
+    fn focus_stop(&self) -> bool {
+        true
+    }
+
+    fn flags(&self) -> WidgetFlags {
+        WidgetFlags::TEXT_LEAF | WidgetFlags::TAKES_VALUE
+    }
+
+    // The room before the text, where the ring is drawn.
+    fn lead(&self) -> f32 {
+        MARK + 10.0
+    }
+}
 // ANCHOR_END: kernel_widget
 
 struct Nothing;

@@ -33,6 +33,9 @@ bitflags::bitflags! {
         /// It holds the value of a form field, so the label, help and error
         /// of a `form_field` around it are given to it.
         const TAKES_VALUE = 2;
+        /// Assistive technology is told it is a switch, a check box that is
+        /// on or off, rather than a plain check box.
+        const SWITCH = 4;
     }
 }
 
@@ -105,6 +108,9 @@ pub trait WidgetKind: WidgetValue + Any + Debug + Send + Sync {
     /// `Tab`, `MenuButton`, `MenuItem` or `Option`) also makes the node
     /// activatable: a click and the `Activate` action send its handler's message,
     /// and Enter and Space do too once it is a [`focus_stop`](Self::focus_stop).
+    /// `Radio` also makes it one of a set, the radio buttons declared side by
+    /// side in one parent: Tab stops at the [`selected`](Self::selected) one
+    /// only, and the arrow keys choose another.
     fn role(&self) -> Option<Role> {
         None
     }

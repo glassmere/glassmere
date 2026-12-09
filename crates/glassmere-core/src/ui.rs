@@ -383,10 +383,8 @@ pub enum Kind {
     /// the [`Response`], which then reports no hover, press or focus.
     Widget,
     TextInput,
-    Switch,
     Disclosure,
     Link,
-    Radio,
     Slider,
     RangeSlider,
     ComboBox,
@@ -436,10 +434,8 @@ impl Kind {
             self,
             Self::Label
                 | Self::Button
-                | Self::Switch
                 | Self::Disclosure
                 | Self::Link
-                | Self::Radio
                 | Self::Choice
                 | Self::MenuButton
                 | Self::ComboBox
@@ -454,9 +450,7 @@ impl Kind {
     /// counting the gap to the text.
     pub(crate) fn indicator_width(self) -> f32 {
         match self {
-            Self::Switch => SWITCH_TRACK.0 + 10.0,
             Self::Disclosure => 20.0,
-            Self::Radio => MARK + 10.0,
             _ => 0.0,
         }
     }

@@ -83,10 +83,10 @@ impl Context {
                 self.invalidate_paint(id);
                 true
             }
-            _ if node.kind == Kind::Radio => {
+            _ if node.radio() => {
                 let siblings = self.nodes[&node.parent.unwrap()].children.clone();
                 for sibling in siblings {
-                    if self.nodes[&sibling].kind == Kind::Radio {
+                    if self.nodes[&sibling].radio() {
                         self.dispatch.clicks.remove(&sibling);
                     }
                 }
@@ -285,7 +285,7 @@ impl Context {
             };
             return Some(self.set_number(id, next));
         }
-        if node.kind == Kind::Radio
+        if node.radio()
             && matches!(
                 key,
                 Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown
@@ -310,7 +310,7 @@ impl Context {
             .children
             .iter()
             .copied()
-            .filter(|id| self.nodes[id].kind == Kind::Radio && self.nodes[id].enabled)
+            .filter(|id| self.nodes[id].radio() && self.nodes[id].enabled)
             .collect();
         let position = siblings
             .iter()

@@ -6,8 +6,8 @@ use alloc::string::String;
 use glassmere_core::kernel::Control;
 use glassmere_core::kernel::Handler;
 use glassmere_core::kernel::{Element, Kind};
-use glassmere_core::kernel::{PaintCx, WidgetKind};
-use glassmere_core::{Response, Ui};
+use glassmere_core::kernel::{PaintCx, WidgetFlags, WidgetKind};
+use glassmere_core::{Response, Role, Ui};
 use glassmere_core::{Style, TextWrap, Transition};
 use glassmere_scene::{Primitive, Rect, Scene};
 
@@ -79,7 +79,7 @@ pub(crate) fn switch<'a, M: 'static>(
             label: switch.label,
             on,
         })),
-        ..Element::new(key, Kind::Switch)
+        ..Element::new(key, Kind::Widget)
     });
     ui.set_handler(Handler::Message(on_toggle(!on)));
     response
@@ -93,12 +93,33 @@ struct SwitchWidget {
 }
 
 impl WidgetKind for SwitchWidget {
+    fn name(&self) -> &'static str {
+        "Switch"
+    }
+
     fn label(&self) -> Option<&str> {
         Some(&self.label)
     }
 
+    fn role(&self) -> Option<Role> {
+        Some(Role::Checkbox)
+    }
+
     fn checked(&self) -> Option<bool> {
         Some(self.on)
+    }
+
+    fn focus_stop(&self) -> bool {
+        true
+    }
+
+    fn flags(&self) -> WidgetFlags {
+        WidgetFlags::TEXT_LEAF | WidgetFlags::TAKES_VALUE | WidgetFlags::SWITCH
+    }
+
+    /// The track and the gap to the text.
+    fn lead(&self) -> f32 {
+        glassmere_core::kernel::SWITCH_TRACK.0 + 10.0
     }
 
     fn knob(&self) -> f32 {

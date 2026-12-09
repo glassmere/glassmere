@@ -183,8 +183,6 @@ fn field_control(element: &mut Element) -> Option<&mut Element> {
             | Kind::TextArea
             | Kind::RichEditor
             | Kind::ComboBox
-            | Kind::Switch
-            | Kind::Radio
             | Kind::Slider
             | Kind::RangeSlider
             | Kind::Collection

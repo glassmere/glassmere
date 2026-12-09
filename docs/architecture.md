@@ -79,7 +79,7 @@ A built-in widget is spread over those layers, so a change to one usually touche
 | Checkbox | `glassmere-widgets/src/checkbox.rs`; the control, which the text area's find bar declares too, in `widgets/checkbox.rs` | presses and keys through the node's handler | `widgets/checkbox.rs` | none |
 | Slider, range slider | `glassmere-widgets/src/slider.rs` | the press and drag on the track in `tree/slider_input.rs` (drag, keys and actions, through `WidgetKind::set_number`, which snaps the number) | `glassmere-widgets/src/slider.rs`; a range slider's track in `tree/control_paint.rs` | none |
 | Colour picker, colour button | `glassmere-widgets/src/color.rs` | the sliders, buttons and text field it is built from | built from ordinary nodes | none |
-| Radio, switch, progress, spinner, collapsible section | `glassmere-widgets/src/<name>.rs` | presses and keys through the node's handler; a radio set's Tab stop in `tree/focus_input.rs` | `glassmere-widgets/src/<name>.rs` | none |
+| Radio, switch, progress, spinner, collapsible section | `glassmere-widgets/src/<name>.rs` | presses and keys through the node's handler; a radio set's Tab stop in `tree/focus_input.rs`, found through `Node::radio` | `glassmere-widgets/src/<name>.rs` | none |
 
 Built-in widgets are declared through `WidgetKind` (`src/widget_kind.rs`), a trait the kernel calls to paint a widget, describe it and let it answer input. A widget is declared as `Control::Widget(Box<dyn WidgetKind>)` and keeps its builder, its declaration and its paint in one file; it sees the kernel only through the context each hook is given: `PaintCx` to paint, `InputCx` to answer input (send an update, repaint, close a popup, keep state on its node between declarations) and `NodeRef` to read its own nodes.
 

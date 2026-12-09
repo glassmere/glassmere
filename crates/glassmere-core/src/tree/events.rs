@@ -846,7 +846,7 @@ impl Context {
         held.and_then(|id| self.nodes.get(&id)).is_some_and(|node| {
             node.handler.is_some()
                 && match (node.kind, &node.control) {
-                    (Kind::Button | Kind::Switch | Kind::Radio, _) => true,
+                    (Kind::Button, _) => true,
                     (Kind::Widget, Control::Widget(widget)) => {
                         widget.checked().is_some() || widget.selected().is_some()
                     }

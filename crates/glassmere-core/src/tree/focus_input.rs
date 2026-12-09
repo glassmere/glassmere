@@ -94,12 +94,12 @@ impl Context {
             if !node.focusable() || node.kind == Kind::Choice {
                 return false;
             }
-            if node.kind == Kind::Radio && !node.chosen() {
+            if node.radio() && !node.chosen() {
                 let siblings = &self.nodes[&node.parent.unwrap()].children;
                 let radios = || {
                     siblings
                         .iter()
-                        .filter(|id| self.nodes[*id].kind == Kind::Radio && self.nodes[*id].enabled)
+                        .filter(|id| self.nodes[*id].radio() && self.nodes[*id].enabled)
                 };
                 return !radios().any(|id| self.nodes[id].chosen()) && radios().next() == Some(id);
             }
@@ -242,7 +242,6 @@ impl Context {
                     | Kind::TextInput
                     | Kind::Collection
                     | Kind::CollectionRow
-                    | Kind::Radio
                     | Kind::Scroll
                     | Kind::Choice
                     | Kind::Tab
@@ -251,6 +250,7 @@ impl Context {
                     | Kind::TextArea
                     | Kind::RichEditor
             )
+            || node.radio()
     }
 
     /// Moves focus within a scope that asks for arrow navigation to the
