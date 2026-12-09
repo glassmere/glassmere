@@ -1041,6 +1041,36 @@ fn the_layer_count_follows_the_nodes_that_come_and_go() {
 }
 
 #[test]
+fn the_tab_strip_count_follows_the_nodes_that_come_and_go() {
+    let held = |context: &Context| {
+        let held = counted(context, Kind::TabList);
+        assert_eq!(context.census.tab_list_count, held);
+        held
+    };
+    let mut context = Context::new();
+    context.run(WINDOW, &mut MonospaceMeasurer, |ui| ui.label("none"));
+    assert_eq!(held(&context), 0);
+    // With no strip in the tree, a wheel finds none to move.
+    context.event(Event::pointer_moved(Point { x: 10.0, y: 10.0 }));
+    assert!(!context.scroll_strip_at_pointer(20.0));
+    // A strip stays one through the frames that reuse it.
+    for _ in 0..2 {
+        context.run(WINDOW, &mut MonospaceMeasurer, |ui| strip(ui, false));
+        assert_eq!(held(&context), 1);
+    }
+    context.run(WINDOW, &mut MonospaceMeasurer, strip_in_popover);
+    assert_eq!(held(&context), 1);
+    context.run(WINDOW, &mut MonospaceMeasurer, |ui| {
+        strip(ui, true);
+        strip_in_popover(ui);
+    });
+    assert_eq!(held(&context), 2);
+    context.run(WINDOW, &mut MonospaceMeasurer, |ui| ui.label("none"));
+    assert_eq!(held(&context), 0);
+    assert!(!context.scroll_strip_at_pointer(20.0));
+}
+
+#[test]
 fn hit_test_without_a_frame_or_a_window_or_children_finds_nothing() {
     let mut context = Context::new();
     for position in grid() {

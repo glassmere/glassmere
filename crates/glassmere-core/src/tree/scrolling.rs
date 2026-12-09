@@ -241,6 +241,10 @@ impl Context {
     /// still move by `delta`: a wheel turned up or down over it moves it
     /// sideways.
     pub(super) fn scroll_strip_at_pointer(&mut self, delta: f32) -> bool {
+        // With no tab strip in the tree there is none to find.
+        if self.census.tab_list_count == 0 {
+            return false;
+        }
         let Some(pointer) = self.pointer.position else {
             return false;
         };

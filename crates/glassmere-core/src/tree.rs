@@ -280,6 +280,8 @@ struct Census {
     /// How many dock floats, toasts and dialogs the tree holds. With the
     /// popups and popovers, they are the nodes that can cover what is under them.
     layer_count: usize,
+    /// How many tab strips the tree holds.
+    tab_list_count: usize,
     /// How many nodes have a `z_index` other than 0. While there are none,
     /// painting and hit testing go through the children as they are.
     z_count: usize,
