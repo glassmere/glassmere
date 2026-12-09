@@ -1,6 +1,7 @@
 mod support;
 
 use glassmere_core::app::Action as Msg;
+use glassmere_core::kernel::SLIDER_INSET;
 use glassmere_core::{
     Action, Button, Context, Direction, Dirty, Event, Key, Label, Length, Link, Modifiers,
     MonospaceMeasurer, PointerButton, Role, Style, TextEdit, TextWrap, Transition, Ui,
@@ -573,7 +574,7 @@ fn a_switch_is_mirrored_in_right_to_left_text() {
     let (track, thumb) = switch_parts(&context);
     assert_eq!(
         track.x + track.width,
-        node.x + node.width - 12.0,
+        node.x + node.width - Style::toggle().padding,
         "the pill is at the start edge, the right"
     );
     assert_eq!(thumb.x + thumb.width, track.x + track.width - 3.0);
@@ -594,7 +595,7 @@ fn a_switch_label_is_written_after_the_pill_inside_the_box() {
     frame_at(&mut context, 0, |ui| one_switch(ui, false));
     let node = bounds(&context, &["wifi"]);
     let (track, _) = switch_parts(&context);
-    assert_eq!(track.x, node.x + 12.0);
+    assert_eq!(track.x, node.x + Style::toggle().padding);
     let text = label_rect(&context, "Wi-Fi");
     assert!(text.x >= track.x + track.width, "{text:?} after {track:?}");
     assert!(
@@ -1502,7 +1503,13 @@ fn the_track_is_filled_between_the_thumbs_and_the_focused_thumb_has_a_ring() {
     let mut app = prices(20.0, 80.0);
     let node = bounds(&app.context, &["price"]);
     let centers = thumb_centers(&app.context);
-    assert_eq!(centers, [node.x + 12.0 + 51.2, node.x + 12.0 + 204.8]);
+    // The track is the 280 px of the box less the inset at both ends: 260 px,
+    // and the thumbs are 20% and 80% along it.
+    let (inset, run) = (SLIDER_INSET, node.width - 2.0 * SLIDER_INSET);
+    assert_eq!(
+        centers,
+        [node.x + inset + run * 0.2, node.x + inset + run * 0.8]
+    );
     let fill: Vec<Rect> = quads(&app.context, app.context.theme().accent)
         .into_iter()
         .filter(|rect| rect.height == 4.0)
@@ -1536,7 +1543,11 @@ fn in_right_to_left_text_the_minimum_is_at_the_right_and_the_arrows_follow_the_s
     app.frame();
     let node = bounds(&app.context, &["price"]);
     let centers = thumb_centers(&app.context);
-    assert_eq!(centers, [node.x + 12.0 + 204.8, node.x + 12.0 + 51.2]);
+    let (inset, run) = (SLIDER_INSET, node.width - 2.0 * SLIDER_INSET);
+    assert_eq!(
+        centers,
+        [node.x + inset + run * 0.8, node.x + inset + run * 0.2]
+    );
     let fill: Vec<Rect> = quads(&app.context, app.context.theme().accent)
         .into_iter()
         .filter(|rect| rect.height == 4.0)

@@ -724,15 +724,21 @@ pub fn step_decimals(step: f64) -> usize {
     6
 }
 
-/// Where a slider's track runs: along the bottom of its box, inset to leave
-/// room for the thumb at either end. The kernel maps a press on it to a
-/// value, and the slider paints on it.
+/// How far a slider's track is inset from either side of its box, in logical
+/// pixels: the room for the thumb at the end of the track, whose radius is 8
+/// under the pointer. It is also the default padding of a slider, so that the
+/// track starts where its caption does.
+pub const SLIDER_INSET: f32 = 10.0;
+
+/// Where a slider's track runs: along the bottom of its box, inset by
+/// [`SLIDER_INSET`] to leave room for the thumb at either end. The kernel maps a
+/// press on it to a value, and the slider paints on it.
 #[must_use]
 pub fn slider_track(bounds: glassmere_scene::Rect) -> glassmere_scene::Rect {
     glassmere_scene::Rect {
-        x: bounds.x + 12.0,
+        x: bounds.x + SLIDER_INSET,
         y: bounds.y + bounds.height - 17.0,
-        width: (bounds.width - 24.0).max(1.0),
+        width: (bounds.width - 2.0 * SLIDER_INSET).max(1.0),
         height: 4.0,
     }
 }

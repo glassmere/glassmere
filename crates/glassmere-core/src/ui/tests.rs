@@ -495,7 +495,7 @@ fn declare_fields(ui: &mut Ui<'_>, seen: &mut u32) {
         (Kind::Widget, 0, false),
         |want| {
             want.text = "shown".into();
-            want.style = Style::button();
+            want.style = Style::toggle();
             want.control = crate::widgets::checkbox::control("Named".into(), false);
         },
         |ui| {

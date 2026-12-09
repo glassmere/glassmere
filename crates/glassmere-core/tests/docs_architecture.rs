@@ -392,9 +392,11 @@ fn activations_in_one_batch_each_send_and_the_fields_have_the_documented_heights
         let id = context.find(&[key]).unwrap();
         context.node(id).unwrap().bounds.height
     };
-    for key in ["button", "check", "radio"] {
-        let tall = height(&context, key);
-        assert!((tall - 46.4).abs() < 1e-3, "{key} is {tall} tall");
+    let tall = height(&context, "button");
+    assert!((tall - 46.4).abs() < 1e-3, "button is {tall} tall");
+    // A check box and a radio button keep to the 44 px of a finger.
+    for key in ["check", "radio"] {
+        assert_eq!(height(&context, key), 44.0, "{key}");
     }
     assert_eq!(height(&context, "number"), 44.0);
     assert_eq!(height(&context, "autocomplete"), 44.0);

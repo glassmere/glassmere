@@ -45,7 +45,8 @@ impl Radio {
         }
     }
 
-    /// Replaces the default style, which is a button's padding.
+    /// Replaces the default style, `Style::toggle()`: a padding of 4 and a
+    /// height of at least 44.
     pub fn style(mut self, style: Style) -> Self {
         self.style = Some(style);
         self
@@ -104,7 +105,7 @@ fn radio_shown<'a, M: 'static>(
         key,
         Kind::Widget,
         label.clone(),
-        style.unwrap_or_else(Style::button),
+        style.unwrap_or_else(Style::toggle),
         Control::Widget(Box::new(RadioWidget { label, selected })),
     )
 }
