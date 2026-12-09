@@ -72,9 +72,9 @@ fn key_up<S: 'static>(app: &mut Driven<S>, key: Key) -> FrameStats {
     app.frame()
 }
 
-/// What the node at `path` paints, as its quads and texts with their places
-/// counted from its corner and rounded, so that where the node sits does not
-/// matter.
+/// What the node at `path` paints, as its quads, texts and outlines with
+/// their places counted from its corner and rounded, so that where the node
+/// sits does not matter.
 fn drawn<S: 'static>(app: &Driven<S>, path: &[&str]) -> Vec<String> {
     let bounds = bounds(&app.context, path);
     let at = |rect: &Rect| {
@@ -113,6 +113,9 @@ fn drawn<S: 'static>(app: &Driven<S>, path: &[&str]) -> Vec<String> {
                 style,
                 color,
             } if inside(rect) => Some(format!("text {text:?} {} {style:?} {color:?}", at(rect))),
+            Primitive::Path { path, fill, stroke } if inside(&path.bounds()) => {
+                Some(format!("path {} {fill:?} {stroke:?}", at(&path.bounds())))
+            }
             _ => None,
         })
         .collect()
@@ -352,11 +355,24 @@ fn a_scratch_switch_is_painted_like_the_real_one_on_and_off() {
 
 #[test]
 fn a_scratch_switch_is_painted_like_the_real_one_under_the_pointer_pressed_and_focused() {
-    assert_painted_alike("hovered", false, &|app, which| hover(app, PATHS[which]));
-    assert_painted_alike("pressed", true, &|app, which| {
+    let hovered: Prepare<'_> = &|app, which| hover(app, PATHS[which]);
+    let pressed: Prepare<'_> = &|app, which| {
         press(app, PATHS[which]);
-    });
-    assert_painted_alike("focused", true, &|app, which| focus(app, PATHS[which]));
+    };
+    let focused: Prepare<'_> = &|app, which| focus(app, PATHS[which]);
+    for (state, prepare) in [
+        ("hovered", hovered),
+        ("pressed", pressed),
+        ("focused", focused),
+    ] {
+        assert_painted_alike(state, true, prepare);
+    }
+    // The real switch draws nothing for the pointer, so hovered and pressed
+    // look as at rest; the focus ring is the kernel's, and shows.
+    let rest = seen(true, REAL, &|_, _| (), drawn);
+    assert_eq!(seen(true, REAL, hovered, drawn), rest, "hovered");
+    assert_eq!(seen(true, REAL, pressed, drawn), rest, "pressed");
+    assert_ne!(seen(true, REAL, focused, drawn), rest, "focused");
 }
 
 #[test]
