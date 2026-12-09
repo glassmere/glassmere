@@ -14,8 +14,9 @@ use glassmere_scene::Scene;
 impl<'a, M: 'static> Ui<'a, M> {
     /// A checkbox whose visible text differs from its accessible label, for
     /// layouts that show the name elsewhere.
-    /// `glassmere-widgets` declares its check boxes through this, and the
-    /// text area's find bar and the property grid declare theirs with it.
+    /// The text area's find bar and the property grid declare theirs with
+    /// this; `glassmere-widgets` uses `checkbox_labelled`, for the common case
+    /// where the text and the label are the same.
     #[track_caller]
     #[doc(hidden)]
     pub fn checkbox_shown(
@@ -31,6 +32,29 @@ impl<'a, M: 'static> Ui<'a, M> {
             key,
             Kind::Widget,
             shown.to_owned(),
+            style.unwrap_or_else(Style::toggle),
+            control(label, checked),
+        )
+    }
+
+    /// A checkbox whose visible text is its accessible label, which it takes
+    /// by value: one copy of the text for the node and the label itself for
+    /// the widget, where `checkbox_shown` is given the text a second time.
+    /// `glassmere-widgets` declares its check boxes through this.
+    #[track_caller]
+    #[doc(hidden)]
+    pub fn checkbox_labelled(
+        &mut self,
+        label: String,
+        checked: bool,
+        style: Option<Style>,
+    ) -> Response<'a> {
+        let key = self.next_key();
+        let shown = label.clone();
+        self.control(
+            key,
+            Kind::Widget,
+            shown,
             style.unwrap_or_else(Style::toggle),
             control(label, checked),
         )
