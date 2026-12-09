@@ -2,9 +2,10 @@
 mod support;
 
 use glassmere_core::app::Action as Msg;
+use glassmere_core::kernel::{Control, Element, Kind, WidgetKey, WidgetKind};
 use glassmere_core::{
-    Action, Context, Date, Direction, Event, Key, MessageArg, Messages, Modifiers, NodeId, Role,
-    Ui, Weekday,
+    Action, Context, Date, Direction, Event, Key, MessageArg, Messages, Modifiers,
+    MonospaceMeasurer, NodeId, Role, Ui, Weekday,
 };
 use glassmere_scene::{Point, Primitive, Rect, Segment, Size};
 use glassmere_widgets::{Calendar, UiWidgets};
@@ -398,6 +399,63 @@ fn the_month_on_show_stays_until_the_application_selects_another_day() {
     app.frame();
     assert_eq!(title(&app), "February 2027");
     assert_eq!(marked(&app), "2027-02-03");
+}
+
+#[test]
+fn the_grid_keeps_its_node_while_the_month_changes() {
+    let mut app = app(selected(date(2026, 9, 21)));
+    let node = grid(&app);
+    let next = center(&app.context, &["calendar", "$header", "$next"]);
+    click(&mut app.context, next);
+    app.frame();
+    assert_eq!(title(&app), "October 2026");
+    assert_eq!(grid(&app), node);
+}
+
+/// Two kinds of widget, to put under the key of a calendar's grid.
+#[derive(Clone, Debug, PartialEq)]
+struct Grid;
+
+#[derive(Clone, Debug, PartialEq)]
+struct Stranger;
+
+impl WidgetKind for Grid {}
+impl WidgetKind for Stranger {}
+
+/// Declares `control` as a `Kind::Widget` under the grid's key, and gives
+/// the node `Ui::node_under` found for that key before the declaration.
+fn under_the_grid_key(context: &mut Context, control: Control) -> Option<NodeId> {
+    let mut found = None;
+    context.run(ROOT, &mut MonospaceMeasurer, |ui| {
+        let key = WidgetKey::named("$grid");
+        found = ui.node_under(&[(&key, Kind::Widget)]);
+        ui.push(Element {
+            control,
+            ..Element::new(key, Kind::Widget)
+        });
+    });
+    found
+}
+
+#[test]
+fn node_under_finds_the_grid_by_its_kind_and_not_its_type() {
+    let mut context = Context::new();
+    assert_eq!(
+        under_the_grid_key(&mut context, Control::Widget(Box::new(Grid))),
+        None
+    );
+    let node = context.find(&["$grid"]).unwrap();
+    assert_eq!(
+        under_the_grid_key(&mut context, Control::Widget(Box::new(Grid))),
+        Some(node)
+    );
+    // Another type is handed over too, for the frame that replaces it. The
+    // calendar reads no month from a node that did not keep one.
+    assert_eq!(
+        under_the_grid_key(&mut context, Control::Widget(Box::new(Stranger))),
+        Some(node)
+    );
+    assert_ne!(context.find(&["$grid"]), Some(node));
 }
 
 #[test]

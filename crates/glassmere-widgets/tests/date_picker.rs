@@ -437,6 +437,15 @@ fn the_keys_move_in_the_calendar_while_the_field_keeps_the_keyboard() {
 }
 
 #[test]
+fn the_popup_grid_keeps_its_node_while_the_cursor_changes_the_month() {
+    let mut app = opened(valued(date(2026, 9, 29)));
+    let node = grid(&app);
+    key(&mut app, Key::ArrowDown);
+    assert_eq!(title(&app), "October 2026");
+    assert_eq!(grid(&app), node);
+}
+
+#[test]
 fn enter_and_space_pick_the_day_and_return_focus_to_the_field() {
     for pick in [Key::Enter, Key::Space] {
         let mut app = opened(valued(date(2026, 9, 21)));
