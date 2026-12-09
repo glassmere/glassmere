@@ -16,10 +16,10 @@ use alloc::boxed::Box;
 use alloc::string::String;
 use core::any::Any;
 use core::fmt::Debug;
-use glassmere_scene::Scene;
+use glassmere_scene::{Color, Scene};
 
 pub use crate::tree::{InputCx, NodeRef, PaintCx};
-use crate::{CollectionInfo, Key, NodeId, Role, Shortcut};
+use crate::{CollectionInfo, Key, NodeId, Role, Shortcut, Theme};
 
 /// What a built-in widget tells the kernel about itself. The value is what
 /// the widget's last declaration said, and is replaced by the next one.
@@ -27,6 +27,12 @@ pub trait WidgetKind: WidgetValue + Any + Debug + Send + Sync {
     /// The name assistive technology reads, when it is not the node's text.
     fn label(&self) -> Option<&str> {
         None
+    }
+
+    /// What inspectors and test dumps call a `Kind::Widget` node, in place of
+    /// the word "Widget". A node of another kind keeps its own name.
+    fn name(&self) -> &'static str {
+        "Widget"
     }
 
     /// Whether it draws something that keeps moving while it is on screen,
@@ -196,6 +202,20 @@ pub trait WidgetKind: WidgetValue + Any + Debug + Send + Sync {
     /// Answers a key pressed while it has the keyboard; `None` for a key
     /// that is not its own.
     fn key(&self, _cx: &mut InputCx<'_>, _key: Key) -> Option<bool> {
+        None
+    }
+
+    /// What fills the box of a `Kind::Widget` node in the state it is in, when
+    /// its style does not set a background: `None` for no fill. The style's own
+    /// background, and the colours its states give, replace it. A node of
+    /// another kind is filled as its kind says, and this is not asked.
+    fn background(
+        &self,
+        _theme: &Theme,
+        _enabled: bool,
+        _hovered: bool,
+        _pressed: bool,
+    ) -> Option<Color> {
         None
     }
 

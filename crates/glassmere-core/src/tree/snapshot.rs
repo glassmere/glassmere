@@ -223,7 +223,10 @@ impl Context {
         self.nodes.get(&id).map(|node| NodeDetails {
             key: node.key.describe(),
             explicit: matches!(node.key, WidgetKey::Named(_)),
-            kind: format!("{:?}", node.kind),
+            kind: match &node.control {
+                Control::Widget(widget) if node.kind == Kind::Widget => widget.name().to_owned(),
+                _ => format!("{:?}", node.kind),
+            },
             text: node.text.clone(),
             style: node.style.clone(),
             resolved: node.resolved.clone(),

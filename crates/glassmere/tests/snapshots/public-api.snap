@@ -1619,6 +1619,7 @@ glassmere-core   fn kernel::PaintCx::this(&self) -> NodeRef<'a> #[must_use] [imp
 glassmere-core   fn kernel::WidgetKey::named(key: impl Into<String>) -> Self
 glassmere-core   fn kernel::WidgetKind::activate(&self, _cx: &mut InputCx<'_>) -> Option<bool> (provided)
 glassmere-core   fn kernel::WidgetKind::active_descendant(&self, _this: NodeRef<'_>) -> Option<NodeId> (provided)
+glassmere-core   fn kernel::WidgetKind::background(&self, _theme: &Theme, _enabled: bool, _hovered: bool, _pressed: bool) -> Option<Color> (provided)
 glassmere-core   fn kernel::WidgetKind::busy(&self) -> bool (provided)
 glassmere-core   fn kernel::WidgetKind::checked(&self) -> Option<bool> (provided)
 glassmere-core   fn kernel::WidgetKind::collection_info(&self) -> Option<CollectionInfo> (provided)
@@ -1632,6 +1633,7 @@ glassmere-core   fn kernel::WidgetKind::key(&self, _cx: &mut InputCx<'_>, _key: 
 glassmere-core   fn kernel::WidgetKind::keyboard_owner(&self, _this: NodeRef<'_>) -> Option<NodeId> (provided)
 glassmere-core   fn kernel::WidgetKind::knob(&self) -> f32 (provided)
 glassmere-core   fn kernel::WidgetKind::label(&self) -> Option<&str> (provided)
+glassmere-core   fn kernel::WidgetKind::name(&self) -> &'static str (provided)
 glassmere-core   fn kernel::WidgetKind::numeric(&self) -> Option<NumericValue> (provided)
 glassmere-core   fn kernel::WidgetKind::orientation(&self) -> Option<crate::Axis> (provided)
 glassmere-core   fn kernel::WidgetKind::paint(&self, _cx: &PaintCx<'_>, _scene: &mut Scene) (provided)
@@ -2163,7 +2165,6 @@ glassmere-core   variant kernel::Kind::Memo
 glassmere-core   variant kernel::Kind::MenuButton
 glassmere-core   variant kernel::Kind::Popover
 glassmere-core   variant kernel::Kind::Popup
-glassmere-core   variant kernel::Kind::Progress
 glassmere-core   variant kernel::Kind::Radio
 glassmere-core   variant kernel::Kind::RangeSlider
 glassmere-core   variant kernel::Kind::RichEditor
@@ -2171,7 +2172,6 @@ glassmere-core   variant kernel::Kind::RichText
 glassmere-core   variant kernel::Kind::Row
 glassmere-core   variant kernel::Kind::Scroll
 glassmere-core   variant kernel::Kind::Slider
-glassmere-core   variant kernel::Kind::Spinner
 glassmere-core   variant kernel::Kind::Split
 glassmere-core   variant kernel::Kind::SplitRow
 glassmere-core   variant kernel::Kind::Switch

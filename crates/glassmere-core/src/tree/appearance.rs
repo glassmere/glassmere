@@ -119,13 +119,10 @@ impl Context {
             | Kind::ComboBox
             | Kind::MenuButton => Some(theme.control),
             Kind::Popup | Kind::Popover => Some(theme.popup),
-            // A disabled bar is filled in `text_disabled`, which is lighter
-            // than the light theme's `track`.
-            Kind::Progress => Some(if node.enabled {
-                theme.track
-            } else {
-                theme.control
-            }),
+            Kind::Widget => match &node.control {
+                Control::Widget(widget) => widget.background(theme, node.enabled, hovered, pressed),
+                _ => None,
+            },
             Kind::Divider | Kind::DockHandle => Some(if hovered || pressed {
                 theme.accent
             } else {

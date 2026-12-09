@@ -15,7 +15,7 @@ use core::time::Duration;
 use glassmere_core::Ui;
 use glassmere_core::kernel::{Element, Kind};
 use glassmere_core::kernel::{PaintCx, WidgetKind};
-use glassmere_core::{Length, Style};
+use glassmere_core::{Length, Role, Style};
 use glassmere_scene::{Color, Primitive, Rect, Scene};
 
 /// A busy indicator for work that cannot say how far it is, drawn as dots
@@ -78,7 +78,7 @@ pub(crate) fn spinner<M: 'static>(ui: &mut Ui<'_, M>, spinner: impl Into<Spinner
         control: Control::Widget(Box::new(SpinnerWidget {
             label: spinner.label,
         })),
-        ..Element::new(key, Kind::Spinner)
+        ..Element::new(key, Kind::Widget)
     });
 }
 
@@ -89,8 +89,16 @@ struct SpinnerWidget {
 }
 
 impl WidgetKind for SpinnerWidget {
+    fn name(&self) -> &'static str {
+        "Spinner"
+    }
+
     fn label(&self) -> Option<&str> {
         Some(&self.label)
+    }
+
+    fn role(&self) -> Option<Role> {
+        Some(Role::ProgressBar)
     }
 
     fn busy(&self) -> bool {

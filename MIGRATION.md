@@ -33,6 +33,7 @@ Then `cargo check` and look the compiler's message up in this table.
 | `this method takes 1 argument but 9 arguments were supplied` on `render_cached` | [14](#14-render_cached-takes-a-renderframe) |
 | `no field export_path on type InspectorModel`, or `field nodes of struct InspectorModel is private` | [15](#15-the-inspectors-model-keeps-its-node-list-private) |
 | ``variant `Event::KeyDown` has no field named `shift` ``, ``variant `KeyDown` does not have a field named `shift` ``, or ``missing field `modifiers` in initializer of `Event` `` on a `KeyDown` | [16](#16-keydown-carries-the-modifiers) |
+| ``no variant, associated function, or constant named `Progress` found for enum `Kind` `` (or `Spinner`) | [17](#17-the-hidden-kernel-and-the-built-in-widgets-on-kindwidget) |
 | Nothing: a test or a screenshot differs | [7](#7-behaviour-that-changed-without-an-error) |
 
 ## 1. `match` on an enum needs a `_` arm
@@ -395,6 +396,33 @@ let sent = Event::KeyDown {
 };
 // 0.1.9: Event::KeyDown { shift, .. } => *shift
 let shifted = matches!(event, Event::KeyDown { modifiers, .. } if modifiers.shift);
+```
+
+## 17. The hidden kernel and the built-in widgets on `Kind::Widget`
+
+`glassmere_core::kernel` is a hidden module that `glassmere-widgets` is built on. It is not part of the stable API ([API stability](docs/api-stability.md)), an application does not use it, and 0.1.9 did not have it. Only code that builds its own widgets on it is affected, and only if it was written against a pre-release of 0.2.
+
+The built-in widgets are leaving their own `Kind` variants for `Kind::Widget`, and the kernel asks the widget for what it read from the variant. `Kind::Progress` and `Kind::Spinner` are gone. A widget that used one declares `Kind::Widget` and says what the variant said through its `WidgetKind`: `role` (a progress bar and a spinner are `Role::ProgressBar`), the new `name`, the string the inspector and the text dumps of the harness show for its node (default `"Widget"`), and the new `background`, what fills its box in the state it is in (default none). Two widgets of different types under one key are different nodes, and the widget is in `Element::control` when the element is pushed.
+
+```rust
+// Before: ..Element::new(key, Kind::Progress), and the kernel painted the track
+ui.push(Element {
+    enabled: ui.enabled,
+    control: Control::Widget(Box::new(Meter)),
+    ..Element::new(key, Kind::Widget)
+});
+
+impl WidgetKind for Meter {
+    fn name(&self) -> &'static str {
+        "Meter"
+    }
+    fn role(&self) -> Option<Role> {
+        Some(Role::ProgressBar)
+    }
+    fn background(&self, theme: &Theme, enabled: bool, _hovered: bool, _pressed: bool) -> Option<Color> {
+        Some(if enabled { theme.track } else { theme.control })
+    }
+}
 ```
 
 ## What 0.2 left alone

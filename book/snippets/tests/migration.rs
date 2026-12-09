@@ -7,11 +7,12 @@
 )]
 
 use glassmere::devtools::{ExportStatus, InspectorModel};
+use glassmere::kernel::{Control, Element, Kind, WidgetKind};
 use glassmere::render::{RenderFrame, RenderResult, Renderer, wgpu};
 use glassmere::{
     App, AppOptions, Button, Cap, CellValue, Color, CoreError, CustomWidget, Dash, Effects, Event,
     EventArea, Fill, FontFamily, FrameStats, Join, Key, Modifiers, Path, Point, PointerButton,
-    Primitive, Rect, Role, Scene, Semantics, Size, Stroke, Style, TextDocument, TextStyle,
+    Primitive, Rect, Role, Scene, Semantics, Size, Stroke, Style, TextDocument, TextStyle, Theme,
     Transition, Ui, UiEvent, WidgetBuilder,
 };
 use glassmere_testing::Harness;
@@ -244,6 +245,45 @@ fn key_down(event: &Event) -> (Event, bool) {
     (sent, shifted)
 }
 // ANCHOR_END: key_down
+
+// ANCHOR: kernel_widget
+#[derive(Clone, Debug, PartialEq)]
+struct Meter;
+
+impl WidgetKind for Meter {
+    // What the inspector calls the node: the name of its `Kind` variant.
+    fn name(&self) -> &'static str {
+        "Meter"
+    }
+
+    // What it is to assistive technology, which the kernel read from its `Kind`.
+    fn role(&self) -> Option<Role> {
+        Some(Role::ProgressBar)
+    }
+
+    // What fills its box, which the kernel painted for `Kind::Progress`.
+    fn background(
+        &self,
+        theme: &Theme,
+        enabled: bool,
+        _hovered: bool,
+        _pressed: bool,
+    ) -> Option<Color> {
+        Some(if enabled { theme.track } else { theme.control })
+    }
+}
+
+fn meter<M: 'static>(ui: &mut Ui<'_, M>) {
+    let key = ui.next_key();
+    ui.push(Element {
+        enabled: ui.enabled,
+        // The widget is in the element when it is pushed.
+        control: Control::Widget(Box::new(Meter)),
+        // Before: `Element::new(key, Kind::Progress)`
+        ..Element::new(key, Kind::Widget)
+    });
+}
+// ANCHOR_END: kernel_widget
 
 struct Nothing;
 

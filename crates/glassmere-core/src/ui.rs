@@ -389,8 +389,6 @@ pub enum Kind {
     Radio,
     Slider,
     RangeSlider,
-    Progress,
-    Spinner,
     ComboBox,
     MenuButton,
     /// The days of a calendar, which take the keys together.
