@@ -116,6 +116,10 @@ impl Context {
     /// under it, or the root. A wheel turned there scrolls inside it or
     /// nothing.
     pub(super) fn layer_at(&self, point: Point) -> NodeId {
+        // Without a node that covers there is nothing to find over the root.
+        if self.census.popup_count + self.census.popover_count + self.census.layer_count == 0 {
+            return self.root;
+        }
         let popovers = self.popovers();
         let panels = self.popup_panels();
         let prune = self.can_prune_at();

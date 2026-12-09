@@ -143,10 +143,9 @@ enum Dialog {
     Plain,
 }
 
-/// The node a point is over, found the way a flat list of the whole tree
-/// is searched from the back: the root, then the popovers, then the
-/// panels.
-fn reference(context: &Context, position: Point) -> Option<NodeId> {
+/// A flat list of the whole tree, which is searched from the back: the root,
+/// then the popovers, then the panels.
+fn flat(context: &Context) -> Vec<NodeId> {
     let mut order = Vec::new();
     context.order(context.root, &mut order);
     for popover in context.popovers() {
@@ -155,23 +154,46 @@ fn reference(context: &Context, position: Point) -> Option<NodeId> {
     for panel in context.popup_panels() {
         context.order(panel, &mut order);
     }
-    order.into_iter().rev().find(|id| {
+    order
+}
+
+/// Whether `node` stands over what lies under it: a popup, a popover, a
+/// floating group, a toast, the scrim of a modal dialog or the panel of one.
+fn covering(context: &Context, node: &Node) -> bool {
+    let dialog_surface = match node.kind {
+        Kind::Dialog => matches!(node.control, Control::Dialog { modal: true, .. }),
+        Kind::Container => node
+            .parent
+            .is_some_and(|parent| context.nodes[&parent].kind == Kind::Dialog),
+        _ => false,
+    };
+    dialog_surface
+        || matches!(
+            node.kind,
+            Kind::Popup | Kind::Popover | Kind::DockFloat | Kind::Toast
+        )
+}
+
+/// The node a point is over, found the way a flat list of the whole tree
+/// is searched from the back.
+fn reference(context: &Context, position: Point) -> Option<NodeId> {
+    flat(context).into_iter().rev().find(|id| {
         let node = &context.nodes[id];
-        let dialog_surface = match node.kind {
-            Kind::Dialog => matches!(node.control, Control::Dialog { modal: true, .. }),
-            Kind::Container => node
-                .parent
-                .is_some_and(|parent| context.nodes[&parent].kind == Kind::Dialog),
-            _ => false,
-        };
-        (node.takes_pointer()
-            || matches!(
-                node.kind,
-                Kind::Popup | Kind::Popover | Kind::DockFloat | Kind::Toast
-            )
-            || dialog_surface)
-            && node.clip.contains(position)
+        (node.takes_pointer() || covering(context, node)) && node.clip.contains(position)
     })
+}
+
+/// The layer a point is in, found the same way: the last node that stands
+/// over what lies under it and holds the point, or else the root.
+fn layer_reference(context: &Context, position: Point) -> NodeId {
+    flat(context)
+        .into_iter()
+        .rev()
+        .find(|id| {
+            let node = &context.nodes[id];
+            covering(context, node) && node.clip.contains(position)
+        })
+        .unwrap_or(context.root)
 }
 
 fn grid() -> Vec<Point> {
@@ -230,13 +252,19 @@ fn probes(context: &Context) -> Vec<Point> {
     points
 }
 
-/// Hit tests the probes against the flat search, and returns how many
-/// different nodes were found and whether one of each of `kinds` was.
+/// Hit tests the probes and finds their layers against the flat search, and
+/// returns how many different nodes were found and whether one of each of
+/// `kinds` was.
 fn agrees(context: &Context, kinds: &[Kind]) -> usize {
     let mut found = BTreeSet::new();
     for position in probes(context) {
         let hit = context.hit_test(position);
         assert_eq!(hit, reference(context, position), "at {position:?}");
+        assert_eq!(
+            context.layer_at(position),
+            layer_reference(context, position),
+            "layer at {position:?}"
+        );
         found.insert(hit.map(|id| id.0));
     }
     for kind in kinds {
@@ -961,6 +989,55 @@ fn the_popup_and_popover_counts_follow_the_nodes_that_come_and_go() {
         ui.keyed("popover", |ui| ui.label("none"));
     });
     assert_eq!(recount(&context), (0, 0));
+}
+
+#[test]
+fn the_layer_count_follows_the_nodes_that_come_and_go() {
+    let recount = |context: &Context| {
+        let held: usize = [Kind::DockFloat, Kind::Toast, Kind::Dialog]
+            .into_iter()
+            .map(|kind| counted(context, kind))
+            .sum();
+        assert_eq!(context.census.layer_count, held);
+        held
+    };
+    // A layer on its own: with no popup or popover to make a search go on,
+    // only the count says that something lies over the root.
+    let alone = |context: &Context, kinds: &[Kind]| {
+        assert_eq!(context.census.popup_count + context.census.popover_count, 0);
+        assert_eq!(recount(context), 1);
+        agrees(context, kinds);
+    };
+    let bare = |context: &mut Context| {
+        context.run(WINDOW, &mut MonospaceMeasurer, |ui| ui.label("none"));
+    };
+    let mut context = Context::new();
+    bare(&mut context);
+    assert_eq!(recount(&context), 0);
+    assert_eq!(context.layer_at(Point { x: 10.0, y: 10.0 }), context.root);
+    context.run(WINDOW, &mut MonospaceMeasurer, dock_page);
+    alone(&context, &[Kind::DockFloat]);
+    let toast = context.push_toast(Toast::new("Saved"));
+    bare(&mut context);
+    alone(&context, &[Kind::Toast]);
+    context.dismiss_toast(toast);
+    context.run(WINDOW, &mut MonospaceMeasurer, |ui| {
+        ui.dialog(
+            "confirm",
+            true,
+            DialogOptions::new("Sure?").modal(true),
+            |_| (),
+            |ui| button(ui, "yes", sized(60.0, 24.0), true),
+        );
+    });
+    alone(&context, &[Kind::Dialog, Kind::Container]);
+    // All of them at once, with popovers too, and then none.
+    let toast = context.push_toast(Toast::new("Saved"));
+    run(&mut context, Dialog::Modal);
+    assert!(recount(&context) > 2);
+    context.dismiss_toast(toast);
+    bare(&mut context);
+    assert_eq!(recount(&context), 0);
 }
 
 #[test]

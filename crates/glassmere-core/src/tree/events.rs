@@ -292,7 +292,8 @@ impl Context {
 
     /// Whether `node` is a layer that blocks the pointer and the wheel from
     /// what lies under it: a popup, a popover, a floating group, a toast, the
-    /// scrim of a modal dialog or the panel of a dialog.
+    /// scrim of a modal dialog or the panel of a dialog. The census counts the
+    /// kinds this holds for, which `layer_at` goes by: change them together.
     pub(super) fn covers(&self, node: &Node) -> bool {
         match node.kind {
             Kind::Popup | Kind::Popover | Kind::DockFloat | Kind::Toast => true,
