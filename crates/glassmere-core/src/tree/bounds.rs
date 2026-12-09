@@ -112,6 +112,8 @@ impl Context {
         // the only nodes that go by how far their children reach.
         let scrolls_down = matches!(node.kind, Kind::Scroll | Kind::Popup | Kind::Collection);
         let scrolls_across = matches!(node.kind, Kind::Scroll | Kind::Collection | Kind::TabList);
+        // Only a tab strip has a menu and scroll buttons among its children.
+        let strip = node.kind == Kind::TabList;
         // The window a popup or popover keeps inside of. It is read when the
         // node is reached, after the walk has updated the root.
         let viewport = if matches!(node.kind, Kind::Popup | Kind::Popover) {
@@ -203,7 +205,13 @@ impl Context {
             self.invalidate_paint(id);
         }
         self.note_layout_change(id, old_layout_rect, layout_rect);
-        self.place_children(id, &children, origin, clip);
+        if strip {
+            self.place_children(id, &children, origin, clip);
+        } else {
+            for &child in &children {
+                self.update_bounds(child, origin, clip, hidden);
+            }
+        }
         self.give_ids(children);
     }
 
