@@ -834,7 +834,13 @@ impl Context {
             node.scroll.offset = offset;
             self.paint.geometry_dirty = true;
         }
-        let gained_editor = sync_editor(node, element);
+        // Without an editor, only a text field or a selectable text has any to sync.
+        let gained_editor = (node.editor.is_some()
+            || matches!(
+                element.control,
+                Control::TextInput { .. } | Control::SelectableText
+            ))
+            && sync_editor(node, element);
         // The rows of a suggestion list draw what of them was typed.
         let retyped = matches!(
             (&node.control, &element.control),
