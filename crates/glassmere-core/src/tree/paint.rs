@@ -24,10 +24,7 @@ impl Context {
     /// The drop shadow a node casts: its style's, or, for a drop-down list,
     /// a menu or a popover that sets none, the theme's popup shadow.
     pub(super) fn shadow_of(&self, node: &Node) -> Option<crate::Shadow> {
-        node.style.shadow.as_deref().copied().or_else(|| {
-            matches!(node.kind, Kind::Popup | Kind::Popover)
-                .then(|| self.config.theme.popup_shadow())
-        })
+        node_shadow(&self.config.theme, node)
     }
 
     /// What repainting `node` can change: its clip, and as far past it as
@@ -985,6 +982,16 @@ fn paint_shadow(
             inset,
         });
     }
+}
+
+/// What `shadow_of` finds, for a caller that holds a node and so cannot borrow
+/// the whole context.
+pub(super) fn node_shadow(theme: &Theme, node: &Node) -> Option<crate::Shadow> {
+    node.style
+        .shadow
+        .as_deref()
+        .copied()
+        .or_else(|| matches!(node.kind, Kind::Popup | Kind::Popover).then(|| theme.popup_shadow()))
 }
 
 /// How far past a node's box its drop shadow reaches, on any side: three

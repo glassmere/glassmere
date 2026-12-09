@@ -1,7 +1,7 @@
 //! Where each node is: its bounds, clip and scroll limits as a layout is placed,
 //! and where a popup or popover opens.
 
-use super::paint::{grown, shadow_reach};
+use super::paint::{grown, node_shadow, shadow_reach};
 use super::*;
 
 /// How far a submenu's panel laps the row it opens beside.
@@ -198,9 +198,8 @@ impl Context {
         }
         if changed {
             // Where its shadow fell before is repainted too.
-            let reach = self
-                .shadow_of(&self.nodes[&id])
-                .map_or(0.0, |shadow| shadow_reach(&shadow));
+            let reach =
+                node_shadow(&self.config.theme, node).map_or(0.0, |shadow| shadow_reach(&shadow));
             self.add_damage(grown(old_clip, reach));
             self.invalidate_paint(id);
         }
