@@ -263,7 +263,6 @@ impl Node {
                 Kind::Button
                     | Kind::Scroll
                     | Kind::TextInput
-                    | Kind::Checkbox
                     | Kind::Switch
                     | Kind::Disclosure
                     | Kind::Link
@@ -360,7 +359,6 @@ impl Node {
             && (matches!(
                 self.kind,
                 Kind::Button
-                    | Kind::Checkbox
                     | Kind::Switch
                     | Kind::Disclosure
                     | Kind::Link
@@ -370,10 +368,13 @@ impl Node {
                     | Kind::Choice
                     | Kind::CollectionRow
                     | Kind::Tab
-            ) || self
-                .custom
-                .as_ref()
-                .is_some_and(|widget| widget.semantics.role.is_pressed()))
+            ) || (self.kind == Kind::Widget
+                && matches!(&self.control, Control::Widget(widget)
+                    if widget.role().is_some_and(Role::is_pressed)))
+                || self
+                    .custom
+                    .as_ref()
+                    .is_some_and(|widget| widget.semantics.role.is_pressed()))
     }
 
     /// The room at the start of a menu row or a tab for an icon or a check
@@ -451,7 +452,7 @@ impl Node {
                     Kind::Scroll => Role::ScrollView,
                     Kind::TextInput => Role::TextInput,
                     Kind::TextArea | Kind::RichEditor => Role::MultilineTextInput,
-                    Kind::Checkbox | Kind::Switch => Role::Checkbox,
+                    Kind::Switch => Role::Checkbox,
                     Kind::Radio => Role::Radio,
                     Kind::Slider => Role::Slider,
                     Kind::ComboBox => Role::ComboBox,

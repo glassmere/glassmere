@@ -484,7 +484,7 @@ impl Context {
         // (sliders) are measured while controls are prepared.
         let measured = node
             .kind
-            .text_leaf()
+            .text_leaf(&node.control)
             .then(|| self.layout.get_node_context(node.layout_id))
             .flatten()
             .map(|measured| measured.size);
@@ -624,6 +624,10 @@ impl Context {
             Control::Widget(widget) => (widget.icon(), None),
             _ => return,
         };
+        // The room a widget keeps for what its own `paint` draws is not drawn here.
+        if icon.is_none() && checked != Some(true) {
+            return;
+        }
         if node.lead() <= 0.0 {
             return;
         }

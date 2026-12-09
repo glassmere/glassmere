@@ -768,8 +768,8 @@ impl Context {
         // The layout style comes from the style, the kind, the direction
         // and, for a text leaf that anchors an overlay, its measured size.
         // With none of those changed it is the one the layout already has.
-        let anchors =
-            element.kind.text_leaf() && (!element.children.is_empty() || !node.children.is_empty());
+        let anchors = element.kind.text_leaf(&element.control)
+            && (!element.children.is_empty() || !node.children.is_empty());
         if !style_same || anchors || node.resolved.direction != resolved.direction {
             let mut layout_style = layout_style(&element.style, element.kind, resolved.direction);
             if let Some(measurement) = self.layout.get_node_context(node.layout_id) {
@@ -930,7 +930,7 @@ impl Context {
             node.changed = changed;
             node.changed_frame = frame;
         }
-        if text_changed && element.kind.text_leaf() {
+        if text_changed && element.kind.text_leaf(&element.control) {
             let measured =
                 Measurement::leaf(element, resolved.text_style(element.style.wrap), measurer);
             self.stats.text_measures += 1;
@@ -1068,7 +1068,7 @@ impl Context {
     ) -> taffy::NodeId {
         let measured = if let Some(widget) = &element.custom {
             Measurement::fixed(widget.size)
-        } else if element.kind.text_leaf() {
+        } else if element.kind.text_leaf(&element.control) {
             self.stats.text_measures += 1;
             Measurement::leaf(element, resolved.text_style(element.style.wrap), measurer)
         } else {

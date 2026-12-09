@@ -21,6 +21,21 @@ use glassmere_scene::{Color, Scene};
 pub use crate::tree::{InputCx, NodeRef, PaintCx};
 use crate::{CollectionInfo, Key, NodeId, Role, Shortcut, Theme};
 
+bitflags::bitflags! {
+    /// What the kernel does for a `Kind::Widget` node because the widget
+    /// asks, see [`WidgetKind::flags`].
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct WidgetFlags: u8 {
+        /// Its node's text is measured and placed as a label's is, with the
+        /// room [`WidgetKind::lead`] keeps before it, and ends in an
+        /// ellipsis when its style asks.
+        const TEXT_LEAF = 1;
+        /// It holds the value of a form field, so the label, help and error
+        /// of a `form_field` around it are given to it.
+        const TAKES_VALUE = 2;
+    }
+}
+
 /// What a built-in widget tells the kernel about itself. The value is what
 /// the widget's last declaration said, and is replaced by the next one.
 pub trait WidgetKind: WidgetValue + Any + Debug + Send + Sync {
@@ -86,6 +101,10 @@ pub trait WidgetKind: WidgetValue + Any + Debug + Send + Sync {
     }
 
     /// What it is to assistive technology, when its node's kind does not say.
+    /// On a `Kind::Widget` a pressed role (`Button`, `Link`, `Checkbox`, `Radio`,
+    /// `Tab`, `MenuButton`, `MenuItem` or `Option`) also makes the node
+    /// activatable: a click and the `Activate` action send its handler's message,
+    /// and Enter and Space do too once it is a [`focus_stop`](Self::focus_stop).
     fn role(&self) -> Option<Role> {
         None
     }
@@ -144,9 +163,26 @@ pub trait WidgetKind: WidgetValue + Any + Debug + Send + Sync {
         false
     }
 
+    /// What else the kernel does for a `Kind::Widget` node, none by default.
+    /// The kernel asks it of a widget on that kind only.
+    fn flags(&self) -> WidgetFlags {
+        WidgetFlags::empty()
+    }
+
     /// A picture drawn before its text, in room the node keeps for it.
     fn icon(&self) -> Option<&crate::Icon> {
         None
+    }
+
+    /// The room before its text, along the start edge, counting the gap to the
+    /// text: what the widget draws there, such as a check box's box. By default
+    /// the room of its [`icon`](Self::icon), if it has one, and none if not.
+    fn lead(&self) -> f32 {
+        if self.icon().is_some() {
+            crate::ui::ICON_LEAD
+        } else {
+            0.0
+        }
     }
 
     /// Whether a press may give it the keyboard. A day of a calendar does

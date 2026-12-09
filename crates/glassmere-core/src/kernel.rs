@@ -12,5 +12,5 @@ pub use crate::controls::{Control, ControlUpdate, slider_track, slider_value, st
 pub use crate::tree::FieldState;
 pub use crate::ui::color::parse_hex;
 pub use crate::ui::{Element, FieldExtra, Kind, MARK, SWITCH_TRACK, WidgetKey};
-pub use crate::widget_kind::{InputCx, NodeRef, PaintCx, WidgetKind, WidgetValue};
+pub use crate::widget_kind::{InputCx, NodeRef, PaintCx, WidgetFlags, WidgetKind, WidgetValue};
 pub use crate::widgets::mark::paint_mark;

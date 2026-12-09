@@ -2,10 +2,10 @@
 //! it. The builder and `ui.checkbox` are in `glassmere-widgets`; the control
 //! stays in the kernel because the text area's find bar uses it too.
 
-use crate::Style;
 use crate::controls::Control;
-use crate::ui::{Kind, Response, Ui};
-use crate::widget_kind::{PaintCx, WidgetKind};
+use crate::ui::{Kind, MARK, Response, Ui};
+use crate::widget_kind::{PaintCx, WidgetFlags, WidgetKind};
+use crate::{Role, Style};
 use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
 use alloc::string::String;
@@ -29,7 +29,7 @@ impl<'a, M: 'static> Ui<'a, M> {
         let label = label.into();
         self.control(
             key,
-            Kind::Checkbox,
+            Kind::Widget,
             shown.to_owned(),
             style.unwrap_or_else(Style::button),
             control(label, checked),
@@ -54,8 +54,29 @@ impl WidgetKind for CheckboxWidget {
         Some(&self.label)
     }
 
+    fn name(&self) -> &'static str {
+        "Checkbox"
+    }
+
+    fn role(&self) -> Option<Role> {
+        Some(Role::Checkbox)
+    }
+
     fn checked(&self) -> Option<bool> {
         Some(self.checked)
+    }
+
+    fn focus_stop(&self) -> bool {
+        true
+    }
+
+    fn flags(&self) -> WidgetFlags {
+        WidgetFlags::TEXT_LEAF | WidgetFlags::TAKES_VALUE
+    }
+
+    /// The box and the gap to the text.
+    fn lead(&self) -> f32 {
+        MARK + 10.0
     }
 
     fn paint(&self, cx: &PaintCx<'_>, scene: &mut Scene) {
