@@ -19,7 +19,7 @@ use glassmere_core::{
     Action, Direction, Event, FormField, FrameStats, Key, Length, Modifiers, NodeSnapshot,
     NumericValue, Role, Style, TextWrap, TouchPhase, Transition, Ui,
 };
-use glassmere_scene::{Point, Primitive, Rect, Scene, Size};
+use glassmere_scene::{Color, Point, Primitive, Rect, Scene, Size};
 use glassmere_widgets::UiWidgets;
 use std::time::Duration;
 use support::{Driven, bounds, center, on};
@@ -866,7 +866,8 @@ impl WidgetKind for Rail {
         let fraction = ((self.value - LOW) / (HIGH - LOW)) as f32;
         let rtl = cx.rtl();
         let thumb = if rtl { 1.0 - fraction } else { fraction };
-        let (groove, fill) = if cx.enabled() {
+        let enabled = cx.enabled();
+        let (groove, fill) = if enabled {
             (theme.track, theme.accent)
         } else {
             (theme.control, theme.text_disabled)
@@ -889,19 +890,43 @@ impl WidgetKind for Rail {
             color: fill,
             radius: 2.0,
         });
+        let centre = (track.x + track.width * thumb, track.y + track.height / 2.0);
+        // Under the pointer the thumb grows a halo, a stronger one while dragged.
+        let dragged = cx.captured();
+        let hovered = cx.hovered();
+        if dragged || hovered {
+            let halo = 12.0;
+            let accent = theme.accent;
+            scene.primitives.push(Primitive::Quad {
+                rect: Rect {
+                    x: centre.0 - halo,
+                    y: centre.1 - halo,
+                    width: halo * 2.0,
+                    height: halo * 2.0,
+                },
+                color: Color(
+                    accent.0,
+                    accent.1,
+                    accent.2,
+                    if dragged { 0x59 } else { 0x33 },
+                ),
+                radius: halo,
+            });
+        }
+        let size = if dragged || hovered { 8.0 } else { 7.0 };
         scene.primitives.push(Primitive::Quad {
             rect: Rect {
-                x: track.x + track.width * thumb - 7.0,
-                y: track.y + track.height / 2.0 - 7.0,
-                width: 14.0,
-                height: 14.0,
+                x: centre.0 - size,
+                y: centre.1 - size,
+                width: size * 2.0,
+                height: size * 2.0,
             },
-            color: if cx.enabled() {
+            color: if enabled {
                 theme.thumb
             } else {
                 theme.text_muted
             },
-            radius: 7.0,
+            radius: size,
         });
     }
 }
@@ -951,25 +976,30 @@ impl Level {
     }
 }
 
-struct Dials([Level; 2]);
+struct Dials {
+    levels: [Level; 2],
+    enabled: bool,
+}
 
 fn dials_view(state: &Dials, ui: &mut Ui<'_, Msg<Dials>>) {
-    ui.keyed("real", |ui| {
-        ui.slider(
-            "Volume",
-            state.0[REAL].value,
-            LOW..=HIGH,
-            STEP,
-            on(|s: &mut Dials, v| s.0[REAL].set(v)),
-        );
-    });
-    ui.keyed("scratch", |ui| {
-        rail(
-            ui,
-            "Volume",
-            state.0[SCRATCH].value,
-            on(|s: &mut Dials, v| s.0[SCRATCH].set(v)),
-        );
+    ui.enabled(state.enabled, |ui| {
+        ui.keyed("real", |ui| {
+            ui.slider(
+                "Volume",
+                state.levels[REAL].value,
+                LOW..=HIGH,
+                STEP,
+                on(|s: &mut Dials, v| s.levels[REAL].set(v)),
+            );
+        });
+        ui.keyed("scratch", |ui| {
+            rail(
+                ui,
+                "Volume",
+                state.levels[SCRATCH].value,
+                on(|s: &mut Dials, v| s.levels[SCRATCH].set(v)),
+            );
+        });
     });
 }
 
@@ -978,7 +1008,11 @@ fn dials(direction: Direction) -> Driven<Dials> {
         value: 50.0,
         said: Vec::new(),
     };
-    let mut app = Driven::new(ROOT, Dials([level(), level()]), dials_view);
+    let state = Dials {
+        levels: [level(), level()],
+        enabled: true,
+    };
+    let mut app = Driven::new(ROOT, state, dials_view);
     app.context.set_direction(direction);
     app.set_view(dials_view);
     app.frame();
@@ -995,7 +1029,7 @@ fn moved<T>(
 ) -> (T, Vec<f64>, f64, String, Vec<String>) {
     let mut app = dials(direction);
     let answered = script(&mut app, PATHS[which]);
-    let level = &app.state().0[which];
+    let level = &app.state().levels[which];
     (
         answered,
         level.said.clone(),
@@ -1093,7 +1127,7 @@ fn a_scratch_slider_is_painted_like_the_real_one_along_its_track() {
         let painted = |which: usize| {
             [0.0, 35.0, 100.0].map(|value| {
                 let mut app = dials(direction);
-                app.state_mut().0[which].value = value;
+                app.state_mut().levels[which].value = value;
                 app.frame();
                 drawn(&app, PATHS[which])
             })
@@ -1101,5 +1135,37 @@ fn a_scratch_slider_is_painted_like_the_real_one_along_its_track() {
         let real = painted(REAL);
         assert_ne!(real[0], real[1], "{direction:?}: the thumb moves");
         assert_eq!(painted(SCRATCH), real, "{direction:?}");
+    }
+}
+
+#[test]
+fn a_scratch_slider_is_painted_like_the_real_one_under_the_pointer_and_disabled() {
+    let states: [(&str, &dyn Fn(&mut Driven<Dials>, &[&str])); 4] = [
+        ("at rest", &|_, _| ()),
+        ("hovered", &|app, path| hover(app, path)),
+        ("pressed", &|app, path| {
+            press(app, path);
+        }),
+        ("disabled", &|app, _| {
+            app.state_mut().enabled = false;
+            app.frame();
+        }),
+    ];
+    for direction in [Direction::Ltr, Direction::Rtl] {
+        let painted = |which: usize, prepare: &dyn Fn(&mut Driven<Dials>, &[&str])| {
+            let mut app = dials(direction);
+            prepare(&mut app, PATHS[which]);
+            drawn(&app, PATHS[which])
+        };
+        let mut seen = Vec::new();
+        for (state, prepare) in states {
+            let real = painted(REAL, prepare);
+            assert!(
+                !seen.contains(&real),
+                "{direction:?}: {state} looks like another state"
+            );
+            assert_eq!(painted(SCRATCH, prepare), real, "{direction:?}: {state}");
+            seen.push(real);
+        }
     }
 }
