@@ -33,7 +33,7 @@ Then `cargo check` and look the compiler's message up in this table.
 | `this method takes 1 argument but 9 arguments were supplied` on `render_cached` | [14](#14-render_cached-takes-a-renderframe) |
 | `no field export_path on type InspectorModel`, or `field nodes of struct InspectorModel is private` | [15](#15-the-inspectors-model-keeps-its-node-list-private) |
 | ``variant `Event::KeyDown` has no field named `shift` ``, ``variant `KeyDown` does not have a field named `shift` ``, or ``missing field `modifiers` in initializer of `Event` `` on a `KeyDown` | [16](#16-keydown-carries-the-modifiers) |
-| ``no variant, associated function, or constant named `Progress` found for enum `Kind` `` (or `Spinner`, `Checkbox`, `Switch`, `Radio`) | [17](#17-the-hidden-kernel-and-the-built-in-widgets-on-kindwidget) |
+| ``no variant, associated function, or constant named `Progress` found for enum `Kind` `` (or `Spinner`, `Checkbox`, `Calendar`, `Switch`, `Radio`) | [17](#17-the-hidden-kernel-and-the-built-in-widgets-on-kindwidget) |
 | Nothing: a test or a screenshot differs | [7](#7-behaviour-that-changed-without-an-error) |
 
 ## 1. `match` on an enum needs a `_` arm
