@@ -768,8 +768,8 @@ impl Context {
         // The layout style comes from the style, the kind, the direction
         // and, for a text leaf that anchors an overlay, its measured size.
         // With none of those changed it is the one the layout already has.
-        let anchors = element.kind.text_leaf(&element.control)
-            && (!element.children.is_empty() || !node.children.is_empty());
+        let anchors = (!element.children.is_empty() || !node.children.is_empty())
+            && element.kind.text_leaf(&element.control);
         if !style_same || anchors || node.resolved.direction != resolved.direction {
             let mut layout_style = layout_style(&element.style, element.kind, resolved.direction);
             if let Some(measurement) = self.layout.get_node_context(node.layout_id) {
