@@ -548,6 +548,7 @@ fn same_widget(old: &Control, new: &Control) -> bool {
 /// A node the caller knows is in the tree, to change: an id taken from the
 /// tree in this frame, a parent of a live node, or the root. A missing node
 /// there is a bug in the kernel, and the panic names the node and the caller.
+#[inline]
 #[track_caller]
 pub(super) fn live_mut(
     nodes: &mut crate::collections::FastMap<NodeId, Node>,
