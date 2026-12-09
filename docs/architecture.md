@@ -75,7 +75,7 @@ A built-in widget is spread over those layers, so a change to one usually touche
 | Property grid | `ui/property_grid.rs` | the controls it is built from | built from ordinary nodes | `property_grid.rs` |
 | Toasts | `ui/toasts.rs` | `tree/toasts.rs` | built from ordinary nodes | `toast.rs` |
 | Tabs | `widgets/tabs.rs` | `widgets/tabs.rs`; the strip's scrolling and its edge buttons in `tree/scrolling.rs` and `tree/scrollbar_input.rs`, shared with the dock | built from ordinary nodes; a tab's icon in `tree/paint.rs` (`paint_lead`) | `widgets/tabs.rs` |
-| Split panes | `widgets/split.rs` | `widgets/split.rs` (the divider's drag, keys and the number assistive technology sets) | built from ordinary nodes; the divider's hover in `tree/appearance.rs` | `widgets/split.rs` |
+| Split panes | `widgets/split.rs` | `widgets/split.rs` (the divider's drag, keys and the number assistive technology sets) | built from ordinary nodes; the divider's fill, `WidgetKind::background`, in `widgets/split.rs` | `widgets/split.rs` |
 | Checkbox | `glassmere-widgets/src/checkbox.rs`; the control, which the text area's find bar declares too, in `widgets/checkbox.rs` | presses and keys through the node's handler | `widgets/checkbox.rs` | none |
 | Slider, range slider | `glassmere-widgets/src/slider.rs` | the press and drag on the track in `tree/slider_input.rs` (drag, keys and actions, through `WidgetKind::set_number`, which snaps the number) | `glassmere-widgets/src/slider.rs`; a range slider's track in `tree/control_paint.rs` | none |
 | Colour picker, colour button | `glassmere-widgets/src/color.rs` | the sliders, buttons and text field it is built from | built from ordinary nodes | none |

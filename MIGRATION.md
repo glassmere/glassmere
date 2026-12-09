@@ -33,7 +33,7 @@ Then `cargo check` and look the compiler's message up in this table.
 | `this method takes 1 argument but 9 arguments were supplied` on `render_cached` | [14](#14-render_cached-takes-a-renderframe) |
 | `no field export_path on type InspectorModel`, or `field nodes of struct InspectorModel is private` | [15](#15-the-inspectors-model-keeps-its-node-list-private) |
 | ``variant `Event::KeyDown` has no field named `shift` ``, ``variant `KeyDown` does not have a field named `shift` ``, or ``missing field `modifiers` in initializer of `Event` `` on a `KeyDown` | [16](#16-keydown-carries-the-modifiers) |
-| ``no variant, associated function, or constant named `Progress` found for enum `Kind` `` (or `Spinner`, `Checkbox`, `Calendar`, `Switch`, `Radio`) | [17](#17-the-hidden-kernel-and-the-built-in-widgets-on-kindwidget) |
+| ``no variant, associated function, or constant named `Progress` found for enum `Kind` `` (or `Spinner`, `Checkbox`, `Calendar`, `Switch`, `Radio`, `DockHandle`) | [17](#17-the-hidden-kernel-and-the-built-in-widgets-on-kindwidget) |
 | Nothing: a test or a screenshot differs | [7](#7-behaviour-that-changed-without-an-error) |
 
 ## 1. `match` on an enum needs a `_` arm
@@ -409,6 +409,8 @@ The built-in widgets are leaving their own `Kind` variants for `Kind::Widget`, a
 A `Kind::Widget` whose `role` is pressed (`Button`, `Link`, `Checkbox`, `Radio`, `Tab`, `MenuButton`, `MenuItem` or `Option`) is clicked like a button, answers the accessibility `Activate` action and sends its handler's message: the role is enough for that, as it is for a `CustomWidget`. Enter and Space activate it too once it is a Tab stop (`focus_stop`).
 
 `Kind::Switch` and `Kind::Radio` are gone too. A widget that was one says the same through `role` (`Checkbox` for a switch, `Radio` for a radio button), `focus_stop`, `flags` (`TEXT_LEAF | TAKES_VALUE`) and `lead` (the room of its track or its ring), and a switch also sets the new `WidgetFlags::SWITCH`, which tells assistive technology it is a switch and not a plain check box. The radio buttons of a set are the `Kind::Widget` nodes of one parent whose `role` is `Radio`: Tab stops at the selected one only (at the first enabled one while none is selected), and the arrow keys select and focus the previous or next enabled one. A widget of your own with that role takes part in it, which it could not before.
+
+The split pane's divider and the dock's handles for moving and resizing a floating group declare `Kind::Widget` too: `Kind::DockHandle` is gone, and `Kind::Divider` names only the data grid's column sizer. A widget that is dragged with the pointer or the arrow keys, as these are, says so with the new `WidgetFlags::HANDLE` and `focus_stop`, and answers the press, the drag, the keys and the accessibility action that sets its number with `press`, `drag`, `key` and `take_number`. The kernel gives the pointer it captured to its `drag`, a finger on it drags where it would pan, an arrow key is its own and does not move the focus, and `take_number` is asked of every `Kind::Widget`.
 
 ```rust
 // Before: ..Element::new(key, Kind::Progress), and the kernel painted the track
