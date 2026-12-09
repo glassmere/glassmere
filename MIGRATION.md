@@ -402,17 +402,36 @@ let shifted = matches!(event, Event::KeyDown { modifiers, .. } if modifiers.shif
 
 `glassmere_core::kernel` is a hidden module that `glassmere-widgets` is built on. It is not part of the stable API ([API stability](docs/api-stability.md)), an application does not use it, and 0.1.9 did not have it. Only code that builds its own widgets on it is affected, and only if it was written against a pre-release of 0.2.
 
-The built-in widgets are leaving their own `Kind` variants for `Kind::Widget`, and the kernel asks the widget for what it read from the variant. `Kind::Progress`, `Kind::Spinner` and `Kind::Checkbox` are gone. A widget that used one declares `Kind::Widget` and says what the variant said through its `WidgetKind`: `role` (a progress bar and a spinner are `Role::ProgressBar`), the new `name`, the string the inspector and the text dumps of the harness show for its node (default `"Widget"`), the new `background`, what fills its box in the state it is in (default none), the new `flags`, a `WidgetFlags` (`TEXT_LEAF` when its text is measured and placed as a label's, `TAKES_VALUE` when a `form_field` around it gives it the field's label, help and error; default none), and the new `lead`, the room before its text for what the widget draws there (default the room of its icon, or none); `focus_stop` makes it a stop of the Tab order, as the variant did. Two widgets of different types under one key are different nodes, and the widget is in `Element::control` when the element is pushed.
+Eight variants of `Kind` are gone: `Progress`, `Spinner`, `Checkbox`, `Calendar`, `Switch`, `Radio`, `Disclosure` and `DockHandle`. The built-in widgets that were them declare `Kind::Widget`, and the kernel asks the widget for what it read from the variant. `Kind::Divider` is left and names only the data grid's column sizer: a split pane's divider declares `Kind::Widget` too. A widget of your own that was declared on one of the variants does the same, with the widget in `Element::control` when the element is pushed (a control set afterwards with `set_control` is not seen by the look-up that builds the `Response`, which then reports no hover, press or focus), and says what the variant said through its `WidgetKind`:
 
-`Kind::Calendar`, the grid of days of a calendar and of a date picker's popup, is gone too. The grid declares `Kind::Widget` with `name` `"Calendar"`, `focus_stop` (the Tab stop the variant was; its `takes_focus` still leaves the keyboard with a date picker's field), `flags` `TAKES_VALUE` and its `key` hook: the kernel offers a key to the `key` hook of every focused `Kind::Widget` node, where it offered it only to the kinds it listed, `Kind::Calendar` among them. A path given to `Ui::node_under` that names `Kind::Calendar` names `Kind::Widget` now, and that look-up goes by kind alone, so it finds a widget of any type under the key.
+- `role` is what it is to assistive technology: a progress bar and a spinner are `Role::ProgressBar`, a switch and a check box `Role::Checkbox`, a radio button `Role::Radio`. It also decides what the kernel does with the node, see below.
+- `name` is new: the string the inspector and the text dumps of the harness show for its node. The default is `"Widget"`, where the variant showed its own name, such as `"Switch"`.
+- `focus_stop` makes it a stop of the Tab order, as the variant did.
+- `flags` is new, a `WidgetFlags`, none by default. `TEXT_LEAF`: its text is measured and placed as a label's. `TAKES_VALUE`: a `form_field` around it gives it the field's label, help and error. `SWITCH`: assistive technology is told it is a switch and not a plain check box. `HANDLE`: it is dragged with the pointer or the arrow keys.
+- `lead` is new: the room before its text, for what the widget draws there. The default is the room of its icon, or none.
+- `background` is new: what fills its box in the state it is in. The default is none, and a background in its style replaces it.
+- `expanded` says whether what it opens is open, for a widget that opens something. `press`, `drag`, `key` and `take_number` answer input, as below.
 
-A `Kind::Widget` whose `role` is pressed (`Button`, `Link`, `Checkbox`, `Radio`, `Tab`, `MenuButton`, `MenuItem` or `Option`) is clicked like a button, answers the accessibility `Activate` action and sends its handler's message: the role is enough for that, as it is for a `CustomWidget`. Enter and Space activate it too once it is a Tab stop (`focus_stop`).
+| It was | It says |
+| --- | --- |
+| `Kind::Progress`, `Kind::Spinner` | `name`, `role` `ProgressBar`; the progress bar also `background`, the theme's `track` (its `control` colour while it is disabled) |
+| `Kind::Checkbox` | `name`, `role` `Checkbox`, `focus_stop`, `flags` `TEXT_LEAF` and `TAKES_VALUE`, `lead` (the box and its gap) |
+| `Kind::Switch` | the same, with `SWITCH` added to `flags` and the room of its track and its gap as `lead` |
+| `Kind::Radio` | `name`, `role` `Radio`, `focus_stop`, `flags` `TEXT_LEAF` and `TAKES_VALUE`, `lead` (the ring and its gap) |
+| `Kind::Disclosure`, the header of a collapsible section | `name` `"Disclosure"`, `role` `Button`, `focus_stop`, `flags` `TEXT_LEAF`, `lead` (the chevron and its gap), `expanded`, `key`, and `background`: the theme's hover and press colours, none while it is disabled |
+| `Kind::Calendar`, the grid of days of a calendar and of a date picker's popup | `name` `"Calendar"`, `focus_stop` (the Tab stop the variant was; its `takes_focus` still leaves the keyboard with a date picker's field), `flags` `TAKES_VALUE` and `key`; its role stays `Grid` |
+| `Kind::DockHandle`, and the split pane's `Kind::Divider` | `name`, `focus_stop`, `flags` `HANDLE`, `press`, `drag` and `key`; the divider also `take_number` |
 
-`Kind::Switch` and `Kind::Radio` are gone too. A widget that was one says the same through `role` (`Checkbox` for a switch, `Radio` for a radio button), `focus_stop`, `flags` (`TEXT_LEAF | TAKES_VALUE`) and `lead` (the room of its track or its ring), and a switch also sets the new `WidgetFlags::SWITCH`, which tells assistive technology it is a switch and not a plain check box. The radio buttons of a set are the `Kind::Widget` nodes of one parent whose `role` is `Radio`: Tab stops at the selected one only (at the first enabled one while none is selected), and the arrow keys select and focus the previous or next enabled one. A widget of your own with that role takes part in it, which it could not before.
+What the kernel does for a `Kind::Widget` follows from those answers, and some of it a widget of your own could not have before:
 
-`Kind::Disclosure`, the header of a collapsible section, is gone too. The header declares `Kind::Widget` with `name` `"Disclosure"`, `role` `Button`, `focus_stop`, `flags` `TEXT_LEAF`, `lead` (the chevron and its gap), `background` (the theme's hover and press colours, none while it is disabled, and a background in its style replaces it as before) and `expanded`. What the kernel did for its arrow keys is its own `key` hook now: Right opens a closed section and Left closes an open one, whichever way the text runs, by clicking its own node with `InputCx::click`. A widget that wants arrow keys to toggle it does the same. The accessibility actions `Expand` and `Collapse` act on a `Kind::Widget` whose `expanded` is `Some` and whose `role` is pressed: they click it when that changes what it shows.
+- **A pressed role is activatable.** A widget whose `role` is pressed (`Button`, `Link`, `Checkbox`, `Radio`, `Tab`, `MenuButton`, `MenuItem` or `Option`) is clicked like a button, answers the accessibility `Activate` action and sends its handler's message: the role is enough for that, as it is for a `CustomWidget`. Enter and Space activate it too, but only once it is a Tab stop (`focus_stop`), because a node that cannot hold the keyboard never hears them.
+- **`Role::Radio` joins the radio set of its parent.** The radio buttons of a set are the `Kind::Widget` nodes of one parent whose `role` is `Role::Radio`: Tab stops at the selected one only (at the first enabled one while none is selected), and the arrow keys select and focus the previous or next enabled one. A widget of your own with that role takes part in it, which it could not before.
+- **A key goes to the `key` hook.** The kernel offers a key to the `key` hook of every focused `Kind::Widget` node, where it offered it only to the kinds it listed, `Kind::Calendar` among them. A section header's arrow keys are its own hook now: Right opens a closed section and Left closes an open one, whichever way the text runs, by clicking its own node with `InputCx::click`. A widget that wants arrow keys to toggle it does the same.
+- **`Expand` and `Collapse` click it.** The accessibility actions act on a `Kind::Widget` whose `expanded` is `Some` and whose `role` is pressed: they click it when that changes what it shows.
+- **A handle is dragged.** With `HANDLE`, the kernel gives the pointer the widget captured to its `drag`, a finger on it drags where it would pan, and an arrow key is its own and does not move the focus. The kernel asks `take_number` of every `Kind::Widget` when assistive technology sets a number.
+- **Identity includes the type of the widget.** Two widgets of different types under one key are different nodes, with none of the old one's hover or focus, and two of the same type under one key are one node, whatever their values. `Ui::node_under` goes by kind alone: a path that named `Kind::Calendar` names `Kind::Widget` now, and finds a widget of any type under the key.
 
-The split pane's divider and the dock's handles for moving and resizing a floating group declare `Kind::Widget` too: `Kind::DockHandle` is gone, and `Kind::Divider` names only the data grid's column sizer. A widget that is dragged with the pointer or the arrow keys, as these are, says so with the new `WidgetFlags::HANDLE` and `focus_stop`, and answers the press, the drag, the keys and the accessibility action that sets its number with `press`, `drag`, `key` and `take_number`. The kernel gives the pointer it captured to its `drag`, a finger on it drags where it would pan, an arrow key is its own and does not move the focus, and `take_number` is asked of every `Kind::Widget`.
+A progress bar only draws. It says its `role`, its `name` and what fills its box:
 
 ```rust
 // Before: ..Element::new(key, Kind::Progress), and the kernel painted the track
@@ -429,17 +448,35 @@ impl WidgetKind for Meter {
     fn role(&self) -> Option<Role> {
         Some(Role::ProgressBar)
     }
-    fn background(&self, theme: &Theme, enabled: bool, _hovered: bool, _pressed: bool) -> Option<Color> {
+    fn background(
+        &self,
+        theme: &Theme,
+        enabled: bool,
+        _hovered: bool,
+        _pressed: bool,
+    ) -> Option<Color> {
         Some(if enabled { theme.track } else { theme.control })
     }
 }
 ```
 
+A switch says the rest of what the table lists, and sends its message:
+
 ```rust
-// Before: ..Element::new(key, Kind::Checkbox), and the kernel took all of this from the variant
-impl WidgetKind for Tick {
+// Before: ..Element::new(key, Kind::Switch), and the kernel took the rest from the variant
+ui.push(Element {
+    text: label.to_owned(),
+    enabled: ui.enabled,
+    control: Control::Widget(Box::new(Pill(on))),
+    ..Element::new(key, Kind::Widget)
+});
+ui.set_handler(Handler::Message(on_toggle(!on)));
+
+impl WidgetKind for Pill {
+    // What the inspector calls the node: before, the name of its `Kind`
+    // variant, `"Switch"`.
     fn name(&self) -> &'static str {
-        "Tick"
+        "Pill"
     }
     // A pressed role is enough for a click and the Activate action; Enter and
     // Space also need the Tab stop below.
@@ -449,44 +486,19 @@ impl WidgetKind for Tick {
     fn checked(&self) -> Option<bool> {
         Some(self.0)
     }
-    // A stop of the Tab order, as `Kind::Checkbox` was.
+    // A stop of the Tab order, as `Kind::Switch` was.
     fn focus_stop(&self) -> bool {
         true
     }
-    // Its text is measured and placed as a label's, and a form field around it
-    // gives it the field's label, help and error.
+    // Its text is measured and placed as a label's, a form field around it
+    // gives it the field's label, help and error, and assistive technology
+    // reads it as a switch and not as a plain check box.
     fn flags(&self) -> WidgetFlags {
-        WidgetFlags::TEXT_LEAF | WidgetFlags::TAKES_VALUE
+        WidgetFlags::TEXT_LEAF | WidgetFlags::TAKES_VALUE | WidgetFlags::SWITCH
     }
-    // The room before the text, where the box is drawn: the box and the gap.
+    // The room before the text, where the track is drawn: the track and its gap.
     fn lead(&self) -> f32 {
-        MARK + 10.0
-    }
-}
-```
-
-```rust
-// Before: ..Element::new(key, Kind::Radio), and the kernel took the rest from the variant
-impl WidgetKind for Dot {
-    fn name(&self) -> &'static str {
-        "Dot"
-    }
-    // The role makes it a radio button of the ones declared beside it.
-    fn role(&self) -> Option<Role> {
-        Some(Role::Radio)
-    }
-    fn selected(&self) -> Option<bool> {
-        Some(self.0)
-    }
-    fn focus_stop(&self) -> bool {
-        true
-    }
-    fn flags(&self) -> WidgetFlags {
-        WidgetFlags::TEXT_LEAF | WidgetFlags::TAKES_VALUE
-    }
-    // The room before the text, where the ring is drawn.
-    fn lead(&self) -> f32 {
-        MARK + 10.0
+        SWITCH_TRACK.0 + 10.0
     }
 }
 ```
