@@ -26,5 +26,5 @@ One line to use everywhere:
 
 ## Community channels
 
-- **GitHub Discussions** for questions, ideas and showcase posts. Enable it in the repository settings; the issue chooser already links to it.
+- **Issue forms** for questions, ideas and showcase posts: the issue chooser has a Question form (`.github/ISSUE_TEMPLATE/question.yml`) and a Showcase form. GitHub Discussions is off on the repository. If you turn it on in the repository settings, add a `contact_links` entry for it to `.github/ISSUE_TEMPLATE/config.yml` and point the README's "Get started" table and CONTRIBUTING.md at it.
 - **A chat server** (Discord or Matrix) for fast feedback while people hit layout or borrow-checker friction. Create it, then add its invite link to `.github/ISSUE_TEMPLATE/config.yml` and to the README's "Get started" table. Pin [CONTRIBUTING](../../CONTRIBUTING.md) and the guide's first page, and answer newcomers quickly.

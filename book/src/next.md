@@ -28,4 +28,4 @@ You have seen the whole loop: state, messages, `update`, `view`, effects, themes
 
 ## Help, and helping
 
-Questions and showcase posts belong in GitHub Discussions. If you build something, add it to the [showcase](https://github.com/glassmere/glassmere/blob/main/SHOWCASE.md). If you hit a rough edge, there is a curated list of small, self-contained issues marked `good first issue`, and [CONTRIBUTING](https://github.com/glassmere/glassmere/blob/main/CONTRIBUTING.md) explains the branching model.
+Questions go in an issue made with the Question form, and showcase posts in one made with the Showcase form. If you build something, add it to the [showcase](https://github.com/glassmere/glassmere/blob/main/SHOWCASE.md). If you hit a rough edge, there is a curated list of small, self-contained issues marked `good first issue`, and [CONTRIBUTING](https://github.com/glassmere/glassmere/blob/main/CONTRIBUTING.md) explains the branching model.

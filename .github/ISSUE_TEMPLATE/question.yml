@@ -1,0 +1,24 @@
+name: Question
+description: Ask how to do something, or float an idea before it becomes a feature request.
+title: "Question: "
+labels: [question]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Read the [guide](https://github.com/glassmere/glassmere/blob/main/book/src/introduction.md) and [docs/limitations.md](https://github.com/glassmere/glassmere/blob/main/docs/limitations.md) first; a question that they answer is a bug in them, and you can say so here.
+  - type: textarea
+    attributes:
+      label: What you are trying to do
+      description: The app or widget you are making, and what you tried so far.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Code
+      description: The smallest app that shows where you are stuck, if there is one.
+      render: rust
+  - type: input
+    attributes:
+      label: Glassmere version
+      placeholder: "0.2.0"
