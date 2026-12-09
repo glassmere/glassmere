@@ -33,7 +33,7 @@ Then `cargo check` and look the compiler's message up in this table.
 | `this method takes 1 argument but 9 arguments were supplied` on `render_cached` | [14](#14-render_cached-takes-a-renderframe) |
 | `no field export_path on type InspectorModel`, or `field nodes of struct InspectorModel is private` | [15](#15-the-inspectors-model-keeps-its-node-list-private) |
 | ``variant `Event::KeyDown` has no field named `shift` ``, ``variant `KeyDown` does not have a field named `shift` ``, or ``missing field `modifiers` in initializer of `Event` `` on a `KeyDown` | [16](#16-keydown-carries-the-modifiers) |
-| ``no variant, associated function, or constant named `Progress` found for enum `Kind` `` (or `Spinner`, `Checkbox`) | [17](#17-the-hidden-kernel-and-the-built-in-widgets-on-kindwidget) |
+| ``no variant, associated function, or constant named `Progress` found for enum `Kind` `` (or `Spinner`, `Checkbox`, `Switch`, `Radio`) | [17](#17-the-hidden-kernel-and-the-built-in-widgets-on-kindwidget) |
 | Nothing: a test or a screenshot differs | [7](#7-behaviour-that-changed-without-an-error) |
 
 ## 1. `match` on an enum needs a `_` arm
@@ -408,6 +408,8 @@ The built-in widgets are leaving their own `Kind` variants for `Kind::Widget`, a
 
 A `Kind::Widget` whose `role` is pressed (`Button`, `Link`, `Checkbox`, `Radio`, `Tab`, `MenuButton`, `MenuItem` or `Option`) is clicked like a button, answers the accessibility `Activate` action and sends its handler's message: the role is enough for that, as it is for a `CustomWidget`. Enter and Space activate it too once it is a Tab stop (`focus_stop`).
 
+`Kind::Switch` and `Kind::Radio` are gone too. A widget that was one says the same through `role` (`Checkbox` for a switch, `Radio` for a radio button), `focus_stop`, `flags` (`TEXT_LEAF | TAKES_VALUE`) and `lead` (the room of its track or its ring), and a switch also sets the new `WidgetFlags::SWITCH`, which tells assistive technology it is a switch and not a plain check box. The radio buttons of a set are the `Kind::Widget` nodes of one parent whose `role` is `Radio`: Tab stops at the selected one only (at the first enabled one while none is selected), and the arrow keys select and focus the previous or next enabled one. A widget of your own with that role takes part in it, which it could not before.
+
 ```rust
 // Before: ..Element::new(key, Kind::Progress), and the kernel painted the track
 ui.push(Element {
@@ -453,6 +455,32 @@ impl WidgetKind for Tick {
         WidgetFlags::TEXT_LEAF | WidgetFlags::TAKES_VALUE
     }
     // The room before the text, where the box is drawn: the box and the gap.
+    fn lead(&self) -> f32 {
+        MARK + 10.0
+    }
+}
+```
+
+```rust
+// Before: ..Element::new(key, Kind::Radio), and the kernel took the rest from the variant
+impl WidgetKind for Dot {
+    fn name(&self) -> &'static str {
+        "Dot"
+    }
+    // The role makes it a radio button of the ones declared beside it.
+    fn role(&self) -> Option<Role> {
+        Some(Role::Radio)
+    }
+    fn selected(&self) -> Option<bool> {
+        Some(self.0)
+    }
+    fn focus_stop(&self) -> bool {
+        true
+    }
+    fn flags(&self) -> WidgetFlags {
+        WidgetFlags::TEXT_LEAF | WidgetFlags::TAKES_VALUE
+    }
+    // The room before the text, where the ring is drawn.
     fn lead(&self) -> f32 {
         MARK + 10.0
     }

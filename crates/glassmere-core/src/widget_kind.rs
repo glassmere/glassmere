@@ -108,6 +108,9 @@ pub trait WidgetKind: WidgetValue + Any + Debug + Send + Sync {
     /// `Tab`, `MenuButton`, `MenuItem` or `Option`) also makes the node
     /// activatable: a click and the `Activate` action send its handler's message,
     /// and Enter and Space do too once it is a [`focus_stop`](Self::focus_stop).
+    /// `Radio` also makes it one of a set, the radio buttons declared side by
+    /// side in one parent: Tab stops at the [`selected`](Self::selected) one
+    /// only, and the arrow keys choose another.
     fn role(&self) -> Option<Role> {
         None
     }
