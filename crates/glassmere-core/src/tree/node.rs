@@ -279,7 +279,6 @@ impl Node {
                 Kind::Button
                     | Kind::Scroll
                     | Kind::TextInput
-                    | Kind::Disclosure
                     | Kind::Link
                     | Kind::Slider
                     | Kind::ComboBox
@@ -370,7 +369,6 @@ impl Node {
             && (matches!(
                 self.kind,
                 Kind::Button
-                    | Kind::Disclosure
                     | Kind::Link
                     | Kind::ComboBox
                     | Kind::MenuButton
@@ -456,7 +454,7 @@ impl Node {
                     Kind::Label | Kind::RichText => Role::Label,
                     // An image without a name is decorative.
                     Kind::Image if !self.text.is_empty() => Role::Image,
-                    Kind::Button | Kind::Disclosure => Role::Button,
+                    Kind::Button => Role::Button,
                     Kind::Link => Role::Link,
                     Kind::Scroll => Role::ScrollView,
                     Kind::TextInput => Role::TextInput,

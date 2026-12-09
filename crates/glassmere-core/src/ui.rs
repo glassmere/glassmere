@@ -383,7 +383,6 @@ pub enum Kind {
     /// the [`Response`], which then reports no hover, press or focus.
     Widget,
     TextInput,
-    Disclosure,
     Link,
     Slider,
     RangeSlider,
@@ -434,7 +433,6 @@ impl Kind {
             self,
             Self::Label
                 | Self::Button
-                | Self::Disclosure
                 | Self::Link
                 | Self::Choice
                 | Self::MenuButton
@@ -444,15 +442,6 @@ impl Kind {
         ) || (self == Self::Widget
             && matches!(control, Control::Widget(widget)
                 if widget.flags().contains(WidgetFlags::TEXT_LEAF)))
-    }
-
-    /// Width of what a control draws before its text, along the start edge,
-    /// counting the gap to the text.
-    pub(crate) fn indicator_width(self) -> f32 {
-        match self {
-            Self::Disclosure => 20.0,
-            _ => 0.0,
-        }
     }
 }
 

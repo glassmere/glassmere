@@ -42,13 +42,6 @@ impl Context {
         if node.kind == Kind::Link && node.style.foreground.is_none() && node.enabled {
             foreground = theme.accent;
         }
-        if node.kind == Kind::Disclosure && node.enabled && node.style.background.is_none() {
-            if pressed {
-                background = Some(theme.control_pressed);
-            } else if hovered {
-                background = Some(theme.control_hover);
-            }
-        }
         // A date picker with no value dims its placeholder here and not in its
         // style, which the calendar in its popup would inherit.
         if matches!(&node.control, Control::Widget(widget) if widget.shows_placeholder())

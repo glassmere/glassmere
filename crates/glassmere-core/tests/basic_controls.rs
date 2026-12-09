@@ -741,6 +741,74 @@ fn the_arrows_are_not_mirrored_in_right_to_left_text() {
     assert_eq!(app.state().toggles, [true, false]);
 }
 
+fn toolbar_sections_view(state: &Sections, ui: &mut Ui<'_, Msg<Sections>>) {
+    ui.keyed("tools", |ui| {
+        ui.toolbar(|ui| {
+            ui.keyed("advanced", |ui| {
+                ui.collapsible(
+                    "Advanced",
+                    state.open,
+                    on(|s: &mut Sections, open: bool| {
+                        s.open = open;
+                        s.toggles.push(open);
+                    }),
+                    |ui| ui.label("Body"),
+                );
+            });
+            ui.keyed("after", |ui| ui.button("After"));
+        });
+    });
+}
+
+#[test]
+fn in_a_toolbar_the_arrow_a_header_takes_does_not_move_the_focus_and_the_others_do() {
+    let mut app = Driven::new(
+        ROOT,
+        Sections {
+            open: false,
+            toggles: Vec::new(),
+            resets: 0,
+        },
+        toolbar_sections_view,
+    );
+    let header = app.context.find(&["tools", "$row", "advanced", "$header"]);
+    let after = app.context.find(&["tools", "$row", "after"]);
+    assert!(app.context.action(header.unwrap(), Action::Focus));
+    press(&mut app.context, Key::ArrowRight);
+    app.frame();
+    assert_eq!(app.state().toggles, [true], "Right on a closed section");
+    assert_eq!(app.context.focused(), header, "the focus stays");
+    press(&mut app.context, Key::ArrowRight);
+    app.frame();
+    assert_eq!(app.state().toggles, [true], "Right on an open section");
+    assert_eq!(app.context.focused(), after, "the focus moves on");
+    press(&mut app.context, Key::ArrowLeft);
+    assert_eq!(app.context.focused(), header, "Left on the next one");
+    press(&mut app.context, Key::ArrowLeft);
+    app.frame();
+    assert_eq!(
+        app.state().toggles,
+        [true, false],
+        "Left on an open section"
+    );
+    assert_eq!(app.context.focused(), header, "the focus stays");
+}
+
+#[test]
+fn a_key_held_down_toggles_a_section_as_often_as_it_repeats() {
+    let mut app = sections(false);
+    press(&mut app.context, Key::Tab);
+    for repeat in [false, true, true] {
+        app.context.event(Event::KeyDown {
+            key: Key::ArrowRight,
+            modifiers: Modifiers::default(),
+            repeat,
+        });
+    }
+    app.frame();
+    assert_eq!(app.state().toggles, [true, true, true]);
+}
+
 #[test]
 fn assistive_technology_expands_and_collapses_only_when_that_changes_something() {
     let mut app = sections(false);
