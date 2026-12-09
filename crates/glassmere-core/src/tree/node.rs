@@ -271,7 +271,6 @@ impl Node {
                     | Kind::ComboBox
                     | Kind::MenuButton
                     | Kind::Choice
-                    | Kind::Calendar
                     | Kind::Collection
                     | Kind::DragSource
                     | Kind::DropTarget

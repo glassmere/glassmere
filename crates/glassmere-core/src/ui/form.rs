@@ -187,7 +187,6 @@ fn field_control(element: &mut Element) -> Option<&mut Element> {
             | Kind::Radio
             | Kind::Slider
             | Kind::RangeSlider
-            | Kind::Calendar
             | Kind::Collection
     ) || (element.kind == Kind::Widget
         && matches!(&element.control, Control::Widget(widget)
