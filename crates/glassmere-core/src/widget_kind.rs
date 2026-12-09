@@ -101,6 +101,10 @@ pub trait WidgetKind: WidgetValue + Any + Debug + Send + Sync {
     }
 
     /// What it is to assistive technology, when its node's kind does not say.
+    /// On a `Kind::Widget` a pressed role (`Button`, `Link`, `Checkbox`, `Radio`,
+    /// `Tab`, `MenuButton`, `MenuItem` or `Option`) also makes the node
+    /// activatable: a click and the `Activate` action send its handler's message,
+    /// and Enter and Space do too once it is a [`focus_stop`](Self::focus_stop).
     fn role(&self) -> Option<Role> {
         None
     }

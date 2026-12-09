@@ -404,7 +404,7 @@ let shifted = matches!(event, Event::KeyDown { modifiers, .. } if modifiers.shif
 
 The built-in widgets are leaving their own `Kind` variants for `Kind::Widget`, and the kernel asks the widget for what it read from the variant. `Kind::Progress`, `Kind::Spinner` and `Kind::Checkbox` are gone. A widget that used one declares `Kind::Widget` and says what the variant said through its `WidgetKind`: `role` (a progress bar and a spinner are `Role::ProgressBar`), the new `name`, the string the inspector and the text dumps of the harness show for its node (default `"Widget"`), the new `background`, what fills its box in the state it is in (default none), the new `flags`, a `WidgetFlags` (`TEXT_LEAF` when its text is measured and placed as a label's, `TAKES_VALUE` when a `form_field` around it gives it the field's label, help and error; default none), and the new `lead`, the room before its text for what the widget draws there (default the room of its icon, or none); `focus_stop` makes it a stop of the Tab order, as the variant did. Two widgets of different types under one key are different nodes, and the widget is in `Element::control` when the element is pushed.
 
-A `Kind::Widget` whose `role` is pressed (`Button`, `Link`, `Checkbox`, `Radio`, `Tab`, `MenuButton`, `MenuItem` or `Option`) is clicked and activated with Enter and Space like a button, and sends its handler's message: the role is enough, as it is for a `CustomWidget`.
+A `Kind::Widget` whose `role` is pressed (`Button`, `Link`, `Checkbox`, `Radio`, `Tab`, `MenuButton`, `MenuItem` or `Option`) is clicked like a button, answers the accessibility `Activate` action and sends its handler's message: the role is enough for that, as it is for a `CustomWidget`. Enter and Space activate it too once it is a Tab stop (`focus_stop`).
 
 ```rust
 // Before: ..Element::new(key, Kind::Progress), and the kernel painted the track
@@ -433,7 +433,8 @@ impl WidgetKind for Tick {
     fn name(&self) -> &'static str {
         "Tick"
     }
-    // A pressed role is all it takes for a click, Enter and Space to activate it.
+    // A pressed role is enough for a click and the Activate action; Enter and
+    // Space also need the Tab stop below.
     fn role(&self) -> Option<Role> {
         Some(Role::Checkbox)
     }

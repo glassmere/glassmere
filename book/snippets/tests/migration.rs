@@ -292,7 +292,8 @@ impl WidgetKind for Tick {
         "Tick"
     }
 
-    // A pressed role is all it takes for a click, Enter and Space to activate it.
+    // A pressed role is enough for a click and the Activate action; Enter and
+    // Space also need the Tab stop below.
     fn role(&self) -> Option<Role> {
         Some(Role::Checkbox)
     }
