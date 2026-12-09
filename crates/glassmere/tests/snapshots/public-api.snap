@@ -2160,7 +2160,6 @@ glassmere-core   variant kernel::Handler::Step(f64)
 glassmere-core   variant kernel::Handler::Widget { click: M, event: Option<Box<dyn Fn(UiEvent) -> Option<M>>> }
 glassmere-core   variant kernel::Handler::Window(crate::WindowCommand)
 glassmere-core   variant kernel::Kind::Button
-glassmere-core   variant kernel::Kind::Calendar
 glassmere-core   variant kernel::Kind::Choice
 glassmere-core   variant kernel::Kind::CodeEditor
 glassmere-core   variant kernel::Kind::Collection

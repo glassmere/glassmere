@@ -248,7 +248,7 @@ impl Context {
                     return Some(handled);
                 }
             }
-            Kind::Calendar | Kind::Tab | Kind::Divider | Kind::DockHandle => {
+            Kind::Widget | Kind::Tab | Kind::Divider | Kind::DockHandle => {
                 if let Some(handled) = self.widget_key(id, key) {
                     return Some(handled);
                 }

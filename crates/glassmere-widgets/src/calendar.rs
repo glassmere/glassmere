@@ -342,7 +342,7 @@ fn calendar_month<M: 'static>(
 ) -> Month {
     let grid_key = WidgetKey::named(GRID);
     let mut path = container.to_vec();
-    path.push((&grid_key, Kind::Calendar));
+    path.push((&grid_key, Kind::Widget));
     let grid = ui
         .node_under(&path)
         .and_then(|grid| ui.node_ref(grid))
@@ -376,7 +376,7 @@ fn calendar_body<M: 'static>(
             ..Style::default()
         },
         control: kinds::grid(label.into(), month.clone(), on_pick.is_none()),
-        ..Element::new(WidgetKey::named(GRID), Kind::Calendar)
+        ..Element::new(WidgetKey::named(GRID), Kind::Widget)
     };
     ui.declare_with(element, |grid| {
         calendar_weekdays(grid, month);

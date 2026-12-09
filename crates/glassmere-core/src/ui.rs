@@ -391,8 +391,6 @@ pub enum Kind {
     RangeSlider,
     ComboBox,
     MenuButton,
-    /// The days of a calendar, which take the keys together.
-    Calendar,
     Popup,
     Choice,
     Collection,

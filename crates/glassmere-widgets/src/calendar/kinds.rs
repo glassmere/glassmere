@@ -9,7 +9,9 @@ use super::model::{Month, View, WEEKS};
 use super::{GRID, POPUP};
 use alloc::boxed::Box;
 use alloc::string::String;
-use glassmere_core::kernel::{Control, ControlUpdate, InputCx, NodeRef, PaintCx, WidgetKind};
+use glassmere_core::kernel::{
+    Control, ControlUpdate, InputCx, NodeRef, PaintCx, WidgetFlags, WidgetKind,
+};
 use glassmere_core::{CollectionInfo, Date, Key, NodeId, Role, Shortcut, ShortcutKey};
 use glassmere_scene::{Path, Primitive, Rect, Scene, Stroke};
 
@@ -215,6 +217,10 @@ impl WidgetKind for CalendarGrid {
         Some(&self.label)
     }
 
+    fn name(&self) -> &'static str {
+        "Calendar"
+    }
+
     fn role(&self) -> Option<Role> {
         Some(Role::Grid)
     }
@@ -226,6 +232,16 @@ impl WidgetKind for CalendarGrid {
     /// The grid in a date picker's popup leaves the keyboard with the field.
     fn takes_focus(&self) -> bool {
         !self.popup
+    }
+
+    /// A stop of the Tab order, as `Kind::Calendar` was.
+    fn focus_stop(&self) -> bool {
+        true
+    }
+
+    /// The grid holds the date a `form_field` around it is about.
+    fn flags(&self) -> WidgetFlags {
+        WidgetFlags::TAKES_VALUE
     }
 
     fn active_descendant(&self, this: NodeRef<'_>) -> Option<NodeId> {
