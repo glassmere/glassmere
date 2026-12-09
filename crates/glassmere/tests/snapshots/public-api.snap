@@ -161,6 +161,7 @@ glassmere-core   const fn Edges::xy(horizontal: f32, vertical: f32) -> Self #[mu
 glassmere-core   const fn FocusRing::color(mut self, color: Color) -> Self
 glassmere-core   const fn FocusRing::inset(mut self, inset: f32) -> Self
 glassmere-core   const fn FocusRing::new(width: f32) -> Self
+glassmere-core   const kernel::WidgetFlags::SWITCH: WidgetFlags
 glassmere-core   const kernel::WidgetFlags::TAKES_VALUE: WidgetFlags
 glassmere-core   const kernel::WidgetFlags::TEXT_LEAF: WidgetFlags
 glassmere-core   field Animation::alternate: bool
@@ -2189,7 +2190,6 @@ glassmere-core   variant kernel::Kind::Memo
 glassmere-core   variant kernel::Kind::MenuButton
 glassmere-core   variant kernel::Kind::Popover
 glassmere-core   variant kernel::Kind::Popup
-glassmere-core   variant kernel::Kind::Radio
 glassmere-core   variant kernel::Kind::RangeSlider
 glassmere-core   variant kernel::Kind::RichEditor
 glassmere-core   variant kernel::Kind::RichText
@@ -2198,7 +2198,6 @@ glassmere-core   variant kernel::Kind::Scroll
 glassmere-core   variant kernel::Kind::Slider
 glassmere-core   variant kernel::Kind::Split
 glassmere-core   variant kernel::Kind::SplitRow
-glassmere-core   variant kernel::Kind::Switch
 glassmere-core   variant kernel::Kind::Tab
 glassmere-core   variant kernel::Kind::TabList
 glassmere-core   variant kernel::Kind::TabPanel

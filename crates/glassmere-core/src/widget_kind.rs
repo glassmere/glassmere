@@ -33,6 +33,9 @@ bitflags::bitflags! {
         /// It holds the value of a form field, so the label, help and error
         /// of a `form_field` around it are given to it.
         const TAKES_VALUE = 2;
+        /// Assistive technology is told it is a switch, a check box that is
+        /// on or off, rather than a plain check box.
+        const SWITCH = 4;
     }
 }
 

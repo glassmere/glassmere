@@ -9,8 +9,8 @@ use glassmere_core::Style;
 use glassmere_core::kernel::Control;
 use glassmere_core::kernel::Handler;
 use glassmere_core::kernel::{Kind, WidgetKey};
-use glassmere_core::kernel::{PaintCx, WidgetKind};
-use glassmere_core::{Response, Ui};
+use glassmere_core::kernel::{MARK, PaintCx, WidgetFlags, WidgetKind};
+use glassmere_core::{Response, Role, Ui};
 use glassmere_scene::Scene;
 
 /// One of a set of choices. `ui.radio("Quiet", mode, 0, Msg::Mode)` is the
@@ -102,7 +102,7 @@ fn radio_shown<'a, M: 'static>(
 ) -> Response<'a> {
     ui.control(
         key,
-        Kind::Radio,
+        Kind::Widget,
         label.clone(),
         style.unwrap_or_else(Style::button),
         Control::Widget(Box::new(RadioWidget { label, selected })),
@@ -117,12 +117,33 @@ struct RadioWidget {
 }
 
 impl WidgetKind for RadioWidget {
+    fn name(&self) -> &'static str {
+        "Radio"
+    }
+
     fn label(&self) -> Option<&str> {
         Some(&self.label)
     }
 
+    fn role(&self) -> Option<Role> {
+        Some(Role::Radio)
+    }
+
     fn selected(&self) -> Option<bool> {
         Some(self.selected)
+    }
+
+    fn focus_stop(&self) -> bool {
+        true
+    }
+
+    fn flags(&self) -> WidgetFlags {
+        WidgetFlags::TEXT_LEAF | WidgetFlags::TAKES_VALUE
+    }
+
+    /// The ring and the gap to the text.
+    fn lead(&self) -> f32 {
+        MARK + 10.0
     }
 
     fn paint(&self, cx: &PaintCx<'_>, scene: &mut Scene) {

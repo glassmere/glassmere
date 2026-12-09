@@ -224,6 +224,14 @@ impl Node {
         matches!(&self.control, Control::Widget(widget) if widget.selected() == Some(true))
     }
 
+    /// Whether the node is a radio button of the set its parent holds: a
+    /// `Kind::Widget` whose role is `Role::Radio`.
+    pub(super) fn radio(&self) -> bool {
+        self.kind == Kind::Widget
+            && matches!(&self.control, Control::Widget(widget)
+                if widget.role() == Some(Role::Radio))
+    }
+
     /// Whether the node can hold focus: it is a widget a press lands on, its
     /// style has not opted out, and a scroll container scrolls. A container
     /// that only lays things out, or scrolls nothing, is not a place for
@@ -263,10 +271,8 @@ impl Node {
                 Kind::Button
                     | Kind::Scroll
                     | Kind::TextInput
-                    | Kind::Switch
                     | Kind::Disclosure
                     | Kind::Link
-                    | Kind::Radio
                     | Kind::Slider
                     | Kind::ComboBox
                     | Kind::MenuButton
@@ -358,10 +364,8 @@ impl Node {
             && (matches!(
                 self.kind,
                 Kind::Button
-                    | Kind::Switch
                     | Kind::Disclosure
                     | Kind::Link
-                    | Kind::Radio
                     | Kind::ComboBox
                     | Kind::MenuButton
                     | Kind::Choice
@@ -451,8 +455,6 @@ impl Node {
                     Kind::Scroll => Role::ScrollView,
                     Kind::TextInput => Role::TextInput,
                     Kind::TextArea | Kind::RichEditor => Role::MultilineTextInput,
-                    Kind::Switch => Role::Checkbox,
-                    Kind::Radio => Role::Radio,
                     Kind::Slider => Role::Slider,
                     Kind::ComboBox => Role::ComboBox,
                     Kind::MenuButton => Role::MenuButton,
@@ -514,7 +516,9 @@ impl Node {
             checked: None,
             selected: None,
             expanded: None,
-            switch: self.kind == Kind::Switch,
+            switch: self.kind == Kind::Widget
+                && matches!(&self.control, Control::Widget(widget)
+                    if widget.flags().contains(crate::widget_kind::WidgetFlags::SWITCH)),
             read_only: self.editor_read_only(),
             busy: self.busy(),
             placeholder: self.placeholder().to_owned(),
