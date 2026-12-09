@@ -3,7 +3,8 @@
 //! they hand a control to `field_input` (text fields and selectable text),
 //! `slider_input` or `popup_input` (combo boxes, menus and autocomplete lists), and
 //! keep here what concerns no one of them: focus, pressing a control, radio
-//! buttons and disclosures.
+//! buttons, and the press, drag, key and number that a `Kind::Widget` node
+//! hands to its `WidgetKind`.
 
 use super::*;
 use alloc::string::ToString;

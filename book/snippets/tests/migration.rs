@@ -7,7 +7,7 @@
 )]
 
 use glassmere::devtools::{ExportStatus, InspectorModel};
-use glassmere::kernel::{Control, Element, Kind, MARK, WidgetFlags, WidgetKind};
+use glassmere::kernel::{Control, Element, Handler, Kind, SWITCH_TRACK, WidgetFlags, WidgetKind};
 use glassmere::render::{RenderFrame, RenderResult, Renderer, wgpu};
 use glassmere::{
     App, AppOptions, Button, Cap, CellValue, Color, CoreError, CustomWidget, Dash, Effects, Event,
@@ -285,11 +285,26 @@ fn meter<M: 'static>(ui: &mut Ui<'_, M>) {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-struct Tick(bool);
+struct Pill(bool);
 
-impl WidgetKind for Tick {
+fn pill<M: 'static>(ui: &mut Ui<'_, M>, label: &str, on: bool, on_toggle: impl Fn(bool) -> M) {
+    let key = ui.next_key();
+    ui.push(Element {
+        text: label.to_owned(),
+        enabled: ui.enabled,
+        // The widget is in the element when it is pushed.
+        control: Control::Widget(Box::new(Pill(on))),
+        // Before: `Element::new(key, Kind::Switch)`
+        ..Element::new(key, Kind::Widget)
+    });
+    ui.set_handler(Handler::Message(on_toggle(!on)));
+}
+
+impl WidgetKind for Pill {
+    // What the inspector calls the node: before, the name of its `Kind`
+    // variant, `"Switch"`.
     fn name(&self) -> &'static str {
-        "Tick"
+        "Pill"
     }
 
     // A pressed role is enough for a click and the Activate action; Enter and
@@ -302,51 +317,21 @@ impl WidgetKind for Tick {
         Some(self.0)
     }
 
-    // A stop of the Tab order, as `Kind::Checkbox` was.
+    // A stop of the Tab order, as `Kind::Switch` was.
     fn focus_stop(&self) -> bool {
         true
     }
 
-    // Its text is measured and placed as a label's, and a form field around it
-    // gives it the field's label, help and error.
+    // Its text is measured and placed as a label's, a form field around it
+    // gives it the field's label, help and error, and assistive technology
+    // reads it as a switch and not as a plain check box.
     fn flags(&self) -> WidgetFlags {
-        WidgetFlags::TEXT_LEAF | WidgetFlags::TAKES_VALUE
+        WidgetFlags::TEXT_LEAF | WidgetFlags::TAKES_VALUE | WidgetFlags::SWITCH
     }
 
-    // The room before the text, where the box is drawn: the box and the gap.
+    // The room before the text, where the track is drawn: the track and its gap.
     fn lead(&self) -> f32 {
-        MARK + 10.0
-    }
-}
-
-#[derive(Clone, Debug, PartialEq)]
-struct Dot(bool);
-
-impl WidgetKind for Dot {
-    fn name(&self) -> &'static str {
-        "Dot"
-    }
-
-    // The role makes it a radio button of the ones declared beside it.
-    fn role(&self) -> Option<Role> {
-        Some(Role::Radio)
-    }
-
-    fn selected(&self) -> Option<bool> {
-        Some(self.0)
-    }
-
-    fn focus_stop(&self) -> bool {
-        true
-    }
-
-    fn flags(&self) -> WidgetFlags {
-        WidgetFlags::TEXT_LEAF | WidgetFlags::TAKES_VALUE
-    }
-
-    // The room before the text, where the ring is drawn.
-    fn lead(&self) -> f32 {
-        MARK + 10.0
+        SWITCH_TRACK.0 + 10.0
     }
 }
 // ANCHOR_END: kernel_widget

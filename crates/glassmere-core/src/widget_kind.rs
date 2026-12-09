@@ -8,8 +8,35 @@
 //! each hook is given, such as [`PaintCx`], never through `Context`'s fields,
 //! so its code can live with its builder in `widgets/`.
 //!
+//! A widget is declared on `Kind::Widget`, the one kind the kernel keeps for
+//! a widget that can state its own facts, and the kernel reads from these
+//! hooks what it would read from the kind of any other node:
+//!
+//! - What it is: [`role`](WidgetKind::role) (a pressed role makes the node
+//!   activatable, and `Role::Radio` puts it in the radio set of its parent),
+//!   [`label`](WidgetKind::label), [`value`](WidgetKind::value),
+//!   [`checked`](WidgetKind::checked), [`selected`](WidgetKind::selected),
+//!   [`expanded`](WidgetKind::expanded), [`numeric`](WidgetKind::numeric) and
+//!   [`name`](WidgetKind::name), the string inspectors show.
+//! - How it is laid out and filled: [`flags`](WidgetKind::flags) (text
+//!   measured as a label's, a form field's value, a switch, a handle),
+//!   [`lead`](WidgetKind::lead), [`background`](WidgetKind::background),
+//!   [`paint`](WidgetKind::paint) and [`paint_over`](WidgetKind::paint_over).
+//! - How it takes input: [`focus_stop`](WidgetKind::focus_stop),
+//!   [`press`](WidgetKind::press), [`drag`](WidgetKind::drag),
+//!   [`key`](WidgetKind::key), [`activate`](WidgetKind::activate),
+//!   [`set_number`](WidgetKind::set_number) and
+//!   [`take_number`](WidgetKind::take_number).
+//!
+//! A node has a `Kind` of its own only where the kernel runs something for it
+//! that a widget cannot state: layout and structure, text leaves and editors,
+//! the engines whose state is on `Context`, the numeric track of a slider and
+//! the data grid's column sizer. The `Kind` enum lists them, and
+//! `docs/architecture.md` says why each stays.
+//!
 //! The trait grows as widgets move onto it: a hook is added when the first
-//! widget that needs it moves, not before.
+//! widget that needs it moves, not before, as `name` and `background` came
+//! with the progress bar and `flags` and `lead` with the check box.
 
 use crate::NumericValue;
 use alloc::boxed::Box;

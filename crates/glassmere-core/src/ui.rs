@@ -332,6 +332,36 @@ pub(crate) struct HostOutbox {
     pub misuse: Vec<(Option<crate::NodeId>, String)>,
 }
 
+/// What the kernel knows a node as, besides its [`Control`].
+///
+/// A built-in widget that can state its own facts is [`Kind::Widget`]: its
+/// [`WidgetKind`](crate::widget_kind::WidgetKind) says what the kernel would
+/// read from a kind (its role, whether it is a Tab stop, how its text is
+/// placed, what fills its box, its name), so it adds no variant here. A
+/// variant is for what the kernel lays out or runs itself:
+///
+/// - Layout, scroll and structure, which the kernel lays out, clips,
+///   hit-tests and scrolls: `Column`, `Row`, `Grid`, `Container`,
+///   `FocusScope`, `Scroll`, `Split`, `SplitRow`, `Tabs`, `TabList`,
+///   `TabPanel`, `Dock`, `DockGroup`, `DockFloat`, `Dialog`, `Toasts`,
+///   `Toast`, `ContextArea`, `GestureArea`, `EventArea`, `Memo`, `Image`
+///   and `Popover`.
+/// - Text leaves, measured as text and styled by hover and press (`Label`,
+///   `Button`, `Link`, `Choice`, `MenuButton`, `ComboBox`, `Tab`,
+///   `RichText`), and editors that keep a caret, a selection, an input
+///   method and undo on the node (`TextInput`, `TextArea`, `CodeEditor`,
+///   `RichEditor`).
+/// - Engines whose state is on `Context`: `Popup` (the popup engine),
+///   `Collection` and `CollectionRow`, `DragSource` and `DropTarget`.
+/// - The numeric track, `Slider` and `RangeSlider`: one engine shares its
+///   geometry, its right-to-left mirror, the range slider's two thumbs and
+///   the snapping of a number. A widget supplies the value, the range and
+///   the paint through `WidgetKind::numeric`, `set_number` and `paint`.
+/// - `Divider`, the data grid's column sizer.
+/// - `Custom`, the leaf of `Ui::widget` and `Ui::custom`.
+///
+/// This type is reachable only through the hidden `kernel` module and is not
+/// a stable interface.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[expect(
     missing_docs,
