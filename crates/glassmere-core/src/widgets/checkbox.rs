@@ -38,8 +38,8 @@ impl<'a, M: 'static> Ui<'a, M> {
     }
 
     /// A checkbox whose visible text is its accessible label, which it takes
-    /// by value: one copy of the text for the node and the label itself for
-    /// the widget, where `checkbox_shown` is given the text a second time.
+    /// by value and gives to the node: the widget keeps no name of its own,
+    /// where `checkbox_shown` copies the text and keeps the label as well.
     /// `glassmere-widgets` declares its check boxes through this.
     #[track_caller]
     #[doc(hidden)]
@@ -50,32 +50,38 @@ impl<'a, M: 'static> Ui<'a, M> {
         style: Option<Style>,
     ) -> Response<'a> {
         let key = self.next_key();
-        let shown = label.clone();
         self.control(
             key,
             Kind::Widget,
-            shown,
+            label,
             style.unwrap_or_else(Style::toggle),
-            control(label, checked),
+            Control::Widget(Box::new(CheckboxWidget {
+                label: None,
+                checked,
+            })),
         )
     }
 }
 
 /// The control of a check box declared with `label` as its name.
 pub(crate) fn control(label: String, checked: bool) -> Control {
-    Control::Widget(Box::new(CheckboxWidget { label, checked }))
+    Control::Widget(Box::new(CheckboxWidget {
+        label: Some(label),
+        checked,
+    }))
 }
 
 /// What a declared check box holds between declarations.
 #[derive(Clone, Debug, PartialEq)]
 struct CheckboxWidget {
-    label: String,
+    /// Its name, when that is not the text beside the box.
+    label: Option<String>,
     checked: bool,
 }
 
 impl WidgetKind for CheckboxWidget {
     fn label(&self) -> Option<&str> {
-        Some(&self.label)
+        self.label.as_deref()
     }
 
     fn name(&self) -> &'static str {
