@@ -197,11 +197,13 @@ impl Context {
             self.diagnostic.bounds_changed = true;
         }
         if changed {
-            // Where its shadow fell before is repainted too.
-            let reach =
-                node_shadow(&self.config.theme, node).map_or(0.0, |shadow| shadow_reach(&shadow));
-            self.add_damage(grown(old_clip, reach));
-            self.invalidate_paint(id);
+            // The node is repainted, and where its shadow fell before.
+            let reach = node_shadow(&self.config.theme, node).map(|shadow| shadow_reach(&shadow));
+            let painted = reach.map_or(node.clip, |reach| grown(node.clip, reach));
+            let (cached, parent) = (node.paint_cache.take(), node.parent);
+            self.add_damage(grown(old_clip, reach.unwrap_or(0.0)));
+            self.add_damage(painted);
+            self.drop_paint_caches(id, cached, parent);
         }
         self.note_layout_change(id, old_layout_rect, layout_rect);
         if strip {
