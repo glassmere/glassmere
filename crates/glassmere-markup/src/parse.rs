@@ -722,7 +722,8 @@ impl<'s> Parser<'s> {
         self.check_children(kind, kind_name, &children)?;
         let mut fixed = Box::new(match kind_name {
             // What the widget looks like without a style of its own.
-            "button" | "checkbox" | "radio" => Style::button(),
+            "button" => Style::button(),
+            "checkbox" | "radio" => Style::toggle(),
             _ => Style::default(),
         });
         let mut styled = false;

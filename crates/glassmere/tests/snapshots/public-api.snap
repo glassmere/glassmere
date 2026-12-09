@@ -1330,6 +1330,7 @@ glassmere-core   fn Style::shrink(mut self, value: f32) -> Self
 glassmere-core   fn Style::text_align(mut self, value: TextAlign) -> Self
 glassmere-core   fn Style::text_decoration(mut self, value: TextDecoration) -> Self
 glassmere-core   fn Style::text_overflow(mut self, value: TextOverflow) -> Self
+glassmere-core   fn Style::toggle() -> Self
 glassmere-core   fn Style::transform(mut self, value: Transform) -> Self
 glassmere-core   fn Style::transition(mut self, value: Transition) -> Self
 glassmere-core   fn Style::unclipped(mut self, value: bool) -> Self
@@ -2230,6 +2231,7 @@ glassmere-core const TOOLTIP_DELAY: Duration
 glassmere-core const UNSTABLE_ID_FRAMES: u8
 glassmere-core const ZOOM_STEPS: [f32; 13]
 glassmere-core const kernel::MARK: f32
+glassmere-core const kernel::SLIDER_INSET: f32
 glassmere-core const kernel::SWITCH_TRACK: (f32, f32)
 glassmere-core enum Action #[derive(Clone, Debug)] #[non_exhaustive]
 glassmere-core enum Align #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)] #[non_exhaustive]
@@ -2880,6 +2882,7 @@ glassmere-core use kernel::Kind = crate::ui::Kind
 glassmere-core use kernel::MARK = crate::ui::MARK
 glassmere-core use kernel::NodeRef = crate::widget_kind::NodeRef
 glassmere-core use kernel::PaintCx = crate::widget_kind::PaintCx
+glassmere-core use kernel::SLIDER_INSET = crate::controls::SLIDER_INSET
 glassmere-core use kernel::SWITCH_TRACK = crate::ui::SWITCH_TRACK
 glassmere-core use kernel::WidgetFlags = crate::widget_kind::WidgetFlags
 glassmere-core use kernel::WidgetKey = crate::ui::WidgetKey

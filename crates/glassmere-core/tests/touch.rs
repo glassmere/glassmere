@@ -353,9 +353,10 @@ fn two_fingers_move_two_sliders_and_a_second_finger_cannot_steal_one() {
         middle(left, 0.25),
     );
     driven.frame();
-    // The thumb is inset by 12 px at both ends of the track.
+    // The thumb is inset by `SLIDER_INSET` at both ends of the track.
     let value = |bounds: Rect, share: f32| {
-        f64::from(((bounds.width * share - 12.0) / (bounds.width - 24.0) * 100.0).round())
+        let inset = glassmere_core::kernel::SLIDER_INSET;
+        f64::from(((bounds.width * share - inset) / (bounds.width - 2.0 * inset) * 100.0).round())
     };
     assert_eq!(driven.state().left, value(left, 0.25));
     assert_eq!(driven.state().right, value(right, 0.9));

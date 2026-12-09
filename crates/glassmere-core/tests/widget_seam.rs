@@ -12,8 +12,8 @@ mod support;
 
 use glassmere_core::app::Action as Msg;
 use glassmere_core::kernel::{
-    Control, ControlUpdate, Element, Handler, Kind, PaintCx, SWITCH_TRACK, WidgetFlags, WidgetKind,
-    lerp_color, slider_track, slider_value,
+    Control, ControlUpdate, Element, Handler, Kind, PaintCx, SLIDER_INSET, SWITCH_TRACK,
+    WidgetFlags, WidgetKind, lerp_color, slider_track, slider_value,
 };
 use glassmere_core::{
     Action, Direction, Event, FormField, FrameStats, Key, Length, Modifiers, NodeSnapshot,
@@ -239,7 +239,7 @@ fn pill<M: 'static>(ui: &mut Ui<'_, M>, label: &str, on: bool, on_toggle: impl F
         style: Style {
             wrap: TextWrap::None,
             transition: Some(Box::new(Transition::new(120))),
-            ..Style::button()
+            ..Style::toggle()
         },
         enabled: ui.enabled,
         control: Control::Widget(Box::new(Pill {
@@ -897,11 +897,14 @@ impl WidgetKind for Rail {
         if dragged || hovered {
             let halo = 12.0;
             let accent = theme.accent;
+            let bounds = cx.bounds();
+            let left = (centre.0 - halo).max(bounds.x);
+            let right = (centre.0 + halo).min(bounds.x + bounds.width);
             scene.primitives.push(Primitive::Quad {
                 rect: Rect {
-                    x: centre.0 - halo,
+                    x: left,
                     y: centre.1 - halo,
-                    width: halo * 2.0,
+                    width: right - left,
                     height: halo * 2.0,
                 },
                 color: Color(
@@ -947,7 +950,7 @@ fn rail<M: 'static>(
             width: Length::Px(280.0),
             max_width: Length::Percent(1.0),
             height: Length::Px(64.0),
-            padding: 10.0,
+            padding: SLIDER_INSET,
             ..Style::button()
         },
         enabled: ui.enabled,

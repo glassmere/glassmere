@@ -31,7 +31,7 @@ impl<'a, M: 'static> Ui<'a, M> {
             key,
             Kind::Widget,
             shown.to_owned(),
-            style.unwrap_or_else(Style::button),
+            style.unwrap_or_else(Style::toggle),
             control(label, checked),
         )
     }

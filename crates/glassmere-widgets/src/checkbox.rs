@@ -40,9 +40,10 @@ impl Checkbox {
         }
     }
 
-    /// Replaces the default style, which is a button's padding: 12 on every
-    /// side, so a box with a short label is tall. Give it less to sit in a
-    /// toolbar or a table row.
+    /// Replaces the default style, `Style::toggle()`: a padding of 4 and a
+    /// height of at least 44, so a box with a short label is as tall as a
+    /// finger needs. Give it a smaller `min_height` to sit in a toolbar or a
+    /// table row.
     pub fn style(mut self, style: Style) -> Self {
         self.style = Some(style);
         self

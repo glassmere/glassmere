@@ -144,7 +144,7 @@ A widget draws shapes with `Primitive::Path { path, fill, stroke }`. `fill` is a
 
 ### Smaller check boxes, radio buttons and tabs
 
-The defaults are roomy: a check box or a radio button has a button's padding, 12 px on every side, so one with a short label is 46.4 px tall (the theme's 16 px text at a line height of 1.4, and 12 px above and below). `ui.checkbox_with(Checkbox::new("Notify").style(Style::default().padding(2.0)), on, msg)` and `ui.radio_with(Radio::new("Quiet").style(..), selected, 0, msg)` take a style of your own, `ui.tabs_styled(selected, &tabs, &TabStyle::new(tab, active), on_select, content)` styles a strip (the selected tab takes `active`, so an underline or a fill is yours to give it, and `tab` can carry a hover state), and `Switch`, `Collapsible`, `Link` and `Button` take one through their builders. The short forms are unchanged.
+The defaults are roomy: a check box, a radio button or a switch takes `Style::toggle()`, a padding of 4 px and a height of at least 44 px with the content centred, so one with a short label is 44 px tall and its box sits 4 px from its edge, in line with a button above or beside it. The 4 px are the room the focus ring and its gap need. `ui.checkbox_with(Checkbox::new("Notify").style(Style::default().padding(2.0)), on, msg)` and `ui.radio_with(Radio::new("Quiet").style(..), selected, 0, msg)` take a style of your own, `ui.tabs_styled(selected, &tabs, &TabStyle::new(tab, active), on_select, content)` styles a strip (the selected tab takes `active`, so an underline or a fill is yours to give it, and `tab` can carry a hover state), and `Switch`, `Collapsible`, `Link` and `Button` take one through their builders. The short forms are unchanged.
 
 ### Icons from path data
 

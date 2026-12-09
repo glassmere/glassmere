@@ -56,10 +56,11 @@ fn a_styled_checkbox_and_radio_are_as_short_as_their_style_says() {
     let plain = Driven::new(ROOT, Page::default(), view(false));
     let styled = Driven::new(ROOT, Page::default(), view(true));
     for key in ["box", "radio"] {
-        // 12 of padding on each side against 2.
+        // The default is 44 tall, the height of a finger, where the style of
+        // 2 px of padding is the text's 22.4 and 4.
         let difference = height(&plain, key) - height(&styled, key);
         assert!(
-            (difference - 20.0).abs() < 0.01,
+            (difference - 17.6).abs() < 0.01,
             "{key}: {} against {}",
             height(&plain, key),
             height(&styled, key)

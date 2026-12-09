@@ -9,8 +9,8 @@ use alloc::format;
 use alloc::string::String;
 use core::ops::RangeInclusive;
 use glassmere_core::kernel::{
-    Control, ControlUpdate, Element, Handler, Kind, PaintCx, WidgetKind, slider_track,
-    slider_value, step_decimals,
+    Control, ControlUpdate, Element, Handler, Kind, PaintCx, SLIDER_INSET, WidgetKind,
+    slider_track, slider_value, step_decimals,
 };
 use glassmere_core::{Length, NumericValue, Response, Style, Ui};
 use glassmere_scene::{Primitive, Rect, Scene};
@@ -53,7 +53,7 @@ fn track_style() -> Style {
         // cutting off its end and the thumb there.
         max_width: Length::Percent(1.0),
         height: Length::Px(64.0),
-        padding: 10.0,
+        padding: SLIDER_INSET,
         ..Style::button()
     }
 }
@@ -345,16 +345,21 @@ impl WidgetKind for SliderWidget {
         let centre = (track.x + track.width * thumb, track.y + track.height / 2.0);
         // Under the pointer the thumb grows a halo in the accent, and a
         // stronger one while it is dragged, as native sliders answer the
-        // pointer. The halo stays inside the box the track is inset in.
+        // pointer. The halo stays inside the slider's box, which is where the
+        // renderer repaints it from: at either end of the track it is cut
+        // short by the box's edge, 2 px of its 12.
         let dragged = enabled && cx.captured();
         let hovered = enabled && cx.hovered();
         if dragged || hovered {
             let halo = 12.0;
+            let bounds = cx.bounds();
+            let left = (centre.0 - halo).max(bounds.x);
+            let right = (centre.0 + halo).min(bounds.x + bounds.width);
             scene.primitives.push(Primitive::Quad {
                 rect: Rect {
-                    x: centre.0 - halo,
+                    x: left,
                     y: centre.1 - halo,
-                    width: halo * 2.0,
+                    width: right - left,
                     height: halo * 2.0,
                 },
                 color: {

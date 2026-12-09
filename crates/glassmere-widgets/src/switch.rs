@@ -43,7 +43,7 @@ impl Switch {
         }
     }
 
-    /// Replaces the default style, which is a button's padding with a short
+    /// Replaces the default style, which is `Style::toggle()` with a short
     /// transition that moves the thumb. The label stays on one line whatever
     /// the style's wrapping says.
     pub fn style(mut self, style: Style) -> Self {
@@ -71,7 +71,7 @@ pub(crate) fn switch<'a, M: 'static>(
             wrap: TextWrap::None,
             ..switch.style.unwrap_or(Style {
                 transition: Some(Box::new(Transition::new(120))),
-                ..Style::button()
+                ..Style::toggle()
             })
         },
         enabled: ui.enabled,
