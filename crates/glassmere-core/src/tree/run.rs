@@ -794,7 +794,9 @@ impl Context {
             self.paint.geometry_dirty = true;
             self.pending |= Dirty::PAINT | Dirty::ACCESSIBILITY;
         }
-        if element.control.tab().is_some_and(|(_, selected)| selected)
+        // Only a tab holds a tab widget, so no other node is asked.
+        if element.kind == Kind::Tab
+            && element.control.tab().is_some_and(|(_, selected)| selected)
             && !node.control.tab().is_some_and(|(_, selected)| selected)
         {
             self.census.reveal_tabs.push(id);
@@ -992,7 +994,8 @@ impl Context {
                 .or_default()
                 .insert(panel.clone(), id);
         }
-        if element.control.tab().is_some_and(|(_, selected)| selected) {
+        if element.kind == Kind::Tab && element.control.tab().is_some_and(|(_, selected)| selected)
+        {
             self.census.reveal_tabs.push(id);
         }
         let editor = new_editor(&element);
