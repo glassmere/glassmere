@@ -314,16 +314,12 @@ impl Context {
     fn children_reach(&self, node: &Node) -> (f32, f32, f32) {
         node.children
             .iter()
+            .map(|child| &self.nodes[child])
             .filter(|child| {
-                !matches!(self.nodes[*child].kind, Kind::Popup | Kind::Popover)
-                    && !matches!(self.nodes[*child].control, Control::StripScroll { .. })
+                !matches!(child.kind, Kind::Popup | Kind::Popover)
+                    && !matches!(child.control, Control::StripScroll { .. })
             })
-            .map(|child| {
-                *self
-                    .layout
-                    .layout(self.nodes[child].layout_id)
-                    .expect(TAFFY_NODE)
-            })
+            .map(|child| *self.layout.layout(child.layout_id).expect(TAFFY_NODE))
             .fold(
                 (0.0_f32, 0.0_f32, 0.0_f32),
                 |(left, right, bottom), layout| {
