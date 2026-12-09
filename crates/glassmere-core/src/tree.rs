@@ -284,6 +284,11 @@ struct Census {
     text_area_count: usize,
     /// How many rich editors the tree holds.
     rich_editor_count: usize,
+    /// The nodes that hold an editor, the state of a text area or the state of
+    /// a rich editor, which is all that `cancel_compositions_except` has to
+    /// visit. A node is added when it first holds one; a node that is gone or
+    /// holds none any more is left out the next time the set is walked.
+    editable: crate::collections::FastSet<NodeId>,
     /// The nodes `prepare_controls` found last frame, kept for their room.
     preparing: Preparing,
     /// Tabs that became selected in this declaration; layout scrolls their

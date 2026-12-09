@@ -811,6 +811,7 @@ impl Context {
             }
             changed |= state.place_caret(&mut node.scroll, *cursor, area, y);
             node.rich_editor = Some(state);
+            self.census.editable.insert(id);
             if changed {
                 self.invalidate_paint(id);
             }

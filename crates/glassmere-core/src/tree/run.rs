@@ -832,7 +832,7 @@ impl Context {
             node.scroll.offset = offset;
             self.paint.geometry_dirty = true;
         }
-        sync_editor(node, element);
+        let gained_editor = sync_editor(node, element);
         // The rows of a suggestion list draw what of them was typed.
         let retyped = matches!(
             (&node.control, &element.control),
@@ -843,6 +843,9 @@ impl Context {
         );
         if !(matches!(node.control, Control::None) && matches!(element.control, Control::None)) {
             node.control = core::mem::take(&mut element.control);
+        }
+        if gained_editor {
+            self.census.editable.insert(id);
         }
         if paint_changed {
             self.invalidate_paint(id);
@@ -993,6 +996,7 @@ impl Context {
             self.census.reveal_tabs.push(id);
         }
         let editor = new_editor(&element);
+        let editable = editor.is_some();
         self.count_created(&element);
         self.nodes.insert(
             id,
@@ -1038,6 +1042,9 @@ impl Context {
                 )
             },
         );
+        if editable {
+            self.census.editable.insert(id);
+        }
         // Popovers and autofocus scopes take focus when they appear.
         if element.kind == Kind::Popover
             || matches!(
@@ -1313,9 +1320,10 @@ fn append_layers(
 
 /// Brings the editor of a node up to date with the control declared for it: a
 /// text field's editor takes the declared value, a selectable text has one,
-/// and a label has none.
+/// and a label has none. Whether the node was given an editor it had not.
 #[inline]
-fn sync_editor(node: &mut Node, element: &Element) {
+fn sync_editor(node: &mut Node, element: &Element) -> bool {
+    let had_editor = node.editor.is_some();
     if let Control::TextInput {
         value, password, ..
     } = &element.control
@@ -1333,6 +1341,7 @@ fn sync_editor(node: &mut Node, element: &Element) {
     } else if node.kind == Kind::Label {
         node.editor = None;
     }
+    !had_editor && node.editor.is_some()
 }
 
 /// The editor a new node starts with: a text field's, holding its value, or a

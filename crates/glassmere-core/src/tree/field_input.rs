@@ -23,13 +23,21 @@ pub struct FieldState {
 
 impl Context {
     /// Drops the composition of every editor but `keep`, and of `keep` too
-    /// when it can no longer take a commit.
+    /// when it can no longer take a commit. Only the nodes that hold an
+    /// editor, a text area's state or a rich editor's are visited, which is
+    /// every node that has a composition or a caret affinity to drop.
     pub(super) fn cancel_compositions_except(&mut self, keep: Option<NodeId>) {
         if self.touch.may_pan {
             return;
         }
+        #[cfg(test)]
+        self.check_editable_census();
         let mut changed = Vec::new();
-        for (id, node) in &mut self.nodes {
+        let nodes = &mut self.nodes;
+        self.census.editable.retain(|id| {
+            let Some(node) = nodes.get_mut(id) else {
+                return false;
+            };
             let read_only = matches!(
                 node.control,
                 Control::TextArea {
@@ -40,24 +48,38 @@ impl Context {
                     ..
                 }
             );
-            if Some(*id) == keep && node.enabled && !read_only {
-                continue;
+            if Some(*id) != keep || !node.enabled || read_only {
+                let mut cancelled = node
+                    .editor
+                    .as_mut()
+                    .is_some_and(|editor| editor.cancel_composition());
+                cancelled |= node.area.as_mut().is_some_and(|area| area.drop_preedit());
+                cancelled |= node
+                    .rich_editor
+                    .as_mut()
+                    .is_some_and(|rich| rich.drop_preedit());
+                if cancelled {
+                    changed.push(*id);
+                }
             }
-            let mut cancelled = node
-                .editor
-                .as_mut()
-                .is_some_and(|editor| editor.cancel_composition());
-            cancelled |= node.area.as_mut().is_some_and(|area| area.drop_preedit());
-            cancelled |= node
-                .rich_editor
-                .as_mut()
-                .is_some_and(|rich| rich.drop_preedit());
-            if cancelled {
-                changed.push(*id);
-            }
-        }
+            node.editor.is_some() || node.area.is_some() || node.rich_editor.is_some()
+        });
         for id in changed {
             self.invalidate_paint(id);
+        }
+    }
+
+    /// In a test build, every node that holds an editor, a text area's state
+    /// or a rich editor's is in the set that `cancel_compositions_except`
+    /// visits: the scan that had to visit every node would have found it.
+    #[cfg(test)]
+    fn check_editable_census(&self) {
+        for (id, node) in &self.nodes {
+            assert!(
+                !(node.editor.is_some() || node.area.is_some() || node.rich_editor.is_some())
+                    || self.census.editable.contains(id),
+                "node {id:?} holds an editor and is not in the editable census"
+            );
         }
     }
 
