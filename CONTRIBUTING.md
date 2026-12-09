@@ -8,7 +8,7 @@ Everyone taking part is expected to follow the [code of conduct](CODE_OF_CONDUCT
 - Read [the guide](book/src/introduction.md) and build the task list in it. Anything that confused you is a documentation bug, and a pull request that fixes it is a good first contribution.
 - Changing the framework itself? [docs/extending.md](docs/extending.md) lists the files to touch for a widget, a style property, a renderer primitive, a platform request and a message string.
 - Built something? Add it to the [showcase](SHOWCASE.md).
-- Ask questions in GitHub Discussions before opening an issue if you are not sure it is a bug.
+- Not sure it is a bug, or just have a question? Open an issue with the **Question** form instead of the bug form. Maintainers answer there, and the answer stays searchable.
 
 ## Branching model
 

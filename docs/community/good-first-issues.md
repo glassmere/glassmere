@@ -8,7 +8,7 @@ This is how the `good first issue` board is kept, and the first batch of tasks t
 - It names the files, and points at an existing example of the same thing done well.
 - It says when it is done, as a checklist ending in a command that must pass.
 - Someone has said they will answer questions on it. Use the **Starter task** issue form: it asks for all of this.
-- It is not a disguised design decision. If the answer depends on taste, discuss it in a Discussion first and write the task afterwards.
+- It is not a disguised design decision. If the answer depends on taste, settle it in a Question issue first and write the task afterwards.
 
 Labels: `good first issue` for the board, plus one of `documentation`, `styling`, `example`, `tests`, `platform`, `tooling`. Say in the issue that nobody needs to ask before starting, and unassign a task nobody has touched for a month so that it is findable again.
 

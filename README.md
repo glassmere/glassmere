@@ -87,7 +87,7 @@ Nothing here is a separate project to find and glue on.
 | **Scaffold** | `cargo generate --git https://github.com/glassmere/glassmere templates/app`: a notes app with a preview window, a theme switch, a live stylesheet, state-keeping hot restart, the inspector and a headless test, [documented here](templates/app/README.md). |
 | **Browse** | The [examples](#examples), starting with the three flagships: a mini IDE, a data dashboard and a shader viewport. |
 | **Look up** | [docs.rs/glassmere](https://docs.rs/glassmere) for the API, and the [guides](#guides) for how the parts fit. |
-| **Ask** | GitHub Discussions, and the [showcase](SHOWCASE.md), where apps and widget crates built with Glassmere are listed. |
+| **Ask** | An [issue with the Question form](https://github.com/glassmere/glassmere/issues/new?template=question.yml), and the [showcase](SHOWCASE.md), where apps and widget crates built with Glassmere are listed. |
 
 ## Support
 
