@@ -4,7 +4,7 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0 a breaking change raises the minor version; see [API stability](docs/api-stability.md).
 
-## [Unreleased]
+## [0.2.0] - 2026-12-09
 
 An entry marked (breaking) needs an edit in code that compiled against 0.1.9, and [MIGRATION.md](MIGRATION.md) has the edit. A new field of a struct that is built with `..Default::default()` is not marked in its Added entry: it breaks only a struct literal that names every field, and section 2 of MIGRATION.md lists the fields 0.2 adds. What changed without a compile error is in its section 7.
 
@@ -152,7 +152,6 @@ An entry marked (breaking) needs an edit in code that compiled against 0.1.9, an
 - The clippy lint table is stricter: `must_use` on pure results, no `let _ =` on a `#[must_use]` value, no printing from library code, `# Errors` and `# Panics` sections, a reason on every `#[allow]`, and a 100-line limit per function (`clippy.toml`). Behaviour is unchanged; `#[must_use]` is added to many public functions, which `crates/glassmere/tests/api.rs` records. [CONTRIBUTING.md](CONTRIBUTING.md#lints) lists the rest.
 - Every public fallible function returns an error type of its crate that implements `std::error::Error` and is `Send + Sync + 'static`, instead of a `String` or a `Box<dyn Error>` (breaking). `run` and `run_with` return `RunError` (also `glassmere::RunError`), so a `main` that returns `Box<dyn Error>` writes `run(..)?; Ok(())`; `Renderer::render` and `render_cached` return `RenderError`; `glassmere::image::decode`, `load` and `Loader::finished` return `ImageError`; `IcuFormat::new` returns `IcuError`; and `Style::set_property`, `TextDocument::find_all_regex` and `GridModel::set_cell` return `CoreError`. The enums are `#[non_exhaustive]`, a variant that wraps an error returns it from `Error::source`, and `Display` keeps the text of 0.1, except that `RunError` and `RenderError` lead with where the failure came from. `Context::set_image_file` and `set_watched_file` still take the failure as text. See [MIGRATION.md](MIGRATION.md), section 11.
 - `MarkupError` and `SvgPathError` are `#[non_exhaustive]` (breaking: a struct literal or a pattern without `..` outside their crate no longer compiles), `SvgPathError` implements `core::error::Error` without `std`, and `ModelError`'s message says what is wrong instead of printing the variant.
-- Every public fallible function returns an error type of its crate that implements `std::error::Error` and is `Send + Sync + 'static`, instead of a `String` or a `Box<dyn Error>`. `run` and `run_with` return `RunError` (also `glassmere::RunError`), so a `main` that returns `Box<dyn Error>` writes `run(..)?; Ok(())`; `Renderer::render` and `render_cached` return `RenderError`; `glassmere::image::decode`, `load` and `Loader::finished` return `ImageError`; `IcuFormat::new` returns `IcuError`; and `Style::set_property`, `TextDocument::find_all_regex` and `GridModel::set_cell` return `CoreError`. The enums are `#[non_exhaustive]`, a variant that wraps an error returns it from `Error::source`, and `Display` keeps the text of 0.1, except that `RunError` and `RenderError` lead with where the failure came from. `Context::set_image_file` and `set_watched_file` still take the failure as text. See [MIGRATION.md](MIGRATION.md).
 - The desktop host's problem reports (a stylesheet or watched file that did not reload, an image that did not load, a graphics fall back, a diagnostic) are `tracing` warnings on the `glassmere` target when a subscriber collects them, and go to standard error only when none does; they went to standard error always, where an application with a log never saw them.
 - A copy, cut or paste the system clipboard refuses logs a `tracing` warning, as a copy of an image or of text from an editor already did.
 - `FontFamily::Named` holds an `Arc<str>`, not a `String` (breaking), so that the family of the theme or of a style is shared, not copied, each time an element is declared and its text properties are resolved, which allocated for every element with a named family. `FontFamily::Named("Inter".into())` compiles as before; a name built from a `String` needs `.into()`, and one read back is an `Arc<str>`. See [MIGRATION.md](MIGRATION.md).
@@ -591,7 +590,8 @@ First release. What does not work yet is listed in [docs/limitations.md](docs/li
 - `AppOptions::gpu` and `Primitive::Custom` hand a rectangle to an application's own wgpu drawing.
 - `Primitive::Path`: filled and stroked shapes of lines and curves, tessellated by lyon on the GPU and rasterized by tiny-skia on the CPU.
 
-[Unreleased]: https://github.com/glassmere/glassmere/compare/v0.1.9...HEAD
+[Unreleased]: https://github.com/glassmere/glassmere/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/glassmere/glassmere/compare/v0.1.9...v0.2.0
 [0.1.9]: https://github.com/glassmere/glassmere/compare/v0.1.8...v0.1.9
 [0.1.8]: https://github.com/glassmere/glassmere/compare/v0.1.7...v0.1.8
 [0.1.7]: https://github.com/glassmere/glassmere/compare/v0.1.6...v0.1.7
