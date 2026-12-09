@@ -8,9 +8,9 @@ use glassmere_core::Ui;
 use glassmere_core::kernel::Control;
 use glassmere_core::kernel::Handler;
 use glassmere_core::kernel::{Element, Kind};
-use glassmere_core::kernel::{PaintCx, WidgetKind};
-use glassmere_core::{Style, TextWrap};
-use glassmere_scene::{Primitive, Scene};
+use glassmere_core::kernel::{InputCx, PaintCx, WidgetFlags, WidgetKind};
+use glassmere_core::{Key, Role, Style, TextWrap, Theme};
+use glassmere_scene::{Color, Primitive, Scene};
 
 /// A section that its header opens and closes. `ui.collapsible("Advanced",
 /// open, Msg::Advanced, |ui| ..)` is the short form of
@@ -93,7 +93,7 @@ pub(crate) fn collapsible<M: 'static>(
                     label: section.label,
                     open,
                 })),
-                ..Element::new(key, Kind::Disclosure)
+                ..Element::new(key, Kind::Widget)
             });
             ui.set_handler(Handler::Message(message));
         });
@@ -113,12 +113,66 @@ struct DisclosureWidget {
 }
 
 impl WidgetKind for DisclosureWidget {
+    fn name(&self) -> &'static str {
+        "Disclosure"
+    }
+
     fn label(&self) -> Option<&str> {
         Some(&self.label)
     }
 
     fn expanded(&self) -> Option<bool> {
         Some(self.open)
+    }
+
+    fn role(&self) -> Option<Role> {
+        Some(Role::Button)
+    }
+
+    fn focus_stop(&self) -> bool {
+        true
+    }
+
+    fn flags(&self) -> WidgetFlags {
+        WidgetFlags::TEXT_LEAF
+    }
+
+    /// The chevron and the gap to the text.
+    fn lead(&self) -> f32 {
+        20.0
+    }
+
+    /// Right opens a closed section and Left closes an open one, whichever
+    /// way the text runs, as they do on a tree row.
+    fn key(&self, cx: &mut InputCx<'_>, key: Key) -> Option<bool> {
+        match (key, self.open) {
+            (Key::ArrowRight, false) | (Key::ArrowLeft, true) => {
+                let id = cx.this().id();
+                cx.click(id);
+                Some(true)
+            }
+            _ => None,
+        }
+    }
+
+    /// Filled in the control's colours under the pointer and while pressed,
+    /// and not while disabled.
+    fn background(
+        &self,
+        theme: &Theme,
+        enabled: bool,
+        hovered: bool,
+        pressed: bool,
+    ) -> Option<Color> {
+        if !enabled {
+            None
+        } else if pressed {
+            Some(theme.control_pressed)
+        } else if hovered {
+            Some(theme.control_hover)
+        } else {
+            None
+        }
     }
 
     /// A chevron at the start edge: pointing along the line when the section

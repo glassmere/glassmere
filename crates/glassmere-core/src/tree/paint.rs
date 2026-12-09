@@ -488,15 +488,14 @@ impl Context {
             .then(|| self.layout.get_node_context(node.layout_id))
             .flatten()
             .map(|measured| measured.size);
-        // What the control draws before its text takes the start edge.
-        let indicator = node.kind.indicator_width();
-        // And the room a menu keeps for icons and check marks.
+        // What the control draws before its text, and the room a menu keeps
+        // for icons and check marks, takes the start edge.
         let lead = node.lead();
-        rect.width = (rect.width - indicator - lead).max(0.0);
+        rect.width = (rect.width - lead).max(0.0);
         if !node.resolved.rtl() {
-            rect.x += indicator + lead;
+            rect.x += lead;
         }
-        let width = measured.map_or(node.label_width, |size| size.width - indicator - lead);
+        let width = measured.map_or(node.label_width, |size| size.width - lead);
         if width > 0.0 && node.style.wrap == TextWrap::None {
             let spare = (rect.width - width).max(0.0);
             let rtl = node.resolved.rtl();

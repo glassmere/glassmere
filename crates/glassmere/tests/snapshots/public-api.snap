@@ -2172,7 +2172,6 @@ glassmere-core   variant kernel::Kind::Container
 glassmere-core   variant kernel::Kind::ContextArea
 glassmere-core   variant kernel::Kind::Custom
 glassmere-core   variant kernel::Kind::Dialog
-glassmere-core   variant kernel::Kind::Disclosure
 glassmere-core   variant kernel::Kind::Divider
 glassmere-core   variant kernel::Kind::Dock
 glassmere-core   variant kernel::Kind::DockFloat

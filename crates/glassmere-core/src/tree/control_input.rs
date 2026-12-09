@@ -240,11 +240,6 @@ impl Context {
             return Some(false);
         }
         match node.kind {
-            Kind::Disclosure => {
-                if let Some(handled) = self.disclosure_key(id, key) {
-                    return Some(handled);
-                }
-            }
             Kind::Widget | Kind::Tab => {
                 if let Some(handled) = self.widget_key(id, key) {
                     return Some(handled);
@@ -323,20 +318,6 @@ impl Context {
         true
     }
 
-    /// Right opens a section and Left closes it, whichever way the text
-    /// runs, as they do on a tree row.
-    fn disclosure_key(&mut self, id: NodeId, key: Key) -> Option<bool> {
-        let node = &self.nodes[&id];
-        if node.kind != Kind::Disclosure {
-            return None;
-        }
-        let open = node.expanded()?;
-        match (key, open) {
-            (Key::ArrowRight, false) | (Key::ArrowLeft, true) => Some(self.activate(id)),
-            _ => None,
-        }
-    }
-
     pub(super) fn control_action(&mut self, target: NodeId, action: &Action) -> Option<bool> {
         let node = self.nodes.get(&target)?;
         if !node.enabled {
@@ -392,7 +373,7 @@ impl Context {
             Action::SetSelection { anchor, focus } => {
                 Some(self.set_selection(target, *anchor, *focus))
             }
-            Action::Expand | Action::Collapse if node.kind == Kind::Disclosure => {
+            Action::Expand | Action::Collapse if node.expanded().is_some() => {
                 let opens = matches!(action, Action::Expand);
                 let changes = node.expanded().is_some_and(|open| open != opens);
                 Some(changes && self.activate(target))
