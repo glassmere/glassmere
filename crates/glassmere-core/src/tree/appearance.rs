@@ -123,7 +123,7 @@ impl Context {
                 Control::Widget(widget) => widget.background(theme, node.enabled, hovered, pressed),
                 _ => None,
             },
-            Kind::Divider | Kind::DockHandle => Some(if hovered || pressed {
+            Kind::Divider => Some(if hovered || pressed {
                 theme.accent
             } else {
                 theme.track

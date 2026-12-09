@@ -7,12 +7,12 @@ use crate::app::Handler;
 use crate::controls::DockAction;
 use crate::controls::{Control, ControlUpdate};
 use crate::ui::*;
-use crate::widget_kind::{InputCx, WidgetKind};
+use crate::widget_kind::{InputCx, WidgetFlags, WidgetKind};
 use crate::{
     DockArea, DockFloat, DockLayout, DockNode, DockTabs, DockTarget, DockWindowId, DockZone,
     Length, MenuItem, SplitOptions, Tab,
 };
-use crate::{Key, Style};
+use crate::{Key, Style, Theme};
 use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
 use alloc::format;
@@ -347,7 +347,7 @@ fn declare_float<M: 'static>(
                     .radius(4.0),
                 enabled: ui.enabled,
                 control: handle(false),
-                ..Element::new(WidgetKey::Named("$grip".into()), Kind::DockHandle)
+                ..Element::new(WidgetKey::Named("$grip".into()), Kind::Widget)
             });
             group(ui, &float.tabs, pass, true);
             ui.push(Element {
@@ -358,7 +358,7 @@ fn declare_float<M: 'static>(
                     .radius(4.0),
                 enabled: ui.enabled,
                 control: handle(true),
-                ..Element::new(WidgetKey::Named("$resize".into()), Kind::DockHandle)
+                ..Element::new(WidgetKey::Named("$resize".into()), Kind::Widget)
             });
         },
     );
@@ -810,6 +810,10 @@ impl WidgetKind for Handle {
         })
     }
 
+    fn name(&self) -> &'static str {
+        "DockHandle"
+    }
+
     fn role_description(&self) -> Option<&'static str> {
         Some(if self.resize {
             "glassmere-dock-resize"
@@ -828,6 +832,28 @@ impl WidgetKind for Handle {
             },
         );
         Some(true)
+    }
+
+    fn focus_stop(&self) -> bool {
+        true
+    }
+
+    fn flags(&self) -> WidgetFlags {
+        WidgetFlags::HANDLE
+    }
+
+    fn background(
+        &self,
+        theme: &Theme,
+        _enabled: bool,
+        hovered: bool,
+        pressed: bool,
+    ) -> Option<Color> {
+        Some(if hovered || pressed {
+            theme.accent
+        } else {
+            theme.track
+        })
     }
 
     fn drag(&self, cx: &mut InputCx<'_>, position: Point) -> Option<bool> {

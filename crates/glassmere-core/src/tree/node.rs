@@ -212,6 +212,14 @@ impl Node {
         }
     }
 
+    /// Whether the node is a handle that is dragged with the pointer or the
+    /// arrow keys: a widget that says so with `WidgetFlags::HANDLE`.
+    pub(super) fn handle(&self) -> bool {
+        self.kind == Kind::Widget
+            && matches!(&self.control, Control::Widget(widget)
+                if widget.flags().contains(crate::widget_kind::WidgetFlags::HANDLE))
+    }
+
     /// Whether the popup the node owns is a panel of its own; see
     /// [`WidgetKind::free_popup`](crate::widget_kind::WidgetKind::free_popup).
     pub(super) fn free_popup(&self) -> bool {
@@ -280,8 +288,6 @@ impl Node {
                     | Kind::Collection
                     | Kind::DragSource
                     | Kind::DropTarget
-                    | Kind::Divider
-                    | Kind::DockHandle
                     | Kind::TextArea
                     | Kind::RichEditor
             ) || matches!(&self.control, Control::Widget(widget) if widget.focus_stop())

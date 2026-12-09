@@ -5,10 +5,10 @@
 
 use crate::controls::{Control, ControlUpdate};
 use crate::ui::{Element, Kind, Ui, WidgetKey};
-use crate::widget_kind::{InputCx, WidgetKind};
-use crate::{Axis, Cursor, Key, Length, NumericValue, Role, Style};
+use crate::widget_kind::{InputCx, WidgetFlags, WidgetKind};
+use crate::{Axis, Cursor, Key, Length, NumericValue, Role, Style, Theme};
 use alloc::boxed::Box;
-use glassmere_scene::Point;
+use glassmere_scene::{Color, Point};
 
 /// Sizes and style of a `Ui::split`. [`Default`] gives 80 px minimum panes, a
 /// 6 px divider and a container that fills its parent.
@@ -111,7 +111,7 @@ impl<M: 'static> Ui<'_, M> {
                     min_first: options.min_first,
                     min_second: options.min_second,
                 })),
-                ..Element::new(WidgetKey::Named("$divider".into()), Kind::Divider)
+                ..Element::new(WidgetKey::Named("$divider".into()), Kind::Widget)
             });
             ui.group(
                 WidgetKey::named("$second"),
@@ -204,6 +204,10 @@ impl WidgetKind for Divider {
         Some("Splitter")
     }
 
+    fn name(&self) -> &'static str {
+        "Divider"
+    }
+
     fn role(&self) -> Option<Role> {
         Some(Role::Splitter)
     }
@@ -234,6 +238,32 @@ impl WidgetKind for Divider {
 
     fn take_number(&self, cx: &mut InputCx<'_>, number: f64) -> Option<bool> {
         Some(self.move_to(cx, (number / 100.0) as f32))
+    }
+
+    fn press(&self, _cx: &mut InputCx<'_>, _position: Point) -> Option<bool> {
+        Some(true)
+    }
+
+    fn focus_stop(&self) -> bool {
+        true
+    }
+
+    fn flags(&self) -> WidgetFlags {
+        WidgetFlags::HANDLE
+    }
+
+    fn background(
+        &self,
+        theme: &Theme,
+        _enabled: bool,
+        hovered: bool,
+        pressed: bool,
+    ) -> Option<Color> {
+        Some(if hovered || pressed {
+            theme.accent
+        } else {
+            theme.track
+        })
     }
 
     fn drag(&self, cx: &mut InputCx<'_>, position: Point) -> Option<bool> {

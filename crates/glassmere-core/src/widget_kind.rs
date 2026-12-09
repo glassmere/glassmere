@@ -36,6 +36,11 @@ bitflags::bitflags! {
         /// Assistive technology is told it is a switch, a check box that is
         /// on or off, rather than a plain check box.
         const SWITCH = 4;
+        /// It is a handle that the pointer or a finger drags and the arrow
+        /// keys move, as a split's divider is: the pointer it captured goes
+        /// to its [`drag`](WidgetKind::drag), a finger on it drags rather than
+        /// pans, and an arrow key is its own and does not move the focus.
+        const HANDLE = 8;
     }
 }
 
@@ -138,10 +143,10 @@ pub trait WidgetKind: WidgetValue + Any + Debug + Send + Sync {
 
     /// Answers assistive technology setting its number, for a widget whose
     /// range depends on the layout; [`set_number`](Self::set_number) covers
-    /// the rest. The kernel asks it of a divider's widget only. `Some(true)`
-    /// says it took the number and now looks different, `Some(false)` that it
-    /// took it and nothing changed, and `None` that it does not answer, which
-    /// the kernel counts as `Some(false)`.
+    /// the rest. The kernel asks it of the widget of a `Kind::Widget` node
+    /// only. `Some(true)` says it took the number and now looks different,
+    /// `Some(false)` that it took it and nothing changed, and `None` that it
+    /// does not answer, which the kernel counts as `Some(false)`.
     fn take_number(&self, _cx: &mut InputCx<'_>, _number: f64) -> Option<bool> {
         None
     }
@@ -156,9 +161,10 @@ pub trait WidgetKind: WidgetValue + Any + Debug + Send + Sync {
     }
 
     /// Follows the pointer that a press on it captured, for a widget that is
-    /// dragged, such as a split's divider. `None` when it is not, which
-    /// leaves the drag to the kernel, as for a column sizer. Any `Some` is an
-    /// answer, and the kernel redraws for it whichever its bool is.
+    /// dragged and says so with [`WidgetFlags::HANDLE`], such as a split's
+    /// divider. `None` when it is not, which leaves the drag to the kernel, as
+    /// for a column sizer. Any `Some` is an answer, and the kernel redraws for
+    /// it whichever its bool is.
     fn drag(&self, _cx: &mut InputCx<'_>, _position: glassmere_scene::Point) -> Option<bool> {
         None
     }

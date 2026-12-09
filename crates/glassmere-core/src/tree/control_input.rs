@@ -142,7 +142,7 @@ impl Context {
                 self.pointer.position = Some(position);
                 return Some(self.slider_pointer(id, position));
             }
-            if self.nodes[&id].kind == Kind::Divider || self.nodes[&id].kind == Kind::DockHandle {
+            if self.nodes[&id].kind == Kind::Divider || self.nodes[&id].handle() {
                 self.pointer.position = Some(position);
                 if self.widget_drag(id, position).is_none() {
                     self.sizer_pointer(id, position);
@@ -203,9 +203,6 @@ impl Context {
             let kind = self.nodes[&id].kind;
             if kind == Kind::Divider {
                 // A column sizer is dragged without taking focus.
-                if !matches!(self.nodes[&id].control, Control::Sizer { .. }) {
-                    self.focus_in_place(id);
-                }
                 self.pointer.captured = Some(id);
                 return Some(true);
             }
@@ -248,7 +245,7 @@ impl Context {
                     return Some(handled);
                 }
             }
-            Kind::Widget | Kind::Tab | Kind::Divider | Kind::DockHandle => {
+            Kind::Widget | Kind::Tab => {
                 if let Some(handled) = self.widget_key(id, key) {
                     return Some(handled);
                 }
@@ -357,7 +354,7 @@ impl Context {
             Action::SetNumber(value) if matches!(node.control, Control::Sizer { .. }) => {
                 Some(self.set_size(target, *value as f32))
             }
-            Action::SetNumber(value) if node.kind == Kind::Divider => {
+            Action::SetNumber(value) if node.kind == Kind::Widget => {
                 Some(self.widget_take_number(target, *value).unwrap_or(false))
             }
             // A number field takes the value as text and commits it like Enter.
