@@ -53,3 +53,11 @@ fn the_same_note_can_be_added_twice_and_removed_one_at_a_time() {
     assert_eq!(ui.state().notes.len(), 1);
     assert_ne!(ui.state().notes[0].id, first);
 }
+
+/// The field fills the row the Add button sits in; in an auto-width row its
+/// `flex` has nothing to grow into and it collapses to the padding.
+#[test]
+fn the_field_fills_the_row() {
+    let ui = harness();
+    assert!(ui.bounds(ui.by_label("New note")).width > 300.0);
+}

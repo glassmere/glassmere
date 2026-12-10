@@ -62,17 +62,25 @@ impl App for Tasks {
         ui.column(page, |ui| {
             // A row lays its children out side by side. The text field grows
             // into whatever the button leaves.
-            ui.row(Style::default().gap(8.0), |ui| {
-                ui.text_input(
-                    TextInput::new("New task")
-                        .placeholder("What needs doing?")
-                        .style(Style::default().flex(1.0).height(Length::Px(44.0)))
-                        .on_submit(Msg::Add),
-                    &self.draft,
-                    Msg::Draft,
-                );
-                ui.button(Button::new("Add").on_click(Msg::Add));
-            });
+            ui.row(
+                Style::default().width(Length::Percent(1.0)).gap(8.0),
+                |ui| {
+                    ui.text_input(
+                        TextInput::new("New task")
+                            .placeholder("What needs doing?")
+                            .style(
+                                Style::button()
+                                    .flex(1.0)
+                                    .height(Length::Px(44.0))
+                                    .padding(10.0),
+                            )
+                            .on_submit(Msg::Add),
+                        &self.draft,
+                        Msg::Draft,
+                    );
+                    ui.button(Button::new("Add").on_click(Msg::Add));
+                },
+            );
 
             // The list takes the rest of the height and scrolls when it
             // is longer than that.

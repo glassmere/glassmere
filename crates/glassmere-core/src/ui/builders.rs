@@ -165,8 +165,8 @@ impl<M> Link<M> {
     }
 }
 
-/// A single-line text field. `ui.text_input("Name", &mut name)` is the short
-/// form of `TextInput::new("Name")`; the string it edits stays a separate
+/// A single-line text field. `ui.text_input("Name", &name, Msg::Name)` is the
+/// short form of `TextInput::new("Name")`; the string it edits stays a separate
 /// argument, so the builder can be reused and the borrow ends with the call.
 #[derive(Clone, Debug)]
 #[must_use]
@@ -229,15 +229,17 @@ impl<M> TextInput<M> {
         self
     }
 
-    /// Replaces the default style, which is a field-sized `Style::button()`.
+    /// Replaces the default style, which is `Style::button()` with a width of
+    /// 280, a height of 44 and a padding of 10. Nothing is merged: start from
+    /// `Style::button()` and repeat the padding and height to keep that look.
     pub fn style(mut self, style: Style) -> Self {
         self.style = Some(style);
         self
     }
 }
 
-/// A drop-down. `ui.combo_box("Theme", &mut choice, &items)` is the short form
-/// of `ComboBox::new("Theme")`.
+/// A drop-down. `ui.combo_box("Theme", choice, &items, Msg::Theme)` is the
+/// short form of `ComboBox::new("Theme")`.
 #[derive(Clone, Debug, Default)]
 #[must_use]
 pub struct ComboBox {
@@ -255,7 +257,9 @@ impl ComboBox {
         }
     }
 
-    /// Replaces the default style, which is a field-sized `Style::button()`.
+    /// Replaces the default style, which is `Style::button()` with a width of
+    /// 280, a height of 44 and a padding of 10. Nothing is merged: start from
+    /// `Style::button()` and repeat the padding and height to keep that look.
     pub fn style(mut self, style: Style) -> Self {
         self.style = Some(style);
         self
