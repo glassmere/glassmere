@@ -801,6 +801,7 @@ impl Context {
             node.scroll.maximum = maximum;
             node.scroll.offset = node.scroll.offset.clamp(0.0, maximum);
             node.area = Some(area);
+            self.census.editable.insert(id);
             if changed {
                 self.invalidate_paint(id);
             }
