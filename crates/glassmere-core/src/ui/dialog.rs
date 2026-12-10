@@ -7,7 +7,9 @@ use alloc::string::String;
 
 impl<M: 'static> Ui<'_, M> {
     /// A dialog layer over the whole window while `open`. Modal dialogs paint
-    /// a scrim, block pointer and wheel input behind them and trap Tab; focus
+    /// a scrim, block pointer and wheel input behind them, trap Tab and keep
+    /// the commands declared outside them from running (see
+    /// [`DialogOptions::modal`](crate::DialogOptions::modal)); focus
     /// moves inside on open and returns to the previously focused node on
     /// close. Escape or a scrim click sends `on_open(false)`. Dialog keys are
     /// unique across the whole view, and later dialogs stack on top.

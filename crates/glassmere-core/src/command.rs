@@ -116,7 +116,9 @@ pub struct Command {
     /// Explicit opt-in to intercept shortcuts while a text field is focused.
     pub while_editing: bool,
     /// Fires only while the focus is inside the focus scope, dialog or popover
-    /// that declares it. A command without one is the window's.
+    /// that declares it. A command without one is the window's, and does not
+    /// fire while a modal dialog is open: declare a command that is to work
+    /// in the dialog inside it.
     pub scoped: bool,
     /// The picture beside it in a menu. A native menu shows it too when it is
     /// a raster image kept in its own colours (`ImageTint::None`) and the

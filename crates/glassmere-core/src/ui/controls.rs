@@ -354,7 +354,8 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// command shows its shortcut as a hint, and choosing one activates that
     /// command, exactly as in [`Ui::menu_bar`]: through the command the view
     /// declared, with [`Ui::command_button`]. A command that is disabled
-    /// cannot be chosen.
+    /// cannot be chosen, and in a modal dialog neither can one declared
+    /// outside it.
     #[track_caller]
     pub fn command_menu(&mut self, label: impl Into<String>, menu: &crate::Menu) -> Response<'a> {
         let key = self.next_key();

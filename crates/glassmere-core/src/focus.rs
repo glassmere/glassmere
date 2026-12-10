@@ -18,8 +18,9 @@ pub struct FocusScope {
 }
 
 /// Presentation of a `Ui::dialog`. Modal dialogs paint a scrim, block pointer
-/// and wheel input to content behind them and trap Tab; non-modal dialogs
-/// float over content, and only their panel takes the pointer.
+/// and wheel input to content behind them, trap Tab and keep the commands and
+/// shortcuts declared outside them from firing; non-modal dialogs float over
+/// content, and only their panel takes the pointer.
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct DialogOptions {
@@ -27,9 +28,16 @@ pub struct DialogOptions {
     /// 20 logical pixels. An empty title shows no heading.
     pub title: String,
     /// Whether the dialog is modal: it paints a scrim, shields the content
-    /// behind it from the pointer and wheel, and traps Tab. `false` paints no
-    /// scrim and leaves the content outside the panel to the pointer, the
-    /// wheel and Tab; the panel still takes the pointer over what it covers.
+    /// behind it from the pointer and wheel, traps Tab, and keeps the commands
+    /// beneath it from running: while it is the topmost modal dialog, a
+    /// shortcut or a menu pick (`Event::Command`) reaches only a command
+    /// declared inside it or in a layer stacked above it, such as a menu or
+    /// popover opened from it or a dialog declared inside it or after it, so a
+    /// command meant to work in the dialog is declared there. A menu already
+    /// open behind it takes none, and accessibility actions are not held back.
+    /// `false` paints no scrim and leaves the content outside the panel to the
+    /// pointer, the wheel, Tab and the commands; the panel still takes the
+    /// pointer over what it covers.
     pub modal: bool,
     /// Whether Escape and, for a modal dialog, a click on the scrim ask for the
     /// dialog to be closed: `Ui::dialog` sends `on_open(false)`. Escape reaches
