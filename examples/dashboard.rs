@@ -782,7 +782,7 @@ impl Dashboard {
                 ui.row(
                     Style::default()
                         .width(Length::Percent(1.0))
-                        .padding(5.0)
+                        .padding(6.0)
                         .gap(8.0),
                     |ui| {
                         ui.keyed("mark", |ui| {

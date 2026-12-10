@@ -782,7 +782,7 @@ impl Ide {
                         ))
                         .style(Style {
                             width: Length::Percent(1.0),
-                            padding: 5.0,
+                            padding: 6.0,
                             foreground: file.is_none().then_some(muted),
                             ..Style::default()
                         }),

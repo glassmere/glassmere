@@ -198,8 +198,9 @@ fn a_tab_cut_by_its_strip_is_drawn_in_a_clip_of_the_strip_and_the_shade_is_over_
 
     // A tab past the end draws nothing. One cut by it is drawn in a clip of the
     // strip, which opens first and closes last, and a clip of its own inside.
-    // The selected tab has a fill, and the strip ends with the button that
-    // scrolls on and then the shade over the tabs.
+    // The selected tab has a fill and, after its text, an underline, and the
+    // strip ends with the button that scrolls on and then the shade over the
+    // tabs.
     let mut wanted = vec!["push"];
     for (index, tab) in shown.iter().enumerate() {
         wanted.extend(if past(tab) {
@@ -207,7 +208,7 @@ fn a_tab_cut_by_its_strip_is_drawn_in_a_clip_of_the_strip_and_the_shade_is_over_
         } else if cut(tab) {
             vec!["push", "push", "text", "pop", "pop"]
         } else if index == 0 {
-            vec!["push", "quad", "text", "pop"]
+            vec!["push", "quad", "text", "quad", "pop"]
         } else {
             labels(1)
         });

@@ -33,6 +33,45 @@ fn the_built_in_themes_meet_the_minimums() {
 }
 
 #[test]
+fn the_accent_that_marks_a_selection_shows_on_the_rows_and_the_tab_strip() {
+    for theme in [
+        Theme::dark(),
+        Theme::light(),
+        Theme::high_contrast(),
+        Theme::high_contrast_light(),
+    ] {
+        for (name, background) in [
+            ("selection", theme.selection),
+            ("row", theme.row),
+            ("row-alternate", theme.row_alternate),
+            ("surface", theme.surface),
+            ("window", theme.window),
+        ] {
+            let ratio = theme.accent.contrast_ratio(background);
+            assert!(
+                ratio >= MIN_NON_TEXT_CONTRAST,
+                "{} accent on {name}: {ratio:.2}",
+                theme.name
+            );
+        }
+    }
+}
+
+#[test]
+fn an_accent_the_colour_of_the_selection_or_a_row_is_reported() {
+    for background in ["selection", "row", "row-alternate"] {
+        let mut theme = Theme::light();
+        theme.set_token("accent", theme.token(background).unwrap());
+        let pairs: Vec<_> = theme
+            .contrast_issues()
+            .iter()
+            .map(|issue| (issue.foreground, issue.background))
+            .collect();
+        assert!(pairs.contains(&("accent", background)), "{pairs:?}");
+    }
+}
+
+#[test]
 fn the_track_and_the_thumb_of_the_built_in_themes_show_on_the_window_and_surface() {
     for theme in [
         Theme::dark(),

@@ -14,7 +14,14 @@ pub const MIN_NON_TEXT_CONTRAST: f32 = 3.0;
 
 /// The token pairs the built-in controls draw one on the other: the
 /// foreground token, the background token and the contrast it needs.
-const PAIRS: [(&str, &str, f32); 35] = [
+const PAIRS: [(&str, &str, f32); 38] = [
+    // The bar that marks a selected row, over the selection's fill and beside
+    // the rows: the fill alone is under 3:1 against them. The underline of the
+    // selected tab is the same colour on the surface and the window, which the
+    // link pairs below hold to more.
+    ("accent", "selection", MIN_NON_TEXT_CONTRAST),
+    ("accent", "row", MIN_NON_TEXT_CONTRAST),
+    ("accent", "row-alternate", MIN_NON_TEXT_CONTRAST),
     ("text", "window", MIN_TEXT_CONTRAST),
     ("text", "surface", MIN_TEXT_CONTRAST),
     ("text", "popup", MIN_TEXT_CONTRAST),
@@ -85,7 +92,8 @@ impl Theme {
     /// The token pairs the built-in controls draw one on the other whose
     /// contrast is below the WCAG 2 AA minimum: text on every background it
     /// appears on (4.5:1), a link's `accent` on the window, surfaces and
-    /// popups (4.5:1), the focus ring on the window, surfaces, controls,
+    /// popups (4.5:1), the accent bar of a selected row on the selection and
+    /// on rows (3:1), the focus ring on the window, surfaces, controls,
     /// popups and rows (3:1), the `track` and the `thumb` on the window and
     /// surfaces (3:1), the toast marks `success`, `warning` and `danger` on
     /// a popup (3:1), `danger` as an error message on the window and surfaces

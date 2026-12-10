@@ -13,6 +13,15 @@ use alloc::vec::Vec;
 /// allocation.
 const CHUNK_PRIMITIVES: usize = 8;
 
+/// The width of the accent bar of a selected row.
+const ROW_BAR_WIDTH: f32 = 2.0;
+/// How far the bar stands from the row's start edge: clear of the 2 px focus
+/// ring a focused list draws over its rows, which is the accent's colour in
+/// the built-in themes.
+const ROW_BAR_OFFSET: f32 = 3.0;
+/// The most the bar stops short of the row's top and bottom.
+const ROW_BAR_INSET: f32 = 6.0;
+
 impl Context {
     /// An overlay painted into the scene rather than declared as a node:
     /// its rectangle is damaged now and again on the frame it goes.
@@ -153,6 +162,7 @@ impl Context {
         let focused = self.ring_shown(id) && node.range_thumb().is_none();
         self.paint_scrollbars(id, &mut scene);
         self.paint_strip_edges(id, &mut scene);
+        self.paint_selected_row_bar(id, node, &mut scene);
         // A form field's control is outlined while its value is invalid,
         // and the focus ring takes its place while it shows.
         if !self.ring_shown(id)
@@ -736,6 +746,61 @@ impl Context {
         }
     }
 
+    /// The accent bar near the start edge of a selected row of a list, tree or
+    /// grid, inside its box and over its content, so that a child with a fill
+    /// of its own, such as a grid's current cell, does not hide it. The
+    /// selection's fill is under 3:1 against the other rows, so this is what
+    /// shows which one is selected; a hovered or current row has none. Content
+    /// that starts within 5 px of the start edge is under the bar, except a
+    /// text field, text area, rich editor or combo box in the row that has the
+    /// keyboard and whose box covers it, such as the cell editor of the first
+    /// column, which has a fill and a ring of its own there.
+    fn paint_selected_row_bar(&self, id: NodeId, node: &Node, scene: &mut Scene) {
+        if !matches!(node.control, Control::CollectionRow { selected: true, .. }) {
+            return;
+        }
+        let Rect {
+            x,
+            y,
+            width,
+            height,
+        } = node.bounds;
+        let bar = ROW_BAR_WIDTH.min(width / 4.0);
+        let offset = ROW_BAR_OFFSET.min(width / 4.0);
+        let inset = ROW_BAR_INSET.min(height / 4.0);
+        let rect = Rect {
+            x: if node.resolved.rtl() {
+                x + width - offset - bar
+            } else {
+                x + offset
+            },
+            y: y + inset,
+            width: bar,
+            height: height - inset * 2.0,
+        };
+        // The field's box, not its clip: a row scrolled partly out of view is
+        // still under the field, and what is in view of the bar is inside the
+        // clip that a repaint of the field damages.
+        let under_field = self.focus.current.is_some_and(|focused| {
+            focused != id
+                && self.nodes.get(&focused).is_some_and(|field| {
+                    matches!(
+                        field.kind,
+                        Kind::TextInput | Kind::TextArea | Kind::RichEditor | Kind::ComboBox
+                    ) && covers(field.bounds, rect)
+                })
+                && self.within(focused, id)
+        });
+        if under_field {
+            return;
+        }
+        scene.primitives.push(Primitive::Quad {
+            rect,
+            color: self.config.theme.accent,
+            radius: bar / 2.0,
+        });
+    }
+
     /// A shade over each edge of a tab strip that has tabs hidden past it,
     /// beside the button that scrolls there.
     fn paint_strip_edges(&self, id: NodeId, scene: &mut Scene) {
@@ -856,6 +921,14 @@ impl Context {
 fn within_box(top: f32, y: f32, extent: f32, height: f32) -> f32 {
     let highest = y + extent - height;
     top.min(highest).max(y)
+}
+
+/// Whether `inner` is inside `outer`, edges included.
+fn covers(outer: Rect, inner: Rect) -> bool {
+    outer.x <= inner.x
+        && outer.y <= inner.y
+        && outer.x + outer.width >= inner.x + inner.width
+        && outer.y + outer.height >= inner.y + inner.height
 }
 
 /// Closes the clip of an unclipped node, and clips what a scrolling node scrolls
