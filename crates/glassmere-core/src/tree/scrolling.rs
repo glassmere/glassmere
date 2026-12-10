@@ -116,6 +116,10 @@ impl Context {
     /// under it, or the root. A wheel turned there scrolls inside it or
     /// nothing.
     pub(super) fn layer_at(&self, point: Point) -> NodeId {
+        // Without a node that covers there is nothing to find over the root.
+        if self.census.popup_count + self.census.popover_count + self.census.layer_count == 0 {
+            return self.root;
+        }
         let popovers = self.popovers();
         let panels = self.popup_panels();
         let prune = self.can_prune_at();
@@ -237,6 +241,10 @@ impl Context {
     /// still move by `delta`: a wheel turned up or down over it moves it
     /// sideways.
     pub(super) fn scroll_strip_at_pointer(&mut self, delta: f32) -> bool {
+        // With no tab strip in the tree there is none to find.
+        if self.census.tab_list_count == 0 {
+            return false;
+        }
         let Some(pointer) = self.pointer.position else {
             return false;
         };

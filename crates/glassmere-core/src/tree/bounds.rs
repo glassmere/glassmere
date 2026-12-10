@@ -1,7 +1,7 @@
 //! Where each node is: its bounds, clip and scroll limits as a layout is placed,
 //! and where a popup or popover opens.
 
-use super::paint::{grown, shadow_reach};
+use super::paint::{grown, node_shadow, shadow_reach};
 use super::*;
 
 /// How far a submenu's panel laps the row it opens beside.
@@ -112,6 +112,8 @@ impl Context {
         // the only nodes that go by how far their children reach.
         let scrolls_down = matches!(node.kind, Kind::Scroll | Kind::Popup | Kind::Collection);
         let scrolls_across = matches!(node.kind, Kind::Scroll | Kind::Collection | Kind::TabList);
+        // Only a tab strip has a menu and scroll buttons among its children.
+        let strip = node.kind == Kind::TabList;
         // The window a popup or popover keeps inside of. It is read when the
         // node is reached, after the walk has updated the root.
         let viewport = if matches!(node.kind, Kind::Popup | Kind::Popover) {
@@ -195,15 +197,22 @@ impl Context {
             self.diagnostic.bounds_changed = true;
         }
         if changed {
-            // Where its shadow fell before is repainted too.
-            let reach = self
-                .shadow_of(&self.nodes[&id])
-                .map_or(0.0, |shadow| shadow_reach(&shadow));
-            self.add_damage(grown(old_clip, reach));
-            self.invalidate_paint(id);
+            // The node is repainted, and where its shadow fell before.
+            let reach = node_shadow(&self.config.theme, node).map(|shadow| shadow_reach(&shadow));
+            let painted = reach.map_or(node.clip, |reach| grown(node.clip, reach));
+            let (cached, parent) = (node.paint_cache.take(), node.parent);
+            self.add_damage(grown(old_clip, reach.unwrap_or(0.0)));
+            self.add_damage(painted);
+            self.drop_paint_caches(id, cached, parent);
         }
         self.note_layout_change(id, old_layout_rect, layout_rect);
-        self.place_children(id, &children, origin, clip);
+        if strip {
+            self.place_children(id, &children, origin, clip);
+        } else {
+            for &child in &children {
+                self.update_bounds(child, origin, clip, hidden);
+            }
+        }
         self.give_ids(children);
     }
 
@@ -305,16 +314,12 @@ impl Context {
     fn children_reach(&self, node: &Node) -> (f32, f32, f32) {
         node.children
             .iter()
+            .map(|child| &self.nodes[child])
             .filter(|child| {
-                !matches!(self.nodes[*child].kind, Kind::Popup | Kind::Popover)
-                    && !matches!(self.nodes[*child].control, Control::StripScroll { .. })
+                !matches!(child.kind, Kind::Popup | Kind::Popover)
+                    && !matches!(child.control, Control::StripScroll { .. })
             })
-            .map(|child| {
-                *self
-                    .layout
-                    .layout(self.nodes[child].layout_id)
-                    .expect(TAFFY_NODE)
-            })
+            .map(|child| *self.layout.layout(child.layout_id).expect(TAFFY_NODE))
             .fold(
                 (0.0_f32, 0.0_f32, 0.0_f32),
                 |(left, right, bottom), layout| {

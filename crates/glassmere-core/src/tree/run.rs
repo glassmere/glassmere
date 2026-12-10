@@ -1112,6 +1112,12 @@ impl Context {
         if element.kind == Kind::Popup {
             self.census.popup_count += 1;
         }
+        if element.kind == Kind::TabList {
+            self.census.tab_list_count += 1;
+        }
+        if matches!(element.kind, Kind::DockFloat | Kind::Toast | Kind::Dialog) {
+            self.census.layer_count += 1;
+        }
         if element.kind == Kind::TextArea {
             self.census.text_area_count += 1;
         }
@@ -1195,6 +1201,12 @@ impl Context {
         }
         if node.kind == Kind::Popup {
             self.census.popup_count -= 1;
+        }
+        if node.kind == Kind::TabList {
+            self.census.tab_list_count -= 1;
+        }
+        if matches!(node.kind, Kind::DockFloat | Kind::Toast | Kind::Dialog) {
+            self.census.layer_count -= 1;
         }
         if node.kind == Kind::TextArea {
             self.census.text_area_count -= 1;

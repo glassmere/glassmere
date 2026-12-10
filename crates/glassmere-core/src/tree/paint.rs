@@ -24,10 +24,7 @@ impl Context {
     /// The drop shadow a node casts: its style's, or, for a drop-down list,
     /// a menu or a popover that sets none, the theme's popup shadow.
     pub(super) fn shadow_of(&self, node: &Node) -> Option<crate::Shadow> {
-        node.style.shadow.as_deref().copied().or_else(|| {
-            matches!(node.kind, Kind::Popup | Kind::Popover)
-                .then(|| self.config.theme.popup_shadow())
-        })
+        node_shadow(&self.config.theme, node)
     }
 
     /// What repainting `node` can change: its clip, and as far past it as
@@ -59,15 +56,31 @@ impl Context {
             return;
         };
         self.add_damage(self.painted_area(node));
-        let mut next = Some(id);
-        while let Some(id) = next {
-            let node = live_mut(&mut self.nodes, id);
-            next = node.parent;
-            match node.paint_cache.take() {
-                Some(chunk) => {
-                    self.paint.spare_chunks.insert(id, chunk);
-                }
-                None => break,
+        let node = live_mut(&mut self.nodes, id);
+        let (cached, parent) = (node.paint_cache.take(), node.parent);
+        self.drop_paint_caches(id, cached, parent);
+    }
+
+    /// Drops the paint of node `id`, whose cache `cached` the caller has taken
+    /// from it, and of its ancestors, which it was drawn into: each chunk is
+    /// kept to be written over. `parent` is the parent of `id`. A caller that
+    /// holds the node saves looking it up again.
+    pub(super) fn drop_paint_caches(
+        &mut self,
+        id: NodeId,
+        cached: Option<Rc<PaintChunk>>,
+        parent: Option<NodeId>,
+    ) {
+        if let Some(chunk) = cached {
+            self.paint.spare_chunks.insert(id, chunk);
+            let mut next = parent;
+            while let Some(id) = next {
+                let node = live_mut(&mut self.nodes, id);
+                next = node.parent;
+                let Some(chunk) = node.paint_cache.take() else {
+                    break;
+                };
+                self.paint.spare_chunks.insert(id, chunk);
             }
         }
         self.pending |= Dirty::PAINT;
@@ -985,6 +998,16 @@ fn paint_shadow(
             inset,
         });
     }
+}
+
+/// What `shadow_of` finds, for a caller that holds a node and so cannot borrow
+/// the whole context.
+pub(super) fn node_shadow(theme: &Theme, node: &Node) -> Option<crate::Shadow> {
+    node.style
+        .shadow
+        .as_deref()
+        .copied()
+        .or_else(|| matches!(node.kind, Kind::Popup | Kind::Popover).then(|| theme.popup_shadow()))
 }
 
 /// How far past a node's box its drop shadow reaches, on any side: three
