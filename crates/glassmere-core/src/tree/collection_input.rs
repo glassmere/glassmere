@@ -437,7 +437,7 @@ impl Context {
         }
         let page = (node.bounds.height / row_height).floor().max(1.0) as isize;
         let (up, down) = pages.map_or((page, page), |(up, down)| (up as isize, down as isize));
-        let input = match key {
+        let input = match *key {
             Key::ArrowUp => CollectionInput::Move(-1),
             Key::ArrowDown => CollectionInput::Move(1),
             Key::PageUp => CollectionInput::Move(-up),
