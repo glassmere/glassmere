@@ -80,20 +80,28 @@ impl Context {
                 width: size.width,
                 height: size.height,
             },
+            false,
         );
         self.paint.geometry_dirty = false;
         self.paint.clips_valid = true;
         self.pending |= Dirty::ACCESSIBILITY;
     }
 
-    pub(super) fn update_bounds(&mut self, id: NodeId, origin: Point, clip: Rect) {
+    /// Places node `id`. `parent_hidden` is whether its parent is hidden,
+    /// which the walk already knows and so does not look up again.
+    pub(super) fn update_bounds(
+        &mut self,
+        id: NodeId,
+        origin: Point,
+        clip: Rect,
+        parent_hidden: bool,
+    ) {
         #[cfg(test)]
         if self.paint.reference_walk {
             return self.update_bounds_reference(id, origin, clip);
         }
         let node = &self.nodes[&id];
-        let hidden =
-            node.style.hidden || node.parent.is_some_and(|parent| self.nodes[&parent].hidden);
+        let hidden = node.style.hidden || parent_hidden;
         let unclipped = node.unclipped();
         self.paint.has_unclipped |= unclipped;
         self.paint.hidden_changed |= node.hidden != hidden;
@@ -206,6 +214,7 @@ impl Context {
     fn place_children(&mut self, id: NodeId, children: &[NodeId], origin: Point, clip: Rect) {
         let node = &self.nodes[&id];
         let bounds = node.bounds;
+        let parent_hidden = node.hidden;
         let rtl = node.resolved.rtl();
         // A tab strip that scrolls keeps its panel menu at the end edge, and
         // the tabs stop where the menu starts.
@@ -265,7 +274,7 @@ impl Context {
                         ..bounds
                     }
                 };
-                self.update_bounds(child, origin, shown);
+                self.update_bounds(child, origin, shown, parent_hidden);
                 continue;
             }
             match (pinned, tabs) {
@@ -279,10 +288,12 @@ impl Context {
                         x: edge - x,
                         y: origin.y,
                     };
-                    self.update_bounds(child, origin, clip);
+                    self.update_bounds(child, origin, clip, parent_hidden);
                 }
-                (_, Some(tabs)) => self.update_bounds(child, origin, clip.intersect(tabs)),
-                _ => self.update_bounds(child, origin, clip),
+                (_, Some(tabs)) => {
+                    self.update_bounds(child, origin, clip.intersect(tabs), parent_hidden);
+                }
+                _ => self.update_bounds(child, origin, clip, parent_hidden),
             }
         }
     }
