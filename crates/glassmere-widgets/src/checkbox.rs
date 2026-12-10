@@ -59,7 +59,9 @@ pub(crate) fn checkbox<'a, M: 'static>(
     checked: bool,
     on_toggle: impl Fn(bool) -> M,
 ) -> Response<'a> {
-    checkbox_with(ui, Checkbox::new(label), checked, on_toggle)
+    let response = ui.checkbox_labelled(label.into(), checked, None);
+    ui.set_handler(Handler::Message(on_toggle(!checked)));
+    response
 }
 
 #[track_caller]
@@ -69,9 +71,8 @@ pub(crate) fn checkbox_with<'a, M: 'static>(
     checked: bool,
     on_toggle: impl Fn(bool) -> M,
 ) -> Response<'a> {
-    let checkbox = checkbox.into();
-    let shown = checkbox.label.clone();
-    let response = ui.checkbox_shown(checkbox.label, &shown, checked, checkbox.style);
+    let Checkbox { label, style } = checkbox.into();
+    let response = ui.checkbox_labelled(label, checked, style);
     ui.set_handler(Handler::Message(on_toggle(!checked)));
     response
 }
