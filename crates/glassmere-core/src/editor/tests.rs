@@ -667,6 +667,38 @@ fn a_style_is_built_once_per_declaration() {
     assert!(editor.geometry.size.width > width);
 }
 
+/// A declaration that keeps the style lets the next preparation skip it, but
+/// only when the editor was prepared in the epoch before.
+#[test]
+fn a_kept_style_is_not_built_again() {
+    let built = core::cell::Cell::new(0);
+    let mut editor = Editor::new("hello");
+    let prepare = |editor: &mut Editor, epoch: u64| {
+        editor.prepare_in(
+            &mut MonospaceMeasurer,
+            || {
+                built.set(built.get() + 1);
+                style(12.0)
+            },
+            Some(epoch),
+            200.0,
+            false,
+        )
+    };
+    assert!(prepare(&mut editor, 1));
+    editor.keep_style(2);
+    assert!(!prepare(&mut editor, 2));
+    assert_eq!(built.get(), 1);
+    // Epoch 3 did not keep it, so epoch 4 has nothing to carry over.
+    editor.keep_style(4);
+    assert!(!prepare(&mut editor, 4));
+    assert_eq!(built.get(), 2);
+    // Nothing is known of an editor before its first preparation.
+    let mut fresh = Editor::new("hello");
+    fresh.keep_style(0);
+    assert_eq!(fresh.style_epoch, None);
+}
+
 /// What `single_line` does, as a plain loop.
 fn stripped(text: &str) -> String {
     let mut out = String::new();

@@ -117,6 +117,7 @@ impl Node {
     /// Whether this is the node `element` declares again: the same kind and,
     /// for a [`Kind::Widget`], the same type of widget. Another type under
     /// one key is a new node, with none of the old one's hover or focus.
+    #[inline]
     pub(super) fn matches(&self, element: &Element) -> bool {
         self.kind == element.kind
             && (self.kind != Kind::Widget || same_widget(&self.control, &element.control))
@@ -548,6 +549,7 @@ fn same_widget(old: &Control, new: &Control) -> bool {
 /// A node the caller knows is in the tree, to change: an id taken from the
 /// tree in this frame, a parent of a live node, or the root. A missing node
 /// there is a bug in the kernel, and the panic names the node and the caller.
+#[inline]
 #[track_caller]
 pub(super) fn live_mut(
     nodes: &mut crate::collections::FastMap<NodeId, Node>,

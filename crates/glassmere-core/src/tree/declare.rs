@@ -108,6 +108,7 @@ impl Context {
     }
 
     /// The node under `parent` that `key` names, whatever its kind.
+    #[inline(always)]
     fn child_by_key(&self, parent: Option<NodeId>, key: &WidgetKey) -> Option<NodeId> {
         Some(match key {
             // A panel's content is wherever the dock last put it.

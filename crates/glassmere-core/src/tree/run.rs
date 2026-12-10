@@ -761,10 +761,10 @@ impl Context {
         resolved: ResolvedText,
         measurer: &mut impl TextMeasurer,
     ) -> Vec<Element> {
-        self.attach_bound(id, element.seq);
         let (style_same, paint_changed) =
             self.compare_and_remeasure(id, element, &resolved, measurer);
         let node = live_mut(&mut self.nodes, id);
+        self.declaration.attach_bound(id, node, element.seq);
         // The layout style comes from the style, the kind, the direction
         // and, for a text leaf that anchors an overlay, its measured size.
         // With none of those changed it is the one the layout already has.
@@ -794,7 +794,9 @@ impl Context {
             self.paint.geometry_dirty = true;
             self.pending |= Dirty::PAINT | Dirty::ACCESSIBILITY;
         }
-        if element.control.tab().is_some_and(|(_, selected)| selected)
+        // Only a tab holds a tab widget, so no other node is asked.
+        if element.kind == Kind::Tab
+            && element.control.tab().is_some_and(|(_, selected)| selected)
             && !node.control.tab().is_some_and(|(_, selected)| selected)
         {
             self.census.reveal_tabs.push(id);
@@ -832,7 +834,13 @@ impl Context {
             node.scroll.offset = offset;
             self.paint.geometry_dirty = true;
         }
-        let gained_editor = sync_editor(node, element);
+        // Without an editor, only a text field or a selectable text has any to sync.
+        let gained_editor = (node.editor.is_some()
+            || matches!(
+                element.control,
+                Control::TextInput { .. } | Control::SelectableText
+            ))
+            && sync_editor(node, element);
         // The rows of a suggestion list draw what of them was typed.
         let retyped = matches!(
             (&node.control, &element.control),
@@ -896,6 +904,11 @@ impl Context {
         // Colors repaint; only font and wrapping changes re-measure.
         let text_style_same = (resolved_same && node.style.wrap == element.style.wrap)
             || node.text_style() == resolved.text_style(element.style.wrap);
+        // An editor shaped with the old text style need not build and compare
+        // the new one, which is the same.
+        if text_style_same && let Some(editor) = &mut node.editor {
+            editor.keep_style(self.census.preparing.epoch);
+        }
         let text_changed = !text_same
             || !text_style_same
             // Bold, italic and code runs change advances without changing the text.
@@ -992,7 +1005,8 @@ impl Context {
                 .or_default()
                 .insert(panel.clone(), id);
         }
-        if element.control.tab().is_some_and(|(_, selected)| selected) {
+        if element.kind == Kind::Tab && element.control.tab().is_some_and(|(_, selected)| selected)
+        {
             self.census.reveal_tabs.push(id);
         }
         let editor = new_editor(&element);
@@ -1060,7 +1074,8 @@ impl Context {
         {
             self.overlays.new_popovers.push(id);
         }
-        self.attach_bound(id, element.seq);
+        let node = live_mut(&mut self.nodes, id);
+        self.declaration.attach_bound(id, node, element.seq);
         self.stats.created += 1;
         self.pending |= Dirty::all();
         (id, element.children)

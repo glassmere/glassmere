@@ -6,6 +6,7 @@ use super::*;
 impl Style {
     /// Fills unset text properties from the parent's resolved values.
     #[must_use]
+    #[inline]
     pub fn resolve_text(&self, inherited: &ResolvedText) -> ResolvedText {
         ResolvedText {
             foreground: self.foreground.unwrap_or(inherited.foreground),
