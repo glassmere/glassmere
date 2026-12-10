@@ -118,7 +118,7 @@ impl Theme {
             selection_inactive: Color::rgb(65, 78, 94),
             row: Color::rgb(25, 36, 49),
             row_alternate: Color::rgb(20, 30, 42),
-            track: Color::rgb(95, 111, 132),
+            track: Color::rgb(110, 127, 150),
             thumb: Color::WHITE,
             scrollbar: Color::rgb(100, 116, 139),
             scrim: Color(2, 6, 23, 150),

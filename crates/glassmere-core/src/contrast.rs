@@ -14,7 +14,7 @@ pub const MIN_NON_TEXT_CONTRAST: f32 = 3.0;
 
 /// The token pairs the built-in controls draw one on the other: the
 /// foreground token, the background token and the contrast it needs.
-const PAIRS: [(&str, &str, f32); 38] = [
+const PAIRS: [(&str, &str, f32); 39] = [
     // The bar that marks a selected row, over the selection's fill and beside
     // the rows: the fill alone is under 3:1 against them. The underline of the
     // selected tab is the same colour on the surface and the window, which the
@@ -52,6 +52,8 @@ const PAIRS: [(&str, &str, f32); 38] = [
     // hold, and the groove is what has to be found.
     ("track", "window", MIN_NON_TEXT_CONTRAST),
     ("track", "surface", MIN_NON_TEXT_CONTRAST),
+    // The edge of a field in a dialog or a popover.
+    ("track", "popup", MIN_NON_TEXT_CONTRAST),
     // The knob of a slider.
     ("thumb", "window", MIN_NON_TEXT_CONTRAST),
     ("thumb", "surface", MIN_NON_TEXT_CONTRAST),
@@ -94,8 +96,8 @@ impl Theme {
     /// appears on (4.5:1), a link's `accent` on the window, surfaces and
     /// popups (4.5:1), the accent bar of a selected row on the selection and
     /// on rows (3:1), the focus ring on the window, surfaces, controls,
-    /// popups and rows (3:1), the `track` and the `thumb` on the window and
-    /// surfaces (3:1), the toast marks `success`, `warning` and `danger` on
+    /// popups and rows (3:1), the `track` on the window, surfaces and popups
+    /// and the `thumb` on the window and surfaces (3:1), the toast marks `success`, `warning` and `danger` on
     /// a popup (3:1), `danger` as an error message on the window and surfaces
     /// and `window` on `danger` (4.5:1). Empty for the built-in themes.
     /// Colours are compared as if opaque.
