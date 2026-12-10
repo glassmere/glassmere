@@ -15,10 +15,14 @@ use glassmere_core::{
     App, AppDriver, Button, Context, DialogOptions, Effects, Event, Key, Label, Length, Modifiers,
     Role, Style, Theme, Ui,
 };
+use glassmere_core::{
+    CodeEditorOptions, ComboBox, Date, FormField, NumberOptions, RichDocument, RichEditorOptions,
+    TextDocument, TextInput, Time,
+};
 use glassmere_render_cpu::CpuRenderer;
 use glassmere_scene::{Point, Size};
 use glassmere_text::TextSystem;
-use glassmere_widgets::UiWidgets;
+use glassmere_widgets::{ColorPicker, DatePicker, TimeInput, UiWidgets};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -70,6 +74,13 @@ impl App for Gallery {
                     ui.button(Button::new("Tip"));
                     ui.tooltip("A tooltip");
                 });
+            }),
+            "fields" | "fields-disabled" => ui.column(page, |ui| {
+                ui.enabled(self.page == "fields", fields);
+            }),
+            "colour" => ui.column(page, |ui| {
+                let blue = glassmere_scene::Color::rgb(37, 99, 235);
+                ui.color_picker(ColorPicker::new("Accent"), blue, |_| Msg::Ignored);
             }),
             _ => ui.column(page, |ui| {
                 ui.scroll(
@@ -250,5 +261,158 @@ fn scroll_areas_and_dialogs_look_as_they_did() {
         rig.driver.invalidate();
         rig.frame();
         snapshot(&format!("gallery-dialog-{name}"), &rig.pixels());
+    }
+}
+
+/// A field as wide as a column of the fields page.
+fn field() -> Style {
+    Style {
+        padding: 10.0,
+        ..Style::button()
+    }
+    .width(Length::Px(216.0))
+    .height(Length::Px(44.0))
+}
+
+/// An editor 60 tall, as wide as a column.
+fn editor() -> Style {
+    Style::default()
+        .width(Length::Px(216.0))
+        .height(Length::Px(60.0))
+        .padding(8.0)
+        .radius(8.0)
+}
+
+/// Every kind of field, in two columns: a text field with a value, one
+/// empty with its placeholder, one with an error, a combo box and a number
+/// field on the left; the date picker, the typed date and time fields, a
+/// text area, a rich editor and a code editor on the right.
+fn fields(ui: &mut Ui<'_, Msg>) {
+    let column = Style::default().width(Length::Px(216.0)).gap(8.0);
+    ui.row(Style::default().gap(16.0), |ui| {
+        ui.column(column.clone(), |ui| {
+            ui.text_input(
+                TextInput::<Msg>::new("Name").style(field()),
+                "Ada Lovelace",
+                |_| Msg::Ignored,
+            );
+            ui.text_input(
+                TextInput::<Msg>::new("Search")
+                    .placeholder("Type to filter")
+                    .style(field()),
+                "",
+                |_| Msg::Ignored,
+            );
+            ui.form_field(
+                FormField::new("Email").error("Not an address".to_owned()),
+                |ui| {
+                    ui.text_input(
+                        TextInput::<Msg>::new("Email").style(field()),
+                        "ada@",
+                        |_| Msg::Ignored,
+                    );
+                },
+            );
+            ui.combo_box(
+                ComboBox::new("Theme").style(field()),
+                1,
+                &["Dark", "Light", "System"],
+                |_| Msg::Ignored,
+            );
+            ui.number_input(
+                "Count",
+                12.0,
+                NumberOptions::default()
+                    .style(Style::default().width(Length::Px(216.0)))
+                    .field_style(field()),
+                |_| Msg::Ignored,
+            );
+        });
+        ui.column(column, |ui| {
+            ui.date_picker(
+                DatePicker::new("Date").style(field()),
+                Date::new(2026, 9, 21),
+                |_| Msg::Ignored,
+            );
+            ui.date_input(
+                DatePicker::new("Typed date").style(field()),
+                Date::new(2026, 9, 21),
+                |_| Msg::Ignored,
+            );
+            ui.time_input(
+                TimeInput::new("Time").style(field()),
+                Time::new(7, 30, 0),
+                |_| Msg::Ignored,
+            );
+            let area = TextDocument::from_text("A text area\nof two lines");
+            ui.text_area(
+                &area,
+                CodeEditorOptions {
+                    style: editor(),
+                    line_numbers: false,
+                    ..CodeEditorOptions::default()
+                },
+                |_| Msg::Ignored,
+            );
+            ui.rich_editor(
+                &RichDocument::from_markdown("- A **rich** `bullet`\n\n```\nlet code = 1;\n```"),
+                RichEditorOptions {
+                    style: editor().height(Length::Px(76.0)),
+                    toolbar: false,
+                    ..RichEditorOptions::default()
+                },
+                |_| Msg::Ignored,
+            );
+            let code = TextDocument::from_text("fn main() {}");
+            ui.code_editor(
+                &code,
+                CodeEditorOptions {
+                    style: editor(),
+                    line_numbers: false,
+                    ..CodeEditorOptions::default()
+                },
+                |_| Msg::Ignored,
+            );
+        });
+    });
+}
+
+/// The edge a field has at rest, the focus ring over it, the error outline
+/// and the greyed-out look of a disabled field, in all four themes. A
+/// high-contrast theme is shown with the host's border on, as the system's
+/// contrast theme is.
+#[test]
+fn fields_look_as_they_did() {
+    for (name, theme, high_contrast) in [
+        ("dark", Theme::dark(), false),
+        ("light", Theme::light(), false),
+        ("high-contrast", Theme::high_contrast(), true),
+        ("high-contrast-light", Theme::high_contrast_light(), true),
+    ] {
+        for page in ["fields", "fields-disabled"] {
+            let mut rig = Rig::new(page, theme.clone());
+            rig.context.set_high_contrast(high_contrast);
+            snapshot(&format!("gallery-{page}-{name}"), &rig.pixels());
+        }
+        // Focus on the first field: the ring takes the edge's place.
+        let mut rig = Rig::new("fields", theme);
+        rig.context.set_high_contrast(high_contrast);
+        rig.frame();
+        let name_field = rig.at(Role::TextInput, "Name", 0.5);
+        rig.event(Event::pointer_moved(name_field));
+        rig.event(Event::pointer_down());
+        rig.event(Event::pointer_up());
+        snapshot(&format!("gallery-fields-focus-{name}"), &rig.pixels());
+    }
+}
+
+/// The hex field of the colour picker is a text field like the others.
+#[test]
+fn the_colour_picker_hex_field_has_the_edge() {
+    for (name, theme) in [("dark", Theme::dark()), ("light", Theme::light())] {
+        snapshot(
+            &format!("gallery-colour-{name}"),
+            &Rig::new("colour", theme).pixels(),
+        );
     }
 }

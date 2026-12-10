@@ -31,7 +31,8 @@ pub struct Theme {
     pub control_hover: Color,
     /// A button or disclosure while it is pressed.
     pub control_pressed: Color,
-    /// The background of a button that cannot be used.
+    /// The background of a button, text field, text area, rich editor or
+    /// combo box that cannot be used.
     pub control_disabled: Color,
     /// Text, unless a style gives another colour.
     pub text: Color,
@@ -57,8 +58,10 @@ pub struct Theme {
     pub row: Color,
     /// The background of the odd rows.
     pub row_alternate: Color,
-    /// The groove of a slider, a progress bar or a switch, and a border with no
-    /// colour of its own.
+    /// The groove of a slider, a progress bar or a switch, a border with no
+    /// colour of its own, and the 1 px edge of a text field, text area, rich
+    /// editor or combo box at rest (half way to `control_disabled` while it
+    /// cannot be used).
     pub track: Color,
     /// What moves in a track: the knob of a slider, and of a switch that is
     /// off unless `thumb` is the accent, where an off knob would read as on

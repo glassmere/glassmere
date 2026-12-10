@@ -808,7 +808,7 @@ impl Context {
         }
     }
 
-    pub(super) fn paint_text_area(&self, id: NodeId, scene: &mut Scene) {
+    pub(super) fn paint_text_area(&self, id: NodeId, ink: Color, scene: &mut Scene) {
         let node = &self.nodes[&id];
         let (
             Control::TextArea {
@@ -827,7 +827,8 @@ impl Context {
             return;
         };
         let theme = &self.config.theme;
-        let focused = self.focus.current == Some(id);
+        // A disabled editor shows no caret, line or selection of a live one.
+        let focused = self.focus.current == Some(id) && node.enabled;
         let content = node.content_box();
         let text_x = content.x + area.gutter;
         let view = AreaPainter {
@@ -854,7 +855,8 @@ impl Context {
         }
         if *line_numbers {
             let current = focused.then_some(primary.0);
-            view.paint_line_numbers(scene, &style, theme, current);
+            let muted = if node.enabled { theme.text_muted } else { ink };
+            view.paint_line_numbers(scene, &style, theme, muted, current);
         }
         view.paint_gutter_marks(scene, gutter_marks);
         scene.primitives.push(Primitive::PushClip(Rect {
@@ -862,10 +864,14 @@ impl Context {
             width: (content.width - area.gutter).max(0.0),
             ..content
         }));
-        // Search matches and bracket marks sit under the selection and the text.
-        view.paint_marks(scene, marks, theme);
-        view.paint_selections(scene, selections, theme, focused);
-        view.paint_lines(scene, &style, node.resolved.foreground, theme.text);
+        // Search matches and bracket marks sit under the selection and the text;
+        // they are interaction state, so a disabled editor has none. Its
+        // diagnostics describe the content and stay.
+        if node.enabled {
+            view.paint_marks(scene, marks, theme);
+            view.paint_selections(scene, selections, theme, focused);
+        }
+        view.paint_lines(scene, &style, ink, theme.text);
         view.paint_diagnostics(scene, marks);
         if focused {
             view.paint_carets(scene, selections, theme.text);
@@ -929,6 +935,7 @@ impl AreaPainter<'_> {
         scene: &mut Scene,
         style: &TextStyle,
         theme: &crate::Theme,
+        muted: Color,
         current: Option<usize>,
     ) {
         let area = self.area;
@@ -950,7 +957,7 @@ impl AreaPainter<'_> {
                 color: if current == Some(line) {
                     theme.text
                 } else {
-                    theme.text_muted
+                    muted
                 },
             });
         }
