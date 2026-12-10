@@ -130,7 +130,9 @@ impl DatePicker {
         }
     }
 
-    /// Replaces the default style, which is a field-sized `Style::button()`.
+    /// Replaces the default style, which is `Style::button()` with a width of
+    /// 280, a height of 44 and a padding of 10. Nothing is merged: start from
+    /// `Style::button()` and repeat the padding and height to keep that look.
     pub fn style(mut self, style: Style) -> Self {
         self.style = Some(style);
         self

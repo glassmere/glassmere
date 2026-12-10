@@ -1570,13 +1570,18 @@ fn in_right_to_left_text_the_minimum_is_at_the_right_and_the_arrows_follow_the_s
 }
 
 #[test]
-#[cfg_attr(debug_assertions, should_panic(expected = "range_slider requires"))]
+#[cfg_attr(
+    debug_assertions,
+    should_panic(
+        expected = "range_slider requires finite ordered bounds and a positive step (min 0, max 10, step 0)"
+    )
+)]
 fn a_range_slider_without_a_step_is_misuse() {
     let mut context = Context::new();
     frame_at(&mut context, 0, |ui| {
         ui.range_slider("Price", 1.0..=2.0, 0.0..=10.0, 0.0, |_| ());
     });
-    assert!(misuse_reported(&context, "range_slider requires"));
+    assert!(misuse_reported(&context, "(min 0, max 10, step 0)"));
 }
 
 #[test]
@@ -1590,13 +1595,28 @@ fn a_range_slider_over_an_empty_range_is_misuse() {
 }
 
 #[test]
-#[cfg_attr(debug_assertions, should_panic(expected = "slider requires"))]
+#[cfg_attr(
+    debug_assertions,
+    should_panic(
+        expected = "slider requires finite ordered bounds and a positive step (min 1, max 1, step 0.1)"
+    )
+)]
 fn a_slider_over_an_empty_range_is_misuse() {
     let mut context = Context::new();
     frame_at(&mut context, 0, |ui| {
         ui.slider("Volume", 0.0, 1.0..=1.0, 0.1, |_| ());
     });
-    assert!(misuse_reported(&context, "slider requires"));
+    assert!(misuse_reported(&context, "(min 1, max 1, step 0.1)"));
+}
+
+#[test]
+#[cfg_attr(debug_assertions, should_panic(expected = "(min NaN, max 10, step 1)"))]
+fn a_slider_with_a_nan_bound_names_it_in_the_misuse() {
+    let mut context = Context::new();
+    frame_at(&mut context, 0, |ui| {
+        ui.slider("Volume", 0.0, f64::NAN..=10.0, 1.0, |_| ());
+    });
+    assert!(misuse_reported(&context, "(min NaN, max 10, step 1)"));
 }
 
 const ORDER: &str = "Order 4711 shipped";

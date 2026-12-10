@@ -114,17 +114,25 @@ impl App for Notes {
             .gap(16.0);
         ui.column(page, |ui| {
             ui.label(Label::new("Notes").style(title));
-            ui.row(Style::default().gap(8.0), |ui| {
-                ui.text_input(
-                    TextInput::new("New note")
-                        .placeholder("Write something")
-                        .style(Style::default().flex(1.0).height(Length::Px(44.0)))
-                        .on_submit(Msg::Add),
-                    &self.draft,
-                    Msg::Draft,
-                );
-                ui.button(Button::new("Add").on_click(Msg::Add));
-            });
+            ui.row(
+                Style::default().width(Length::Percent(1.0)).gap(8.0),
+                |ui| {
+                    ui.text_input(
+                        TextInput::new("New note")
+                            .placeholder("Write something")
+                            .style(
+                                Style::button()
+                                    .flex(1.0)
+                                    .height(Length::Px(44.0))
+                                    .padding(10.0),
+                            )
+                            .on_submit(Msg::Add),
+                        &self.draft,
+                        Msg::Draft,
+                    );
+                    ui.button(Button::new("Add").on_click(Msg::Add));
+                },
+            );
             ui.scroll(Style::default().flex(1.0).gap(4.0), |ui| {
                 for note in &self.notes {
                     let id = note.id;

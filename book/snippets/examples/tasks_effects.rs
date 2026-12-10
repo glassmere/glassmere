@@ -100,19 +100,27 @@ impl App for Tasks {
             .padding(24.0)
             .gap(16.0);
         ui.column(page, |ui| {
-            ui.row(Style::default().gap(8.0), |ui| {
-                ui.text_input(
-                    TextInput::new("New task")
-                        .style(Style::default().flex(1.0).height(Length::Px(44.0)))
-                        .on_submit(Msg::Add),
-                    &self.draft,
-                    Msg::Draft,
-                );
-                ui.button(Button::new("Add").on_click(Msg::Add));
-                // A button that cannot be pressed while the job runs.
-                let label = if self.saving { "Saving…" } else { "Save" };
-                ui.button(Button::new(label).enabled(!self.saving).on_click(Msg::Save));
-            });
+            ui.row(
+                Style::default().width(Length::Percent(1.0)).gap(8.0),
+                |ui| {
+                    ui.text_input(
+                        TextInput::new("New task")
+                            .style(
+                                Style::button()
+                                    .flex(1.0)
+                                    .height(Length::Px(44.0))
+                                    .padding(10.0),
+                            )
+                            .on_submit(Msg::Add),
+                        &self.draft,
+                        Msg::Draft,
+                    );
+                    ui.button(Button::new("Add").on_click(Msg::Add));
+                    // A button that cannot be pressed while the job runs.
+                    let label = if self.saving { "Saving…" } else { "Save" };
+                    ui.button(Button::new(label).enabled(!self.saving).on_click(Msg::Save));
+                },
+            );
             ui.scroll(Style::default().flex(1.0).gap(4.0), |ui| {
                 for task in &self.tasks {
                     let id = task.id;

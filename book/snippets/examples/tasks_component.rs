@@ -35,17 +35,25 @@ impl Component for Composer {
     }
 
     fn view(&self, ui: &mut Ui<'_, ComposerMsg>) {
-        ui.row(Style::default().gap(8.0), |ui| {
-            ui.text_input(
-                TextInput::new("New task")
-                    .placeholder("What needs doing?")
-                    .style(Style::default().flex(1.0).height(Length::Px(44.0)))
-                    .on_submit(ComposerMsg::Submit),
-                &self.draft,
-                ComposerMsg::Draft,
-            );
-            ui.button(Button::new("Add").on_click(ComposerMsg::Submit));
-        });
+        ui.row(
+            Style::default().width(Length::Percent(1.0)).gap(8.0),
+            |ui| {
+                ui.text_input(
+                    TextInput::new("New task")
+                        .placeholder("What needs doing?")
+                        .style(
+                            Style::button()
+                                .flex(1.0)
+                                .height(Length::Px(44.0))
+                                .padding(10.0),
+                        )
+                        .on_submit(ComposerMsg::Submit),
+                    &self.draft,
+                    ComposerMsg::Draft,
+                );
+                ui.button(Button::new("Add").on_click(ComposerMsg::Submit));
+            },
+        );
     }
 }
 // ANCHOR_END: component

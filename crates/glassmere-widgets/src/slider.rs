@@ -3,7 +3,6 @@
 //! slider are sliders too, each with the whole track as its span. The
 //! kernel maps a press or a key to a number; the slider keeps it in range.
 
-use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
@@ -126,7 +125,9 @@ pub(crate) fn slider_with<'a, M: 'static>(
 ) -> Response<'a> {
     let (min, max) = (*range.start(), *range.end());
     if !(min.is_finite() && max.is_finite() && min < max && step.is_finite() && step > 0.0) {
-        ui.misuse("slider requires finite ordered bounds and a positive step".to_owned());
+        ui.misuse(format!(
+            "slider requires finite ordered bounds and a positive step (min {min}, max {max}, step {step})"
+        ));
         return Response::default();
     }
     let slider = slider.into();
@@ -165,7 +166,9 @@ pub(crate) fn range_slider<'a, M: 'static>(
 ) -> Response<'a> {
     let (min, max) = (*range.start(), *range.end());
     if !(min.is_finite() && max.is_finite() && min < max && step.is_finite() && step > 0.0) {
-        ui.misuse("range_slider requires finite ordered bounds and a positive step".to_owned());
+        ui.misuse(format!(
+            "range_slider requires finite ordered bounds and a positive step (min {min}, max {max}, step {step})"
+        ));
         return Response::default();
     }
     let slider = slider.into();
