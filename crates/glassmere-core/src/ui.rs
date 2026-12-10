@@ -437,6 +437,15 @@ pub(crate) const ICON: f32 = 16.0;
 pub(crate) const ICON_LEAD: f32 = ICON + 8.0;
 
 impl Kind {
+    /// Whether the node is a field: a text field, text area, rich editor or
+    /// combo box, which is outlined at rest and greyed out while disabled.
+    pub(crate) fn is_field(self) -> bool {
+        matches!(
+            self,
+            Self::TextInput | Self::TextArea | Self::RichEditor | Self::ComboBox
+        )
+    }
+
     /// Whether the node only holds others, so its box is laid out by its
     /// padding and border alone: what `Style::padding_sides` and
     /// `Style::border_sides` apply to. The rest draw their own content at the

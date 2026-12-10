@@ -678,12 +678,12 @@ fn a_node_is_cached_until_its_paint_is_invalidated_and_not_while_its_old_chunk_w
 /// and a node that is clipped away is not painted, so it caches nothing and
 /// neither do the nodes in it: 20 of the form's 35 nodes cache a chunk.
 const RECORDED_CACHES: [(usize, usize); 7] = [
-    (20, 170),
+    (20, 172),
     (20, 0),
-    (16, 61),
-    (20, 170),
+    (16, 62),
+    (20, 172),
     (4, 10),
-    (20, 170),
+    (20, 172),
     (0, 0),
 ];
 

@@ -308,11 +308,12 @@ impl Context {
         scene: &mut Scene,
     ) {
         let node = &self.nodes[&id];
+        let ink = node.ink(shown);
         if node.kind == Kind::TextArea {
-            self.paint_text_area(id, scene);
+            self.paint_text_area(id, ink, scene);
         }
         if node.kind == Kind::RichEditor {
-            self.paint_rich_editor(id, scene);
+            self.paint_rich_editor(id, ink, scene);
         }
         if self.pointer.drag.as_ref().is_some_and(|drag| drag.active && (drag.over == Some(id) || (self.focus.current == Some(id) && matches!(node.control, Control::DropTarget { accepts, .. } if accepts == drag.payload.kind())))) {
             for rect in [Rect { height: 2.0, ..node.bounds }, Rect { y: node.bounds.y + node.bounds.height - 2.0, height: 2.0, ..node.bounds }] {
@@ -326,7 +327,7 @@ impl Context {
                 y: content.y,
             };
             scene.primitives.push(Primitive::PushClip(content));
-            if !editor.composing() {
+            if node.enabled && !editor.composing() {
                 let range = editor.shown_range(editor.selection.range());
                 for rect in selection_boxes(&editor.geometry, range) {
                     scene.primitives.push(Primitive::Quad {
@@ -362,10 +363,10 @@ impl Context {
                     wrap: TextWrap::None,
                     ..node.text_style()
                 },
-                color: if display.is_empty() || !node.enabled {
+                color: if node.enabled && display.is_empty() {
                     self.config.theme.text_muted
                 } else {
-                    node.resolved.foreground
+                    ink
                 },
             });
             if let Some(range) = editor.composition_range() {

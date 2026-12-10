@@ -38,6 +38,8 @@ impl Context {
                     None => theme.control_hover,
                 });
             }
+        } else if node.kind.is_field() && !node.enabled {
+            background = Some(theme.control_disabled);
         }
         if node.kind == Kind::Link && node.style.foreground.is_none() && node.enabled {
             foreground = theme.accent;

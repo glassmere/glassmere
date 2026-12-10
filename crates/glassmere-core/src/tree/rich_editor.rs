@@ -818,7 +818,7 @@ impl Context {
         }
     }
 
-    pub(super) fn paint_rich_editor(&self, id: NodeId, scene: &mut Scene) {
+    pub(super) fn paint_rich_editor(&self, id: NodeId, ink: Color, scene: &mut Scene) {
         let node = &self.nodes[&id];
         let (
             Control::RichEditor {
@@ -833,9 +833,11 @@ impl Context {
             return;
         };
         let theme = &self.config.theme;
-        let focused = self.focus.current == Some(id);
+        // A disabled editor shows no caret or selection of a live one.
+        let focused = self.focus.current == Some(id) && node.enabled;
         let area = node.content_box();
         let base = editor_style(node);
+        let marks = Marks::new(theme, node.enabled, ink);
         let (start, end) = (*anchor.min(cursor), *anchor.max(cursor));
         scene.primitives.push(Primitive::PushClip(area));
         for (index, layout) in state.layouts.iter().enumerate() {
@@ -849,8 +851,8 @@ impl Context {
                 x: area.x + layout.left,
                 y: top,
             };
-            self.paint_block_marker(scene, layout, &style, base.rtl, area, top);
-            if start != end && index >= start.block && index <= end.block {
+            Self::paint_block_marker(&marks, scene, layout, &style, base.rtl, area, top);
+            if node.enabled && start != end && index >= start.block && index <= end.block {
                 self.paint_block_selection(scene, layout, index, (start, end), origin, focused);
             }
             for rule in layout.view.rules.iter().filter(|rule| rule.code) {
@@ -858,7 +860,7 @@ impl Context {
                 for rect in line_boxes(&layout.geometry, range) {
                     scene.primitives.push(Primitive::Quad {
                         rect: rect.translated(origin),
-                        color: theme.track,
+                        color: marks.code,
                         radius: 3.0,
                     });
                 }
@@ -873,10 +875,10 @@ impl Context {
                     },
                     spans: layout.view.spans.clone(),
                     style: style.clone(),
-                    color: node.resolved.foreground,
+                    color: ink,
                 });
             }
-            self.paint_block_rules(scene, layout, origin, node.resolved.foreground);
+            self.paint_block_rules(scene, layout, origin, ink);
         }
         if focused && let Some(caret) = state.caret {
             scene.primitives.push(Primitive::Quad {
@@ -901,7 +903,7 @@ impl Context {
     /// What stands beside a block: the panel behind code, the bar beside a quote, or
     /// the bullet or number of a list item.
     fn paint_block_marker(
-        &self,
+        marks: &Marks,
         scene: &mut Scene,
         layout: &BlockLayout,
         style: &TextStyle,
@@ -909,7 +911,6 @@ impl Context {
         area: Rect,
         top: f32,
     ) {
-        let theme = &self.config.theme;
         let kind = layout.view.kind;
         match kind {
             BlockKind::Code => scene.primitives.push(Primitive::Quad {
@@ -919,7 +920,7 @@ impl Context {
                     width: area.width,
                     height: layout.height + 8.0,
                 },
-                color: theme.track,
+                color: marks.code,
                 radius: 6.0,
             }),
             BlockKind::Quote => scene.primitives.push(Primitive::Quad {
@@ -933,7 +934,7 @@ impl Context {
                     width: 3.0,
                     height: layout.height,
                 },
-                color: theme.accent,
+                color: marks.quote,
                 radius: 1.5,
             }),
             BlockKind::Bullet | BlockKind::Numbered => {
@@ -958,7 +959,7 @@ impl Context {
                         rtl: false,
                         ..style.clone()
                     },
-                    color: theme.text_muted,
+                    color: marks.bullet,
                 });
             }
             _ => {}
@@ -1051,6 +1052,33 @@ impl Context {
         }
         if let Some((at, len)) = layout.preedit {
             rule(at..at + len, 0.92, theme.text);
+        }
+    }
+}
+
+/// The colours of what stands behind and beside the blocks of an editor. A
+/// disabled editor's are washed out like its text: the code panel in `track`
+/// would hide the dimmed text on it.
+struct Marks {
+    code: Color,
+    quote: Color,
+    bullet: Color,
+}
+
+impl Marks {
+    fn new(theme: &crate::Theme, enabled: bool, ink: Color) -> Self {
+        if enabled {
+            Self {
+                code: theme.track,
+                quote: theme.accent,
+                bullet: theme.text_muted,
+            }
+        } else {
+            Self {
+                code: crate::animation::lerp_color(theme.track, theme.control_disabled, 0.85),
+                quote: ink,
+                bullet: ink,
+            }
         }
     }
 }

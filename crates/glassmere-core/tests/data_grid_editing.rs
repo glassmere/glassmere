@@ -397,8 +397,10 @@ fn a_refused_edit_is_painted_in_the_themes_danger_and_can_be_read() {
         let caret = primitives
             .iter()
             .find_map(|primitive| match primitive {
+                // Not the bars of the field's edge, which are as tall as it is.
                 Primitive::Quad { rect, color, .. }
                     if rect.width < 4.0
+                        && rect.height < bounds.height
                         && bounds.contains(Point {
                             x: rect.x,
                             y: rect.y,

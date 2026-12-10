@@ -361,28 +361,24 @@ impl Context {
                 0.0,
                 scene,
             );
-        } else if self.config.high_contrast
-            && node.style.border_color.is_none()
-            && matches!(
-                node.kind,
-                Kind::Button
-                    | Kind::TextInput
-                    | Kind::TextArea
-                    | Kind::RichEditor
-                    | Kind::ComboBox
-                    | Kind::MenuButton
-            )
+        } else if node.style.border_color.is_none()
+            && (node.kind.is_field()
+                || (self.config.high_contrast
+                    && matches!(node.kind, Kind::Button | Kind::MenuButton)))
         {
             // Over the edge of the padding, as a popup's: a control with no
-            // border of its own is set apart from the window by its edge.
-            stroke_inside(
-                node.bounds,
-                radius,
-                2.0,
-                self.config.theme.track,
-                0.0,
-                scene,
-            );
+            // border of its own is set apart from the window by its edge. A
+            // field has one at rest too, where its fill is 1.15:1 on the
+            // light window; the focus ring and an error outline cover it.
+            let theme = &self.config.theme;
+            // A disabled field's edge is half way to its fill.
+            let color = if node.enabled || !node.kind.is_field() {
+                theme.track
+            } else {
+                crate::animation::lerp_color(theme.track, theme.control_disabled, 0.5)
+            };
+            let width = if self.config.high_contrast { 2.0 } else { 1.0 };
+            stroke_inside(node.bounds, radius, width, color, 0.0, scene);
         }
     }
 

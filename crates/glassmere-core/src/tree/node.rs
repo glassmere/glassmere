@@ -166,6 +166,16 @@ impl Node {
         self.resolved.text_style(self.style.wrap)
     }
 
+    /// The colour an editor's text is drawn in: a disabled editor's is a
+    /// disabled button's.
+    pub(super) fn ink(&self, shown: crate::animation::Shown) -> Color {
+        if self.enabled {
+            self.resolved.foreground
+        } else {
+            shown.foreground
+        }
+    }
+
     /// Whether the node draws something that moves while it is on screen.
     pub(super) fn busy(&self) -> bool {
         matches!(&self.control, Control::Widget(widget) if widget.busy())
