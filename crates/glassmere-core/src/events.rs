@@ -66,8 +66,8 @@ pub enum UiEvent {
     Key {
         /// The key that was pressed.
         key: Key,
-        /// Whether Shift was held.
-        shift: bool,
+        /// The modifiers held.
+        modifiers: Modifiers,
     },
     /// Text typed while focus is inside the area, in a text field or not, or
     /// pasted into one. Other edits of the text (a deletion, a caret move) and

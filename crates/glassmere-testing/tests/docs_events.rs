@@ -201,7 +201,10 @@ fn keys_reach_an_area_only_while_the_focus_is_inside_it() {
         inner(&ui),
         [UiEvent::Key {
             key: Key::ArrowDown,
-            shift: true
+            modifiers: Modifiers {
+                shift: true,
+                ..Modifiers::default()
+            },
         }]
     );
 }
@@ -242,15 +245,15 @@ fn a_capturing_area_that_consumes_keeps_keys_from_the_widgets_but_not_tab_or_esc
         [
             UiEvent::Key {
                 key: Key::Enter,
-                shift: false
+                modifiers: Modifiers::default(),
             },
             UiEvent::Key {
                 key: Key::Tab,
-                shift: false
+                modifiers: Modifiers::default(),
             },
             UiEvent::Key {
                 key: Key::Escape,
-                shift: false
+                modifiers: Modifiers::default(),
             },
         ]
     );

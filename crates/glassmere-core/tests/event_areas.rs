@@ -179,7 +179,10 @@ fn keys_and_text_follow_the_focus_and_scrolling_follows_the_pointer() {
     assert_eq!(driven.state().typed, "x", "the field still got it");
     assert!(driven.state().outer.contains(&UiEvent::Key {
         key: Key::ArrowDown,
-        shift: true
+        modifiers: Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        },
     }));
     assert!(driven.state().outer.contains(&UiEvent::Text("x".into())));
     assert!(driven.state().outer.contains(&UiEvent::Scroll {
@@ -187,6 +190,160 @@ fn keys_and_text_follow_the_focus_and_scrolling_follows_the_pointer() {
         delta_y: 12.0,
         modifiers: Modifiers::default(),
     }));
+}
+
+#[test]
+fn a_key_reaches_an_area_with_the_modifiers_it_was_sent_with() {
+    let mut driven = Driven::new(
+        ROOT,
+        Seen {
+            outer_area: EventArea::all(),
+            ..Seen::default()
+        },
+        page,
+    );
+    let field = driven.context.find(&["outer", "inner", "field"]).unwrap();
+    driven.context.action(field, glassmere_core::Action::Focus);
+    let key_down = |modifiers| Event::KeyDown {
+        key: Key::ArrowDown,
+        modifiers,
+        repeat: false,
+    };
+    let held = [
+        Modifiers {
+            control: true,
+            ..Modifiers::default()
+        },
+        Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        },
+        Modifiers {
+            alt: true,
+            ..Modifiers::default()
+        },
+        Modifiers {
+            super_key: true,
+            ..Modifiers::default()
+        },
+        Modifiers {
+            control: true,
+            alt: true,
+            shift: true,
+            super_key: true,
+        },
+        Modifiers::default(),
+    ];
+    for modifiers in held {
+        driven.context.event(key_down(modifiers));
+    }
+    driven.frame();
+    let expected: Vec<UiEvent> = held
+        .into_iter()
+        .map(|modifiers| UiEvent::Key {
+            key: Key::ArrowDown,
+            modifiers,
+        })
+        .collect();
+    assert_eq!(driven.state().outer, expected);
+}
+
+#[test]
+fn tab_stays_with_the_widgets_whatever_the_modifiers() {
+    let ctrl_alt = Modifiers {
+        control: true,
+        alt: true,
+        ..Modifiers::default()
+    };
+    let shift = Modifiers {
+        shift: true,
+        ..Modifiers::default()
+    };
+    for modifiers in [ctrl_alt, shift] {
+        let mut driven = Driven::new(
+            ROOT,
+            Seen {
+                outer_area: EventArea::all().capturing().consuming(),
+                ..Seen::default()
+            },
+            page,
+        );
+        let field = driven.context.find(&["outer", "inner", "field"]).unwrap();
+        driven.context.action(field, glassmere_core::Action::Focus);
+        driven.context.event(Event::KeyDown {
+            key: Key::Tab,
+            modifiers,
+            repeat: false,
+        });
+        driven.frame();
+        assert_ne!(
+            driven.context.focused(),
+            Some(field),
+            "a consuming area kept Tab from moving the focus"
+        );
+        assert_eq!(
+            driven.state().outer,
+            [UiEvent::Key {
+                key: Key::Tab,
+                modifiers
+            }],
+            "and the area still heard Tab as sent"
+        );
+    }
+}
+
+#[test]
+fn escape_stays_with_the_widgets_whatever_the_modifiers() {
+    let ctrl = Modifiers {
+        control: true,
+        ..Modifiers::default()
+    };
+    for modifiers in [ctrl, Modifiers::default()] {
+        // Space presses the focused button before the area consumes anything.
+        let mut driven = Driven::new(
+            ROOT,
+            Seen {
+                outer_area: EventArea::all().capturing(),
+                ..Seen::default()
+            },
+            page,
+        );
+        let button = driven.context.find(&["outer", "inner", "press"]).unwrap();
+        driven.context.action(button, glassmere_core::Action::Focus);
+        driven.context.event(Event::KeyDown {
+            key: Key::Space,
+            modifiers: Modifiers::default(),
+            repeat: false,
+        });
+        // Escape reaches the widgets although the area consumes keys: they
+        // drop the press, so the release below clicks nothing.
+        driven.state_mut().outer_area = EventArea::all().capturing().consuming();
+        driven.frame();
+        driven.context.event(Event::KeyDown {
+            key: Key::Escape,
+            modifiers,
+            repeat: false,
+        });
+        driven.state_mut().outer_area = EventArea::all().capturing();
+        driven.frame();
+        driven.context.event(Event::KeyUp(Key::Space));
+        driven.frame();
+        assert_eq!(driven.state().clicks, 0, "Escape did not cancel the press");
+        // And the area still heard it as sent.
+        assert_eq!(
+            driven.state().outer,
+            [
+                UiEvent::Key {
+                    key: Key::Space,
+                    modifiers: Modifiers::default()
+                },
+                UiEvent::Key {
+                    key: Key::Escape,
+                    modifiers
+                },
+            ]
+        );
+    }
 }
 
 #[test]
