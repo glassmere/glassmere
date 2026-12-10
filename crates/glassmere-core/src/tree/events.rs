@@ -231,7 +231,7 @@ impl Context {
             Event::KeyDown { key, modifiers, .. } => (
                 Some(crate::UiEvent::Key {
                     key: *key,
-                    shift: modifiers.shift,
+                    modifiers: *modifiers,
                 }),
                 self.focus.current,
             ),

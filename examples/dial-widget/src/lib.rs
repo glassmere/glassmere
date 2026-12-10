@@ -132,8 +132,8 @@ impl Dial {
             // Assistive technology sets the number, or steps it, in the
             // scale the semantics declare: percent.
             UiEvent::SetNumber(number) => self.set_value(number / 100.0),
-            UiEvent::Key { key, shift } => {
-                let step = if *shift { STEP / 5.0 } else { STEP };
+            UiEvent::Key { key, modifiers } => {
+                let step = if modifiers.shift { STEP / 5.0 } else { STEP };
                 match key {
                     Key::ArrowUp | Key::ArrowRight => self.set_value(self.value + step),
                     Key::ArrowDown | Key::ArrowLeft => self.set_value(self.value - step),

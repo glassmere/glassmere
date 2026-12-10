@@ -246,6 +246,22 @@ fn key_down(event: &Event) -> (Event, bool) {
 }
 // ANCHOR_END: key_down
 
+// ANCHOR: ui_event_key
+fn ui_event_key(event: &UiEvent) -> (UiEvent, bool) {
+    // 0.1.9: UiEvent::Key { key: Key::Tab, shift: true }
+    let heard = UiEvent::Key {
+        key: Key::Tab,
+        modifiers: Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        },
+    };
+    // 0.1.9: UiEvent::Key { shift, .. } => *shift
+    let shifted = matches!(event, UiEvent::Key { modifiers, .. } if modifiers.shift);
+    (heard, shifted)
+}
+// ANCHOR_END: ui_event_key
+
 // ANCHOR: kernel_widget
 #[derive(Clone, Debug, PartialEq)]
 struct Meter;
@@ -382,6 +398,14 @@ fn the_snippets_do_what_the_guide_says() {
             .to_string(),
         "This grid is read-only."
     );
+
+    let plain = UiEvent::Key {
+        key: Key::Tab,
+        modifiers: Modifiers::default(),
+    };
+    let (heard, shifted) = ui_event_key(&plain);
+    assert!(!shifted);
+    assert!(ui_event_key(&heard).1);
 
     assert_eq!(inspector_model(&mut InspectorModel::default()), 0);
 

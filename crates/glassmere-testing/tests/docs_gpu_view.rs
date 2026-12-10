@@ -430,7 +430,10 @@ fn keys_and_text_need_keyboard_and_a_handler() {
         [
             UiEvent::Key {
                 key: Key::ArrowDown,
-                shift: true
+                modifiers: Modifiers {
+                    shift: true,
+                    ..Modifiers::default()
+                },
             },
             UiEvent::Text("x".into()),
             UiEvent::Text("y".into()),

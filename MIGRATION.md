@@ -33,6 +33,7 @@ Then `cargo check` and look the compiler's message up in this table.
 | `this method takes 1 argument but 9 arguments were supplied` on `render_cached` | [14](#14-render_cached-takes-a-renderframe) |
 | `no field export_path on type InspectorModel`, or `field nodes of struct InspectorModel is private` | [15](#15-the-inspectors-model-keeps-its-node-list-private) |
 | ``variant `Event::KeyDown` has no field named `shift` ``, ``variant `KeyDown` does not have a field named `shift` ``, or ``missing field `modifiers` in initializer of `Event` `` on a `KeyDown` | [16](#16-keydown-carries-the-modifiers) |
+| ``variant `UiEvent::Key` has no field named `shift` ``, ``variant `glassmere::UiEvent::Key` does not have a field named `shift` ``, ``missing field `modifiers` in initializer of `UiEvent` ``, or ``pattern does not mention field `modifiers` `` on a `UiEvent::Key` | [16](#16-keydown-carries-the-modifiers) |
 | ``no variant, associated function, or constant named `Progress` found for enum `Kind` `` (or `Spinner`, `Checkbox`, `Calendar`, `Switch`, `Radio`, `Disclosure`, `DockHandle`) | [17](#17-the-hidden-kernel-and-the-built-in-widgets-on-kindwidget) |
 | Nothing: a test or a screenshot differs | [7](#7-behaviour-that-changed-without-an-error) |
 
@@ -385,7 +386,7 @@ model.export = Some(ExportStatus::Failed("disk full".into()));
 
 ## 16. `KeyDown` carries the modifiers
 
-`Event::KeyDown` has a `modifiers: Modifiers` where it had `shift: bool`, so a key press says whether Ctrl, Alt and the super key are held as well as Shift, as the pointer events do ([section 12](#12-pointer-events-carry-the-button-and-the-modifiers)). A host or a test that builds the event names it, and a `match` that read `shift` reads `modifiers.shift`. `UiEvent::Key`, which an event area or a widget of your own hears, still carries `shift` alone, and `Harness::press` and `press_shift` are as they were.
+`Event::KeyDown` has a `modifiers: Modifiers` where it had `shift: bool`, so a key press says whether Ctrl, Alt and the super key are held as well as Shift, as the pointer events do ([section 12](#12-pointer-events-carry-the-button-and-the-modifiers)). A host or a test that builds the event names it, and a `match` that read `shift` reads `modifiers.shift`. `Harness::press` and `press_shift` are as they were.
 
 ```rust
 // 0.1.9: Event::KeyDown { key: Key::Tab, shift: true, repeat: false }
@@ -399,6 +400,21 @@ let sent = Event::KeyDown {
 };
 // 0.1.9: Event::KeyDown { shift, .. } => *shift
 let shifted = matches!(event, Event::KeyDown { modifiers, .. } if modifiers.shift);
+```
+
+`UiEvent::Key`, which an event area or a widget of your own hears, has the same change: a `modifiers: Modifiers` where it had `shift: bool`, so it says whether Ctrl, Alt and the super key are held as well as Shift. The compiler says ``variant `glassmere::UiEvent::Key` does not have a field named `shift` `` and ``pattern does not mention field `modifiers` `` on a pattern, and ``variant `UiEvent::Key` has no field named `shift` `` and ``missing field `modifiers` in initializer of `UiEvent` `` on a value; a test that builds the event is where you meet them. A `match` that read `shift` reads `modifiers.shift`.
+
+```rust
+// 0.1.9: UiEvent::Key { key: Key::Tab, shift: true }
+let heard = UiEvent::Key {
+    key: Key::Tab,
+    modifiers: Modifiers {
+        shift: true,
+        ..Modifiers::default()
+    },
+};
+// 0.1.9: UiEvent::Key { shift, .. } => *shift
+let shifted = matches!(event, UiEvent::Key { modifiers, .. } if modifiers.shift);
 ```
 
 ## 17. The hidden kernel and the built-in widgets on `Kind::Widget`

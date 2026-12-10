@@ -2078,7 +2078,7 @@ glassmere-core   variant TrackSize::Fr(f32)
 glassmere-core   variant TrackSize::Percent(f32)
 glassmere-core   variant TrackSize::Px(f32)
 glassmere-core   variant UiEvent::Activate
-glassmere-core   variant UiEvent::Key { key: Key, shift: bool }
+glassmere-core   variant UiEvent::Key { key: Key, modifiers: Modifiers }
 glassmere-core   variant UiEvent::PointerDown { position: Point, button: PointerButton, modifiers: Modifiers }
 glassmere-core   variant UiEvent::PointerMoved { position: Point, modifiers: Modifiers }
 glassmere-core   variant UiEvent::PointerUp { position: Point, button: PointerButton, modifiers: Modifiers }
