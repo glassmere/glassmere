@@ -73,8 +73,10 @@ impl<M: 'static> Ui<'_, M> {
     /// Everything the window can do, filtered by what is typed. The
     /// application owns whether it is open and the query. Commands are shown
     /// with the shortcut the user would press, and a disabled one cannot be
-    /// chosen. The palette declares no commands of its own, so it never takes
-    /// a shortcut from the window.
+    /// chosen. The palette is a modal dialog that declares no commands of its
+    /// own, so while it is open no shortcut or menu pick of the window does
+    /// anything, the one that opened it included: it is closed by Escape or a
+    /// click on the scrim.
     ///
     /// Escape or a scrim click sends `palette`'s `on_open(false)`; typing sends
     /// its `on_query(text)`; Enter or a click on a row sends its
@@ -218,7 +220,7 @@ impl<M: 'static> Ui<'_, M> {
     /// menu they are in to any depth. Choosing a command activates it,
     /// exactly as in [`Ui::menu_bar`]: through the command the view declared,
     /// with [`Ui::command_button`]. A command that is disabled cannot be
-    /// chosen.
+    /// chosen, and in a modal dialog neither can one declared outside it.
     #[track_caller]
     pub fn command_context_menu(
         &mut self,

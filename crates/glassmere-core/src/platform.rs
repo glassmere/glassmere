@@ -156,7 +156,9 @@ impl Notification {
 #[non_exhaustive]
 pub enum MenuEntry {
     /// A command that can be chosen. Choosing it sends `Event::Command` with
-    /// the command's id; the item is disabled when the command is.
+    /// the command's id; the item is disabled when the command is. While a
+    /// modal dialog is open it does nothing unless the dialog declares the
+    /// command.
     Command(Command),
     /// A rule between groups of items; it cannot be chosen.
     Separator,

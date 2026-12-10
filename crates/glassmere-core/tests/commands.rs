@@ -1,11 +1,12 @@
 mod support;
 
 use glassmere_core::{
-    Action, Command, CommandPalette, Context, DialogOptions, Event, FocusScope, Key, Length,
-    MenuItem, Modifiers, MonospaceMeasurer, Shortcut, ShortcutKey, Style, Ui,
+    Action, Command, CommandPalette, Context, DialogOptions, Event, FocusScope, Key, Length, Menu,
+    MenuEntry, MenuItem, Modifiers, MonospaceMeasurer, PopoverOptions, Shortcut, ShortcutKey,
+    Style, Ui,
 };
 use glassmere_scene::Size;
-use support::{Driven, act, on};
+use support::{Driven, act, key, on};
 
 const ROOT: Size = Size::new(600.0, 500.0);
 
@@ -438,6 +439,544 @@ fn a_dialog_and_the_window_may_bind_the_same_keys() {
     );
     driven.frame();
     assert_eq!(driven.state().fired, ["dialog"]);
+}
+
+/// What a command declared at each place reports: the window, a dialog that
+/// is modal or not, a popover and a menu opened from it, a dialog stacked
+/// over it (modal unless `plain`), and non-modal dialogs declared before and
+/// after it.
+#[derive(Default)]
+struct Behind {
+    dialog: bool,
+    modal: bool,
+    popover: bool,
+    second: bool,
+    plain: bool,
+    before: bool,
+    after: bool,
+    /// Whether the command a menu in the dialog picks is declared in the dialog.
+    menu_inside: bool,
+    fired: Vec<&'static str>,
+}
+
+fn behind_command(id: &'static str, key: char) -> Command {
+    Command::with_id(id, id, Some(Shortcut::primary(key)))
+}
+
+fn behind_page(state: &Behind, ui: &mut Ui<'_, Handler<Behind>>) {
+    let report = |id: &'static str| act(move |s: &mut Behind| s.fired.push(id));
+    ui.keyed("window", |ui| {
+        ui.command_button(&behind_command("window", 'n'), report("window"));
+    });
+    ui.dialog(
+        "before",
+        state.before,
+        DialogOptions::new("Before").modal(false),
+        on(|s: &mut Behind, open: bool| s.before = open),
+        |ui| {
+            ui.keyed("before", |ui| {
+                ui.command_button(&behind_command("before", 'b'), report("before"));
+            });
+        },
+    );
+    ui.dialog(
+        "first",
+        state.dialog,
+        DialogOptions::new("First").modal(state.modal),
+        on(|s: &mut Behind, open: bool| s.dialog = open),
+        |ui| {
+            ui.keyed("first", |ui| {
+                ui.command_button(&behind_command("first", 'd'), report("first"));
+            });
+            ui.keyed("more", |ui| {
+                ui.button("More");
+                ui.popover(
+                    state.popover,
+                    PopoverOptions::default(),
+                    on(|s: &mut Behind, open: bool| s.popover = open),
+                    |ui| {
+                        ui.keyed("popover", |ui| {
+                            ui.command_button(&behind_command("popover", 'p'), report("popover"));
+                        });
+                    },
+                );
+            });
+            ui.keyed("menu", |ui| {
+                let menu = Menu::new([MenuEntry::Command(behind_command("picked", 'k'))]);
+                ui.command_menu("Menu", &menu);
+            });
+            if state.menu_inside {
+                ui.keyed("picked", |ui| {
+                    ui.command_button(&behind_command("picked", 'k'), report("picked"));
+                });
+            }
+            ui.dialog(
+                "second",
+                state.second,
+                DialogOptions::new("Second").modal(!state.plain),
+                on(|s: &mut Behind, open: bool| s.second = open),
+                |ui| {
+                    ui.keyed("second", |ui| {
+                        ui.command_button(&behind_command("second", 'e'), report("second"));
+                    });
+                },
+            );
+        },
+    );
+    ui.dialog(
+        "after",
+        state.after,
+        DialogOptions::new("After").modal(false),
+        on(|s: &mut Behind, open: bool| s.after = open),
+        |ui| {
+            ui.keyed("after", |ui| {
+                ui.command_button(&behind_command("after", 'a'), report("after"));
+            });
+        },
+    );
+    if !state.menu_inside {
+        ui.keyed("picked", |ui| {
+            ui.command_button(&behind_command("picked", 'k'), report("picked"));
+        });
+    }
+}
+
+/// Offers `Ctrl+key` and the command `id`, and says which of them were taken.
+fn offered(driven: &mut Driven<Behind>, id: &str, key: char) -> (bool, bool) {
+    let by_shortcut = driven
+        .context
+        .event(Event::Shortcut(Shortcut::primary(key)));
+    driven.frame();
+    let by_id = driven.context.event(Event::Command(id.to_owned()));
+    driven.frame();
+    (by_shortcut, by_id)
+}
+
+fn behind(state: Behind) -> Driven<Behind> {
+    let mut driven = Driven::new(ROOT, state, behind_page);
+    driven.frame();
+    driven
+}
+
+#[test]
+fn a_modal_dialog_keeps_the_commands_outside_it_from_firing_until_it_closes() {
+    let mut driven = behind(Behind {
+        dialog: true,
+        modal: true,
+        ..Behind::default()
+    });
+    assert_eq!(offered(&mut driven, "window", 'n'), (false, false));
+    assert!(
+        driven.state().fired.is_empty(),
+        "{:?}",
+        driven.state().fired
+    );
+    // What the dialog declares works, by its keys and by its id.
+    assert_eq!(offered(&mut driven, "first", 'd'), (true, true));
+    assert_eq!(driven.state().fired, ["first", "first"]);
+
+    driven.state_mut().dialog = false;
+    driven.frame();
+    assert_eq!(offered(&mut driven, "window", 'n'), (true, true));
+    assert_eq!(driven.state().fired, ["first", "first", "window", "window"]);
+}
+
+#[test]
+fn a_dialog_that_is_not_modal_leaves_the_window_commands_alone() {
+    let mut driven = behind(Behind {
+        dialog: true,
+        modal: false,
+        ..Behind::default()
+    });
+    assert_eq!(offered(&mut driven, "window", 'n'), (true, true));
+    assert_eq!(driven.state().fired, ["window", "window"]);
+}
+
+#[test]
+fn only_the_top_modal_dialog_takes_commands() {
+    let mut driven = behind(Behind {
+        dialog: true,
+        modal: true,
+        second: true,
+        ..Behind::default()
+    });
+    assert_eq!(offered(&mut driven, "window", 'n'), (false, false));
+    assert_eq!(offered(&mut driven, "first", 'd'), (false, false));
+    assert!(
+        driven.state().fired.is_empty(),
+        "{:?}",
+        driven.state().fired
+    );
+    assert_eq!(offered(&mut driven, "second", 'e'), (true, true));
+    assert_eq!(driven.state().fired, ["second", "second"]);
+
+    // With the top one closed, the one under it is the modal again.
+    driven.state_mut().second = false;
+    driven.frame();
+    assert_eq!(offered(&mut driven, "window", 'n'), (false, false));
+    assert_eq!(offered(&mut driven, "first", 'd'), (true, true));
+    assert_eq!(driven.state().fired, ["second", "second", "first", "first"]);
+}
+
+#[derive(Default)]
+struct Plain {
+    open: bool,
+    disabled: bool,
+    fired: Vec<&'static str>,
+}
+
+/// Window commands on Ctrl+N and Escape, and a modal, dismissible dialog that
+/// is declared under `ui.enabled(false, ..)` when `disabled`.
+/// Escape with no modifier held, as the winit host sends it.
+fn bare_escape() -> Shortcut {
+    Shortcut {
+        key: ShortcutKey::Named(Key::Escape),
+        control: false,
+        alt: false,
+        shift: false,
+        super_key: false,
+    }
+}
+
+fn plain_page(state: &Plain, ui: &mut Ui<'_, Handler<Plain>>) {
+    let report = |id: &'static str| act(move |s: &mut Plain| s.fired.push(id));
+    ui.keyed("new", |ui| {
+        ui.command_button(&behind_command("new", 'n'), report("new"));
+    });
+    ui.keyed("escape", |ui| {
+        ui.command_button(
+            &Command::with_id("esc", "Esc", Some(bare_escape())),
+            report("esc"),
+        );
+    });
+    ui.enabled(!state.disabled, |ui| {
+        ui.dialog(
+            "dialog",
+            state.open,
+            DialogOptions::new("Dialog"),
+            on(|s: &mut Plain, open: bool| s.open = open),
+            |ui| ui.label("Body"),
+        );
+    });
+}
+
+fn plain(disabled: bool) -> Driven<Plain> {
+    let state = Plain {
+        open: true,
+        disabled,
+        ..Plain::default()
+    };
+    let mut driven = Driven::new(ROOT, state, plain_page);
+    driven.frame();
+    driven.frame();
+    driven
+}
+
+#[test]
+fn a_modal_dialog_under_a_disabled_ancestor_still_holds_the_window_commands_back() {
+    let mut driven = plain(true);
+    // The pointer is blocked by the dialog, so the commands are too.
+    assert!(
+        !driven
+            .context
+            .event(Event::Shortcut(Shortcut::primary('n')))
+    );
+    assert!(!driven.context.event(Event::Command("new".to_owned())));
+    driven.frame();
+    assert!(
+        driven.state().fired.is_empty(),
+        "{:?}",
+        driven.state().fired
+    );
+}
+
+#[test]
+fn escape_closes_a_dismissible_modal_dialog_and_does_not_fire_a_window_command() {
+    let mut driven = plain(false);
+    // The chord is not taken by the window command beneath the dialog ...
+    driven.context.event(Event::Shortcut(bare_escape()));
+    driven.frame();
+    assert!(
+        driven.state().fired.is_empty(),
+        "{:?}",
+        driven.state().fired
+    );
+    // ... so the key press that follows reaches the dialog.
+    key(&mut driven.context, Key::Escape);
+    driven.frame();
+    assert!(!driven.state().open);
+    assert!(driven.state().fired.is_empty());
+}
+
+#[test]
+fn a_popover_opened_from_a_modal_dialog_takes_its_commands() {
+    let mut driven = behind(Behind {
+        dialog: true,
+        modal: true,
+        popover: true,
+        ..Behind::default()
+    });
+    assert_eq!(offered(&mut driven, "popover", 'p'), (true, true));
+    assert_eq!(offered(&mut driven, "window", 'n'), (false, false));
+    assert_eq!(driven.state().fired, ["popover", "popover"]);
+}
+
+#[test]
+fn a_menu_in_a_modal_dialog_picks_the_command_declared_in_the_dialog() {
+    let mut driven = behind(Behind {
+        dialog: true,
+        modal: true,
+        menu_inside: true,
+        ..Behind::default()
+    });
+    let menu = driven
+        .context
+        .find(&["$dialog:first", "$panel", "menu"])
+        .unwrap();
+    assert!(driven.context.action(menu, Action::Expand));
+    driven.frame();
+    // The keys of a menu are the menu's, whatever is under the dialog.
+    key(&mut driven.context, Key::Enter);
+    driven.frame();
+    driven.frame();
+    assert_eq!(driven.state().fired, ["picked"]);
+}
+
+#[test]
+fn a_menu_in_a_modal_dialog_cannot_pick_a_command_declared_outside_it() {
+    let mut driven = behind(Behind {
+        dialog: true,
+        modal: true,
+        ..Behind::default()
+    });
+    let menu = driven
+        .context
+        .find(&["$dialog:first", "$panel", "menu"])
+        .unwrap();
+    assert!(driven.context.action(menu, Action::Expand));
+    driven.frame();
+    key(&mut driven.context, Key::Enter);
+    driven.frame();
+    driven.frame();
+    assert!(
+        driven.state().fired.is_empty(),
+        "{:?}",
+        driven.state().fired
+    );
+}
+
+#[test]
+fn a_dialog_stacked_above_the_modal_takes_commands_and_one_below_it_does_not() {
+    let mut driven = behind(Behind {
+        dialog: true,
+        modal: true,
+        second: true,
+        plain: true,
+        before: true,
+        after: true,
+        ..Behind::default()
+    });
+    // The pointer reaches a layer above the modal, so its commands run: a
+    // dialog declared inside the modal, and one declared after it.
+    assert_eq!(offered(&mut driven, "second", 'e'), (true, true));
+    assert_eq!(offered(&mut driven, "after", 'a'), (true, true));
+    assert_eq!(offered(&mut driven, "first", 'd'), (true, true));
+    // What lies beneath it does not, a dialog declared before it included.
+    assert_eq!(offered(&mut driven, "before", 'b'), (false, false));
+    assert_eq!(offered(&mut driven, "window", 'n'), (false, false));
+    assert_eq!(
+        driven.state().fired,
+        ["second", "second", "after", "after", "first", "first"]
+    );
+}
+
+#[test]
+fn a_dialog_stacked_over_a_dialog_that_is_not_modal_blocks_nothing() {
+    let mut driven = behind(Behind {
+        dialog: true,
+        modal: false,
+        second: true,
+        plain: true,
+        ..Behind::default()
+    });
+    assert_eq!(offered(&mut driven, "window", 'n'), (true, true));
+    assert_eq!(offered(&mut driven, "second", 'e'), (true, true));
+}
+
+/// The window and a dialog with a text field, each with commands of a kind the
+/// rule must not confuse: one that works while editing, a scoped one, one that
+/// is disabled, and one id that both declare.
+#[derive(Default)]
+struct Edge {
+    dialog: bool,
+    text: String,
+    fired: Vec<&'static str>,
+}
+
+fn edge_page(state: &Edge, ui: &mut Ui<'_, Handler<Edge>>) {
+    let report = |id: &'static str| act(move |s: &mut Edge| s.fired.push(id));
+    let command =
+        |id: &'static str, key: char| Command::with_id(id, id, Some(Shortcut::primary(key)));
+    ui.keyed("undo", |ui| {
+        ui.command_button(&command("w.undo", 'z').while_editing(), report("w.undo"));
+    });
+    ui.keyed("scoped", |ui| {
+        ui.command_button(&command("w.scoped", 'q').scoped(), report("w.scoped"));
+    });
+    ui.keyed("same", |ui| {
+        ui.command_button(&command("same", 'm'), report("window-same"));
+    });
+    ui.keyed("open", |ui| {
+        ui.command_button(&Command::with_id("w.open", "Open", None), report("w.open"));
+    });
+    ui.keyed("menu", |ui| {
+        let menu = Menu::new([MenuEntry::Command(Command::with_id("w.open", "Open", None))]);
+        ui.command_menu("Menu", &menu);
+    });
+    ui.dialog(
+        "edit",
+        state.dialog,
+        DialogOptions::new("Edit"),
+        on(|s: &mut Edge, open: bool| s.dialog = open),
+        |ui| {
+            ui.keyed("field", |ui| {
+                ui.text_input("Name", &state.text, |text| {
+                    act(move |s: &mut Edge| s.text.clone_from(&text))
+                });
+            });
+            ui.keyed("yank", |ui| {
+                ui.command_button(&command("d.yank", 'y').while_editing(), report("d.yank"));
+            });
+            ui.keyed("scoped", |ui| {
+                ui.command_button(
+                    &command("d.scoped", 'q').scoped().while_editing(),
+                    report("d.scoped"),
+                );
+            });
+            ui.keyed("off", |ui| {
+                ui.command_button(&command("d.off", 'x').enabled(false), report("d.off"));
+            });
+            ui.keyed("same", |ui| {
+                ui.command_button(&command("same", 'm'), report("dialog-same"));
+            });
+        },
+    );
+}
+
+fn edge(dialog: bool) -> Driven<Edge> {
+    let mut driven = Driven::new(ROOT, Edge::default(), edge_page);
+    driven.frame();
+    driven.state_mut().dialog = dialog;
+    driven.frame();
+    driven.frame();
+    driven
+}
+
+#[test]
+fn a_field_in_a_modal_dialog_keeps_its_keys_from_a_window_command_that_works_while_editing() {
+    let mut driven = edge(true);
+    assert!(driven.context.accepts_text());
+    driven
+        .context
+        .event(Event::Shortcut(Shortcut::primary('z')));
+    driven.frame();
+    assert!(
+        driven.state().fired.is_empty(),
+        "{:?}",
+        driven.state().fired
+    );
+    // The dialog's own command that works while editing still does.
+    assert!(
+        driven
+            .context
+            .event(Event::Shortcut(Shortcut::primary('y')))
+    );
+    driven.frame();
+    assert_eq!(driven.state().fired, ["d.yank"]);
+}
+
+#[test]
+fn a_menu_opened_behind_a_modal_dialog_picks_nothing() {
+    let mut driven = edge(false);
+    let menu = driven.context.find(&["menu"]).unwrap();
+    assert!(driven.context.action(menu, Action::Expand));
+    driven.frame();
+    driven.state_mut().dialog = true;
+    driven.frame();
+    driven.frame();
+    key(&mut driven.context, Key::ArrowDown);
+    key(&mut driven.context, Key::Enter);
+    driven.frame();
+    driven.frame();
+    assert!(
+        driven.state().fired.is_empty(),
+        "{:?}",
+        driven.state().fired
+    );
+}
+
+#[test]
+fn scoped_disabled_and_repeated_commands_follow_the_same_rule() {
+    let mut driven = edge(true);
+    // Both bind Ctrl+Q; the focus is in the dialog, and only its command is a candidate.
+    assert!(
+        driven
+            .context
+            .event(Event::Shortcut(Shortcut::primary('q')))
+    );
+    driven.frame();
+    // A disabled command of the dialog stays disabled.
+    assert!(
+        !driven
+            .context
+            .event(Event::Shortcut(Shortcut::primary('x')))
+    );
+    assert!(!driven.context.event(Event::Command("d.off".to_owned())));
+    // One id declared in both places reaches the dialog's, and the window's again after.
+    assert!(driven.context.event(Event::Command("same".to_owned())));
+    driven.frame();
+    assert_eq!(driven.state().fired, ["d.scoped", "dialog-same"]);
+
+    driven.state_mut().dialog = false;
+    driven.frame();
+    assert!(driven.context.event(Event::Command("same".to_owned())));
+    driven.frame();
+    assert_eq!(driven.state().fired.last(), Some(&"window-same"));
+}
+
+fn toggled_palette_page(state: &Palette, ui: &mut Ui<'_, Handler<Palette>>) {
+    // It works while editing, as a toggle must with the palette's field focused.
+    let toggle =
+        Command::with_id("palette", "Palette", Some(Shortcut::primary('k'))).while_editing();
+    ui.keyed("toggle", |ui| {
+        ui.command_button(&toggle, act(|s: &mut Palette| s.open = !s.open));
+    });
+    palette_page(state, ui);
+}
+
+#[test]
+fn an_open_palette_keeps_the_window_shortcuts_out_and_escape_closes_it() {
+    let mut driven = Driven::new(ROOT, Palette::default(), toggled_palette_page);
+    driven.frame();
+    assert!(
+        driven
+            .context
+            .event(Event::Shortcut(Shortcut::primary('k')))
+    );
+    driven.frame();
+    driven.frame();
+    assert!(driven.state().open);
+    // The shortcut that opened it does not close it: it is the window's.
+    assert!(
+        !driven
+            .context
+            .event(Event::Shortcut(Shortcut::primary('k')))
+    );
+    driven.frame();
+    assert!(driven.state().open);
+    key(&mut driven.context, Key::Escape);
+    driven.frame();
+    assert!(!driven.state().open);
 }
 
 #[test]

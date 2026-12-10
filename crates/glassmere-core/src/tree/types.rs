@@ -660,11 +660,14 @@ pub enum Event {
     Text(TextEdit),
     /// A shortcut the user pressed. It activates the enabled command bound to
     /// it; while a widget that takes typed text has the focus, only a command
-    /// declared to work while editing.
+    /// declared to work while editing. A modal dialog keeps the commands
+    /// beneath it out ([`DialogOptions::modal`](crate::DialogOptions::modal)).
     Shortcut(crate::Shortcut),
     /// A command chosen somewhere outside the window: a native menu, a tray
     /// icon, or an application's own path to it. Activates the command
-    /// declared with this id, as its button would.
+    /// declared with this id, as its button would. A modal dialog keeps the
+    /// commands beneath it out, a Quit of the menu or the tray included
+    /// ([`DialogOptions::modal`](crate::DialogOptions::modal)).
     Command(String),
     /// The host supplies a logical drop point for external data.
     DropAt {

@@ -71,6 +71,35 @@ impl Context {
             })
     }
 
+    /// The topmost modal dialog layer as the pointer sees it ([`Self::covers`]):
+    /// an enabled one or not, so a dialog under a disabled ancestor still holds
+    /// the commands outside it back.
+    pub(super) fn top_modal_layer(&self) -> Option<NodeId> {
+        self.nodes[&self.root]
+            .children
+            .iter()
+            .rev()
+            .copied()
+            .find(|id| matches!(self.nodes[id].control, Control::Dialog { modal: true, .. }))
+    }
+
+    /// Whether `id` lies beneath the modal dialog `modal`: in the content or in
+    /// a layer stacked below it. What the dialog holds, and the layers above it
+    /// (a menu or popover opened from it, a dialog declared inside it or after
+    /// it, a toast), are not beneath it; the pointer reaches those too.
+    pub(super) fn beneath(&self, id: NodeId, modal: NodeId) -> bool {
+        let layers = &self.nodes[&self.root].children;
+        let mut layer = id;
+        while let Some(parent) = self.nodes.get(&layer).and_then(|node| node.parent) {
+            if parent == self.root {
+                break;
+            }
+            layer = parent;
+        }
+        layers.iter().position(|root| *root == layer)
+            < layers.iter().position(|root| *root == modal)
+    }
+
     /// Innermost trapping scope around the focus, or the top modal when nothing
     /// (or something outside it) is focused.
     fn traversal_root(&self) -> NodeId {

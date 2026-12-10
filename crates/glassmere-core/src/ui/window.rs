@@ -56,7 +56,9 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// `Ui::menu_bar`. Declaring the same menu again changes
     /// nothing, so a view may set it every frame. Choosing an item sends
     /// `Event::Command` with that command's id, which activates the command
-    /// the view declared, exactly as its button would.
+    /// the view declared, exactly as its button would. While a modal dialog is
+    /// open an item does nothing unless the dialog declares that command, and
+    /// the native menu still shows it enabled.
     #[track_caller]
     pub fn set_menu(&mut self, menu: crate::Menu) {
         self.host.menu = Some(menu);
@@ -304,6 +306,8 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// own, under the system's title bar or under an [`AppBar`]. Choosing an
     /// item activates that command, exactly as the platform's own menu does,
     /// so a view handles both the same way: through the command it declared.
+    /// In a modal dialog an item whose command is declared outside it does
+    /// nothing.
     ///
     /// When `menu` is also the one given to `Ui::set_menu`, the host leaves
     /// out the window's own menu bar on Windows, so that it is shown once.
@@ -547,7 +551,9 @@ impl<'a, M: 'static> Ui<'a, M> {
         child.elements
     }
 
-    /// The application's tray icon, or `None` to take it away.
+    /// The application's tray icon, or `None` to take it away. Choosing a
+    /// command of its menu sends `Event::Command`, which a modal dialog open
+    /// at the time keeps from commands declared outside it, a Quit included.
     #[track_caller]
     pub fn set_tray(&mut self, tray: Option<crate::Tray>) {
         self.host.tray = Some(tray);

@@ -21,7 +21,7 @@ pub struct Semantics {
 }
 ```
 
-Built-in controls fill this in. A button's label is its text, a slider reports its value and range, a list reports its rows and which is selected, a toast is a live region so it is announced without stealing focus, a modal dialog is reported as modal and traps focus.
+Built-in controls fill this in. A button's label is its text, a slider reports its value and range, a list reports its rows and which is selected, a toast is a live region so it is announced without stealing focus, a modal dialog is reported as modal, traps focus and keeps the commands and shortcuts outside it from firing.
 
 An enabled button, text field, check box, radio button, slider, combo box, menu button or tab that ends up with no name, or with only symbols for one, and has no tooltip, is reported as an `Inaccessible` diagnostic, with the path to the node. Diagnostics are on in debug builds. That is the check that catches an icon button before a user does.
 
@@ -34,7 +34,7 @@ An enabled button, text field, check box, radio button, slider, combo box, menu 
 
 ## The keyboard
 
-Tab and Shift+Tab move between focusable nodes in declaration order. A focus scope (`Ui::focus_scope`) can trap Tab inside a panel, restore the focus to what had it when the scope goes away, and turn on arrow-key navigation among its widgets; a modal dialog traps Tab as well. Arrow keys move within a group: a radio set, a list, a menu, a tab strip. Escape dismisses a popup, a menu or a dialog.
+Tab and Shift+Tab move between focusable nodes in declaration order. A focus scope (`Ui::focus_scope`) can trap Tab inside a panel, restore the focus to what had it when the scope goes away, and turn on arrow-key navigation among its widgets; a modal dialog traps Tab as well and keeps the commands and shortcuts outside it from firing. Arrow keys move within a group: a radio set, a list, a menu, a tab strip. Escape dismisses a popup, a menu or a dialog.
 
 Tab and Escape are never consumed by an event area or a widget of the application's own, so nothing can trap the keyboard.
 

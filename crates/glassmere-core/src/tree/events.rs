@@ -728,14 +728,20 @@ impl Context {
     }
 
     /// The innermost enabled command with that id, wherever the focus is: a
-    /// menu belongs to the window, not to what has the keyboard.
+    /// menu belongs to the window, not to what has the keyboard. A command
+    /// beneath the top modal dialog does not take part.
     fn command_target(&self, wanted: &str) -> Option<NodeId> {
+        let modal = self.top_modal_layer();
         let mut best: Option<(usize, NodeId)> = None;
         for (id, node) in &self.nodes {
             let Control::Command { id: declared, .. } = &node.control else {
                 continue;
             };
-            if !node.enabled || declared != wanted || !self.attached(*id) {
+            if !node.enabled
+                || declared != wanted
+                || !self.attached(*id)
+                || modal.is_some_and(|modal| self.beneath(*id, modal))
+            {
                 continue;
             }
             let depth = self.depth(*id);
@@ -747,8 +753,10 @@ impl Context {
     }
 
     /// The command a shortcut activates. The innermost scope that holds the
-    /// focus wins, so a panel may take a shortcut the window also has.
+    /// focus wins, so a panel may take a shortcut the window also has. A command
+    /// beneath the top modal dialog does not take part.
     fn shortcut_target(&self, shortcut: &Shortcut) -> Option<NodeId> {
+        let modal = self.top_modal_layer();
         let mut best: Option<(usize, NodeId)> = None;
         for (id, node) in &self.nodes {
             let Control::Command {
@@ -764,6 +772,7 @@ impl Context {
                 || binding != shortcut
                 || !(*while_editing || !self.accepts_text())
                 || !self.attached(*id)
+                || modal.is_some_and(|modal| self.beneath(*id, modal))
             {
                 continue;
             }
