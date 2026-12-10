@@ -117,6 +117,7 @@ impl Node {
     /// Whether this is the node `element` declares again: the same kind and,
     /// for a [`Kind::Widget`], the same type of widget. Another type under
     /// one key is a new node, with none of the old one's hover or focus.
+    #[inline]
     pub(super) fn matches(&self, element: &Element) -> bool {
         self.kind == element.kind
             && (self.kind != Kind::Widget || same_widget(&self.control, &element.control))
