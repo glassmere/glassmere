@@ -336,6 +336,16 @@ impl WidgetKind for Pill {
 }
 // ANCHOR_END: kernel_widget
 
+// ANCHOR: function_key_2
+fn function_key_2(key: &Key) -> &'static str {
+    // 0.1.9: use glassmere::Key::F2;  match &key { F2 => .. }
+    match *key {
+        Key::F2 => "edit",
+        _ => "other",
+    }
+}
+// ANCHOR_END: function_key_2
+
 struct Nothing;
 
 impl App for Nothing {
@@ -388,4 +398,7 @@ fn the_snippets_do_what_the_guide_says() {
     let (sent, shifted) = key_down(&Event::pointer_down());
     assert!(!shifted);
     assert!(key_down(&sent).1);
+
+    assert_eq!(function_key_2(&Key::F(2)), "edit");
+    assert_eq!(function_key_2(&Key::F(3)), "other");
 }

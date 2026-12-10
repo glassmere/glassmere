@@ -256,6 +256,32 @@ fn a_function_key_is_a_shortcut() {
     assert_eq!(driven.state().fired, 1);
 }
 
+#[test]
+fn function_key_2_is_one_key_whichever_way_it_is_written() {
+    assert_eq!(Key::F2, Key::F(2));
+    // The constant is a pattern, also in an or-pattern with a guard.
+    let named = |key: Key, repeat: bool| matches!(key, Key::F2 | Key::Space if !repeat);
+    assert!(matches!(Key::F(2), Key::F2));
+    assert!(named(Key::F(2), false) && named(Key::Space, false));
+    assert!(!named(Key::F(2), true) && !named(Key::F(3), false));
+
+    let f2 = Shortcut {
+        key: ShortcutKey::Named(Key::F(2)),
+        control: false,
+        alt: false,
+        shift: false,
+        super_key: false,
+    };
+    assert_eq!(f2.to_string(), "F2");
+    assert_eq!(f2.describe(), "F2");
+    let mut driven = Driven::new(ROOT, Rebind::default(), rebind_page);
+    driven.context.set_binding("save", Some(f2.clone()));
+    driven.frame();
+    assert!(driven.context.event(Event::Shortcut(f2)));
+    driven.frame();
+    assert_eq!(driven.state().fired, 1);
+}
+
 #[derive(Default)]
 struct Palette {
     open: bool,

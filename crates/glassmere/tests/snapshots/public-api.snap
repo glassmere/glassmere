@@ -151,6 +151,7 @@ glassmere-core   const Edges::ZERO: Self
 glassmere-core   const FocusRing::NONE: Self
 glassmere-core   const GridColumns::MAX_WIDTH: f32
 glassmere-core   const GridColumns::MIN_WIDTH: f32
+glassmere-core   const Key::F2: Key
 glassmere-core   const PropertyChoice::NAMES: &'static [&'static str]
 glassmere-core   const ResizeEdge::ALL: [Self; 8]
 glassmere-core   const Transform::IDENTITY: Self
@@ -1878,7 +1879,6 @@ glassmere-core   variant Key::End
 glassmere-core   variant Key::Enter
 glassmere-core   variant Key::Escape
 glassmere-core   variant Key::F(u8)
-glassmere-core   variant Key::F2
 glassmere-core   variant Key::Home
 glassmere-core   variant Key::PageDown
 glassmere-core   variant Key::PageUp

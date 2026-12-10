@@ -34,6 +34,7 @@ Then `cargo check` and look the compiler's message up in this table.
 | `no field export_path on type InspectorModel`, or `field nodes of struct InspectorModel is private` | [15](#15-the-inspectors-model-keeps-its-node-list-private) |
 | ``variant `Event::KeyDown` has no field named `shift` ``, ``variant `KeyDown` does not have a field named `shift` ``, or ``missing field `modifiers` in initializer of `Event` `` on a `KeyDown` | [16](#16-keydown-carries-the-modifiers) |
 | ``no variant, associated function, or constant named `Progress` found for enum `Kind` `` (or `Spinner`, `Checkbox`, `Calendar`, `Switch`, `Radio`, `Disclosure`, `DockHandle`) | [17](#17-the-hidden-kernel-and-the-built-in-widgets-on-kindwidget) |
+| ``unresolved import `glassmere::Key::F2` `` (or a glob import of `Key::*` and ``cannot find value `F2` in this scope``), or `mismatched types`, expected `&Key`, found `Key` on a `Key::F2` arm, or the warnings ``unreachable pattern`` and ``variable `F2` should have a snake case name`` on a bare `F2` arm after `use glassmere::Key::*;` | [18](#18-keyf2-is-a-constant-not-a-variant) |
 | Nothing: a test or a screenshot differs | [7](#7-behaviour-that-changed-without-an-error) |
 
 ## 1. `match` on an enum needs a `_` arm
@@ -504,6 +505,18 @@ impl WidgetKind for Pill {
         SWITCH_TRACK.0 + 10.0
     }
 }
+```
+
+## 18. `Key::F2` is a constant, not a variant
+
+`Key::F2` was a variant of `Key`, and F2 is a function key like the others, so the winit host sends `Key::F(2)` where it sent the variant `Key::F2`, and a command whose shortcut is `ShortcutKey::Named(Key::F(2))` now fires. `Key::F2` is still there, as an associated constant for `Key::F(2)`: as an expression, in `==` and in a `match` on a `Key` it compiles as before. What an associated constant cannot do is be imported or match through a reference. `use glassmere::Key::F2;` fails with ``unresolved import `glassmere::Key::F2` ``, `F2` after `use glassmere::Key::*;` with ``cannot find value `F2` in this scope``, and `match &key { Key::F2 => .. }` with `mismatched types`, expected `&Key`, found `Key`. Write `Key::F2`, and match `key` or `*key`. Worst is a bare `F2` in a pattern after `use glassmere::Key::*;`: it compiles, but as a binding that matches every key, so the arms after it are never reached and the compiler only warns (`unreachable pattern`, and `non_snake_case` on `F2`). Write `Key::F2` or `Key::F(2)` there; `#![deny(unreachable_patterns, non_snake_case)]` makes the compiler stop on it.
+
+```rust
+// 0.1.9: use glassmere::Key::F2;  match &key { F2 => .. }
+let action = match *key {
+    Key::F2 => "edit",
+    _ => "other",
+};
 ```
 
 ## What 0.2 left alone

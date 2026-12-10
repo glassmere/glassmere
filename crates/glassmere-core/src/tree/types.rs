@@ -547,15 +547,20 @@ pub enum Key {
     /// Opens the context menu of the focused widget or of the one around it.
     /// The winit host sends it for the Menu key and for Shift+F10.
     ContextMenu,
-    /// Starts editing the current cell of a grid.
-    F2,
-    /// A function key other than F2, as its number: `F(5)` is F5. The winit
-    /// host sends F1 and F3 to F24 this way, and F2 as [`Key::F2`], so `F(2)`
-    /// is never sent. No widget acts on one; it is for a command's shortcut
-    /// (`ShortcutKey::Named`) and for what an event area or a widget of your
-    /// own hears. A number outside 1 to 24 names no key: a host does not send
-    /// it, and nothing acts on it if one does.
+    /// A function key, as its number: `F(5)` is F5, and [`Key::F2`] names
+    /// `F(2)`. The winit host sends F1 to F24 this way. Only F2 has an effect
+    /// on its own: a grid starts editing on it. For the others it is for a
+    /// command's shortcut (`ShortcutKey::Named`) and for what an event area or
+    /// a widget of your own hears. A number outside 1 to 24 names no key: a
+    /// host does not send it, and nothing acts on it if one does.
     F(u8),
+}
+
+impl Key {
+    /// Function key 2, which is `Key::F(2)`: a grid starts editing the current
+    /// cell on it. A constant, so it works in a `match` pattern as the
+    /// variant of 0.1 did, but it cannot be imported with `use`.
+    pub const F2: Key = Key::F(2);
 }
 
 /// The keyboard modifiers held while a pointer or key event happened. A host
