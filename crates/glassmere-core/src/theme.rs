@@ -42,11 +42,14 @@ pub struct Theme {
     pub text_disabled: Color,
     /// The colour of what is on or filled: the filled part of a slider, a
     /// switch that is on, a checked box or radio button, the dots of a
-    /// spinner, and the text of a link.
+    /// spinner, and the text of a link. It also marks what is selected: the
+    /// bar by the start edge of a selected row of a list, tree or grid and the
+    /// underline of the selected tab of the default tab style.
     pub accent: Color,
     /// The focus ring.
     pub focus: Color,
-    /// Selected rows and highlighted popup choices.
+    /// Selected rows, which also have an `accent` bar by their start edge, and
+    /// highlighted popup choices.
     pub selection: Color,
     /// Text selection in the focused editor.
     pub highlight: Color,

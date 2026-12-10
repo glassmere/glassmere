@@ -19,7 +19,7 @@ glassmere-dev
 
 `glassmere-dev` rebuilds the app when its sources change and restarts it with its state, which `Notes::save_state` hands over and `glassmere::hot::saved_state` reads back in `main`. A build that fails leaves the running app alone.
 
-`assets/app.style` reloads without a rebuild: change `token accent` and save.
+`assets/app.style` reloads without a rebuild: change `token accent` and save. The accent also marks the selected row and tab, and one accent cannot reach 3:1 on both themes' selection fills: pin a theme with `theme dark` or check `Theme::contrast_issues`.
 
 ## Test
 

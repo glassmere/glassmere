@@ -9,13 +9,16 @@
 
 use crate::controls::{Control, ControlUpdate};
 use crate::ui::{Element, Kind, Ui, WidgetKey};
-use crate::widget_kind::{InputCx, NodeRef, WidgetKind};
+use crate::widget_kind::{InputCx, NodeRef, PaintCx, WidgetKind};
 use crate::{Align, CollectionInfo, Key, Length, NodeId, Role, Style, Tooltip};
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
-use glassmere_scene::Color;
+use glassmere_scene::{Color, Primitive, Rect, Scene};
+
+/// How thick the accent line under the selected tab is.
+const TAB_UNDERLINE: f32 = 3.0;
 
 /// One entry of a tab strip, as taken by `Ui::tabs` and its variants.
 ///
@@ -61,9 +64,10 @@ impl Tab {
 
 /// How the tabs of [`Ui::tabs_styled`](crate::Ui::tabs_styled) look: the style of every tab, and the
 /// style of the selected one in its place. The default tabs give the selected
-/// one a surface behind it and the others a hover; a style of your own brings
-/// whatever it needs, such as an underline for the selected tab, in `active`
-/// and states in `tab`.
+/// one a surface behind it and an accent underline, and the others a hover; a
+/// style of your own brings whatever it needs, such as an underline for the
+/// selected tab, in `active` and states in `tab`, and draws no underline of
+/// the default look.
 #[derive(Clone, Debug, Default)]
 pub struct TabStyle {
     /// The style of every tab.
@@ -227,6 +231,8 @@ impl<M: 'static> Ui<'_, M> {
                                     selected: active,
                                     closable: tab.closable,
                                     icon: tab.icon.clone(),
+                                    // A style of its own draws the selected tab.
+                                    underlined: active && tab_style.is_none(),
                                 })),
                                 ..Element::new(WidgetKey::Named(index.to_string()), Kind::Tab)
                             });
@@ -387,6 +393,9 @@ struct TabWidget {
     selected: bool,
     closable: bool,
     icon: Option<crate::Icon>,
+    /// Whether it draws the accent underline of the default look's selected
+    /// tab.
+    underlined: bool,
 }
 
 impl TabWidget {
@@ -443,6 +452,31 @@ impl WidgetKind for TabWidget {
 
     fn icon(&self) -> Option<&crate::Icon> {
         self.icon.as_ref()
+    }
+
+    /// The surface behind the selected tab is under 3:1 against the window,
+    /// so an accent line along its bottom edge, held in from the rounded
+    /// corners, shows which tab it is. The focus ring is drawn over it and is
+    /// the accent's colour in the built-in themes, so the two merge along the
+    /// bottom edge of a focused tab, by design: only the selected tab is a
+    /// focus stop and the arrows select the tab they move to, so a ring is
+    /// always on the selected tab.
+    fn paint(&self, cx: &PaintCx<'_>, scene: &mut Scene) {
+        if !self.underlined {
+            return;
+        }
+        let bounds = cx.bounds();
+        let inset = cx.radius().min(bounds.width / 4.0);
+        scene.primitives.push(Primitive::Quad {
+            rect: Rect {
+                x: bounds.x + inset,
+                y: bounds.y + bounds.height - TAB_UNDERLINE,
+                width: bounds.width - inset * 2.0,
+                height: TAB_UNDERLINE,
+            },
+            color: cx.theme().accent,
+            radius: TAB_UNDERLINE / 2.0,
+        });
     }
 
     /// Only the selected tab is in the Tab order; the arrows move between

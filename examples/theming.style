@@ -11,8 +11,9 @@
 --muted: #788598
 
 // Tokens are shared by both themes. This amber is a compromise: as text it is under
-// the 4.5:1 that WCAG asks on white and on the dark theme's popups, and the example's
-// Contrast panel says so. One shade rarely suits both themes; pin one with `theme`.
+// the 4.5:1 that WCAG asks on white and on the dark theme's popups, and, as the bar
+// of a selected row, under the 3:1 it needs on the dark theme's selection fill; the
+// example's Contrast panel says so. One shade rarely suits both themes; pin one with `theme`.
 token accent var(--amber-dark)
 token focus var(--amber-dark)
 token thumb var(--amber-dark)

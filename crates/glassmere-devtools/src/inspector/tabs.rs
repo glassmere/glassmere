@@ -12,6 +12,10 @@ use glassmere_core::{Length, NodeId, StateKind, Style, TextWrap, Ui, VirtualList
 use glassmere_scene::{Affine, Color};
 use std::time::Duration;
 
+/// The padding of a row's text: 6 px or more keeps it clear of the accent bar
+/// of a selected row.
+const ROW_PADDING: f32 = 6.0;
+
 impl Inspector {
     /// The Tree and Accessibility tabs: the node list and the selected node.
     pub(super) fn nodes_tab(
@@ -27,7 +31,7 @@ impl Inspector {
         let options = VirtualListOptions {
             label: "Nodes".into(),
             height: list_height,
-            row_height: 24.0,
+            row_height: 28.0,
             style: Style {
                 width: Length::Px(tree_width),
                 ..Style::default()
@@ -61,7 +65,7 @@ impl Inspector {
                             ui.keyed("label", |ui| {
                                 ui.label(Label::new(rows.text(index)).style(Style {
                                     width: Length::Percent(1.0),
-                                    padding: 4.0,
+                                    padding: ROW_PADDING,
                                     font_size: Some(13.0),
                                     foreground: changed.then_some(Color::rgb(255, 196, 96)),
                                     ..Style::default()
@@ -94,7 +98,7 @@ impl Inspector {
         let options = VirtualListOptions {
             label: "Events".into(),
             height: list_height,
-            row_height: 22.0,
+            row_height: 28.0,
             ..VirtualListOptions::default()
         };
         ui.keyed("events", |ui| {
@@ -115,6 +119,7 @@ impl Inspector {
                     ui.keyed("label", |ui| {
                         ui.label(Label::new(text).style(Style {
                             foreground: Some(shade),
+                            padding: ROW_PADDING,
                             ..mono.clone()
                         }));
                     });
@@ -178,6 +183,7 @@ impl Inspector {
         ui.keyed("columns", |ui| {
             ui.label(Label::new(FrameRecord::SUMMARY_HEADER).style(Style {
                 foreground: Some(MUTED),
+                padding: ROW_PADDING,
                 ..mono.clone()
             }));
         });
@@ -185,7 +191,7 @@ impl Inspector {
         let options = VirtualListOptions {
             label: "Frames".into(),
             height: (list_height - 96.0).max(120.0),
-            row_height: 22.0,
+            row_height: 28.0,
             ..VirtualListOptions::default()
         };
         ui.keyed("frames", |ui| {
@@ -196,7 +202,10 @@ impl Inspector {
                 InspectorMsg::Frames,
                 |ui, rows, index, _| {
                     ui.keyed("label", |ui| {
-                        ui.label(Label::new(rows.0[index].summary()).style(mono.clone()));
+                        ui.label(Label::new(rows.0[index].summary()).style(Style {
+                            padding: ROW_PADDING,
+                            ..mono.clone()
+                        }));
                     });
                 },
             );

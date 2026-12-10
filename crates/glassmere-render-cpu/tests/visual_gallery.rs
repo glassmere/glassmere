@@ -1,8 +1,10 @@
 //! Pixel snapshots of the built-in widgets in the states people see: a
 //! slider under the pointer and disabled, switches on and off, a scroll area
 //! with a border scrolled part way, an open drop-down list, a tooltip and a
-//! dialog, in the dark and the light theme. They catch a change to how a
-//! widget looks that no assertion about the scene names.
+//! dialog, in the dark and the light theme, and a selected list row, tree row
+//! and tab, which also have the high-contrast themes, a right-to-left variant
+//! and a focused list. They catch a change to how a widget looks that no
+//! assertion about the scene names.
 //!
 //! Text is shaped with the bundled Fira Mono, so the pixels do not depend on
 //! the fonts installed. A pixel may differ by a little between machines (the
@@ -12,11 +14,12 @@
 //! failed comparison writes what it drew next to the snapshot, as
 //! `<name>.actual.png`, to look at.
 use glassmere_core::{
-    App, AppDriver, Button, Context, DialogOptions, Effects, Event, Key, Label, Length, Modifiers,
-    Role, Style, Theme, Ui,
+    App, AppDriver, Button, CellEditor, Context, DialogOptions, Direction, Effects, Event,
+    GridColumn, GridModel, GridState, Icon, ItemId, Key, Label, Length, ListModel, ListState,
+    Modifiers, Role, SortDirection, Style, Tab, Theme, TreeItem, TreeModel, Ui, VirtualListOptions,
 };
 use glassmere_render_cpu::CpuRenderer;
-use glassmere_scene::{Point, Size};
+use glassmere_scene::{Color, Image, Point, Rect, Size};
 use glassmere_text::TextSystem;
 use glassmere_widgets::UiWidgets;
 use std::path::PathBuf;
@@ -43,6 +46,135 @@ fn row() -> Style {
     Style::default().gap(8.0)
 }
 
+/// A list or tree of `rows` rows, `width` wide.
+fn rows_of(rows: usize, width: f32) -> VirtualListOptions {
+    VirtualListOptions {
+        height: 32.0 * rows as f32,
+        style: Style::default().width(Length::Px(width)),
+        ..VirtualListOptions::default()
+    }
+}
+
+/// A flat list of three rows with row `selected` selected, `width` wide.
+fn selection_list(ui: &mut Ui<'_, Msg>, selected: u64, width: f32) {
+    let model = TreeModel::new(
+        ["Inbox", "Drafts", "Sent"]
+            .iter()
+            .zip(0..)
+            .map(|(label, id)| TreeItem::new(ItemId(id), *label))
+            .collect(),
+    )
+    .unwrap();
+    let mut state = ListState::default();
+    state.select(Some(ItemId(selected)));
+    ui.virtual_list(&model, &state, rows_of(3, width), |_| Msg::Ignored);
+}
+
+/// A tree with its first folder open and its second file selected.
+fn selection_tree(ui: &mut Ui<'_, Msg>) {
+    let mut model = TreeModel::new(vec![
+        TreeItem::new(ItemId(1), "src"),
+        TreeItem::new(ItemId(2), "main.rs").parent(ItemId(1)),
+        TreeItem::new(ItemId(3), "lib.rs").parent(ItemId(1)),
+        TreeItem::new(ItemId(4), "Cargo.toml"),
+    ])
+    .unwrap();
+    model.expand_many([ItemId(1)]);
+    let mut state = ListState::default();
+    state.select(Some(ItemId(3)));
+    // The default row's folder mark is a glyph Fira Mono does not have.
+    ui.tree_view_with(
+        &model,
+        &state,
+        rows_of(4, 216.0),
+        |_| Msg::Ignored,
+        |ui, model, index, _| {
+            ui.keyed("label", |ui| {
+                ui.label(
+                    Label::new(model.label(index))
+                        .style(Style::default().width(Length::Percent(1.0)).padding(6.0)),
+                );
+            });
+        },
+    );
+}
+
+/// Three rows of two editable columns.
+struct Sheet(TreeModel, Vec<GridColumn>);
+
+impl ListModel for Sheet {
+    fn len(&self) -> usize {
+        self.0.len()
+    }
+    fn item_id(&self, index: usize) -> ItemId {
+        self.0.item_id(index)
+    }
+    fn index_of(&self, id: ItemId) -> Option<usize> {
+        self.0.index_of(id)
+    }
+    fn label(&self, index: usize) -> String {
+        self.0.label(index)
+    }
+}
+
+impl GridModel for Sheet {
+    fn columns(&self) -> &[GridColumn] {
+        &self.1
+    }
+    fn cell(&self, row: usize, column: usize) -> String {
+        format!("{} {column}", self.0.label(row))
+    }
+    fn sort(&mut self, _: usize, _: SortDirection) -> bool {
+        false
+    }
+}
+
+/// A grid whose second row is selected, with both columns editable.
+fn selection_grid(ui: &mut Ui<'_, Msg>) {
+    let sheet = Sheet(
+        TreeModel::new(
+            ["Inbox", "Drafts", "Sent"]
+                .iter()
+                .zip(0..)
+                .map(|(label, id)| TreeItem::new(ItemId(id), *label))
+                .collect(),
+        )
+        .unwrap(),
+        vec![
+            GridColumn::new("From", 140.0).editor(CellEditor::Text),
+            GridColumn::new("Subject", 140.0).editor(CellEditor::Text),
+        ],
+    );
+    let mut state = GridState::default();
+    state.rows.select(Some(ItemId(1)));
+    ui.data_grid(&sheet, &state, rows_of(4, 300.0), |_| Msg::Ignored);
+}
+
+/// A round dot, drawn in the text colour.
+fn dot() -> Icon {
+    let rgba = (0..16 * 16)
+        .flat_map(|at| {
+            let (x, y) = ((at % 16) as f32 - 7.5, (at / 16) as f32 - 7.5);
+            [255, 255, 255, if x * x + y * y < 36.0 { 255 } else { 0 }]
+        })
+        .collect();
+    Icon::new(Image::from_rgba8(16, 16, rgba).unwrap())
+}
+
+/// Tabs with an icon and with a close button, the first one selected.
+fn selection_tabs(ui: &mut Ui<'_, Msg>) {
+    ui.tabs(
+        0,
+        &[
+            Tab::new("Files").icon(dot()),
+            Tab::new("Search"),
+            Tab::closable("Notes"),
+        ],
+        |_| Msg::Ignored,
+        |ui, _| ui.label("The selected tab's panel."),
+    );
+}
+
 impl App for Gallery {
     type Message = Msg;
 
@@ -55,6 +187,17 @@ impl App for Gallery {
             .padding(16.0)
             .gap(8.0);
         match self.page {
+            "selection" => ui.column(page, |ui| {
+                ui.row(row(), |ui| {
+                    // Row 1 stands between two rows of the row colour, row 2
+                    // under one of the alternate colour.
+                    ui.keyed("odd", |ui| selection_list(ui, 1, 216.0));
+                    ui.keyed("even", |ui| selection_list(ui, 2, 216.0));
+                });
+                selection_tree(ui);
+                selection_tabs(ui);
+            }),
+            "editing" => ui.column(page, selection_grid),
             "controls" => ui.column(page, |ui| {
                 ui.slider("Volume", 30.0, 0.0..=100.0, 1.0, |_| Msg::Ignored);
                 ui.enabled(false, |ui| {
@@ -154,6 +297,17 @@ impl Rig {
         }
     }
 
+    /// The bounds of the node labelled `label` that is or is not selected: a
+    /// row, or a tab.
+    fn selectable(&self, label: &str, selected: bool) -> Rect {
+        self.context
+            .snapshots()
+            .into_iter()
+            .find(|node| node.semantics.label == label && node.selected == Some(selected))
+            .unwrap_or_else(|| panic!("no {label} with selected {selected}"))
+            .bounds
+    }
+
     fn pixels(&mut self) -> Vec<u8> {
         self.settle();
         CpuRenderer::with_text_system(fonts())
@@ -210,6 +364,152 @@ fn snapshot(name: &str, pixels: &[u8]) {
     if off > allowed {
         write(&dir.join(format!("{name}.actual.png")));
         panic!("{name}: {off} pixels differ (at most {allowed}); see {name}.actual.png");
+    }
+}
+
+/// Whether the pixel at (`x`, `y`) is `color`, to a level of rounding.
+fn is(pixels: &[u8], x: f32, y: f32, color: Color) -> bool {
+    let at = (y as usize * SIZE.width as usize + x as usize) * 4;
+    pixels[at..at + 3]
+        .iter()
+        .zip([color.0, color.1, color.2])
+        .all(|(a, b)| a.abs_diff(b) <= 2)
+}
+
+/// The x of the pixel in the bar's place at a row's start edge and of the one
+/// in its place at the row's end edge.
+fn bar_sides(row: Rect, rtl: bool) -> (f32, f32) {
+    let (left, right) = (row.x + 3.5, row.x + row.width - 3.5);
+    if rtl { (right, left) } else { (left, right) }
+}
+
+/// A snapshot tolerates a few hundred pixels, as many as the bars and the
+/// underline have, so what it shows is also checked pixel by pixel: the
+/// selected rows have the accent bar at the start edge and not at the end, the
+/// other rows have none, and the selected tab has its underline and the others
+/// none.
+fn check_accent_edge(rig: &Rig, pixels: &[u8], rtl: bool) {
+    let accent = rig.context.theme().accent;
+    for label in ["Drafts", "Sent", "lib.rs"] {
+        let row = rig.selectable(label, true);
+        let (start, end) = bar_sides(row, rtl);
+        let y = row.y + row.height / 2.0;
+        assert!(is(pixels, start, y, accent), "{label}: no bar at the start");
+        assert!(!is(pixels, end, y, accent), "{label}: a bar at the end");
+    }
+    for label in ["Inbox", "src"] {
+        let row = rig.selectable(label, false);
+        let y = row.y + row.height / 2.0;
+        let x = bar_sides(row, rtl).0;
+        assert!(!is(pixels, x, y, accent), "{label}: a bar, not selected");
+    }
+    for (label, selected) in [("Files", true), ("Search", false)] {
+        let tab = rig.selectable(label, selected);
+        let (x, y) = (tab.x + tab.width / 2.0, tab.y + tab.height - 1.5);
+        assert_eq!(
+            is(pixels, x, y, accent),
+            selected,
+            "the underline of {label}"
+        );
+    }
+}
+
+#[test]
+fn the_selected_row_and_tab_have_an_accent_edge() {
+    for (name, theme) in [
+        ("dark", Theme::dark()),
+        ("light", Theme::light()),
+        ("high-contrast", Theme::high_contrast()),
+        ("high-contrast-light", Theme::high_contrast_light()),
+    ] {
+        let mut rig = Rig::new("selection", theme);
+        let pixels = rig.pixels();
+        check_accent_edge(&rig, &pixels, false);
+        snapshot(&format!("gallery-selection-{name}"), &pixels);
+    }
+}
+
+#[test]
+fn the_accent_edge_of_a_selected_row_and_tab_follows_right_to_left() {
+    for (name, theme) in [("dark", Theme::dark()), ("light", Theme::light())] {
+        let mut rig = Rig::new("selection", theme);
+        rig.context.set_direction(Direction::Rtl);
+        rig.driver.invalidate();
+        rig.frame();
+        let pixels = rig.pixels();
+        check_accent_edge(&rig, &pixels, true);
+        snapshot(&format!("gallery-selection-rtl-{name}"), &pixels);
+    }
+}
+
+#[test]
+fn a_focused_list_shows_its_ring_and_the_accent_bar_apart() {
+    for (name, theme) in [
+        ("dark", Theme::dark()),
+        ("light", Theme::light()),
+        ("high-contrast", Theme::high_contrast()),
+    ] {
+        let mut rig = Rig::new("selection", theme);
+        // The first list is the first stop of the Tab order.
+        rig.event(Event::KeyDown {
+            key: Key::Tab,
+            modifiers: Modifiers::default(),
+            repeat: false,
+        });
+        let pixels = rig.pixels();
+        check_accent_edge(&rig, &pixels, false);
+        // The ring is the first 2 px, the fill shows between it and the bar.
+        let (theme, row) = (rig.context.theme(), rig.selectable("Drafts", true));
+        let y = row.y + row.height / 2.0;
+        assert!(is(&pixels, row.x + 0.5, y, theme.focus), "{name}: the ring");
+        assert!(
+            is(&pixels, row.x + 2.5, y, theme.selection),
+            "{name}: the gap"
+        );
+        assert!(is(&pixels, row.x + 3.5, y, theme.accent), "{name}: the bar");
+        snapshot(&format!("gallery-selection-focus-{name}"), &pixels);
+    }
+}
+
+/// The pixels along the middle of the selected row of the grid page, from its
+/// start edge: with the grid's cursor in the first cell the bar is over that
+/// cell's fill, and with the editor open there it is not in the editor, which
+/// has its ring and its own fill.
+#[test]
+fn an_open_cell_editor_at_the_start_of_a_selected_row_has_no_bar_in_it() {
+    for (name, theme) in [
+        ("dark", Theme::dark()),
+        ("light", Theme::light()),
+        ("high-contrast", Theme::high_contrast()),
+    ] {
+        let mut rig = Rig::new("editing", theme);
+        // The grid's rows are the first stop of the Tab order.
+        rig.event(Event::KeyDown {
+            key: Key::Tab,
+            modifiers: Modifiers::default(),
+            repeat: false,
+        });
+        let pixels = rig.pixels();
+        let (theme, row) = (rig.context.theme().clone(), rig.selectable("Drafts", true));
+        let y = row.y + row.height / 2.0;
+        assert!(is(&pixels, row.x + 3.5, y, theme.accent), "{name}: the bar");
+        assert!(
+            !is(&pixels, row.x + 3.5, y, theme.selection),
+            "{name}: under it"
+        );
+        rig.event(Event::KeyDown {
+            key: Key::F2,
+            modifiers: Modifiers::default(),
+            repeat: false,
+        });
+        let pixels = rig.pixels();
+        assert!(is(&pixels, row.x + 0.5, y, theme.focus), "{name}: the ring");
+        // The ring is the first 2 px; the accent is also the ring's colour in
+        // the dark and light themes, so the field starts after it.
+        for x in 2..12 {
+            let at = row.x + x as f32 + 0.5;
+            assert!(!is(&pixels, at, y, theme.accent), "{name}: accent at {x}");
+        }
     }
 }
 
