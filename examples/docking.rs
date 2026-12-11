@@ -99,7 +99,8 @@ impl Docking {
             }
             "inspector" => {
                 ui.checkbox("Wrap long lines", self.wrap, Msg::Wrap);
-                ui.label(format!("Layout saved {} times", self.saves));
+                let times = if self.saves == 1 { "time" } else { "times" };
+                ui.label(format!("Layout saved {} {times}", self.saves));
                 if let Some(error) = &self.save_error {
                     ui.label(format!("The last save failed: {error}"));
                 }
