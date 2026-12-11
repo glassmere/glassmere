@@ -699,7 +699,7 @@ mod tests {
     fn the_archive_command_waits_for_a_ticket_that_is_not_archived() {
         let mut harness = application();
         let disabled = |harness: &Harness<Application>| {
-            let command = harness.by_label("Archive selected   Delete");
+            let command = harness.by_label("Archive selected");
             harness.context().node(command).unwrap().semantics.disabled
         };
         assert!(disabled(&harness), "nothing is selected");
