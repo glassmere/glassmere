@@ -18,7 +18,7 @@ glassmere-scene = { workspace = true, features = ["std"] }
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
 # Converts embedded ICC profiles to sRGB. `lut` is for profiles built from lookup tables; the SIMD paths are left out.
 moxcms = { version = "0.9.2", default-features = false, features = ["lut"] }
-resvg = { version = "0.50.0", default-features = false, features = ["text", "system-fonts", "raster-images"] }
+resvg = { version = "0.51.0", default-features = false, features = ["text", "system-fonts", "raster-images"] }
 
 [lints]
 workspace = true

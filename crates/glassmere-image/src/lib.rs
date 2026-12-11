@@ -27,8 +27,8 @@ use resvg::{tiny_skia, usvg};
 use std::error::Error;
 use std::fmt;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 /// An animation keeps every frame decoded, premultiplied, so it is kept only
@@ -418,28 +418,22 @@ impl VectorImage for Svg {
 }
 
 fn svg(bytes: &[u8]) -> Result<Image, ImageError> {
+    // The system fonts are scanned once, when the first SVG text asks for a
+    // font; icons never pay for it. Bundle a font database here if apps need
+    // identical SVG text on every machine.
+    static FONTS: LazyLock<usvg::FontdbResolver> = LazyLock::new(usvg::FontdbResolver::system);
     if bytes.len() > MAX_SVG_BYTES {
         return Err(ImageError::TooLarge(format!(
             "not a supported image: an SVG file is at most {} MiB",
             MAX_SVG_BYTES >> 20
         )));
     }
-    let mut options = usvg::Options::default();
-    // System fonts are scanned once, and only for SVGs with text;
-    // icons never pay for it. Bundle a font database here if apps need
-    // identical SVG text on every machine.
-    if bytes.windows(5).any(|window| window == b"<text") {
-        static FONTS: OnceLock<Arc<usvg::fontdb::Database>> = OnceLock::new();
-        options.fontdb = FONTS
-            .get_or_init(|| {
-                let mut fonts = usvg::fontdb::Database::new();
-                fonts.load_system_fonts();
-                Arc::new(fonts)
-            })
-            .clone();
-    }
-    let tree =
-        usvg::Tree::from_data(bytes, &options).map_err(|error| ImageError::Svg(Box::new(error)))?;
+    let resolvers = usvg::Resolvers {
+        font: &*FONTS,
+        ..usvg::Resolvers::default()
+    };
+    let tree = usvg::Tree::from_data(bytes, &usvg::Options::default(), &resolvers)
+        .map_err(|error| ImageError::Svg(Box::new(error)))?;
     Ok(Image::from_vector(Svg(tree)))
 }
 
