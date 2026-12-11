@@ -228,8 +228,10 @@ mod enabled {
     );
 
     impl NativeTray {
-        pub(crate) fn install(tray: &Tray) -> Option<Self> {
-            let mut builder = tray_icon::TrayIconBuilder::new().with_tooltip(&tray.tooltip);
+        pub(crate) fn install(tray: &Tray, app_title: &str) -> Option<Self> {
+            let mut builder = tray_icon::TrayIconBuilder::new()
+                .with_title(tray_title(app_title, tray))
+                .with_tooltip(&tray.tooltip);
             if let Some(menu) = tray_menu(tray) {
                 builder = builder.with_menu(menu);
             }
@@ -247,9 +249,12 @@ mod enabled {
         /// the platform keeps the one icon (on Linux the same
         /// `StatusNotifierItem`), so it does not blink or close its open menu
         /// for a part that did not change.
-        pub(crate) fn update(&self, shown: &Tray, tray: &Tray) {
+        pub(crate) fn update(&self, shown: &Tray, tray: &Tray, app_title: &str) {
             fn pixels(tray: &Tray) -> Option<(u32, u32, &[u8])> {
                 tray.icon.as_ref().and_then(Image::pixels)
+            }
+            if tray_title(app_title, tray) != tray_title(app_title, shown) {
+                self.0.set_title(Some(tray_title(app_title, tray)));
             }
             if tray.tooltip != shown.tooltip
                 && let Err(error) = self.0.set_tooltip(Some(&tray.tooltip))
@@ -269,6 +274,17 @@ mod enabled {
         /// Builds the icon's menu again from what `tray` declares.
         pub(crate) fn set_menu(&self, tray: &Tray) {
             self.0.set_menu(tray_menu(tray));
+        }
+    }
+
+    /// The icon's title, which Linux shows where it lists the icons (the
+    /// `StatusNotifierItem` `Title`): the application's, or the tooltip of an
+    /// untitled one.
+    fn tray_title<'a>(app_title: &'a str, tray: &'a Tray) -> &'a str {
+        if app_title.is_empty() {
+            &tray.tooltip
+        } else {
+            app_title
         }
     }
 
@@ -408,8 +424,8 @@ mod enabled {
 
     #[cfg(test)]
     mod tests {
-        use super::{Post, Poster, WAITING};
-        use glassmere_core::Notification;
+        use super::{Post, Poster, WAITING, tray_title};
+        use glassmere_core::{Notification, Tray};
         use std::{
             sync::mpsc,
             thread,
@@ -417,6 +433,18 @@ mod enabled {
         };
 
         const PATIENCE: Duration = Duration::from_secs(10);
+
+        #[test]
+        fn a_tray_is_titled_after_the_app() {
+            let tray = Tray::new("2 files waiting");
+            assert_eq!(tray_title("Mailer", &tray), "Mailer");
+        }
+
+        #[test]
+        fn a_tray_of_an_untitled_app_is_titled_after_its_tooltip() {
+            let tray = Tray::new("2 files waiting");
+            assert_eq!(tray_title("", &tray), "2 files waiting");
+        }
 
         fn post(title: &str) -> Post {
             Post {
@@ -501,11 +529,11 @@ mod disabled {
     pub(crate) struct NativeTray;
 
     impl NativeTray {
-        pub(crate) fn install(_: &Tray) -> Option<Self> {
+        pub(crate) fn install(_: &Tray, _: &str) -> Option<Self> {
             None
         }
 
-        pub(crate) fn update(&self, _: &Tray, _: &Tray) {}
+        pub(crate) fn update(&self, _: &Tray, _: &Tray, _: &str) {}
 
         pub(crate) fn set_menu(&self, _: &Tray) {}
     }
