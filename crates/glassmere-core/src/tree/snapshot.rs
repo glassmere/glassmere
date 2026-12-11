@@ -93,7 +93,12 @@ impl Context {
                 .as_ref()
                 .and_then(|field| field.description())
                 .map(alloc::borrow::ToOwned::to_owned)
-                .or_else(|| node.tooltip.as_ref().map(|tooltip| tooltip.text.clone())),
+                .or_else(|| node.tooltip.as_ref().map(|tooltip| tooltip.text.clone()))
+                // Assistive technology reads a description; the platform
+                // adapters do not pass a keyboard shortcut on yet.
+                .or_else(|| hint_of(node)),
+            shortcut: hint_of(node)
+                .filter(|_| !matches!(node.control, Control::Choice { menu: false, .. })),
             invalid: node
                 .field
                 .as_ref()
@@ -119,6 +124,14 @@ impl Context {
         };
         if let Some(key) = key {
             semantics.label = self.tr(key, &[]);
+        }
+        // A popup list or menu is named by what opens it, as a menu bar's
+        // menu is named by its title.
+        if node.kind == Kind::Popup
+            && semantics.label.is_empty()
+            && let Some(owner) = node.parent.and_then(|parent| self.nodes.get(&parent))
+        {
+            semantics.label = self.semantics_of(owner).label;
         }
         semantics
     }
@@ -290,6 +303,18 @@ fn value_of(node: &Node) -> Option<String> {
             .custom
             .as_ref()
             .and_then(|widget| widget.semantics.value.clone()),
+    }
+}
+
+/// What is written beside a node's name: the hint of a menu, list or palette
+/// row, or the shortcut of a command button.
+fn hint_of(node: &Node) -> Option<String> {
+    match &node.control {
+        Control::Choice { hint, .. } | Control::Hint(hint) => {
+            Some(hint.clone()).filter(|hint| !hint.is_empty())
+        }
+        Control::Command { shortcut, .. } => shortcut.as_ref().map(crate::Shortcut::describe),
+        _ => None,
     }
 }
 

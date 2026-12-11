@@ -40,6 +40,7 @@ use crate::{
 };
 use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
+#[cfg(any(test, debug_assertions))]
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;

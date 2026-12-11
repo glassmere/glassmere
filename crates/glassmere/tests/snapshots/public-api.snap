@@ -441,6 +441,7 @@ glassmere-core   field NodeSnapshot::required: bool
 glassmere-core   field NodeSnapshot::scroll: Option<ScrollState>
 glassmere-core   field NodeSnapshot::selected: Option<bool>
 glassmere-core   field NodeSnapshot::semantics: Semantics
+glassmere-core   field NodeSnapshot::shortcut: Option<String>
 glassmere-core   field NodeSnapshot::text_selection: Option<TextSelection>
 glassmere-core   field NodeSnapshot::value: Option<String>
 glassmere-core   field Notification::body: String

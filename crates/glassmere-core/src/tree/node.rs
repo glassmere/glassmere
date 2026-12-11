@@ -492,6 +492,11 @@ impl Node {
                 },
             },
             label: match &self.control {
+                // A data grid carries the name; its rows would only repeat it.
+                Control::Collection {
+                    kind: crate::collection::CollectionKind::Grid,
+                    ..
+                } => String::new(),
                 Control::TextInput { label, .. }
                 | Control::RangeSlider { label }
                 | Control::Combo { label, .. }
@@ -511,10 +516,6 @@ impl Node {
                 Control::Toast { label, .. } => label.clone(),
                 Control::Sizer { label, .. } => label.clone(),
                 Control::Reveal { name, .. } => name.clone(),
-                // A shortcut is written beside the item, and read with it.
-                Control::Choice { hint, .. } | Control::Hint(hint) if !hint.is_empty() => {
-                    format!("{}, {hint}", self.text)
-                }
                 // The arrow after a menu button's text is drawn, not read:
                 // the role already says a menu opens. A button that is only
                 // the arrow keeps it, and is named by its tooltip.
