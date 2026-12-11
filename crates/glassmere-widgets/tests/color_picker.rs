@@ -1,11 +1,12 @@
 //! The colour picker: swatches, sliders and the hex field send colours,
-//! the hex field keeps half-typed text, a grey keeps the hue it came from,
-//! and the swatch button opens the picker in a popover.
+//! the hex field sends its text on Enter or when it is left and keeps
+//! half-typed text until then, a grey keeps the hue it came from, and the
+//! swatch button opens the picker in a popover.
 #[path = "../../glassmere-core/tests/support/mod.rs"]
 mod support;
 
 use glassmere_core::app::Action as Msg;
-use glassmere_core::{Action, Event, Length, Modifiers, Role, Style, TextEdit, Ui};
+use glassmere_core::{Action, Event, Key, Length, Modifiers, Role, Style, TextEdit, Ui};
 use glassmere_scene::{Color, Size};
 use glassmere_widgets::{ColorPicker, UiWidgets};
 use support::{Driven, center, click, on};
@@ -184,16 +185,33 @@ fn black_keeps_the_hue_and_saturation_it_came_from() {
     assert_eq!(app.state().color, before);
 }
 
-#[test]
-fn the_hex_field_sends_a_colour_once_it_reads_as_one() {
-    let mut app = Driven::new(ROOT, State::default(), view);
+fn press(app: &mut Driven<State>, key: Key) {
+    app.context.event(Event::KeyDown {
+        key,
+        modifiers: Modifiers::default(),
+        repeat: false,
+    });
+    app.frame();
+}
+
+/// Types `text` one character at a time with a frame after each, as a person
+/// does, into the hex field after selecting what it holds.
+fn type_slowly(app: &mut Driven<State>, text: &str) {
     let point = center(&app.context, &["picker", "$code", "$hex"]);
     click(&mut app.context, point);
     app.frame();
     app.context.event(Event::Text(TextEdit::SelectAll));
-    app.context
-        .event(Event::Text(TextEdit::Insert("#0".into())));
-    app.frame();
+    for c in text.chars() {
+        app.context
+            .event(Event::Text(TextEdit::Insert(c.to_string())));
+        app.frame();
+    }
+}
+
+#[test]
+fn the_hex_field_sends_a_colour_on_enter_and_writes_it_in_full() {
+    let mut app = Driven::new(ROOT, State::default(), view);
+    type_slowly(&mut app, "#0");
     // Not a colour yet: nothing is sent and the typing stays.
     assert_eq!(app.state().color, Color::rgb(255, 0, 0));
     let hex = node(&app, &["picker", "$code", "$hex"]);
@@ -201,14 +219,75 @@ fn the_hex_field_sends_a_colour_once_it_reads_as_one() {
     app.context
         .event(Event::Text(TextEdit::Insert("8f".into())));
     app.frame();
-    assert_eq!(app.state().color, Color::rgb(0, 136, 255));
-    // The short form stays as typed while the field has focus.
+    // It reads as a colour now, and still waits for Enter.
+    assert_eq!(app.state().color, Color::rgb(255, 0, 0));
     let hex = node(&app, &["picker", "$code", "$hex"]);
     assert_eq!(hex.value.as_deref(), Some("#08f"));
+    press(&mut app, Key::Enter);
+    assert_eq!(app.state().color, Color::rgb(0, 136, 255));
+    // The field has focus still, and shows the colour as it writes it.
+    let hex = node(&app, &["picker", "$code", "$hex"]);
+    assert!(hex.focused);
+    assert_eq!(hex.value.as_deref(), Some("#0088ff"));
     assert_eq!(
         node(&app, &["picker", "$hue"]).numeric.unwrap().value,
         208.0
     );
+}
+
+#[test]
+fn the_hex_field_sends_a_colour_when_it_is_left() {
+    let mut app = Driven::new(ROOT, State::default(), view);
+    type_slowly(&mut app, "#00F");
+    assert_eq!(app.state().color, Color::rgb(255, 0, 0));
+    press(&mut app, Key::Tab);
+    assert_eq!(app.state().color, Color::rgb(0, 0, 255));
+    let hex = node(&app, &["picker", "$code", "$hex"]);
+    assert_eq!(hex.value.as_deref(), Some("#0000ff"));
+    // Leaving a field that was not typed in sends nothing.
+    let mut app = Driven::new(ROOT, State::default(), view);
+    let point = center(&app.context, &["picker", "$code", "$hex"]);
+    click(&mut app.context, point);
+    app.frame();
+    press(&mut app, Key::Tab);
+    assert_eq!(app.state().color, Color::rgb(255, 0, 0));
+}
+
+#[test]
+fn a_hex_code_typed_key_by_key_that_is_no_colour_does_not_leave_a_prefix_behind() {
+    // `#ff0` is yellow, and `#ff00z` is the first prefix that is not.
+    for typed in ["#ff00zz", "#ff0000f", "orange"] {
+        let mut app = Driven::new(ROOT, State::default(), view);
+        type_slowly(&mut app, typed);
+        assert_eq!(app.state().color, Color::rgb(255, 0, 0), "{typed} typing");
+        let hex = node(&app, &["picker", "$code", "$hex"]);
+        assert_eq!(hex.value.as_deref(), Some(typed));
+        press(&mut app, Key::Enter);
+        assert_eq!(app.state().color, Color::rgb(255, 0, 0), "{typed} enter");
+        // The field shows the colour it had.
+        let hex = node(&app, &["picker", "$code", "$hex"]);
+        assert_eq!(hex.value.as_deref(), Some("#ff0000"), "{typed}");
+        type_slowly(&mut app, typed);
+        press(&mut app, Key::Tab);
+        assert_eq!(app.state().color, Color::rgb(255, 0, 0), "{typed} left");
+        let hex = node(&app, &["picker", "$code", "$hex"]);
+        assert_eq!(hex.value.as_deref(), Some("#ff0000"), "{typed}");
+    }
+}
+
+#[test]
+fn a_swatch_and_a_slider_send_at_once_while_the_hex_field_holds_typing() {
+    let mut app = Driven::new(ROOT, State::default(), view);
+    type_slowly(&mut app, "#12");
+    let point = center(&app.context, &["picker", "$swatches", "1"]);
+    click(&mut app.context, point);
+    app.frame();
+    assert_eq!(app.state().color, Color::rgb(0, 128, 0));
+    // The field is left by the click, so the swatch's colour is what it shows.
+    let hex = node(&app, &["picker", "$code", "$hex"]);
+    assert_eq!(hex.value.as_deref(), Some("#008000"));
+    set(&mut app, &["picker", "$hue"], 240.0);
+    assert_eq!(app.state().color, Color::rgb(0, 0, 128));
 }
 
 #[test]
@@ -414,11 +493,11 @@ fn a_hex_code_without_alpha_keeps_the_opacity() {
     app.context.event(Event::Text(TextEdit::SelectAll));
     app.context
         .event(Event::Text(TextEdit::Insert("#00ff00".into())));
-    app.frame();
+    press(&mut app, Key::Enter);
     assert_eq!(app.state().color, Color(0, 255, 0, 128));
     app.context.event(Event::Text(TextEdit::SelectAll));
     app.context
         .event(Event::Text(TextEdit::Insert("#0000ff40".into())));
-    app.frame();
+    press(&mut app, Key::Enter);
     assert_eq!(app.state().color, Color(0, 0, 255, 64));
 }

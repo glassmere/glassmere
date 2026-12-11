@@ -417,12 +417,21 @@ fn the_header_divider_sizes_the_name_column() {
 }
 
 #[test]
-fn colours_follow_whole_hex_values_and_drop_drafts_when_the_field_is_left() {
+fn colours_follow_hex_values_sent_on_enter_or_when_the_field_is_left() {
     let mut app = App::new();
     let hex = app
         .find(&["group:Appearance", "row:Fill", "$editor", "$value", "$hex"])
         .unwrap();
     let shown = |app: &App| app.driven.context.node(hex).unwrap().value;
+    let key = |app: &mut App, key| {
+        app.driven.context.event(Event::KeyDown {
+            key,
+            modifiers: Modifiers::default(),
+            repeat: false,
+        });
+        app.frame();
+        app.frame();
+    };
     assert_eq!(shown(&app).as_deref(), Some("#1a9c8f"));
     // The node shows the draft as it is typed, before any declaration.
     app.retype(hex, "#ff80");
@@ -434,26 +443,40 @@ fn colours_follow_whole_hex_values_and_drop_drafts_when_the_field_is_left() {
     app.driven.state_mut();
     app.frame();
     assert_eq!(shown(&app).as_deref(), Some("#ff80"));
+    // A whole colour waits for Enter too.
     app.driven
         .context
         .event(Event::Text(TextEdit::Insert("00".into())));
     app.frame();
+    assert!(app.changed().is_empty());
+    assert_eq!(app.driven.state().shape.fill, Color::rgb(0x1a, 0x9c, 0x8f));
+    assert_eq!(shown(&app).as_deref(), Some("#ff8000"));
+    key(&mut app, Key::Enter);
     assert_eq!(app.changed(), ["Appearance/Fill"]);
     assert_eq!(app.driven.state().shape.fill, Color::rgb(0xff, 0x80, 0x00));
-    // Alpha is the fourth pair; a draft that is no colour goes when focus does.
+    // Alpha is the fourth pair; leaving the field sends the colour and
+    // writes it in full.
     app.retype(hex, "FF800080");
     app.frame();
+    assert_eq!(app.driven.state().shape.fill, Color::rgb(0xff, 0x80, 0x00));
+    key(&mut app, Key::Tab);
     assert_eq!(app.driven.state().shape.fill, Color(0xff, 0x80, 0x00, 0x80));
-    app.retype(hex, "orange");
-    app.frame();
-    app.driven.context.event(Event::KeyDown {
-        key: Key::Tab,
-        modifiers: Modifiers::default(),
-        repeat: false,
-    });
-    app.frame();
-    app.frame();
     assert_eq!(shown(&app).as_deref(), Some("#ff800080"));
+    // Text that is no colour sends nothing, however it is committed, and
+    // the field shows the colour it had.
+    app.changed();
+    for typed in ["orange", "#ff00zz"] {
+        app.retype(hex, typed);
+        app.frame();
+        key(&mut app, Key::Enter);
+        assert_eq!(shown(&app).as_deref(), Some("#ff800080"), "{typed}");
+        app.retype(hex, typed);
+        app.frame();
+        key(&mut app, Key::Tab);
+        assert_eq!(shown(&app).as_deref(), Some("#ff800080"), "{typed}");
+    }
+    assert!(app.changed().is_empty());
+    assert_eq!(app.driven.state().shape.fill, Color(0xff, 0x80, 0x00, 0x80));
 }
 
 /// Rows are 44 px with 4 px between them, so row `n` starts at `n * PITCH`.
@@ -1008,6 +1031,7 @@ fn an_edit_of_a_mixed_row_applies_to_every_object_even_when_it_equals_the_first_
     assert_eq!(driven.state().shapes.each_ref().map(|s| s.align), [1; 2]);
     let fill = pair_node(&driven, &["row:Fill", "$editor", "$value", "$hex"]);
     retype_pair(&mut driven, fill, "#ff8000");
+    press(&mut driven, Key::Enter);
     assert_eq!(
         driven.state().shapes.each_ref().map(|s| s.fill),
         [Color::rgb(0xff, 0x80, 0x00); 2]
