@@ -35,6 +35,8 @@ struct Simulator {
     pixels: Vec<Rgb565>,
     /// What the window shows of it.
     shown: Image,
+    /// How many times `shown` was taken afresh: all the view reads of `self`.
+    frames: u64,
     started: Instant,
     /// When the sensor last reported.
     read: Duration,
@@ -46,6 +48,7 @@ impl Simulator {
             device: EmbeddedUi::new(Thermostat::default(), WIDTH, HEIGHT),
             pixels: vec![Rgb565::default(); (WIDTH * HEIGHT) as usize],
             shown: Image::from_rgba8(1, 1, vec![0; 4]).expect("one pixel"),
+            frames: 0,
             started: Instant::now(),
             read: Duration::ZERO,
         };
@@ -86,6 +89,7 @@ impl Simulator {
             })
             .collect();
         self.shown = Image::from_rgba8(WIDTH, HEIGHT, rgba).expect("a full frame");
+        self.frames += 1;
     }
 }
 
@@ -116,6 +120,12 @@ impl App for Simulator {
             Touch::Tick => {}
         }
         self.turn();
+    }
+
+    /// The board's timer ticks 30 times a second whatever the panel shows, so
+    /// the view runs only when the display was drawn again.
+    fn view_state(&self) -> Option<u64> {
+        Some(self.frames)
     }
 
     fn view(&self, ui: &mut Ui<'_, Touch>) {
@@ -226,6 +236,23 @@ mod tests {
         let (first, _) = shown(&harness).expect("the display");
         click(&mut harness, size, 295.0, 84.0);
         assert_eq!(harness.state().device.app().target, 220);
+        assert!(shown(&harness).expect("the display").0 != first);
+    }
+
+    #[test]
+    fn a_tick_that_changes_nothing_does_not_declare_the_view() {
+        let mut harness = Harness::app(Size::new(640.0, 480.0), Simulator::new());
+        assert!(!harness.send(Touch::Tick).declared);
+        assert!(!harness.send(Touch::Tick).declared);
+    }
+
+    #[test]
+    fn a_tick_that_draws_the_panel_again_declares_the_view() {
+        let mut harness = Harness::app(Size::new(640.0, 480.0), Simulator::new());
+        let (first, _) = shown(&harness).expect("the display");
+        // A second on, the sensor reports, and the room warms while heating.
+        harness.app_mut().started -= READING;
+        assert!(harness.send(Touch::Tick).declared);
         assert!(shown(&harness).expect("the display").0 != first);
     }
 

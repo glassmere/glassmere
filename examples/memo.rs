@@ -10,7 +10,7 @@
 //! of it. The inspector's Frames tab (F12 in a debug build) shows the
 //! difference as declare time.
 use glassmere::UiWidgets;
-use glassmere::{App, AppOptions, Button, Effects, Label, Length, Size, Style, Ui, run};
+use glassmere::{Align, App, AppOptions, Button, Effects, Label, Length, Size, Style, Ui, run};
 use std::cell::Cell;
 
 /// How many rows the price list has: enough that declaring it shows.
@@ -120,7 +120,7 @@ impl App for PriceList {
             ..Style::default()
         };
         ui.column(page, |ui| {
-            ui.row(Style::default().gap(8.0), |ui| {
+            ui.row(Style::default().gap(8.0).align_items(Align::Center), |ui| {
                 ui.button(Button::new("Ping").on_click(Msg::Ping));
                 ui.label(format!("Pinged {} time(s)", self.pings));
             });
@@ -250,6 +250,17 @@ mod tests {
         };
         let (short, long) = (right("€1.99"), right("€81.18"));
         assert!((short - long).abs() < 0.5, "{short} and {long}");
+    }
+
+    #[test]
+    fn the_ping_count_is_centred_on_the_ping_button() {
+        let harness = price_list();
+        let centre = |label: &str| {
+            let bounds = harness.bounds(harness.by_label(label));
+            bounds.y + bounds.height / 2.0
+        };
+        let (button, count) = (centre("Ping"), centre("Pinged 0 time(s)"));
+        assert!((button - count).abs() < 0.5, "{button} and {count}");
     }
 
     #[test]
