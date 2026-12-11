@@ -116,7 +116,7 @@ fn a_group_fades_and_moves_what_is_inside_it() {
 }
 
 #[test]
-fn groups_and_clips_nest_and_unbalanced_pops_are_harmless() {
+fn groups_nest_and_unbalanced_pops_are_harmless() {
     let layer = |opacity| Primitive::PushLayer {
         bounds: Rect {
             x: 0.0,
@@ -143,6 +143,42 @@ fn groups_and_clips_nest_and_unbalanced_pops_are_harmless() {
     assert_eq!(at(&pixels, 1, 1), [191; 3]);
     assert_eq!(at(&pixels, 11, 1), [127; 3]);
     assert_eq!(at(&pixels, 21, 1), [0; 3]);
+}
+
+#[test]
+fn a_group_cannot_pop_a_clip_pushed_outside_it() {
+    let rect = |width, height| Rect {
+        x: 0.0,
+        y: 0.0,
+        width,
+        height,
+    };
+    let pixels = draw(vec![
+        // Everything above row 10, and in a group of everything left of column 20.
+        Primitive::PushClip(rect(40.0, 10.0)),
+        Primitive::PushLayer {
+            bounds: rect(20.0, 20.0),
+            opacity: 1.0,
+            transform: Affine::IDENTITY,
+        },
+        // Nothing was pushed in the group, so this ends nothing.
+        Primitive::PopClip,
+        quad(0.0, 0.0, 40.0, 20.0, RED, 0.0),
+        Primitive::PopLayer,
+        // The clip from before the group is back, and still holds.
+        quad(0.0, 10.0, 40.0, 10.0, RED, 0.0),
+        Primitive::PopClip,
+        quad(30.0, 12.0, 4.0, 4.0, RED, 0.0),
+    ]);
+    assert_eq!(at(&pixels, 15, 5), [255, 0, 0]);
+    assert_eq!(at(&pixels, 25, 5), [255; 3], "the group's bounds still cut");
+    assert_eq!(
+        at(&pixels, 15, 15),
+        [255; 3],
+        "the clip outside the group still cuts"
+    );
+    assert_eq!(at(&pixels, 25, 15), [255; 3], "and after the group");
+    assert_eq!(at(&pixels, 31, 13), [255, 0, 0], "and ends at its own pop");
 }
 
 #[test]
