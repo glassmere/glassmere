@@ -5,7 +5,8 @@
 //! buttons. `--separate-menu` leaves the menu out of the app bar and draws it
 //! with `Ui::menu_bar` in the body, as a second bar under it. `--native-menu`
 //! has no app bar at all: the window keeps the system's title bar and, on
-//! Windows, the menu is its own menu bar.
+//! Windows, the menu is its own menu bar. Linux has no native menu bar, so
+//! there the menu is only behind the Menu button, a right click and the tray.
 //!
 //! ```sh
 //! cargo run -p glassmere-examples --example platform --features platform
@@ -15,8 +16,8 @@
 #![expect(clippy::print_stdout, reason = "an example reports on standard output")]
 use glassmere::{
     App, AppBar, AppOptions, Color, Command, Effects, FileRequest, Image, Label, Length, Menu,
-    MenuEntry, Notification, Shortcut, Size, Style, TextWrap, Toast, Tray, Ui, WindowCommand,
-    WindowId, run,
+    MenuButton, MenuEntry, Notification, Shortcut, Size, Style, TextWrap, Toast, Tray, Ui,
+    WindowCommand, WindowId, run,
 };
 use std::path::PathBuf;
 
@@ -230,6 +231,11 @@ impl App for Platform {
                     ..Style::default()
                 }),
             );
+            if self.bar == Bar::Native && cfg!(all(unix, not(target_os = "macos"))) {
+                ui.label(
+                    "Linux has no native menu bar: use the Menu button, a right click or the tray.",
+                );
+            }
             self.menu_buttons(ui);
             self.command_buttons(ui);
             self.file_lists(ui);
@@ -280,8 +286,15 @@ impl Platform {
             // A `Menu` is not only a bar: a button can drop one down, and
             // a right click, the menu key or a long press can open one
             // where the pointer is. Submenus nest in both, and choosing a
-            // command activates the same commands as below.
-            ui.command_menu("Menu", &more(self.saved));
+            // command activates the same commands as below. The button is
+            // as wide as its label, like the buttons under it, over a popup
+            // with room for the items and their shortcuts.
+            ui.command_menu_with(
+                MenuButton::new("Menu")
+                    .style(Style::button())
+                    .popup_width(Length::Px(220.0)),
+                &more(self.saved),
+            );
             ui.command_context_menu(
                 &more(self.saved),
                 Style::default()

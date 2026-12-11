@@ -773,15 +773,17 @@ impl Ide {
                 let modified = file
                     .and_then(|file| self.buffers.get(&file))
                     .is_some_and(|buffer| buffer.document.is_modified());
+                // A file has no mark, so one at the top level starts where a
+                // folder's mark does rather than under a folder's name.
                 let prefix = match model.expanded(index) {
-                    Some(true) => "▾",
-                    Some(false) => "▸",
-                    None => " ",
+                    Some(true) => "▾  ",
+                    Some(false) => "▸  ",
+                    None => "",
                 };
                 ui.keyed("label", |ui| {
                     ui.label(
                         Label::new(format!(
-                            "{prefix}  {}{}",
+                            "{prefix}{}{}",
                             model.label(index),
                             if modified { "  ●" } else { "" }
                         ))
@@ -1169,7 +1171,7 @@ fn editor_key(file: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use glassmere::{FindEdit, MIN_TEXT_CONTRAST, Primitive};
+    use glassmere::{FindEdit, MIN_TEXT_CONTRAST, NodeId, Primitive, Role};
     use glassmere_testing::{Harness, assert_snapshot};
 
     const SNAPSHOTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/snapshots");
@@ -1181,6 +1183,17 @@ mod tests {
     /// The index in the project of a file.
     fn file(harness: &Harness<Ide>, path: &str) -> usize {
         harness.state().file_named(path)
+    }
+
+    /// The explorer's row of a file or folder.
+    fn tree_row(harness: &Harness<Ide>, name: &str) -> NodeId {
+        harness
+            .context()
+            .snapshots()
+            .into_iter()
+            .find(|node| node.semantics.role == Role::TreeItem && node.semantics.label == name)
+            .unwrap_or_else(|| panic!("no row {name}"))
+            .id
     }
 
     fn type_into_main(harness: &mut Harness<Ide>, text: &str) {
@@ -1204,7 +1217,7 @@ mod tests {
     #[test]
     fn clicking_a_file_in_the_explorer_opens_it_beside_the_other_tabs() {
         let mut harness = ide();
-        let row = harness.by_label("Cargo.toml");
+        let row = tree_row(&harness, "Cargo.toml");
         harness.click(row);
 
         let cargo = file(&harness, "Cargo.toml");
@@ -1219,6 +1232,24 @@ mod tests {
         assert_eq!(ide.explorer_state.selected(), Some(ItemId(cargo as u64)));
         harness.by_label("Cargo.toml editor");
         harness.by_label("TOML");
+    }
+
+    #[test]
+    fn a_file_at_the_top_level_starts_where_a_folder_does_and_one_inside_a_folder_further_in() {
+        let harness = ide();
+        // The text each row draws, and where it starts.
+        let label = |text: &str| {
+            let node = harness
+                .context()
+                .snapshots()
+                .into_iter()
+                .find(|node| node.semantics.role == Role::Label && node.semantics.label == text)
+                .unwrap_or_else(|| panic!("no label {text:?}"));
+            node.bounds.x
+        };
+        let (folder, top, inside) = (label("▾  src"), label("Cargo.toml"), label("main.rs"));
+        assert_eq!(top, folder);
+        assert_eq!(inside, folder + 18.0);
     }
 
     #[test]
@@ -1367,7 +1398,7 @@ mod tests {
         assert_eq!(harness.state().current, None, "no other file is open");
         harness.by_label("No file open");
 
-        let row = harness.by_label("main.rs");
+        let row = tree_row(&harness, "main.rs");
         harness.click(row);
         let buffer = &harness.state().buffers[&main];
         assert!(buffer.document.text().starts_with("// keep me\n"));
@@ -1378,7 +1409,7 @@ mod tests {
     #[test]
     fn a_problem_takes_the_caret_to_its_place() {
         let mut harness = ide();
-        let row = harness.by_label("lib.rs");
+        let row = tree_row(&harness, "lib.rs");
         harness.click(row);
         let lib = file(&harness, "src/lib.rs");
         let diagnostic = harness.state().buffers[&lib].diagnostics[0].clone();

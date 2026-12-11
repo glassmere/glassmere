@@ -79,6 +79,8 @@ pub(crate) fn run_single(
         // Once the loop has ended the start is not taken, and not answered.
         instance.serve(move |arrival| proxy.send_event(UserEvent::Launched(arrival)).is_ok());
     }
+    #[cfg(unix)]
+    crate::shutdown::end_on_signals(proxy.clone());
     let wake = WakeHandle::new(proxy.clone());
     // Linux: ask the desktop in the background while the adapter is
     // enumerated, so the first frame is normally right.
@@ -534,6 +536,13 @@ impl ApplicationHandler<UserEvent> for Desktop {
                 }
             }
             UserEvent::Launched(arrival) => self.launched_again(arrival),
+            // Not asked about, as an error ending the loop is not: `exiting`
+            // drops the windows and tells the application.
+            #[cfg(unix)]
+            UserEvent::Terminate => {
+                event_loop.exit();
+                return;
+            }
             UserEvent::Accessibility(event) => {
                 if let Some(key) = self.window_key(event.window_id) {
                     self.windows
