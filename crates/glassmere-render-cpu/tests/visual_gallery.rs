@@ -14,9 +14,10 @@
 //! failed comparison writes what it drew next to the snapshot, as
 //! `<name>.actual.png`, to look at.
 use glassmere_core::{
-    App, AppDriver, Button, CellEditor, Context, DialogOptions, Direction, Effects, Event,
-    GridColumn, GridModel, GridState, Icon, ItemId, Key, Label, Length, ListModel, ListState,
-    Modifiers, Role, SortDirection, Style, Tab, Theme, TreeItem, TreeModel, Ui, VirtualListOptions,
+    App, AppDriver, Button, CellEditor, Context, DialogOptions, Direction, DragPayload,
+    DragSourceBuilder, DropKind, DropTargetBuilder, Effects, Event, GridColumn, GridModel,
+    GridState, Icon, ItemId, Key, Label, Length, ListModel, ListState, Modifiers, Role,
+    SortDirection, Style, Tab, Theme, TreeItem, TreeModel, Ui, VirtualListOptions,
 };
 use glassmere_core::{
     CodeEditorOptions, ComboBox, Date, DockLayout, DockNode, DockOptions, DockPanel, FindState,
@@ -210,6 +211,27 @@ fn crowded_dock(ui: &mut Ui<'_, Msg>) {
     );
 }
 
+/// A card to pick up and a bin to drop it in, rounded as the application
+/// example's panels are.
+fn drag_panels(ui: &mut Ui<'_, Msg>) {
+    let theme = ui.theme().clone();
+    let panel = Style::default()
+        .padding(12.0)
+        .radius(8.0)
+        .width(Length::Px(140.0))
+        .height(Length::Px(72.0));
+    ui.row(Style::default().gap(16.0), |ui| {
+        let card = DragSourceBuilder::new("Card", DragPayload::Text("card".into()));
+        ui.drag_source(panel.clone().background(theme.selection), card, |ui| {
+            ui.label("Card");
+        });
+        let bin = DropTargetBuilder::new("Bin", DropKind::Text).on_drop(|_| Msg::Ignored);
+        ui.drop_target(panel.background(theme.highlight), bin, |ui| {
+            ui.label("Bin");
+        });
+    });
+}
+
 impl App for Gallery {
     type Message = Msg;
 
@@ -273,6 +295,7 @@ impl App for Gallery {
             "fields" | "fields-disabled" => ui.column(page, |ui| {
                 ui.enabled(self.page == "fields", fields);
             }),
+            "drag" => ui.column(page, drag_panels),
             "find" => ui.column(page, find_bar),
             "highlights" | "highlights-current" => ui.column(page, |ui| {
                 highlights(ui, self.page == "highlights-current");
@@ -1141,4 +1164,148 @@ fn a_property_grid_keeps_both_columns_at_the_ends_of_its_divider() {
             &Rig::new(page, Theme::dark()).pixels(),
         );
     }
+}
+
+fn press(rig: &mut Rig, key: Key) {
+    rig.event(Event::KeyDown {
+        key,
+        modifiers: Modifiers::default(),
+        repeat: false,
+    });
+}
+
+/// The box of the node labelled `label`, whatever it is.
+fn labelled(rig: &Rig, label: &str) -> Rect {
+    rig.context
+        .snapshots()
+        .into_iter()
+        .find(|node| node.semantics.label == label)
+        .unwrap_or_else(|| panic!("no node {label}"))
+        .bounds
+}
+
+/// The drag page with the card picked up by the pointer and held over the bin.
+fn pointer_drag(theme: Theme) -> (Rig, Vec<u8>) {
+    let mut rig = Rig::new("drag", theme);
+    let (card, bin) = (labelled(&rig, "Card"), labelled(&rig, "Bin"));
+    let middle = |rect: Rect| Point {
+        x: rect.x + rect.width / 2.0,
+        y: rect.y + rect.height / 2.0,
+    };
+    rig.event(Event::pointer_moved(middle(card)));
+    rig.event(Event::pointer_down());
+    rig.event(Event::pointer_moved(middle(bin)));
+    let pixels = rig.pixels();
+    (rig, pixels)
+}
+
+/// The drag page with the card picked up with Space and the bin focused.
+fn keyboard_drag(theme: Theme) -> (Rig, Vec<u8>) {
+    let mut rig = Rig::new("drag", theme);
+    press(&mut rig, Key::Tab);
+    press(&mut rig, Key::Space);
+    press(&mut rig, Key::Tab);
+    let pixels = rig.pixels();
+    (rig, pixels)
+}
+
+/// The colour of the middle of the end of `rect`, away from its text.
+fn fill_of(pixels: &[u8], rect: Rect) -> Color {
+    colour_at(
+        pixels,
+        rect.x + rect.width - 20.0,
+        rect.y + rect.height / 2.0,
+    )
+}
+
+/// What a drop target shows under a drag is an outline along its rounded
+/// edge, not two bars across its top and bottom.
+#[test]
+fn a_drop_target_under_a_drag_is_outlined_along_its_rounded_edge() {
+    for (name, theme) in [("dark", Theme::dark()), ("light", Theme::light())] {
+        let (rig, pixels) = pointer_drag(theme);
+        let (accent, bin) = (rig.context.theme().accent, labelled(&rig, "Bin"));
+        let (mid_x, mid_y) = (bin.x + bin.width / 2.0, bin.y + bin.height / 2.0);
+        let (right, bottom) = (bin.x + bin.width, bin.y + bin.height);
+        for (x, y) in [
+            (mid_x, bin.y + 0.5),
+            (mid_x, bin.y + 1.5),
+            (mid_x, bottom - 0.5),
+            (mid_x, bottom - 1.5),
+            (bin.x + 0.5, mid_y),
+            (bin.x + 1.5, mid_y),
+            (right - 0.5, mid_y),
+            (right - 1.5, mid_y),
+        ] {
+            assert!(is(&pixels, x, y, accent), "{name}: no outline at {x} {y}");
+        }
+        // The corners are cut by the radius of 8 px, and the inside is the fill.
+        for (x, y) in [
+            (bin.x + 0.5, bin.y + 0.5),
+            (right - 0.5, bin.y + 0.5),
+            (bin.x + 0.5, bottom - 0.5),
+            (right - 0.5, bottom - 0.5),
+            (mid_x, mid_y),
+        ] {
+            assert!(!is(&pixels, x, y, accent), "{name}: outline at {x} {y}");
+        }
+        snapshot(&format!("gallery-drag-pointer-{name}"), &pixels);
+    }
+}
+
+/// With the keyboard the bin has its focus ring too: the outline is the
+/// outermost 2 px, the fill shows for 1 px, and the ring follows.
+#[test]
+fn a_focused_drop_target_keeps_its_ring_inside_the_outline() {
+    for (name, theme) in [("dark", Theme::dark()), ("light", Theme::light())] {
+        let (rig, pixels) = keyboard_drag(theme);
+        let (theme, bin) = (rig.context.theme(), labelled(&rig, "Bin"));
+        let y = bin.y + bin.height / 2.0;
+        let at = |inset: f32| colour_at(&pixels, bin.x + inset, y);
+        assert!(alike(at(0.5), theme.accent), "{name}: the outline");
+        assert!(alike(at(1.5), theme.accent), "{name}: the outline");
+        assert!(alike(at(2.5), fill_of(&pixels, bin)), "{name}: the gap");
+        assert!(alike(at(3.5), theme.focus), "{name}: the ring");
+        assert!(alike(at(4.5), theme.focus), "{name}: the ring");
+        snapshot(&format!("gallery-drag-keyboard-{name}"), &pixels);
+    }
+}
+
+/// A card that is held is dimmed, so that it reads as picked up, with the
+/// pointer and with the keyboard, until it is dropped or the drag is cancelled.
+#[test]
+fn a_picked_up_card_is_dimmed_until_the_drag_ends() {
+    let rest = Rig::new("drag", Theme::dark()).pixels();
+    let card = labelled(&Rig::new("drag", Theme::dark()), "Card");
+    let at_rest = fill_of(&rest, card);
+    for (how, (mut rig, held)) in [
+        ("pointer", pointer_drag(Theme::dark())),
+        ("keyboard", keyboard_drag(Theme::dark())),
+    ] {
+        assert!(
+            !alike(fill_of(&held, card), at_rest),
+            "{how}: the card is not dimmed"
+        );
+        press(&mut rig, Key::Escape);
+        assert!(
+            alike(fill_of(&rig.pixels(), card), at_rest),
+            "{how}: the card stays dimmed after Escape"
+        );
+    }
+}
+
+/// The bin that has focus is outlined for as long as the drag lasts, and
+/// Escape takes the outline away with it, not at the next repaint.
+#[test]
+fn escape_takes_the_outline_off_the_focused_bin() {
+    let (mut rig, _) = keyboard_drag(Theme::dark());
+    press(&mut rig, Key::Escape);
+    let cancelled = rig.pixels();
+    let mut resting = Rig::new("drag", Theme::dark());
+    press(&mut resting, Key::Tab);
+    press(&mut resting, Key::Tab);
+    assert!(
+        cancelled == resting.pixels(),
+        "the bin is not as it is with focus alone"
+    );
 }
