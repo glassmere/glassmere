@@ -208,6 +208,9 @@ impl Application {
         for event in seen {
             match event {
                 glassmere_win32::CaptionInput::Hover(x, y) => self.caption_pointer(x, y, scale),
+                // Read here, after the client's own messages: a pointer that
+                // went from the title bar into the client is already there.
+                glassmere_win32::CaptionInput::Left if self.pointer_inside => {}
                 glassmere_win32::CaptionInput::Left => self.input(Event::PointerLeft),
                 glassmere_win32::CaptionInput::Down(x, y) => {
                     self.caption_pointer(x, y, scale);
