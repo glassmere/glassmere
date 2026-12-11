@@ -532,7 +532,7 @@ impl WindowState {
             scale,
             frame.scene,
             frame.clear,
-            frame.damage,
+            cpu_damage(&frame),
         );
         let mut buffer = surface
             .buffer_mut()
@@ -545,5 +545,68 @@ impl WindowState {
             RunError::Graphics(format!("software frame not presented: {error}"))
         })?;
         Ok(Presented::Drawn(started.elapsed()))
+    }
+}
+
+/// Damage that covers no pixel.
+const NOTHING: [glassmere_scene::Rect; 1] = [glassmere_scene::Rect {
+    x: 0.0,
+    y: 0.0,
+    width: 0.0,
+    height: 0.0,
+}];
+
+/// What the CPU renderer paints of `frame`. A scene it painted last has
+/// nothing to paint, which no damage would not say: that means everything,
+/// so a wake that changed nothing, such as a timer whose message leaves the
+/// view as it was, would repaint the whole window. The renderer hands back
+/// its last picture, which the window shows again.
+fn cpu_damage<'a>(frame: &Frame<'a>) -> &'a [glassmere_scene::Rect] {
+    if frame.changed {
+        frame.damage
+    } else {
+        &NOTHING
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Frame, cpu_damage};
+    use glassmere_render_cpu::CpuRenderer;
+    use glassmere_scene::{Color, Primitive, Rect, Scene, Size};
+
+    #[test]
+    fn a_cpu_frame_whose_scene_did_not_change_repaints_no_pixel() {
+        let scene = Scene {
+            size: Size::new(40.0, 30.0),
+            primitives: vec![Primitive::Quad {
+                rect: Rect {
+                    x: 5.0,
+                    y: 5.0,
+                    width: 20.0,
+                    height: 10.0,
+                },
+                color: Color::rgb(200, 30, 30),
+                radius: 0.0,
+            }],
+        };
+        let white = Color::rgb(255, 255, 255);
+        let frame = |changed| Frame {
+            scene: &scene,
+            clear: white,
+            changed,
+            damage: &[],
+            first: false,
+        };
+        let mut renderer = CpuRenderer::default();
+        let first = renderer
+            .render_damaged([40, 30], 1.0, &scene, white, cpu_damage(&frame(true)))
+            .to_vec();
+        assert_eq!(renderer.stats().redrawn, 40 * 30);
+        let again = renderer
+            .render_damaged([40, 30], 1.0, &scene, white, cpu_damage(&frame(false)))
+            .to_vec();
+        assert_eq!(renderer.stats().redrawn, 0, "nothing changed");
+        assert_eq!(again, first, "the last picture is shown again");
     }
 }
