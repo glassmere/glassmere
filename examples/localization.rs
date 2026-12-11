@@ -147,7 +147,9 @@ impl App for Localization {
                     find: Some(&self.find),
                     style: Style::default()
                         .width(Length::Percent(1.0))
-                        .height(Length::Px(150.0))
+                        // The find bar shares this height: two lines of it, three
+                        // in a language with longer words, and the text below.
+                        .height(Length::Px(240.0))
                         .padding(8.0)
                         .radius(8.0),
                     ..CodeEditorOptions::default()
@@ -172,7 +174,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     run(
         AppOptions {
             title: "Glassmere / Localization".into(),
-            size: Size::new(760.0, 820.0),
+            size: Size::new(760.0, 880.0),
             frame_limit: smoke.then_some(4),
             ..AppOptions::default()
         },
