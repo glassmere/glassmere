@@ -7,8 +7,8 @@
 //! the rest scrolls sideways.
 use glassmere::{
     App, AppOptions, CellEditor, CellValue, CoreError, Effects, GridColumn, GridModel, GridMsg,
-    GridState, ItemId, Label, Length, ListModel, NumberOptions, Size, SortDirection, Style, Ui,
-    VirtualListOptions, run, text_matches,
+    GridState, ItemId, Label, Length, ListModel, NumberOptions, Size, SortDirection, Style,
+    TextWrap, Ui, VirtualListOptions, run, text_matches,
 };
 
 const CITIES: [&str; 6] = ["Berlin", "Brno", "Lisbon", "Prague", "Vienna", "Zagreb"];
@@ -270,18 +270,29 @@ impl App for Directory {
             height: Length::Percent(1.0),
             ..Style::default()
         };
-        ui.column(page, |ui| {
+        // Text that wraps in a narrow window instead of running out of it.
+        let wrapped = Style {
+            width: Length::Percent(1.0),
+            wrap: TextWrap::Word,
+            ..Style::default()
+        };
+        // A scroll view, so that a window shorter than the grid can reach its
+        // footer and its sideways scrollbar.
+        ui.scroll(page, |ui| {
             ui.label(
                 Label::new(format!("People · {} of 2,000 rows", self.people.rows.len())).style(
                     Style {
                         font_size: Some(24.0),
-                        ..Style::default()
+                        ..wrapped.clone()
                     },
                 ),
             );
             ui.label(
-                "F2, Enter, a second click or typing edits · Enter stores, Tab moves on, Esc \
-                 cancels · Shift+wheel scrolls sideways",
+                Label::new(
+                    "F2, Enter, a second click or typing edits · Enter stores, Tab moves on, Esc \
+                     cancels · Shift+wheel scrolls sideways",
+                )
+                .style(wrapped.clone()),
             );
             let options = VirtualListOptions {
                 label: "People".into(),
@@ -293,16 +304,13 @@ impl App for Directory {
                 Some(error) => format!("Not stored: {error}"),
                 None => format!("Last change: {}", self.last),
             };
-            ui.label(status);
+            ui.label(Label::new(status).style(wrapped));
         });
     }
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let smoke = std::env::args().any(|arg| arg == "--smoke");
-    let mut grid = GridState::default();
-    // Id and Name stay in place while the other columns scroll sideways.
-    grid.columns.frozen = 2;
     run(
         AppOptions {
             title: "Glassmere / Data grid".into(),
@@ -310,12 +318,90 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             frame_limit: smoke.then_some(3),
             ..AppOptions::default()
         },
-        Directory {
-            people: People::new(2000),
-            grid,
-            last: String::from("nothing yet"),
-            error: None,
-        },
+        directory(),
     )?;
     Ok(())
+}
+
+fn directory() -> Directory {
+    let mut grid = GridState::default();
+    // Id and Name stay in place while the other columns scroll sideways.
+    grid.columns.frozen = 2;
+    Directory {
+        people: People::new(2000),
+        grid,
+        last: String::from("nothing yet"),
+        error: None,
+    }
+}
+
+#[cfg(test)]
+#[path = "tests/reachable/mod.rs"]
+mod reachable;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glassmere_testing::Harness;
+
+    fn people(size: Size) -> Harness<Directory> {
+        let mut harness = Harness::app(size, directory());
+        harness.run();
+        harness
+    }
+
+    #[test]
+    fn the_default_window_shows_the_whole_grid() {
+        let harness = people(Size::new(860.0, 640.0));
+        assert_eq!(reachable::scroll(harness.context()).maximum_x, 0.0);
+        assert_eq!(
+            reachable::out_of_reach(harness.context()),
+            Vec::<String>::new()
+        );
+        // The status is under the grid, and in the window.
+        let status = harness.bounds(harness.by_label("Last change: nothing yet"));
+        assert!(
+            status.y + status.height <= 640.0,
+            "the status is at {status:?}"
+        );
+    }
+
+    #[test]
+    fn a_small_window_wraps_the_help_and_scrolls_to_the_footer_and_the_status() {
+        let mut harness = people(Size::new(400.0, 300.0));
+        assert_eq!(
+            reachable::out_of_reach(harness.context()),
+            Vec::<String>::new()
+        );
+        let help = harness
+            .context()
+            .snapshots()
+            .into_iter()
+            .find(|node| node.semantics.label.starts_with("F2, Enter"))
+            .expect("the help line");
+        assert!(
+            help.bounds.width <= 400.0 - 48.0 + 0.5,
+            "the help is {} wide",
+            help.bounds.width
+        );
+        assert!(
+            help.bounds.height > 30.0,
+            "the help is one line, {} tall",
+            help.bounds.height
+        );
+        reachable::scroll_to_end(&mut harness);
+        // The status is the last thing on the page, below the grid's footer
+        // and its sideways scrollbar.
+        let status = harness.bounds(harness.by_label("Last change: nothing yet"));
+        assert!(
+            status.y + status.height <= 300.0,
+            "the status ends at {}",
+            status.y + status.height
+        );
+        let footer = harness.bounds(harness.by_label("2000 people"));
+        assert!(
+            footer.y >= 0.0 && footer.y + footer.height <= 300.0,
+            "the footer is at {footer:?}"
+        );
+    }
 }
