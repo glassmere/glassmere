@@ -223,6 +223,31 @@ pub(crate) fn surface_extent(window: [u32; 2], limit: u32) -> [u32; 2] {
     window.map(|side| side.clamp(1, limit.max(1)))
 }
 
+/// Configures `surface`, handing back what wgpu refused instead of passing it to
+/// the device's error handler. A surface the adapter cannot present to (a
+/// virtual or remote display, a GPU that does not drive the screen) is refused
+/// here, and taking its first frame would panic.
+pub(crate) fn configure(
+    surface: &wgpu::Surface<'_>,
+    device: &wgpu::Device,
+    config: &wgpu::SurfaceConfiguration,
+) -> Result<(), String> {
+    let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    surface.configure(device, config);
+    refused(pollster::block_on(scope.pop()))
+}
+
+/// The error a configuration scope caught, on one line for `report`.
+fn refused(error: Option<wgpu::Error>) -> Result<(), String> {
+    error.map_or(Ok(()), |error| {
+        let text = error.to_string();
+        Err(format!(
+            "the window's surface cannot be shown: {}",
+            text.split_whitespace().collect::<Vec<_>>().join(" ")
+        ))
+    })
+}
+
 /// What a window does when its graphics device or surface is lost.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Recovery {
@@ -445,6 +470,21 @@ mod tests {
         assert_eq!(surface_extent([0, 5], 8192), [1, 5]);
         // A limit of zero would panic `clamp`.
         assert_eq!(surface_extent([0, 9], 0), [1, 1]);
+    }
+
+    #[test]
+    fn a_surface_configuration_wgpu_refuses_is_a_one_line_failure() {
+        assert_eq!(refused(None), Ok(()));
+        let error = wgpu::Error::Validation {
+            source: Box::new(std::fmt::Error),
+            description:
+                "Validation Error\n\nCaused by:\n  In Surface::configure\n    Invalid surface\n"
+                    .into(),
+        };
+        assert_eq!(
+            refused(Some(error)),
+            Err("the window's surface cannot be shown: Validation Error Caused by: In Surface::configure Invalid surface".into())
+        );
     }
 
     #[test]

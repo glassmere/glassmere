@@ -20,10 +20,11 @@ use glassmere_core::{
 };
 use glassmere_core::{
     CodeEditorOptions, ComboBox, Date, DockLayout, DockNode, DockOptions, DockPanel, FindState,
-    FormField, NumberOptions, RichDocument, RichEditorOptions, TextDocument, TextInput, Time,
+    FormField, NumberOptions, PropertyGridOptions, PropertyGridState, RichDocument,
+    RichEditorOptions, TextDocument, TextInput, Time,
 };
 use glassmere_render_cpu::CpuRenderer;
-use glassmere_scene::{Color, Image, Point, Rect, Size};
+use glassmere_scene::{Color, Image, Point, Primitive, Rect, Size};
 use glassmere_text::TextSystem;
 use glassmere_widgets::{ColorPicker, DatePicker, TimeInput, UiWidgets};
 use std::path::PathBuf;
@@ -247,10 +248,33 @@ impl App for Gallery {
                     ui.tooltip("A tooltip");
                 });
             }),
+            "focus" => ui.column(page, |ui| {
+                let theme = ui.theme().clone();
+                // Each button on a row of its own, so that it starts on a whole
+                // pixel.
+                ui.row(row(), |ui| {
+                    ui.button(
+                        Button::new("Delete").style(
+                            Style::button()
+                                .background(theme.accent)
+                                .foreground(theme.window),
+                        ),
+                    );
+                });
+                ui.row(row(), |ui| {
+                    ui.button(Button::new("Cancel"));
+                });
+                ui.row(row(), |ui| {
+                    ui.switch("Playing", true, |_| Msg::Ignored);
+                    ui.checkbox("Notifications", true, |_| Msg::Ignored);
+                });
+            }),
             "fields" | "fields-disabled" => ui.column(page, |ui| {
                 ui.enabled(self.page == "fields", fields);
             }),
             "find" => ui.column(page, find_bar),
+            "properties-name-min" => ui.column(page, |ui| property_grid(ui, 0.0)),
+            "properties-value-min" => ui.column(page, |ui| property_grid(ui, 1.0)),
             "dock" => ui.column(page, crowded_dock),
             "colour" => ui.column(page, |ui| {
                 let blue = glassmere_scene::Color::rgb(37, 99, 235);
@@ -347,6 +371,15 @@ impl Rig {
             .into_iter()
             .find(|node| node.semantics.label == label && node.selected == Some(selected))
             .unwrap_or_else(|| panic!("no {label} with selected {selected}"))
+            .bounds
+    }
+
+    fn bounds(&self, role: Role, label: &str) -> Rect {
+        self.context
+            .snapshots()
+            .into_iter()
+            .find(|node| node.semantics.role == role && node.semantics.label == label)
+            .unwrap_or_else(|| panic!("no {role:?} {label}"))
             .bounds
     }
 
@@ -555,6 +588,155 @@ fn an_open_cell_editor_at_the_start_of_a_selected_row_has_no_bar_in_it() {
     }
 }
 
+/// The `stop`-th Tab stop of the focus page has focus: 0 is Delete (in the
+/// accent), 1 Cancel, 2 the switch and 3 the check box.
+fn focused(theme: Theme, high_contrast: bool, stop: usize) -> (Rig, Vec<u8>) {
+    let mut rig = Rig::new("focus", theme);
+    rig.context.set_high_contrast(high_contrast);
+    for _ in 0..=stop {
+        rig.event(Event::KeyDown {
+            key: Key::Tab,
+            modifiers: Modifiers::default(),
+            repeat: false,
+        });
+    }
+    let pixels = rig.pixels();
+    (rig, pixels)
+}
+
+fn colour_at(pixels: &[u8], x: f32, y: f32) -> Color {
+    let at = (y as usize * SIZE.width as usize + x as usize) * 4;
+    Color::rgb(pixels[at], pixels[at + 1], pixels[at + 2])
+}
+
+const THEMES: [(&str, bool); 4] = [
+    ("dark", false),
+    ("light", false),
+    ("high-contrast", true),
+    ("high-contrast-light", true),
+];
+
+fn theme_named(name: &str) -> Theme {
+    match name {
+        "dark" => Theme::dark(),
+        "light" => Theme::light(),
+        "high-contrast" => Theme::high_contrast(),
+        _ => Theme::high_contrast_light(),
+    }
+}
+
+/// Whether the colours are one, to a level of rounding.
+fn alike(a: Color, b: Color) -> bool {
+    a.0.abs_diff(b.0) <= 2 && a.1.abs_diff(b.1) <= 2 && a.2.abs_diff(b.2) <= 2
+}
+
+/// The colours from the left edge of the button labelled `label`, along its
+/// middle, to its fill: the ring, what sets it apart from the fill, the fill.
+fn from_edge_to_fill(rig: &Rig, pixels: &[u8], label: &str) -> Vec<Color> {
+    let bounds = rig.bounds(Role::Button, label);
+    let y = bounds.y + bounds.height / 2.0;
+    let mut runs: Vec<Color> = Vec::new();
+    for x in 0..8 {
+        let color = colour_at(pixels, bounds.x + x as f32 + 0.5, y);
+        if runs.last().is_none_or(|last| !alike(*last, color)) {
+            runs.push(color);
+        }
+    }
+    runs
+}
+
+/// The ring of a focused button is told from the fill it is on: the colours
+/// from its edge to its fill each stand 3:1 from the next, in every theme, for
+/// the accent button, whose fill is the ring's own colour in two of them, and
+/// the plain one.
+#[test]
+fn a_focused_button_shows_its_ring_apart_from_its_fill() {
+    for (name, high_contrast) in THEMES {
+        for (stop, label) in [(0, "Delete"), (1, "Cancel")] {
+            let (rig, pixels) = focused(theme_named(name), high_contrast, stop);
+            let theme = rig.context.theme();
+            let runs = from_edge_to_fill(&rig, &pixels, label);
+            let fill = if stop == 0 {
+                theme.accent
+            } else {
+                theme.control
+            };
+            assert!(
+                alike(runs[0], theme.focus),
+                "{name} {label}: no ring: {runs:?}"
+            );
+            assert!(
+                alike(runs[runs.len() - 1], fill),
+                "{name} {label}: no fill: {runs:?}"
+            );
+            assert!(
+                runs.len() >= 2,
+                "{name} {label}: ring and fill alike: {runs:?}"
+            );
+            for pair in runs.windows(2) {
+                let ratio = pair[0].contrast_ratio(pair[1]);
+                assert!(ratio >= 3.0, "{name} {label}: {pair:?} are at {ratio:.2}:1");
+            }
+        }
+    }
+}
+
+/// The box of the text drawn for `label`.
+fn label_box(rig: &Rig, label: &str) -> Rect {
+    rig.context
+        .scene()
+        .primitives
+        .iter()
+        .find_map(|primitive| match primitive {
+            Primitive::StyledText { rect, text, .. } | Primitive::Text { rect, text, .. }
+                if text == label =>
+            {
+                Some(*rect)
+            }
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("no text {label}"))
+}
+
+/// The label of a check box or switch ends 4 px short of its focus ring's
+/// inner edge, which is 2 px in from the box's, at the end side in both
+/// directions of writing; with less the last letter touches the ring.
+#[test]
+fn the_label_of_a_toggle_keeps_clear_of_the_focus_ring() {
+    for rtl in [false, true] {
+        let mut rig = Rig::new("focus", Theme::dark());
+        if rtl {
+            rig.context.set_direction(Direction::Rtl);
+            rig.driver.invalidate();
+            rig.frame();
+        }
+        for label in ["Playing", "Notifications"] {
+            let (bounds, text) = (rig.bounds(Role::Checkbox, label), label_box(&rig, label));
+            let room = if rtl {
+                text.x - bounds.x
+            } else {
+                bounds.x + bounds.width - (text.x + text.width)
+            };
+            assert!(
+                room >= 2.0 + 4.0,
+                "rtl {rtl} {label}: {room} px to the ring"
+            );
+        }
+    }
+}
+
+/// The focus ring on the accent button and on the switch and check box, in
+/// the dark and light themes.
+#[test]
+fn focused_buttons_and_toggles_look_as_they_did() {
+    for (name, high_contrast) in &THEMES[..2] {
+        for (stop, what) in [(0, "button"), (2, "switch"), (3, "checkbox")] {
+            let (_, pixels) = focused(theme_named(name), *high_contrast, stop);
+            snapshot(&format!("gallery-focus-{what}-{name}"), &pixels);
+        }
+    }
+}
+
 #[test]
 fn controls_look_as_they_did() {
     for (name, theme) in [("dark", Theme::dark()), ("light", Theme::light())] {
@@ -754,6 +936,38 @@ fn the_colour_picker_hex_field_has_the_edge() {
     }
 }
 
+/// A property grid with the widest editors in it, whose name column was saved
+/// at `share`: the extremes of its divider.
+fn property_grid(ui: &mut Ui<'_, Msg>, share: f32) {
+    let state = PropertyGridState {
+        name_share: share,
+        ..PropertyGridState::default()
+    };
+    ui.property_grid(
+        &state,
+        PropertyGridOptions::new("Card"),
+        |_| Msg::Ignored,
+        |grid| {
+            grid.optional(true, |_| Msg::Ignored).default(18.0).number(
+                "Size",
+                24.0,
+                NumberOptions::default().range(10.0, 40.0).suffix(" px"),
+            );
+            grid.default(260.0).number(
+                "Width",
+                260.0,
+                NumberOptions::default().range(80.0, 420.0).suffix(" px"),
+            );
+            grid.choice("Typeface", 1, &["Sans", "Serif", "Mono"]);
+            grid.color("Background fill", Color::rgb(22, 105, 99));
+            grid.text("Heading", "Hello, properties");
+            grid.custom("Preset", |ui, label| {
+                ui.button(Button::new(format!("{label}: sunset")));
+            });
+        },
+    );
+}
+
 /// A code editor narrower than its find bar's one line, with the replace controls.
 fn find_bar(ui: &mut Ui<'_, Msg>) {
     let document = TextDocument::from_text("let counts = 1;\ncounts += 1;");
@@ -784,6 +998,20 @@ fn a_narrow_find_bar_wraps_its_options() {
         snapshot(
             &format!("gallery-find-{name}"),
             &Rig::new("find", theme).pixels(),
+        );
+    }
+}
+
+/// The divider of a property grid at either end of its range leaves the name
+/// column room for a few letters and an ellipsis, and the value column room
+/// for the widest editor: the box, the field with both steppers, and the
+/// reset button.
+#[test]
+fn a_property_grid_keeps_both_columns_at_the_ends_of_its_divider() {
+    for page in ["properties-name-min", "properties-value-min"] {
+        snapshot(
+            &format!("gallery-{page}-dark"),
+            &Rig::new(page, Theme::dark()).pixels(),
         );
     }
 }

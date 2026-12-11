@@ -267,12 +267,12 @@ pub(crate) fn parse_date(text: &str, order: DateOrder, today: Option<Date>) -> O
 /// A field for a time of day showing `value`, written as the context's
 /// locale writes times. While it has focus it lists the times of the day
 /// a [`TimeInput::step`] apart, those that start with what is typed once
-/// something is; a click or Enter on one takes it. Typing sends
-/// `on_change(Some(time))` as soon as the text reads as a time
-/// (`14:05`, `1405`, `2pm`, `2:05 pm`), and clearing the field sends
-/// `on_change(None)`. What was typed stays while the field has focus;
-/// leaving the field shows the time again, so text that never read as a
-/// time reverts.
+/// something is; a click or Enter on one takes it. What is typed waits for
+/// Enter or for leaving the field, which send `on_change(Some(time))` when the
+/// text reads as a time (`14:05`, `1405`, `2pm`, `2:05 pm`) and
+/// `on_change(None)` when it is empty; the field then writes the time as the
+/// locale does. Text that reads as no time sends nothing and reverts to the
+/// time shown before.
 #[track_caller]
 pub(crate) fn time_input<'a, M: 'static>(
     ui: &mut Ui<'a, M>,
@@ -285,16 +285,9 @@ pub(crate) fn time_input<'a, M: 'static>(
     let id = ui.node_under(&[(&key, Kind::TextInput)]);
     let state = id.and_then(|id| ui.field_state(id));
     let written = value.map(|time| ui.format_time(time, input.seconds));
-    // What was typed stays while it is not a time yet, or is the time
-    // the application answered with; an answer of another time shows.
+    // What was typed stays while the field has focus and is not committed.
     let (text, drafting) = match &state {
-        Some(state)
-            if state.focused
-                && state.draft
-                && typed_matches(&state.text, value, |text| parse_time(text, input.seconds)) =>
-        {
-            (state.text.clone(), true)
-        }
+        Some(state) if state.focused && state.draft => (state.text.clone(), true),
         _ => (written.clone().unwrap_or_default(), false),
     };
     // The times of the day, those that start with what was typed.
@@ -357,6 +350,7 @@ pub(crate) fn time_input<'a, M: 'static>(
             suggestions: Some(entries),
             children,
             draft: drafting,
+            commit: true,
             ..FieldExtra::default()
         },
     );
@@ -389,17 +383,16 @@ pub(crate) fn time_input<'a, M: 'static>(
 /// A field for a date that is typed or picked: a text field showing
 /// `value` in the locale's short form, beside a button that opens the
 /// calendar of [`date_picker`](crate::UiWidgets::date_picker) with the same
-/// `DatePicker` settings. Typing sends `on_change(Some(date))` as soon
-/// as the text reads as a date that can be picked: three numbers in the
-/// order the locale writes its short dates (`9/21/2026` in en-US,
-/// `21. 9. 2026` in cs-CZ), or year, month and day when the first has
-/// four digits (`2026-09-21`). A year has four digits, or two where the
-/// locale writes two, which is then the one nearest
-/// [`DatePicker::today`]. Clearing the field sends
-/// `on_change(None)`, and a pick from the calendar sends the day picked.
-/// What was typed stays while the field has focus, unless the
-/// application answers with another date; leaving the field shows the
-/// date again.
+/// `DatePicker` settings. What is typed waits for Enter or for leaving the
+/// field, which send `on_change(Some(date))` when the text reads as a date
+/// that can be picked: three numbers in the order the locale writes its
+/// short dates (`9/21/2026` in en-US, `21. 9. 2026` in cs-CZ), or year,
+/// month and day when the first has four digits (`2026-09-21`). A year has
+/// four digits, or two where the locale writes two, which is then the one
+/// nearest [`DatePicker::today`]. Clearing the field sends
+/// `on_change(None)` the same way, and a pick from the calendar sends the day
+/// picked at once. Text that reads as no date sends nothing and reverts to
+/// the date shown before; a date that is sent is written as the locale does.
 #[track_caller]
 pub(crate) fn date_input<'a, M: 'static>(
     ui: &mut Ui<'a, M>,
@@ -436,15 +429,7 @@ pub(crate) fn date_input<'a, M: 'static>(
             .and_then(|id| ui.field_state(id));
         let written = value.map(|date| ui.format_date(date, DateStyle::Short));
         let (text, drafting) = match state {
-            Some(state)
-                if state.focused
-                    && state.draft
-                    && typed_matches(&state.text, value, |text| {
-                        pick(text, order, today, (min, max))
-                    }) =>
-            {
-                (state.text, true)
-            }
+            Some(state) if state.focused && state.draft => (state.text, true),
             _ => (written.unwrap_or_default(), false),
         };
         response = ui
@@ -456,6 +441,7 @@ pub(crate) fn date_input<'a, M: 'static>(
                 field_style,
                 FieldExtra {
                     draft: drafting,
+                    commit: true,
                     ..FieldExtra::default()
                 },
             )
@@ -520,20 +506,6 @@ fn loose(text: &str) -> String {
         .filter(|c| !c.is_whitespace())
         .flat_map(char::to_lowercase)
         .collect()
-}
-
-/// Whether typed `text` may stay in a field showing `value`: it does not
-/// read as a value yet, or it reads as `value` itself. Empty text is no
-/// value.
-fn typed_matches<T: PartialEq>(
-    text: &str,
-    value: Option<T>,
-    parse: impl Fn(&str) -> Option<T>,
-) -> bool {
-    if text.trim().is_empty() {
-        return value.is_none();
-    }
-    parse(text).is_none_or(|typed| Some(typed) == value)
 }
 
 #[cfg(test)]

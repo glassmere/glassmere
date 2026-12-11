@@ -52,19 +52,36 @@ struct RichTextApp {
     share: f32,
 }
 
+impl RichTextApp {
+    fn new() -> Self {
+        let document = RichDocument::from_markdown(SAMPLE);
+        let markdown = TextDocument::from_text(&document.to_markdown());
+        Self {
+            document,
+            markdown,
+            highlighters: [
+                RefCell::new(SyntectHighlighter::new("md", false)),
+                RefCell::new(SyntectHighlighter::new("md", true)),
+            ],
+            share: 0.55,
+        }
+    }
+}
+
 impl App for RichTextApp {
     type Message = Msg;
 
-    fn update(&mut self, message: Msg, _effects: &mut Effects<'_, Msg>) {
+    fn update(&mut self, message: Msg, effects: &mut Effects<'_, Msg>) {
         match message {
+            // `apply_with`, not `apply`: only it puts a copy or cut on the clipboard.
             Msg::Rich(op) => {
-                self.document.apply(op);
+                self.document.apply_with(op, effects);
                 let markdown = self.document.to_markdown();
                 if markdown != self.markdown.text() {
                     self.markdown.set_text(&markdown);
                 }
             }
-            Msg::Markdown(op) => self.markdown.apply(op),
+            Msg::Markdown(op) => self.markdown.apply_with(op, effects),
             Msg::Split(share) => self.share = share,
         }
     }
@@ -150,8 +167,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         DirectionChoice::Auto
     };
-    let document = RichDocument::from_markdown(SAMPLE);
-    let markdown = TextDocument::from_text(&document.to_markdown());
     run(
         AppOptions {
             title: "Glassmere / Rich text".into(),
@@ -160,15 +175,102 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             direction,
             ..AppOptions::default()
         },
-        RichTextApp {
-            document,
-            markdown,
-            highlighters: [
-                RefCell::new(SyntectHighlighter::new("md", false)),
-                RefCell::new(SyntectHighlighter::new("md", true)),
-            ],
-            share: 0.55,
-        },
+        RichTextApp::new(),
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glassmere::{Action, AppDriver, Context, Event, MonospaceMeasurer, TextEdit};
+
+    /// The app in a context, driven the way a host drives it.
+    struct Window {
+        app: RichTextApp,
+        driver: AppDriver<Msg>,
+        context: Context,
+    }
+
+    impl Window {
+        fn new() -> Self {
+            let mut window = Self {
+                app: RichTextApp::new(),
+                driver: AppDriver::new(|| true),
+                context: Context::new(),
+            };
+            window.frame();
+            window.frame();
+            window
+        }
+
+        fn frame(&mut self) {
+            let size = Size::new(1100.0, 720.0);
+            self.driver.frame(
+                &mut self.app,
+                &mut self.context,
+                size,
+                &mut MonospaceMeasurer,
+            );
+        }
+
+        /// Focuses the editor labelled `label`, presses Ctrl+A and then Ctrl+C,
+        /// or Ctrl+X with `cut`, and returns the text the host would write to
+        /// the system clipboard.
+        fn copy(&mut self, label: &str, cut: bool) -> Option<String> {
+            let editor = self
+                .context
+                .snapshots()
+                .into_iter()
+                .find(|node| node.semantics.label == label)
+                .unwrap_or_else(|| panic!("no node labelled {label:?}"))
+                .id;
+            self.context.action(editor, Action::Focus);
+            self.context.event(Event::Text(TextEdit::SelectAll));
+            self.frame();
+            assert!(self.context.request_clipboard(cut));
+            self.frame();
+            self.context.take_clip().map(|clip| clip.text)
+        }
+    }
+
+    #[test]
+    fn copying_in_the_rich_editor_puts_its_text_on_the_clipboard() {
+        let mut window = Window::new();
+        let text = window.app.document.plain_text();
+        assert!(text.starts_with("Release notes\nThis editor is WYSIWYG: italic,"));
+
+        assert_eq!(window.copy("Release notes", false), Some(text.clone()));
+        assert_eq!(window.app.document.plain_text(), text);
+    }
+
+    #[test]
+    fn cutting_in_the_rich_editor_removes_its_text_and_puts_it_on_the_clipboard() {
+        let mut window = Window::new();
+        let text = window.app.document.plain_text();
+
+        assert_eq!(window.copy("Release notes", true), Some(text));
+        assert_eq!(window.app.document.plain_text(), "");
+    }
+
+    #[test]
+    fn copying_and_cutting_in_the_read_only_markdown_pane_only_copy() {
+        let mut window = Window::new();
+        let markdown = window.app.markdown.text();
+        assert!(markdown.starts_with("# Release notes\n"));
+
+        assert_eq!(
+            window.copy("Markdown output", false),
+            Some(markdown.clone())
+        );
+        assert_eq!(window.copy("Markdown output", true), Some(markdown.clone()));
+        assert_eq!(window.app.markdown.text(), markdown);
+        assert!(
+            window
+                .app
+                .document
+                .plain_text()
+                .starts_with("Release notes")
+        );
+    }
 }

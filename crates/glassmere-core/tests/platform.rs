@@ -162,6 +162,41 @@ fn a_menu_is_handed_over_only_when_it_changes() {
     );
 }
 
+#[test]
+fn a_tray_built_again_with_the_same_icon_pixels_is_handed_over_once() {
+    let mut context = Context::new();
+    // A fresh image every run, as a view that decodes or draws its icon
+    // in place makes, with the same pixels each time.
+    let declare = |context: &mut Context, tooltip: &str, enabled: bool| {
+        let icon = glassmere_scene::Image::from_rgba8(2, 1, vec![10, 20, 30, 255, 0, 0, 0, 0]);
+        let save = Command {
+            enabled,
+            ..Command::with_id("save", "Save", None)
+        };
+        context.run(ROOT, &mut MonospaceMeasurer, |ui: &mut Ui<'_>| {
+            ui.set_tray(Some(
+                Tray::new(tooltip)
+                    .with_icon(icon.unwrap())
+                    .with_menu(Menu::new([MenuEntry::Command(save)])),
+            ));
+            ui.keyed("state", |ui| ui.label("ready"));
+        });
+    };
+
+    declare(&mut context, "Reports", false);
+    assert!(context.take_tray().is_some(), "the first tray");
+    for _ in 0..3 {
+        declare(&mut context, "Reports", false);
+        assert!(context.take_tray().is_none(), "the same tray again");
+    }
+    declare(&mut context, "Reports", true);
+    let tray = context.take_tray().flatten().expect("a changed menu state");
+    assert!(matches!(&tray.menu.entries[0], MenuEntry::Command(save) if save.enabled));
+    declare(&mut context, "Two reports", true);
+    let tray = context.take_tray().flatten().expect("a changed tooltip");
+    assert_eq!(tray.tooltip, "Two reports");
+}
+
 #[derive(Default)]
 struct Open {
     enabled: bool,
