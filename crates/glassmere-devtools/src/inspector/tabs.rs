@@ -4,11 +4,13 @@
 
 use super::details::details;
 use super::rows::{EventRows, FrameRows, Rows};
-use super::{ACCENT, Inspector, InspectorMsg, MUTED};
+use super::{ACCENT, Inspector, InspectorMsg, MUTED, PANEL_HEIGHT_INSET};
 use crate::model::{ExportStatus, InspectorModel, Tab};
 use crate::record::{FrameRecord, GpuSnapshot, millis};
 use glassmere_core::{Button, Label};
-use glassmere_core::{Length, NodeId, StateKind, Style, TextWrap, Ui, VirtualListOptions};
+use glassmere_core::{
+    Length, NodeId, StateKind, Style, TextOverflow, TextWrap, Ui, VirtualListOptions,
+};
 use glassmere_scene::{Affine, Color};
 use std::time::Duration;
 
@@ -190,7 +192,7 @@ impl Inspector {
         let rows = FrameRows(&model.frames);
         let options = VirtualListOptions {
             label: "Frames".into(),
-            height: (list_height - 96.0).max(120.0),
+            height: (list_height - 134.0).max(120.0),
             row_height: 28.0,
             ..VirtualListOptions::default()
         };
@@ -219,6 +221,12 @@ pub(super) fn diagnostics_tab(
     mono: &Style,
     list_height: f32,
 ) {
+    // The line that says there are none takes room from the list under it.
+    let list_height = if model.diagnostics.is_empty() {
+        list_height - 36.0
+    } else {
+        list_height
+    };
     if model.diagnostics.is_empty() {
         ui.keyed("none", |ui| {
             ui.label(
@@ -252,16 +260,21 @@ pub(super) fn diagnostics_tab(
                 let entry_style = Style {
                     width: Length::Percent(1.0),
                     padding: 6.0,
+                    text_overflow: TextOverflow::Ellipsis,
                     ..Style::button()
                 };
-                let button = Button::new(title)
+                let button = Button::new(title.clone())
                     .enabled(entry.node.is_some())
                     .style(entry_style);
                 let button = match entry.node {
                     Some(node) => button.on_click(InspectorMsg::ShowNode(node)),
                     None => button,
                 };
-                ui.keyed(format!("entry-{index}"), |ui| ui.button(button));
+                ui.keyed(format!("entry-{index}"), |ui| {
+                    ui.button(button);
+                    // A path too long for the button is cut; this has all of it.
+                    ui.tooltip(title);
+                });
                 let message = Label::new(entry.message.clone()).style(Style {
                     font_size: Some(12.0),
                     foreground: Some(MUTED),
@@ -334,7 +347,7 @@ pub(super) fn scene_tab(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, m
         ui.scroll(
             Style {
                 width: Length::Percent(1.0),
-                height: Length::Px((model.viewport.height - 260.0).max(120.0)),
+                height: Length::Px((model.viewport.height - 260.0 - PANEL_HEIGHT_INSET).max(120.0)),
                 gap: 2.0,
                 ..Style::default()
             },
@@ -393,7 +406,7 @@ pub(super) fn state_tab(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, m
         ui.scroll(
             Style {
                 width: Length::Percent(1.0),
-                height: Length::Px((model.viewport.height - 132.0).max(120.0)),
+                height: Length::Px((model.viewport.height - 132.0 - PANEL_HEIGHT_INSET).max(120.0)),
                 gap: 2.0,
                 ..Style::default()
             },

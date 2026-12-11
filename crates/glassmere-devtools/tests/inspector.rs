@@ -64,7 +64,10 @@ fn inspector_rows_follow_collapse_selection_drives_overlay_and_export_is_request
     let model = InspectorModel::capture(&context, "Target", TARGET, &recorder);
     let mut shown = Shown::new(Inspector::default(), model);
     shown.frame();
-    let tree = shown.context.find(&["inspector", "body", "tree"]).unwrap();
+    let tree = shown
+        .context
+        .find(&["inspector", "tabs", "$panel", "body", "tree"])
+        .unwrap();
     let rows = |shown: &Shown| shown.context.node(tree).unwrap().collection.unwrap().total;
     assert_eq!(rows(&shown), 4);
     assert!(shown.host.inspector.overlay(&shown.host.model).is_empty());
@@ -88,7 +91,7 @@ fn inspector_rows_follow_collapse_selection_drives_overlay_and_export_is_request
     shown.frame();
     let export = shown
         .context
-        .find(&["inspector", "actions", "export"])
+        .find(&["inspector", "tabs", "$panel", "actions", "export"])
         .unwrap();
     assert!(shown.context.action(export, Action::Activate));
     assert!(shown.frame().export_csv);
@@ -99,7 +102,10 @@ fn inspector_rows_follow_collapse_selection_drives_overlay_and_export_is_request
         shown.context.node(tree).is_none(),
         "switching tabs recreates the tree"
     );
-    let tree = shown.context.find(&["inspector", "body", "tree"]).unwrap();
+    let tree = shown
+        .context
+        .find(&["inspector", "tabs", "$panel", "body", "tree"])
+        .unwrap();
     assert_eq!(
         shown.context.node(tree).unwrap().collection.unwrap().total,
         4
@@ -126,7 +132,7 @@ fn the_diagnostics_tab_lists_entries_and_selecting_one_shows_its_node_in_the_tre
     shown.frame();
     let entry = shown
         .context
-        .find(&["inspector", "diagnostics", "entry-0"])
+        .find(&["inspector", "tabs", "$panel", "diagnostics", "entry-0"])
         .expect("the entry is a button");
     assert!(shown.context.action(entry, Action::Activate));
     shown.frame();
@@ -167,7 +173,10 @@ fn showing_a_node_opens_the_collapsed_nodes_above_it() {
     let model = InspectorModel::capture(&context, "Target", TARGET, &recorder);
     let mut shown = Shown::new(Inspector::default(), model);
     shown.frame();
-    let tree = shown.context.find(&["inspector", "body", "tree"]).unwrap();
+    let tree = shown
+        .context
+        .find(&["inspector", "tabs", "$panel", "body", "tree"])
+        .unwrap();
     let rows = |shown: &Shown| shown.context.node(tree).unwrap().collection.unwrap().total;
     shown.context.action(tree, Action::Focus);
     key(&mut shown.context, Key::Home);
@@ -209,7 +218,13 @@ fn the_state_tab_lists_a_stores_values_their_edges_and_what_moved_last() {
     let host = &shown.context;
     let row = |index: usize| {
         let id = host
-            .find(&["inspector", "state", &format!("state-{index}")])
+            .find(&[
+                "inspector",
+                "tabs",
+                "$panel",
+                "state",
+                &format!("state-{index}"),
+            ])
             .expect("a row for every value");
         host.details(id).expect("the row").text
     };
@@ -259,7 +274,7 @@ fn the_scene_tab_counts_what_is_held_and_lists_the_layers() {
     shown.frame();
     let host = &shown.context;
     let nodes = host
-        .find(&["inspector", "memory-0"])
+        .find(&["inspector", "tabs", "$panel", "memory-0"])
         .and_then(|id| host.details(id))
         .expect("the first memory line");
     assert!(
@@ -268,7 +283,7 @@ fn the_scene_tab_counts_what_is_held_and_lists_the_layers() {
         nodes.text
     );
     let layer = host
-        .find(&["inspector", "layers", "layer-0"])
+        .find(&["inspector", "tabs", "$panel", "layers", "layer-0"])
         .and_then(|id| host.details(id))
         .expect("the layer row");
     assert!(layer.text.contains("opacity 0.50"), "{}", layer.text);
@@ -291,14 +306,21 @@ fn the_events_tab_follows_the_newest_event_in_its_own_row_style() {
     shown.frame();
     let row = shown
         .context
-        .find(&["inspector", "events", &format!("item-{newest}"), "label"])
+        .find(&[
+            "inspector",
+            "tabs",
+            "$panel",
+            "events",
+            &format!("item-{newest}"),
+            "label",
+        ])
         .expect("the newest event is in view");
     let text = shown.context.details(row).unwrap().text;
     assert!(text.contains("Event 149"), "{text}");
     assert!(
         shown
             .context
-            .find(&["inspector", "events", "item-0"])
+            .find(&["inspector", "tabs", "$panel", "events", "item-0"])
             .is_none(),
         "the oldest is scrolled away"
     );
@@ -355,14 +377,17 @@ fn the_details_panel_lists_the_style_that_places_and_paints_a_box() {
     let model = InspectorModel::capture(&context, "Target", TARGET, &Recorder::new(1));
     let mut shown = Shown::new(Inspector::default(), model);
     shown.frame();
-    let tree = shown.context.find(&["inspector", "body", "tree"]).unwrap();
+    let tree = shown
+        .context
+        .find(&["inspector", "tabs", "$panel", "body", "tree"])
+        .unwrap();
     shown.context.action(tree, Action::Focus);
     key(&mut shown.context, Key::End);
     shown.frame();
     let host = &shown.context;
     let line = |name: &str| {
         let id = host
-            .find(&["inspector", "body", "details", name])
+            .find(&["inspector", "tabs", "$panel", "body", "details", name])
             .unwrap_or_else(|| panic!("no {name} line"));
         host.node(id).unwrap().semantics.label.clone()
     };
