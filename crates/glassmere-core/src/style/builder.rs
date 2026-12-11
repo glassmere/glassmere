@@ -79,16 +79,17 @@ impl Style {
         }
     }
 
-    /// Padding 4, radius 8 and a minimum height of 44, in logical pixels, with
+    /// Padding 6, radius 8 and a minimum height of 44, in logical pixels, with
     /// the content centred: the style a check box, a radio button and a switch
-    /// take by default. What they draw, a box, a circle or a track, sits 4 px
-    /// from the edge of their box, which is as far as a focus ring and the
-    /// space between it and the control need, so one lines up with a button
-    /// beside or above it; the 44 px keep the target a finger can hit that
-    /// `Style::button`'s padding gave them. Its colours come from the theme.
+    /// take by default. What they draw, a box, a circle or a track, sits 6 px
+    /// from the edge of their box, which is as far as a focus ring (2 px) and
+    /// the space between it and the control or its label (4 px) need, so one
+    /// lines up with a button beside or above it; the 44 px keep the target a
+    /// finger can hit that `Style::button`'s padding gave them. Its colours
+    /// come from the theme.
     pub fn toggle() -> Self {
         Self {
-            padding: 4.0,
+            padding: 6.0,
             radius: 8.0,
             min_height: Length::Px(44.0),
             align_items: Align::Center,
