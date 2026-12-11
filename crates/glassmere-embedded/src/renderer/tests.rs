@@ -376,6 +376,48 @@ fn an_image_is_drawn_at_its_size_tinted_and_scaled() {
 }
 
 #[test]
+fn an_image_drawn_without_smoothing_is_sampled_at_the_nearest_texel() {
+    let image = Image::from_rgba8(2, 1, vec![255, 0, 0, 255, 0, 0, 255, 255]).unwrap();
+    let draw = |image: Image, filter| {
+        let mut pixels = vec![Rgb888::default(); 40 * 20];
+        let mut target = Framebuffer::new(&mut pixels, 40, 20);
+        let mut renderer = EmbeddedRenderer::default();
+        renderer.options.image_filter = filter;
+        renderer.render(
+            &scene(vec![Primitive::Image {
+                rect: Rect {
+                    x: 4.0,
+                    y: 3.0,
+                    width: 8.0,
+                    height: 4.0,
+                },
+                image,
+                source: Rect {
+                    x: 0.0,
+                    y: 0.0,
+                    width: 2.0,
+                    height: 1.0,
+                },
+                tint: None,
+                radius: 0.0,
+            }]),
+            &mut target,
+            Some(Color::WHITE),
+        );
+        pixels
+    };
+    // The image's own setting wins over the renderer's bilinear default.
+    assert_eq!(
+        draw(image.clone().smooth(false), ImageFilter::Bilinear),
+        draw(image.clone(), ImageFilter::Nearest)
+    );
+    assert_ne!(
+        draw(image.clone(), ImageFilter::Bilinear),
+        draw(image, ImageFilter::Nearest)
+    );
+}
+
+#[test]
 fn filled_and_stroked_paths_are_painted_in_that_order() {
     let mut path = Path::new();
     path.move_to(Point { x: 5.0, y: 5.0 })

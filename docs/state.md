@@ -196,6 +196,8 @@ fn view_state(&self) -> Option<u64> {
 
 `App::view_state` is a promise: the view reads nothing from `self` but what the returned value hashes and the sources of its `bound_label`s. A message after which it is equal to what it was when the view last ran does not run the view. The label is then brought up to date in the retained tree: its text is replaced, measured again if that changes its size, and repainted, and the accessibility tree gets the new text. A message after which it differs runs the view as before, and so does everything else that always did: a resized window, a hover, focus or press the view asked about through a `Response`, a theme, locale or `Ui::request_redraw`, and input that no handler answered. The default, `None`, runs the view after every message.
 
+So the view of the `bound` example still runs on a resize and when Tab moves keyboard focus: Tab is input no handler answered, and fields, grids and custom widgets read focus while they declare, without a `Response`. That is by design: it runs once per such change, not per frame, and a message or timer that changes only bound values still does not run it.
+
 Return a hash of whatever the view reads that is not bound, or a counter that `update` bumps when it changes: the number of rows the view lists, say. A view that reads state it did not hash shows stale content after a message, which is the same mistake as the state of a `Ui::memo` that does not cover its content.
 
 A label is bound by key like any widget: keep its place in the view stable. A label that is declared without a source on a later run is an ordinary label again. Only the text of a plain label is bound in this release.
