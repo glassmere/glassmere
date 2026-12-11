@@ -129,8 +129,8 @@ pub use tree::{
 };
 pub use ui::{
     AppBar, AreaBuilder, Autocomplete, Button, ComboBox, CommandPalette, DockOptions, DockPanel,
-    DragSourceBuilder, DropTargetBuilder, FormField, GestureBuilder, Label, Link, PropertyGrid,
-    Response, SplitOptions, Tab, TabStyle, TextInput, Ui, WindowButtons, suggest,
+    DragSourceBuilder, DropTargetBuilder, FormField, GestureBuilder, Label, Link, MenuButton,
+    PropertyGrid, Response, SplitOptions, Tab, TabStyle, TextInput, Ui, WindowButtons, suggest,
 };
 pub use widget::{CustomWidget, GpuView, WidgetBuilder, WidgetInput};
 #[cfg(feature = "std")]
