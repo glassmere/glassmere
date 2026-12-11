@@ -40,6 +40,19 @@ impl Context {
             }
         } else if node.kind.is_field() && !node.enabled {
             background = Some(theme.control_disabled);
+        } else if node.kind == Kind::CollectionRow
+            && hovered
+            && node.enabled
+            && matches!(
+                node.control,
+                Control::CollectionRow {
+                    selected: false,
+                    ..
+                }
+            )
+        {
+            // A selected row keeps the selection's fill under the pointer.
+            background = background.map(|rest| row_hover(theme, rest));
         }
         if node.kind == Kind::Link && node.style.foreground.is_none() && node.enabled {
             foreground = theme.accent;
@@ -130,6 +143,13 @@ impl Context {
             _ => None,
         }
     }
+}
+
+/// A row of a list, tree or grid whose fill at rest is `rest`, under the
+/// pointer: half way to `control_hover`, so that text stays as readable on it
+/// as on both.
+pub(crate) fn row_hover(theme: &crate::Theme, rest: Color) -> Color {
+    crate::animation::lerp_color(rest, theme.control_hover, 0.5)
 }
 
 /// `color` taken `amount` of the way to white or black, whichever leads away

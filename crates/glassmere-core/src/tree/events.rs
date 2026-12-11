@@ -667,7 +667,8 @@ impl Context {
             .pointer
             .hovered
             // A press on a reveal button leaves the keyboard with
-            // its password field, so typing goes on; so does one on a rich
+            // its password field, so typing goes on, and one on a stepper
+            // with its number field; so does one on a rich
             // editor's toolbar button with the editor's text.
             .map(|id| {
                 self.reveal_field(id)
