@@ -141,6 +141,7 @@ path = "reactive.rs"
 [[example]]
 name = "richtext"
 path = "richtext.rs"
+test = true
 
 [[example]]
 name = "shader"
