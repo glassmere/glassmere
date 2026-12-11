@@ -366,6 +366,8 @@ fn undo_and_redo_across_the_history_cap_follow_a_plain_model() {
     let mut past: Vec<String> = Vec::new();
     let mut future: Vec<String> = Vec::new();
     let mut current = String::new();
+    // The text last saved while the history could still lead back to it.
+    let mut saved = Some(String::new());
     let mut seed = 0x9e37_79b9_7f4a_7c15_u64;
     let mut next = |limit: usize| (next_random(&mut seed) % limit as u64) as usize;
     for step in 0..5_000 {
@@ -406,6 +408,22 @@ fn undo_and_redo_across_the_history_cap_follow_a_plain_model() {
                 current.insert_str(byte, &token);
             }
         }
+        if step % 97 == 0 {
+            document.mark_saved();
+            saved = Some(current.clone());
+        }
+        // Every edit adds a token of its own, so a text is one point in the history.
+        if saved
+            .as_ref()
+            .is_some_and(|text| *text != current && !past.contains(text) && !future.contains(text))
+        {
+            saved = None;
+        }
+        assert_eq!(
+            document.is_modified(),
+            saved.as_ref() != Some(&current),
+            "modified at step {step}"
+        );
         assert_eq!(document.text(), current, "step {step}");
         assert_eq!(document.can_undo(), !past.is_empty(), "step {step}");
         assert_eq!(document.can_redo(), !future.is_empty(), "step {step}");
@@ -726,4 +744,116 @@ fn revisions_report_the_first_changed_line_and_the_saved_state() {
     assert!(document.replace_ranges(vec![(0..3, "1".into()), (2..5, "skipped".into())]));
     assert_eq!(document.line(0), "1");
     assert_eq!(document.word_at(3), 2..5);
+}
+
+/// Types `text` at the end, as a user does: one step, merging with the typing
+/// right before it.
+fn type_at_end(document: &mut TextDocument, text: &str) {
+    let end = document.len_chars();
+    document.set_selection(end, end);
+    assert!(document.insert(text));
+}
+
+#[test]
+fn undoing_back_to_the_text_that_was_made_clears_modified() {
+    let mut document = TextDocument::from_text("x");
+    type_at_end(&mut document, "a");
+    assert!(document.is_modified());
+    assert!(document.undo());
+    assert!(!document.is_modified());
+    assert!(document.redo());
+    assert!(document.is_modified());
+}
+
+#[test]
+fn undoing_and_redoing_across_the_saved_text_follows_it() {
+    let mut document = TextDocument::from_text("x");
+    type_at_end(&mut document, "a");
+    assert!(document.replace_range(0..1, "yy"));
+    document.mark_saved();
+    assert!(!document.is_modified());
+    assert!(document.undo());
+    assert!(document.is_modified());
+    assert!(document.undo());
+    assert!(document.is_modified());
+    assert!(document.redo());
+    assert!(document.redo());
+    assert!(!document.is_modified());
+    // One step past the save, and back.
+    assert!(document.replace_range(0..1, "z"));
+    assert!(document.is_modified());
+    assert!(document.undo());
+    assert!(!document.is_modified());
+}
+
+#[test]
+fn a_new_edit_after_undoing_past_the_save_never_reads_as_saved() {
+    let mut document = TextDocument::from_text("x");
+    assert!(document.replace_range(0..1, "saved"));
+    document.mark_saved();
+    assert!(document.undo());
+    // As many steps as at the save, with other text.
+    assert!(document.replace_range(0..1, "other"));
+    assert!(document.is_modified());
+    assert!(document.undo());
+    assert!(document.is_modified());
+    assert!(document.redo());
+    assert!(document.is_modified());
+}
+
+#[test]
+fn typing_after_a_save_is_a_step_of_its_own_so_undo_returns_to_the_save() {
+    let mut document = TextDocument::from_text("");
+    type_at_end(&mut document, "a");
+    type_at_end(&mut document, "b");
+    document.mark_saved();
+    type_at_end(&mut document, "c");
+    type_at_end(&mut document, "d");
+    assert_eq!(document.text(), "abcd");
+    assert!(document.is_modified());
+    // The typing after the save is one step, and undoing it is the save.
+    assert!(document.undo());
+    assert_eq!(document.text(), "ab");
+    assert!(!document.is_modified());
+    // Typing once more does not merge into the step the save was taken at.
+    type_at_end(&mut document, "e");
+    assert!(document.is_modified());
+    assert!(document.undo());
+    assert!(!document.is_modified());
+    assert!(document.undo());
+    assert_eq!(document.text(), "");
+    assert!(document.is_modified());
+}
+
+#[test]
+fn the_made_text_is_not_reached_again_once_the_history_dropped_its_steps() {
+    let extra = 5;
+    let (mut document, texts) = document_with_full_history(extra);
+    while document.undo() {}
+    // The oldest step kept is as far back as undo goes, and that is not the text made.
+    assert_eq!(document.text(), texts[extra]);
+    assert!(document.is_modified());
+    // A save is followed across the dropped steps all the same.
+    while document.redo() {}
+    document.mark_saved();
+    for _ in 0..3 {
+        assert!(document.replace_range(0..0, "<x>"));
+    }
+    for _ in 0..3 {
+        assert!(document.is_modified());
+        assert!(document.undo());
+    }
+    assert!(!document.is_modified());
+}
+
+#[test]
+fn set_text_is_a_change_until_it_is_saved() {
+    let mut document = TextDocument::from_text("x");
+    document.set_text("x");
+    assert!(document.is_modified());
+    document.mark_saved();
+    assert!(!document.is_modified());
+    type_at_end(&mut document, "a");
+    assert!(document.undo());
+    assert!(!document.is_modified());
 }

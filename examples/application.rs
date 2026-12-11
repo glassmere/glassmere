@@ -166,6 +166,11 @@ struct Application {
     details: Option<WindowId>,
 }
 
+/// `1 ticket`, `2 tickets`: the noun agrees with the number.
+fn plural(number: usize, noun: &str) -> String {
+    format!("{number} {noun}{}", if number == 1 { "" } else { "s" })
+}
+
 /// The names of `paths`, as the file target lists them.
 fn file_names(paths: &[std::path::PathBuf]) -> Vec<String> {
     paths
@@ -449,9 +454,9 @@ impl Application {
             ui.command_button(&archive, Message::Archive);
         });
         ui.label(format!(
-            "Saved {} times  ·  {} tickets created by the worker  ·  {} archived",
-            self.saves,
-            self.background,
+            "Saved {}  ·  {} created by the worker  ·  {} archived",
+            plural(self.saves as usize, "time"),
+            plural(self.background as usize, "ticket"),
             self.archived.len()
         ));
     }
@@ -566,7 +571,10 @@ impl Application {
                 ..panel.clone()
             };
             ui.drop_target(style, archive, |ui| {
-                ui.label(format!("Archive: {} tickets", self.archived.len()));
+                ui.label(format!(
+                    "Archive: {}",
+                    plural(self.archived.len(), "ticket")
+                ));
             });
             let files =
                 DropTargetBuilder::new("Drop files", DropKind::Files).on_drop(Message::Files);

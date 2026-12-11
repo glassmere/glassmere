@@ -82,6 +82,7 @@ path = "docking.rs"
 [[example]]
 name = "editor"
 path = "editor.rs"
+test = true
 
 [[example]]
 name = "gestures"

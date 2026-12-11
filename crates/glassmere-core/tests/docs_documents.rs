@@ -47,19 +47,25 @@ fn the_text_keeps_the_line_ending_it_was_made_with() {
     assert_eq!(document.text(), "x\ny");
 }
 
-/// Undoing back to the saved text, and `set_text`, both count as changes.
+/// Undoing back to the saved text clears the flag and redoing sets it again;
+/// `set_text` counts as a change.
 #[test]
-fn modified_means_a_change_since_the_last_save() {
+fn modified_means_the_text_differs_from_the_last_save() {
     let mut document = TextDocument::from_text("x");
     assert!(!document.is_modified());
     document.set_selection(1, 1);
     document.insert("y");
     assert!(document.is_modified());
+    assert!(document.undo());
+    assert!(!document.is_modified());
+    assert!(document.redo());
+    assert!(document.is_modified());
     document.mark_saved();
     assert!(!document.is_modified());
     assert!(document.undo());
     assert!(document.is_modified());
-    document.mark_saved();
+    assert!(document.redo());
+    assert!(!document.is_modified());
     document.set_text("z");
     assert!(document.is_modified());
 }

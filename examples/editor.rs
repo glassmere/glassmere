@@ -10,6 +10,10 @@ use glassmere::{
 };
 use std::cell::RefCell;
 
+/// The least the code editor is tall: a window shorter than the page needs
+/// scrolls it, and the editor keeps room for a screenful of code.
+const MIN_EDITOR_HEIGHT: f32 = 240.0;
+
 const SAMPLE: &str = r#"use std::collections::HashMap;
 
 /// Counts words, ignoring case.
@@ -79,6 +83,32 @@ struct Editor {
     line_numbers: bool,
 }
 
+impl Editor {
+    /// The sample, with the find bar showing when `open`.
+    fn new(open: bool) -> Self {
+        let document = TextDocument::from_text(SAMPLE);
+        let mut find = FindState::default();
+        if open {
+            find.open = true;
+            find.query = "counts".into();
+            find.refresh(&document);
+        }
+        let diagnostics = lint(&document);
+        Self {
+            document,
+            find,
+            diagnostics,
+            dark: RefCell::new(SyntectHighlighter::new("rs", true)),
+            light: RefCell::new(SyntectHighlighter::new("rs", false)),
+            followed: String::from("none"),
+            line_numbers: true,
+            mixed: String::from(
+                "name: \u{5e9}\u{5dc}\u{5d5}\u{5dd} \u{5e2}\u{5d5}\u{5dc}\u{5dd} (\u{633}\u{644}\u{627}\u{645}) ok",
+            ),
+        }
+    }
+}
+
 impl App for Editor {
     type Message = Msg;
 
@@ -122,7 +152,7 @@ impl App for Editor {
                     .checked(self.line_numbers);
                 ui.tool_button(&numbers, Msg::LineNumbers);
             });
-            ui.column(page, |ui| {
+            ui.scroll(page, |ui| {
                 let intro = RichText::new()
                     .text("A ")
                     .bold("rich text")
@@ -153,7 +183,8 @@ impl App for Editor {
                     TextInput::new("Bidirectional text")
                         .placeholder("")
                         .style(Style {
-                            width: Length::Px(420.0),
+                            width: Length::Percent(1.0),
+                            max_width: Length::Px(420.0),
                             height: Length::Px(40.0),
                             padding: 10.0,
                             ..Style::button()
@@ -165,12 +196,15 @@ impl App for Editor {
                     &self.document,
                     CodeEditorOptions {
                         label: "Rust source".into(),
-                        style: Style::default()
-                            .width(Length::Percent(1.0))
-                            .grow(1.0)
-                            .shrink(1.0)
-                            .padding(8.0)
-                            .radius(8.0),
+                        style: Style {
+                            min_height: Length::Px(MIN_EDITOR_HEIGHT),
+                            ..Style::default()
+                                .width(Length::Percent(1.0))
+                                .grow(1.0)
+                                .shrink(1.0)
+                                .padding(8.0)
+                                .radius(8.0)
+                        },
                         highlighter: Some(highlighter),
                         find: Some(&self.find),
                         diagnostics: &self.diagnostics,
@@ -199,14 +233,6 @@ impl App for Editor {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let smoke = std::env::args().any(|arg| arg == "--smoke");
     let open = std::env::args().any(|arg| arg == "--open");
-    let document = TextDocument::from_text(SAMPLE);
-    let mut find = FindState::default();
-    if open {
-        find.open = true;
-        find.query = "counts".into();
-        find.refresh(&document);
-    }
-    let diagnostics = lint(&document);
     run(
         AppOptions {
             title: "Glassmere / Editor".into(),
@@ -214,18 +240,57 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             frame_limit: smoke.then_some(3),
             ..AppOptions::default()
         },
-        Editor {
-            document,
-            find,
-            diagnostics,
-            dark: RefCell::new(SyntectHighlighter::new("rs", true)),
-            light: RefCell::new(SyntectHighlighter::new("rs", false)),
-            followed: String::from("none"),
-            line_numbers: true,
-            mixed: String::from(
-                "name: \u{5e9}\u{5dc}\u{5d5}\u{5dd} \u{5e2}\u{5d5}\u{5dc}\u{5dd} (\u{633}\u{644}\u{627}\u{645}) ok",
-            ),
-        },
+        Editor::new(open),
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glassmere_testing::Harness;
+
+    fn editor(width: f32, height: f32) -> Harness<Editor> {
+        Harness::app(Size::new(width, height), Editor::new(false))
+    }
+
+    #[test]
+    fn undoing_back_to_the_sample_reads_saved_again() {
+        let mut harness = editor(900.0, 700.0);
+        harness.by_label("saved");
+        harness.send(Msg::Edit(TextOp::Insert("// note\n".into())));
+        harness.by_label("modified");
+        harness.send(Msg::Edit(TextOp::Undo));
+        harness.by_label("saved");
+        harness.send(Msg::Edit(TextOp::Redo));
+        harness.by_label("modified");
+    }
+
+    #[test]
+    fn the_status_bar_agrees_the_nouns_with_the_numbers() {
+        let mut harness = editor(900.0, 700.0);
+        harness.by_label("1 cursor");
+        harness.by_label("2 problems");
+        harness.send(Msg::Edit(TextOp::Command(EditorCommand::AddCursorBelow)));
+        harness.by_label("2 cursors");
+    }
+
+    /// The code editor is where a short window scrolls to, not a sliver at the
+    /// end of the page.
+    #[test]
+    fn a_short_window_scrolls_the_page_and_keeps_the_code_editor_tall() {
+        for (width, height) in [(320.0, 240.0), (900.0, 300.0)] {
+            let harness = editor(width, height);
+            let area = harness.bounds(harness.by_label("Rust source"));
+            assert!(
+                area.height >= 200.0,
+                "{width}x{height}: the code editor is {} px tall",
+                area.height
+            );
+        }
+        // A tall window still gives it the room that is left.
+        let harness = editor(900.0, 700.0);
+        let area = harness.bounds(harness.by_label("Rust source"));
+        assert!(area.height > 300.0, "{}", area.height);
+    }
 }

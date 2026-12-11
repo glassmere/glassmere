@@ -32,6 +32,15 @@ std::fs::write(path, document.to_markdown())?;
 ```
 ";
 
+/// The least the editor's pane is wide: its toolbar is 464 px wide, and a
+/// narrower pane would put the last buttons under the divider.
+const MIN_EDITOR: f32 = 480.0;
+const MIN_MARKDOWN: f32 = 240.0;
+const DIVIDER: f32 = 6.0;
+/// The least the panes are tall. A window smaller than the two panes at these
+/// minimums scrolls the page instead of squeezing them.
+const MIN_PANES_HEIGHT: f32 = 320.0;
+
 #[derive(Clone)]
 enum Msg {
     /// An edit, mark or block change made in the rich editor.
@@ -101,19 +110,23 @@ impl App for RichTextApp {
                 .padding(12.0)
                 .radius(8.0)
         };
-        ui.column(page, |ui| {
+        ui.scroll(page, |ui| {
             let mut link = None;
             ui.split(
                 self.share,
                 Axis::Horizontal,
                 SplitOptions {
-                    min_first: 320.0,
-                    min_second: 240.0,
-                    style: Style::default()
-                        .width(Length::Percent(1.0))
-                        .grow(1.0)
-                        .shrink(1.0),
-                    ..SplitOptions::default()
+                    min_first: MIN_EDITOR,
+                    min_second: MIN_MARKDOWN,
+                    divider: DIVIDER,
+                    style: Style {
+                        min_width: Length::Px(MIN_EDITOR + DIVIDER + MIN_MARKDOWN),
+                        min_height: Length::Px(MIN_PANES_HEIGHT),
+                        ..Style::default()
+                            .width(Length::Percent(1.0))
+                            .grow(1.0)
+                            .shrink(1.0)
+                    },
                 },
                 Msg::Split,
                 |ui| {
@@ -143,10 +156,11 @@ impl App for RichTextApp {
                     );
                 },
             );
+            let blocks = self.document.blocks().len();
             ui.label(
                 Label::new(format!(
-                    "{} blocks  ·  link at cursor: {}",
-                    self.document.blocks().len(),
+                    "{blocks} block{}  ·  link at cursor: {}",
+                    if blocks == 1 { "" } else { "s" },
                     link.as_deref().unwrap_or("none"),
                 ))
                 .style(
@@ -183,21 +197,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use glassmere::{Action, AppDriver, Context, Event, MonospaceMeasurer, TextEdit};
+    use glassmere::{Action, AppDriver, Context, Event, MonospaceMeasurer, Rect, TextEdit};
 
     /// The app in a context, driven the way a host drives it.
     struct Window {
         app: RichTextApp,
         driver: AppDriver<Msg>,
         context: Context,
+        size: Size,
     }
 
     impl Window {
         fn new() -> Self {
+            Self::sized(Size::new(1100.0, 720.0))
+        }
+
+        fn sized(size: Size) -> Self {
             let mut window = Self {
                 app: RichTextApp::new(),
                 driver: AppDriver::new(|| true),
                 context: Context::new(),
+                size,
             };
             window.frame();
             window.frame();
@@ -205,13 +225,22 @@ mod tests {
         }
 
         fn frame(&mut self) {
-            let size = Size::new(1100.0, 720.0);
             self.driver.frame(
                 &mut self.app,
                 &mut self.context,
-                size,
+                self.size,
                 &mut MonospaceMeasurer,
             );
+        }
+
+        /// Where the node labelled `label` is, in window coordinates.
+        fn bounds(&self, label: &str) -> Rect {
+            self.context
+                .snapshots()
+                .into_iter()
+                .find(|node| node.semantics.label == label)
+                .unwrap_or_else(|| panic!("no node labelled {label:?}"))
+                .bounds
         }
 
         /// Focuses the editor labelled `label`, presses Ctrl+A and then Ctrl+C,
@@ -232,6 +261,57 @@ mod tests {
             self.frame();
             self.context.take_clip().map(|clip| clip.text)
         }
+    }
+
+    /// The divider dragged as far as it goes leaves the whole toolbar in the
+    /// editor's pane, and does not slide the Markdown pane under it.
+    #[test]
+    fn the_toolbar_stays_in_the_editors_pane_at_the_least_the_split_allows() {
+        let mut window = Window::new();
+        window.driver.send(Msg::Split(0.0));
+        window.frame();
+        assert_eq!(window.app.share, 0.0);
+        let editor = window.bounds("Release notes");
+        let markdown = window.bounds("Markdown output");
+        let last = window.bounds("Code block");
+        assert!(last.x + last.width <= editor.x + editor.width, "{last:?}");
+        assert!(
+            editor.x + editor.width < markdown.x,
+            "{editor:?} {markdown:?}"
+        );
+    }
+
+    #[test]
+    fn the_status_line_counts_one_block_in_the_singular() {
+        let mut window = Window::new();
+        window.bounds("10 blocks  ·  link at cursor: none");
+        window.app.document = RichDocument::from_markdown("just one");
+        window.driver.send(Msg::Split(0.5));
+        window.frame();
+        window.bounds("1 block  ·  link at cursor: none");
+    }
+
+    /// A window smaller than the panes at their minimums scrolls the page: the
+    /// panes keep their sizes, and the Markdown pane is reached by scrolling.
+    #[test]
+    fn a_small_window_scrolls_the_page_and_keeps_the_panes_at_their_minimums() {
+        let window = Window::sized(Size::new(320.0, 240.0));
+        let editor = window.bounds("Release notes");
+        let markdown = window.bounds("Markdown output");
+        assert!(editor.width >= MIN_EDITOR, "{editor:?}");
+        assert!(markdown.width >= MIN_MARKDOWN, "{markdown:?}");
+        assert!(markdown.height >= MIN_PANES_HEIGHT, "{markdown:?}");
+        assert!(
+            markdown.x >= editor.x + editor.width,
+            "{editor:?} {markdown:?}"
+        );
+        let page = window
+            .context
+            .snapshots()
+            .into_iter()
+            .find(|node| node.semantics.role == glassmere::Role::ScrollView)
+            .expect("the page scrolls");
+        assert!(page.bounds.width <= 320.0 && page.bounds.height <= 240.0);
     }
 
     #[test]
