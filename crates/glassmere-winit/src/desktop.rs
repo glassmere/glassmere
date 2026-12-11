@@ -283,6 +283,11 @@ impl Desktop {
                 self.windows.insert(key, app);
                 if let Some(owner) = owner {
                     self.modals.insert(key, owner);
+                    // The owner hears no pointer until the modal closes, so
+                    // what was under the pointer is not left looking hovered.
+                    if let Some(owner) = self.windows.get_mut(&owner) {
+                        owner.pointer_left();
+                    }
                 }
                 self.opened = true;
                 true

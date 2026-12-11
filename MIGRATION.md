@@ -441,7 +441,7 @@ Eight variants of `Kind` are gone: `Progress`, `Spinner`, `Checkbox`, `Calendar`
 | `Kind::Radio` | `name`, `role` `Radio`, `selected` (whether it is the chosen one of its set), `focus_stop`, `flags` `TEXT_LEAF` and `TAKES_VALUE`, `lead` (the ring and its gap) |
 | `Kind::Disclosure`, the header of a collapsible section | `name` `"Disclosure"`, `role` `Button`, `focus_stop`, `flags` `TEXT_LEAF`, `lead` (the chevron and its gap), `expanded`, `key`, and `background`: the theme's hover and press colours, none while it is disabled |
 | `Kind::Calendar`, the grid of days of a calendar and of a date picker's popup | `name` `"Calendar"`, `focus_stop` (the Tab stop the variant was; its `takes_focus` still leaves the keyboard with a date picker's field), `flags` `TAKES_VALUE` and `key`; its role stays `Grid` |
-| `Kind::DockHandle`, and the split pane's `Kind::Divider` | `name`, `focus_stop`, `flags` `HANDLE`, `background` (the theme's `accent` while it is hovered or pressed, else its `track`), `press`, `drag` and `key`; the divider also `take_number` |
+| `Kind::DockHandle`, and the split pane's `Kind::Divider` | `name`, `focus_stop`, `flags` `HANDLE`, `background` (the theme's `accent` while it is pressed, half way from its `track` to it while hovered, else its `track`), `press`, `drag` and `key`; the divider also `take_number` |
 
 What the kernel does for a `Kind::Widget` follows from those answers, and some of it a widget of your own could not have before:
 

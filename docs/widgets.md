@@ -245,3 +245,5 @@ NumberOptions::default().without_steppers();
 // The autocomplete's field.
 Autocomplete::new().style(compact);
 ```
+
+The wheel steps a number field, a slider or the focused thumb of a range slider by one step a notch while it has the keyboard focus and the pointer is over it, and it keeps the wheel at the end of its range. Anywhere else the wheel scrolls what is under the pointer, so scrolling a page never changes a value in passing.

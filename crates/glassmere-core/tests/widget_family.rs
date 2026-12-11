@@ -849,14 +849,15 @@ fn a_section_header_held_down_by_a_key_is_filled_as_pressed() {
 }
 
 #[test]
-fn a_split_divider_is_filled_with_track_and_with_accent_under_the_pointer_or_pressed() {
+fn a_split_divider_is_filled_with_track_half_way_to_accent_under_the_pointer_and_accent_pressed() {
     let mut app = Driven::new(ROOT, Shares { share: 0.5 }, split_view);
     let divider = ["split", "$divider"];
     let (track, accent) = (app.context.theme().track, app.context.theme().accent);
+    let hovered = glassmere_core::kernel::lerp_color(track, accent, 0.5);
     assert_ne!(track, accent);
     assert_eq!(fills(&app, &divider), [track]);
     hover(&mut app, &divider);
-    assert_eq!(fills(&app, &divider), [accent]);
+    assert_eq!(fills(&app, &divider), [hovered]);
     app.context.event(Event::pointer_down());
     app.frame();
     assert_eq!(fills(&app, &divider), [accent], "pressed");
@@ -870,15 +871,16 @@ fn a_split_divider_is_filled_with_track_and_with_accent_under_the_pointer_or_pre
 fn the_handles_of_a_floating_group_are_filled_alike() {
     let mut app = floating();
     let (track, accent) = (app.context.theme().track, app.context.theme().accent);
+    let hovered = glassmere_core::kernel::lerp_color(track, accent, 0.5);
     for handle in [GRIP, RESIZE] {
         assert_eq!(fills(&app, &handle), [track], "{handle:?} at rest");
     }
     hover(&mut app, &GRIP);
-    assert_eq!(fills(&app, &GRIP), [accent]);
+    assert_eq!(fills(&app, &GRIP), [hovered]);
     assert_eq!(fills(&app, &RESIZE), [track]);
     app.context.event(Event::pointer_moved(at(5.0, 5.0)));
     hover(&mut app, &RESIZE);
-    assert_eq!(fills(&app, &RESIZE), [accent]);
+    assert_eq!(fills(&app, &RESIZE), [hovered]);
     assert_eq!(fills(&app, &GRIP), [track]);
     app.context.event(Event::pointer_down());
     app.frame();
@@ -889,9 +891,10 @@ fn the_handles_of_a_floating_group_are_filled_alike() {
 fn a_column_sizer_is_filled_alike() {
     let mut app = gridded();
     let (track, accent) = (app.context.theme().track, app.context.theme().accent);
+    let hovered = glassmere_core::kernel::lerp_color(track, accent, 0.5);
     assert_eq!(fills(&app, &SIZER), [track]);
     hover(&mut app, &SIZER);
-    assert_eq!(fills(&app, &SIZER), [accent]);
+    assert_eq!(fills(&app, &SIZER), [hovered]);
     app.context.event(Event::pointer_down());
     app.frame();
     assert_eq!(fills(&app, &SIZER), [accent], "pressed");

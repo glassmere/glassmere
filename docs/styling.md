@@ -47,7 +47,7 @@ A focused widget outlines itself with a ring: a stroke 2 px wide in the theme's 
 
 The ring follows how focus was given, as it does in a browser. A widget that takes no typed text shows it after the keyboard, Tab and the arrow keys, and not after a click or a touch; the next key that does something brings it back, and the next press hides it again. A field you type into always shows it, because it is where the text goes. A window shows it from the start, until the first press.
 
-`Style::focus_ring(FocusRing::new(3.0).color(color).inset(2.0))` sets the width, the colour and how far the ring sits inside the edge, for one widget; `Style::no_focus_ring()` draws none, for a widget that shows focus some other way. The ring stays inside the widget's box: an inset below 0 counts as 0. The colour of the default ring is the theme's `focus` token.
+`Style::focus_ring(FocusRing::new(3.0).color(color).inset(2.0))` sets the width, the colour and how far the ring sits inside the edge, for one widget; `Style::no_focus_ring()` draws none, for a widget that shows focus some other way. The ring stays inside the widget's box: an inset below 0 counts as 0. A scroll area is the exception, as what it scrolls reaches its edge: with no inset of its own, its ring goes around it where its parent has room for that, and inside it where not. The colour of the default ring is the theme's `focus` token.
 
 ### What takes focus
 

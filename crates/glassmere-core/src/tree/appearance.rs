@@ -118,11 +118,7 @@ impl Context {
                 Control::Widget(widget) => widget.background(theme, node.enabled, hovered, pressed),
                 _ => None,
             },
-            Kind::Divider => Some(if hovered || pressed {
-                theme.accent
-            } else {
-                theme.track
-            }),
+            Kind::Divider => Some(crate::widgets::splitter_fill(theme, hovered, pressed)),
             Kind::Dialog => {
                 matches!(node.control, Control::Dialog { modal: true, .. }).then_some(theme.scrim)
             }
