@@ -1116,6 +1116,9 @@ glassmere-core   fn Memo::version(&self) -> u64 #[must_use] [impl<T> Memo<T>]
 glassmere-core   fn Memo::with<R>(&self, read: impl FnOnce(&T) -> R) -> R [impl<T> Memo<T>]
 glassmere-core   fn Menu::is_empty(&self) -> bool #[must_use]
 glassmere-core   fn Menu::new(entries: impl IntoIterator<Item = MenuEntry>) -> Self
+glassmere-core   fn MenuButton::new(label: impl Into<String>) -> Self
+glassmere-core   fn MenuButton::popup_width(mut self, width: crate::Length) -> Self
+glassmere-core   fn MenuButton::style(mut self, style: Style) -> Self
 glassmere-core   fn MenuEntry::submenu(label: impl Into<String>, entries: impl IntoIterator<Item = MenuEntry>) -> Self
 glassmere-core   fn MenuItem::checked(mut self, checked: bool) -> Self
 glassmere-core   fn MenuItem::command(command: &crate::Command) -> Self
@@ -1478,6 +1481,7 @@ glassmere-core   fn Ui::command(&self, command: &crate::Command) -> crate::Comma
 glassmere-core   fn Ui::command_button(&mut self, command: &crate::Command, message: M) -> Response<'a> #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::command_context_menu(&mut self, menu: &crate::Menu, style: Style, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<M: 'static> Ui<'_, M>]
 glassmere-core   fn Ui::command_menu(&mut self, label: impl Into<String>, menu: &crate::Menu) -> Response<'a> #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
+glassmere-core   fn Ui::command_menu_with(&mut self, button: impl Into<MenuButton>, menu: &crate::Menu) -> Response<'a> #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::command_palette(&mut self, open: bool, query: &str, commands: &[crate::Command], palette: CommandPalette<M>) #[track_caller] [impl<M: 'static> Ui<'_, M>]
 glassmere-core   fn Ui::component<C: Component>(&mut self, style: Style, component: &C, f: impl Fn(C::Message) -> M + 'static) #[track_caller] [impl<M: 'static> Ui<'_, M>]
 glassmere-core   fn Ui::container(&mut self, style: Style, content: impl FnOnce(&mut Ui<'_, M>)) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
@@ -1518,6 +1522,7 @@ glassmere-core   fn Ui::measure_text_wrapped(&self, text: &str, style: &glassmer
 glassmere-core   fn Ui::memo<S: core::hash::Hash>(&mut self, state: &S, style: Style, content: impl FnOnce(&mut Ui<'_, M>)) -> bool #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::menu(&mut self, label: impl Into<String>, items: &[MenuItem], on_pick: impl Fn(usize) -> M + 'static) -> Response<'a> #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::menu_bar(&mut self, menu: &crate::Menu) #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
+glassmere-core   fn Ui::menu_with(&mut self, button: impl Into<MenuButton>, items: &[MenuItem], on_pick: impl Fn(usize) -> M + 'static) -> Response<'a> #[track_caller] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::misuse(&mut self, message: String) #[track_caller] #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::next_key(&mut self) -> WidgetKey #[track_caller] #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
 glassmere-core   fn Ui::node_ref(&self, id: NodeId) -> Option<crate::widget_kind::NodeRef<'_>> #[must_use] #[doc(hidden)] [impl<'a, M: 'static> Ui<'a, M>]
@@ -2379,22 +2384,26 @@ glassmere-core impl Default for WindowButtons
 glassmere-core impl From<&String> for ComboBox
 glassmere-core impl From<&String> for FormField
 glassmere-core impl From<&String> for Label
+glassmere-core impl From<&String> for MenuButton
 glassmere-core impl From<&String> for MessageArg
 glassmere-core impl From<&String> for Tooltip
 glassmere-core impl From<&str> for ComboBox
 glassmere-core impl From<&str> for FormField
 glassmere-core impl From<&str> for Label
+glassmere-core impl From<&str> for MenuButton
 glassmere-core impl From<&str> for MessageArg
 glassmere-core impl From<&str> for Tooltip
 glassmere-core impl From<Cow<'_, str>> for Tooltip
 glassmere-core impl From<String> for ComboBox
 glassmere-core impl From<String> for FormField
 glassmere-core impl From<String> for Label
+glassmere-core impl From<String> for MenuButton
 glassmere-core impl From<String> for MessageArg
 glassmere-core impl From<String> for Tooltip
 glassmere-core impl From<alloc::borrow::Cow<'_, str>> for ComboBox
 glassmere-core impl From<alloc::borrow::Cow<'_, str>> for FormField
 glassmere-core impl From<alloc::borrow::Cow<'_, str>> for Label
+glassmere-core impl From<alloc::borrow::Cow<'_, str>> for MenuButton
 glassmere-core impl From<f32> for MessageArg
 glassmere-core impl From<f64> for MessageArg
 glassmere-core impl From<i16> for MessageArg
@@ -2552,6 +2561,7 @@ glassmere-core struct Marks #[derive(Clone, Debug, Default, Eq, PartialEq)]
 glassmere-core struct Memo<T> (private fields)
 glassmere-core struct MemoryReport #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)] #[non_exhaustive]
 glassmere-core struct Menu #[derive(Clone, Debug, Default, PartialEq)]
+glassmere-core struct MenuButton #[derive(Clone, Debug, Default)] #[must_use] (private fields)
 glassmere-core struct MenuItem #[derive(Clone, Debug, Eq, PartialEq)] #[must_use]
 glassmere-core struct MessageSender<T> #[cfg(feature = "std")] (private fields)
 glassmere-core struct Modifiers #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
@@ -2765,6 +2775,7 @@ glassmere-core use Marks = rich_document::Marks
 glassmere-core use Memo = reactive::Memo
 glassmere-core use MemoryReport = tree::MemoryReport
 glassmere-core use Menu = platform::Menu
+glassmere-core use MenuButton = ui::MenuButton
 glassmere-core use MenuEntry = platform::MenuEntry
 glassmere-core use MenuItem = controls::MenuItem
 glassmere-core use MessageArg = messages::MessageArg

@@ -345,13 +345,26 @@ impl<'a, M: 'static> Ui<'a, M> {
         items: &[MenuItem],
         on_pick: impl Fn(usize) -> M + 'static,
     ) -> Response<'a> {
+        self.menu_with(MenuButton::new(label), items, on_pick)
+    }
+
+    /// [`menu`](Self::menu) with a [`MenuButton`] that sets the button's
+    /// style and the popup's width.
+    #[track_caller]
+    pub fn menu_with(
+        &mut self,
+        button: impl Into<MenuButton>,
+        items: &[MenuItem],
+        on_pick: impl Fn(usize) -> M + 'static,
+    ) -> Response<'a> {
+        let button = button.into();
         let key = self.next_key();
         let response = self.menu_shown(
             key,
-            format!("{}  ▾", label.into()),
+            format!("{}  ▾", button.label),
             items,
-            Self::menu_style(),
-            Length::Percent(1.0),
+            button.style.unwrap_or_else(Self::menu_style),
+            button.popup_width.unwrap_or(Length::Percent(1.0)),
         );
         self.set_handler(Handler::Map(Box::new(move |update| match update {
             ControlUpdate::Choice(index) => Some(on_pick(index)),
@@ -369,13 +382,28 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// outside it.
     #[track_caller]
     pub fn command_menu(&mut self, label: impl Into<String>, menu: &crate::Menu) -> Response<'a> {
+        self.command_menu_with(MenuButton::new(label), menu)
+    }
+
+    /// [`command_menu`](Self::command_menu) with a [`MenuButton`] that sets
+    /// the button's style and the width of the popup and its submenus:
+    /// `ui.command_menu_with(MenuButton::new("Menu").style(Style::button())
+    /// .popup_width(Length::Px(220.0)), &menu)` is a button as wide as its
+    /// label.
+    #[track_caller]
+    pub fn command_menu_with(
+        &mut self,
+        button: impl Into<MenuButton>,
+        menu: &crate::Menu,
+    ) -> Response<'a> {
+        let button = button.into();
         let key = self.next_key();
         let (response, chosen) = self.menu_tree(
             key,
-            format!("{}  ▾", label.into()),
+            format!("{}  ▾", button.label),
             &menu.entries,
-            Self::menu_style(),
-            Length::Percent(1.0),
+            button.style.unwrap_or_else(Self::menu_style),
+            button.popup_width.unwrap_or(Length::Percent(1.0)),
         );
         if let Some(id) = chosen {
             self.host.commands.push(id);

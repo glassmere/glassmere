@@ -316,7 +316,8 @@ impl<M: 'static> Ui<'_, M> {
     /// Content that drags `source`'s payload. Drags inside the window are
     /// delivered to a `drop_target`. A host that can hands a drag that leaves
     /// the window to the operating system (files only); how that ended
-    /// is sent through [`DragSourceBuilder::on_drag_end`].
+    /// is sent through [`DragSourceBuilder::on_drag_end`]. While it is picked
+    /// up, by the pointer or by Space, it is drawn at 60% opacity.
     #[track_caller]
     pub fn drag_source(
         &mut self,
@@ -370,7 +371,10 @@ impl<M: 'static> Ui<'_, M> {
     }
 
     /// Content that takes drops of `target`'s kind; a drop sends what
-    /// [`DropTargetBuilder::on_drop`] makes of the payload.
+    /// [`DropTargetBuilder::on_drop`] makes of the payload. While a drag that it
+    /// takes is over it, or it has the keyboard during such a drag, it is
+    /// outlined in the accent colour along its own corner radius, and the focus
+    /// ring is drawn inside the outline.
     #[track_caller]
     pub fn drop_target(
         &mut self,

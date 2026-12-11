@@ -10,8 +10,10 @@ use glassmere::{
 };
 
 /// Narrow enough to be a small window, wide enough that the title, the menu
-/// and the three caption buttons all fit in the strip, and tall enough for the page.
-const MIN_SIZE: Size = Size::new(360.0, 360.0);
+/// and the three caption buttons all fit in the strip, and tall enough for the
+/// page: at this width its text wraps, and the Quit button, the last thing on it,
+/// ends about 386 pixels down, with 24 of padding below it.
+const MIN_SIZE: Size = Size::new(360.0, 440.0);
 
 #[derive(Clone)]
 enum Msg {
@@ -149,6 +151,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 mod tests {
     use super::*;
     use glassmere_testing::Harness;
+
+    #[test]
+    fn the_page_fits_in_the_smallest_window() {
+        let harness = Harness::app(
+            MIN_SIZE,
+            TitleBar {
+                news: 0,
+                smoke: true,
+            },
+        );
+        let quit = harness.bounds(harness.by_label("Quit"));
+        // The page's padding stays below the last button.
+        let bottom = quit.y + quit.height + 24.0;
+        assert!(
+            bottom <= MIN_SIZE.height,
+            "Quit is at {} to {} in a window {} tall",
+            quit.y,
+            bottom,
+            MIN_SIZE.height
+        );
+    }
 
     #[test]
     fn the_caption_buttons_fit_in_the_smallest_window() {

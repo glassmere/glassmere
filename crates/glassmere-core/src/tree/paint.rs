@@ -268,7 +268,7 @@ impl Context {
         // After the node and its children, so that neither hides it; what a
         // calendar marks its days with stays on top.
         if focused {
-            self.paint_focus_ring(node, radius, shown.background, &mut scene);
+            self.paint_focus_ring(id, node, radius, shown.background, &mut scene);
         }
         self.paint_widget_over(id, shown, &mut scene);
         scene.primitives.push(Primitive::PopClip);
@@ -481,7 +481,14 @@ impl Context {
     /// box and inside its border, over whatever the node shows, in the
     /// danger colour while the node's value is invalid. `fill` is the
     /// background it shows.
-    fn paint_focus_ring(&self, node: &Node, radius: f32, fill: Option<Color>, scene: &mut Scene) {
+    fn paint_focus_ring(
+        &self,
+        id: NodeId,
+        node: &Node,
+        radius: f32,
+        fill: Option<Color>,
+        scene: &mut Scene,
+    ) {
         let ring = node.style.focus_ring.unwrap_or(FocusRing::new(2.0));
         let invalid = node
             .field
@@ -492,7 +499,7 @@ impl Context {
         } else {
             self.config.theme.focus
         });
-        let inset = ring.inset.max(0.0) + node.style.border.max(0.0);
+        let inset = ring.inset.max(0.0) + node.style.border.max(0.0) + self.drop_ring_inset(id);
         stroke_inside(node.bounds, radius, ring.width, color, inset, scene);
         // A custom widget may have painted the ring's own colour under it, and
         // an opaque fill may be it (a button in the accent, which is the ring's
