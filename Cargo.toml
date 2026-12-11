@@ -68,7 +68,7 @@ ropey = { version = "1.6", default-features = false, features = ["simd"] }
 serde = { version = "1.0.229", default-features = false, features = ["derive", "alloc"] }
 tracing = { version = "0.1.44", default-features = false }
 taffy = { version = "0.16", default-features = false, features = ["taffy_tree", "flexbox", "grid"] }
-wgpu = "30"
+wgpu = "31"
 winit = "0.30.13"
 # The version glyphon uses, so that both share one font system type.
 cosmic-text = "0.19"
@@ -82,7 +82,7 @@ arboard = { version = "3.7", default-features = false }
 sys-locale = "0.3.2"
 # `muda` and `tray-icon` without the GTK 3 and libappindicator defaults; see glassmere-winit.
 muda = { version = "0.22", default-features = false }
-tray-icon = { version = "0.27", default-features = false }
+tray-icon = { version = "0.28", default-features = false }
 # The macro crates of glassmere-derive and of the API snapshot test: each asks for its own features.
 syn = { version = "3.0", default-features = false }
 quote = { version = "1.0", default-features = false }
