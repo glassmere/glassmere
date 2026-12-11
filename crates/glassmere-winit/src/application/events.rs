@@ -163,6 +163,12 @@ impl Application {
 
     pub(crate) fn new_events(&mut self, cause: StartCause) {
         self.poll_os_drag();
+        // Whatever woke the loop: input arriving faster than the frames must
+        // not hold back the animation.
+        if self.frame_due.is_some_and(|at| Instant::now() >= at) {
+            self.frame_due = None;
+            self.request_redraw();
+        }
         if matches!(cause, StartCause::ResumeTimeReached { .. }) {
             if std::mem::take(&mut self.retry_pending) {
                 self.request_redraw();
