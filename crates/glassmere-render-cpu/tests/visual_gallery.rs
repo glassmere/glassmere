@@ -19,8 +19,8 @@ use glassmere_core::{
     Modifiers, Role, SortDirection, Style, Tab, Theme, TreeItem, TreeModel, Ui, VirtualListOptions,
 };
 use glassmere_core::{
-    CodeEditorOptions, ComboBox, Date, DockLayout, DockNode, DockOptions, DockPanel, FormField,
-    NumberOptions, RichDocument, RichEditorOptions, TextDocument, TextInput, Time,
+    CodeEditorOptions, ComboBox, Date, DockLayout, DockNode, DockOptions, DockPanel, FindState,
+    FormField, NumberOptions, RichDocument, RichEditorOptions, TextDocument, TextInput, Time,
 };
 use glassmere_render_cpu::CpuRenderer;
 use glassmere_scene::{Color, Image, Point, Rect, Size};
@@ -250,6 +250,7 @@ impl App for Gallery {
             "fields" | "fields-disabled" => ui.column(page, |ui| {
                 ui.enabled(self.page == "fields", fields);
             }),
+            "find" => ui.column(page, find_bar),
             "dock" => ui.column(page, crowded_dock),
             "colour" => ui.column(page, |ui| {
                 let blue = glassmere_scene::Color::rgb(37, 99, 235);
@@ -751,4 +752,36 @@ fn the_colour_picker_hex_field_has_the_edge() {
             &Rig::new("colour", theme).pixels(),
         );
     }
+}
+
+/// A code editor narrower than its find bar's one line, with the replace row.
+fn find_bar(ui: &mut Ui<'_, Msg>) {
+    let document = TextDocument::from_text("let counts = 1;\ncounts += 1;");
+    let mut find = FindState::default();
+    find.open = true;
+    find.replace = true;
+    find.query = "counts".into();
+    find.replacement = "tally".into();
+    find.refresh(&document);
+    ui.code_editor(
+        &document,
+        CodeEditorOptions {
+            style: editor()
+                .width(Length::Percent(1.0))
+                .height(Length::Px(360.0)),
+            find: Some(&find),
+            ..CodeEditorOptions::default()
+        },
+        |_| Msg::Ignored,
+    );
+}
+
+/// The find bar wraps what does not fit onto further lines and keeps its
+/// close button at the end of the first.
+#[test]
+fn a_narrow_find_bar_wraps_its_options() {
+    snapshot(
+        "gallery-find-dark",
+        &Rig::new("find", Theme::dark()).pixels(),
+    );
 }

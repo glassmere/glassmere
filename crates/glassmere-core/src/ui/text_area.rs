@@ -10,8 +10,8 @@ use crate::text_area::{
 };
 use crate::ui::*;
 use crate::{
-    Align, Button, CodeEditorOptions, EditorCommand, FindState, FocusScope, Length, Severity,
-    TextDocument, TextInput,
+    Align, Button, CodeEditorOptions, Edges, EditorCommand, FindState, FocusScope, Length,
+    Severity, TextDocument, TextInput,
 };
 use alloc::boxed::Box;
 use alloc::rc::Rc;
@@ -42,6 +42,25 @@ fn find_option<M: 'static>(
 ) {
     ui.checkbox_shown(label, label, checked, None);
     ui.set_handler(Handler::Message(on_toggle(!checked)));
+}
+
+/// The find bar's check boxes: match case, whole word and regular expression.
+fn find_options<M: 'static>(ui: &mut Ui<'_, M>, find: &FindState, on: &Rc<dyn Fn(TextOp) -> M>) {
+    let edit = |edit: FindEdit| on(TextOp::Find(edit));
+    let case = ui.tr("glassmere-find-match-case");
+    find_option(ui.at("$case"), &case, find.case_sensitive, |on| {
+        edit(FindEdit::CaseSensitive(on))
+    });
+    let word = ui.tr("glassmere-find-whole-word");
+    ui.enabled(!find.regex, |ui| {
+        find_option(ui.at("$word"), &word, find.whole_word, |on| {
+            edit(FindEdit::WholeWord(on))
+        });
+    });
+    let regex = ui.tr("glassmere-find-regex");
+    find_option(ui.at("$regex"), &regex, find.regex, |on| {
+        edit(FindEdit::Regex(on))
+    });
 }
 
 /// The count at the end of the find bar's first row, or the reason the pattern
@@ -85,6 +104,14 @@ fn find_bar<M: 'static>(
         height: Length::Px(32.0),
         ..compact()
     };
+    // The query field and the close button are as tall as a check box's
+    // 44 px target with their margins, so the first line is 44 px whatever
+    // wraps onto it and the close button lines up with it.
+    let first_line = |style: Style| Style {
+        height: Length::Px(32.0),
+        margin: Edges::xy(0.0, 6.0),
+        ..style
+    };
     let row = Style::default().gap(6.0).align_items(Align::Center);
     let command = |command: EditorCommand| on(TextOp::Command(command));
     let edit = |edit: FindEdit| on(TextOp::Find(edit));
@@ -95,55 +122,54 @@ fn find_bar<M: 'static>(
             autofocus: true,
             ..FocusScope::default()
         },
-        Style::default().gap(6.0),
+        Style::default()
+            .gap(6.0)
+            .align_self(Align::Stretch)
+            .align_items(Align::Stretch),
         |ui| {
-            ui.row_at("$search", row.clone(), |ui| {
-                let typed = on.clone();
-                let find_text = ui.tr("glassmere-find");
-                ui.at("$query").text_input(
-                    TextInput::new(find_text.as_str())
-                        .placeholder(find_text.as_str())
-                        .style(input(220.0))
-                        .on_submit(command(EditorCommand::FindNext)),
-                    &find.query,
-                    move |query| typed(TextOp::Find(FindEdit::Query(query))),
+            // The close button keeps the end of the first line; what does
+            // not fit next to it wraps onto further lines.
+            let search = Style::default().gap(6.0).align_items(Align::Start);
+            ui.row_at("$search", search, |ui| {
+                ui.row_at(
+                    "$fields",
+                    row.clone().wrap_items(true).grow(1.0).shrink(1.0),
+                    |ui| {
+                        let typed = on.clone();
+                        let find_text = ui.tr("glassmere-find");
+                        ui.at("$query").text_input(
+                            TextInput::new(find_text.as_str())
+                                .placeholder(find_text.as_str())
+                                .style(first_line(input(220.0)))
+                                .on_submit(command(EditorCommand::FindNext)),
+                            &find.query,
+                            move |query| typed(TextOp::Find(FindEdit::Query(query))),
+                        );
+                        let previous = ui.tr("glassmere-find-previous");
+                        ui.at("$previous").button(
+                            Button::new(previous)
+                                .style(compact())
+                                .on_click(command(EditorCommand::FindPrevious)),
+                        );
+                        let next = ui.tr("glassmere-find-next");
+                        ui.at("$next").button(
+                            Button::new(next)
+                                .style(compact())
+                                .on_click(command(EditorCommand::FindNext)),
+                        );
+                        find_options(ui, find, on);
+                        find_count(ui, find, document);
+                    },
                 );
-                let previous = ui.tr("glassmere-find-previous");
-                ui.at("$previous").button(
-                    Button::new(previous)
-                        .style(compact())
-                        .on_click(command(EditorCommand::FindPrevious)),
-                );
-                let next = ui.tr("glassmere-find-next");
-                ui.at("$next").button(
-                    Button::new(next)
-                        .style(compact())
-                        .on_click(command(EditorCommand::FindNext)),
-                );
-                let case = ui.tr("glassmere-find-match-case");
-                find_option(ui.at("$case"), &case, find.case_sensitive, |on| {
-                    edit(FindEdit::CaseSensitive(on))
-                });
-                let word = ui.tr("glassmere-find-whole-word");
-                ui.enabled(!find.regex, |ui| {
-                    find_option(ui.at("$word"), &word, find.whole_word, |on| {
-                        edit(FindEdit::WholeWord(on))
-                    });
-                });
-                let regex = ui.tr("glassmere-find-regex");
-                find_option(ui.at("$regex"), &regex, find.regex, |on| {
-                    edit(FindEdit::Regex(on))
-                });
-                find_count(ui, find, document);
                 ui.at("$close").button(
                     Button::new("×")
-                        .style(compact())
+                        .style(first_line(compact()))
                         .on_click(command(EditorCommand::CloseFind)),
                 );
                 ui.tooltip(ui.context.tr("glassmere-find-close", &[]));
             });
             if find.replace {
-                ui.row_at("$replace", row.clone(), |ui| {
+                ui.row_at("$replace", row.wrap_items(true), |ui| {
                     let typed = on.clone();
                     let replace = ui.tr("glassmere-replace");
                     let replace_with = ui.tr("glassmere-replace-with");

@@ -553,13 +553,12 @@ impl Context {
 
     /// The query field of the find bar over `area`, while the bar shows.
     fn find_query(&self, area: NodeId) -> Option<NodeId> {
-        ["$find", "$search", "$query"].into_iter().try_fold(
-            self.nodes.get(&area)?.parent?,
-            |id, key| {
+        ["$find", "$search", "$fields", "$query"]
+            .into_iter()
+            .try_fold(self.nodes.get(&area)?.parent?, |id, key| {
                 let key = WidgetKey::Named(key.into());
                 self.nodes.get(&id)?.children_by_key.get(&key).copied()
-            },
-        )
+            })
     }
 
     pub(super) fn focus_find_query(&mut self) {
