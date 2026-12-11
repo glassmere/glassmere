@@ -5,7 +5,7 @@
 #![expect(clippy::print_stdout, reason = "an example reports on standard output")]
 use glassmere::{
     App, AppOptions, Button, Color, CustomWidget, Effects, GpuSetup, Label, Length, Placement,
-    Primitive, Rect, Semantics, Size, Style, Ui, WidgetBuilder, run,
+    Primitive, Rect, Semantics, Size, Style, TextWrap, Ui, WidgetBuilder, run,
 };
 
 const MOTD: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/counter-motd.txt");
@@ -85,12 +85,17 @@ impl App for Counter {
             padding: 36.0,
             gap: 24.0,
             width: Length::Percent(1.0),
+            height: Length::Percent(1.0),
             ..Style::default()
         };
-        ui.column(page, |ui| {
+        // A scroll view, so that a window smaller than the page can reach all of it.
+        ui.scroll(page, |ui| {
             ui.label(Label::new("GLASSMERE  /  COUNTER").style(sized(12.0, Some(accent))));
             ui.label(Label::new("A small API. A retained engine.").style(sized(30.0, None)));
-            ui.label("Native window, stable identity, flex layout and GPU rendering.");
+            ui.label(
+                Label::new("Native window, stable identity, flex layout and GPU rendering.")
+                    .style(wrapped()),
+            );
             ui.label(
                 Label::new(message.as_deref().unwrap_or("").trim_end())
                     .style(sized(13.0, Some(muted))),
@@ -129,7 +134,7 @@ impl Counter {
         };
         ui.container(card, |ui| {
             ui.label(Label::new(format!("Counter   {}", self.count)).style(sized(36.0, None)));
-            ui.row(Style::default(), |ui| {
+            ui.row(wrapping(), |ui| {
                 ui.button(Button::new("- Decrease").on_click(Msg::Decrease));
                 ui.button(
                     Button::new("+ Increase")
@@ -153,7 +158,7 @@ impl Counter {
     }
 
     fn toggles(&self, ui: &mut Ui<'_, Msg>) {
-        ui.row(Style::default(), |ui| {
+        ui.row(wrapping(), |ui| {
             let toggle = if self.show_details {
                 "Hide details"
             } else {
@@ -165,11 +170,27 @@ impl Counter {
     }
 }
 
+/// A row of buttons that starts a new line when the window is too narrow for one.
+fn wrapping() -> Style {
+    Style::default()
+        .width(Length::Percent(1.0))
+        .wrap_items(true)
+}
+
+/// A label's style that wraps, so that a narrow window does not cut it off.
+fn wrapped() -> Style {
+    Style {
+        width: Length::Percent(1.0),
+        wrap: TextWrap::Word,
+        ..Style::default()
+    }
+}
+
 fn sized(font_size: f32, foreground: Option<Color>) -> Style {
     Style {
         font_size: Some(font_size),
         foreground,
-        ..Style::default()
+        ..wrapped()
     }
 }
 
@@ -211,10 +232,13 @@ fn keyed_items(ui: &mut Ui<'_, Msg>, reversed: bool) {
             items.reverse();
         }
         for (key, text) in items {
-            ui.keyed(key, |ui| ui.label(text));
+            ui.keyed(key, |ui| ui.label(Label::new(text).style(wrapped())));
         }
     });
 }
+
+/// The window the example opens in.
+const SIZE: Size = Size::new(900.0, 720.0);
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let smoke = std::env::args().any(|arg| arg == "--smoke");
@@ -236,7 +260,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     run(
         AppOptions {
             title: "Glassmere / Counter".into(),
-            size: Size::new(900.0, 720.0),
+            size: SIZE,
             gpu: hook.then(|| {
                 GpuSetup::new(move |renderer| {
                     let counted = counted.clone();
@@ -273,4 +297,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         app,
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+#[path = "support/small_window.rs"]
+mod small_window;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::small_window::{SMALL, assert_page_reachable, page_scroll};
+    use glassmere_testing::Harness;
+
+    /// With the details, the longest the page gets.
+    fn counter(size: Size) -> Harness<Counter> {
+        Harness::app(size, Counter::restore("", false, false))
+    }
+
+    #[test]
+    fn the_default_window_shows_the_whole_page() {
+        assert_eq!(page_scroll(&counter(SIZE)).maximum, 0.0);
+    }
+
+    #[test]
+    fn a_small_window_scrolls_to_the_rest_of_the_page() {
+        assert_page_reachable(&mut counter(SMALL), SMALL);
+    }
 }

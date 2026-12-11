@@ -798,3 +798,52 @@ fn shrunken_images_look_the_same_on_both_renderers() {
         agree(&pixels, &reference, scale);
     }
 }
+
+/// A 4x4 checker of four colours, one of them translucent, drawn without
+/// smoothing: enlarged, cropped, mirrored and shrunk. No pixel centre falls
+/// on an edge of a texel or of a rectangle at any of the scales below, where
+/// either texel would be right.
+fn pixelated() -> Scene {
+    let colours = [
+        [230, 40, 40, 255],
+        [40, 200, 60, 255],
+        [40, 80, 230, 255],
+        [250, 250, 250, 128],
+    ];
+    let rgba: Vec<u8> = (0..16)
+        .flat_map(|texel| colours[(texel + texel / 4) % 4])
+        .collect();
+    let image = Image::from_rgba8(4, 4, rgba).unwrap().smooth(false);
+    let draw = |rect: Rect, source: Rect| Primitive::Image {
+        rect,
+        image: image.clone(),
+        source,
+        tint: None,
+        radius: 0.0,
+    };
+    let whole = rect(0.0, 0.0, 4.0, 4.0);
+    Scene {
+        size: Size::new(250.0, 250.0),
+        primitives: vec![
+            draw(rect(4.3, 4.3, 119.7, 119.7), whole),
+            draw(rect(130.3, 4.3, 99.1, 77.3), whole),
+            draw(rect(4.3, 130.2, 80.7, 80.7), rect(1.0, 1.0, 2.0, 2.0)),
+            draw(rect(90.2, 130.3, 61.7, 61.7), rect(4.0, 0.0, -4.0, 4.0)),
+            draw(rect(160.1, 130.1, 3.3, 3.3), whole),
+        ],
+    }
+}
+
+#[test]
+#[ignore = "requires a graphics adapter"]
+fn pixelated_images_look_the_same_on_both_renderers() {
+    let clear = Color::rgb(16, 23, 34);
+    for scale in [1.0, 1.25, 2.0] {
+        let scene = pixelated();
+        let reference = gpu(&scene, scale, clear);
+        let mut renderer = CpuRenderer::new();
+        let pixels = renderer.render([SIDE; 2], scale, &scene, clear).to_vec();
+        // Measured on this machine: the same bytes at every scale.
+        agree(&pixels, &reference, scale);
+    }
+}

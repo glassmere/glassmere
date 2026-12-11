@@ -315,9 +315,12 @@ impl Context {
         // typed text: a press hides it, a key that did something shows it. A
         // key nothing took changes nothing on screen, so it does not, and
         // the return value stays what the widgets said.
+        // A press says so before it is delivered, so a menu it opens knows
+        // the pointer opened it.
         let pointer = matches!(
             event,
             Event::PointerDown { .. }
+                | Event::ContextMenu(_)
                 | Event::Touch {
                     phase: TouchPhase::Started,
                     ..
@@ -327,10 +330,20 @@ impl Context {
             event,
             Event::KeyDown { .. } | Event::Text(_) | Event::Shortcut(_)
         );
-        let handled = self.deliver_event(event);
         if pointer {
             self.set_keyboard_modality(false);
-        } else if keyboard && handled {
+        }
+        // A key is the input while it is delivered, so a menu it opens
+        // lights its first row, and only stays so if something took it.
+        let before = self.focus.keyboard_modality;
+        if keyboard {
+            self.focus.keyboard_modality = true;
+        }
+        let handled = self.deliver_event(event);
+        if keyboard {
+            self.focus.keyboard_modality = before;
+        }
+        if keyboard && handled {
             self.set_keyboard_modality(true);
         }
         handled
@@ -667,7 +680,8 @@ impl Context {
             .pointer
             .hovered
             // A press on a reveal button leaves the keyboard with
-            // its password field, so typing goes on; so does one on a rich
+            // its password field, so typing goes on, and one on a stepper
+            // with its number field; so does one on a rich
             // editor's toolbar button with the editor's text.
             .map(|id| {
                 self.reveal_field(id)
@@ -798,16 +812,26 @@ impl Context {
 
     /// Steps a number field or scrolls what is under the pointer.
     fn wheel(&mut self, delta_x: f32, delta_y: f32) -> bool {
-        // The wheel steps a number field only while it has the keyboard
-        // and the pointer, so scrolling a page never edits values in passing.
-        if let Some(id) = self
-            .focus
-            .current
-            .filter(|id| self.pointer.hovered == Some(*id))
-            && delta_y != 0.0
-            && self.step_number(id, if delta_y < 0.0 { 1.0 } else { -1.0 })
+        // The wheel steps a number field or a slider only while it has the
+        // keyboard and the pointer, so scrolling a page never edits values
+        // in passing. The thumbs of a range slider each cover all of it.
+        if let Some(id) = self.focus.current.filter(|id| {
+            self.pointer.hovered.is_some_and(|hovered| {
+                hovered == *id
+                    || (self.nodes[id].range_thumb().is_some()
+                        && self.nodes[&hovered].parent == self.nodes[id].parent)
+            })
+        }) && delta_y != 0.0
         {
-            return true;
+            let up = delta_y < 0.0;
+            if self.step_number(id, if up { 1.0 } else { -1.0 }) {
+                return true;
+            }
+            if let Some((NumericValue { value, step, .. }, _)) = self.nodes[&id].slider() {
+                // At its end a slider keeps the wheel all the same, rather
+                // than scroll the page from under the pointer.
+                return self.set_number(id, value + if up { step } else { -step });
+            }
         }
         // A wheel that only turns up and down moves a tab strip sideways.
         if delta_x == 0.0 && delta_y != 0.0 && self.scroll_strip_at_pointer(delta_y) {
@@ -831,6 +855,16 @@ impl Context {
                     -KEY_SCROLL_STEP
                 };
                 if self.scroll_x_by(id, step) {
+                    return true;
+                }
+            } else if node.kind == Kind::Scroll
+                && matches!(key, Key::Home | Key::End)
+                && node.scroll.maximum == 0.0
+                && node.scroll.maximum_x > 0.0
+            {
+                // No vertical range to go to the ends of: take the horizontal one.
+                let end = node.scroll.maximum_x;
+                if self.set_scroll_x(id, if key == Key::Home { 0.0 } else { end }) {
                     return true;
                 }
             } else if node.kind == Kind::Scroll {

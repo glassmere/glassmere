@@ -188,8 +188,8 @@ impl Context {
         // A calendar has no rows to highlight: its own cursor is the one.
         let calendar = node.free_popup();
         let selected = match &node.control {
-            Control::Combo { selected, .. } => *selected,
-            _ => 0,
+            Control::Combo { selected, .. } => Some(*selected),
+            _ => None,
         };
         let highlighted = if calendar {
             0
@@ -197,12 +197,16 @@ impl Context {
             let Some(items) = self.popup_items(owner) else {
                 return false;
             };
-            if items.get(selected).is_some_and(|item| item.enabled) {
-                selected
-            } else if let Some(index) = items.iter().position(|item| item.enabled) {
-                index
-            } else {
+            let Some(first) = items.iter().position(|item| item.enabled) else {
                 return false;
+            };
+            // A combo shows its value however it opened. A menu the pointer
+            // opened starts with no row lit: the pointer lights the one it
+            // goes to, and the first arrow key the first row.
+            match selected {
+                Some(selected) if items.get(selected).is_some_and(|item| item.enabled) => selected,
+                _ if self.focus.keyboard_modality => first,
+                _ => usize::MAX,
             }
         };
         // A row of an open menu opens its own beside it, and that menu stays.
