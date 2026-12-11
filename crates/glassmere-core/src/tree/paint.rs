@@ -360,6 +360,11 @@ impl Context {
             self.paint_rich_text(id, scene, foreground);
         } else if node.kind == Kind::Image {
             self.paint_image(id, scene, foreground, radius, frame);
+        } else if matches!(
+            node.control,
+            Control::MinimizeButton | Control::MaximizeButton | Control::CloseButton
+        ) {
+            crate::window::caption::paint(&node.text, node.bounds, foreground, scene);
         } else if !node.text.is_empty() {
             self.paint_selection(id, node, scene);
             self.paint_text(node, foreground, text.take(), scene);
