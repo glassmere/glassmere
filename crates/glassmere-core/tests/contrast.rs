@@ -156,3 +156,106 @@ fn a_token_too_close_to_its_background_is_reported() {
         assert_eq!(*minimum, expected);
     }
 }
+
+/// Inline code in a rich text and a rich editor, a code block, the header of
+/// a property grid's group and the name on an image that failed to load:
+/// text the built-in widgets draw on a fill of their own.
+fn text_on_fills(ui: &mut glassmere_core::Ui<'_>, document: &glassmere_core::RichDocument) {
+    use glassmere_core::{
+        ImageOptions, Length, PropertyGridOptions, PropertyGridState, PropertyMsg,
+        RichEditorOptions, RichText, Style,
+    };
+    ui.rich_text(
+        &RichText::new().text("Call ").code("run()"),
+        Style::default(),
+        |_: String| (),
+    );
+    ui.rich_editor(
+        document,
+        RichEditorOptions {
+            toolbar: false,
+            ..RichEditorOptions::default()
+        },
+        |_| (),
+    );
+    ui.property_grid(
+        &PropertyGridState::default(),
+        PropertyGridOptions::new("Shape").filter(false),
+        |_: PropertyMsg| (),
+        |grid| grid.group("Layout", |grid| grid.text("Name", "Box")),
+    );
+    ui.image_file(
+        "missing.png",
+        ImageOptions::new("Photo").style(
+            Style::default()
+                .width(Length::Px(120.0))
+                .height(Length::Px(40.0)),
+        ),
+    );
+}
+
+#[test]
+fn text_on_a_fill_of_its_own_meets_the_text_minimum() {
+    use glassmere_core::{Context, MonospaceMeasurer, RichDocument};
+    use glassmere_scene::{Primitive, Size};
+    let document = RichDocument::from_markdown("Use `run()` here.\n\n```\nlet a = 1;\n```");
+    for theme in [
+        Theme::dark(),
+        Theme::light(),
+        Theme::high_contrast(),
+        Theme::high_contrast_light(),
+    ] {
+        // The high-contrast themes promise 7:1, WCAG AAA.
+        let minimum = if theme.name.starts_with("high-contrast") {
+            7.0
+        } else {
+            MIN_TEXT_CONTRAST
+        };
+        let mut context = Context::new();
+        context.set_theme(theme.clone());
+        let path = std::path::Path::new("missing.png");
+        let frame = |context: &mut Context| {
+            context.run(Size::new(480.0, 900.0), &mut MonospaceMeasurer, |ui| {
+                text_on_fills(ui, &document);
+            });
+        };
+        frame(&mut context);
+        context.set_image_file(path, Err("missing.png: not found".into()));
+        frame(&mut context);
+        let primitives = &context.scene().primitives;
+        let mut checked = 0;
+        let mut low = Vec::new();
+        for (at, primitive) in primitives.iter().enumerate() {
+            let (Primitive::Text { rect, color, .. }
+            | Primitive::StyledText { rect, color, .. }
+            | Primitive::RichText { rect, color, .. }) = primitive
+            else {
+                continue;
+            };
+            // Every fill drawn before the text that it overlaps.
+            for under in &primitives[..at] {
+                let Primitive::Quad {
+                    rect: fill,
+                    color: under,
+                    ..
+                } = under
+                else {
+                    continue;
+                };
+                let overlap = rect.intersect(*fill);
+                if overlap.width <= 0.0 || overlap.height <= 0.0 {
+                    continue;
+                }
+                let ratio = color.contrast_ratio(*under);
+                if ratio < minimum {
+                    low.push(format!("{color:?} on {under:?}: {ratio:.2}"));
+                }
+                checked += 1;
+            }
+        }
+        assert!(low.is_empty(), "{}: {low:#?}", theme.name);
+        // The two code fills of the rich text and the editor, the code
+        // block, the header and the image at least.
+        assert!(checked >= 5, "{}: {checked} fills checked", theme.name);
+    }
+}

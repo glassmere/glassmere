@@ -312,7 +312,7 @@ impl Context {
             // Still loading, or failed: a quiet box, with the name if loading failed.
             scene.primitives.push(Primitive::Quad {
                 rect: node.bounds,
-                color: self.config.theme.track,
+                color: self.config.theme.text_fill(self.config.theme.window),
                 radius,
             });
             if *failed && !node.text.is_empty() {

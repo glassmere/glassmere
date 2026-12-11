@@ -292,13 +292,14 @@ impl<M: 'static> PropertyGrid<'_, '_, M> {
                 rows: 0,
             };
             if grid.take_slot() {
+                let theme = grid.ui.context.theme();
                 let header = Style {
                     width: Length::Percent(1.0),
                     height: grid.row_height(),
                     padding: 8.0,
                     radius: 6.0,
                     font_weight: Some(700),
-                    background: Some(grid.ui.context.theme().track),
+                    background: Some(theme.text_fill(theme.window)),
                     ..Style::default()
                 };
                 let arrow = if collapsed {
