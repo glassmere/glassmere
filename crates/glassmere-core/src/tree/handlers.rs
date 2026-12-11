@@ -83,9 +83,18 @@ impl Context {
         })
     }
 
-    /// Leaving a number field commits its draft, as Enter does. It does not
-    /// make the view stale: a draft that does not parse reverts silently, and
-    /// one that does sends its message, which runs the view anyway.
+    /// Whether `id` is a text field that holds what is typed until Enter or
+    /// leaving, and sends it to its handler then.
+    pub(super) fn commits_text(&self, id: NodeId) -> bool {
+        self.nodes
+            .get(&id)
+            .is_some_and(|node| matches!(node.control, Control::TextInput { commit: true, .. }))
+    }
+
+    /// Leaving a number field commits its draft, as Enter does, and so does
+    /// leaving a field that commits its text. A number field does not make
+    /// the view stale: a draft that does not parse reverts silently, and one
+    /// that does sends its message, which runs the view anyway.
     pub(crate) fn queue_blur(&mut self, id: NodeId) {
         let drafting = self.nodes.get(&id).is_some_and(|node| {
             matches!(
@@ -93,13 +102,28 @@ impl Context {
                 Control::TextInput {
                     number: Some(_),
                     ..
-                }
+                } | Control::TextInput { commit: true, .. }
             )
         });
         if drafting {
             self.dispatch.queued.push((id, Queued::Submit));
             self.dispatch.submitted.insert(id);
         }
+    }
+
+    /// Takes the text now in the field `id` as the text it shows and ends
+    /// its draft; the view declares again, so that the field shows what the
+    /// application made of the text.
+    fn settle_text(&mut self, id: NodeId) -> Option<String> {
+        let node = self.nodes.get_mut(&id)?;
+        let text = node.editor.as_ref()?.text.clone();
+        let Control::TextInput { value, draft, .. } = &mut node.control else {
+            return None;
+        };
+        value.clone_from(&text);
+        *draft = false;
+        self.redeclare.view_stale = true;
+        Some(text)
     }
 
     /// An update for `id` is waiting. Updates to one node merge into one
@@ -247,6 +271,20 @@ impl Context {
         handler: &Handler<M>,
         out: &mut Vec<M>,
     ) {
+        if self.commits_text(id) {
+            // Typed text waits for Enter or leaving; a pick is sent now, and
+            // ends the draft.
+            match self.dispatch.updates.get(&id) {
+                Some(ControlUpdate::Text(_)) => {
+                    self.dispatch.updates.remove(&id);
+                    return;
+                }
+                Some(_) if enabled => {
+                    self.settle_text(id);
+                }
+                _ => {}
+            }
+        }
         match handler {
             Handler::Number { on, options, mixed } => {
                 // Only steps commit; typed text waits for Enter or leaving.
@@ -303,6 +341,21 @@ impl Context {
         handler: &Handler<M>,
         out: &mut Vec<M>,
     ) {
+        if enabled && self.dispatch.submitted.contains(&id) && self.commits_text(id) {
+            let drafting = self.field_state(id).is_some_and(|state| state.draft);
+            if drafting && let Some(text) = self.settle_text(id) {
+                match handler {
+                    Handler::Autocomplete { change, .. } => {
+                        change(ControlUpdate::Text(text), out);
+                    }
+                    Handler::Field {
+                        change: Some(change),
+                        ..
+                    } => out.extend(change(ControlUpdate::Text(text))),
+                    _ => {}
+                }
+            }
+        }
         match handler {
             Handler::Number { on, options, mixed } => {
                 if enabled && self.dispatch.submitted.contains(&id) {

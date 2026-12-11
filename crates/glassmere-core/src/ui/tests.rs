@@ -518,6 +518,7 @@ fn declare_fields(ui: &mut Ui<'_>, seen: &mut u32) {
                 number: None,
                 suggestions: None,
                 draft: false,
+                commit: false,
                 password: false,
             };
         },

@@ -241,17 +241,17 @@ pub trait UiWidgets<'a, M> {
     /// A field for a date that is typed or picked: a text field showing
     /// `value` in the locale's short form, beside a button that opens the
     /// calendar of [`date_picker`](Self::date_picker) with the same
-    /// `DatePicker` settings. Typing sends `on_change(Some(date))` as soon
-    /// as the text reads as a date that can be picked: three numbers in the
-    /// order the locale writes its short dates (`9/21/2026` in en-US,
-    /// `21. 9. 2026` in cs-CZ), or year, month and day when the first has
-    /// four digits (`2026-09-21`). A year has four digits, or two where the
-    /// locale writes two, which is then the one nearest
-    /// [`DatePicker::today`]. Clearing the field sends
-    /// `on_change(None)`, and a pick from the calendar sends the day picked.
-    /// What was typed stays while the field has focus, unless the
-    /// application answers with another date; leaving the field shows the
-    /// date again.
+    /// `DatePicker` settings. What is typed waits for Enter or for leaving
+    /// the field, which send `on_change(Some(date))` when the text reads as a
+    /// date that can be picked: three numbers in the order the locale writes
+    /// its short dates (`9/21/2026` in en-US, `21. 9. 2026` in cs-CZ), or
+    /// year, month and day when the first has four digits (`2026-09-21`). A
+    /// year has four digits, or two where the locale writes two, which is
+    /// then the one nearest [`DatePicker::today`]. Clearing the field sends
+    /// `on_change(None)` the same way, and a pick from the calendar sends the
+    /// day picked at once. Text that reads as no date sends nothing and
+    /// reverts to the date shown before; a date that is sent is written as
+    /// the locale does.
     ///
     /// # Examples
     ///
@@ -484,12 +484,12 @@ pub trait UiWidgets<'a, M> {
     /// A field for a time of day showing `value`, written as the context's
     /// locale writes times. While it has focus it lists the times of the day
     /// a [`TimeInput::step`] apart, those that start with what is typed once
-    /// something is; a click or Enter on one takes it. Typing sends
-    /// `on_change(Some(time))` as soon as the text reads as a time
-    /// (`14:05`, `1405`, `2pm`, `2:05 pm`), and clearing the field sends
-    /// `on_change(None)`. What was typed stays while the field has focus;
-    /// leaving the field shows the time again, so text that never read as a
-    /// time reverts.
+    /// something is; a click or Enter on one takes it. What is typed waits
+    /// for Enter or for leaving the field, which send
+    /// `on_change(Some(time))` when the text reads as a time (`14:05`,
+    /// `1405`, `2pm`, `2:05 pm`) and `on_change(None)` when it is empty; the
+    /// field then writes the time as the locale does. Text that reads as no
+    /// time sends nothing and reverts to the time shown before.
     ///
     /// # Examples
     ///
