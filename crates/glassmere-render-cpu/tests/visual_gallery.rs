@@ -20,7 +20,8 @@ use glassmere_core::{
 };
 use glassmere_core::{
     CodeEditorOptions, ComboBox, Date, DockLayout, DockNode, DockOptions, DockPanel, FindState,
-    FormField, NumberOptions, RichDocument, RichEditorOptions, TextDocument, TextInput, Time,
+    FormField, NumberOptions, PropertyGridOptions, PropertyGridState, RichDocument,
+    RichEditorOptions, TextDocument, TextInput, Time,
 };
 use glassmere_render_cpu::CpuRenderer;
 use glassmere_scene::{Color, Image, Point, Rect, Size};
@@ -251,6 +252,8 @@ impl App for Gallery {
                 ui.enabled(self.page == "fields", fields);
             }),
             "find" => ui.column(page, find_bar),
+            "properties-name-min" => ui.column(page, |ui| property_grid(ui, 0.0)),
+            "properties-value-min" => ui.column(page, |ui| property_grid(ui, 1.0)),
             "dock" => ui.column(page, crowded_dock),
             "colour" => ui.column(page, |ui| {
                 let blue = glassmere_scene::Color::rgb(37, 99, 235);
@@ -754,6 +757,38 @@ fn the_colour_picker_hex_field_has_the_edge() {
     }
 }
 
+/// A property grid with the widest editors in it, whose name column was saved
+/// at `share`: the extremes of its divider.
+fn property_grid(ui: &mut Ui<'_, Msg>, share: f32) {
+    let state = PropertyGridState {
+        name_share: share,
+        ..PropertyGridState::default()
+    };
+    ui.property_grid(
+        &state,
+        PropertyGridOptions::new("Card"),
+        |_| Msg::Ignored,
+        |grid| {
+            grid.optional(true, |_| Msg::Ignored).default(18.0).number(
+                "Size",
+                24.0,
+                NumberOptions::default().range(10.0, 40.0).suffix(" px"),
+            );
+            grid.default(260.0).number(
+                "Width",
+                260.0,
+                NumberOptions::default().range(80.0, 420.0).suffix(" px"),
+            );
+            grid.choice("Typeface", 1, &["Sans", "Serif", "Mono"]);
+            grid.color("Background fill", Color::rgb(22, 105, 99));
+            grid.text("Heading", "Hello, properties");
+            grid.custom("Preset", |ui, label| {
+                ui.button(Button::new(format!("{label}: sunset")));
+            });
+        },
+    );
+}
+
 /// A code editor narrower than its find bar's one line, with the replace row.
 fn find_bar(ui: &mut Ui<'_, Msg>) {
     let document = TextDocument::from_text("let counts = 1;\ncounts += 1;");
@@ -784,4 +819,18 @@ fn a_narrow_find_bar_wraps_its_options() {
         "gallery-find-dark",
         &Rig::new("find", Theme::dark()).pixels(),
     );
+}
+
+/// The divider of a property grid at either end of its range leaves the name
+/// column room for a few letters and an ellipsis, and the value column room
+/// for the widest editor: the box, the field with both steppers, and the
+/// reset button.
+#[test]
+fn a_property_grid_keeps_both_columns_at_the_ends_of_its_divider() {
+    for page in ["properties-name-min", "properties-value-min"] {
+        snapshot(
+            &format!("gallery-{page}-dark"),
+            &Rig::new(page, Theme::dark()).pixels(),
+        );
+    }
 }

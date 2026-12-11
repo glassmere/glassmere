@@ -1154,3 +1154,199 @@ fn a_collapsed_group_points_its_mark_toward_its_rows_in_both_directions() {
         assert!(shows(&driven.context, mark), "{direction:?}: {mark}");
     }
 }
+
+/// Every editor that needs room, in the widest arrangement: an optional
+/// number with a reset (box, field, two steppers, button), a drop-down, a
+/// colour, a button and a name too long for a narrow column.
+fn crowded_view(state: &Settings, ui: &mut Ui<'_, Message<Settings>>) {
+    ui.keyed("grid", |ui| {
+        ui.property_grid(
+            &state.grid,
+            PropertyGridOptions::new("Shape"),
+            property_msg,
+            |grid| {
+                grid.optional(true, |on| act(move |s: &mut Settings| s.shape.visible = on))
+                    .default(100.0)
+                    .number("Width", state.shape.width, NumberOptions::default());
+                grid.default(1)
+                    .choice("Align", state.shape.align, &["Start", "Center", "End"]);
+                grid.color("Fill", state.shape.fill);
+                grid.custom("Preset", |ui, label| {
+                    ui.button(Button::new(format!("{label}: sunset")));
+                });
+                grid.text("A property with a long name", &state.shape.name);
+            },
+        );
+    });
+}
+
+/// A drag of the header's divider to `x`, the way a pointer does it.
+fn drag_divider(driven: &mut Driven<Settings>, x: f32) {
+    let divider = driven
+        .context
+        .find(&["grid", "$columns", "$divider"])
+        .unwrap();
+    let bounds = driven.context.node(divider).unwrap().bounds;
+    let y = bounds.y + bounds.height / 2.0;
+    driven.context.event(Event::pointer_moved(Point {
+        x: bounds.x + bounds.width / 2.0,
+        y,
+    }));
+    driven.context.event(Event::pointer_down());
+    driven.context.event(Event::pointer_moved(Point { x, y }));
+    driven.context.event(Event::pointer_up());
+    driven.frame();
+    driven.frame();
+}
+
+/// What the divider leaves each column, as `PropertyMsg::NameShare` says.
+const NAME_MIN: f32 = 80.0;
+const VALUE_MIN: f32 = 230.0;
+
+/// Every row of `crowded_view`, its first editor and the widths to test at.
+const CROWDED: [&str; 5] = [
+    "Width",
+    "Align",
+    "Fill",
+    "Preset",
+    "A property with a long name",
+];
+const WIDTHS: [f32; 4] = [360.0, 460.0, 640.0, 900.0];
+
+/// Both columns keep their minimums in every row, and the number field of the
+/// widest row (a box, a field, two steppers, a reset button) is whole and
+/// inside the window.
+fn assert_columns_hold(driven: &Driven<Settings>, width: f32, what: &str) {
+    let node = |row: &str, rest: &[&str]| {
+        let row = format!("row:{row}");
+        let mut full = vec!["grid", "$rows", row.as_str()];
+        full.extend(rest);
+        driven
+            .context
+            .find(&full)
+            .map(|id| driven.context.node(id).unwrap().bounds)
+    };
+    for row in CROWDED {
+        let name = node(row, &["$name"]).unwrap();
+        let editor = node(row, &["$editor"]).unwrap();
+        assert!(name.width >= NAME_MIN - 0.01, "{what}: {row} name {name:?}");
+        let value = width - editor.x;
+        assert!(value >= VALUE_MIN - 0.01, "{what}: {row} value {value}");
+    }
+    let part = |rest: &[&str]| {
+        let mut path = vec!["$editor", "$value"];
+        path.extend(rest);
+        node("Width", &path).unwrap()
+    };
+    let (field, less, more) = (part(&["$field"]), part(&["$less"]), part(&["$more"]));
+    assert!(field.width >= 80.0, "{what}: field {field:?}");
+    for stepper in [less, more] {
+        assert_eq!(stepper.width, 32.0, "{what}: {stepper:?}");
+        assert!(stepper.x + stepper.width <= width, "{what}: {stepper:?}");
+    }
+    let reset = node("Width", &["$reset"]).unwrap();
+    assert!(reset.x + reset.width <= width + 0.01, "{what}: {reset:?}");
+}
+
+#[test]
+fn dragging_the_divider_to_either_end_keeps_both_columns_and_the_steppers_in_view() {
+    for width in WIDTHS {
+        for target in [-100.0, width / 2.0, 5000.0] {
+            let mut driven = Driven::new(Size::new(width, 900.0), settings(), crowded_view);
+            driven.frame();
+            drag_divider(&mut driven, target);
+            assert_columns_hold(
+                &driven,
+                width,
+                &format!("{width} wide, dragged to {target}"),
+            );
+        }
+    }
+}
+
+#[test]
+fn the_divider_keys_stop_at_the_same_limits() {
+    for width in WIDTHS {
+        let mut driven = Driven::new(Size::new(width, 900.0), settings(), crowded_view);
+        driven.frame();
+        let divider = driven
+            .context
+            .find(&["grid", "$columns", "$divider"])
+            .unwrap();
+        driven.context.action(divider, Action::Focus);
+        for key in [Key::End, Key::Home, Key::ArrowRight, Key::ArrowLeft] {
+            // Held down, so the divider is at its end when the key lifts.
+            for _ in 0..80 {
+                support::key(&mut driven.context, key);
+            }
+            driven.frame();
+            driven.frame();
+            assert_columns_hold(&driven, width, &format!("{width} wide, {key:?}"));
+        }
+    }
+}
+
+#[test]
+fn a_stored_share_that_breaks_the_minimums_is_held_to_them_when_drawn() {
+    for width in WIDTHS {
+        for share in [0.0, 0.01, 0.99, 1.0] {
+            let state = Settings {
+                grid: PropertyGridState {
+                    name_share: share,
+                    ..PropertyGridState::default()
+                },
+                ..settings()
+            };
+            let mut driven = Driven::new(Size::new(width, 900.0), state, crowded_view);
+            driven.frame();
+            assert_columns_hold(&driven, width, &format!("{width} wide, stored {share}"));
+            // What is stored is the application's, and is left as it was.
+            assert_eq!(driven.state().grid.name_share, share);
+        }
+    }
+}
+
+#[test]
+fn a_window_made_narrower_holds_the_columns_to_their_minimums() {
+    let state = Settings {
+        grid: PropertyGridState {
+            name_share: 0.6,
+            ..PropertyGridState::default()
+        },
+        ..settings()
+    };
+    let mut driven = Driven::new(Size::new(900.0, 900.0), state, crowded_view);
+    driven.frame();
+    for width in [360.0, 900.0, 460.0] {
+        driven.size = Size::new(width, 900.0);
+        driven.frame();
+        driven.frame();
+        assert_columns_hold(&driven, width, &format!("resized to {width}"));
+    }
+}
+
+#[test]
+fn a_grid_too_narrow_for_both_minimums_keeps_their_proportion() {
+    let mut driven = Driven::new(Size::new(240.0, 900.0), settings(), crowded_view);
+    driven.frame();
+    let name = bounds(&driven, &["grid", "$rows", "row:Width", "$name"]).width;
+    let value = 240.0 - bounds(&driven, &["grid", "$rows", "row:Width", "$editor"]).x;
+    let (name_part, value_part) = (name / NAME_MIN, value / VALUE_MIN);
+    assert!(
+        (name_part - value_part).abs() < 0.01 && name_part < 1.0,
+        "{name} and {value}"
+    );
+}
+
+#[test]
+fn a_name_wider_than_its_column_ends_with_an_ellipsis() {
+    let mut driven = Driven::new(Size::new(460.0, 900.0), settings(), crowded_view);
+    driven.frame();
+    drag_divider(&mut driven, -100.0);
+    let cut = driven.context.scene().primitives.iter().any(|primitive| {
+        matches!(primitive, glassmere_scene::Primitive::StyledText { text, .. }
+                | glassmere_scene::Primitive::Text { text, .. }
+                if text.starts_with("A prop") && text.ends_with('\u{2026}'))
+    });
+    assert!(cut, "the long name shows its start and an ellipsis");
+}
