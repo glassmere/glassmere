@@ -1265,8 +1265,11 @@ mod tests {
 mod clipboard_tests {
     use super::*;
 
-    /// Takes over the system clipboard, so it is opt-in:
-    /// `cargo test -p glassmere-winit --features images -- --ignored`.
+    /// The round trip through the platform's own clipboard, which is all that
+    /// is left to it: `straight_rgba` and the rule for private bytes have unit
+    /// tests of their own. It takes over the system clipboard, so it is
+    /// opt-in: `cargo test -p glassmere-winit --features images -- --ignored`.
+    /// Under `xvfb-run` it takes over only the clipboard of that X server.
     #[test]
     #[ignore = "writes to the system clipboard"]
     fn an_image_and_private_bytes_survive_a_round_trip_through_the_platform() {
