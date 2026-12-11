@@ -286,8 +286,11 @@ impl Context {
 
     /// Moves focus within a scope that asks for arrow navigation to the
     /// nearest candidate in the key's direction, counting sideways distance
-    /// double. `None` when the focused widget uses the arrows itself or is
-    /// in no such scope.
+    /// double. Page Up and Page Down go to the one about a page of the nearest
+    /// scroll view away, or the farthest there is, and Home and End to the
+    /// first and the last. `None` when the focused widget uses the key itself,
+    /// when it is in no such scope, and for a page key with nowhere to go, so
+    /// that the scroll view takes it.
     fn arrow_navigate(&mut self, key: Key) -> Option<bool> {
         let focused = self.focus.current?;
         if self.consumes_arrows(focused) {
@@ -302,34 +305,63 @@ impl Context {
                 }
             )
         })?;
-        let origin = self.nodes[&focused].bounds;
-        let center = |rect: Rect| (rect.x + rect.width / 2.0, rect.y + rect.height / 2.0);
-        let (ox, oy) = center(origin);
-        let best = self
-            .tab_candidates(scope)
-            .into_iter()
-            .filter(|id| *id != focused)
-            .filter_map(|id| {
-                let (cx, cy) = center(self.nodes[&id].bounds);
-                let (dx, dy) = (cx - ox, cy - oy);
-                let (forward, sideways) = match key {
-                    Key::ArrowRight => (dx, dy),
-                    Key::ArrowLeft => (-dx, dy),
-                    Key::ArrowDown => (dy, dx),
-                    Key::ArrowUp => (-dy, dx),
-                    _ => return None,
+        let candidates = self.tab_candidates(scope);
+        let best = match key {
+            Key::Home => candidates.first().copied(),
+            Key::End => candidates.last().copied(),
+            _ => {
+                let origin = self.nodes[&focused].bounds;
+                let center = |rect: Rect| (rect.x + rect.width / 2.0, rect.y + rect.height / 2.0);
+                let (ox, oy) = center(origin);
+                // An arrow wants the nearest candidate, a page key the one a
+                // page away.
+                let wanted = if matches!(key, Key::PageUp | Key::PageDown) {
+                    self.page_of(focused)?
+                } else {
+                    0.0
                 };
-                (forward > 0.5).then(|| (id, forward + 2.0 * sideways.abs()))
-            })
-            .min_by(|a, b| a.1.total_cmp(&b.1))
-            .map(|(id, _)| id);
+                candidates
+                    .into_iter()
+                    .filter(|id| *id != focused)
+                    .filter_map(|id| {
+                        let (cx, cy) = center(self.nodes[&id].bounds);
+                        let (dx, dy) = (cx - ox, cy - oy);
+                        let (forward, sideways) = match key {
+                            Key::ArrowRight => (dx, dy),
+                            Key::ArrowLeft => (-dx, dy),
+                            Key::ArrowDown | Key::PageDown => (dy, dx),
+                            Key::ArrowUp | Key::PageUp => (-dy, dx),
+                            _ => return None,
+                        };
+                        (forward > 0.5)
+                            .then(|| (id, (forward - wanted).abs() + 2.0 * sideways.abs()))
+                    })
+                    .min_by(|a, b| a.1.total_cmp(&b.1))
+                    .map(|(id, _)| id)
+            }
+        };
         match best {
             Some(id) => {
                 self.focus_control(id);
                 Some(true)
             }
+            None if matches!(key, Key::PageUp | Key::PageDown) => None,
             None => Some(false),
         }
+    }
+
+    /// How far a page key moves, in logical pixels: most of the height of the
+    /// scroll view around `id`, as it scrolls by. `None` with no such view.
+    fn page_of(&self, id: NodeId) -> Option<f32> {
+        let mut parent = self.nodes[&id].parent;
+        while let Some(current) = parent {
+            let node = &self.nodes[&current];
+            if node.kind == Kind::Scroll {
+                return Some(node.bounds.height * events::PAGE_FRACTION);
+            }
+            parent = node.parent;
+        }
+        None
     }
 
     /// Tab and the arrows move focus, Escape and a press on a modal's scrim
@@ -353,7 +385,15 @@ impl Context {
                 Some(true)
             }
             Event::KeyDown {
-                key: key @ (Key::ArrowUp | Key::ArrowDown | Key::ArrowLeft | Key::ArrowRight),
+                key:
+                    key @ (Key::ArrowUp
+                    | Key::ArrowDown
+                    | Key::ArrowLeft
+                    | Key::ArrowRight
+                    | Key::PageUp
+                    | Key::PageDown
+                    | Key::Home
+                    | Key::End),
                 ..
             } => self.arrow_navigate(*key),
             Event::KeyDown {

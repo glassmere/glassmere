@@ -128,8 +128,9 @@ impl App for Workbench {
             ui.label(format!("Background updates: {tick}"));
             ui.label(
                 Label::new(
-                    "Wheel to scroll. Tab and the Up and Down arrows move between the rows and \
-                     keep the focused one in view. Page Up/Down and Home/End scroll.",
+                    "Wheel to scroll. Tab and the arrows move between the rows and keep the \
+                     focused one in view; so do Page Up and Page Down, and Home and End go to \
+                     the first and the last row.",
                 )
                 .style(wrapped.clone()),
             );
@@ -160,9 +161,9 @@ impl App for Workbench {
             ui.button(Button::new("Unavailable action").enabled(false));
             ui.label(format!("Selected row: {}", self.selection));
             ui.scroll(rows, |ui| {
-                // The arrows move focus from row to row, and focus brings its
-                // row into view; without the scope they scroll the list away
-                // from the focused row.
+                // The arrows, Page Up and Page Down, Home and End move focus
+                // from row to row, and focus brings its row into view; without
+                // the scope they scroll the list away from the focused row.
                 let arrows = FocusScope {
                     arrows: true,
                     ..FocusScope::default()
@@ -359,5 +360,40 @@ mod tests {
         // Space acts on the row that is focused, which is the one in view.
         harness.press(Key::Space);
         harness.by_label("Selected row: 012");
+    }
+
+    #[test]
+    fn page_up_page_down_home_and_end_move_the_focus_and_keep_it_in_view() {
+        let (mut harness, _probe) = workbench(Size::new(920.0, 820.0));
+        harness.focus(harness.by_label("Row 000"));
+        // The focused row is whole in the list, and is the one named.
+        let focused_row = |harness: &mut Harness<Workbench>| {
+            let id = harness.context().focused().expect("a row has the focus");
+            let node = harness.context().node(id).expect("the row is alive");
+            assert!(
+                node.clip.height >= node.bounds.height,
+                "{:?} is cut off: {:?} in {:?}",
+                node.semantics.label,
+                node.bounds,
+                node.clip
+            );
+            node.semantics.label
+        };
+        harness.press(Key::PageDown);
+        let first_page = focused_row(&mut harness);
+        assert_ne!(first_page, "Row 000");
+        harness.press(Key::PageDown);
+        let second_page = focused_row(&mut harness);
+        assert!(second_page > first_page, "{second_page} after {first_page}");
+        harness.press(Key::PageUp);
+        assert_eq!(focused_row(&mut harness), first_page);
+        harness.press(Key::End);
+        assert_eq!(focused_row(&mut harness), "Row 249");
+        harness.press(Key::Home);
+        assert_eq!(focused_row(&mut harness), "Row 000");
+        // Space acts on the row that is focused, which is the one in view.
+        harness.press(Key::End);
+        harness.press(Key::Space);
+        harness.by_label("Selected row: 249");
     }
 }

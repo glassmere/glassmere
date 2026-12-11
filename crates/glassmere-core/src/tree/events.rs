@@ -8,7 +8,7 @@ use alloc::vec::Vec;
 /// How far an arrow key scrolls a scroll view, in logical pixels.
 const KEY_SCROLL_STEP: f32 = 40.0;
 /// How much of its height Page Up and Page Down scroll a scroll view by.
-const PAGE_FRACTION: f32 = 0.9;
+pub(super) const PAGE_FRACTION: f32 = 0.9;
 
 impl Context {
     /// What has reached an event area since its last declaration.
