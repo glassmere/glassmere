@@ -206,6 +206,10 @@ impl Context {
         {
             self.widget_activate(hit);
         }
+        // The tab is the one that asked: focus goes back to it, not to the button.
+        if self.nodes[&hit].focusable() {
+            self.focus_in_place(hit);
+        }
         Some(self.open_popup_at(menu, Some(point)))
     }
 

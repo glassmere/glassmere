@@ -267,7 +267,7 @@ impl Context {
         // After the node and its children, so that neither hides it; what a
         // calendar marks its days with stays on top.
         if focused {
-            self.paint_focus_ring(node, radius, &mut scene);
+            self.paint_focus_ring(node, radius, shown.background, &mut scene);
         }
         self.paint_widget_over(id, shown, &mut scene);
         scene.primitives.push(Primitive::PopClip);
@@ -477,18 +477,25 @@ impl Context {
     }
 
     /// The node's focus ring: a stroke along its rounded edge, inside its
-    /// box and inside its border, over whatever the node shows.
-    fn paint_focus_ring(&self, node: &Node, radius: f32, scene: &mut Scene) {
+    /// box and inside its border, over whatever the node shows. `fill` is
+    /// the background it shows.
+    fn paint_focus_ring(&self, node: &Node, radius: f32, fill: Option<Color>, scene: &mut Scene) {
         let ring = node.style.focus_ring.unwrap_or(FocusRing::new(2.0));
         let color = ring.color.unwrap_or(self.config.theme.focus);
         let inset = ring.inset.max(0.0) + node.style.border.max(0.0);
         stroke_inside(node.bounds, radius, ring.width, color, inset, scene);
-        // A custom widget may have painted the ring's own colour under it: a
+        // A custom widget may have painted the ring's own colour under it, and
+        // an opaque fill may be it (a button in the accent, which is the ring's
+        // colour in the dark and light themes) or too near it to stand out: a
         // line in the window's colour sets the two apart.
-        if node.custom.is_some() && ring.width > 0.0 {
+        let blends = fill.is_some_and(|fill| {
+            fill.3 == u8::MAX && fill.contrast_ratio(color) < crate::MIN_NON_TEXT_CONTRAST
+        });
+        if (node.custom.is_some() || blends) && ring.width > 0.0 {
             let inside = inset + ring.width;
             let window = self.config.theme.window;
-            stroke_inside(node.bounds, radius, 1.0, window, inside, scene);
+            let gap = if blends { 2.0 } else { 1.0 };
+            stroke_inside(node.bounds, radius, gap, window, inside, scene);
         }
     }
 

@@ -169,6 +169,15 @@ impl Theme {
         }
     }
 
+    /// The fill behind text that has to stand apart from `under`, what it is
+    /// drawn on: inline code, a code block, the header of a property grid's
+    /// group. `track` itself is made to be seen as an edge, and the theme's
+    /// text is under 4.5:1 on it in the dark and high-contrast themes; half
+    /// way from `under` it is still a fill that shows.
+    pub(crate) fn text_fill(&self, under: Color) -> Color {
+        crate::animation::lerp_color(under, self.track, 0.5)
+    }
+
     /// Whether this is a dark theme, by how light its `window` is: its luma
     /// (0.299 red, 0.587 green, 0.114 blue) is under the middle of the range.
     /// For choosing what has to match the theme and is not a token, such as

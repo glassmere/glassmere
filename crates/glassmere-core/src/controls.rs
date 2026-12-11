@@ -374,6 +374,10 @@ pub enum Control {
         /// Number fields: the text is what the user is typing, not a value
         /// the field formatted. Only such text is ever parsed back.
         draft: bool,
+        /// The typed text is held until Enter or leaving the field, then sent
+        /// to the handler to be read as a value, as a number field's is. A
+        /// pick from the suggestions still sends at once.
+        commit: bool,
         password: bool,
     },
     /// A row of a menu that opens a menu of its own beside it. It is an

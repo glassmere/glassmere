@@ -221,7 +221,7 @@ impl Context {
             .is_some_and(|menu| host.drawn_menus.contains(menu));
         self.window.frameless = host.frameless;
         if let Some(tray) = host.tray
-            && self.host.tray_shown != tray
+            && !crate::platform::same_tray(self.host.tray_shown.as_ref(), tray.as_ref())
         {
             self.host.tray_shown.clone_from(&tray);
             self.host.tray_out = Some(tray);

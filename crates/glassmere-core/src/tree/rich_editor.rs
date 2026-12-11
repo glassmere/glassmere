@@ -1057,8 +1057,8 @@ impl Context {
 }
 
 /// The colours of what stands behind and beside the blocks of an editor. A
-/// disabled editor's are washed out like its text: the code panel in `track`
-/// would hide the dimmed text on it.
+/// disabled editor's are washed out like its text: the code panel of an
+/// enabled one would hide the dimmed text on it.
 struct Marks {
     code: Color,
     quote: Color,
@@ -1069,7 +1069,7 @@ impl Marks {
     fn new(theme: &crate::Theme, enabled: bool, ink: Color) -> Self {
         if enabled {
             Self {
-                code: theme.track,
+                code: theme.text_fill(theme.control),
                 quote: theme.accent,
                 bullet: theme.text_muted,
             }

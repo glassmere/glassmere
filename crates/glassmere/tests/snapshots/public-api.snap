@@ -709,6 +709,7 @@ glassmere-core   field kernel::Element::style: Style
 glassmere-core   field kernel::Element::text: String
 glassmere-core   field kernel::Element::tooltip: Option<Box<crate::Tooltip>>
 glassmere-core   field kernel::FieldExtra::children: Vec<Element>
+glassmere-core   field kernel::FieldExtra::commit: bool
 glassmere-core   field kernel::FieldExtra::draft: bool
 glassmere-core   field kernel::FieldExtra::number: Option<crate::NumericValue>
 glassmere-core   field kernel::FieldExtra::password: bool
@@ -2135,7 +2136,7 @@ glassmere-core   variant kernel::Control::Stepper
 glassmere-core   variant kernel::Control::StripScroll { end: bool }
 glassmere-core   variant kernel::Control::Submenu { items: Vec<MenuItem>, hint: String, lead: f32 }
 glassmere-core   variant kernel::Control::TextArea { label: String, lines: Vec<crate::text_area::AreaLine>, first_line: usize, total_lines: usize, widest: String, selections: Vec<crate::text_area::AreaSelection>, selection_count: usize, primary: (usize, usize), font_size: f32, line_numbers: bool, read_only: bool, scroll_y: f32, marks: Vec<crate::text_area::AreaMark>, gutter_marks: Vec<(usize, crate::Severity)> } #[cfg_attr(not(feature = "std"), allow(dead_code, reason = "used only with the `std` feature"))]
-glassmere-core   variant kernel::Control::TextInput { label: String, value: String, placeholder: String, number: Option<crate::NumericValue>, suggestions: Option<Vec<MenuItem>>, draft: bool, password: bool }
+glassmere-core   variant kernel::Control::TextInput { label: String, value: String, placeholder: String, number: Option<crate::NumericValue>, suggestions: Option<Vec<MenuItem>>, draft: bool, commit: bool, password: bool }
 glassmere-core   variant kernel::Control::TitleBar
 glassmere-core   variant kernel::Control::Toast { label: String, assertive: bool }
 glassmere-core   variant kernel::Control::Widget(alloc::boxed::Box<dyn crate::widget_kind::WidgetKind>)

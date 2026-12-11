@@ -26,6 +26,8 @@ pub struct FieldExtra {
     pub children: Vec<Element>,
     /// See `Control::TextInput::draft`.
     pub draft: bool,
+    /// See `Control::TextInput::commit`.
+    pub commit: bool,
     pub password: bool,
 }
 
@@ -261,6 +263,7 @@ impl<'a, M: 'static> Ui<'a, M> {
                 number: extra.number,
                 suggestions: extra.suggestions,
                 draft: extra.draft,
+                commit: extra.commit,
                 password: extra.password,
             },
         })

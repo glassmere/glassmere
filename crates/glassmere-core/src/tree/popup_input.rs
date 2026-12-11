@@ -165,13 +165,13 @@ impl Context {
         let Some(popup) = self.overlays.popup_parents.drain(..).next().or(innermost) else {
             return false;
         };
-        if self.nodes.get(&popup.owner).is_some_and(Node::focusable) {
-            self.focus_control(popup.owner);
-        } else if let Some(previous) = popup
-            .return_focus
-            .filter(|id| self.nodes.get(id).is_some_and(Node::focusable))
-        {
-            self.focus_control(previous);
+        let focusable = |id: &NodeId| self.nodes.get(id).is_some_and(Node::focusable);
+        let previous = popup.return_focus.filter(focusable);
+        // The panel menu of a tab strip is the strip's button, but it is the
+        // tab that asked for it that gets focus back.
+        let asked = previous.filter(|id| self.strip_menu(*id) == Some(popup.owner));
+        if let Some(target) = asked.or(Some(popup.owner).filter(focusable)).or(previous) {
+            self.focus_control(target);
         }
         true
     }
@@ -235,6 +235,9 @@ impl Context {
             anchor,
             return_focus,
         });
+        // The menu is what is looked at now: no help comes up over it, and
+        // none already up takes the Escape that is meant for the menu.
+        self.blur_tooltip();
         if self.nodes[&owner].focusable() {
             self.focus_control(owner);
         } else {

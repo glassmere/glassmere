@@ -17,7 +17,14 @@ mod enabled {
         Command, FileKind, FileRequest, Menu, MenuEntry, Notification, Theme, Tray,
     };
     use glassmere_scene::Image;
-    use std::path::PathBuf;
+    use std::{
+        path::PathBuf,
+        sync::{
+            OnceLock,
+            mpsc::{self, TrySendError},
+        },
+        thread,
+    };
     use winit::window::Window;
 
     /// Puts up a file dialog and waits for it, which is what a modal dialog
@@ -50,21 +57,79 @@ mod enabled {
         }
     }
 
-    /// Posts under the application's id, so the notification server can find
-    /// its `.desktop` file; notify-rust would use the executable's name.
-    /// `name` is there when the application chose the id itself.
-    pub(crate) fn notify(notification: &Notification, app_id: &str, name: Option<&str>) {
+    /// Hands a notification to the thread that posts them, which returns at
+    /// once: a notification server that is slow to start, or never answers,
+    /// holds up that thread and not the event loop. They are posted in the
+    /// order they were asked for, under the application's id, so the server
+    /// can find its `.desktop` file; notify-rust would use the executable's
+    /// name. `name` is there when the application chose the id itself.
+    pub(crate) fn notify(notification: Notification, app_id: &str, name: Option<&str>) {
+        static POSTER: OnceLock<Poster> = OnceLock::new();
+        POSTER.get_or_init(|| Poster::start(show)).post(Post {
+            notification,
+            app_id: app_id.to_owned(),
+            name: name.map(str::to_owned),
+        });
+    }
+
+    /// A notification and what it is posted under.
+    struct Post {
+        notification: Notification,
+        app_id: String,
+        name: Option<String>,
+    }
+
+    /// How many notifications may wait for the desktop to take the one before
+    /// them. Later ones are dropped, so a view that posts in a loop cannot
+    /// queue without end behind a desktop that never answers.
+    const WAITING: usize = 8;
+
+    /// One thread that shows what it is handed, one after the other.
+    struct Poster(mpsc::SyncSender<Post>);
+
+    impl Poster {
+        fn start(mut show: impl FnMut(Post) + Send + 'static) -> Self {
+            let (queue, waiting) = mpsc::sync_channel(WAITING);
+            // Without the thread the receiver is gone and `post` says so.
+            if let Err(error) = thread::Builder::new()
+                .name("glassmere-notify".into())
+                .spawn(move || waiting.into_iter().for_each(&mut show))
+            {
+                crate::report(format_args!("notification thread not started: {error}"));
+            }
+            Self(queue)
+        }
+
+        fn post(&self, post: Post) {
+            match self.0.try_send(post) {
+                Ok(()) => {}
+                Err(TrySendError::Full(_)) => crate::report(format_args!(
+                    "notification dropped: {WAITING} are waiting for the desktop already"
+                )),
+                Err(TrySendError::Disconnected(_)) => {
+                    crate::report(format_args!("notification not shown: its thread is gone"));
+                }
+            }
+        }
+    }
+
+    fn show(post: Post) {
+        let Post {
+            notification,
+            app_id,
+            name,
+        } = post;
         let mut post = notify_rust::Notification::new();
-        post.appname(app_id)
+        post.appname(&app_id)
             .summary(&notification.title)
             .body(&notification.body);
         // Windows labels a notification with the name registered for the id
         // it is posted under, and without one posts it as PowerShell's.
         #[cfg(windows)]
-        if let Some(name) = name
-            && glassmere_win32::register_app_id(app_id, name)
+        if let Some(name) = &name
+            && glassmere_win32::register_app_id(&app_id, name)
         {
-            post.app_id(app_id);
+            post.app_id(&app_id);
         }
         #[cfg(not(windows))]
         let _ = name;
@@ -74,7 +139,9 @@ mod enabled {
             post.urgency(notify_rust::Urgency::Critical);
         }
         if let Err(error) = post.show() {
-            tracing::warn!("notification not shown: {error}");
+            // Reported where a developer sees it even with no subscriber: the
+            // thread shows these long after the call that asked for them.
+            crate::report(format_args!("notification not shown: {error}"));
         }
     }
 
@@ -163,15 +230,10 @@ mod enabled {
     impl NativeTray {
         pub(crate) fn install(tray: &Tray) -> Option<Self> {
             let mut builder = tray_icon::TrayIconBuilder::new().with_tooltip(&tray.tooltip);
-            if !tray.menu.is_empty()
-                && let Some(menu) = build(&tray.menu.entries)
-            {
-                builder = builder.with_menu(Box::new(menu));
+            if let Some(menu) = tray_menu(tray) {
+                builder = builder.with_menu(menu);
             }
-            if let Some((width, height, pixels)) = tray.icon.as_ref().and_then(Image::pixels)
-                && let Ok(icon) =
-                    tray_icon::Icon::from_rgba(crate::input::straight_rgba(pixels), width, height)
-            {
+            if let Some(icon) = tray_icon(tray) {
                 builder = builder.with_icon(icon);
             }
             builder
@@ -180,6 +242,47 @@ mod enabled {
                 .ok()
                 .map(Self)
         }
+
+        /// Changes the icon from showing `shown` to showing `tray` in place:
+        /// the platform keeps the one icon (on Linux the same
+        /// `StatusNotifierItem`), so it does not blink or close its open menu
+        /// for a part that did not change.
+        pub(crate) fn update(&self, shown: &Tray, tray: &Tray) {
+            fn pixels(tray: &Tray) -> Option<(u32, u32, &[u8])> {
+                tray.icon.as_ref().and_then(Image::pixels)
+            }
+            if tray.tooltip != shown.tooltip
+                && let Err(error) = self.0.set_tooltip(Some(&tray.tooltip))
+            {
+                tracing::warn!("tray tooltip not changed: {error}");
+            }
+            if pixels(tray) != pixels(shown)
+                && let Err(error) = self.0.set_icon(tray_icon(tray))
+            {
+                tracing::warn!("tray icon not changed: {error}");
+            }
+            if tray.menu != shown.menu {
+                self.set_menu(tray);
+            }
+        }
+
+        /// Builds the icon's menu again from what `tray` declares.
+        pub(crate) fn set_menu(&self, tray: &Tray) {
+            self.0.set_menu(tray_menu(tray));
+        }
+    }
+
+    fn tray_menu(tray: &Tray) -> Option<Box<dyn tray_icon::menu::ContextMenu>> {
+        if tray.menu.is_empty() {
+            return None;
+        }
+        build(&tray.menu.entries)
+            .map(|menu| Box::new(menu) as Box<dyn tray_icon::menu::ContextMenu>)
+    }
+
+    fn tray_icon(tray: &Tray) -> Option<tray_icon::Icon> {
+        let (width, height, pixels) = tray.icon.as_ref().and_then(Image::pixels)?;
+        tray_icon::Icon::from_rgba(crate::input::straight_rgba(pixels), width, height).ok()
     }
 
     /// Builds a platform menu. Each command keeps its own id, so the event
@@ -302,6 +405,72 @@ mod enabled {
             .map(|mut chosen| std::mem::take(&mut *chosen))
             .unwrap_or_default()
     }
+
+    #[cfg(test)]
+    mod tests {
+        use super::{Post, Poster, WAITING};
+        use glassmere_core::Notification;
+        use std::{
+            sync::mpsc,
+            thread,
+            time::{Duration, Instant},
+        };
+
+        const PATIENCE: Duration = Duration::from_secs(10);
+
+        fn post(title: &str) -> Post {
+            Post {
+                notification: Notification::new(title, ""),
+                app_id: "app".into(),
+                name: None,
+            }
+        }
+
+        #[test]
+        fn a_desktop_slow_to_answer_does_not_hold_up_the_caller() {
+            let (shown_tx, shown_rx) = mpsc::channel();
+            let poster = Poster::start(move |post| {
+                thread::sleep(Duration::from_millis(300));
+                shown_tx.send(post.notification.title).ok();
+            });
+            let begin = Instant::now();
+            poster.post(post("first"));
+            poster.post(post("second"));
+            assert!(
+                begin.elapsed() < Duration::from_millis(150),
+                "posting waited for the desktop: {:?}",
+                begin.elapsed()
+            );
+            let shown: Vec<String> = (0..2)
+                .map(|_| shown_rx.recv_timeout(PATIENCE).unwrap())
+                .collect();
+            assert_eq!(shown, ["first", "second"], "posted in the order asked for");
+        }
+
+        #[test]
+        fn notifications_past_the_waiting_limit_are_dropped_and_the_rest_keep_their_order() {
+            let (started_tx, started_rx) = mpsc::channel();
+            let (release_tx, release_rx) = mpsc::channel::<()>();
+            let (shown_tx, shown_rx) = mpsc::channel();
+            let poster = Poster::start(move |post| {
+                started_tx.send(()).ok();
+                // A desktop that does not answer until the test lets go.
+                release_rx.recv().ok();
+                shown_tx.send(post.notification.title).ok();
+            });
+            poster.post(post("0"));
+            started_rx.recv_timeout(PATIENCE).unwrap();
+            for number in 1..=WAITING + 4 {
+                poster.post(post(&number.to_string()));
+            }
+            drop(release_tx);
+            drop(poster);
+            // The channel closes when the thread has shown what it was given.
+            let shown: Vec<String> = shown_rx.iter().collect();
+            let expected: Vec<String> = (0..=WAITING).map(|number| number.to_string()).collect();
+            assert_eq!(shown, expected);
+        }
+    }
 }
 
 #[cfg(not(feature = "platform"))]
@@ -315,7 +484,7 @@ mod disabled {
         Vec::new()
     }
 
-    pub(crate) fn notify(_: &Notification, _: &str, _: Option<&str>) {
+    pub(crate) fn notify(_: Notification, _: &str, _: Option<&str>) {
         tracing::warn!("a notification was asked for without the `platform` feature");
     }
 
@@ -335,6 +504,10 @@ mod disabled {
         pub(crate) fn install(_: &Tray) -> Option<Self> {
             None
         }
+
+        pub(crate) fn update(&self, _: &Tray, _: &Tray) {}
+
+        pub(crate) fn set_menu(&self, _: &Tray) {}
     }
 
     pub(crate) fn wake_on_menu_events(_: crate::wakeup::WakeHandle) {}

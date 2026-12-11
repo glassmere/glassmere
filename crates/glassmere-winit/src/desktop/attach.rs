@@ -63,7 +63,10 @@ impl WindowState {
             ),
             ..config.clone()
         };
-        surface.configure(device, &config);
+        // A refused surface is found lost at the first frame, which recovers.
+        let configured = graphics::configure(&surface, device, &config)
+            .inspect_err(|error| tracing::warn!("{error}"))
+            .is_ok();
         #[cfg(feature = "diagnostics")]
         #[expect(
             clippy::print_stderr,
@@ -80,6 +83,7 @@ impl WindowState {
                 queue: queue.clone(),
                 surface,
                 config,
+                configured,
                 lost: lost.clone(),
             },
             renderer: source.renderer.clone(),
