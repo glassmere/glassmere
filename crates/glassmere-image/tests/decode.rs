@@ -238,6 +238,32 @@ fn sixteen_bit_images_are_converted_with_a_sixteen_bit_transform() {
     let out = pixels_of(&png);
     assert_close(&out[..3], &p3_to_srgb([200, 100, 50]));
     assert_eq!(out[3], 255);
+
+    // A multiple of 257 is the same sample cut to 8 bits, so these are not: in
+    // linear light the dark 16-bit samples are far apart when cut to 8 bits first.
+    let mut linear = ColorProfile::new_srgb();
+    linear.cicp = None;
+    for curve in [
+        &mut linear.red_trc,
+        &mut linear.green_trc,
+        &mut linear.blue_trc,
+    ] {
+        *curve = Some(ToneReprCurve::Lut(vec![0, 65535]));
+    }
+    let dark = [400u16, 300, 200, u16::MAX];
+    let pixels: Vec<u8> = dark
+        .iter()
+        .flat_map(|sample| sample.to_ne_bytes())
+        .collect();
+    let png = encode_png(
+        &pixels,
+        (1, 1),
+        ExtendedColorType::Rgba16,
+        Some(&linear.encode().unwrap()),
+    );
+    let expected = [400.0, 300.0, 200.0]
+        .map(|sample| (linear_to_srgb(sample / 65535.0) * 255.0).round() as u8);
+    assert_close(&pixels_of(&png)[..3], &expected);
 }
 
 #[test]
