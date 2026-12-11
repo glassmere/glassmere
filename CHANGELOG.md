@@ -178,6 +178,7 @@ Everything under this heading is breaking. [MIGRATION.md](MIGRATION.md), section
 
 ### Fixed
 
+- Closing a dialog after a dialog opened from it has closed returns focus to the button that opened the first one; it went to the window.
 - `Recorder::event` keeps at most 300 characters of an event's description, ending in an ellipsis when it cut some, so that a large paste is not stored whole for every event the inspector records.
 - The harness's text snapshots (`snapshot_tree`, `snapshot_layout`, `snapshot_accessibility`) indent a node by its depth in the tree, not by the number of `/` in its path, so a node whose key contains a `/` (a tab named after a file, `src/main.rs`) and everything below it is no longer indented one level too deep. A stored snapshot of such a tree changes: regenerate it with `UPDATE_SNAPSHOTS=1`.
 - The `counter`, `images`, `workbench`, `gestures`, `application`, `ide` and `dashboard` examples painted their panels, captions and level colours from the dark palette, so under the light theme they were hard to read. They read the theme's tokens now (the dashboard's two series colours are fixed, 3:1 on both surfaces). The IDE example colours only errors as text, because the light theme's `warning` is 3.2:1 on white, short of the 4.5:1 words need. The docking example shows the error when it cannot save its layout instead of dropping it.
@@ -226,6 +227,7 @@ Everything under this heading is breaking. [MIGRATION.md](MIGRATION.md), section
 - The focus ring of a node with rounded corners and no opaque background was four square bars. It is now a stroked rounded outline for every node with a radius, drawn inside its box over its fill. A node with a gradient or a translucent background no longer loses it while focused: the old ring replaced the fill of an opaque node with the focus colour and drew the background back inside it, and skipped the gradient.
 - Escape in a text field that is not composing reaches the dialog, popover or command palette around it. The field used to swallow it.
 - Ctrl+C and Ctrl+A (Cmd on macOS) copy and select on selectable labels and read-only editors. The winit host sent them only to editable ones.
+- A press on a rich editor's toolbar button leaves the focus with the text, so a press dragged off the button (or cancelled by Escape) no longer strands the focus on the toolbar, where typed text went nowhere.
 - Typing on a data grid starts editing the cell in a window, not only under `glassmere-testing`. Characters typed while the focus is on a widget that takes no text now reach the event areas around it as `UiEvent::Text`.
 - A right click on a list, tree or grid row selects it before the context menu opens.
 - A click on a list, field or editor that was only partly visible scrolled the page under the pointer, and the click was lost. A press no longer scrolls, on those or on a button or anything else.
@@ -318,7 +320,7 @@ Everything under this heading is breaking. [MIGRATION.md](MIGRATION.md), section
 - Pasting a single bracket or quote into a code editor with `auto_close` on inserts just that character, and no longer adds the partner. A host sends a paste as the new `TextEdit::Paste`, and the editor reports it as the new `TextOp::Paste`, which `TextDocument::apply` treats as `Insert`. A paste reaches `update` as `TextOp::Paste`, no longer as `TextOp::Insert` or `TextOp::InsertPaired`; code that matches `Insert` to filter or limit input must match `Paste` too.
 - The tooltips of the rich editor's toolbar write the shortcut the host binds (`Cmd+B` on macOS, `Ctrl+B` elsewhere) instead of a fixed `Ctrl`. The five mark messages (`glassmere-rich-bold`, `-italic`, `-underline`, `-strikethrough`, `-code`) take a `{ $shortcut }` argument, in the shipped Czech and German catalogs too; an application catalog that overrides them should write `{ $shortcut }` where the key goes.
 - A window's toast queue holds at most 256 toasts, showing and waiting, and drops the oldest past that. A program that raised toasts in a loop, from the view or through `Context::push_toast`, grew it without end; only a `ToastSender`'s inbox was capped.
-- A press on a rich editor's toolbar button leaves the focus with the text, so a press dragged off the button (or cancelled by Escape) no longer strands the focus on the toolbar, where typed text went nowhere.
+- A tab strip that scrolls brings its selected tab into view again when it changes width or the tab moves in it (a window or panel resize, a loaded dock layout), and the winit host clips a tab strip's children for accessibility as it does a scroll view's.
 
 ## [0.1.9] - 2026-11-29
 
