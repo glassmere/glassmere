@@ -3,8 +3,8 @@ mod support;
 use glassmere_core::Label;
 use glassmere_core::app::Action as Msg;
 use glassmere_core::{
-    Action, Command, Context, Event, FontFamily, Key, Length, Menu, MenuEntry, MenuItem, Modifiers,
-    MonospaceMeasurer, Style, TextEdit, TextInput, TextMove, TextWrap, Ui,
+    Action, Command, Context, Event, FontFamily, Key, Length, Menu, MenuButton, MenuEntry,
+    MenuItem, Modifiers, MonospaceMeasurer, Style, TextEdit, TextInput, TextMove, TextWrap, Ui,
 };
 use glassmere_scene::{Point, Primitive, Size};
 use glassmere_widgets::UiWidgets;
@@ -431,6 +431,33 @@ fn menus_skip_disabled_items_emit_once_and_close_on_outside_click() {
     app.context.event(Event::pointer_down());
     app.frame();
     assert_eq!(app.context.node(owner).unwrap().expanded, Some(false));
+}
+
+#[test]
+fn a_styled_menu_fits_its_label_and_its_popup_takes_the_width_given() {
+    let view = |_: &Picked, ui: &mut Ui<'_, Msg<Picked>>| {
+        let items = [MenuItem::new("Open"), MenuItem::new("Save")];
+        ui.keyed("menu", |ui| {
+            ui.menu_with(
+                MenuButton::new("File")
+                    .style(Style::button())
+                    .popup_width(Length::Px(180.0)),
+                &items,
+                on(|s: &mut Picked, i: usize| s.picks.push(i)),
+            )
+        });
+    };
+    let mut app = Driven::new(ROOT, Picked { picks: Vec::new() }, view);
+    let owner = app.context.find(&["menu"]).unwrap();
+    let width = app.context.node(owner).unwrap().bounds.width;
+    assert!(width > 24.0 && width < 220.0, "fits its label: {width}");
+    app.context.action(owner, Action::Expand);
+    app.frame();
+    let popup = app.context.find(&["menu", "$popup"]).unwrap();
+    assert_eq!(app.context.node(popup).unwrap().bounds.width, 180.0);
+    key(&mut app.context, Key::Enter);
+    app.frame();
+    assert_eq!(app.state().picks, [0]);
 }
 
 struct Wheel {

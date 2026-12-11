@@ -4,8 +4,8 @@
 mod support;
 
 use glassmere_core::{
-    Action, Command, Context, Direction, Event, Key, Length, Menu, MenuEntry, Modifiers,
-    NodeSnapshot, Role, Shortcut, Style, TouchPhase, Ui,
+    Action, Command, Context, Direction, Event, Key, Length, Menu, MenuButton, MenuEntry,
+    Modifiers, NodeSnapshot, Role, Shortcut, Style, TouchPhase, Ui,
 };
 use glassmere_scene::{Point, Rect, Size};
 use std::time::Duration;
@@ -975,4 +975,51 @@ fn a_submenu_row_points_its_mark_the_way_the_submenu_opens() {
         open_button(&mut driven);
         assert!(shows(&driven.context, mark), "{direction:?}");
     }
+}
+
+fn styled_page(_: &Page, ui: &mut Ui<'_, Handler<Page>>) {
+    ui.keyed("file", |ui| {
+        ui.command_menu_with(MenuButton::new("File").style(Style::button()), &menu());
+    });
+    ui.keyed("wide", |ui| {
+        ui.command_menu_with(
+            MenuButton::new("Edit")
+                .style(Style::button())
+                .popup_width(Length::Px(260.0)),
+            &menu(),
+        );
+    });
+    commands(ui);
+}
+
+#[test]
+fn a_styled_command_menu_fits_its_label_and_its_popup_takes_the_width_given() {
+    let mut driven = Driven::new(WIDE, Page::default(), styled_page);
+    let button = node(&driven.context, &BUTTON);
+    assert_eq!(button.semantics.label, "File");
+    assert!(shows(&driven.context, "File  ▾"));
+    let narrow = button.bounds.width;
+    assert!(narrow > 24.0 && narrow < 220.0, "fits its label: {narrow}");
+
+    // Without a popup width the popup is as wide as the button.
+    open_button(&mut driven);
+    let panel = node(&driven.context, &at(&BUTTON, &["$popup"]));
+    assert_eq!(panel.bounds.width, narrow, "as wide as the button");
+
+    let wide = driven.context.find(&["wide"]).unwrap();
+    assert!(driven.context.action(wide, Action::Expand));
+    driven.frame();
+    assert!(node(&driven.context, &["wide"]).bounds.width < 220.0);
+    let panel = node(&driven.context, &["wide", "$popup"]);
+    assert_eq!(panel.bounds.width, 260.0, "the width given");
+    // Its submenus take that width too, and a pick works as before.
+    press(&mut driven.context, Key::ArrowDown);
+    press(&mut driven.context, Key::ArrowRight);
+    driven.frame();
+    let recent = found(&driven.context, &recent(&["wide"])).expect("Recent is open");
+    assert_eq!(recent.bounds.width, 260.0);
+    press(&mut driven.context, Key::Enter);
+    driven.frame();
+    driven.frame();
+    assert_eq!(driven.state().picked, ["a"]);
 }

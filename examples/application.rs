@@ -185,6 +185,13 @@ fn file_names(paths: &[std::path::PathBuf]) -> Vec<String> {
 }
 
 impl Application {
+    /// A ticket is archived once: archiving it again changes nothing.
+    fn archive(&mut self, id: ItemId) {
+        if !self.archived.contains(&id) {
+            self.archived.push(id);
+        }
+    }
+
     fn open_details(&mut self, effects: &mut Effects<'_, Message>) {
         if self.details.is_some() {
             return;
@@ -232,7 +239,7 @@ impl App for Application {
             Message::OpenDetails => self.open_details(effects),
             Message::Archive => {
                 if let Some(id) = self.list.selected() {
-                    self.archived.push(id);
+                    self.archive(id);
                 }
             }
             Message::TicketCreated => {
@@ -273,7 +280,7 @@ impl App for Application {
             },
             Message::Archived(payload) => {
                 if let DragPayload::Item { id, .. } = payload {
-                    self.archived.push(id);
+                    self.archive(id);
                 }
             }
             Message::Files(payload) => {
@@ -282,7 +289,9 @@ impl App for Application {
                 }
             }
             Message::Linked(payload) => {
-                if let DragPayload::Item { id, .. } = payload {
+                if let DragPayload::Item { id, .. } = payload
+                    && !self.linked.contains(&id)
+                {
                     self.linked.push(id);
                 }
             }
@@ -434,7 +443,11 @@ impl Application {
             let details = Command::new(format!("Details window   {f4}"), Some(f4));
             let archive = Command::new("Archive selected   Delete", None)
                 .shortcut(delete)
-                .enabled(self.list.selected().is_some());
+                .enabled(
+                    self.list
+                        .selected()
+                        .is_some_and(|id| !self.archived.contains(&id)),
+                );
             ui.command_button(&save, Message::Save);
             ui.command_button(&new, Message::NewTicket);
             ui.command_button(&details, Message::OpenDetails);
@@ -634,4 +647,74 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("APPLICATION_SMOKE_OK");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glassmere_testing::Harness;
+
+    fn application() -> Harness<Application> {
+        Harness::app(
+            Size::new(1080.0, 840.0),
+            Application {
+                smoke: false,
+                tickets: Tickets::new(100),
+                list: ListState::default(),
+                grid: GridState::default(),
+                tree: TreeModel::new(Vec::new()).expect("an empty tree"),
+                tree_state: ListState::default(),
+                archived: Vec::new(),
+                linked: Vec::new(),
+                files: Vec::new(),
+                saves: 0,
+                background: 0,
+                details: None,
+            },
+        )
+    }
+
+    fn ticket(id: u64) -> DragPayload {
+        DragPayload::Item {
+            domain: "ticket".into(),
+            id: ItemId(id),
+        }
+    }
+
+    #[test]
+    fn a_ticket_is_archived_once_by_the_command_and_by_a_drop() {
+        let mut harness = application();
+        harness.send(Message::List(GridMsg::Select(ItemId(3))));
+        harness.send(Message::Archive);
+        harness.send(Message::Archive);
+        harness.send(Message::Archived(ticket(3)));
+        assert_eq!(harness.state().archived, [ItemId(3)]);
+        harness.send(Message::Archived(ticket(4)));
+        assert_eq!(harness.state().archived, [ItemId(3), ItemId(4)]);
+        harness.by_label("Saved 0 times  ·  0 tickets created by the worker  ·  2 archived");
+    }
+
+    #[test]
+    fn the_archive_command_waits_for_a_ticket_that_is_not_archived() {
+        let mut harness = application();
+        let disabled = |harness: &Harness<Application>| {
+            let command = harness.by_label("Archive selected   Delete");
+            harness.context().node(command).unwrap().semantics.disabled
+        };
+        assert!(disabled(&harness), "nothing is selected");
+        harness.send(Message::List(GridMsg::Select(ItemId(3))));
+        assert!(!disabled(&harness));
+        harness.send(Message::Archive);
+        assert!(disabled(&harness), "the selected ticket is archived");
+        harness.send(Message::List(GridMsg::Select(ItemId(4))));
+        assert!(!disabled(&harness));
+    }
+
+    #[test]
+    fn a_ticket_is_linked_once() {
+        let mut harness = application();
+        harness.send(Message::Linked(ticket(3)));
+        harness.send(Message::Linked(ticket(3)));
+        assert_eq!(harness.state().linked, [ItemId(3)]);
+    }
 }

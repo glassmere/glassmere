@@ -196,6 +196,7 @@ impl<Msg: 'static> Ui<'_, Msg> {
                             ui.row_at(
                                 "$indent",
                                 Style {
+                                    width: Length::Percent(1.0),
                                     gap: 0.0,
                                     ..Style::default()
                                 },

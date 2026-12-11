@@ -82,10 +82,12 @@ test = true
 [[example]]
 name = "gestures"
 path = "gestures.rs"
+test = true
 
 [[example]]
 name = "grid"
 path = "grid.rs"
+test = true
 
 [[example]]
 name = "ide"
@@ -137,10 +139,12 @@ test = true
 [[example]]
 name = "properties"
 path = "properties.rs"
+test = true
 
 [[example]]
 name = "reactive"
 path = "reactive.rs"
+test = true
 
 [[example]]
 name = "richtext"
@@ -155,6 +159,7 @@ test = true
 [[example]]
 name = "tasks"
 path = "tasks.rs"
+test = true
 
 [[example]]
 name = "theming"
@@ -173,3 +178,4 @@ path = "windows.rs"
 [[example]]
 name = "workbench"
 path = "workbench.rs"
+test = true

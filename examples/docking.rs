@@ -4,15 +4,17 @@
 //! Run it with `cargo run -p glassmere-examples --example docking`.
 use glassmere::UiWidgets;
 use glassmere::{
-    App, AppOptions, Button, DockAction, DockLayout, DockNode, DockOptions, DockPanel, DockTarget,
-    DockWindowId, Effects, Label, Length, Size, Style, TextInput, TextWrap, Ui, WindowId,
-    WindowRequest, run,
+    App, AppOptions, AreaBuilder, Button, DockAction, DockLayout, DockNode, DockOptions, DockPanel,
+    DockTabs, DockTarget, DockWindowId, Effects, EventArea, Label, Length, Size, Style, TextInput,
+    TextWrap, Ui, UiEvent, WindowId, WindowRequest, run,
 };
 use std::path::PathBuf;
 
 #[derive(Clone)]
 enum Msg {
     Dock(DockAction),
+    /// The pointer went down (true) or up (false) inside the dock.
+    Held(bool),
     Reset,
     ShowAll,
     Notes(String),
@@ -25,6 +27,11 @@ struct Docking {
     wrap: bool,
     saves: u32,
     save_to: Option<PathBuf>,
+    /// Whether the pointer is down in the dock: a divider or float being
+    /// dragged changes the layout on every move, and it is saved on release.
+    held: bool,
+    /// A change made while `held`, not saved yet.
+    unsaved: bool,
     /// Why the last save failed, until one succeeds.
     save_error: Option<String>,
     /// The OS window shown for each detached dock window of the layout.
@@ -62,7 +69,49 @@ fn panels() -> Vec<DockPanel> {
     ]
 }
 
+/// The first group of a tree, where `DockLayout::show` adds a panel.
+fn first_group(node: &DockNode) -> Option<&DockTabs> {
+    match node {
+        DockNode::Tabs(tabs) => Some(tabs),
+        DockNode::Split { first, .. } => first_group(first),
+        _ => None,
+    }
+}
+
 impl Docking {
+    fn new(layout: DockLayout, save_to: Option<PathBuf>) -> Self {
+        Self {
+            layout,
+            notes: String::from("Docking keeps this text while panels move."),
+            wrap: true,
+            saves: 0,
+            save_to,
+            held: false,
+            unsaved: false,
+            save_error: None,
+            windows: Vec::new(),
+        }
+    }
+
+    /// Adds the panels the layout does not have, each group keeping the tab
+    /// it shows.
+    fn show_all(&mut self) {
+        let shown = self
+            .layout
+            .root
+            .as_ref()
+            .and_then(first_group)
+            .and_then(|tabs| tabs.panels.get(tabs.active).cloned());
+        for panel in panels() {
+            if !self.layout.contains(&panel.id) {
+                self.layout.show(&panel.id);
+            }
+        }
+        if let Some(shown) = shown {
+            self.layout.activate(&shown);
+        }
+    }
+
     fn panel(&self, ui: &mut Ui<'_, Msg>, id: &str) {
         let muted = ui.theme().text_muted;
         let text = |body: &str| {
@@ -123,6 +172,16 @@ impl Docking {
     /// the layout's detached ones. Windows closed here are not reported back
     /// through `window_closed`.
     fn layout_changed(&mut self, effects: &mut Effects<'_, Msg>) {
+        if self.held {
+            self.unsaved = true;
+        } else {
+            self.save();
+        }
+        self.sync_windows(effects);
+    }
+
+    fn save(&mut self) {
+        self.unsaved = false;
         if let Some(path) = &self.save_to {
             match std::fs::write(path, self.layout.to_text()) {
                 Ok(()) => {
@@ -132,7 +191,6 @@ impl Docking {
                 Err(error) => self.save_error = Some(error.to_string()),
             }
         }
-        self.sync_windows(effects);
     }
 
     fn sync_windows(&mut self, effects: &mut Effects<'_, Msg>) {
@@ -168,14 +226,19 @@ impl App for Docking {
     fn update(&mut self, message: Msg, effects: &mut Effects<'_, Msg>) {
         let changed = match message {
             Msg::Dock(action) => self.layout.apply(action),
+            Msg::Held(held) => {
+                self.held = held;
+                if !held && self.unsaved {
+                    self.save();
+                }
+                false
+            }
             Msg::Reset => {
                 self.layout = default_layout();
                 true
             }
             Msg::ShowAll => {
-                for panel in panels() {
-                    self.layout.show(&panel.id);
-                }
+                self.show_all();
                 true
             }
             Msg::Notes(notes) => {
@@ -214,18 +277,31 @@ impl App for Docking {
                 ui.button(Button::new("Reset layout").on_click(Msg::Reset));
                 ui.button(Button::new("Show all panels").on_click(Msg::ShowAll));
             });
-            ui.dock(
-                &self.layout,
-                &panels(),
-                DockOptions {
-                    style: Style::default()
-                        .width(Length::Percent(1.0))
-                        .grow(1.0)
-                        .shrink(1.0),
-                    ..Self::options()
+            // Sees the presses and releases before the dock does, to save
+            // a drag's layout once, when it is let go.
+            let watch = EventArea {
+                capture: true,
+                ..EventArea::pointer()
+            };
+            ui.event_area(
+                Style::default()
+                    .width(Length::Percent(1.0))
+                    .grow(1.0)
+                    .shrink(1.0),
+                AreaBuilder::new(watch).on_event(|event| match event {
+                    UiEvent::PointerDown { .. } => Some(Msg::Held(true)),
+                    UiEvent::PointerUp { .. } => Some(Msg::Held(false)),
+                    _ => None,
+                }),
+                |ui| {
+                    ui.dock(
+                        &self.layout,
+                        &panels(),
+                        Self::options(),
+                        Msg::Dock,
+                        |ui, id| self.panel(ui, id),
+                    );
                 },
-                Msg::Dock,
-                |ui, id| self.panel(ui, id),
             );
         });
     }
@@ -273,15 +349,113 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             frame_limit: smoke.then_some(3),
             ..AppOptions::default()
         },
-        Docking {
-            layout,
-            notes: String::from("Docking keeps this text while panels move."),
-            wrap: true,
-            saves: 0,
-            save_to: (!smoke && !open).then_some(path),
-            save_error: None,
-            windows: Vec::new(),
-        },
+        Docking::new(layout, (!smoke && !open).then_some(path)),
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glassmere::{Event, Key, NodeId, Point, Role};
+    use glassmere_testing::Harness;
+
+    fn docking(name: &str) -> Harness<Docking> {
+        let path = std::env::temp_dir().join(format!("glassmere-docking-test-{name}.layout"));
+        Harness::app(
+            Size::new(1100.0, 760.0),
+            Docking::new(default_layout(), Some(path)),
+        )
+    }
+
+    /// The splitters, the outermost first.
+    fn splitters(harness: &Harness<Docking>) -> Vec<NodeId> {
+        harness
+            .context()
+            .snapshots()
+            .into_iter()
+            .filter(|node| node.semantics.role == Role::Splitter)
+            .map(|node| node.id)
+            .collect()
+    }
+
+    /// The active panel of each group, in the layout's order.
+    fn selected(layout: &DockLayout) -> Vec<String> {
+        fn walk(node: &DockNode, out: &mut Vec<String>) {
+            match node {
+                DockNode::Tabs(tabs) => out.push(tabs.panels[tabs.active].clone()),
+                DockNode::Split { first, second, .. } => {
+                    walk(first, out);
+                    walk(second, out);
+                }
+                _ => {}
+            }
+        }
+        let mut out = Vec::new();
+        walk(layout.root.as_ref().unwrap(), &mut out);
+        out
+    }
+
+    #[test]
+    fn a_divider_drag_saves_the_layout_once_when_let_go() {
+        let mut harness = docking("drag");
+        let divider = splitters(&harness)[0];
+        let start = harness.center(divider);
+        harness.event(Event::pointer_moved(start));
+        harness.event(Event::pointer_down());
+        harness.run();
+        for step in 1..=12 {
+            harness.event(Event::pointer_moved(Point {
+                x: start.x + 5.0 * step as f32,
+                y: start.y,
+            }));
+            harness.run();
+        }
+        assert_eq!(harness.state().saves, 0, "nothing is saved mid-drag");
+        harness.event(Event::pointer_up());
+        harness.run();
+        assert_eq!(harness.state().saves, 1);
+        assert!(
+            harness.center(divider).x > start.x + 50.0,
+            "the divider moved"
+        );
+    }
+
+    #[test]
+    fn each_arrow_key_moves_a_divider_by_the_same_step_and_saves() {
+        let mut harness = docking("keys");
+        let divider = splitters(&harness)[0];
+        harness.focus(divider);
+        let mut x = harness.bounds(divider).x;
+        for press in 1..=6 {
+            harness.press(Key::ArrowRight);
+            let moved = harness.bounds(divider).x;
+            assert!(
+                (moved - x - 10.0).abs() < 0.01,
+                "press {press} moves {}",
+                moved - x
+            );
+            assert_eq!(harness.state().saves, press);
+            x = moved;
+        }
+    }
+
+    #[test]
+    fn show_all_panels_restores_closed_panels_and_keeps_the_selected_tabs() {
+        let mut harness = docking("show-all");
+        for action in [
+            DockAction::Select("outline".into()),
+            DockAction::Select("problems".into()),
+            DockAction::Close("search".into()),
+            DockAction::Close("preview".into()),
+        ] {
+            harness.send(Msg::Dock(action));
+        }
+        let before = selected(&harness.state().layout);
+        assert_eq!(before, ["outline", "editor", "problems", "inspector"]);
+        harness.send(Msg::ShowAll);
+        let layout = &harness.state().layout;
+        assert!(layout.contains("search") && layout.contains("preview"));
+        assert_eq!(selected(layout), before);
+    }
 }

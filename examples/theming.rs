@@ -89,7 +89,7 @@ impl App for Theming {
             self.header(ui, title, &muted, &theme);
             ui.container(panel.clone(), |ui| {
                 ui.label(Label::new("Stylesheet classes").style(bold.clone()));
-                ui.row(Style::default().gap(8.0), |ui| {
+                ui.row(Style::default().gap(8.0).wrap_items(true), |ui| {
                     ui.button(
                         Button::new("Save (primary)")
                             .style(primary.clone())
@@ -116,7 +116,8 @@ impl App for Theming {
                         .style(muted.clone()),
                 );
                 ui.label(
-                    Label::new("class danger extends primary { background: #dc2626 }").style(code),
+                    Label::new("class danger extends primary { background: #dc2626 }")
+                        .style(code.width(Length::Percent(1.0)).wrap(TextWrap::Word)),
                 );
             });
             self.inherited(ui, &theme, &panel, &bold);
@@ -141,7 +142,7 @@ impl Theming {
             .style(muted.clone()),
         );
         let plain = edged(theme, Style::button());
-        ui.row(Style::default().gap(8.0), |ui| {
+        ui.row(Style::default().gap(8.0).wrap_items(true), |ui| {
             ui.button(
                 Button::new("Dark theme")
                     .style(plain.clone())
@@ -166,7 +167,11 @@ impl Theming {
         });
         // Ctrl (Command on macOS) with + and - zooms too: `zoom_keys`.
         let zoom = ui.zoom();
-        ui.row(Style::default().gap(8.0).align_items(Align::Center), |ui| {
+        let zoom_row = Style::default()
+            .gap(8.0)
+            .align_items(Align::Center)
+            .wrap_items(true);
+        ui.row(zoom_row, |ui| {
             ui.button(
                 Button::new("Zoom out")
                     .style(plain.clone())
@@ -194,8 +199,9 @@ impl Theming {
             ..panel.clone()
         };
         let ink = self.ink.unwrap_or(theme.accent);
+        let wrapped = wrapped_text();
         ui.container(inherited, |ui| {
-            ui.row(Style::default().gap(12.0), |ui| {
+            ui.row(Style::default().gap(12.0).wrap_items(true), |ui| {
                 ui.label(Label::new("Inherited text properties").style(bold.clone()));
                 // A swatch that opens a colour picker below it, narrower than the default.
                 let picker = ColorPicker::new("Text colour").style(Style {
@@ -205,11 +211,17 @@ impl Theming {
                 });
                 ui.color_button(picker, ink, self.picking, Msg::PickInk, Msg::Ink);
             });
-            ui.label("This label sets nothing: serif and accent color come from the container.");
+            ui.label(
+                Label::new(format!(
+                    "This label sets nothing: serif and {} come from the container.",
+                    inherited_ink(self.ink)
+                ))
+                .style(wrapped.clone()),
+            );
             ui.label(
                 Label::new("This one overrides the size only.").style(Style {
                     font_size: Some(22.0),
-                    ..Style::default()
+                    ..wrapped
                 }),
             );
             ui.row(Style::default(), |ui| {
@@ -252,7 +264,7 @@ impl Theming {
         );
         ui.container(panel, |ui| {
             ui.label(Label::new("Typed classes and state overrides in Rust").style(bold));
-            ui.row(Style::default().gap(12.0), |ui| {
+            ui.row(Style::default().gap(12.0).wrap_items(true), |ui| {
                 ui.button(Button::new("Outlined action").style(outlined));
                 ui.text_input(TextInput::new("Name").style(field), &self.name, Msg::Name);
             });
@@ -270,6 +282,23 @@ impl Theming {
                 }),
             );
         });
+    }
+}
+
+/// Text that wraps at the width of the panel it is in, rather than running
+/// out of it in a narrow window.
+fn wrapped_text() -> Style {
+    Style::default()
+        .width(Length::Percent(1.0))
+        .wrap(TextWrap::Word)
+}
+
+/// Where the inherited text colour comes from, for the label that says so.
+fn inherited_ink(ink: Option<Color>) -> &'static str {
+    if ink.is_some() {
+        "the colour picked above"
+    } else {
+        "the accent colour"
     }
 }
 
@@ -297,9 +326,14 @@ fn shipped_font(ui: &mut Ui<'_, Msg>, panel: &Style) {
             // would be drawn from another family.
             ui.label(Label::new("A font the application ships").style(Style {
                 font_size: Some(18.0),
-                ..Style::default()
+                ..wrapped_text()
             }));
-            ui.label("Fira Mono, from AppOptions::fonts, whatever this system has installed.");
+            ui.label(
+                Label::new(
+                    "Fira Mono, from AppOptions::fonts, whatever this system has installed.",
+                )
+                .style(wrapped_text()),
+            );
         },
     );
 }
@@ -321,7 +355,7 @@ fn swatches(ui: &mut Ui<'_, Msg>, theme: &Theme, panel: &Style) {
         gap: 16.0,
         ..panel.clone()
     };
-    ui.row(swatches, |ui| {
+    ui.row(swatches.wrap_items(true), |ui| {
         // A ramp and a shadow, from the typed API.
         let lifted = Style {
             width: Length::Px(220.0),
@@ -380,13 +414,16 @@ fn contrast(ui: &mut Ui<'_, Msg>, theme: &Theme, panel: &Style, bold: &Style, mu
             );
         }
         for issue in issues {
-            ui.label(format!(
-                "{} on {}: {}:1, needs {:.1}:1",
-                issue.foreground,
-                issue.background,
-                ratio_text(issue.ratio),
-                issue.minimum
-            ));
+            ui.label(
+                Label::new(format!(
+                    "{} on {}: {}:1, needs {:.1}:1",
+                    issue.foreground,
+                    issue.background,
+                    ratio_text(issue.ratio),
+                    issue.minimum
+                ))
+                .style(wrapped_text()),
+            );
         }
     });
 }
@@ -434,6 +471,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use glassmere::Role;
     use glassmere_testing::Harness;
 
     fn theming() -> Harness<Theming> {
@@ -450,6 +488,86 @@ mod tests {
                 picking: false,
             },
         )
+    }
+
+    /// The text of the node labelled `label`, with the colour it is drawn in.
+    fn ink_of(harness: &Harness<Theming>, label: &str) -> String {
+        let scene = harness.snapshot_scene();
+        let line = scene
+            .lines()
+            .find(|line| line.contains(&format!("{label:?}")))
+            .unwrap_or_else(|| panic!("no text {label}"));
+        line.rsplit(' ').next().unwrap().to_owned()
+    }
+
+    #[test]
+    fn a_picked_colour_reaches_every_label_in_the_container_and_the_label_that_says_so() {
+        let mut harness = theming();
+        let before =
+            "This label sets nothing: serif and the accent colour come from the container.";
+        let accent = harness.context().theme().accent.hex();
+        for label in [
+            before,
+            "This one overrides the size only.",
+            "Nested rows inherit too.",
+        ] {
+            assert_eq!(ink_of(&harness, label), accent, "{label}");
+        }
+        let swatch = harness.by_label("Text colour #67e8ce");
+        harness.click(swatch);
+        let blue = harness.by_label("#2563eb");
+        harness.click(blue);
+        let after =
+            "This label sets nothing: serif and the colour picked above come from the container.";
+        for label in [
+            after,
+            "This one overrides the size only.",
+            "Nested rows inherit too.",
+        ] {
+            assert_eq!(ink_of(&harness, label), "#2563eb", "{label}");
+        }
+        assert!(harness.query_label(before).is_none());
+    }
+
+    #[test]
+    fn nothing_in_the_page_reaches_past_the_edge_of_a_narrow_window() {
+        let narrow = Size::new(360.0, 720.0);
+        let harness = Harness::app(
+            narrow,
+            Theming {
+                stylesheet: stylesheet_path(),
+                name: String::from("Ada"),
+                volume: 40.0,
+                notify: true,
+                saves: 0,
+                deleted: 0,
+                ink: None,
+                picking: false,
+            },
+        );
+        // Inside the page's padding, and the panel's on top of it for the text
+        // in one. The labels of the stylesheet's `muted` class wrap by the
+        // class, and the harness loads no stylesheet, so they are not asked.
+        let (page, panel) = (narrow.width - 28.0, narrow.width - 28.0 - 20.0);
+        let text = [
+            "This label sets nothing",
+            "A font the application",
+            "Fira Mono, from",
+            "class danger extends",
+        ];
+        for node in harness.context().snapshots() {
+            let right = node.bounds.x + node.bounds.width;
+            let (role, label) = (node.semantics.role, &node.semantics.label);
+            let limit = match role {
+                Role::Button | Role::TextInput => page,
+                Role::Label if text.iter().any(|start| label.starts_with(start)) => panel,
+                _ => continue,
+            };
+            assert!(
+                right <= limit + 0.5,
+                "{role:?} {label:?} ends at {right}, past {limit}"
+            );
+        }
     }
 
     #[test]
