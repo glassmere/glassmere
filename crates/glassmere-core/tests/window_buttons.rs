@@ -2,8 +2,10 @@
 //! system's size and at one of its own.
 mod support;
 
-use glassmere_core::{Context, Length, MonospaceMeasurer, Role, Style, Ui, WindowButtons};
-use glassmere_scene::{Rect, Size};
+use glassmere_core::{
+    Context, Length, MonospaceMeasurer, Role, Style, Ui, WindowButtons, WindowInfo,
+};
+use glassmere_scene::{Primitive, Rect, Size};
 use support::labelled;
 
 fn buttons(sized: Option<WindowButtons>) -> Context {
@@ -73,4 +75,80 @@ fn a_taller_fixed_height_is_taken_as_it_is() {
     let context = buttons(Some(WindowButtons::new().height(Length::Px(38.0))));
     assert_eq!(button(&context, "Close").height, 38.0);
     assert_eq!(button(&context, "Close").width, 46.0);
+}
+
+/// The glyphs of the buttons that are drawn inside `rect`: how many paths, and
+/// the box they cover together.
+fn glyph_in(context: &Context, rect: Rect) -> (usize, Rect) {
+    let mut count = 0;
+    let (mut left, mut top, mut right, mut bottom) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+    for primitive in &context.scene().primitives {
+        if let Primitive::Path { path, .. } = primitive {
+            let bounds = path.bounds();
+            if bounds.x >= rect.x
+                && bounds.y >= rect.y
+                && bounds.x + bounds.width <= rect.x + rect.width
+                && bounds.y + bounds.height <= rect.y + rect.height
+            {
+                count += 1;
+                left = left.min(bounds.x);
+                top = top.min(bounds.y);
+                right = right.max(bounds.x + bounds.width);
+                bottom = bottom.max(bounds.y + bounds.height);
+            }
+        }
+    }
+    (
+        count,
+        Rect {
+            x: left,
+            y: top,
+            width: right - left,
+            height: bottom - top,
+        },
+    )
+}
+
+#[test]
+fn the_glyphs_are_drawn_as_paths_in_the_middle_of_each_button_and_never_typed() {
+    let mut context = buttons(None);
+    let no_text = |context: &Context| {
+        !context.scene().primitives.iter().any(|primitive| {
+            matches!(
+                primitive,
+                Primitive::Text { .. } | Primitive::StyledText { .. }
+            )
+        })
+    };
+    assert!(no_text(&context), "no font is asked for a glyph");
+    for (label, paths) in [("Minimize", 1), ("Maximize", 1), ("Close", 2)] {
+        let rect = button(&context, label);
+        let (count, glyph) = glyph_in(&context, rect);
+        assert_eq!(count, paths, "{label}");
+        // The paths run along the middle of a one pixel line.
+        assert!((9.0..=10.0).contains(&glyph.width), "{label} is 10 wide");
+        let (dx, dy) = (
+            glyph.x + glyph.width / 2.0 - (rect.x + rect.width / 2.0),
+            glyph.y + glyph.height / 2.0 - (rect.y + rect.height / 2.0),
+        );
+        assert!(dx.abs() <= 1.0 && dy.abs() <= 1.0, "{label} is centred");
+    }
+    // The middle one is two squares once the window is maximized.
+    context.set_window_info(WindowInfo {
+        maximized: true,
+        focused: true,
+    });
+    context.run(
+        Size::new(500.0, 200.0),
+        &mut MonospaceMeasurer,
+        |ui: &mut Ui<'_, ()>| {
+            ui.title_bar(Style::default().width(Length::Percent(1.0)), |ui| {
+                ui.window_buttons(|_| ());
+            });
+        },
+    );
+    assert!(no_text(&context));
+    let (count, glyph) = glyph_in(&context, button(&context, "Restore"));
+    assert_eq!(count, 2);
+    assert!((9.0..=10.0).contains(&glyph.width));
 }
