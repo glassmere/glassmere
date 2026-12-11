@@ -899,6 +899,8 @@ fn a_column_sizer_is_filled_alike() {
     app.frame();
     assert_eq!(fills(&app, &SIZER), [accent], "pressed");
     app.context.event(Event::pointer_up());
+    app.frame();
+    assert_eq!(fills(&app, &SIZER), [hovered], "released under the pointer");
     app.context.event(Event::pointer_moved(at(5.0, 5.0)));
     app.frame();
     assert_eq!(fills(&app, &SIZER), [track]);
