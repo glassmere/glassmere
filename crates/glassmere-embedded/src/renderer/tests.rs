@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::{Gray8, Rgb565, Rgb888};
-use alloc::vec;
+use alloc::{format, vec};
 use glassmere_scene::{Size, TextWrap};
 
 fn scene(primitives: Vec<Primitive>) -> Scene {
@@ -612,4 +612,133 @@ fn things_that_are_not_numbers_are_skipped() {
     // The second quad is drawn with square corners; nothing else is.
     assert_eq!(at(&pixels, 5, 5), [255, 0, 0]);
     assert_eq!(at(&pixels, 35, 15), [255; 3]);
+}
+
+#[test]
+fn numbers_that_are_not_finite_leave_the_picture_alone() {
+    let rect = |x, y, width, height| Rect {
+        x,
+        y,
+        width,
+        height,
+    };
+    let still_white = |what: &str, primitive: Primitive| {
+        let pixels = draw(vec![primitive]);
+        assert!(pixels.iter().all(|pixel| pixel.0 == [255; 3]), "{what}");
+    };
+    let image = Image::from_rgba8(2, 2, [0, 0, 0, 255].repeat(4)).unwrap();
+    let stop = |at, color| GradientStop { at, color };
+    for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        // A shadow that is outer or inset, with each number that shapes it.
+        for inset in [false, true] {
+            let shadow = |rect, radius, spread, offset: (f32, f32)| Primitive::Shadow {
+                rect,
+                radius,
+                color: Color(0, 0, 0, 255),
+                blur: 2.0,
+                spread,
+                offset: Point {
+                    x: offset.0,
+                    y: offset.1,
+                },
+                inset,
+            };
+            let at = rect(12.0, 6.0, 16.0, 8.0);
+            let cases = [
+                ("x", shadow(rect(bad, 6.0, 16.0, 8.0), 2.0, 0.0, (0.0, 0.0))),
+                (
+                    "y",
+                    shadow(rect(12.0, bad, 16.0, 8.0), 2.0, 0.0, (0.0, 0.0)),
+                ),
+                (
+                    "width",
+                    shadow(rect(12.0, 6.0, bad, 8.0), 2.0, 0.0, (0.0, 0.0)),
+                ),
+                (
+                    "height",
+                    shadow(rect(12.0, 6.0, 16.0, bad), 2.0, 0.0, (0.0, 0.0)),
+                ),
+                ("radius", shadow(at, bad, 0.0, (0.0, 0.0))),
+                ("spread", shadow(at, 2.0, bad, (0.0, 0.0))),
+                ("offset x", shadow(at, 2.0, 0.0, (bad, 0.0))),
+                ("offset y", shadow(at, 2.0, 0.0, (0.0, bad))),
+            ];
+            for (what, primitive) in cases {
+                still_white(&format!("{bad} shadow {what}, inset {inset}"), primitive);
+            }
+        }
+        for radial in [false, true] {
+            for (what, area) in [
+                ("x", rect(bad, 2.0, 20.0, 10.0)),
+                ("width", rect(2.0, 2.0, bad, 10.0)),
+            ] {
+                still_white(
+                    &format!("{bad} gradient {what}, radial {radial}"),
+                    Primitive::Gradient {
+                        rect: area,
+                        radius: 0.0,
+                        from: Point { x: 0.0, y: 0.0 },
+                        to: Point { x: 1.0, y: 1.0 },
+                        stops: vec![stop(0.0, RED), stop(1.0, RED)],
+                        radial,
+                    },
+                );
+            }
+        }
+        for (what, area, source) in [
+            ("x", rect(bad, 2.0, 10.0, 10.0), rect(0.0, 0.0, 2.0, 2.0)),
+            (
+                "source x",
+                rect(2.0, 2.0, 10.0, 10.0),
+                rect(bad, 0.0, 2.0, 2.0),
+            ),
+            (
+                "source width",
+                rect(2.0, 2.0, 10.0, 10.0),
+                rect(0.0, 0.0, bad, 2.0),
+            ),
+        ] {
+            still_white(
+                &format!("{bad} image {what}"),
+                Primitive::Image {
+                    rect: area,
+                    image: image.clone(),
+                    source,
+                    tint: None,
+                    radius: 0.0,
+                },
+            );
+        }
+        let mut path = Path::new();
+        path.move_to(Point { x: 2.0, y: 2.0 })
+            .line_to(Point { x: bad, y: 2.0 })
+            .line_to(Point { x: 10.0, y: 10.0 })
+            .close();
+        still_white(
+            &format!("{bad} path"),
+            Primitive::Path {
+                path,
+                fill: Some(RED.into()),
+                stroke: Some(Stroke {
+                    width: 2.0,
+                    color: RED,
+                    ..Stroke::default()
+                }),
+            },
+        );
+        for (what, area) in [
+            ("x", rect(bad, 0.0, 30.0, 18.0)),
+            ("width", rect(0.0, 0.0, bad, 18.0)),
+        ] {
+            still_white(
+                &format!("{bad} text {what}"),
+                Primitive::Text {
+                    rect: area,
+                    text: "ab".into(),
+                    font_size: 13.0,
+                    color: Color(0, 0, 0, 255),
+                },
+            );
+        }
+    }
 }
