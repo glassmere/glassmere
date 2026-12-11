@@ -399,3 +399,76 @@ fn a_stroke_past_the_most_dashes_is_drawn_solid() {
     let fine = stroked(&line(100.0), &dashes(vec![0.01, 0.01], 0.0, Cap::Butt));
     assert!((whole - fine).abs() < 0.5);
 }
+
+/// How much of the pixel at `point` the triangles cover, where they overlap
+/// added up as blending them one over the other would.
+fn coverage_at(corners: &[Corner], point: Point) -> f32 {
+    let mut clear = 1.0;
+    for &[(a, ca), (b, cb), (c, cc)] in corners.as_chunks::<3>().0 {
+        let area = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
+        if area == 0.0 {
+            continue;
+        }
+        let wa = ((b.x - point.x) * (c.y - point.y) - (c.x - point.x) * (b.y - point.y)) / area;
+        let wb = ((c.x - point.x) * (a.y - point.y) - (a.x - point.x) * (c.y - point.y)) / area;
+        let wc = 1.0 - wa - wb;
+        if wa >= 0.0 && wb >= 0.0 && wc >= 0.0 {
+            clear *= 1.0 - (wa * ca + wb * cb + wc * cc);
+        }
+    }
+    1.0 - clear
+}
+
+#[test]
+fn a_self_crossing_star_is_anti_aliased_along_its_whole_outline() {
+    use std::f32::consts::PI;
+    // A pentagram drawn as one ring whose edges cross: the outline is the
+    // ten-sided star around it, and under even-odd the pentagon inside.
+    let (radius, inner) = (32.0, 32.0 * (0.4 * PI).cos() / (0.2 * PI).cos());
+    let at = |reach: f32, angle: f32| Point {
+        x: reach * angle.sin(),
+        y: -reach * angle.cos(),
+    };
+    let mut star = Path::new();
+    star.move_to(at(radius, 0.0));
+    for point in 1..5 {
+        star.line_to(at(radius, 0.8 * PI * point as f32));
+    }
+    star.close();
+    let outline: Vec<Point> = (0..10)
+        .map(|index| {
+            let reach = if index % 2 == 0 { radius } else { inner };
+            at(reach, 0.2 * PI * index as f32)
+        })
+        .collect();
+    let hole: Vec<Point> = (0..5)
+        .map(|index| at(inner, 0.2 * PI * (2 * index + 1) as f32))
+        .collect();
+    let middles = |ring: &[Point]| -> Vec<Point> {
+        (0..ring.len())
+            .flat_map(|index| {
+                let (a, b) = (ring[index], ring[(index + 1) % ring.len()]);
+                // Nudged off the diagonals the triangles share.
+                [0.3, 0.5, 0.7].map(|t| Point {
+                    x: a.x + (b.x - a.x) * t + 0.001,
+                    y: a.y + (b.y - a.y) * t + 0.002,
+                })
+            })
+            .collect()
+    };
+    for rule in [FillRule::NonZero, FillRule::EvenOdd] {
+        let mut corners = Vec::new();
+        fill(&star, rule, 1.0, &mut corners);
+        let mut edges = middles(&outline);
+        if rule == FillRule::EvenOdd {
+            edges.extend(middles(&hole));
+        }
+        for point in edges {
+            let coverage = coverage_at(&corners, point);
+            assert!(
+                (coverage - 0.5).abs() < 0.15,
+                "{rule:?}: {coverage} on the outline at {point:?}"
+            );
+        }
+    }
+}
