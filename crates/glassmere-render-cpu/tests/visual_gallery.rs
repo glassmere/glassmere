@@ -423,6 +423,10 @@ impl Rig {
 
     fn pixels(&mut self) -> Vec<u8> {
         self.settle();
+        self.render()
+    }
+
+    fn render(&self) -> Vec<u8> {
         CpuRenderer::with_text_system(fonts())
             .render(
                 [SIZE.width as u32, SIZE.height as u32],
@@ -917,7 +921,11 @@ fn the_caption_buttons_look_as_they_did() {
             x: close.x + close.width / 2.0,
             y: close.y + close.height / 2.0,
         }));
-        let pixels = rig.pixels();
+        // Not settled: past the tooltip delay Linux shows one over a caption
+        // button, where Windows shows its own, outside the scene.
+        rig.now += Duration::from_millis(200);
+        rig.frame();
+        let pixels = rig.render();
         snapshot(&format!("gallery-caption-restore-{name}"), &pixels);
         let restore = caption_glyph(&rig, &pixels, "Restore");
         // The front square at the bottom left, the back one's top and right
