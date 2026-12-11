@@ -7,6 +7,7 @@ use glassmere_core::{DragPayload, Event, Modifiers, PointerButton, TextEdit};
 use glassmere_scene::Point;
 use std::time::Instant;
 use winit::{
+    dpi::LogicalPosition,
     event::{ElementState, Ime, MouseButton, MouseScrollDelta, StartCause, WindowEvent},
     event_loop::ActiveEventLoop,
     keyboard::ModifiersState,
@@ -29,6 +30,19 @@ impl Application {
         let modifiers = self.held();
         let button = pointer_button(button);
         if pressed {
+            // A pointer that left the window and came back to the very spot
+            // it left from (a jump by assistive or remote input, or from
+            // another window) gets no CursorMoved: winit drops a move to the
+            // position it last reported. The context forgot the pointer when
+            // it left, so the press would land nowhere. Windows is asked.
+            if !self.pointer_inside
+                && let Some(at) = self.state.as_ref().and_then(|state| {
+                    let at = cursor_position(&state.window, state.scale())?;
+                    Some(LogicalPosition::new(at.x, at.y).to_physical(state.scale()))
+                })
+            {
+                self.cursor_moved(at);
+            }
             self.input(Event::PointerDown { button, modifiers });
         } else {
             self.input(Event::PointerUp { button, modifiers });

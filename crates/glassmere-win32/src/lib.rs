@@ -230,7 +230,8 @@ pub fn frame_shadow(window: isize) {
 
 /// Where the cursor is now, in a window's client pixels, or `None` when
 /// Windows would not say. For a file drop: no pointer message arrives while
-/// another program's drag is over the window.
+/// another program's drag is over the window. For a press after the pointer
+/// came back without a move.
 #[must_use]
 pub fn cursor_position(window: isize) -> Option<(i32, i32)> {
     let mut point = POINT { x: 0, y: 0 };
