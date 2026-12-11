@@ -541,6 +541,58 @@ mod tests {
         assert_eq!(rows[5], [255; 6]);
     }
 
+    /// Three squares inside each other, 12, 8 and 4 wide, all wound the same
+    /// way: the winding number is 1, 2 and 3 (or -1, -2 and -3) going in.
+    fn nested_squares(reversed: bool) -> Path {
+        let mut path = Path::new();
+        for (at, size) in [(0.0, 12.0), (2.0, 8.0), (4.0, 4.0)] {
+            let mut corners = [
+                point(at, at),
+                point(at + size, at),
+                point(at + size, at + size),
+                point(at, at + size),
+            ];
+            if reversed {
+                corners.reverse();
+            }
+            path.move_to(corners[0])
+                .line_to(corners[1])
+                .line_to(corners[2])
+                .line_to(corners[3])
+                .close();
+        }
+        path
+    }
+
+    #[test]
+    fn the_even_odd_rule_cuts_a_hole_where_the_non_zero_rule_fills_it() {
+        for reversed in [false, true] {
+            let path = nested_squares(reversed);
+            let mut scratch = PathScratch::default();
+            scratch.fill(&path, [0.0, 0.0], FillRule::NonZero);
+            let (_, rows) = coverage(&mut scratch);
+            assert_eq!(
+                rows,
+                vec![vec![255; 12]; 12],
+                "non-zero, reversed {reversed}"
+            );
+            // The ring (winding 1) and the middle (3) are in; the band between (2) is out.
+            scratch.fill(&path, [0.0, 0.0], FillRule::EvenOdd);
+            let (_, rows) = coverage(&mut scratch);
+            let covered = |x: usize, y: usize| {
+                let within =
+                    |from: usize, to: usize| (from..to).contains(&x) && (from..to).contains(&y);
+                within(4, 8) || !within(2, 10)
+            };
+            for (y, row) in rows.iter().enumerate() {
+                for (x, &cover) in row.iter().enumerate() {
+                    let expected = if covered(x, y) { 255 } else { 0 };
+                    assert_eq!(cover, expected, "even-odd, reversed {reversed}, ({x}, {y})");
+                }
+            }
+        }
+    }
+
     #[test]
     fn a_circle_of_curves_has_the_area_of_a_circle() {
         let k = 0.552_284_8 * 10.0;
