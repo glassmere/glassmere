@@ -307,6 +307,51 @@ fn the_events_tab_follows_the_newest_event_in_its_own_row_style() {
 /// What the Frames tab says of the last CSV export: where it was written, or
 /// that it failed and why, which `glassmere-winit` reports as `failed: ` and
 /// the error.
+/// The labels the inspector shows on `tab` for a target that declared once.
+fn labels_on(tab: Tab, target: impl Fn(&mut glassmere_core::Ui<'_>)) -> Vec<String> {
+    let mut context = Context::new();
+    let mut recorder = Recorder::new(8);
+    let stats = context.run(TARGET, &mut MonospaceMeasurer, |ui| target(ui));
+    recorder.frame(
+        stats,
+        Duration::from_micros(500),
+        Duration::from_micros(900),
+    );
+    let model = InspectorModel::capture(&context, "Target", TARGET, &recorder);
+    let mut shown = Shown::new(Inspector::showing(tab), model);
+    shown.frame();
+    shown
+        .context
+        .snapshots()
+        .into_iter()
+        .map(|node| node.semantics.label)
+        .collect()
+}
+
+#[test]
+fn the_inspector_counts_one_frame_and_one_node_in_the_singular() {
+    // The root alone is one node.
+    let nothing = |_: &mut glassmere_core::Ui<'_>| {};
+    let frames = labels_on(Tab::Frames, nothing);
+    assert!(
+        frames
+            .iter()
+            .any(|label| label.starts_with("1 frame recorded  ·  average declare")),
+        "{frames:?}"
+    );
+    assert!(
+        frames
+            .iter()
+            .any(|label| label.contains("  ·  1 node  ·  frame ")),
+        "{frames:?}"
+    );
+    let scene = labels_on(Tab::Scene, nothing);
+    assert!(
+        scene.iter().any(|label| label.starts_with("1 node  ·  ")),
+        "{scene:?}"
+    );
+}
+
 #[test]
 fn the_frames_tab_reports_a_written_export_and_a_failed_one_in_words() {
     fn shown_with(export: ExportStatus) -> Vec<String> {

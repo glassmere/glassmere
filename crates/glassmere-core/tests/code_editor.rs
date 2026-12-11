@@ -1396,6 +1396,20 @@ fn the_find_bar_wraps_to_fit_a_narrow_editor_in_any_language_and_direction() {
 }
 
 #[test]
+fn the_find_bar_counts_a_single_match_in_the_singular() {
+    let mut find = FindState::default();
+    find.open = true;
+    find.query = "ab".into();
+    // The caret is at the start, off the one match, so the bar counts it.
+    let mut rig = Rig::sized("cd ab", 1000.0, 216.0, find);
+    rig.app.find.refresh(&rig.app.document);
+    rig.frame();
+    rig.frame();
+    assert!(support::shows(&rig.context, "1 result"));
+    assert!(!support::shows(&rig.context, "1 results"));
+}
+
+#[test]
 fn stepping_through_matches_never_changes_the_height_of_the_find_bar() {
     for language in ["English", "German", "Arabic"] {
         for width in [1100.0, 700.0, 480.0, 320.0] {

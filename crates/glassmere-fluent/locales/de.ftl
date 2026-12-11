@@ -45,7 +45,10 @@ glassmere-find-whole-word = Ganzes Wort
 glassmere-find-regex = Regulärer Ausdruck
 glassmere-find-none = Keine Ergebnisse
 glassmere-find-position = { $index } von { $total }
-glassmere-find-total = { $total } Ergebnisse
+glassmere-find-total = { $total ->
+    [one] { $total } Ergebnis
+   *[other] { $total } Ergebnisse
+}
 glassmere-replace-with = Ersetzen durch
 glassmere-replace = Ersetzen
 glassmere-replace-all = Alle ersetzen
