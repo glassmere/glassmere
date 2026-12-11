@@ -95,8 +95,9 @@ fn an_error_replaces_the_help_outlines_the_control_and_marks_it_invalid() {
     assert!(!shows(&app.context, "Used to sign in"));
     // The field kept the keyboard while the error came.
     assert!(input.focused);
-    // The focus ring takes the outline's place while the field has focus.
-    assert!(!outlined(&app));
+    // The focus ring takes the outline's place while the field has focus,
+    // in the same colour.
+    assert!(outlined(&app));
     app.context
         .event(Event::pointer_moved(glassmere_scene::Point {
             x: 590.0,
@@ -112,6 +113,32 @@ fn an_error_replaces_the_help_outlines_the_control_and_marks_it_invalid() {
     let input = node(&app, &["email", "input"]);
     assert!(!input.invalid);
     assert_eq!(input.description.as_deref(), Some("Used to sign in"));
+    assert!(!outlined(&app));
+}
+
+#[test]
+fn an_error_that_arrives_while_the_control_is_declared_as_it_was_outlines_it() {
+    // Only the error changes: the control keeps its value, its style and its
+    // focus, so nothing else makes it paint again.
+    let view = |state: &State, ui: &mut Ui<'_, Msg<State>>| {
+        let error = state.agreed.then(|| "Not an address".to_owned());
+        ui.keyed("email", |ui| {
+            ui.form_field(FormField::new("Email").error(error), |ui| {
+                ui.keyed("input", |ui| {
+                    ui.text_input("", "ada@", on(|_: &mut State, _: String| {}))
+                });
+            });
+        });
+    };
+    let mut app = Driven::new(ROOT, State::default(), view);
+    assert!(!outlined(&app));
+    app.send(|s| s.agreed = true);
+    app.frame();
+    assert!(node(&app, &["email", "input"]).invalid);
+    assert!(outlined(&app));
+    app.send(|s| s.agreed = false);
+    app.frame();
+    assert!(!node(&app, &["email", "input"]).invalid);
     assert!(!outlined(&app));
 }
 

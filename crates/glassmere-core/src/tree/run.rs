@@ -899,6 +899,7 @@ impl Context {
         // out the same, and text resolved the same has the same text style.
         let style_same = node.style.same_as(&element.style);
         let control_same = node.control == element.control;
+        let field_same = node.field == element.field;
         let resolved_same = node.resolved == *resolved;
         let text_same = node.text == element.text;
         let paint_changed = !text_same
@@ -906,6 +907,8 @@ impl Context {
             || !resolved_same
             || node.enabled != element.enabled
             || node.custom != element.custom
+            // The error outline is painted from it.
+            || !field_same
             || !control_same;
         // Colors repaint; only font and wrapping changes re-measure.
         let text_style_same = (resolved_same && node.style.wrap == element.style.wrap)
@@ -937,8 +940,7 @@ impl Context {
         if node.enabled != element.enabled || !control_same || node.tooltip != element.tooltip {
             changed |= Dirty::ACCESSIBILITY;
         }
-        // The error outline is painted from it.
-        if node.field != element.field {
+        if !field_same {
             changed |= Dirty::ACCESSIBILITY | Dirty::PAINT;
         }
         if node.tooltip != element.tooltip {

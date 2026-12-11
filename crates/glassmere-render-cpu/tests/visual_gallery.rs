@@ -21,7 +21,7 @@ use glassmere_core::{
 use glassmere_core::{
     CodeEditorOptions, ComboBox, Date, DockLayout, DockNode, DockOptions, DockPanel, FindState,
     FormField, HighlightSpan, Highlighter, NumberOptions, PropertyGridOptions, PropertyGridState,
-    RichDocument, RichEditorOptions, TextDocument, TextInput, Time,
+    RichDocument, RichEditorOptions, TextDocument, TextEdit, TextInput, Time,
 };
 use glassmere_render_cpu::CpuRenderer;
 use glassmere_scene::{Color, Image, Point, Primitive, Rect, Size};
@@ -926,6 +926,43 @@ fn fields_look_as_they_did() {
         rig.event(Event::pointer_down());
         rig.event(Event::pointer_up());
         snapshot(&format!("gallery-fields-focus-{name}"), &rig.pixels());
+    }
+}
+
+/// A date typed that cannot be picked stays in its field, which has focus, and
+/// the ring that shows it is in the error colour.
+#[test]
+fn a_typed_date_that_cannot_be_picked_rings_its_field_in_the_error_colour() {
+    for (name, theme) in [("dark", Theme::dark()), ("light", Theme::light())] {
+        let mut rig = Rig::new("fields", theme);
+        let field = rig.at(Role::TextInput, "Typed date", 0.5);
+        rig.event(Event::pointer_moved(field));
+        rig.event(Event::pointer_down());
+        rig.event(Event::pointer_up());
+        rig.event(Event::Text(TextEdit::SelectAll));
+        rig.event(Event::Text(TextEdit::Insert("2026-02-30".into())));
+        rig.event(Event::KeyDown {
+            key: Key::Enter,
+            modifiers: Modifiers::default(),
+            repeat: false,
+        });
+        let node = rig
+            .context
+            .snapshots()
+            .into_iter()
+            .find(|node| node.semantics.label == "Typed date")
+            .unwrap();
+        assert!(node.invalid && node.focused);
+        assert_eq!(node.value.as_deref(), Some("2026-02-30"));
+        let pixels = rig.pixels();
+        let node = rig
+            .context
+            .snapshots()
+            .into_iter()
+            .find(|node| node.semantics.label == "Typed date")
+            .unwrap();
+        assert!(node.invalid && node.focused, "after settle");
+        snapshot(&format!("gallery-fields-refused-{name}"), &pixels);
     }
 }
 

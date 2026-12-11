@@ -249,9 +249,10 @@ pub trait UiWidgets<'a, M> {
     /// year has four digits, or two where the locale writes two, which is
     /// then the one nearest [`DatePicker::today`]. Clearing the field sends
     /// `on_change(None)` the same way, and a pick from the calendar sends the
-    /// day picked at once. Text that reads as no date sends nothing and
-    /// reverts to the date shown before; a date that is sent is written as
-    /// the locale does.
+    /// day picked at once. Text that reads as no date sends nothing: the
+    /// field keeps it while it has focus, outlined and reported as invalid
+    /// with an error description, and shows the date it had when focus
+    /// leaves; a date that is sent is written as the locale does.
     ///
     /// # Examples
     ///
@@ -489,7 +490,9 @@ pub trait UiWidgets<'a, M> {
     /// `on_change(Some(time))` when the text reads as a time (`14:05`,
     /// `1405`, `2pm`, `2:05 pm`) and `on_change(None)` when it is empty; the
     /// field then writes the time as the locale does. Text that reads as no
-    /// time sends nothing and reverts to the time shown before.
+    /// time sends nothing: the field keeps it while it has focus, outlined and
+    /// reported as invalid with an error description, and shows the time it
+    /// had when focus leaves.
     ///
     /// # Examples
     ///

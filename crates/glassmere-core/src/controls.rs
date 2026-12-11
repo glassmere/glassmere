@@ -570,6 +570,10 @@ pub enum Control {
         label: String,
         accepts: crate::DropKind,
     },
+    /// A gesture area whose declaration asked for the mouse to pan it.
+    GestureArea {
+        mouse_pans: bool,
+    },
 }
 
 impl Control {
