@@ -11,9 +11,11 @@
 //! - A raster image (and each frame of an animation) is at most 16384 pixels
 //!   along a side, and its decoded pixels, counted as at least 4 bytes each,
 //!   take at most 256 MiB, so the biggest square picture is 8192 by 8192.
-//! - An SVG file is at most 16 MiB. A vector image is rasterized at up to the
-//!   same side and byte limits; a larger request gets no pixels, and the
-//!   renderers draw nothing for it.
+//! - An SVG file is at most 16 MiB, and its elements nest at most 32 levels
+//!   deep, because the parser recurses once per level and a stack overflow
+//!   aborts the process. An entity that holds markup counts as too deep. A
+//!   vector image is rasterized at up to the same side and byte limits; a
+//!   larger request gets no pixels, and the renderers draw nothing for it.
 //! - An animation is kept only while its frames add up to 32 MiB; past that
 //!   it is its first frame, as a still image.
 //! - A decoder that panics on a damaged file gives an `Err` for that file, and
@@ -41,6 +43,12 @@ const MAX_IMAGE_SIDE: u32 = 16_384;
 const MAX_IMAGE_BYTES: u64 = 256 << 20;
 /// The largest SVG file that is parsed.
 const MAX_SVG_BYTES: usize = 16 << 20;
+/// The deepest element nesting of an SVG file that is parsed. The XML parser
+/// and the converter recurse once per level, and a stack overflow aborts the
+/// process, so this stays well under the levels that overflow a stack in a
+/// build with unoptimized dependencies: 70 on 1 MiB (a Windows main thread)
+/// and 146 on the 2 MiB of the loader thread.
+const MAX_SVG_DEPTH: u32 = 32;
 
 /// Why an image could not be loaded or decoded.
 #[derive(Debug)]
@@ -428,13 +436,91 @@ fn svg(bytes: &[u8]) -> Result<Image, ImageError> {
             MAX_SVG_BYTES >> 20
         )));
     }
+    if nests_too_deep(bytes) {
+        return Err(ImageError::TooLarge(format!(
+            "not a supported image: an SVG is nested at most {MAX_SVG_DEPTH} levels deep"
+        )));
+    }
     let resolvers = usvg::Resolvers {
         font: &*FONTS,
         ..usvg::Resolvers::default()
     };
-    let tree = usvg::Tree::from_data(bytes, &usvg::Options::default(), &resolvers)
+    // The same depth for what a `<use>` chain expands to.
+    let options = usvg::Options {
+        max_depth: MAX_SVG_DEPTH,
+        ..usvg::Options::default()
+    };
+    let tree = usvg::Tree::from_data(bytes, &options, &resolvers)
         .map_err(|error| ImageError::Svg(Box::new(error)))?;
     Ok(Image::from_vector(Svg(tree)))
+}
+
+/// Whether the elements of an SVG nest deeper than `MAX_SVG_DEPTH`.
+///
+/// `roxmltree` recurses once per level and has no depth option, so this runs
+/// before it, over the bytes. Comments, CDATA and processing instructions are
+/// skipped, and so are quoted attribute values, which may hold `>`. An entity
+/// that holds markup counts as too deep: `roxmltree` expands it in place, and
+/// the depth it adds cannot be counted here.
+fn nests_too_deep(bytes: &[u8]) -> bool {
+    const SKIPPED: [(&[u8], &[u8]); 3] =
+        [(b"<!--", b"-->"), (b"<![CDATA[", b"]]>"), (b"<?", b"?>")];
+    let mut depth = 0_u32;
+    let mut rest = bytes;
+    while let Some(at) = rest.iter().position(|&byte| byte == b'<') {
+        rest = &rest[at..];
+        if let Some((start, end)) = SKIPPED.iter().find(|(start, _)| rest.starts_with(start)) {
+            let Some(len) = rest[start.len()..]
+                .windows(end.len())
+                .position(|window| window == *end)
+            else {
+                return false;
+            };
+            rest = &rest[start.len() + len + end.len()..];
+            continue;
+        }
+        // A DOCTYPE may hold the declarations after it, so only its start is skipped.
+        if rest.starts_with(b"<!") && !rest.starts_with(b"<!ENTITY") {
+            rest = &rest[2..];
+            continue;
+        }
+        // A tag or an entity declaration ends at the first `>` outside quotes.
+        let mut quote = None;
+        let Some(end) = rest.iter().position(|&byte| match quote {
+            Some(open) => {
+                if byte == open {
+                    quote = None;
+                }
+                false
+            }
+            None => {
+                if byte == b'"' || byte == b'\'' {
+                    quote = Some(byte);
+                }
+                byte == b'>'
+            }
+        }) else {
+            return false;
+        };
+        let tag = &rest[..=end];
+        rest = &rest[end + 1..];
+        if tag.starts_with(b"</") {
+            depth = depth.saturating_sub(1);
+        } else if tag.starts_with(b"<!") {
+            if tag[1..].contains(&b'<') {
+                return true;
+            }
+        } else {
+            depth += 1;
+            if depth > MAX_SVG_DEPTH {
+                return true;
+            }
+            if tag.ends_with(b"/>") {
+                depth -= 1;
+            }
+        }
+    }
+    false
 }
 
 /// Loads image files on one background thread. `done` runs on that thread

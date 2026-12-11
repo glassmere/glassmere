@@ -117,6 +117,67 @@ fn an_svg_file_over_16_mib_is_an_error() {
     assert!(decode(&svg).is_err());
 }
 
+const SVG_OPEN: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4">"#;
+
+/// A root with `groups` nested `<g>` and a rect in the innermost: `groups + 2` levels.
+fn nested_svg(groups: usize) -> Vec<u8> {
+    format!(
+        r#"{SVG_OPEN}{}<rect width="1" height="1"/>{}</svg>"#,
+        "<g>".repeat(groups),
+        "</g>".repeat(groups)
+    )
+    .into_bytes()
+}
+
+#[test]
+fn an_svg_nested_32_levels_deep_decodes() {
+    assert!(decode(&nested_svg(30)).unwrap().vector().is_some());
+}
+
+// The XML parser recurses once per level, so 100000 used to overflow the stack and abort.
+#[test]
+fn an_svg_nested_over_32_levels_is_an_error() {
+    for groups in [31, 100_000] {
+        let error = decode(&nested_svg(groups)).unwrap_err().to_string();
+        assert!(
+            error.contains("nested at most 32 levels"),
+            "{groups}: {error}"
+        );
+    }
+}
+
+#[test]
+fn an_svg_cannot_hide_its_nesting_in_quotes_or_entities() {
+    // A `>` inside an attribute value does not end the tag.
+    let quoted = format!("{SVG_OPEN}{}", r#"<g a="/>">"#.repeat(100_000));
+    assert!(decode(quoted.as_bytes()).is_err());
+    // An entity is expanded in place, so what it holds counts at the place it is used.
+    let deep = format!("{}{}", "<g>".repeat(100_000), "</g>".repeat(100_000));
+    let entity = format!(r#"<!DOCTYPE svg [<!ENTITY deep "{deep}">]>{SVG_OPEN}&deep;</svg>"#);
+    assert!(decode(entity.as_bytes()).is_err());
+}
+
+#[test]
+fn markup_the_parser_skips_does_not_count_as_nesting() {
+    let open = "<g>".repeat(100);
+    let svg = format!(
+        r#"<?xml version="1.0"?><!DOCTYPE svg [<!ENTITY ns "http://www.w3.org/2000/svg">]>
+        <!-- {open} --><svg xmlns="&ns;" width="4" height="4"><style><![CDATA[ {open} ]]></style></svg>"#
+    );
+    assert!(decode(svg.as_bytes()).is_ok());
+}
+
+#[test]
+fn a_chain_of_use_elements_nested_over_the_limit_is_an_error() {
+    // Each hop is nested in the one before once the `<use>` is expanded.
+    let mut svg = format!(r#"{SVG_OPEN}<defs><rect id="u0" width="1" height="1"/>"#);
+    for hop in 1..=200 {
+        svg += &format!(r##"<g id="u{hop}"><use href="#u{}"/></g>"##, hop - 1);
+    }
+    svg += r##"</defs><use href="#u200"/></svg>"##;
+    assert!(decode(svg.as_bytes()).is_err());
+}
+
 #[test]
 fn an_svg_is_rasterized_up_to_16384_pixels_along_a_side() {
     let image = decode(SVG).unwrap();
@@ -167,6 +228,20 @@ fn the_loader_answers_the_files_after_one_that_panics_a_decoder() {
     assert!(error.to_string().contains("panics.svg"));
     assert_eq!(finished[1].0, good);
     assert!(finished[1].1.is_ok());
+    std::fs::remove_dir_all(&directory).unwrap();
+}
+
+#[test]
+fn the_loader_answers_an_svg_nested_100000_levels_deep() {
+    let directory = scratch_directory("deep");
+    let path = directory.join("deep.svg");
+    std::fs::write(&path, nested_svg(100_000)).unwrap();
+
+    let (woken, wakes) = channel();
+    let loader = Loader::new(move || woken.send(()).unwrap());
+    loader.request(path);
+    wakes.recv_timeout(Duration::from_secs(20)).unwrap();
+    assert!(loader.finished().next().unwrap().1.is_err());
     std::fs::remove_dir_all(&directory).unwrap();
 }
 
