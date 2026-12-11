@@ -670,7 +670,9 @@ impl TextDocument {
         self.replace_ranges(vec![(range, text.to_owned())])
     }
 
-    /// Replaces ascending, non-overlapping ranges as one undo step.
+    /// Replaces ascending, non-overlapping ranges as one undo step. The ranges
+    /// are not cursors: the selections collapse to one caret after the last
+    /// replacement.
     pub fn replace_ranges(&mut self, mut edits: Vec<(Range<usize>, String)>) -> bool {
         let len = self.len_chars();
         edits.retain(|(range, _)| range.start <= range.end && range.end <= len);
@@ -689,7 +691,14 @@ impl TextDocument {
         for (_, text) in &mut edits {
             *text = normalize(text);
         }
-        self.edit(edits, false)
+        let changed = self.edit(edits, false);
+        if let (true, Some(&caret)) = (changed, self.selections.last()) {
+            self.set_selection(caret.anchor, caret.cursor);
+            if let Some(last) = self.undo.back_mut() {
+                last.after.clone_from(&self.selections);
+            }
+        }
+        changed
     }
 
     /// Deletes the selection of each cursor, or, for a caret, the text back to

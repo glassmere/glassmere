@@ -53,6 +53,11 @@ fn record(index: u32) -> String {
     format!("{index:06} · {}", WORDS[index as usize % WORDS.len()])
 }
 
+/// `1 hit`, `2 hits`: the noun agrees with the number.
+fn hits(number: usize) -> String {
+    format!("{number} hit{}", if number == 1 { "" } else { "s" })
+}
+
 impl Search {
     /// Starts a search for the query, superseding the one running.
     fn start(&mut self, effects: &mut Effects<'_, Msg>) {
@@ -98,12 +103,12 @@ impl Search {
             "Nothing to search for".to_owned()
         } else if self.running {
             format!(
-                "Searching · {}% · {} hits",
+                "Searching · {}% · {}",
                 self.scanned * 100 / RECORDS,
-                self.hits.len()
+                hits(self.hits.len())
             )
         } else {
-            format!("{} hits", self.hits.len())
+            hits(self.hits.len())
         }
     }
 

@@ -1045,7 +1045,7 @@ impl App for Ide {
                 for file in &modified {
                     self.save(*file);
                 }
-                self.notice = format!("Saved {} files", modified.len());
+                self.notice = format!("Saved {}", plural(modified.len(), "file"));
                 effects.toast(Toast::success(self.notice.clone()));
             }
             Msg::Find { replace } => {
@@ -1335,6 +1335,16 @@ mod tests {
         assert!(!ide.buffers[&main].document.is_modified());
         assert!(ide.project[main].saved.starts_with("// note\nuse "));
         assert_eq!(ide.notice, "Saved src/main.rs");
+    }
+
+    #[test]
+    fn save_all_counts_the_files_it_saved() {
+        let mut harness = ide();
+        type_into_main(&mut harness, "// note\n");
+        harness.send(Msg::SaveAll);
+        assert_eq!(harness.state().notice, "Saved 1 file");
+        harness.send(Msg::SaveAll);
+        assert_eq!(harness.state().notice, "Saved 0 files");
     }
 
     #[test]
