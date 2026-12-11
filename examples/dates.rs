@@ -63,6 +63,25 @@ fn set_locale(effects: &mut Effects<'_, Msg>, locale: &str) {
     );
 }
 
+/// A row that starts a new line when the window is too narrow for the next child.
+fn wrapping(gap: f32) -> Style {
+    Style::default()
+        .width(Length::Percent(1.0))
+        .gap(gap)
+        .wrap_items(true)
+}
+
+/// The default date field, which a window narrower than its 280 px may shrink.
+fn field() -> Style {
+    Style {
+        width: Length::Px(280.0),
+        height: Length::Px(44.0),
+        padding: 10.0,
+        max_width: Length::Percent(1.0),
+        ..Style::button()
+    }
+}
+
 impl App for Dates {
     type Message = Msg;
 
@@ -93,17 +112,26 @@ impl App for Dates {
     }
 
     fn view(&self, ui: &mut Ui<'_, Msg>) {
+        // The calendar is 296 px wide, more than a phone-sized window has
+        // left after the usual margins, so there the margins are slimmer.
+        let padding = if ui.window_size().width < 400.0 {
+            12.0
+        } else {
+            28.0
+        };
         let page = Style {
-            padding: 28.0,
+            padding,
             gap: 16.0,
             width: Length::Percent(1.0),
+            height: Length::Percent(1.0),
             ..Style::default()
         };
         let heading = Style {
             font_size: Some(26.0),
             ..Style::default()
         };
-        ui.column(page, |ui| {
+        // A scroll view, so that a window smaller than the page can reach all of it.
+        ui.scroll(page, |ui| {
             ui.label(Label::new("Dates").style(heading));
             ui.label(
                 Label::new(
@@ -115,11 +143,12 @@ impl App for Dates {
                 )
                 .style(
                     Style::default()
-                        .width(Length::Px(640.0))
+                        .width(Length::Percent(1.0))
+                        .max_width(Length::Px(640.0))
                         .wrap(TextWrap::Word),
                 ),
             );
-            ui.row(Style::default().gap(8.0), |ui| {
+            ui.row(wrapping(8.0), |ui| {
                 for (locale, label) in [("en", "English"), ("cs-CZ", "Čeština"), ("de", "Deutsch")]
                 {
                     ui.keyed(locale, |ui| {
@@ -133,7 +162,7 @@ impl App for Dates {
                     ui.button(Button::new("Light").on_click(Msg::Light(true)))
                 });
             });
-            ui.row(Style::default().gap(40.0), |ui| {
+            ui.row(wrapping(40.0).row_gap(16.0), |ui| {
                 ui.column(Style::default().gap(8.0), |ui| {
                     ui.label("Appointment");
                     ui.calendar(
@@ -149,6 +178,7 @@ impl App for Dates {
                     ui.label("Departure");
                     ui.date_picker(
                         DatePicker::new("Departure date")
+                            .style(field())
                             .min(FIRST)
                             .max(LAST)
                             .first_weekday(Weekday::Sunday)
@@ -168,6 +198,7 @@ impl App for Dates {
                     ui.label("Return");
                     ui.date_input(
                         DatePicker::new("Return date")
+                            .style(field())
                             .min(self.departure.unwrap_or(FIRST))
                             .max(LAST)
                             .today(TODAY)
@@ -189,6 +220,9 @@ impl App for Dates {
     }
 }
 
+/// The window the example opens in.
+const SIZE: Size = Size::new(760.0, 640.0);
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let smoke = std::env::args().any(|arg| arg == "--smoke");
     // `--rtl` mirrors the window as a right-to-left locale would.
@@ -200,7 +234,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     run(
         AppOptions {
             title: "Glassmere / Dates".into(),
-            size: Size::new(760.0, 640.0),
+            size: SIZE,
             frame_limit: smoke.then_some(3),
             direction,
             ..AppOptions::default()
@@ -216,14 +250,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[cfg(test)]
+#[path = "support/small_window.rs"]
+mod small_window;
+
+#[cfg(test)]
 mod tests {
     use super::*;
+    use crate::small_window::{SMALL, assert_page_reachable, page_scroll};
     use glassmere::Key;
     use glassmere_testing::Harness;
 
-    fn dates() -> Harness<Dates> {
+    fn dates(size: Size) -> Harness<Dates> {
         Harness::app(
-            Size::new(760.0, 640.0),
+            size,
             Dates {
                 appointment: Date::new(2026, 9, 21),
                 departure: Date::new(2026, 9, 21),
@@ -244,7 +283,7 @@ mod tests {
 
     #[test]
     fn it_starts_in_english_so_choosing_english_changes_nothing() {
-        let mut harness = dates();
+        let mut harness = dates(SIZE);
         let at_start = departure(&harness);
         // The long form of the English locale with `icu`, `2026-09-21` without.
         let english = if cfg!(feature = "icu") {
@@ -260,7 +299,7 @@ mod tests {
 
     #[test]
     fn a_return_date_before_the_departure_stays_flagged_until_focus_leaves() {
-        let mut harness = dates();
+        let mut harness = dates(SIZE);
         let field = harness.by_label("Return date");
         harness.focus(field);
         // Before the departure, which is the 21st.
@@ -274,5 +313,15 @@ mod tests {
         let node = harness.context().node(field).unwrap();
         assert!(!node.invalid);
         assert_eq!(node.value.as_deref(), Some(""));
+    }
+
+    #[test]
+    fn the_default_window_shows_the_whole_page() {
+        assert_eq!(page_scroll(&dates(SIZE)).maximum, 0.0);
+    }
+
+    #[test]
+    fn a_small_window_scrolls_to_the_form() {
+        assert_page_reachable(&mut dates(SMALL), SMALL);
     }
 }

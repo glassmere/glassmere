@@ -201,11 +201,13 @@ impl App for Paths {
     fn update(&mut self, _: (), _: &mut Effects<'_, ()>) {}
 
     fn view(&self, ui: &mut Ui<'_, ()>) {
-        ui.column(
+        // A scroll view, so that a window shorter than the sampler can reach all of it.
+        ui.scroll(
             Style {
                 padding: 24.0,
                 gap: 12.0,
                 width: Length::Percent(1.0),
+                height: Length::Percent(1.0),
                 ..Style::default()
             },
             |ui| {
@@ -238,8 +240,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[cfg(test)]
+#[path = "support/small_window.rs"]
+mod small_window;
+
+#[cfg(test)]
 mod tests {
     use super::*;
+    use crate::small_window::{SMALL, assert_page_reachable, page_scroll};
     use glassmere_testing::Harness;
 
     #[test]
@@ -250,5 +257,16 @@ mod tests {
         assert!(title.x + title.width <= 340.0 - 24.0, "{title:?}");
         // One line of these metrics is 22.4 px.
         assert!(title.height > 30.0, "it takes a second line: {title:?}");
+    }
+
+    #[test]
+    fn the_default_window_shows_the_whole_page() {
+        let harness = Harness::app(Size::new(340.0, 460.0), Paths);
+        assert_eq!(page_scroll(&harness).maximum, 0.0);
+    }
+
+    #[test]
+    fn a_small_window_scrolls_to_the_sampler() {
+        assert_page_reachable(&mut Harness::app(SMALL, Paths), SMALL);
     }
 }

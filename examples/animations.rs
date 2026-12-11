@@ -54,7 +54,12 @@ impl App for Animations {
 
     fn view(&self, ui: &mut Ui<'_, Msg>) {
         let theme = ui.theme().clone();
-        let heading = Style::default().font_weight(700).font_size(18.0);
+        // Wrapped, so that a narrow window does not make the page scroll sideways.
+        let heading = Style::default()
+            .font_weight(700)
+            .font_size(18.0)
+            .wrap(TextWrap::Word)
+            .width(Length::Percent(1.0));
         let muted = Style::default()
             .font_size(13.0)
             .foreground(theme.text_muted)
@@ -65,7 +70,8 @@ impl App for Animations {
             .height(Length::Percent(1.0))
             .padding(24.0)
             .gap(14.0);
-        ui.column(page, |ui| {
+        // A scroll view, so that a window smaller than the page can reach all of it.
+        ui.scroll(page, |ui| {
             state_transitions(ui, &theme, &heading, &muted);
 
             keyframes_and_static_layers(ui, &theme, &heading);
@@ -85,16 +91,22 @@ impl Animations {
         muted: &Style,
     ) {
         ui.label(Label::new("Enter, exit and layout").style(heading.clone()));
-        ui.row(Style::default().gap(8.0), |ui| {
-            ui.button(Button::new("Add toast").on_click(Msg::AddToast));
-            ui.button(Button::new("Remove first").on_click(Msg::RemoveFirst));
-            ui.button(Button::new("Rotate order").on_click(Msg::RotateOrder));
-            ui.button(
-                Button::new(if self.expanded { "Collapse" } else { "Expand" })
-                    .on_click(Msg::ToggleExpanded),
-            );
-            ui.button(Button::new("Open dialog").on_click(Msg::OpenDialog));
-        });
+        ui.row(
+            Style::default()
+                .gap(8.0)
+                .width(Length::Percent(1.0))
+                .wrap_items(true),
+            |ui| {
+                ui.button(Button::new("Add toast").on_click(Msg::AddToast));
+                ui.button(Button::new("Remove first").on_click(Msg::RemoveFirst));
+                ui.button(Button::new("Rotate order").on_click(Msg::RotateOrder));
+                ui.button(
+                    Button::new(if self.expanded { "Collapse" } else { "Expand" })
+                        .on_click(Msg::ToggleExpanded),
+                );
+                ui.button(Button::new("Open dialog").on_click(Msg::OpenDialog));
+            },
+        );
         if self.expanded {
             ui.label(
                 Label::new(
@@ -116,7 +128,8 @@ impl Animations {
                         .padding(10.0)
                         .gap(12.0)
                         .radius(8.0)
-                        .width(Length::Px(360.0))
+                        .width(Length::Percent(1.0))
+                        .max_width(Length::Px(360.0))
                         .background(theme.surface)
                         .align_items(Align::Center)
                         .layout_transition(Transition::new(220).easing(Easing::EaseInOut))
@@ -167,52 +180,59 @@ fn state_transitions(ui: &mut Ui<'_, Msg>, theme: &Theme, heading: &Style, muted
         .style(muted.clone()),
     );
     // Ancestors clip to their bounds, so rows leave room for transformed pixels.
-    ui.row(Style::default().gap(12.0).padding(8.0), |ui| {
-        let ease = Transition::new(160);
-        ui.button(
-            Button::new("Colour").style(
-                // The window colour is the one that reads on the accent in
-                // both themes; the rose of the hover needs dark text in both.
-                Style::button()
-                    .background(theme.accent)
-                    .foreground(theme.window)
-                    .transition(ease)
-                    .on_hover(Paint {
-                        background: Some(Color(232, 93, 117, 255)),
-                        foreground: Some(Color(15, 23, 34, 255)),
-                        ..Paint::default()
-                    }),
-            ),
-        );
-        ui.button(
-            Button::new("Lift").style(
-                Style::button()
-                    .transition(ease)
-                    .on_hover(Paint::transform(Transform {
-                        translate: (0.0, -3.0),
-                        scale: (1.06, 1.06),
-                        rotate: 0.0,
-                    }))
-                    .on_pressed(Paint::transform(Transform::scale(0.94))),
-            ),
-        );
-        ui.button(
-            Button::new("Fade").style(
-                Style::button()
-                    .transition(Transition::new(300).easing(Easing::EaseInOut))
-                    .on_hover(Paint::opacity(0.35)),
-            ),
-        );
-        ui.button(
-            Button::new("Tilt").style(
-                Style::button()
-                    .transition(
-                        Transition::new(260).easing(Easing::CubicBezier(0.3, 1.8, 0.6, 1.0)),
-                    )
-                    .on_hover(Paint::transform(Transform::rotate(-6.0))),
-            ),
-        );
-    });
+    ui.row(
+        Style::default()
+            .gap(12.0)
+            .padding(8.0)
+            .width(Length::Percent(1.0))
+            .wrap_items(true),
+        |ui| {
+            let ease = Transition::new(160);
+            ui.button(
+                Button::new("Colour").style(
+                    // The window colour is the one that reads on the accent in
+                    // both themes; the rose of the hover needs dark text in both.
+                    Style::button()
+                        .background(theme.accent)
+                        .foreground(theme.window)
+                        .transition(ease)
+                        .on_hover(Paint {
+                            background: Some(Color(232, 93, 117, 255)),
+                            foreground: Some(Color(15, 23, 34, 255)),
+                            ..Paint::default()
+                        }),
+                ),
+            );
+            ui.button(
+                Button::new("Lift").style(
+                    Style::button()
+                        .transition(ease)
+                        .on_hover(Paint::transform(Transform {
+                            translate: (0.0, -3.0),
+                            scale: (1.06, 1.06),
+                            rotate: 0.0,
+                        }))
+                        .on_pressed(Paint::transform(Transform::scale(0.94))),
+                ),
+            );
+            ui.button(
+                Button::new("Fade").style(
+                    Style::button()
+                        .transition(Transition::new(300).easing(Easing::EaseInOut))
+                        .on_hover(Paint::opacity(0.35)),
+                ),
+            );
+            ui.button(
+                Button::new("Tilt").style(
+                    Style::button()
+                        .transition(
+                            Transition::new(260).easing(Easing::CubicBezier(0.3, 1.8, 0.6, 1.0)),
+                        )
+                        .on_hover(Paint::transform(Transform::rotate(-6.0))),
+                ),
+            );
+        },
+    );
 }
 
 fn keyframes_and_static_layers(ui: &mut Ui<'_, Msg>, theme: &Theme, heading: &Style) {
@@ -221,7 +241,9 @@ fn keyframes_and_static_layers(ui: &mut Ui<'_, Msg>, theme: &Theme, heading: &St
         Style::default()
             .gap(24.0)
             .padding(16.0)
-            .align_items(Align::Center),
+            .align_items(Align::Center)
+            .width(Length::Percent(1.0))
+            .wrap_items(true),
         |ui| {
             let tile = Style::default()
                 .width(Length::Px(44.0))
@@ -265,16 +287,23 @@ fn keyframes_and_static_layers(ui: &mut Ui<'_, Msg>, theme: &Theme, heading: &St
                 Style::default()
                     .padding(12.0)
                     .radius(8.0)
+                    .max_width(Length::Percent(1.0))
                     .background(theme.surface)
                     .opacity(0.8)
                     .transform(Transform::rotate(-4.0)),
                 |ui| {
-                    ui.label("Rotated group at 80% opacity");
+                    ui.label(
+                        Label::new("Rotated group at 80% opacity")
+                            .style(Style::default().wrap(TextWrap::Word)),
+                    );
                 },
             );
         },
     );
 }
+
+/// The window the example opens in.
+const SIZE: Size = Size::new(900.0, 760.0);
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let smoke = std::env::args().any(|arg| arg == "--smoke");
@@ -287,7 +316,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     run(
         AppOptions {
             title: "Glassmere / Animations".into(),
-            size: Size::new(900.0, 760.0),
+            size: SIZE,
             frame_limit: smoke.then_some(3),
             reduced_motion,
             ..AppOptions::default()
@@ -300,4 +329,38 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+#[path = "support/small_window.rs"]
+mod small_window;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::small_window::{SMALL, assert_page_reachable, page_scroll};
+    use glassmere_testing::Harness;
+
+    /// Everything the page can show: the details block and three toasts.
+    fn open(size: Size) -> Harness<Animations> {
+        Harness::app(
+            size,
+            Animations {
+                toasts: vec![1, 2, 3],
+                next_toast: 4,
+                dialog: false,
+                expanded: true,
+            },
+        )
+    }
+
+    #[test]
+    fn the_default_window_shows_the_whole_page() {
+        assert_eq!(page_scroll(&open(SIZE)).maximum, 0.0);
+    }
+
+    #[test]
+    fn a_small_window_scrolls_to_the_toasts_and_keeps_the_buttons_inside() {
+        assert_page_reachable(&mut open(SMALL), SMALL);
+    }
 }
