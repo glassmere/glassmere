@@ -67,6 +67,9 @@ pub(crate) enum Surfaces {
         queue: wgpu::Queue,
         surface: wgpu::Surface<'static>,
         config: wgpu::SurfaceConfiguration,
+        /// Whether wgpu took `config` the last time it was given. A surface
+        /// it refused cannot be drawn to: the window is lost.
+        configured: bool,
         /// Raised by the device when it is lost; shared by the windows that
         /// share the device.
         lost: Arc<AtomicBool>,
@@ -294,7 +297,9 @@ impl WindowState {
             .ok_or_else(|| RunError::Graphics("No sRGB surface format".into()))?;
         config.present_mode = options.present_mode.among(&capabilities.present_modes);
         config.desired_maximum_frame_latency = options.maximum_frame_latency.max(1);
-        surface.configure(&device, &config);
+        // A surface this adapter cannot present to fails the backend, so the
+        // next one, and at last the CPU renderer, is tried.
+        graphics::configure(&surface, &device, &config).map_err(RunError::Graphics)?;
         startup_stage("presentation_buffers");
         diagnostics::checkpoint("presentation_buffers", Some(&device));
         let renderer = Renderer::new(&device, &queue, config.format);
@@ -308,6 +313,7 @@ impl WindowState {
                 queue,
                 surface,
                 config,
+                configured: true,
                 lost,
             },
             renderer: Rc::new(RefCell::new(SharedRenderer {
@@ -336,13 +342,17 @@ impl WindowState {
                 device,
                 surface,
                 config,
+                configured,
                 ..
             } => {
                 [config.width, config.height] = graphics::surface_extent(
                     [size.width, size.height],
                     device.limits().max_texture_dimension_2d,
                 );
-                surface.configure(device, config);
+                // The next frame finds a refused surface lost and recovers.
+                *configured = graphics::configure(surface, device, config)
+                    .inspect_err(|error| tracing::warn!("{error}"))
+                    .is_ok();
             }
             // A software surface is sized by the frame that is about to use it.
             Surfaces::Cpu { size, .. } => *size = [0; 2],
@@ -367,9 +377,11 @@ impl WindowState {
         }
     }
 
-    /// Whether the device has been lost, or has run out of memory.
+    /// Whether the device has been lost, or has run out of memory, or the
+    /// window's surface was refused.
     pub(crate) fn gpu_lost(&self) -> bool {
-        matches!(&self.surfaces, Surfaces::Gpu { lost, .. } if lost.load(Ordering::Acquire))
+        matches!(&self.surfaces, Surfaces::Gpu { lost, configured, .. }
+            if !configured || lost.load(Ordering::Acquire))
     }
 
     /// Makes this window's graphics again after `present_gpu` found them lost:
