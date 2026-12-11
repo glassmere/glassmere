@@ -15,8 +15,8 @@
 #![expect(clippy::print_stdout, reason = "an example reports on standard output")]
 use glassmere::{
     App, AppBar, AppOptions, Color, Command, Effects, FileRequest, Image, Label, Length, Menu,
-    MenuEntry, Notification, Shortcut, Size, Style, TextWrap, Toast, Tray, Ui, WindowCommand,
-    WindowId, run,
+    MenuButton, MenuEntry, Notification, Shortcut, Size, Style, TextWrap, Toast, Tray, Ui,
+    WindowCommand, WindowId, run,
 };
 use std::path::PathBuf;
 
@@ -280,8 +280,15 @@ impl Platform {
             // A `Menu` is not only a bar: a button can drop one down, and
             // a right click, the menu key or a long press can open one
             // where the pointer is. Submenus nest in both, and choosing a
-            // command activates the same commands as below.
-            ui.command_menu("Menu", &more(self.saved));
+            // command activates the same commands as below. The button is
+            // as wide as its label, like the buttons under it, over a popup
+            // with room for the items and their shortcuts.
+            ui.command_menu_with(
+                MenuButton::new("Menu")
+                    .style(Style::button())
+                    .popup_width(Length::Px(220.0)),
+                &more(self.saved),
+            );
             ui.command_context_menu(
                 &more(self.saved),
                 Style::default()
