@@ -657,15 +657,192 @@ impl Edges {
     }
 }
 
+/// The rings with a point added wherever one of their edges crosses
+/// another, so that along each edge between two points the shape stays on
+/// the same sides of it; `None` when no edge crosses another.
+fn split_at_crossings(rings: &[Vec<Point>]) -> Option<Vec<Vec<Point>>> {
+    // The common shapes, a circle or a rounded rectangle, need no search.
+    if let [ring] = rings
+        && convex(ring)
+    {
+        return None;
+    }
+    // Swept along x, so that each edge is only tried against those its
+    // span overlaps: a long row of dashes is not every edge against every other.
+    let mut spans: Vec<(f32, f32, Point, Point, usize)> = rings
+        .iter()
+        .flat_map(|ring| (0..ring.len()).map(|index| (ring[index], ring[(index + 1) % ring.len()])))
+        .enumerate()
+        .map(|(index, (a, b))| (a.x.min(b.x), a.x.max(b.x), a, b, index))
+        .collect();
+    spans.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+    let mut cuts: Vec<(usize, f32)> = Vec::new();
+    for (place, &(_, right, a, b, first)) in spans.iter().enumerate() {
+        let (top, bottom) = (a.y.min(b.y), a.y.max(b.y));
+        for &(left, _, c, d, second) in &spans[place + 1..] {
+            if left > right {
+                break;
+            }
+            // Edges that meet end to end do not cross.
+            if c.y.max(d.y) < top || c.y.min(d.y) > bottom || a == d || b == c || a == c || b == d {
+                continue;
+            }
+            if let Some(t) = crossing(a, b, c, d) {
+                cuts.push((first, t));
+            }
+            if let Some(t) = crossing(c, d, a, b) {
+                cuts.push((second, t));
+            }
+        }
+    }
+    if cuts.is_empty() {
+        return None;
+    }
+    cuts.sort_unstable_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    let mut cuts = cuts.into_iter().peekable();
+    let mut edge = 0;
+    Some(
+        rings
+            .iter()
+            .map(|ring| {
+                let mut out = Vec::with_capacity(ring.len());
+                for (index, &a) in ring.iter().enumerate() {
+                    let b = ring[(index + 1) % ring.len()];
+                    out.push(a);
+                    while let Some((_, t)) = cuts.next_if(|cut| cut.0 == edge) {
+                        let point = along(a, sub(b, a), t);
+                        if out.last() != Some(&point) && point != b {
+                            out.push(point);
+                        }
+                    }
+                    edge += 1;
+                }
+                out
+            })
+            .collect(),
+    )
+}
+
+/// Whether the ring turns one way only and goes round once, which no ring
+/// whose edges cross does: along it, x and y each change direction twice.
+fn convex(ring: &[Point]) -> bool {
+    let count = ring.len();
+    let (mut turn, mut across, mut down) = (0.0f32, 0, 0);
+    let (mut last_dx, mut last_dy) = (0.0f32, 0.0f32);
+    // Twice round, counting on the second: the first finds the directions
+    // the last edges left.
+    for index in 0..2 * count {
+        let (a, b, c) = (
+            ring[index % count],
+            ring[(index + 1) % count],
+            ring[(index + 2) % count],
+        );
+        let (ab, bc) = (sub(b, a), sub(c, b));
+        let cross = ab.x * bc.y - ab.y * bc.x;
+        if cross * turn < 0.0 {
+            return false;
+        }
+        if cross != 0.0 {
+            turn = cross;
+        }
+        let counting = index >= count;
+        if ab.x != 0.0 {
+            across += usize::from(counting && ab.x * last_dx < 0.0);
+            last_dx = ab.x;
+        }
+        if ab.y != 0.0 {
+            down += usize::from(counting && ab.y * last_dy < 0.0);
+            last_dy = ab.y;
+        }
+    }
+    across <= 2 && down <= 2
+}
+
+/// How far along `a` to `b` the segment `c` to `d` crosses it, if it does
+/// somewhere between the ends of the first and on or between those of the
+/// second.
+fn crossing(a: Point, b: Point, c: Point, d: Point) -> Option<f32> {
+    let (ab, cd, ac) = (sub(b, a), sub(d, c), sub(c, a));
+    let denominator = ab.x * cd.y - ab.y * cd.x;
+    if denominator == 0.0 {
+        return None;
+    }
+    let t = (ac.x * cd.y - ac.y * cd.x) / denominator;
+    let u = (ac.x * ab.y - ac.y * ab.x) / denominator;
+    (t > 0.0 && t < 1.0 && (0.0..=1.0).contains(&u)).then_some(t)
+}
+
+/// The inner and outer fringe corners of where each edge of `ring` starts
+/// and ends, half a pixel either side of the outline, given the side of each
+/// edge its outside is on.
+fn offsets(
+    ring: &[Point],
+    sides: &[f32],
+    half: f32,
+    starts: &mut Vec<(Point, Point)>,
+    ends: &mut Vec<(Point, Point)>,
+) {
+    let count = ring.len();
+    starts.clear();
+    ends.clear();
+    for (index, point) in ring.iter().enumerate() {
+        let before = (index + count - 1) % count;
+        let (incoming, outgoing) = (
+            left(ring[before], *point),
+            left(*point, ring[(index + 1) % count]),
+        );
+        let sum = Point {
+            x: incoming.x + outgoing.x,
+            y: incoming.y + outgoing.y,
+        };
+        let cosine = incoming.x * outgoing.x + incoming.y * outgoing.y;
+        // Half a pixel from both edges, limited at sharp corners.
+        let reach = half / (1.0 + cosine).max(0.25);
+        // Where an edge crosses another the outside can change sides:
+        // each part then ends offset its own way, along its own normal.
+        if sides[before] * sides[index] < 0.0 {
+            ends.push((
+                along(*point, incoming, -half * sides[before]),
+                along(*point, incoming, half * sides[before]),
+            ));
+            starts.push((
+                along(*point, outgoing, -half * sides[index]),
+                along(*point, outgoing, half * sides[index]),
+            ));
+            continue;
+        }
+        let side = if sides[before] == sides[index] {
+            sides[index]
+        } else {
+            sides[before] + sides[index]
+        };
+        let shared = (
+            along(*point, sum, -reach * side),
+            along(*point, sum, reach * side),
+        );
+        ends.push(shared);
+        starts.push(shared);
+    }
+    // Each edge runs from its start at its first point to its end at
+    // the next, where the end of an edge is listed with that point.
+    ends.rotate_left(1);
+}
+
 /// Fills closed rings by `rule`. Each edge with the shape on one
 /// side only gets the fringe on the other.
 fn fill_rings(rings: &[Vec<Point>], rule: FillRule, pixel: f32, out: &mut Vec<Corner>) {
     let half = pixel / 2.0;
+    // An edge that crosses another has the shape on different sides of it
+    // before and after, so each part is fringed on its own.
+    let split = split_at_crossings(rings);
+    let rings = split.as_deref().unwrap_or(rings);
     let edges = Edges::new(rings);
     let mut inner_path = LyonPath::builder();
     let mut sides = Vec::new();
-    let mut inner = Vec::new();
-    let mut outer = Vec::new();
+    // The offset fill and fringe corners, inside and outside, of where
+    // each edge starts and ends.
+    let mut starts = Vec::new();
+    let mut ends = Vec::new();
     let mut fringe = Vec::new();
     for ring in rings.iter().filter(|ring| ring.len() >= 3) {
         let count = ring.len();
@@ -686,46 +863,28 @@ fn fill_rings(rings: &[Vec<Point>], rule: FillRule, pixel: f32, out: &mut Vec<Co
                 _ => 0.0,
             }
         }));
-        inner.clear();
-        outer.clear();
-        for (index, point) in ring.iter().enumerate() {
-            let before = (index + count - 1) % count;
-            let (incoming, outgoing) = (
-                left(ring[before], *point),
-                left(*point, ring[(index + 1) % count]),
-            );
-            let sum = Point {
-                x: incoming.x + outgoing.x,
-                y: incoming.y + outgoing.y,
-            };
-            let cosine = incoming.x * outgoing.x + incoming.y * outgoing.y;
-            // Half a pixel from both edges, limited at sharp corners.
-            let reach = half / (1.0 + cosine).max(0.25);
-            let side = if sides[before] == sides[index] {
-                sides[index]
-            } else {
-                sides[before] + sides[index]
-            };
-            inner.push(along(*point, sum, -reach * side));
-            outer.push(along(*point, sum, reach * side));
-        }
-        inner_path.begin(math::point(inner[0].x, inner[0].y));
-        for point in &inner[1..] {
-            inner_path.line_to(math::point(point.x, point.y));
+        offsets(ring, &sides, half, &mut starts, &mut ends);
+        inner_path.begin(math::point(starts[0].0.x, starts[0].0.y));
+        for at in 0..count {
+            let (end, next) = (ends[at].0, starts[(at + 1) % count].0);
+            inner_path.line_to(math::point(end.x, end.y));
+            if next != end {
+                inner_path.line_to(math::point(next.x, next.y));
+            }
         }
         inner_path.end(true);
         for at in 0..count {
             if sides[at] == 0.0 {
                 continue;
             }
-            let next = (at + 1) % count;
+            let ((inner, outer), (inner_end, outer_end)) = (starts[at], ends[at]);
             fringe.extend([
-                (inner[at], 1.0),
-                (outer[at], 0.0),
-                (outer[next], 0.0),
-                (inner[at], 1.0),
-                (outer[next], 0.0),
-                (inner[next], 1.0),
+                (inner, 1.0),
+                (outer, 0.0),
+                (outer_end, 0.0),
+                (inner, 1.0),
+                (outer_end, 0.0),
+                (inner_end, 1.0),
             ]);
         }
     }
