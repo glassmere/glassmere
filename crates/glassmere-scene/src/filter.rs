@@ -198,3 +198,217 @@ fn sum_taps<T: Srgb, const ACROSS: usize, const DOWN: usize>(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Tables of the real conversions, and a premultiplication that is easy to
+    /// check by hand: the channel scaled by the alpha.
+    struct Tables {
+        decode: [u16; 256],
+        encode: [u8; 4096],
+    }
+
+    impl Tables {
+        fn new() -> Self {
+            Self {
+                decode: decode_table(),
+                encode: encode_table(),
+            }
+        }
+    }
+
+    impl Srgb for Tables {
+        fn decode(&self) -> &[u16; 256] {
+            &self.decode
+        }
+
+        fn encode(&self) -> &[u8; 4096] {
+            &self.encode
+        }
+
+        fn premultiplied(&self, channel: u8, alpha: u8) -> u8 {
+            (u32::from(channel) * u32::from(alpha) / 255) as u8
+        }
+    }
+
+    #[test]
+    fn a_side_is_halved_while_it_still_covers_what_is_drawn() {
+        // Rounding up each time, stopping before the result is under `drawn`.
+        assert_eq!(halved_side(100, 30.0), 50);
+        assert_eq!(halved_side(100, 25.0), 25);
+        assert_eq!(halved_side(100, 25.5), 50);
+        assert_eq!(halved_side(7, 3.0), 4);
+        assert_eq!(halved_side(5, 1.0), 1);
+        // Never below one, however little is drawn.
+        assert_eq!(halved_side(1, 0.0), 1);
+        assert_eq!(halved_side(1000, 0.0), 1);
+        // Drawn at least as large: nothing to halve.
+        assert_eq!(halved_side(10, 10.0), 10);
+        assert_eq!(halved_side(10, 100.0), 10);
+        // Nothing is known about a drawn size that is not a number.
+        assert_eq!(halved_side(100, f32::NAN), 100);
+    }
+
+    #[test]
+    fn a_linear_light_is_encoded_to_the_byte_of_its_srgb() {
+        assert_eq!(encoded(0.0), 0);
+        assert_eq!(encoded(1.0), 255);
+        // Half the light is a lot brighter than half the byte.
+        assert_eq!(encoded(0.5), 188);
+        // Both sides of the knee of the curve: the linear part and the power.
+        assert_eq!(encoded(0.003_130_8), 10);
+        assert_eq!(encoded(0.003_2), 11);
+        assert_eq!(encoded(0.2), 124);
+        // Out of range stays in the byte.
+        assert_eq!(encoded(-1.0), 0);
+        assert_eq!(encoded(4.0), 255);
+        assert_eq!(encoded(f32::NAN), 0);
+    }
+
+    #[test]
+    fn the_tables_decode_and_encode_every_byte_and_light() {
+        let (decode, encode) = (decode_table(), encode_table());
+        assert_eq!((decode[0], decode[255]), (0, 4095));
+        assert_eq!((encode[0], encode[4095]), (0, 255));
+        // 128 is 21.6% of the light.
+        assert_eq!(decode[128], 884);
+        assert!(decode.windows(2).all(|pair| pair[0] < pair[1]));
+        assert!(encode.windows(2).all(|pair| pair[0] <= pair[1]));
+        // 12 bits tell all 256 bytes apart: decoding and encoding loses nothing.
+        for byte in 0..=255u8 {
+            assert_eq!(encode[usize::from(decode[usize::from(byte)])], byte);
+        }
+    }
+
+    #[test]
+    fn a_conversion_is_worked_out_once_for_each_channel_and_alpha() {
+        let (tables, mut premultiply) = (Tables::new(), Premultiply::new());
+        assert_eq!(premultiply.convert(200, 128, &tables), 100);
+        assert_eq!(premultiply.evaluated, 1);
+        assert_eq!(premultiply.convert(200, 128, &tables), 100);
+        assert_eq!(premultiply.evaluated, 1);
+        // The other way round is another conversion, not the same slot.
+        assert_eq!(premultiply.convert(128, 200, &tables), 100);
+        assert_eq!(premultiply.convert(100, 200, &tables), 78);
+        assert_eq!(premultiply.convert(200, 100, &tables), 78);
+        assert_eq!(premultiply.evaluated, 4);
+        // A result of 0 is a result, not a slot still to work out.
+        assert_eq!(premultiply.convert(0, 77, &tables), 0);
+        assert_eq!(premultiply.convert(0, 77, &tables), 0);
+        assert_eq!(premultiply.evaluated, 5);
+        // The largest channel and alpha are in range of the table.
+        assert_eq!(premultiply.convert(255, 254, &tables), 254);
+        assert_eq!(premultiply.convert(255, 1, &tables), 1);
+        assert_eq!(premultiply.evaluated, 7);
+    }
+
+    /// `halve` into a buffer of the size it comes to.
+    fn halved(
+        src: &[u8],
+        (width, height): (u32, u32),
+        axes: [bool; 2],
+        premultiply: Option<&mut Premultiply>,
+    ) -> Vec<u8> {
+        let columns = if axes[0] { width.div_ceil(2) } else { width };
+        let rows = if axes[1] { height.div_ceil(2) } else { height };
+        let mut out = vec![0xEE; (columns * rows * 4) as usize];
+        halve(
+            src,
+            width,
+            height,
+            axes,
+            premultiply,
+            &Tables::new(),
+            &mut out,
+        );
+        out
+    }
+
+    const BLACK: [u8; 4] = [0, 0, 0, 255];
+    const WHITE: [u8; 4] = [255, 255, 255, 255];
+    const RED: [u8; 4] = [255, 0, 0, 255];
+    const CLEAR: [u8; 4] = [0, 0, 0, 0];
+
+    fn texels(texels: &[[u8; 4]]) -> Vec<u8> {
+        texels.concat()
+    }
+
+    #[test]
+    fn halving_averages_light_and_not_the_bytes() {
+        // Black and white, half each: half the light, which is byte 188.
+        let src = texels(&[BLACK, WHITE, WHITE, BLACK]);
+        assert_eq!(
+            halved(&src, (2, 2), [true, true], None),
+            [188, 188, 188, 255]
+        );
+        // The alpha is not light: it is the plain mean, rounded to nearest.
+        let src = texels(&[WHITE, CLEAR, CLEAR, CLEAR]);
+        assert_eq!(halved(&src, (2, 2), [true, true], None)[3], 64);
+        let src = texels(&[WHITE, WHITE, WHITE, CLEAR]);
+        assert_eq!(halved(&src, (2, 2), [true, true], None)[3], 191);
+    }
+
+    #[test]
+    fn halving_one_axis_leaves_the_other_alone() {
+        // Two columns by two rows: red, white / black, white.
+        let src = texels(&[RED, WHITE, BLACK, WHITE]);
+        assert_eq!(
+            halved(&src, (2, 2), [true, false], None),
+            texels(&[[255, 188, 188, 255], [188, 188, 188, 255]]),
+            "across: one texel to a row"
+        );
+        assert_eq!(
+            halved(&src, (2, 2), [false, true], None),
+            texels(&[[188, 0, 0, 255], [255, 255, 255, 255]]),
+            "down: one texel to a column"
+        );
+        assert_eq!(
+            halved(&src, (2, 2), [false, false], None),
+            src,
+            "neither: the same texels"
+        );
+    }
+
+    #[test]
+    fn an_odd_side_repeats_its_last_texel() {
+        let src = texels(&[BLACK, WHITE, RED]);
+        assert_eq!(
+            halved(&src, (3, 1), [true, false], None),
+            texels(&[[188, 188, 188, 255], RED]),
+        );
+        // Two rows of one column, then the third.
+        let src = texels(&[WHITE, BLACK, RED]);
+        assert_eq!(
+            halved(&src, (1, 3), [false, true], None),
+            texels(&[[188, 188, 188, 255], RED]),
+        );
+        // Both at once: the corner texel is alone under its block.
+        let src = texels(&[BLACK, WHITE, RED, WHITE, BLACK, RED, RED, BLACK, WHITE]);
+        let out = halved(&src, (3, 3), [true, true], None);
+        assert_eq!(out.len(), 16);
+        assert_eq!(&out[12..], WHITE);
+        assert_eq!(&out[8..12], [188, 0, 0, 255], "a row of a red and a black");
+        assert_eq!(&out[4..8], RED, "a column of red");
+    }
+
+    #[test]
+    fn halving_converts_translucent_texels_and_only_those() {
+        let tables = Tables::new();
+        let src = texels(&[[200, 100, 50, 128], WHITE, CLEAR, BLACK]);
+        let mut premultiply = Premultiply::new();
+        let out = halved(&src, (4, 1), [false, false], Some(&mut premultiply));
+        // The translucent texel went through the table of the tables; the opaque
+        // and the clear one are as they were.
+        let expected =
+            [100, 50, 25].map(|channel| tables.encode[usize::from(tables.decode[channel])]);
+        assert_eq!(out[..3], expected);
+        assert_eq!(out[3], 128);
+        assert_eq!(out[4..], src[4..]);
+        assert_eq!(premultiply.evaluated, 3);
+        // Without it the same texels are not converted.
+        let plain = halved(&src, (4, 1), [false, false], None);
+        assert_eq!(plain, src);
+    }
+}
