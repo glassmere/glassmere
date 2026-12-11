@@ -3,8 +3,9 @@
 //! Run it with `cargo run -p glassmere-examples --example theming`.
 use glassmere::UiWidgets;
 use glassmere::{
-    App, AppOptions, Button, Color, ColorPicker, Effects, FocusRing, Font, FontFamily, Gradient,
-    Label, Length, Paint, Shadow, Size, Style, TextInput, TextWrap, Theme, Ui, run, zoom_step,
+    Align, App, AppOptions, Button, Color, ColorPicker, Effects, FocusRing, Font, FontFamily,
+    Gradient, Label, Length, Paint, Shadow, Size, Style, TextInput, TextWrap, Theme, Ui, run,
+    zoom_step,
 };
 use std::path::PathBuf;
 
@@ -165,7 +166,7 @@ impl Theming {
         });
         // Ctrl (Command on macOS) with + and - zooms too: `zoom_keys`.
         let zoom = ui.zoom();
-        ui.row(Style::default().gap(8.0), |ui| {
+        ui.row(Style::default().gap(8.0).align_items(Align::Center), |ui| {
             ui.button(
                 Button::new("Zoom out")
                     .style(plain.clone())
@@ -380,16 +381,30 @@ fn contrast(ui: &mut Ui<'_, Msg>, theme: &Theme, panel: &Style, bold: &Style, mu
         }
         for issue in issues {
             ui.label(format!(
-                "{} on {}: {:.1}:1, needs {:.1}:1",
-                issue.foreground, issue.background, issue.ratio, issue.minimum
+                "{} on {}: {}:1, needs {:.1}:1",
+                issue.foreground,
+                issue.background,
+                ratio_text(issue.ratio),
+                issue.minimum
             ));
         }
     });
 }
 
+/// A ratio to two decimals, rounded down: a pair that fails by a hair
+/// must not read as equal to the minimum it misses.
+fn ratio_text(ratio: f32) -> String {
+    format!("{:.2}", (f64::from(ratio) * 100.0).floor() / 100.0)
+}
+
+/// Joined, not spelt with a `/`: on Windows a `concat!` path shows both separators.
+fn stylesheet_path() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("theming.style")
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let smoke = std::env::args().any(|arg| arg == "--smoke");
-    let stylesheet = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/theming.style"));
+    let stylesheet = stylesheet_path();
     run(
         AppOptions {
             title: "Glassmere / Theming".into(),
@@ -414,4 +429,78 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glassmere_testing::Harness;
+
+    fn theming() -> Harness<Theming> {
+        Harness::app(
+            Size::new(860.0, 720.0),
+            Theming {
+                stylesheet: stylesheet_path(),
+                name: String::from("Ada"),
+                volume: 40.0,
+                notify: true,
+                saves: 0,
+                deleted: 0,
+                ink: None,
+                picking: false,
+            },
+        )
+    }
+
+    #[test]
+    fn a_failing_ratio_never_reads_as_the_minimum() {
+        assert_eq!(ratio_text(2.996), "2.99");
+        assert_eq!(ratio_text(4.4999), "4.49");
+        assert_eq!(ratio_text(3.0), "3.00");
+    }
+
+    #[test]
+    fn the_stylesheet_path_has_one_kind_of_separator() {
+        let path = stylesheet_path().display().to_string();
+        assert!(
+            !(path.contains('/') && path.contains('\\')),
+            "{path} mixes separators"
+        );
+    }
+
+    #[test]
+    fn the_zoom_buttons_step_as_the_zoom_keys_do() {
+        let mut harness = theming();
+        let mut zoom = 1.0;
+        for _ in 0..4 {
+            let button = harness.by_label("Zoom in");
+            harness.click(button);
+            zoom = zoom_step(zoom, true);
+            assert_eq!(harness.context().zoom(), zoom);
+        }
+        for _ in 0..4 {
+            let button = harness.by_label("Zoom out");
+            harness.click(button);
+            zoom = zoom_step(zoom, false);
+            assert_eq!(harness.context().zoom(), zoom);
+        }
+    }
+
+    #[test]
+    fn the_zoom_label_is_centred_on_the_buttons() {
+        let mut harness = theming();
+        let button = harness.by_label("Zoom in");
+        harness.click(button);
+        let label = harness.by_label("110%");
+        let (button, label) = (
+            harness.center(harness.by_label("Zoom in")),
+            harness.center(label),
+        );
+        assert!(
+            (button.y - label.y).abs() < 0.5,
+            "the buttons are centred on {} and the label on {}",
+            button.y,
+            label.y
+        );
+    }
 }

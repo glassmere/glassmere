@@ -154,10 +154,12 @@ path = "tasks.rs"
 [[example]]
 name = "theming"
 path = "theming.rs"
+test = true
 
 [[example]]
 name = "titlebar"
 path = "titlebar.rs"
+test = true
 
 [[example]]
 name = "windows"

@@ -9,6 +9,10 @@ use glassmere::{
     Size, Style, TextWrap, Ui, WindowCommand, run,
 };
 
+/// Narrow enough to be a small window, wide enough that the title, the menu
+/// and the three caption buttons all fit in the strip, and tall enough for the page.
+const MIN_SIZE: Size = Size::new(360.0, 360.0);
+
 #[derive(Clone)]
 enum Msg {
     New,
@@ -129,6 +133,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         AppOptions {
             title: "Glassmere / Title bar".into(),
             size: Size::new(720.0, 480.0),
+            min_size: Some(MIN_SIZE),
             // Without the system's frame the window has nothing but what the
             // view draws, which is the point of this example.
             decorations: false,
@@ -138,4 +143,31 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         TitleBar { news: 0, smoke },
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glassmere_testing::Harness;
+
+    #[test]
+    fn the_caption_buttons_fit_in_the_smallest_window() {
+        let harness = Harness::app(
+            MIN_SIZE,
+            TitleBar {
+                news: 0,
+                smoke: true,
+            },
+        );
+        for label in ["Minimize", "Maximize", "Close"] {
+            let bounds = harness.bounds(harness.by_label(label));
+            assert!(
+                bounds.x >= 0.0 && bounds.x + bounds.width <= MIN_SIZE.width,
+                "{label} is at {} to {} in a window {} wide",
+                bounds.x,
+                bounds.x + bounds.width,
+                MIN_SIZE.width
+            );
+        }
+    }
 }
