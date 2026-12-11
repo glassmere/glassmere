@@ -310,7 +310,7 @@ impl Context {
         let node = &self.nodes[&id];
         let ink = node.ink(shown);
         if node.kind == Kind::TextArea {
-            self.paint_text_area(id, ink, scene);
+            self.paint_text_area(id, ink, shown.background, scene);
         }
         if node.kind == Kind::RichEditor {
             self.paint_rich_editor(id, ink, scene);

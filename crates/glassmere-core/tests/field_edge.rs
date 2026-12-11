@@ -346,17 +346,18 @@ fn a_disabled_code_editor_paints_no_search_or_bracket_marks_but_keeps_its_diagno
     let count = |context: &Context, color: Color| {
         fills(context).into_iter().filter(|c| *c == color).count()
     };
-    let bracket = Color(theme.text.0, theme.text.1, theme.text.2, 56);
+    let bracket = Color(theme.text.0, theme.text.1, theme.text.2, 28);
+    let found = Color(theme.text.0, theme.text.1, theme.text.2, 24);
     let error = Color(229, 83, 75, 255);
     declare(&mut context, true);
     declare(&mut context, true);
-    assert_eq!(count(&context, theme.selection_inactive), 2, "two matches");
+    assert_eq!(count(&context, found), 2, "two matches");
     assert_eq!(count(&context, bracket), 2, "both brackets");
     let underlined = count(&context, error);
     assert!(underlined > 0, "the diagnostic is drawn");
     declare(&mut context, false);
     declare(&mut context, false);
-    assert_eq!(count(&context, theme.selection_inactive), 0, "no matches");
+    assert_eq!(count(&context, found), 0, "no matches");
     assert_eq!(count(&context, bracket), 0, "no bracket marks");
     assert_eq!(count(&context, error), underlined, "the diagnostic stays");
 }
