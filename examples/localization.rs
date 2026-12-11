@@ -13,6 +13,12 @@ use glassmere::{
 
 const LOCALES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/locales");
 
+/// Tall enough for the whole page, with the notes editor at `NOTES_HEIGHT`.
+const SIZE: Size = Size::new(760.0, 900.0);
+/// The find bar and its replace row take about 140 px of it, so that the
+/// document keeps several lines.
+const NOTES_HEIGHT: f32 = 260.0;
+
 fn messages(locale: &str) -> Option<Box<dyn Messages>> {
     let mut messages = FluentMessages::new(locale, "en").ok()?;
     if let Err(error) = messages.load_dir(LOCALES) {
@@ -82,9 +88,11 @@ impl App for Localization {
             padding: 28.0,
             gap: 16.0,
             width: Length::Percent(1.0),
+            height: Length::Percent(1.0),
             ..Style::default()
         };
-        ui.column(page, |ui| {
+        // A scroll view, so that a window shorter than the page can reach its end.
+        ui.scroll(page, |ui| {
             ui.label(
                 Label::new(format!("{} · {}", ui.tr("title"), ui.locale())).style(Style {
                     font_size: Some(26.0),
@@ -147,9 +155,7 @@ impl App for Localization {
                     find: Some(&self.find),
                     style: Style::default()
                         .width(Length::Percent(1.0))
-                        // The find bar shares this height: two lines of it, three
-                        // in a language with longer words, and the text below.
-                        .height(Length::Px(240.0))
+                        .height(Length::Px(NOTES_HEIGHT))
                         .padding(8.0)
                         .radius(8.0),
                     ..CodeEditorOptions::default()
@@ -174,7 +180,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     run(
         AppOptions {
             title: "Glassmere / Localization".into(),
-            size: Size::new(760.0, 880.0),
+            size: SIZE,
             frame_limit: smoke.then_some(4),
             ..AppOptions::default()
         },
@@ -188,4 +194,64 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glassmere::Role;
+    use glassmere_testing::Harness;
+
+    fn localization(size: Size) -> Harness<Localization> {
+        let mut find = FindState::default();
+        find.open = true;
+        find.replace = true;
+        find.query = "report".into();
+        Harness::app(
+            size,
+            Localization {
+                start: "en".into(),
+                count: 2,
+                weight: 12.5,
+                name: String::from("report.pdf"),
+                notes: TextDocument::from_text("report.pdf\nreport.txt\n"),
+                find,
+            },
+        )
+    }
+
+    fn page_scroll(harness: &Harness<Localization>) -> f32 {
+        harness
+            .context()
+            .snapshots()
+            .into_iter()
+            .find(|node| node.semantics.role == Role::ScrollView)
+            .and_then(|view| view.scroll)
+            .expect("the page is a scroll view")
+            .maximum
+    }
+
+    /// The height of the text under the find bar and its replace row.
+    fn text_height(harness: &Harness<Localization>) -> f32 {
+        harness.bounds(harness.by_label("Notes")).height
+    }
+
+    #[test]
+    fn the_find_bar_leaves_the_notes_several_lines() {
+        let height = text_height(&localization(SIZE));
+        assert!(height >= 100.0, "the text has {height} px");
+    }
+
+    #[test]
+    fn the_default_window_shows_the_whole_page() {
+        assert_eq!(page_scroll(&localization(SIZE)), 0.0);
+    }
+
+    #[test]
+    fn a_shorter_window_scrolls_to_the_end_of_the_page() {
+        let harness = localization(Size::new(760.0, 820.0));
+        assert!(page_scroll(&harness) > 0.0);
+        // The editor keeps its height, whatever the window.
+        assert_eq!(text_height(&harness), text_height(&localization(SIZE)));
+    }
 }

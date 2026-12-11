@@ -1154,6 +1154,56 @@ fn find_steps_through_and_replaces_matches_that_span_lines() {
 }
 
 #[test]
+fn replace_all_leaves_one_caret_so_typing_afterwards_inserts_once() {
+    let mut rig = Rig::new("x a x\nb x c x\nx");
+    rig.app.find.query = "x".into();
+    rig.app.find.replacement = "y".into();
+    click(&mut rig.context, cell(0, 1));
+    let editor = rig.context.focused();
+    rig.context.event(Event::Editor(EditorCommand::Replace));
+    rig.frame();
+    rig.frame();
+    assert_eq!(rig.app.find.matches().len(), 5);
+    press(&mut rig, Role::Button, "Replace all");
+    assert_eq!(rig.app.document.text(), "y a y\nb y c y\ny");
+    assert_eq!(rig.app.document.selections().len(), 1);
+
+    press(&mut rig, Role::TextInput, "Find");
+    key(&mut rig.context, Key::Escape, false);
+    rig.frame();
+    rig.frame();
+    assert_eq!(rig.context.focused(), editor);
+    insert(&mut rig.context, "X");
+    rig.frame();
+    assert_eq!(rig.app.document.text(), "y a y\nb y c y\nyX");
+
+    // The typing is one step and the replacement is one more.
+    rig.context.event(Event::Text(TextEdit::Undo));
+    rig.frame();
+    assert_eq!(rig.app.document.text(), "y a y\nb y c y\ny");
+    rig.context.event(Event::Text(TextEdit::Undo));
+    rig.frame();
+    assert_eq!(rig.app.document.text(), "x a x\nb x c x\nx");
+}
+
+#[test]
+fn replace_leaves_one_caret_whatever_it_selects_next() {
+    let mut rig = Rig::new("x a x");
+    rig.app.find.query = "x".into();
+    rig.app.find.replacement = "y".into();
+    click(&mut rig.context, cell(0, 0));
+    rig.context.event(Event::Editor(EditorCommand::Replace));
+    rig.frame();
+    rig.frame();
+    // Each press selects or replaces one match; the last has no next one.
+    for text in ["x a x", "y a x", "y a y"] {
+        press(&mut rig, Role::Button, "Replace");
+        assert_eq!(rig.app.document.text(), text);
+        assert_eq!(rig.app.document.selections().len(), 1, "{text}");
+    }
+}
+
+#[test]
 fn an_editor_that_loses_the_keyboard_or_turns_read_only_drops_its_composition() {
     let compose = |app: &mut Driven<State>| {
         click(&mut app.context, cell(0, 1));

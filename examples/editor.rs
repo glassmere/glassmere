@@ -50,6 +50,11 @@ fn lint(document: &TextDocument) -> Vec<Diagnostic> {
     diagnostics
 }
 
+/// `1 cursor`, `2 cursors`: the noun agrees with the number.
+fn plural(number: usize, noun: &str) -> String {
+    format!("{number} {noun}{}", if number == 1 { "" } else { "s" })
+}
+
 #[derive(Clone)]
 enum Msg {
     /// An edit, a caret move or a find bar change in the code editor.
@@ -178,8 +183,8 @@ impl App for Editor {
             let (line, byte) = self.document.position(self.document.primary().cursor);
             ui.status_bar(|ui| {
                 ui.label(format!("Ln {}, byte {}", line + 1, byte));
-                ui.label(format!("{} cursors", self.document.selections().len()));
-                ui.label(format!("{} problems", self.diagnostics.len()));
+                ui.label(plural(self.document.selections().len(), "cursor"));
+                ui.label(plural(self.diagnostics.len(), "problem"));
                 ui.label(if self.document.is_modified() {
                     "modified"
                 } else {

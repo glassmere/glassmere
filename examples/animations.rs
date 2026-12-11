@@ -144,7 +144,13 @@ impl Animations {
             ),
             Msg::SetDialog,
             |ui| {
-                ui.label("The panel zooms in, and fades out after it is removed.");
+                ui.label(
+                    Label::new("The panel zooms in, and fades out after it is removed.").style(
+                        Style::default()
+                            .wrap(TextWrap::Word)
+                            .width(Length::Percent(1.0)),
+                    ),
+                );
                 ui.button(Button::new("Close").on_click(Msg::SetDialog(false)));
             },
         );

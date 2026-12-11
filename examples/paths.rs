@@ -2,7 +2,8 @@
 //! fills, drawn by a widget of the application's own.
 use glassmere::{
     App, AppOptions, Brush, Cap, Color, CustomWidget, Dash, Effects, Fill, FillRule, GradientStop,
-    Join, Label, Path, Point, Primitive, Semantics, Size, Stroke, Style, Ui, WidgetBuilder, run,
+    Join, Label, Length, Path, Point, Primitive, Semantics, Size, Stroke, Style, TextWrap, Ui,
+    WidgetBuilder, run,
 };
 
 const GOLD: Color = Color(250, 204, 21, 255);
@@ -204,10 +205,18 @@ impl App for Paths {
             Style {
                 padding: 24.0,
                 gap: 12.0,
+                width: Length::Percent(1.0),
                 ..Style::default()
             },
             |ui| {
-                ui.label(Label::new("Joins, caps, dashes, fill rules and gradients"));
+                // Wrapped, so that the title stays inside the padding at the window's width.
+                ui.label(
+                    Label::new("Joins, caps, dashes, fill rules and gradients").style(Style {
+                        width: Length::Percent(1.0),
+                        wrap: TextWrap::Word,
+                        ..Style::default()
+                    }),
+                );
                 ui.widget(Style::default(), WidgetBuilder::new(|_| sampler()));
             },
         );
@@ -226,4 +235,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Paths,
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glassmere_testing::Harness;
+
+    #[test]
+    fn the_title_wraps_inside_the_padding_at_the_default_width() {
+        let harness = Harness::app(Size::new(340.0, 460.0), Paths);
+        let title =
+            harness.bounds(harness.by_label("Joins, caps, dashes, fill rules and gradients"));
+        assert!(title.x + title.width <= 340.0 - 24.0, "{title:?}");
+        // One line of these metrics is 22.4 px.
+        assert!(title.height > 30.0, "it takes a second line: {title:?}");
+    }
 }

@@ -32,12 +32,19 @@ const CITIES: [&str; 10] = [
 /// screen reader (Enter and Space click it, and `checked` is read out), a click
 /// is a press and release on it, and the pointer over it is a hand.
 fn pill(ui: &mut Ui<'_, Msg>, label: &str, on: bool, send: fn(bool) -> Msg) {
-    // Coloured as the built-in switch is, so that both themes show the knob.
+    // Coloured and sized as the built-in switch is: a 40 by 22 track in the
+    // theme's groove or accent, a knob 3 px inside it that takes the window's
+    // colour on the accent, and the label 10 px on, in a widget 44 high.
     let theme = ui.theme();
-    let (track, accent, ink) = (theme.control, theme.accent, theme.text);
-    let knob = if on { theme.window } else { theme.thumb };
-    // The label is painted after the track, as a switch's is, and the widget is
-    // as wide as the two together.
+    let (track, accent, ink) = (theme.track, theme.accent, theme.text);
+    let knob = if on {
+        theme.window
+    } else if theme.thumb == theme.accent {
+        // An off knob in the accent would read as on.
+        theme.window
+    } else {
+        theme.thumb
+    };
     let style = ui.text_style();
     let shown = ui.measure_text(label, &style);
     let label = label.to_owned();
@@ -53,11 +60,11 @@ fn pill(ui: &mut Ui<'_, Msg>, label: &str, on: bool, send: fn(bool) -> Msg) {
         } else {
             fill
         };
-        let edge = if on { 22.0 } else { 2.0 };
+        let edge = if on { 21.0 } else { 3.0 };
         CustomWidget {
-            // The pill is 44 by 24, with the room the built-in switch has around
-            // it, which keeps the focus ring clear of the knob.
-            size: Size::new(68.0 + shown.width + 8.0, 48.0),
+            // The 4 px the built-in switch has around its track keeps the
+            // focus ring clear of the knob.
+            size: Size::new(4.0 + 50.0 + shown.width + 4.0, 44.0),
             semantics: Semantics {
                 role: Role::Checkbox,
                 label: label.clone(),
@@ -68,28 +75,28 @@ fn pill(ui: &mut Ui<'_, Msg>, label: &str, on: bool, send: fn(bool) -> Msg) {
             primitives: vec![
                 Primitive::Quad {
                     rect: Rect {
-                        x: 12.0,
-                        y: 12.0,
-                        width: 44.0,
-                        height: 24.0,
+                        x: 4.0,
+                        y: 11.0,
+                        width: 40.0,
+                        height: 22.0,
                     },
                     color: fill,
-                    radius: 12.0,
+                    radius: 11.0,
                 },
                 Primitive::Quad {
                     rect: Rect {
-                        x: 12.0 + edge,
+                        x: 4.0 + edge,
                         y: 14.0,
-                        width: 20.0,
-                        height: 20.0,
+                        width: 16.0,
+                        height: 16.0,
                     },
                     color: knob,
-                    radius: 10.0,
+                    radius: 8.0,
                 },
                 Primitive::Text {
                     rect: Rect {
-                        x: 68.0,
-                        y: (48.0 - shown.height) / 2.0,
+                        x: 54.0,
+                        y: (44.0 - shown.height) / 2.0,
                         width: shown.width,
                         height: shown.height,
                     },

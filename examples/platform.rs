@@ -116,7 +116,10 @@ enum Msg {
     Save,
     Say,
     Quit,
+    /// What the open dialog returned.
     Chosen(Vec<PathBuf>),
+    /// What the save dialog returned.
+    Saved(Vec<PathBuf>),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -155,13 +158,20 @@ impl App for Platform {
                 }
             }
             Msg::Save => {
-                self.saved = true;
-                if !self.smoke {
+                if self.smoke {
+                    // No dialog without a person to answer it.
+                    self.saved = true;
+                } else {
                     effects.choose_files(
                         FileRequest::save("Save the notes").named("notes.txt"),
-                        Msg::Chosen,
+                        Msg::Saved,
                     );
                 }
+            }
+            Msg::Saved(paths) => {
+                // A cancelled dialog saved nothing.
+                self.saved |= !paths.is_empty();
+                self.show(&paths);
             }
             Msg::Say => {
                 self.said += 1;
@@ -178,12 +188,7 @@ impl App for Platform {
                     effects.window_command(WindowCommand::Close);
                 }
             }
-            Msg::Chosen(paths) => {
-                self.chosen = paths
-                    .iter()
-                    .map(|path| path.display().to_string())
-                    .collect();
-            }
+            Msg::Chosen(paths) => self.show(&paths),
         }
     }
 
@@ -237,6 +242,16 @@ impl App for Platform {
 }
 
 impl Platform {
+    /// Lists what a dialog returned; a cancelled one leaves the last choice.
+    fn show(&mut self, paths: &[PathBuf]) {
+        if !paths.is_empty() {
+            self.chosen = paths
+                .iter()
+                .map(|path| path.display().to_string())
+                .collect();
+        }
+    }
+
     fn desktop_menus(&self, ui: &mut Ui<'_, Msg>) {
         // The platform's own menu where there is one, and a tray icon
         // everywhere. Both send the commands declared below.
@@ -366,4 +381,67 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glassmere_testing::Harness;
+
+    fn platform() -> Harness<Platform> {
+        Harness::app(
+            Size::new(640.0, 460.0),
+            Platform {
+                smoke: false,
+                bar: Bar::Inside,
+                chosen: Vec::new(),
+                saved: false,
+                warned: false,
+                said: 0,
+            },
+        )
+    }
+
+    #[test]
+    fn asking_to_save_saves_nothing_until_the_dialog_answers() {
+        let mut harness = platform();
+        harness.send(Msg::Save);
+        assert!(!harness.state().saved);
+    }
+
+    #[test]
+    fn a_cancelled_save_dialog_leaves_the_notes_unsaved() {
+        let mut harness = platform();
+        harness.send(Msg::Saved(Vec::new()));
+        assert!(!harness.state().saved);
+        harness.by_label("Chosen in a dialog: nothing");
+    }
+
+    #[test]
+    fn a_cancelled_save_dialog_keeps_the_notes_saved_before() {
+        let mut harness = platform();
+        harness.send(Msg::Saved(vec![PathBuf::from("a.txt")]));
+        harness.send(Msg::Saved(Vec::new()));
+        assert!(harness.state().saved);
+        harness.by_label("Chosen in a dialog: a.txt");
+    }
+
+    #[test]
+    fn a_save_to_a_path_saves_the_notes_and_enables_saying_so() {
+        let mut harness = platform();
+        harness.send(Msg::Saved(vec![PathBuf::from("notes.txt")]));
+        assert!(harness.state().saved);
+        harness.by_label("Chosen in a dialog: notes.txt");
+    }
+
+    #[test]
+    fn a_cancelled_open_dialog_keeps_the_files_shown() {
+        let mut harness = platform();
+        harness.send(Msg::Chosen(vec![
+            PathBuf::from("a.md"),
+            PathBuf::from("b.md"),
+        ]));
+        harness.send(Msg::Chosen(Vec::new()));
+        harness.by_label("Chosen in a dialog: a.md, b.md");
+    }
 }
