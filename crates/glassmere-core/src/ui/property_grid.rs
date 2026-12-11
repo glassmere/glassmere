@@ -10,7 +10,7 @@ use crate::app::Handler;
 use crate::controls::ControlUpdate;
 use crate::{
     Align, Axis, Button, ComboBox, Length, NumberOptions, PropertyGridOptions, PropertyGridState,
-    PropertyMsg, SplitOptions, TextInput, VirtualListOptions,
+    PropertyMsg, SplitOptions, TextInput, TextOverflow, VirtualListOptions,
 };
 use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
@@ -25,6 +25,13 @@ use glassmere_scene::Color;
 /// Gap between the name and the value, and the width of the header's divider,
 /// so the columns line up with the header.
 const COLUMN_GAP: f32 = 6.0;
+
+/// What the divider leaves each column, in logical pixels. The name column
+/// keeps room for a few letters and an ellipsis. The value column keeps room
+/// for the widest editor: the box of an optional row, a number field with its
+/// two steppers, and a reset button.
+const NAME_MIN: f32 = 80.0;
+const VALUE_MIN: f32 = 230.0;
 
 /// Height of every row and group header in a grid with a height, and the gap
 /// between them. They are alike so that a scrolled grid can tell which rows are
@@ -112,6 +119,8 @@ pub struct PropertyGrid<'a, 'u, M: 'static = ()> {
     /// Whether the next row's property has a value, and the message that
     /// flips it.
     optional: Option<(bool, M)>,
+    /// The name column's share, held to the columns' minimums.
+    share: f32,
     /// Which rows exist; `None` declares them all.
     window: Option<&'a Window>,
     /// Rows and headers passed over since the last one declared here.
@@ -265,7 +274,7 @@ impl<M: 'static> PropertyGrid<'_, '_, M> {
         let shown_by_group = self.shown_by_group || (!filter.is_empty() && contains(name, &filter));
         let collapsed = filter.is_empty() && self.state.collapsed.contains(&joined);
         let depth = self.path.len();
-        let (state, send, window) = (self.state, self.send.clone(), self.window);
+        let (state, send, window, share) = (self.state, self.send.clone(), self.window, self.share);
         let first = window.map(|window| window.counted.get());
         // What was passed over before the group is a spacer inside it, if the
         // group has anything in view.
@@ -286,6 +295,7 @@ impl<M: 'static> PropertyGrid<'_, '_, M> {
                 default: None,
                 mixed: false,
                 optional: None,
+                share,
                 window,
                 skipped: carried,
                 shown: false,
@@ -366,7 +376,7 @@ impl<M: 'static> PropertyGrid<'_, '_, M> {
         if !self.take_slot() {
             return;
         }
-        let share = self.state.name_share;
+        let share = self.share;
         let shown = format!("{}{name}", "    ".repeat(self.path.len()));
         let style = Style {
             width: Length::Percent(1.0),
@@ -379,7 +389,9 @@ impl<M: 'static> PropertyGrid<'_, '_, M> {
             ui.label_at(
                 "$name",
                 shown,
-                Style::default().width(Length::Percent(share)),
+                Style::default()
+                    .width(Length::Percent(share))
+                    .text_overflow(TextOverflow::Ellipsis),
             );
             let editor_style = Style {
                 grow: 1.0,
@@ -734,13 +746,18 @@ impl<M: 'static> Ui<'_, M> {
                     });
                 }
             };
+            let held = ui.held_name_share(state.name_share);
             let share = send.clone();
             ui.at("$columns").split(
-                state.name_share,
+                held,
                 Axis::Horizontal,
                 SplitOptions {
-                    min_first: 60.0,
-                    min_second: 100.0,
+                    min_first: NAME_MIN,
+                    // The divider's share is of the header less the divider,
+                    // but the first column takes its width from the whole of
+                    // it, so the second can come up short by up to the
+                    // divider's width.
+                    min_second: VALUE_MIN + COLUMN_GAP,
                     divider: COLUMN_GAP,
                     style: Style::default()
                         .width(content_width)
@@ -763,6 +780,7 @@ impl<M: 'static> Ui<'_, M> {
                     default: None,
                     mixed: false,
                     optional: None,
+                    share: held,
                     window: window.as_ref(),
                     skipped: 0,
                     shown: false,
@@ -791,6 +809,32 @@ impl<M: 'static> Ui<'_, M> {
                 None => ui.column_at("$rows", body, rows),
             }
         });
+    }
+
+    /// `share` held to what both columns keep, at the width the header was
+    /// laid out at: the application stores any share, perhaps one saved for
+    /// another width, and a window can be resized under it. A header too
+    /// narrow for both minimums gives each the same part of its own. As given
+    /// until the header has been laid out once.
+    fn held_name_share(&mut self, share: f32) -> f32 {
+        let header = self
+            .context
+            .child(self.parent, &WidgetKey::named("$columns"), Kind::SplitRow);
+        let Some(width) = header
+            .and_then(|header| self.context.read_viewport(header))
+            .map(|bounds| bounds.width)
+        else {
+            // A declaration that follows has the width.
+            self.request_redraw();
+            return share;
+        };
+        let room = width - COLUMN_GAP;
+        if room <= 0.0 {
+            return share;
+        }
+        let fit = (room / (NAME_MIN + VALUE_MIN)).min(1.0);
+        let (low, high) = (NAME_MIN * fit / width, (room - VALUE_MIN * fit) / width);
+        share.min(high).max(low)
     }
 
     /// The filter box over the properties.
