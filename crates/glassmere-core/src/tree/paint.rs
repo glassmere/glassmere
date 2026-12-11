@@ -1051,7 +1051,7 @@ fn close_clip_for_children(node: &Node, scene: &mut Scene) -> usize {
 /// A stroke `width` thick along the rounded edge of `bounds`, `inset` in from
 /// it and inside it. Square corners are drawn as four bars, which land exactly
 /// on pixels; round ones as a stroked path.
-fn stroke_inside(
+pub(super) fn stroke_inside(
     bounds: Rect,
     radius: f32,
     width: f32,
