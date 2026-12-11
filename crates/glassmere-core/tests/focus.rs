@@ -2,8 +2,8 @@ mod support;
 
 use glassmere_core::{
     Action, Axis, Button, Context, CustomWidget, DialogOptions, Event, FocusRing, FocusScope,
-    ItemId, Key, Length, ListModel, ListState, Modifiers, MonospaceMeasurer, Role, Semantics,
-    SplitOptions, Style, Ui, VirtualListOptions, WidgetBuilder, WidgetInput,
+    ItemId, Key, Label, Length, ListModel, ListState, Modifiers, MonospaceMeasurer, Role,
+    Semantics, SplitOptions, Style, Ui, VirtualListOptions, WidgetBuilder, WidgetInput,
 };
 use glassmere_scene::{Color, Point, Primitive, Rect, Size};
 use glassmere_widgets::UiWidgets;
@@ -653,12 +653,161 @@ fn arrow_navigation_moves_between_scope_children_by_geometry_but_leaves_arrow_co
     driven.frame();
     assert_eq!(driven.state().volume, 60.0);
     assert_eq!(focused_key(&driven.context), "volume");
+    // So does Home: the scope's first button is not where it goes.
+    key(&mut driven.context, Key::Home);
+    driven.frame();
+    assert_eq!(driven.state().volume, 0.0);
+    assert_eq!(focused_key(&driven.context), "volume");
     // Outside any arrow scope, arrows do not move focus.
     driven
         .context
         .action(driven.context.find(&["outside"]).unwrap(), Action::Focus);
     key(&mut driven.context, Key::ArrowUp);
     assert_eq!(focused_key(&driven.context), "outside");
+}
+
+/// Forty 30 px buttons in a scope whose arrows move the focus, in a 200 px
+/// scroll view.
+fn long_list(ui: &mut Ui<'_>) {
+    ui.keyed("view", |ui| {
+        let view = Style::default()
+            .width(Length::Px(300.0))
+            .height(Length::Px(200.0));
+        ui.scroll(view, |ui| {
+            let arrows = FocusScope {
+                arrows: true,
+                ..FocusScope::default()
+            };
+            ui.keyed("list", |ui| {
+                ui.focus_scope(arrows, Style::default().gap(0.0), |ui| {
+                    for index in 0..40 {
+                        ui.keyed(index.to_string(), |ui| {
+                            ui.button(
+                                Button::new(format!("Row {index}"))
+                                    .style(Style::default().height(Length::Px(30.0))),
+                            )
+                        });
+                    }
+                });
+            });
+        });
+    });
+}
+
+/// The row of `long_list` that has the focus, if it is whole in the view.
+fn focused_row_in_view(context: &Context) -> Option<usize> {
+    let id = context.focused()?;
+    let node = context.node(id)?;
+    let row = context.details(id)?.key.parse().ok()?;
+    (node.clip.height >= node.bounds.height).then_some(row)
+}
+
+#[test]
+fn page_keys_and_home_and_end_move_focus_through_an_arrow_scope_and_keep_it_in_view() {
+    let mut context = Context::new();
+    frame(&mut context, long_list);
+    context.action(context.find(&["view", "list", "0"]).unwrap(), Action::Focus);
+    let mut visited = vec![0];
+    for _ in 0..3 {
+        key(&mut context, Key::PageDown);
+        frame(&mut context, long_list);
+        let row = focused_row_in_view(&context).expect("the focused row is out of view");
+        assert!(row > *visited.last().unwrap(), "{row} after {visited:?}");
+        visited.push(row);
+    }
+    // A page is most of the view, 200 px of 30 px rows, and not one row.
+    assert!(visited[1] >= 4 && visited[1] <= 7, "{visited:?}");
+    key(&mut context, Key::PageUp);
+    frame(&mut context, long_list);
+    assert_eq!(focused_row_in_view(&context), Some(visited[2]));
+
+    key(&mut context, Key::End);
+    frame(&mut context, long_list);
+    assert_eq!(focused_row_in_view(&context), Some(39));
+    // Past the last row there is nothing to go to, and the page stays put.
+    key(&mut context, Key::PageDown);
+    frame(&mut context, long_list);
+    assert_eq!(focused_row_in_view(&context), Some(39));
+    key(&mut context, Key::Home);
+    frame(&mut context, long_list);
+    assert_eq!(focused_row_in_view(&context), Some(0));
+}
+
+#[test]
+fn home_moves_focus_to_the_first_row_when_the_wheel_scrolled_the_focused_one_away() {
+    let mut context = Context::new();
+    frame(&mut context, long_list);
+    context.action(
+        context.find(&["view", "list", "20"]).unwrap(),
+        Action::Focus,
+    );
+    context.event(Event::pointer_moved(Point { x: 100.0, y: 100.0 }));
+    context.event(Event::scroll(0.0, -10_000.0));
+    frame(&mut context, long_list);
+    assert_eq!(
+        focused_row_in_view(&context),
+        None,
+        "the row is out of view"
+    );
+    key(&mut context, Key::Home);
+    frame(&mut context, long_list);
+    assert_eq!(focused_row_in_view(&context), Some(0));
+}
+
+#[test]
+fn a_toolbar_row_takes_home_and_end_for_its_ends_and_leaves_page_keys_to_the_scroll_view() {
+    let mut context = Context::new();
+    let view = |ui: &mut Ui<'_>| {
+        ui.keyed("view", |ui| {
+            ui.scroll(
+                Style::default()
+                    .width(Length::Px(300.0))
+                    .height(Length::Px(100.0)),
+                |ui| {
+                    ui.keyed("bar", |ui| {
+                        ui.focus_scope(
+                            FocusScope {
+                                arrows: true,
+                                ..FocusScope::default()
+                            },
+                            Style::default(),
+                            |ui| {
+                                ui.keyed("row", |ui| {
+                                    ui.row(Style::default().gap(4.0), |ui| {
+                                        for name in ["a", "b", "c"] {
+                                            ui.keyed(name, |ui| ui.button(name));
+                                        }
+                                    });
+                                });
+                            },
+                        );
+                    });
+                    ui.keyed("tall", |ui| {
+                        ui.label(Label::new("").style(Style::default().height(Length::Px(500.0))));
+                    });
+                },
+            );
+        });
+    };
+    frame(&mut context, view);
+    context.action(
+        context.find(&["view", "bar", "row", "b"]).unwrap(),
+        Action::Focus,
+    );
+    key(&mut context, Key::End);
+    assert_eq!(focused_key(&context), "c");
+    key(&mut context, Key::Home);
+    assert_eq!(focused_key(&context), "a");
+    // Nothing is a page below in a row of buttons: the view scrolls.
+    let offset = |context: &Context| {
+        let view = context.find(&["view"]).unwrap();
+        context.node(view).unwrap().scroll.unwrap().offset
+    };
+    assert_eq!(offset(&context), 0.0);
+    key(&mut context, Key::PageDown);
+    frame(&mut context, view);
+    assert!(offset(&context) > 0.0);
+    assert_eq!(focused_key(&context), "a");
 }
 
 /// A split between two buttons, in a scope whose arrows move the focus.
