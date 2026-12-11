@@ -291,7 +291,8 @@ impl Context {
 
     /// Scrolls the tab strip `strip` by about a tab, toward its end or its
     /// start: the nearest tab that is not whole between the scroll buttons on
-    /// that side is brought in.
+    /// that side is brought in, or a strip's width more of it when it is
+    /// wider than that.
     pub(super) fn scroll_strip_step(&mut self, strip: NodeId, toward_end: bool) -> bool {
         let node = &self.nodes[&strip];
         let (left, right) = self.strip_area(strip);
@@ -316,7 +317,19 @@ impl Context {
         } else {
             tabs.filter(cut).last()
         };
-        target.is_some_and(|tab| self.reveal_in_strip(strip, tab))
+        // Its hidden edge is brought to the button, at most a strip's width
+        // on: a tab wider than the strip is shown a part at a time, and a
+        // step always moves toward the side pressed.
+        let page = (right - left).max(STRIP_BUTTON);
+        target.is_some_and(|tab| {
+            let shown = self.strip_extent(strip, tab);
+            let sideways = if past_right {
+                (shown.x + shown.width - right).min(page)
+            } else {
+                -(left - shown.x).min(page)
+            };
+            self.scroll_x_by(strip, sideways)
+        })
     }
 
     /// Scrolls the tab strip `strip` until `target`, one of its children, is

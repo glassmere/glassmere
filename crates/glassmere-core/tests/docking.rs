@@ -1327,6 +1327,56 @@ fn replacing_the_layout_shows_the_selected_tab_where_it_now_is() {
     assert_strips_show_their_selected_tab(&app.context);
 }
 
+#[test]
+fn the_later_tabs_button_scrolls_a_strip_narrower_than_its_selected_tab() {
+    for width in [600.0, 700.0] {
+        let mut app = example_dock(Size::new(width, 450.0), example_layout(LEFT, "files"));
+        let strips: Vec<_> = app
+            .context
+            .snapshots()
+            .into_iter()
+            .filter(|node| node.semantics.role == Role::TabList)
+            .map(|node| node.id)
+            .collect();
+        for strip in strips {
+            let first_x = |app: &Driven<DockLayout>| {
+                let first = app.context.node(strip).unwrap().children[0];
+                app.context.node(first).unwrap().bounds.x
+            };
+            let button = |app: &Driven<DockLayout>, label: &str| {
+                app.context
+                    .node(strip)
+                    .unwrap()
+                    .children
+                    .into_iter()
+                    .map(|id| app.context.node(id).unwrap())
+                    .find(|node| node.semantics.label == label && node.clip.width > 0.5)
+                    .map(|node| node.bounds)
+            };
+            // Each press moves the tabs on, and they stay moved, until that
+            // end of the strip, where the button goes away; then back.
+            for (label, sign) in [("Show later tabs", -1.0), ("Show earlier tabs", 1.0)] {
+                let mut presses = 0;
+                while let Some(at) = button(&app, label) {
+                    let before = first_x(&app);
+                    press(&mut app.context, center(at));
+                    app.context.event(Event::pointer_up());
+                    app.frame();
+                    let after = first_x(&app);
+                    app.frame();
+                    assert!(
+                        (after - before) * sign > 0.0,
+                        "{width} {label}: did nothing"
+                    );
+                    assert_eq!(first_x(&app), after, "{width}: the strip moved back");
+                    presses += 1;
+                    assert!(presses < 20, "{width} {label}: never goes away");
+                }
+            }
+        }
+    }
+}
+
 mod retained {
     //! What a panel keeps while the dock is rearranged around it, or while its
     //! tab is not the selected one: its content is the same nodes before and
