@@ -246,7 +246,7 @@ impl Context {
         self.layout
             .set_style(
                 root.layout_id,
-                layout_style(&root.style, Kind::Column, direction),
+                layout_style(&root.style, Kind::Column, false, direction),
             )
             .expect(TAFFY_NODE);
         self.pending |= Dirty::LAYOUT | Dirty::PAINT;
@@ -774,10 +774,19 @@ impl Context {
         // The layout style comes from the style, the kind, the direction
         // and, for a text leaf that anchors an overlay, its measured size.
         // With none of those changed it is the one the layout already has.
-        let anchors = (!element.children.is_empty() || !node.children.is_empty())
-            && element.kind.text_leaf(&element.control);
-        if !style_same || anchors || node.resolved.direction != resolved.direction {
-            let mut layout_style = layout_style(&element.style, element.kind, resolved.direction);
+        let text_leaf = element.kind.text_leaf(&element.control);
+        let anchors = (!element.children.is_empty() || !node.children.is_empty()) && text_leaf;
+        // A text that gains or loses a line break is held to its box or not.
+        let lines_changed =
+            text_leaf && ellipsis::one_line(&node.text) != ellipsis::one_line(&element.text);
+        if !style_same || anchors || lines_changed || node.resolved.direction != resolved.direction
+        {
+            let mut layout_style = layout_style(
+                &element.style,
+                element.kind,
+                text_leaf && ellipsis::one_line(&element.text),
+                resolved.direction,
+            );
             if let Some(measurement) = self.layout.get_node_context(node.layout_id) {
                 anchor_minimum(&mut layout_style, element, measurement.size);
             }
@@ -1104,7 +1113,12 @@ impl Context {
         } else {
             Measurement::image(element).unwrap_or(Measurement::fixed(Size::default()))
         };
-        let mut leaf_style = layout_style(&element.style, element.kind, resolved.direction);
+        let mut leaf_style = layout_style(
+            &element.style,
+            element.kind,
+            element.kind.text_leaf(&element.control) && ellipsis::one_line(&element.text),
+            resolved.direction,
+        );
         anchor_minimum(&mut leaf_style, element, measured.size);
         self.layout
             .new_leaf_with_context(leaf_style, measured)

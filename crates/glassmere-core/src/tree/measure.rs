@@ -85,12 +85,27 @@ impl PartialEq for Remembered {
     }
 }
 
-pub(super) fn layout_style(style: &Style, kind: Kind, direction: crate::Direction) -> taffy::Style {
+pub(super) fn layout_style(
+    style: &Style,
+    kind: Kind,
+    one_line_leaf: bool,
+    direction: crate::Direction,
+) -> taffy::Style {
     let mut result = style.layout(match kind {
         Kind::Row | Kind::SplitRow | Kind::TabList | Kind::Toast => Flow::Row,
         Kind::Grid => Flow::Grid,
         _ => Flow::Column,
     });
+    // A line that ends with `…` when it does not fit is no wider than the box
+    // it is in, so it shows the `…` there instead of running past the edge.
+    if one_line_leaf
+        && style.text_overflow == crate::TextOverflow::Ellipsis
+        && style.wrap == TextWrap::None
+        && style.width == crate::Length::Auto
+        && style.max_width == crate::Length::Auto
+    {
+        result.max_size.width = taffy::LengthPercentageAuto::percent(1.0);
+    }
     // Only a node that holds others is laid out by its padding alone; the rest
     // draw their content at the one `padding` and so keep it.
     if (style.padding_sides.is_some() || style.border_sides.is_some()) && !kind.holds_nodes() {

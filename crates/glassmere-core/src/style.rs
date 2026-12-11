@@ -247,11 +247,13 @@ pub struct Style {
     /// applies to text that does not wrap (`wrap` is `None`).
     pub text_decoration: TextDecoration,
     /// What a single line of text that is wider than its box shows of the
-    /// rest: `Clip` cuts it at the edge, `Ellipsis` ends it with `…` where the
-    /// next character would not fit, as `text-overflow: ellipsis` does. It
-    /// applies to a label, a button and the like that do not wrap
-    /// (`wrap` is `None`), and the name a screen reader gets is still the whole
-    /// text.
+    /// rest: `Ellipsis` (the default) ends it with `…` where the next
+    /// character would not fit, as `text-overflow: ellipsis` does, and `Clip`
+    /// cuts it at the edge. It applies to a label, a button and the like that
+    /// do not wrap (`wrap` is `None`), and the name a screen reader gets is
+    /// still the whole text. With `Ellipsis` and no `width` or `max_width` of
+    /// its own, such a node is no wider than the box it is in; with `Clip` it
+    /// is as wide as its text and runs past the box.
     pub text_overflow: TextOverflow,
     /// Overrides applied on top of the base look while the pointer, press,
     /// focus or disabled state is active; see [`StateStyles`]. Boxed because
@@ -382,7 +384,7 @@ impl Default for Style {
             unclipped: false,
             wrap: TextWrap::None,
             text_decoration: TextDecoration::None,
-            text_overflow: TextOverflow::Clip,
+            text_overflow: TextOverflow::Ellipsis,
             states: None,
             opacity: 1.0,
             transform: Transform::IDENTITY,

@@ -73,6 +73,55 @@ fn the_bars_say_what_they_are() {
     assert_eq!(status.semantics.role, Role::StatusBar);
 }
 
+/// A status bar too long for a narrow window: about 600 px of items.
+fn crowded(_: &State, ui: &mut Ui<'_, Msg<State>>) {
+    ui.keyed("status", |ui| {
+        ui.status_bar(|ui| {
+            let items = [
+                "Ln 120, byte 4096",
+                "3 cursors",
+                "12 problems",
+                "modified",
+                "last link: https://example.org/docs",
+            ];
+            for (index, item) in items.into_iter().enumerate() {
+                ui.keyed(format!("item-{index}"), |ui| ui.label(item));
+            }
+        });
+    });
+}
+
+#[test]
+fn a_status_bar_wraps_its_items_in_a_narrow_window_instead_of_cutting_them() {
+    let item =
+        |app: &Driven<State>, index: usize| node(app, &["status", &format!("item-{index}")]).bounds;
+    let wide = Driven::new(Size::new(900.0, 240.0), State::default(), crowded);
+    let one_line = item(&wide, 0).y;
+    for index in 0..5 {
+        assert_eq!(
+            item(&wide, index).y,
+            one_line,
+            "item {index} in a wide window"
+        );
+    }
+    let one_line_height = node(&wide, &["status"]).bounds.height;
+
+    let narrow = Driven::new(Size::new(320.0, 240.0), State::default(), crowded);
+    for index in 0..5 {
+        let bounds = item(&narrow, index);
+        assert!(
+            bounds.x + bounds.width <= 320.0,
+            "item {index} is cut: {bounds:?}"
+        );
+    }
+    let bar = node(&narrow, &["status"]).bounds;
+    assert!(
+        bar.height > one_line_height,
+        "the bar has a second line: {bar:?}"
+    );
+    assert!(item(&narrow, 4).y > one_line, "the longest item moved down");
+}
+
 #[test]
 fn an_icon_tool_button_draws_its_icon_alone_and_keeps_its_label_as_its_name() {
     let app = Driven::new(ROOT, State::default(), view);

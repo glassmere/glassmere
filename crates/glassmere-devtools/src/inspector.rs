@@ -8,7 +8,7 @@ use glassmere_core::{FontFamily, GridMsg, ItemId, Length, ListState, NodeId, Sty
 use glassmere_scene::{Color, Primitive, Rect};
 use glassmere_widgets::UiWidgets;
 use std::collections::HashSet;
-use tabs::{diagnostics_tab, gpu_tab, scene_tab, state_tab};
+use tabs::{counted, diagnostics_tab, gpu_tab, scene_tab, state_tab};
 
 /// Requests the inspector makes of the inspected window.
 #[derive(Clone, Debug, Default)]
@@ -236,11 +236,11 @@ impl Inspector {
         ui.keyed("inspector", |ui| {
             ui.column(page, |ui| {
                 let title = format!(
-                    "{}  ·  {:.0} × {:.0}  ·  {} nodes  ·  frame {}",
+                    "{}  ·  {:.0} × {:.0}  ·  {}  ·  frame {}",
                     model.title,
                     model.size.width,
                     model.size.height,
-                    model.nodes().len(),
+                    counted(model.nodes().len(), "node"),
                     model.frames.last().map_or(0, |frame| frame.stats.frame)
                 );
                 ui.keyed("title", |ui| {

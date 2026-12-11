@@ -916,7 +916,14 @@ impl WidgetKind for Rail {
                 radius: halo,
             });
         }
-        let size = if dragged || hovered { 8.0 } else { 7.0 };
+        // It grows under the pointer and is pressed in while held.
+        let size = if dragged {
+            6.0
+        } else if hovered {
+            8.0
+        } else {
+            7.0
+        };
         scene.primitives.push(Primitive::Quad {
             rect: Rect {
                 x: centre.0 - size,
