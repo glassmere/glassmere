@@ -1349,6 +1349,13 @@ fn text_runs_of_editors_and_lines_far_along_still_have_ids_of_their_own() {
         id(1, 0, 513, 0),
         id(1, 0, 0, 256),
         id(1, 0, 0, 257),
+        // The same number as a paragraph, as a wrapped line and as a piece.
+        id(1, 1, 0, 0),
+        id(1, 0, 1, 0),
+        id(1, 0, 0, 1),
+        id(1, 2, 1, 0),
+        id(1, 1, 2, 0),
+        id(1, 0, 1, 2),
     ];
     let distinct: std::collections::HashSet<_> = ids.iter().collect();
     assert_eq!(distinct.len(), ids.len());
