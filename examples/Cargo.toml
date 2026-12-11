@@ -102,6 +102,7 @@ path = "layout.rs"
 [[example]]
 name = "localization"
 path = "localization.rs"
+test = true
 
 [[example]]
 name = "embedded"
@@ -124,11 +125,13 @@ path = "panes.rs"
 [[example]]
 name = "paths"
 path = "paths.rs"
+test = true
 
 [[example]]
 name = "platform"
 path = "platform.rs"
 required-features = ["platform"]
+test = true
 
 [[example]]
 name = "properties"

@@ -363,8 +363,10 @@ fn scrolling(ui: &mut Ui<'_, Msg>, heading: Style, card: &Style, full: &Style, t
         .padding(8.0)
         .radius(10.0)
         .background(theme.surface);
+    // The strip is the surface, so its cards are a step lighter to keep their edges.
     let strip_card = card
         .clone()
+        .background(theme.control)
         .width(Length::Px(150.0))
         .height(Length::Px(80.0));
     ui.label(
