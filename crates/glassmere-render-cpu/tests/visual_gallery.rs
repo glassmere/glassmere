@@ -972,7 +972,7 @@ fn property_grid(ui: &mut Ui<'_, Msg>, share: f32) {
     );
 }
 
-/// A code editor narrower than its find bar's one line, with the replace row.
+/// A code editor narrower than its find bar's one line, with the replace controls.
 fn find_bar(ui: &mut Ui<'_, Msg>) {
     let document = TextDocument::from_text("let counts = 1;\ncounts += 1;");
     let mut find = FindState::default();
@@ -998,10 +998,12 @@ fn find_bar(ui: &mut Ui<'_, Msg>) {
 /// close button at the end of the first.
 #[test]
 fn a_narrow_find_bar_wraps_its_options() {
-    snapshot(
-        "gallery-find-dark",
-        &Rig::new("find", Theme::dark()).pixels(),
-    );
+    for (name, theme) in [("dark", Theme::dark()), ("light", Theme::light())] {
+        snapshot(
+            &format!("gallery-find-{name}"),
+            &Rig::new("find", theme).pixels(),
+        );
+    }
 }
 
 /// Colours the comment, strings, numbers and keywords of a few lines of Rust

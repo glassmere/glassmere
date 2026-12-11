@@ -63,22 +63,47 @@ fn find_options<M: 'static>(ui: &mut Ui<'_, M>, find: &FindState, on: &Rc<dyn Fn
     });
 }
 
-/// The count at the end of the find bar's first row, or the reason the pattern
-/// cannot be used.
-fn find_count<M: 'static>(ui: &mut Ui<'_, M>, find: &FindState, document: &TextDocument) {
-    let (matches, error) = find.found(document);
-    let current = document.primary().range();
-    let position = matches.iter().position(|range| *range == current);
-    let muted = ui.theme().text_muted;
-    let count = match (matches.len(), position) {
-        (0, _) if find.query.is_empty() => String::new(),
+/// The count's words for `total` matches, with the caret on the match at
+/// `position` when there is one.
+fn count_text<M: 'static>(ui: &Ui<'_, M>, total: usize, position: Option<usize>) -> String {
+    match (total, position) {
         (0, _) => ui.tr("glassmere-find-none"),
         (total, Some(index)) => ui.tr_args(
             "glassmere-find-position",
             &[("index", (index + 1).into()), ("total", total.into())],
         ),
         (total, None) => ui.tr_args("glassmere-find-total", &[("total", total.into())]),
+    }
+}
+
+/// The count that follows the find bar's buttons, or the reason the pattern
+/// cannot be used.
+fn find_count<M: 'static>(ui: &mut Ui<'_, M>, find: &FindState, document: &TextDocument) {
+    let (matches, error) = find.found(document);
+    let current = document.primary().range();
+    let position = matches.iter().position(|range| *range == current);
+    let muted = ui.theme().text_muted;
+    let count = if matches.is_empty() && find.query.is_empty() {
+        String::new()
+    } else {
+        count_text(ui, matches.len(), position)
     };
+    // The count keeps the room of the longest of its forms, so that stepping
+    // from "2 of 12" to "12 results" or "No results" never wraps what comes
+    // after it onto another line, and the bar never changes its height under
+    // the pointer. Two digits stand for the number of matches until there
+    // are more.
+    let most = matches.len().max(99);
+    let mut text_style = ui.text_style();
+    text_style.font_size = 13.0;
+    let reserved = [
+        count_text(ui, 0, None),
+        count_text(ui, most, Some(most - 1)),
+        count_text(ui, most, None),
+    ]
+    .iter()
+    .map(|text| ui.measure_text(text, &text_style).width)
+    .fold(0.0, f32::max);
     // A pattern that cannot be used says so where the count would be.
     // No token means trouble, so the accent stands in for one.
     let (text, colour) = match error {
@@ -88,7 +113,10 @@ fn find_count<M: 'static>(ui: &mut Ui<'_, M>, find: &FindState, document: &TextD
     ui.label_at(
         "$count",
         text,
-        Style::default().font_size(13.0).foreground(colour),
+        Style::default()
+            .font_size(13.0)
+            .foreground(colour)
+            .min_width(Length::Px(reserved.ceil())),
     );
 }
 
@@ -99,9 +127,13 @@ fn find_bar<M: 'static>(
     read_only: bool,
     on: &Rc<dyn Fn(TextOp) -> M>,
 ) {
-    let input = |width| Style {
-        width: Length::Px(width),
+    // A field starts at this width and takes what is left of its line, so a
+    // line that wraps shorter does not leave a gap at its end.
+    let input = Style {
+        width: Length::Px(140.0),
         height: Length::Px(32.0),
+        grow: 1.0,
+        shrink: 1.0,
         ..compact()
     };
     // The query field and the close button are as tall as a check box's
@@ -112,7 +144,6 @@ fn find_bar<M: 'static>(
         margin: Edges::xy(0.0, 6.0),
         ..style
     };
-    let row = Style::default().gap(6.0).align_items(Align::Center);
     let command = |command: EditorCommand| on(TextOp::Command(command));
     let edit = |edit: FindEdit| on(TextOp::Find(edit));
     ui.focus_scope_at(
@@ -128,39 +159,70 @@ fn find_bar<M: 'static>(
             .align_items(Align::Stretch),
         |ui| {
             // The close button keeps the end of the first line; what does
-            // not fit next to it wraps onto further lines.
+            // not fit next to it wraps onto further lines, the replace
+            // controls as one group after the search ones, so the bar takes
+            // the lines its controls need and no more.
             let search = Style::default().gap(6.0).align_items(Align::Start);
+            let fields = Style::default()
+                .gap(6.0)
+                .align_items(Align::Center)
+                .wrap_items(true)
+                .grow(1.0)
+                .shrink(1.0);
             ui.row_at("$search", search, |ui| {
-                ui.row_at(
-                    "$fields",
-                    row.clone().wrap_items(true).grow(1.0).shrink(1.0),
-                    |ui| {
-                        let typed = on.clone();
-                        let find_text = ui.tr("glassmere-find");
-                        ui.at("$query").text_input(
-                            TextInput::new(find_text.as_str())
-                                .placeholder(find_text.as_str())
-                                .style(first_line(input(220.0)))
-                                .on_submit(command(EditorCommand::FindNext)),
-                            &find.query,
-                            move |query| typed(TextOp::Find(FindEdit::Query(query))),
-                        );
-                        let previous = ui.tr("glassmere-find-previous");
-                        ui.at("$previous").button(
-                            Button::new(previous)
-                                .style(compact())
-                                .on_click(command(EditorCommand::FindPrevious)),
-                        );
-                        let next = ui.tr("glassmere-find-next");
-                        ui.at("$next").button(
-                            Button::new(next)
-                                .style(compact())
-                                .on_click(command(EditorCommand::FindNext)),
-                        );
-                        find_options(ui, find, on);
-                        find_count(ui, find, document);
-                    },
-                );
+                ui.row_at("$fields", fields.clone(), |ui| {
+                    let typed = on.clone();
+                    let find_text = ui.tr("glassmere-find");
+                    ui.at("$query").text_input(
+                        TextInput::new(find_text.as_str())
+                            .placeholder(find_text.as_str())
+                            .style(first_line(input.clone()))
+                            .on_submit(command(EditorCommand::FindNext)),
+                        &find.query,
+                        move |query| typed(TextOp::Find(FindEdit::Query(query))),
+                    );
+                    let previous = ui.tr("glassmere-find-previous");
+                    ui.at("$previous").button(
+                        Button::new(previous)
+                            .style(compact())
+                            .on_click(command(EditorCommand::FindPrevious)),
+                    );
+                    let next = ui.tr("glassmere-find-next");
+                    ui.at("$next").button(
+                        Button::new(next)
+                            .style(compact())
+                            .on_click(command(EditorCommand::FindNext)),
+                    );
+                    find_count(ui, find, document);
+                    find_options(ui, find, on);
+                    if find.replace {
+                        ui.row_at("$replace", fields.clone(), |ui| {
+                            let typed = on.clone();
+                            let replace = ui.tr("glassmere-replace");
+                            let replace_with = ui.tr("glassmere-replace-with");
+                            ui.at("$replacement").text_input(
+                                TextInput::new(replace_with)
+                                    .placeholder(replace.as_str())
+                                    .style(input.clone()),
+                                &find.replacement,
+                                move |text| typed(TextOp::Find(FindEdit::Replacement(text))),
+                            );
+                            ui.at("$one").button(
+                                Button::new(replace)
+                                    .enabled(!read_only)
+                                    .style(compact())
+                                    .on_click(edit(FindEdit::ReplaceOne)),
+                            );
+                            let replace_all = ui.tr("glassmere-replace-all");
+                            ui.at("$all").button(
+                                Button::new(replace_all)
+                                    .enabled(!read_only)
+                                    .style(compact())
+                                    .on_click(edit(FindEdit::ReplaceAll)),
+                            );
+                        });
+                    }
+                });
                 ui.at("$close").button(
                     Button::new("×")
                         .style(first_line(compact()))
@@ -168,33 +230,6 @@ fn find_bar<M: 'static>(
                 );
                 ui.tooltip(ui.context.tr("glassmere-find-close", &[]));
             });
-            if find.replace {
-                ui.row_at("$replace", row.wrap_items(true), |ui| {
-                    let typed = on.clone();
-                    let replace = ui.tr("glassmere-replace");
-                    let replace_with = ui.tr("glassmere-replace-with");
-                    ui.at("$replacement").text_input(
-                        TextInput::new(replace_with)
-                            .placeholder(replace.as_str())
-                            .style(input(220.0)),
-                        &find.replacement,
-                        move |text| typed(TextOp::Find(FindEdit::Replacement(text))),
-                    );
-                    ui.at("$one").button(
-                        Button::new(replace)
-                            .enabled(!read_only)
-                            .style(compact())
-                            .on_click(edit(FindEdit::ReplaceOne)),
-                    );
-                    let replace_all = ui.tr("glassmere-replace-all");
-                    ui.at("$all").button(
-                        Button::new(replace_all)
-                            .enabled(!read_only)
-                            .style(compact())
-                            .on_click(edit(FindEdit::ReplaceAll)),
-                    );
-                });
-            }
         },
     );
 }
