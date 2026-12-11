@@ -70,6 +70,38 @@ fn the_loader_answers_the_files_after_one_that_panics_a_decoder() {
     std::fs::remove_dir_all(&directory).unwrap();
 }
 
+/// A decoder that fails with the name of the thread it ran on.
+fn names_its_thread(_: &[u8]) -> Result<Image, ImageError> {
+    let thread = std::thread::current();
+    Err(ImageError::TooLarge(
+        thread.name().unwrap_or_default().to_owned(),
+    ))
+}
+
+#[test]
+fn the_loader_decodes_on_a_thread_of_its_own() {
+    let directory =
+        std::env::temp_dir().join(format!("glassmere-image-thread-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let path = directory.join("any.png");
+    std::fs::write(&path, picture()).unwrap();
+
+    let (woken, wakes) = channel();
+    let loader = Loader::start(move || woken.send(()).unwrap(), names_its_thread);
+    loader.request(path);
+    wakes.recv_timeout(Duration::from_secs(20)).unwrap();
+    let (_, result) = loader.finished().next().unwrap();
+    let ImageError::File { source, .. } = result.unwrap_err() else {
+        panic!("not a file error");
+    };
+    let ImageError::TooLarge(thread) = *source else {
+        panic!("not the decoder's error");
+    };
+    assert_eq!(thread, "glassmere-image");
+    assert_ne!(Some(thread.as_str()), std::thread::current().name());
+    std::fs::remove_dir_all(&directory).unwrap();
+}
+
 #[test]
 fn the_animation_size_does_not_wrap_around() {
     // 2^61 pixels of 8 bytes are 2^64: counted without a carry, that is no bytes at all.
