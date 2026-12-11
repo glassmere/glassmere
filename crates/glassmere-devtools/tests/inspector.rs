@@ -503,7 +503,7 @@ fn a_state_row_longer_than_the_window_wraps() {
     let host = &shown.context;
     let height = |index: usize| {
         let id = host
-            .find(&["inspector", "state", &format!("state-{index}")])
+            .find(&["inspector", "tabs", "$panel", "state", &format!("state-{index}")])
             .expect("a row for every value");
         host.node(id).unwrap().bounds.height
     };
@@ -524,14 +524,14 @@ fn the_frame_summary_wraps_and_the_export_path_is_cut_instead_of_running_out_of_
     let mut shown = Shown::new(Inspector::showing(Tab::Frames), model);
     shown.frame();
     let host = &shown.context;
-    let summary = host.find(&["inspector", "summary"]).expect("the summary");
+    let summary = host.find(&["inspector", "tabs", "$panel", "summary"]).expect("the summary");
     let bounds = host.node(summary).unwrap().bounds;
     assert!(bounds.height > 1.5 * one_line(), "one line: {bounds:?}");
     assert!(
         bounds.x + bounds.width <= support::VIEWPORT.width,
         "{bounds:?}"
     );
-    let path = host.find(&["inspector", "path"]).expect("the export path");
+    let path = host.find(&["inspector", "tabs", "$panel", "path"]).expect("the export path");
     let bounds = host.node(path).unwrap().bounds;
     assert!(
         bounds.x + bounds.width <= support::VIEWPORT.width,
