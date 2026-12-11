@@ -215,6 +215,13 @@ impl Application {
         }
         match event {
             WindowEvent::CloseRequested => self.close_asked = true,
+            // Another client destroyed the window (`xdotool windowclose` on
+            // X11). winit 0.30 panics when asked about a destroyed window, so
+            // it goes now, before anything asks, and the app is not asked.
+            WindowEvent::Destroyed => {
+                self.state = None;
+                self.close_requested = true;
+            }
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
                 if matches!(event, WindowEvent::ScaleFactorChanged { .. }) {
                     self.view.invalidate();
