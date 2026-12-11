@@ -1503,8 +1503,11 @@ mod tests {
         assert_snapshot(
             SNAPSHOTS,
             "ide-accessibility",
-            // macOS writes the primary modifier as Cmd; the recorded text is Ctrl.
-            &harness.snapshot_accessibility().replace("Cmd+", "Ctrl+"),
+            // macOS writes the primary modifier as Cmd, after Shift; the recorded text is Ctrl.
+            &harness
+                .snapshot_accessibility()
+                .replace("Shift+Cmd+", "Ctrl+Shift+")
+                .replace("Cmd+", "Ctrl+"),
         );
     }
 }
