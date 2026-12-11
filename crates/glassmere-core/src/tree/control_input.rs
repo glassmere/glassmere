@@ -11,10 +11,16 @@ use alloc::string::ToString;
 use alloc::vec::Vec;
 
 impl Context {
-    /// Focuses a widget and scrolls what is around it until it shows.
+    /// Focuses a widget and scrolls what is around it until it shows. A node
+    /// the pending layout has not placed yet, such as one just declared, is
+    /// revealed after that layout: its bounds are stale until then.
     pub(super) fn focus_control(&mut self, id: NodeId) {
         self.focus_in_place(id);
-        self.scroll_into_view(id);
+        if self.pending.contains(Dirty::LAYOUT) || self.paint.geometry_dirty {
+            self.focus.reveal = Some(id);
+        } else {
+            self.scroll_into_view(id);
+        }
     }
 
     /// Focus given by a press. What was pressed is on screen already, and

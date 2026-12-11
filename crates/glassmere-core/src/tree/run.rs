@@ -405,6 +405,12 @@ impl Context {
                 self.reveal_in_strip(strip, tab);
             }
         }
+        if let Some(id) = self.focus.reveal.take()
+            && self.focus.current == Some(id)
+            && self.nodes.contains_key(&id)
+        {
+            self.scroll_into_view(id);
+        }
         if layout_ran {
             self.follow_viewports();
         }

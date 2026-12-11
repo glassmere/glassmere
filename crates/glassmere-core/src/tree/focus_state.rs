@@ -24,6 +24,9 @@ pub(super) struct FocusState {
     /// Where the keyboard moved focus last, and when: the dwell of the
     /// tooltip it brings up.
     pub(super) since: Option<(NodeId, Duration)>,
+    /// A node focused before the layout that places it ran, scrolled into
+    /// view once that layout has run.
+    pub(super) reveal: Option<NodeId>,
 }
 
 impl Default for FocusState {
@@ -35,6 +38,7 @@ impl Default for FocusState {
             noted: None,
             pending_restore: None,
             since: None,
+            reveal: None,
         }
     }
 }

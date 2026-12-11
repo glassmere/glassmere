@@ -198,16 +198,18 @@ impl App {
     }
 
     fn editor(&self, row: usize) -> Option<NodeId> {
+        self.cell(row, "$edit")
+    }
+
+    /// The node keyed `key` in `row`'s cells: in the scrolling strip, or
+    /// among the frozen cells.
+    fn cell(&self, row: usize, key: &str) -> Option<NodeId> {
         let item = format!("item-{row}");
-        self.driven.context.find(&[
-            "grid",
-            "$rows",
-            &item,
-            "$cells",
-            "$scrolling",
-            "$strip",
-            "$edit",
-        ])
+        let cells = ["grid", "$rows", &item, "$cells"];
+        let context = &self.driven.context;
+        context
+            .find(&[&cells[..], &["$scrolling", "$strip", key]].concat())
+            .or_else(|| context.find(&[&cells[..], &[key]].concat()))
     }
 
     /// The column label of the editor open on `row`: the column it edits.
@@ -239,20 +241,7 @@ impl App {
     }
 
     fn cell_centre(&self, row: usize, column: usize) -> Point {
-        let (item, column) = (format!("item-{row}"), column.to_string());
-        let id = self
-            .driven
-            .context
-            .find(&[
-                "grid",
-                "$rows",
-                &item,
-                "$cells",
-                "$scrolling",
-                "$strip",
-                &column,
-            ])
-            .unwrap();
+        let id = self.cell(row, &column.to_string()).unwrap();
         let bounds = self.driven.context.node(id).unwrap().bounds;
         Point {
             x: bounds.x + bounds.width / 2.0,
@@ -769,6 +758,119 @@ fn a_second_click_on_the_current_cell_opens_it_and_clicking_away_stores_it() {
     // The click landed in column 2, so F2 edits Age.
     app.key(Key::F2);
     assert_eq!(app.editing_label(5).as_deref(), Some("Age"));
+}
+
+impl App {
+    fn offset(&self) -> f32 {
+        let rows = self.driven.context.node(self.rows()).unwrap();
+        rows.scroll.unwrap().offset
+    }
+
+    fn scroll_to(&mut self, offset: f32) {
+        let rows = self.rows();
+        self.driven.context.action(rows, Action::ScrollTo(offset));
+        self.frame();
+        assert_eq!(self.offset(), offset);
+    }
+
+    /// Whether the editor open on `row` lies wholly inside the body's view.
+    fn editor_shows(&self, row: usize) -> bool {
+        let view = self.driven.context.node(self.rows()).unwrap().clip;
+        let editor = self.driven.context.node(self.editor(row).unwrap()).unwrap();
+        let bounds = editor.bounds;
+        bounds.y >= view.y - 0.5 && bounds.y + bounds.height <= view.y + view.height + 0.5
+    }
+}
+
+#[test]
+fn opening_an_editor_on_a_row_in_view_leaves_the_body_where_it_is() {
+    // At 200 px rows 7 to 14 are whole in the view; at the end, 352 px, rows
+    // 11 to 19. Frozen columns put the Name cell outside the scrolling strip.
+    let cases = [(200.0, [7, 10, 14]), (352.0, [11, 15, 19])];
+    for (second_click, frozen, (offset, rows)) in [false, true]
+        .into_iter()
+        .flat_map(|click| [0, 2].map(|frozen| (click, frozen)))
+        .flat_map(|(click, frozen)| cases.map(|case| (click, frozen, case)))
+    {
+        let mut app = App::new();
+        app.driven.state_mut().grid.columns.frozen = frozen;
+        app.frame();
+        app.scroll_to(offset);
+        for row in rows {
+            let name = app.cell_centre(row, 0);
+            app.click(name);
+            assert_eq!(app.selected(), Some(ItemId(row as u64)));
+            assert_eq!(app.offset(), offset, "selecting row {row} scrolls nothing");
+            if second_click {
+                app.click(name);
+            } else {
+                app.key(Key::F2);
+            }
+            assert!(app.editor(row).is_some(), "row {row} is being edited");
+            assert_eq!(app.offset(), offset, "opening row {row} scrolls nothing");
+            assert!(app.editor_shows(row), "row {row}'s editor is in view");
+            assert_eq!(app.driven.context.focused(), app.editor(row));
+            app.key(Key::Escape);
+            assert!(app.editor(row).is_none());
+            assert_eq!(app.offset(), offset, "Escape on row {row} scrolls nothing");
+        }
+    }
+}
+
+#[test]
+fn committing_with_enter_or_tab_keeps_the_body_still_until_the_cursor_leaves_the_view() {
+    let mut app = App::new();
+    app.scroll_to(200.0);
+    app.click(app.cell_centre(9, 0));
+    app.key(Key::F2);
+    app.retype("Ada");
+    app.key(Key::Tab);
+    assert_eq!(app.model().rows[9].name, "Ada");
+    assert_eq!(app.offset(), 200.0, "Tab moves sideways only");
+    app.key(Key::F2);
+    assert_eq!(app.editing_label(9).as_deref(), Some("City"));
+    assert_eq!(app.offset(), 200.0);
+    app.key(Key::Escape);
+    app.key(Key::ArrowLeft);
+    app.key(Key::F2);
+    app.retype("Grace");
+    app.key(Key::Enter);
+    assert_eq!(app.model().rows[9].name, "Grace");
+    assert_eq!(app.selected(), Some(ItemId(10)));
+    assert_eq!(app.offset(), 200.0, "row 10 is in view already");
+    app.key(Key::F2);
+    assert!(app.editor_shows(10));
+    assert_eq!(app.offset(), 200.0);
+}
+
+#[test]
+fn an_editor_on_a_row_cut_by_the_edge_scrolls_just_enough_to_show_it() {
+    let mut app = App::new();
+    // Row 15 starts 280 px into the body, row 6 ends at 224: with the
+    // offset at 210 both are cut.
+    app.scroll_to(210.0);
+    let view = app.driven.context.node(app.rows()).unwrap().clip;
+    let cut = view.y + view.height - 4.0;
+    let last = app.cell_centre(15, 0);
+    app.click(Point { x: last.x, y: cut });
+    assert_eq!(app.selected(), Some(ItemId(15)));
+    app.key(Key::F2);
+    assert!(app.editor(15).is_some());
+    assert!(app.editor_shows(15), "the cut row is brought in");
+    let bottom = app.offset();
+    assert!(bottom > 210.0 && bottom < 250.0, "just enough: {bottom}");
+    app.key(Key::Escape);
+
+    app.scroll_to(210.0);
+    let first = app.cell_centre(6, 0);
+    app.click(Point {
+        x: first.x,
+        y: view.y + 4.0,
+    });
+    assert_eq!(app.selected(), Some(ItemId(6)));
+    app.key(Key::F2);
+    assert!(app.editor_shows(6), "the cut row is brought in");
+    assert_eq!(app.offset(), 192.0, "row 6's top is the view's top");
 }
 
 mod filtering {
