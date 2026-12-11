@@ -116,6 +116,16 @@ pub(crate) struct AreaView {
     pub primary: Option<(usize, usize)>,
 }
 
+/// The room a text area keeps below its last line for the bar it shows when it
+/// scrolls sideways (`maximum_x` above zero).
+fn bar_below(maximum_x: f32) -> f32 {
+    if maximum_x > 0.0 {
+        super::scrollbar_input::BAR_ROOM
+    } else {
+        0.0
+    }
+}
+
 fn text_style(font_size: f32, base: Option<bool>) -> TextStyle {
     TextStyle {
         font_size,
@@ -180,7 +190,9 @@ impl Context {
         let node = self.nodes.get(&id)?;
         Some(AreaView {
             scroll_y: node.scroll.offset,
-            viewport: node.content_box().height,
+            // What a bar along the bottom covers is not part of the view, so
+            // that the last line and the caret scroll clear of it.
+            viewport: node.content_box().height - bar_below(node.scroll.maximum_x),
             primary: node.area.as_ref().and_then(|area| area.primary),
         })
     }
@@ -797,7 +809,9 @@ impl Context {
                 height: line_height,
             });
             area.primary = Some(*primary);
-            let maximum = (*total_lines as f32 * line_height - content.height).max(0.0);
+            let maximum = (*total_lines as f32 * line_height + bar_below(maximum_x)
+                - content.height)
+                .max(0.0);
             changed |= node.scroll.maximum != maximum;
             node.scroll.maximum = maximum;
             node.scroll.offset = node.scroll.offset.clamp(0.0, maximum);

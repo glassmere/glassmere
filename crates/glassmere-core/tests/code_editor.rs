@@ -1043,6 +1043,40 @@ fn long_lines_scroll_sideways_with_the_horizontal_wheel_and_the_scrollbar() {
     assert!(text_left(&app.context) > end);
 }
 
+/// The bottom of the last line once the editor is scrolled to its end.
+fn last_line_bottom(text: &str) -> f32 {
+    let mut app = started(text);
+    app.context
+        .event(Event::pointer_moved(Point { x: 100.0, y: 100.0 }));
+    app.context.event(Event::scroll(0.0, 100_000.0));
+    app.frame();
+    app.context
+        .scene()
+        .primitives
+        .iter()
+        .filter_map(|primitive| match primitive {
+            Primitive::RichText { rect, .. } => Some(rect.y + rect.height),
+            _ => None,
+        })
+        .fold(f32::MIN, f32::max)
+}
+
+#[test]
+fn scrolled_to_its_end_the_last_line_stays_clear_of_the_horizontal_scrollbar() {
+    let lines: String = (0..30).map(|n| format!("\nline {n}")).collect();
+    // The bar along the bottom edge, at its widest while the pointer is on it,
+    // starts 10 px above the editor's bottom.
+    let bar_top = 216.0 - 10.0;
+    let bottom = last_line_bottom(&format!("{}{lines}", "x".repeat(300)));
+    assert!(
+        bottom <= bar_top,
+        "{bottom} runs under the bar at {bar_top}"
+    );
+    // Without a long line there is no bar, and nothing is kept free for one.
+    let bottom = last_line_bottom(&format!("short{lines}"));
+    assert!((bottom - (216.0 - PADDING)).abs() < 0.5, "{bottom}");
+}
+
 #[test]
 fn the_caret_is_kept_in_view_sideways_when_it_moves_and_not_when_the_wheel_scrolls() {
     let mut app = started(&format!("{}\nshort", "x".repeat(300)));

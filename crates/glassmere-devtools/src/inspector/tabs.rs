@@ -8,7 +8,9 @@ use super::{ACCENT, Inspector, InspectorMsg, MUTED};
 use crate::model::{ExportStatus, InspectorModel, Tab};
 use crate::record::{FrameRecord, GpuSnapshot, millis};
 use glassmere_core::{Button, Label};
-use glassmere_core::{Length, NodeId, StateKind, Style, TextWrap, Ui, VirtualListOptions};
+use glassmere_core::{
+    Length, NodeId, StateKind, Style, TextOverflow, TextWrap, Ui, VirtualListOptions,
+};
 use glassmere_scene::{Affine, Color};
 use std::fmt::Display;
 use std::time::Duration;
@@ -27,6 +29,19 @@ pub(super) fn counted<T: Display + PartialEq + From<u8>>(count: T, noun: &str) -
         "s"
     };
     format!("{count} {noun}{ending}")
+}
+
+/// A line of text that is ended with an ellipsis where it does not fit, with
+/// all of it in a tooltip.
+fn row_label(ui: &mut Ui<'_, InspectorMsg>, key: &str, text: String, style: Style) {
+    ui.keyed(key, |ui| {
+        let style = Style {
+            text_overflow: TextOverflow::Ellipsis,
+            ..style
+        };
+        ui.label(Label::new(text.clone()).style(style));
+        ui.tooltip(text);
+    });
 }
 
 impl Inspector {
@@ -75,15 +90,17 @@ impl Inspector {
                         |ui, rows, index, _| {
                             let node = rows.node(index);
                             let changed = !node.details.changed.is_empty();
-                            ui.keyed("label", |ui| {
-                                ui.label(Label::new(rows.text(index)).style(Style {
-                                    width: Length::Percent(1.0),
-                                    padding: ROW_PADDING,
-                                    font_size: Some(13.0),
-                                    foreground: changed.then_some(Color::rgb(255, 196, 96)),
-                                    ..Style::default()
-                                }));
-                            });
+                            let style = Style {
+                                width: Length::Percent(1.0),
+                                // The indent takes its share of the row.
+                                min_width: Length::Px(0.0),
+                                shrink: 1.0,
+                                padding: ROW_PADDING,
+                                font_size: Some(13.0),
+                                foreground: changed.then_some(Color::rgb(255, 196, 96)),
+                                ..Style::default()
+                            };
+                            row_label(ui, "label", rows.text(index), style);
                         },
                     );
                 });
@@ -129,13 +146,12 @@ impl Inspector {
                         if event.handled { "●" } else { "○" },
                         event.description
                     );
-                    ui.keyed("label", |ui| {
-                        ui.label(Label::new(text).style(Style {
-                            foreground: Some(shade),
-                            padding: ROW_PADDING,
-                            ..mono.clone()
-                        }));
-                    });
+                    let style = Style {
+                        foreground: Some(shade),
+                        padding: ROW_PADDING,
+                        ..mono.clone()
+                    };
+                    row_label(ui, "label", text, style);
                 },
             );
         });
@@ -170,29 +186,33 @@ impl Inspector {
             average(|frame| frame.render),
             average(|frame| frame.total)
         );
-        ui.keyed("summary", |ui| ui.label(summary));
+        ui.keyed("summary", |ui| {
+            ui.label(Label::new(summary).style(Style {
+                width: Length::Percent(1.0),
+                wrap: TextWrap::Word,
+                ..Style::default()
+            }));
+        });
         ui.keyed("actions", |ui| {
             ui.row(Style::default().gap(8.0), |ui| {
                 ui.keyed("export", |ui| {
                     ui.button(Button::new("Export CSV").on_click(InspectorMsg::ExportCsv))
                 });
-                if let Some(export) = &model.export {
-                    ui.keyed("path", |ui| {
-                        let text = match export {
-                            ExportStatus::Written(path) => {
-                                format!("Written to {}", path.display())
-                            }
-                            ExportStatus::Failed(error) => format!("Export failed: {error}"),
-                        };
-                        ui.label(Label::new(text).style(Style {
-                            font_size: Some(13.0),
-                            foreground: Some(MUTED),
-                            ..Style::default()
-                        }));
-                    });
-                }
             });
         });
+        if let Some(export) = &model.export {
+            let text = match export {
+                ExportStatus::Written(path) => format!("Written to {}", path.display()),
+                ExportStatus::Failed(error) => format!("Export failed: {error}"),
+            };
+            let style = Style {
+                font_size: Some(13.0),
+                foreground: Some(MUTED),
+                width: Length::Percent(1.0),
+                ..Style::default()
+            };
+            row_label(ui, "path", text, style);
+        }
         ui.keyed("columns", |ui| {
             ui.label(Label::new(FrameRecord::SUMMARY_HEADER).style(Style {
                 foreground: Some(MUTED),
@@ -214,12 +234,11 @@ impl Inspector {
                 options,
                 InspectorMsg::Frames,
                 |ui, rows, index, _| {
-                    ui.keyed("label", |ui| {
-                        ui.label(Label::new(rows.0[index].summary()).style(Style {
-                            padding: ROW_PADDING,
-                            ..mono.clone()
-                        }));
-                    });
+                    let style = Style {
+                        padding: ROW_PADDING,
+                        ..mono.clone()
+                    };
+                    row_label(ui, "label", rows.0[index].summary(), style);
                 },
             );
         });
@@ -442,6 +461,7 @@ pub(super) fn state_tab(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, m
                     ui.keyed(format!("state-{index}"), |ui| {
                         ui.label(Label::new(row).style(Style {
                             foreground: Some(if changed { ACCENT } else { MUTED }),
+                            wrap: TextWrap::Word,
                             ..mono.clone()
                         }));
                     });

@@ -1,6 +1,7 @@
 //! `text_overflow: Ellipsis`: a line that is wider than its box ends with `…`.
 use glassmere_core::{
-    Context, Label, Length, MonospaceMeasurer, Role, Style, StyleSheet, TextOverflow, TextWrap, Ui,
+    Context, ItemId, Label, Length, ListModel, ListState, MonospaceMeasurer, Role, Style,
+    StyleSheet, TextOverflow, TextWrap, TreeItem, TreeModel, Ui, VirtualListOptions,
 };
 use glassmere_scene::{Primitive, Size, TextMeasurer, TextStyle};
 
@@ -170,4 +171,75 @@ fn a_stylesheet_has_text_overflow() {
         TextOverflow::Clip
     );
     assert!(StyleSheet::parse("class bad {\ntext-overflow: fade\n}").is_err());
+}
+
+#[test]
+fn a_line_in_a_tree_row_that_fills_the_row_ends_with_an_ellipsis_at_the_edge_of_the_tree() {
+    let item = |id: u64, parent: Option<u64>| {
+        let mut item = TreeItem::new(ItemId(id), "row");
+        item.parent = parent.map(ItemId);
+        item
+    };
+    let mut tree = TreeModel::new(vec![item(1, None), item(2, Some(1))]).unwrap();
+    tree.set_expanded(ItemId(1), true);
+    let list = ListState::default();
+    let mut context = Context::new();
+    context.run(
+        Size::new(500.0, 100.0),
+        &mut MonospaceMeasurer,
+        |ui: &mut Ui<'_>| {
+            let options = VirtualListOptions {
+                height: 80.0,
+                row_height: 24.0,
+                style: Style::default().width(Length::Px(200.0)),
+                ..VirtualListOptions::default()
+            };
+            ui.tree_view_with(
+                &tree,
+                &list,
+                options,
+                |_| (),
+                |ui, _, index, _| {
+                    ui.keyed("label", |ui| {
+                        ui.label(
+                            Label::new(format!("{LONG} {index}")).style(
+                                Style::default()
+                                    .width(Length::Percent(1.0))
+                                    .min_width(Length::Px(0.0))
+                                    .shrink(1.0)
+                                    .text_overflow(TextOverflow::Ellipsis),
+                            ),
+                        );
+                    });
+                },
+            );
+        },
+    );
+    let rows: Vec<_> = context
+        .snapshots()
+        .into_iter()
+        .filter(|node| {
+            node.semantics.role == Role::Label && node.semantics.label.starts_with("The quick")
+        })
+        .collect();
+    assert_eq!(rows.len(), 2);
+    // The tree is 200 wide and its second row is indented by 18.
+    for row in rows {
+        assert!(row.bounds.x + row.bounds.width <= 200.0, "{:?}", row.bounds);
+    }
+    let drawn: Vec<String> = context
+        .scene()
+        .primitives
+        .iter()
+        .filter_map(|primitive| match primitive {
+            Primitive::Text { text, .. } | Primitive::StyledText { text, .. } => Some(text.clone()),
+            _ => None,
+        })
+        .filter(|text| text.starts_with("The quick"))
+        .collect();
+    assert_eq!(drawn.len(), 2, "{drawn:?}");
+    assert!(
+        drawn.iter().all(|text| text.ends_with('\u{2026}')),
+        "{drawn:?}"
+    );
 }
