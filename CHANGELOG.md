@@ -6,6 +6,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- A time or date field (`time_input`, `date_input`) sends `on_change` when you press Enter, leave the field or pick from its list, no longer for every prefix you type. Typing `25:99` used to commit 2:00, and `2026-02-30` a day in February; now text that is not a valid time or date sends nothing and reverts. A valid one is rewritten in the locale's form.
+- The check box, radio button and switch have 6 px of padding instead of 4, so the focus ring leaves room between itself and the label. A toggle is 4 px wider.
+
+### Fixed
+
+- A window drawn by the CPU renderer asks for its next animation frame one refresh interval after the last one started, not at once. On Windows, macOS and X11 presenting a CPU frame does not wait for the display, so an animating window redrew in a loop at about 75 % of a core.
+- A GPU surface that wgpu refuses to configure, at start or on a resize, falls back to the CPU renderer (for that window) instead of panicking on the first frame. A native Wayland compositor that rejects the buffer afterwards still closes the connection; `docs/limitations.md` says to set `GLASSMERE_RENDERER=cpu` there.
+- A notification posted with `platform::notify` is handed to a thread of its own. With a notification service that never answers, the window froze for the 25 s D-Bus timeout on every post.
+- A tray whose icon is built again with the same pixels is no longer reinstalled by every view run, and an installed tray changes only the tooltip, icon or menu that differ. A StatusNotifierItem used to get a new `Id` each time.
+- Escape closes a tab's panel menu opened with Shift+F10 or Enter on the strip's ▾ button at once, and focus returns to the tab. The "Panel options" tooltip no longer shows over an open menu.
+- Replace all in a code editor leaves one caret after the last replacement, not one per match, so typing afterwards no longer inserts at every replaced place.
+- Text on the code span and code block fills of the rich text and the rich editor, on the property grid's group headers and on a failed image's box meets 4.5:1 in every theme (7:1 in the high-contrast ones). Dark `theme.track` is lighter since 0.2.0, and text on it had fallen to 3.3:1.
+- The focus ring of an accent button (a "Delete" button) shows: where the fill is less than 3:1 from the ring colour, the ring has a 2 px gap in the window colour inside it.
+- The find bar keeps its height while you step through matches: the counter reserves the width of its longest form in the locale, and the replace field and buttons wrap with the search field, so the bar takes two lines where it took three.
+- The value column of a property grid keeps 230 px and the name column 80 px at both ends of the divider, so a number field no longer shrinks to a sliver with its steppers off the window. A name wider than its column ends in an ellipsis.
+- Comments and other syntax colours stay at 4.5:1 on the current-line band, the selection, find matches and bracket marks of a code editor. The current find match has an accent outline over the selection, so it is distinct in an editor that does not have focus.
+- Examples: the `richtext` editors copy and cut to the clipboard (`apply_with`, not `apply`); a cancelled Save as in `platform` no longer counts as saved; `localization` has room for its find bar, and a few labels in `animations`, `controls`, `layout`, `memo`, `paths`, `embedded` and `ide` read correctly.
+
 ## [0.2.0] - 2026-12-11
 
 An entry marked (breaking) needs an edit in code that compiled against 0.1.9, and [MIGRATION.md](MIGRATION.md) has the edit. A new field of a struct that is built with `..Default::default()` is not marked in its Added entry: it breaks only a struct literal that names every field, and section 2 of MIGRATION.md lists the fields 0.2 adds. What changed without a compile error is in its section 7.
