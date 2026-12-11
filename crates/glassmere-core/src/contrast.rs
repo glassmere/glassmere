@@ -2,7 +2,9 @@
 //! token pairs the built-in controls draw one on the other.
 
 use crate::Theme;
+use crate::animation::lerp_color;
 use alloc::vec::Vec;
+use glassmere_scene::Color;
 
 /// The least contrast text needs against what it is drawn on: WCAG 2,
 /// success criterion 1.4.3, level AA.
@@ -125,6 +127,63 @@ impl Theme {
     }
 }
 
+/// `top` blended over the opaque colour `under`, in linear light as the
+/// renderers do: what shows where a translucent fill is drawn on another one.
+pub(crate) fn over(top: Color, under: Color) -> Color {
+    let (top, under) = (top.linear(), under.linear());
+    let mix = |top_light: f32, under_light: f32| {
+        encode(top_light * top[3] + under_light * (1.0 - top[3]))
+    };
+    Color(
+        mix(top[0], under[0]),
+        mix(top[1], under[1]),
+        mix(top[2], under[2]),
+        u8::MAX,
+    )
+}
+
+/// The sRGB byte of a linear light.
+fn encode(light: f32) -> u8 {
+    let encoded = if light <= 0.003_130_8 {
+        light * 12.92
+    } else {
+        1.055 * libm::powf(light, 1.0 / 2.4) - 0.055
+    };
+    libm::roundf(encoded * 255.0) as u8
+}
+
+/// `ink` taken toward white on a dark `under` and toward black on a light
+/// one (the middle is where both reach [`MIN_TEXT_CONTRAST`] on any colour),
+/// just far enough to be read on it at that contrast; `ink` itself when it
+/// already can be. The step is found by bisection on the colour it gives, so
+/// it holds for the rounded result. Syntax colours are chosen for the
+/// background of their own theme and not for the fills a code editor draws
+/// under text, so the editor passes each through this against what is under
+/// it.
+pub(crate) fn legible(ink: Color, under: Color) -> Color {
+    if ink.contrast_ratio(under) >= MIN_TEXT_CONTRAST {
+        return ink;
+    }
+    let to = if under.relative_luminance() < 0.18 {
+        Color::WHITE
+    } else {
+        Color::rgb(0, 0, 0)
+    };
+    // The end of the range holds: white is 4.57:1 and black 4.6:1 from the
+    // luminance 0.18, and each is farther from the colours on its side.
+    let (mut near, mut far) = (0.0, 1.0);
+    for _ in 0..8 {
+        let step = (near + far) / 2.0;
+        if lerp_color(ink, to, step).contrast_ratio(under) >= MIN_TEXT_CONTRAST {
+            far = step;
+        } else {
+            near = step;
+        }
+    }
+    let Color(r, g, b, _) = lerp_color(ink, to, far);
+    Color(r, g, b, ink.3)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{MIN_NON_TEXT_CONTRAST, MIN_TEXT_CONTRAST, PAIRS};
@@ -157,6 +216,40 @@ mod tests {
         "scrim",
         "shadow",
     ];
+
+    #[test]
+    fn ink_is_moved_only_as_far_as_it_needs_to_be_readable() {
+        use super::{legible, over};
+        use glassmere_scene::Color;
+        let dark = Theme::dark();
+        let (ink, alpha) = (Color(101, 115, 126, 200), Color(226, 232, 240, 16));
+        // Already readable: untouched.
+        assert_eq!(legible(Color::WHITE, dark.window), Color::WHITE);
+        // A grey comment on the dark control is lifted, keeping its alpha.
+        let under = over(alpha, dark.control);
+        let lifted = legible(ink, under);
+        assert!(lifted.contrast_ratio(under) >= MIN_TEXT_CONTRAST);
+        assert!(lifted.0 > ink.0 && lifted.3 == 200);
+        assert!(lifted.contrast_ratio(under) < MIN_TEXT_CONTRAST + 0.3);
+        // On a light background it goes the other way.
+        let light = Theme::light().control;
+        let darkened = legible(Color(153, 153, 136, 255), light);
+        assert!(darkened.contrast_ratio(light) >= MIN_TEXT_CONTRAST && darkened.0 < 153);
+        // Even a mid grey on its own colour gets there.
+        let mid = Color(120, 120, 120, 255);
+        assert!(legible(mid, mid).contrast_ratio(mid) >= MIN_TEXT_CONTRAST);
+        // A translucent fill is blended opaque, in linear light: half white
+        // over black is 188 and not 128.
+        assert_eq!(over(Color(255, 255, 255, 128), Color::rgb(0, 0, 0)).0, 188);
+        assert_eq!(
+            over(Color(255, 255, 255, 0), Color(10, 20, 30, 255)),
+            Color(10, 20, 30, 255)
+        );
+        assert_eq!(
+            over(Color(255, 255, 255, 255), Color(10, 20, 30, 255)),
+            Color::WHITE
+        );
+    }
 
     #[test]
     fn every_colour_token_is_in_a_pair_or_exempt() {

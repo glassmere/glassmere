@@ -20,13 +20,14 @@ use glassmere_core::{
 };
 use glassmere_core::{
     CodeEditorOptions, ComboBox, Date, DockLayout, DockNode, DockOptions, DockPanel, FindState,
-    FormField, NumberOptions, PropertyGridOptions, PropertyGridState, RichDocument,
-    RichEditorOptions, TextDocument, TextInput, Time,
+    FormField, HighlightSpan, Highlighter, NumberOptions, PropertyGridOptions, PropertyGridState,
+    RichDocument, RichEditorOptions, TextDocument, TextInput, Time,
 };
 use glassmere_render_cpu::CpuRenderer;
 use glassmere_scene::{Color, Image, Point, Primitive, Rect, Size};
 use glassmere_text::TextSystem;
 use glassmere_widgets::{ColorPicker, DatePicker, TimeInput, UiWidgets};
+use std::cell::RefCell;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -273,6 +274,9 @@ impl App for Gallery {
                 ui.enabled(self.page == "fields", fields);
             }),
             "find" => ui.column(page, find_bar),
+            "highlights" | "highlights-current" => ui.column(page, |ui| {
+                highlights(ui, self.page == "highlights-current");
+            }),
             "properties-name-min" => ui.column(page, |ui| property_grid(ui, 0.0)),
             "properties-value-min" => ui.column(page, |ui| property_grid(ui, 1.0)),
             "dock" => ui.column(page, crowded_dock),
@@ -999,6 +1003,129 @@ fn a_narrow_find_bar_wraps_its_options() {
             &format!("gallery-find-{name}"),
             &Rig::new("find", theme).pixels(),
         );
+    }
+}
+
+/// Colours the comment, strings, numbers and keywords of a few lines of Rust
+/// in the colours `SyntectHighlighter` has from its bundled dark and light
+/// themes, which the gallery does not depend on.
+struct Sample {
+    comment: Color,
+    string: Color,
+    number: Color,
+    keyword: Color,
+}
+
+impl Highlighter for Sample {
+    fn highlight(&mut self, document: &TextDocument, line: usize) -> Vec<HighlightSpan> {
+        let text = document.line(line);
+        let mut spans = Vec::new();
+        let mut at = 0;
+        while at < text.len() {
+            let rest = &text[at..];
+            let word = |keep: fn(char) -> bool| rest.find(|c| !keep(c)).unwrap_or(rest.len());
+            let first = rest.chars().next().unwrap_or(' ');
+            let (len, color) = if rest.starts_with("//") {
+                (rest.len(), Some(self.comment))
+            } else if first == '"' {
+                let close = rest[1..].find('"').map_or(rest.len(), |n| n + 2);
+                (close, Some(self.string))
+            } else if first.is_ascii_digit() {
+                (word(|c| c.is_ascii_digit()), Some(self.number))
+            } else if first.is_ascii_alphabetic() {
+                let len = word(|c| c.is_ascii_alphanumeric() || c == '_');
+                (
+                    len,
+                    ["fn", "let"]
+                        .contains(&&rest[..len])
+                        .then_some(self.keyword),
+                )
+            } else {
+                (first.len_utf8(), None)
+            };
+            if let Some(color) = color {
+                spans.push(HighlightSpan {
+                    range: at..at + len,
+                    color,
+                    weight: None,
+                    italic: false,
+                });
+            }
+            at += len;
+        }
+        spans
+    }
+}
+
+/// A code editor with the find bar open on `counts`: with the caret between
+/// the brackets of the third line, which has a comment, so that the band, the
+/// bracket marks and the matches lie under syntax colours, or with the second
+/// match selected, which is the current one.
+fn highlights(ui: &mut Ui<'_, Msg>, current: bool) {
+    let mut document = TextDocument::from_text(
+        "// edited counts\nfn tally(counts: &[u32]) -> u32 {\n    let total = counts.len(); // counts\n    println!(\"{counts}\", 42)\n}",
+    );
+    let line = |n: usize, needle: &str| document.line(n).find(needle).unwrap();
+    let (anchor, cursor) = if current {
+        let start = document.offset(1, line(1, "counts"));
+        (start, start + "counts".len())
+    } else {
+        let inside = document.offset(2, line(2, "len(") + "len(".len());
+        (inside, inside)
+    };
+    document.set_selection(anchor, cursor);
+    let mut find = FindState::default();
+    find.open = true;
+    find.query = "counts".into();
+    find.refresh(&document);
+    let dark = ui.theme().is_dark();
+    // base16-ocean.dark, or InspiredGitHub.
+    let sample = RefCell::new(if dark {
+        Sample {
+            comment: Color::rgb(101, 115, 126),
+            string: Color::rgb(163, 190, 140),
+            number: Color::rgb(208, 135, 112),
+            keyword: Color::rgb(180, 142, 173),
+        }
+    } else {
+        Sample {
+            comment: Color::rgb(150, 152, 150),
+            string: Color::rgb(24, 54, 145),
+            number: Color::rgb(0, 134, 179),
+            keyword: Color::rgb(167, 29, 93),
+        }
+    });
+    ui.code_editor(
+        &document,
+        CodeEditorOptions {
+            label: "Source".into(),
+            style: editor()
+                .width(Length::Percent(1.0))
+                .height(Length::Px(340.0)),
+            highlighter: Some(&sample),
+            find: Some(&find),
+            ..CodeEditorOptions::default()
+        },
+        |_| Msg::Ignored,
+    );
+}
+
+/// The syntax colours stay readable on the band under the caret's line, the
+/// matching brackets and the find matches, and the current match shows as one
+/// over the selection that is on it.
+#[test]
+fn syntax_colours_are_readable_on_the_highlights_and_the_current_match_is_outlined() {
+    for (name, theme) in [("dark", Theme::dark()), ("light", Theme::light())] {
+        let mut rig = Rig::new("highlights", theme.clone());
+        // A click gives the editor the focus; the document keeps the caret
+        // it was declared with.
+        let editor = rig.at(Role::MultilineTextInput, "Source", 0.5);
+        rig.event(Event::pointer_moved(editor));
+        rig.event(Event::pointer_down());
+        rig.event(Event::pointer_up());
+        snapshot(&format!("gallery-highlights-{name}"), &rig.pixels());
+        let mut rig = Rig::new("highlights-current", theme);
+        snapshot(&format!("gallery-highlights-current-{name}"), &rig.pixels());
     }
 }
 

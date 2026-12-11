@@ -87,6 +87,10 @@ name = "driver_windows"
 required-features = ["std"]
 
 [[test]]
+name = "editor_highlight_contrast"
+required-features = ["std"]
+
+[[test]]
 name = "editor_text"
 required-features = ["std"]
 

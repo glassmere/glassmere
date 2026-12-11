@@ -564,7 +564,7 @@ fn a_bracket_in_a_string_is_not_marked_as_the_partner_of_one_in_code() {
     app.frame();
     app.frame();
     let text = app.context.theme().text;
-    let mark = Color(text.0, text.1, text.2, 56);
+    let mark = Color(text.0, text.1, text.2, 28);
     assert_eq!(quads(&app.context, mark), 2);
     app.state_mut().highlighter = Some(RefCell::new(Quoted));
     app.frame();
@@ -816,7 +816,7 @@ fn brackets_pair_while_typing_and_the_partner_of_the_bracket_at_the_caret_is_mar
     // The caret sits after `]`: it and its `[` are marked.
     app.frame();
     let text = app.context.theme().text;
-    assert_eq!(quads(&app.context, Color(text.0, text.1, text.2, 56)), 2);
+    assert_eq!(quads(&app.context, Color(text.0, text.1, text.2, 28)), 2);
     for key_press in [Key::ArrowLeft, Key::ArrowLeft, Key::Backspace] {
         key(&mut app.context, key_press, false);
         app.frame();
