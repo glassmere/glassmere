@@ -379,20 +379,63 @@ fn a_styled_pickers_popover_is_as_wide_as_its_column_and_the_padding() {
 }
 
 #[test]
-fn hex_and_hsv_round_trip() {
+fn the_hue_slider_picks_the_pure_colour_of_every_sector() {
+    // The picker starts at hue 0; 360 is the same red again.
+    for (hue, color) in [
+        (60.0, Color::rgb(255, 255, 0)),
+        (90.0, Color::rgb(128, 255, 0)),
+        (120.0, Color::rgb(0, 255, 0)),
+        (180.0, Color::rgb(0, 255, 255)),
+        (210.0, Color::rgb(0, 128, 255)),
+        (240.0, Color::rgb(0, 0, 255)),
+        (270.0, Color::rgb(128, 0, 255)),
+        (300.0, Color::rgb(255, 0, 255)),
+        (330.0, Color::rgb(255, 0, 128)),
+        (359.0, Color::rgb(255, 0, 4)),
+        (360.0, Color::rgb(255, 0, 0)),
+        (30.0, Color::rgb(255, 128, 0)),
+    ] {
+        let mut app = Driven::new(ROOT, State::default(), view);
+        set(&mut app, &["picker", "$hue"], hue);
+        assert_eq!(app.state().color, color, "hue {hue}");
+    }
+}
+
+#[test]
+fn a_colour_shows_its_hue_in_every_sector_including_the_wrap_below_red() {
+    for (color, hue) in [
+        (Color::rgb(255, 0, 0), 0.0),
+        (Color::rgb(255, 255, 0), 60.0),
+        (Color::rgb(0, 255, 0), 120.0),
+        (Color::rgb(0, 255, 255), 180.0),
+        (Color::rgb(0, 0, 255), 240.0),
+        (Color::rgb(255, 0, 255), 300.0),
+        // The red sector below the green one is where the hue wraps.
+        (Color::rgb(255, 0, 128), 330.0),
+        (Color::rgb(255, 0, 4), 359.0),
+    ] {
+        let app = Driven::new(ROOT, State { color, open: false }, view);
+        let shown = node(&app, &["picker", "$hue"]).numeric.unwrap().value;
+        assert_eq!(shown, hue, "{color:?}");
+    }
+}
+
+#[test]
+fn a_colour_survives_its_hue_slider_moved_away_and_back() {
     for color in [
         Color::rgb(0, 0, 0),
         Color::rgb(255, 255, 255),
         Color::rgb(18, 52, 86),
         Color::rgb(250, 128, 114),
         Color::rgb(0, 136, 255),
+        Color::rgb(255, 0, 128),
+        Color::rgb(200, 30, 180),
+        Color::rgb(30, 200, 60),
     ] {
         let mut app = Driven::new(ROOT, State { color, open: false }, view);
-        // Moving the hue to where it already is sends the same colour.
         let hue = node(&app, &["picker", "$hue"]).numeric.unwrap().value;
-        let id = app.context.find(&["picker", "$hue"]).unwrap();
-        app.context.action(id, Action::SetNumber(hue));
-        app.frame();
+        set(&mut app, &["picker", "$hue"], (hue + 7.0) % 360.0);
+        set(&mut app, &["picker", "$hue"], hue);
         let back = app.state().color;
         for (a, b) in [(back.0, color.0), (back.1, color.1), (back.2, color.2)] {
             assert!(a.abs_diff(b) <= 3, "{color:?} came back as {back:?}");
