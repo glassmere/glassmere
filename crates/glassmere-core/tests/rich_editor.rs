@@ -3,8 +3,8 @@ mod support;
 use glassmere_core::app::Action;
 use glassmere_core::{
     App, AppDriver, Block, BlockKind, Context, EditorCommand, Effects, Event, Key, Length,
-    MonospaceMeasurer, RichDocument, RichEditorOptions, RichOp, RichPosition, Role, Style,
-    TextEdit, TextMove, Ui,
+    Modifiers, MonospaceMeasurer, RichDocument, RichEditorOptions, RichOp, RichPosition, Role,
+    Style, TextEdit, TextMove, Ui,
 };
 use glassmere_scene::{Point, Primitive, Size, TextGeometry, TextMeasurer, TextSpan, TextStyle};
 use std::time::Duration;
@@ -63,7 +63,10 @@ fn at(block: usize, offset: usize) -> RichPosition {
 fn key(context: &mut Context, key: Key, shift: bool) {
     context.event(Event::KeyDown {
         key,
-        shift,
+        modifiers: Modifiers {
+            shift,
+            ..Modifiers::default()
+        },
         repeat: false,
     });
     context.event(Event::KeyUp(key));
@@ -133,6 +136,29 @@ fn typing_marks_enter_and_undo_flow_through_queued_operations() {
     assert_eq!(node.semantics.role, Role::MultilineTextInput);
     assert_eq!(node.semantics.label, "Notes");
     assert_eq!(node.value.as_deref(), Some("next"));
+}
+
+#[test]
+fn pasted_text_goes_into_a_rich_editor_as_typed_text_does() {
+    let mut app = started(RichDocument::new());
+    click(&mut app.context, cell(0, 0));
+    app.context
+        .event(Event::Text(TextEdit::Paste("pasted".into())));
+    app.frame();
+    assert_eq!(app.state().document.plain_text(), "pasted");
+}
+
+#[test]
+fn a_read_only_rich_editor_says_so_to_assistive_technology() {
+    let mut app = started(RichDocument::new());
+    let read_only = |app: &Driven<State>| {
+        let id = app.context.find(&["editor", "$area"]).unwrap();
+        app.context.node(id).unwrap().semantics.read_only
+    };
+    assert!(!read_only(&app));
+    app.state_mut().read_only = true;
+    app.frame();
+    assert!(read_only(&app));
 }
 
 #[test]
@@ -210,10 +236,10 @@ fn pointer_places_drags_and_multi_clicks_across_blocks() {
     click(&mut app.context, cell(1, 3));
     app.frame();
     assert_eq!(app.state().document.cursor(), at(1, 3));
-    app.context.event(Event::PointerMoved(cell(0, 6)));
-    app.context.event(Event::PointerDown);
-    app.context.event(Event::PointerMoved(cell(1, 6)));
-    app.context.event(Event::PointerUp);
+    app.context.event(Event::pointer_moved(cell(0, 6)));
+    app.context.event(Event::pointer_down());
+    app.context.event(Event::pointer_moved(cell(1, 6)));
+    app.context.event(Event::pointer_up());
     app.frame();
     assert_eq!(app.state().document.selected_text(), "paragraph\nsecond");
     // Selection quads are painted in both blocks.
@@ -228,7 +254,7 @@ fn pointer_places_drags_and_multi_clicks_across_blocks() {
             |primitive| matches!(primitive, Primitive::Quad { color, .. } if *color == highlight),
         )
         .count();
-    assert_eq!(selected, 9 + 6);
+    assert_eq!(selected, 2);
 
     app.context.set_now(Duration::from_secs(3));
     click(&mut app.context, cell(0, 8));
@@ -294,6 +320,65 @@ fn the_toolbar_formats_shows_state_and_returns_focus_to_the_text() {
     assert!(active >= 2, "{active}");
     press(&mut app, "H2");
     assert_eq!(app.state().document.block_kind(), BlockKind::Paragraph);
+}
+
+#[test]
+fn a_toolbar_press_never_takes_the_focus_from_the_text() {
+    let mut app = started(RichDocument::from_blocks(vec![Block::new(
+        BlockKind::Paragraph,
+        "plain",
+    )]));
+    app.state_mut().toolbar = true;
+    app.frame();
+    let area = labelled(&app.context, Role::MultilineTextInput, "Notes");
+    let text = Point {
+        x: area.x + PADDING + 1.0,
+        y: area.y + PADDING + 4.0,
+    };
+    click(&mut app.context, text);
+    app.frame();
+    let editor = app.context.focused();
+    assert!(editor.is_some());
+    let bold = labelled(&app.context, Role::Button, "B");
+    let on_bold = Point {
+        x: bold.x + bold.width / 2.0,
+        y: bold.y + bold.height / 2.0,
+    };
+
+    // Held down, the button does not take the keyboard from the text.
+    app.context.event(Event::pointer_moved(on_bold));
+    app.context.event(Event::pointer_down());
+    assert_eq!(app.context.focused(), editor);
+    // Dragged off and released: nothing fires and the text keeps the focus.
+    app.context.event(Event::pointer_moved(text));
+    app.context.event(Event::pointer_up());
+    app.frame();
+    assert_eq!(app.context.focused(), editor);
+    assert!(app.context.accepts_text());
+    assert!(!app.state().document.blocks()[0].runs[0].marks.bold);
+
+    // Escape while the button is held cancels the press the same way.
+    app.context.event(Event::pointer_moved(on_bold));
+    app.context.event(Event::pointer_down());
+    key(&mut app.context, Key::Escape, false);
+    app.context.event(Event::pointer_up());
+    app.frame();
+    assert_eq!(app.context.focused(), editor);
+    assert!(!app.state().document.blocks()[0].runs[0].marks.bold);
+
+    // Tab reaches the buttons, and the one it reaches holds the focus.
+    app.context.event(Event::FocusLost);
+    app.frame();
+    key(&mut app.context, Key::Tab, false);
+    app.frame();
+    let focused = app.context.focused().unwrap();
+    assert_eq!(app.context.node(focused).unwrap().semantics.label, "B");
+    // Space on it formats and hands the focus back, as a click does.
+    key(&mut app.context, Key::Space, false);
+    app.frame();
+    app.frame();
+    assert_eq!(app.context.focused(), editor);
+    assert!(app.state().document.marks().bold);
 }
 
 /// A real `App`: `update` applies each op with `RichDocument::apply_with`,
@@ -420,11 +505,11 @@ fn a_drag_held_below_the_editor_scrolls_it_by_the_clock_and_extends_the_selectio
         app.frame();
     };
     tick(&mut app, 0);
-    app.context.event(Event::PointerMoved(cell(0, 2)));
-    app.context.event(Event::PointerDown);
+    app.context.event(Event::pointer_moved(cell(0, 2)));
+    app.context.event(Event::pointer_down());
     // Below the 300 px editor, and then not moving.
     app.context
-        .event(Event::PointerMoved(Point { x: 100.0, y: 400.0 }));
+        .event(Event::pointer_moved(Point { x: 100.0, y: 400.0 }));
     tick(&mut app, 0);
     assert_eq!(first(&app), "paragraph 0");
     assert!(app.context.next_wake().is_some());
@@ -434,7 +519,7 @@ fn a_drag_held_below_the_editor_scrolls_it_by_the_clock_and_extends_the_selectio
     assert!(app.state().document.cursor().block > 10);
     assert_eq!(app.state().document.anchor(), at(0, 2));
 
-    app.context.event(Event::PointerUp);
+    app.context.event(Event::pointer_up());
     app.frame();
     assert_eq!(app.context.next_wake(), None);
     let stopped = first(&app);
@@ -611,4 +696,39 @@ fn renumbering_a_list_does_not_reshape_its_items() {
     notes.document.apply(RichOp::Newline);
     assert_eq!(notes.document.blocks().len(), 51);
     assert!(shaped(&mut driver, &mut notes, &mut context, &mut measurer) <= 2);
+}
+
+#[test]
+fn a_rich_editor_that_loses_the_keyboard_or_turns_read_only_drops_its_composition() {
+    let drawn = |context: &Context| {
+        context.scene().primitives.iter().any(|primitive| {
+            matches!(primitive, Primitive::RichText { spans, .. }
+                if spans.iter().any(|span| span.text.contains("にほ")))
+        })
+    };
+    let compose = |app: &mut Driven<State>| {
+        click(&mut app.context, cell(0, 1));
+        app.frame();
+        app.context.event(Event::Text(TextEdit::Preedit {
+            text: "にほ".into(),
+            selection: Some((6, 6)),
+        }));
+        app.frame();
+        assert!(drawn(&app.context));
+    };
+    let document = || RichDocument::from_blocks(vec![Block::new(BlockKind::Paragraph, "ab")]);
+
+    let mut app = started(document());
+    compose(&mut app);
+    click(&mut app.context, Point { x: 630.0, y: 470.0 });
+    app.frame();
+    assert_eq!(app.context.focused(), None);
+    assert!(!drawn(&app.context));
+
+    let mut app = started(document());
+    compose(&mut app);
+    app.state_mut().read_only = true;
+    app.frame();
+    assert!(!app.context.composing_text());
+    assert!(!drawn(&app.context));
 }

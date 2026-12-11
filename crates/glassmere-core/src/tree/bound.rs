@@ -3,11 +3,23 @@
 
 use super::*;
 
-impl Context {
-    /// Gives the node declared as element `seq` the text source it was
+/// An element declared with a text source: its sequence number, the source
+/// and the version of it the declared text was read at.
+pub(super) type DeclaredBound = (u32, Rc<dyn crate::TextSource>, u64);
+
+/// A label's text source: shown again when its version moves, whether or
+/// not the view ran.
+pub(super) struct Bound {
+    source: Rc<dyn crate::TextSource>,
+    seen: u64,
+}
+
+impl Declaration {
+    /// Gives `node`, declared as element `seq`, the text source it was
     /// declared with, or takes the one it had if it was declared without.
     /// Only a declaration does this.
-    pub(super) fn attach_bound(&mut self, id: NodeId, seq: u32) {
+    #[inline]
+    pub(super) fn attach_bound(&mut self, id: NodeId, node: &mut Node, seq: u32) {
         let declared = {
             let bound = self.bound_new.borrow();
             if bound.is_empty() || seq == 0 {
@@ -20,9 +32,6 @@ impl Context {
                     .map(|at| (bound[at].1.clone(), bound[at].2))
             }
         };
-        let Some(node) = self.nodes.get_mut(&id) else {
-            return;
-        };
         match declared {
             Some((source, seen)) => {
                 if node.bound.is_none() {
@@ -34,20 +43,22 @@ impl Context {
             None => node.bound = None,
         }
     }
+}
 
+impl Context {
     /// Shows the text of every label whose source has moved since it was
     /// shown. Runs after a declaration and on a frame without one, so a
     /// change made by `update` is on screen whether or not the view ran.
     pub(super) fn refresh_bound(&mut self, measurer: &mut impl TextMeasurer) {
-        if self.bound_nodes.is_empty() {
+        if self.declaration.bound_nodes.is_empty() {
             return;
         }
-        let mut nodes = core::mem::take(&mut self.bound_nodes);
+        let mut nodes = core::mem::take(&mut self.declaration.bound_nodes);
         nodes.retain(|id| self.refresh_bound_node(*id, measurer));
         // A node that was bound during the refresh cannot happen, but keep
         // whatever was pushed in case it does.
-        nodes.append(&mut self.bound_nodes);
-        self.bound_nodes = nodes;
+        nodes.append(&mut self.declaration.bound_nodes);
+        self.declaration.bound_nodes = nodes;
     }
 
     /// Returns whether the node still follows a source.
@@ -79,7 +90,7 @@ impl Context {
         if self.layout.get_node_context(layout_id) != Some(&measured) {
             self.layout
                 .set_node_context(layout_id, Some(measured))
-                .unwrap();
+                .expect(TAFFY_NODE);
             self.pending |= Dirty::LAYOUT;
             self.diagnostic.layout_cause.get_or_insert(id);
         }

@@ -14,8 +14,12 @@
 //! Each glyph is `height` rows of `ceil(width / 8)` bytes, the leftmost pixel
 //! in the top bit, placed in the cell so that the baseline sits `ascent` rows
 //! from its top. Run `rustfmt` on the `.rs` output.
+#![expect(
+    clippy::print_stdout,
+    clippy::print_stderr,
+    reason = "a command line tool"
+)]
 use std::collections::BTreeSet;
-use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::{env, fs, process};
 
@@ -23,7 +27,7 @@ use std::{env, fs, process};
 /// symbols the controls use.
 const DEFAULT_RANGES: &str = "20-7E,A0-17F,2010-2015,2018-201E,2020-2022,2026,2030,2039-203A,\
     20AC,2122,2190-2195,2212,2260,2264-2265,2500,2502,25A0-25A1,25B2,25B6,25B8,25BC,25BE,\
-    25C0,25CB,25CF,2610-2612,2713-2717";
+    25C0,25C2,25CB,25CF,2610-2612,2713-2717";
 
 struct Glyph {
     width: i32,
@@ -71,9 +75,82 @@ fn main() {
     }
 }
 
-fn convert(input: &str, out_dir: &str, name: &str, ranges: &str) -> Result<(), String> {
-    let wanted = parse_ranges(ranges)?;
-    let source = fs::read_to_string(input).map_err(|error| format!("{input}: {error}"))?;
+/// A glyph from the line after `ENCODING` to its `ENDCHAR`.
+fn read_glyph(lines: &mut std::str::Lines<'_>) -> Result<Glyph, String> {
+    let mut glyph = Glyph {
+        width: 0,
+        height: 0,
+        x: 0,
+        y: 0,
+        advance: 0,
+        rows: Vec::new(),
+    };
+    let mut in_bitmap = false;
+    for line in lines.by_ref() {
+        let mut tokens = line.split_whitespace();
+        let first = tokens.next();
+        match first {
+            Some("ENDCHAR") => break,
+            Some(hex) if in_bitmap => {
+                let bytes = (0..hex.len() / 2)
+                    .map(|at| u8::from_str_radix(&hex[at * 2..at * 2 + 2], 16))
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(|_| format!("bad bitmap row {hex:?}"))?;
+                glyph.rows.push(bytes);
+            }
+            Some("DWIDTH") => glyph.advance = number(tokens.next())?,
+            Some("BBX") => {
+                glyph.width = number(tokens.next())?;
+                glyph.height = number(tokens.next())?;
+                glyph.x = number(tokens.next())?;
+                glyph.y = number(tokens.next())?;
+            }
+            Some("BITMAP") => in_bitmap = true,
+            _ => {}
+        }
+    }
+    Ok(glyph)
+}
+
+/// The cell of a glyph: its bitmap placed on the baseline, one bit a pixel.
+fn blit(
+    glyph: &Glyph,
+    cell_width: i32,
+    cell_height: i32,
+    ascent: i32,
+    row_bytes: usize,
+) -> Vec<u8> {
+    let mut cell = vec![0u8; row_bytes * cell_height as usize];
+    let top = ascent - (glyph.y + glyph.height);
+    for (row, bits) in glyph.rows.iter().enumerate() {
+        let cell_row = top + row as i32;
+        if !(0..cell_height).contains(&cell_row) {
+            continue;
+        }
+        for column in 0..glyph.width {
+            let set = bits
+                .get(column as usize / 8)
+                .is_some_and(|byte| byte & (0x80 >> (column % 8)) != 0);
+            let cell_column = glyph.x + column;
+            if set && (0..cell_width).contains(&cell_column) {
+                cell[cell_row as usize * row_bytes + cell_column as usize / 8] |=
+                    0x80 >> (cell_column % 8);
+            }
+        }
+    }
+    cell
+}
+
+/// What `convert` takes from a BDF file.
+struct Font {
+    /// The font's bounding box: width, height and the offset of its corner.
+    cell: (i32, i32, i32, i32),
+    ascent: Option<i32>,
+    /// The wanted glyphs the font has, with their code points.
+    glyphs: Vec<(u32, Glyph)>,
+}
+
+fn read_font(source: &str, wanted: &BTreeSet<u32>) -> Result<Font, String> {
     let mut cell = None;
     let mut ascent = None;
     let mut glyphs: Vec<(u32, Glyph)> = Vec::new();
@@ -91,38 +168,7 @@ fn convert(input: &str, out_dir: &str, name: &str, ranges: &str) -> Result<(), S
             Some("FONT_ASCENT") => ascent = Some(number(tokens.next())?),
             Some("ENCODING") => {
                 let code = number(tokens.next())?;
-                let mut glyph = Glyph {
-                    width: 0,
-                    height: 0,
-                    x: 0,
-                    y: 0,
-                    advance: 0,
-                    rows: Vec::new(),
-                };
-                let mut in_bitmap = false;
-                for line in lines.by_ref() {
-                    let mut tokens = line.split_whitespace();
-                    let first = tokens.next();
-                    match first {
-                        Some("ENDCHAR") => break,
-                        Some(hex) if in_bitmap => {
-                            let bytes = (0..hex.len() / 2)
-                                .map(|at| u8::from_str_radix(&hex[at * 2..at * 2 + 2], 16))
-                                .collect::<Result<Vec<_>, _>>()
-                                .map_err(|_| format!("bad bitmap row {hex:?}"))?;
-                            glyph.rows.push(bytes);
-                        }
-                        Some("DWIDTH") => glyph.advance = number(tokens.next())?,
-                        Some("BBX") => {
-                            glyph.width = number(tokens.next())?;
-                            glyph.height = number(tokens.next())?;
-                            glyph.x = number(tokens.next())?;
-                            glyph.y = number(tokens.next())?;
-                        }
-                        Some("BITMAP") => in_bitmap = true,
-                        _ => {}
-                    }
-                }
+                let glyph = read_glyph(&mut lines)?;
                 if let Ok(code) = u32::try_from(code)
                     && wanted.contains(&code)
                 {
@@ -132,8 +178,34 @@ fn convert(input: &str, out_dir: &str, name: &str, ranges: &str) -> Result<(), S
             _ => {}
         }
     }
-    let (cell_width, cell_height, _, cell_y) = cell.ok_or("no FONTBOUNDINGBOX")?;
+    Ok(Font {
+        cell: cell.ok_or("no FONTBOUNDINGBOX")?,
+        ascent,
+        glyphs,
+    })
+}
+
+fn convert(input: &str, out_dir: &str, name: &str, ranges: &str) -> Result<(), String> {
+    let wanted = parse_ranges(ranges)?;
+    let source = fs::read_to_string(input).map_err(|error| format!("{input}: {error}"))?;
+    let Font {
+        cell: (cell_width, cell_height, _, cell_y),
+        ascent,
+        mut glyphs,
+    } = read_font(&source, &wanted).map_err(|error| format!("{input}: {error}"))?;
     let ascent = ascent.unwrap_or(cell_height + cell_y);
+    // `BitmapFont` keeps its cell in bytes, and a cell that does not fit
+    // would be a compile error in the generated file.
+    let fits = |value: i32| u8::try_from(value).is_ok();
+    if !(fits(cell_width) && fits(cell_height) && fits(ascent))
+        || cell_width == 0
+        || cell_height == 0
+        || ascent > cell_height
+    {
+        return Err(format!(
+            "{input}: the cell {cell_width}x{cell_height} with ascent {ascent} does not fit a BitmapFont"
+        ));
+    }
     let row_bytes = (cell_width as usize).div_ceil(8);
     glyphs.sort_by_key(|(code, _)| *code);
     glyphs.dedup_by_key(|(code, _)| *code);
@@ -146,24 +218,7 @@ fn convert(input: &str, out_dir: &str, name: &str, ranges: &str) -> Result<(), S
             skipped += 1;
             continue;
         }
-        let mut cell = vec![0u8; row_bytes * cell_height as usize];
-        let top = ascent - (glyph.y + glyph.height);
-        for (row, bits) in glyph.rows.iter().enumerate() {
-            let cell_row = top + row as i32;
-            if !(0..cell_height).contains(&cell_row) {
-                continue;
-            }
-            for column in 0..glyph.width {
-                let set = bits
-                    .get(column as usize / 8)
-                    .is_some_and(|byte| byte & (0x80 >> (column % 8)) != 0);
-                let cell_column = glyph.x + column;
-                if set && (0..cell_width).contains(&cell_column) {
-                    cell[cell_row as usize * row_bytes + cell_column as usize / 8] |=
-                        0x80 >> (cell_column % 8);
-                }
-            }
-        }
+        let cell = blit(glyph, cell_width, cell_height, ascent, row_bytes);
         let index = data.len() / (row_bytes * cell_height as usize);
         match runs.last_mut() {
             Some(run) if run.1 + 1 == *code => run.1 = *code,
@@ -172,35 +227,30 @@ fn convert(input: &str, out_dir: &str, name: &str, ranges: &str) -> Result<(), S
         data.extend_from_slice(&cell);
     }
 
-    let mut code = String::new();
-    writeln!(
-        code,
-        "//! Generated by `examples/bdf_convert.rs` from `{}`. Do not edit.\n",
-        PathBuf::from(input)
-            .file_name()
-            .map_or_else(String::new, |name| name.to_string_lossy().into_owned())
-    )
-    .unwrap();
-    writeln!(code, "use crate::font::{{BitmapFont, GlyphRange}};\n").unwrap();
-    writeln!(
-        code,
-        "pub static {}: BitmapFont = BitmapFont::new(\n    {cell_width},\n    {cell_height},\n    {ascent},\n    &[",
+    let from = PathBuf::from(input)
+        .file_name()
+        .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+    let mut code = format!(
+        "//! Generated by `examples/bdf_convert.rs` from `{from}`. Do not edit.\n\
+         \n\
+         use crate::font::{{BitmapFont, GlyphRange}};\n\
+         \n\
+         pub static {}: BitmapFont = BitmapFont::new(\n    {cell_width},\n    {cell_height},\n    {ascent},\n    &[\n",
         name.to_uppercase()
-    )
-    .unwrap();
+    );
     for (first, last, index) in &runs {
-        writeln!(
-            code,
-            "        GlyphRange::new({first:#x}, {last:#x}, {index}),"
-        )
-        .unwrap();
+        code += &format!("        GlyphRange::new({first:#x}, {last:#x}, {index}),\n");
     }
-    writeln!(code, "    ],\n    include_bytes!(\"{name}.bin\"),\n);").unwrap();
+    code += &format!("    ],\n    include_bytes!(\"{name}.bin\"),\n);\n");
 
     let out = PathBuf::from(out_dir);
-    fs::create_dir_all(&out).map_err(|error| error.to_string())?;
-    fs::write(out.join(format!("{name}.bin")), &data).map_err(|error| error.to_string())?;
-    fs::write(out.join(format!("{name}.rs")), code).map_err(|error| error.to_string())?;
+    fs::create_dir_all(&out).map_err(|error| format!("{out_dir}: {error}"))?;
+    let write = |file: String, bytes: &[u8]| {
+        let path = out.join(file);
+        fs::write(&path, bytes).map_err(|error| format!("{}: {error}", path.display()))
+    };
+    write(format!("{name}.bin"), &data)?;
+    write(format!("{name}.rs"), code.as_bytes())?;
     let count = data.len() / (row_bytes * cell_height as usize);
     println!(
         "{name}: {cell_width}x{cell_height}, ascent {ascent}, {count} glyphs in {} ranges, {} bytes{}",

@@ -99,6 +99,13 @@ pub(crate) const KINDS: &[Kind] = &[
 /// What every element takes.
 const COMMON: [&str; 3] = ["key", "enabled", "tooltip"];
 
+/// How deep elements, brackets, parentheses, signs and quoted texts may nest.
+/// The tree that is read is dropped and shown by recursion too, so a bound
+/// here is a bound on all three. How much stack that needs is another matter:
+/// showing needs far more per level in an unoptimised build (see
+/// `docs/markup.md`).
+const MAX_DEPTH: usize = 64;
+
 pub(crate) struct Parsed {
     pub nodes: Vec<Node>,
     pub components: BTreeMap<String, Component>,
@@ -108,6 +115,8 @@ pub(crate) struct Parsed {
 
 struct Parser<'s> {
     src: &'s str,
+    /// Where each line of `src` starts, which is what `place` looks in.
+    lines: &'s [usize],
     pos: usize,
     end: usize,
     ids: usize,
@@ -115,6 +124,8 @@ struct Parser<'s> {
     parents: Vec<String>,
     /// Where each component is used, and with which properties.
     uses: Vec<Use>,
+    /// How many levels deep the part being read is; at most `MAX_DEPTH`.
+    depth: usize,
 }
 
 /// A component's name, where it is used, and the properties it is given
@@ -123,9 +134,21 @@ type Use = (String, usize, Vec<(String, usize)>);
 
 type Res<T> = Result<T, MarkupError>;
 
+/// A `name: value` line of a body: the name, where it starts, and the span of
+/// its value.
+type RawProperty<'s> = (&'s str, usize, Range<usize>);
+
+/// What a body holds: its elements, its property lines, and its span between
+/// the braces.
+type Body<'s> = (Vec<Node>, Vec<RawProperty<'s>>, Range<usize>);
+
 pub(crate) fn parse(src: &str) -> Res<Parsed> {
+    let lines: Vec<usize> = std::iter::once(0)
+        .chain(src.match_indices('\n').map(|(at, _)| at + 1))
+        .collect();
     let mut parser = Parser {
         src,
+        lines: &lines,
         // Editors on Windows put a byte-order mark first.
         pos: if src.starts_with('\u{feff}') {
             '\u{feff}'.len_utf8()
@@ -136,6 +159,7 @@ pub(crate) fn parse(src: &str) -> Res<Parsed> {
         ids: 0,
         parents: Vec::new(),
         uses: Vec::new(),
+        depth: 0,
     };
     let mut parsed = Parsed {
         nodes: Vec::new(),
@@ -211,6 +235,10 @@ pub(crate) fn parse(src: &str) -> Res<Parsed> {
     Ok(parsed)
 }
 
+fn too_deep() -> String {
+    format!("nested too deeply (limit {MAX_DEPTH})")
+}
+
 fn is_name_start(c: char) -> bool {
     c.is_alphabetic() || c == '_'
 }
@@ -226,13 +254,9 @@ impl<'s> Parser<'s> {
     }
 
     fn place(&self, at: usize) -> (usize, usize) {
-        let before = &self.src[..at.min(self.src.len())];
-        let line = before.matches('\n').count() + 1;
-        let column = before
-            .rsplit('\n')
-            .next()
-            .map_or(0, |tail| tail.chars().count())
-            + 1;
+        let at = at.min(self.src.len());
+        let line = self.lines.partition_point(|&start| start <= at);
+        let column = self.src[self.lines[line - 1]..at].chars().count() + 1;
         (line, column)
     }
 
@@ -366,6 +390,14 @@ impl<'s> Parser<'s> {
 
     /// The index of the quote that closes the text opening at `from`.
     fn string_end(&self, from: usize) -> Res<usize> {
+        self.string_end_at(from, self.depth)
+    }
+
+    /// `string_end` for a text that is `level` levels deep.
+    fn string_end_at(&self, from: usize, level: usize) -> Res<usize> {
+        if level >= MAX_DEPTH {
+            return Err(self.error(from, too_deep()));
+        }
         let bytes = self.src.as_bytes();
         let mut at = from + 1;
         while at < self.end {
@@ -379,7 +411,7 @@ impl<'s> Parser<'s> {
                     at += 1;
                     while at < self.end && depth > 0 {
                         match bytes[at] {
-                            b'"' => at = self.string_end(at)?,
+                            b'"' => at = self.string_end_at(at, level + 1)?,
                             b'{' => depth += 1,
                             b'}' => depth -= 1,
                             b'\n' => return Err(self.error(from, "this text has no closing quote")),
@@ -399,12 +431,26 @@ impl<'s> Parser<'s> {
     fn sub(&self, range: Range<usize>) -> Parser<'s> {
         Parser {
             src: self.src,
+            lines: self.lines,
             pos: range.start,
             end: range.end,
             ids: 0,
             parents: Vec::new(),
             uses: Vec::new(),
+            depth: self.depth,
         }
+    }
+
+    /// Runs `read` one level deeper, or fails at `at` when that is past
+    /// `MAX_DEPTH`.
+    fn nested<T>(&mut self, at: usize, read: impl FnOnce(&mut Self) -> Res<T>) -> Res<T> {
+        if self.depth >= MAX_DEPTH {
+            return Err(self.error(at, too_deep()));
+        }
+        self.depth += 1;
+        let result = read(self);
+        self.depth -= 1;
+        result
     }
 
     /// The whole of `range` as one expression.
@@ -550,7 +596,7 @@ impl<'s> Parser<'s> {
             if self.word() == "if" {
                 let start = self.pos;
                 self.pos += "if".len();
-                otherwise.push(Node::If(self.condition(start)?));
+                otherwise.push(Node::If(self.nested(start, |this| this.condition(start))?));
             } else {
                 self.expect('{')?;
                 otherwise = self.nodes_only("`else`")?;
@@ -619,8 +665,7 @@ impl<'s> Parser<'s> {
     }
 
     /// Elements and `name: value` lines up to the closing `}`.
-    #[allow(clippy::type_complexity)]
-    fn body(&mut self) -> Res<(Vec<Node>, Vec<(&'s str, usize, Range<usize>)>, Range<usize>)> {
+    fn body(&mut self) -> Res<Body<'s>> {
         let open = self.pos;
         let mut nodes = Vec::new();
         let mut properties = Vec::new();
@@ -641,7 +686,7 @@ impl<'s> Parser<'s> {
                 properties.push((name, start, self.value(false)?));
             } else {
                 self.pos = start;
-                nodes.push(self.node()?);
+                nodes.push(self.nested(start, Self::node)?);
             }
         }
     }
@@ -654,19 +699,7 @@ impl<'s> Parser<'s> {
         };
         let component = kind_name.starts_with(char::is_uppercase);
         let kind = KINDS.iter().find(|kind| kind.name == kind_name);
-        if kind.is_none() && !component {
-            let known: Vec<_> = KINDS.iter().map(|kind| kind.name).collect();
-            return Err(self.error(
-                start,
-                format!(
-                    "unknown element `{kind_name}`; there are {}",
-                    known.join(", ")
-                ),
-            ));
-        }
-        if kind_name == "tab" && self.parents.last().map(String::as_str) != Some("tabs") {
-            return Err(self.error(start, "a `tab` goes directly inside `tabs`"));
-        }
+        self.check_kind(start, kind_name, kind, component)?;
         let id = self.next_id();
         self.skip_inline();
         let text = if self.peek() == Some('"') {
@@ -686,30 +719,12 @@ impl<'s> Parser<'s> {
         } else {
             (Vec::new(), Vec::new(), None)
         };
-        if let Some(child) = children.first()
-            && !kind.is_none_or(|kind| kind.children)
-        {
-            let at = match child {
-                Node::Element(element) => element.span.start,
-                Node::If(node) => node.span.start,
-                Node::For(node) => node.span.start,
-            };
-            return Err(self.error(at, format!("`{kind_name}` holds no elements")));
-        }
-        if kind_name == "tabs"
-            && let Some(at) = children.iter().find_map(|child| match child {
-                Node::Element(element) if element.kind == "tab" => None,
-                Node::Element(element) => Some(element.span.start),
-                Node::If(node) => Some(node.span.start),
-                Node::For(node) => Some(node.span.start),
-            })
-        {
-            return Err(self.error(at, "`tabs` holds `tab` elements only"));
-        }
-        let mut fixed = Box::new(if kind_name == "button" {
-            Style::button()
-        } else {
-            Style::default()
+        self.check_children(kind, kind_name, &children)?;
+        let mut fixed = Box::new(match kind_name {
+            // What the widget looks like without a style of its own.
+            "button" => Style::button(),
+            "checkbox" | "radio" => Style::toggle(),
+            _ => Style::default(),
         });
         let mut styled = false;
         let mut properties = Vec::new();
@@ -726,42 +741,20 @@ impl<'s> Parser<'s> {
                 if !kind.is_some_and(|kind| kind.bind) {
                     return Err(self.error(at, format!("`{kind_name}` has no value to bind")));
                 }
-                let mut sub = self.sub(value_span.clone());
-                let mut path = vec![sub.identifier("a name to bind to")?];
-                while sub.eat('.') {
-                    let rest = sub.rest();
-                    let end = rest
-                        .find(|c: char| !(c.is_alphanumeric() || c == '_'))
-                        .unwrap_or(rest.len());
-                    path.push(rest[..end].to_owned());
-                    sub.pos += end;
-                }
-                if sub.pos < sub.end {
-                    return Err(sub.error(sub.pos, "`bind` takes a name such as `user.name`"));
-                }
-                PropertyKind::Bind(path)
+                self.bind_path(value_span.clone())?
             } else if name.starts_with("on-") {
-                let events = kind.map_or(&[][..], |kind| kind.events);
-                if !events.contains(&name) {
-                    return Err(self.error(
-                        at,
-                        if events.is_empty() {
-                            format!("`{kind_name}` sends no events")
-                        } else {
-                            format!(
-                                "`{kind_name}` has no `{name}`; it has {}",
-                                events.join(", ")
-                            )
-                        },
-                    ));
-                }
-                self.sub(value_span.clone()).event()?
+                self.event_property(kind, kind_name, name, at, value_span.clone())?
             } else if value.contains('{') {
+                // The value is read when the view is shown, but the name can be
+                // checked now, as a fixed value's is.
+                if !Style::is_property(name) {
+                    return Err(self.error(at, format!("unknown property `{name}`")));
+                }
                 PropertyKind::DynamicStyle(self.template(value_span.clone(), false)?)
             } else {
                 fixed
                     .set_property(name, value)
-                    .map_err(|message| self.error(value_span.start, message))?;
+                    .map_err(|error| self.error(value_span.start, error.to_string()))?;
                 styled = true;
                 PropertyKind::Style
             };
@@ -794,6 +787,100 @@ impl<'s> Parser<'s> {
             fixed,
             styled,
         })
+    }
+
+    /// Checks that an element is of a kind that exists, or is a component,
+    /// and that a `tab` is directly inside `tabs`.
+    fn check_kind(
+        &self,
+        start: usize,
+        kind_name: &str,
+        kind: Option<&Kind>,
+        component: bool,
+    ) -> Res<()> {
+        if kind.is_none() && !component {
+            let known: Vec<_> = KINDS.iter().map(|kind| kind.name).collect();
+            return Err(self.error(
+                start,
+                format!(
+                    "unknown element `{kind_name}`; there are {}",
+                    known.join(", ")
+                ),
+            ));
+        }
+        if kind_name == "tab" && self.parents.last().map(String::as_str) != Some("tabs") {
+            return Err(self.error(start, "a `tab` goes directly inside `tabs`"));
+        }
+        Ok(())
+    }
+
+    /// Checks that the kind of an element takes the `children` it has.
+    fn check_children(&self, kind: Option<&Kind>, kind_name: &str, children: &[Node]) -> Res<()> {
+        if let Some(child) = children.first()
+            && !kind.is_none_or(|kind| kind.children)
+        {
+            let at = match child {
+                Node::Element(element) => element.span.start,
+                Node::If(node) => node.span.start,
+                Node::For(node) => node.span.start,
+            };
+            return Err(self.error(at, format!("`{kind_name}` holds no elements")));
+        }
+        if kind_name == "tabs"
+            && let Some(at) = children.iter().find_map(|child| match child {
+                Node::Element(element) if element.kind == "tab" => None,
+                Node::Element(element) => Some(element.span.start),
+                Node::If(node) => Some(node.span.start),
+                Node::For(node) => Some(node.span.start),
+            })
+        {
+            return Err(self.error(at, "`tabs` holds `tab` elements only"));
+        }
+        Ok(())
+    }
+
+    /// The value of a `bind` property: a name such as `user.name`.
+    fn bind_path(&mut self, value_span: Range<usize>) -> Res<PropertyKind> {
+        let mut sub = self.sub(value_span.clone());
+        let mut path = vec![sub.identifier("a name to bind to")?];
+        while sub.eat('.') {
+            let rest = sub.rest();
+            let end = rest
+                .find(|c: char| !(c.is_alphanumeric() || c == '_'))
+                .unwrap_or(rest.len());
+            path.push(rest[..end].to_owned());
+            sub.pos += end;
+        }
+        if sub.pos < sub.end {
+            return Err(sub.error(sub.pos, "`bind` takes a name such as `user.name`"));
+        }
+        Ok(PropertyKind::Bind(path))
+    }
+
+    /// The value of an `on-...` property, which the kind has to send.
+    fn event_property(
+        &mut self,
+        kind: Option<&Kind>,
+        kind_name: &str,
+        name: &str,
+        at: usize,
+        value_span: Range<usize>,
+    ) -> Res<PropertyKind> {
+        let events = kind.map_or(&[][..], |kind| kind.events);
+        if !events.contains(&name) {
+            return Err(self.error(
+                at,
+                if events.is_empty() {
+                    format!("`{kind_name}` sends no events")
+                } else {
+                    format!(
+                        "`{kind_name}` has no `{name}`; it has {}",
+                        events.join(", ")
+                    )
+                },
+            ));
+        }
+        self.sub(value_span).event()
     }
 
     /// `name` or `name(argument, ...)`.
@@ -850,6 +937,10 @@ impl<'s> Parser<'s> {
     }
 
     fn expression(&mut self) -> Res<Expr> {
+        self.nested(self.pos, Self::expression_inside)
+    }
+
+    fn expression_inside(&mut self) -> Res<Expr> {
         let test = self.binary(1)?;
         self.skip();
         if !self.eat('?') {
@@ -891,6 +982,8 @@ impl<'s> Parser<'s> {
 
     fn binary(&mut self, level: u8) -> Res<Expr> {
         let mut left = self.unary()?;
+        // A run of operators nests to the left, one level for each.
+        let mut run = 0;
         loop {
             self.skip();
             let Some((operator, length, found)) = self.operator() else {
@@ -898,6 +991,10 @@ impl<'s> Parser<'s> {
             };
             if found < level {
                 break;
+            }
+            run += 1;
+            if self.depth + run > MAX_DEPTH {
+                return Err(self.error(self.pos, too_deep()));
             }
             self.pos += length;
             let right = self.binary(found + 1)?;
@@ -909,10 +1006,10 @@ impl<'s> Parser<'s> {
     fn unary(&mut self) -> Res<Expr> {
         self.skip();
         if self.eat('!') {
-            return Ok(Expr::Not(Box::new(self.unary()?)));
+            return Ok(Expr::Not(Box::new(self.nested(self.pos, Self::unary)?)));
         }
         if self.eat('-') {
-            return Ok(Expr::Negate(Box::new(self.unary()?)));
+            return Ok(Expr::Negate(Box::new(self.nested(self.pos, Self::unary)?)));
         }
         self.primary()
     }
@@ -942,58 +1039,9 @@ impl<'s> Parser<'s> {
                 self.expect(')')?;
                 Ok(inner)
             }
-            Some('[') => {
-                self.pos += 1;
-                let mut items = Vec::new();
-                loop {
-                    self.skip_with(",");
-                    if self.eat(']') {
-                        break;
-                    }
-                    if self.pos >= self.end {
-                        return Err(self.error(start, "this `[` is never closed"));
-                    }
-                    items.push(self.expression()?);
-                }
-                Ok(Expr::List(items))
-            }
-            Some('{') => {
-                self.pos += 1;
-                let mut fields = Vec::new();
-                loop {
-                    self.skip_with(",");
-                    if self.eat('}') {
-                        break;
-                    }
-                    if self.pos >= self.end {
-                        return Err(self.error(start, "this `{` is never closed"));
-                    }
-                    let name = self.identifier("a field name")?;
-                    self.skip();
-                    self.expect(':')?;
-                    fields.push((name, self.expression()?));
-                }
-                Ok(Expr::Record(fields))
-            }
-            Some(c) if c.is_ascii_digit() => {
-                let rest = self.rest();
-                let mut end = rest
-                    .find(|c: char| !c.is_ascii_digit())
-                    .unwrap_or(rest.len());
-                if rest[end..].starts_with('.')
-                    && rest[end + 1..].starts_with(|c: char| c.is_ascii_digit())
-                {
-                    end += 1;
-                    end += rest[end..]
-                        .find(|c: char| !c.is_ascii_digit())
-                        .unwrap_or(rest.len() - end);
-                }
-                self.pos += end;
-                let number = rest[..end]
-                    .parse()
-                    .map_err(|_| self.error(start, "this is not a number"))?;
-                Ok(Expr::Literal(Value::Number(number)))
-            }
+            Some('[') => self.list_literal(start),
+            Some('{') => self.record_literal(start),
+            Some(c) if c.is_ascii_digit() => self.number_literal(start),
             Some(c) if is_name_start(c) => {
                 let word = self.identifier("a name")?;
                 match word.as_str() {
@@ -1030,5 +1078,62 @@ impl<'s> Parser<'s> {
             }
             _ => Err(self.error(start, format!("expected a value{}", self.found()))),
         }
+    }
+
+    /// `[a, b, ...]`, after the first `[` was seen at `start`.
+    fn list_literal(&mut self, start: usize) -> Res<Expr> {
+        self.pos += 1;
+        let mut items = Vec::new();
+        loop {
+            self.skip_with(",");
+            if self.eat(']') {
+                break;
+            }
+            if self.pos >= self.end {
+                return Err(self.error(start, "this `[` is never closed"));
+            }
+            items.push(self.expression()?);
+        }
+        Ok(Expr::List(items))
+    }
+
+    /// `{name: value, ...}`, after the first `{` was seen at `start`.
+    fn record_literal(&mut self, start: usize) -> Res<Expr> {
+        self.pos += 1;
+        let mut fields = Vec::new();
+        loop {
+            self.skip_with(",");
+            if self.eat('}') {
+                break;
+            }
+            if self.pos >= self.end {
+                return Err(self.error(start, "this `{` is never closed"));
+            }
+            let name = self.identifier("a field name")?;
+            self.skip();
+            self.expect(':')?;
+            fields.push((name, self.expression()?));
+        }
+        Ok(Expr::Record(fields))
+    }
+
+    /// A number: digits, and a fraction when a `.` and more digits follow.
+    fn number_literal(&mut self, start: usize) -> Res<Expr> {
+        let rest = self.rest();
+        let mut end = rest
+            .find(|c: char| !c.is_ascii_digit())
+            .unwrap_or(rest.len());
+        if rest[end..].starts_with('.') && rest[end + 1..].starts_with(|c: char| c.is_ascii_digit())
+        {
+            end += 1;
+            end += rest[end..]
+                .find(|c: char| !c.is_ascii_digit())
+                .unwrap_or(rest.len() - end);
+        }
+        self.pos += end;
+        let number = rest[..end]
+            .parse()
+            .map_err(|_| self.error(start, "this is not a number"))?;
+        Ok(Expr::Literal(Value::Number(number)))
     }
 }

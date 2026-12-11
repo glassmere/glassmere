@@ -4,15 +4,19 @@
 //! the key itself when neither has it.
 use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
-use alloc::string::String;
+use alloc::string::{String, ToString as _};
 use alloc::vec::Vec;
 use core::fmt::Write as _;
 
 /// A value substituted into a message.
 #[derive(Clone, Debug, PartialEq)]
 pub enum MessageArg {
+    /// Text. The built-in English texts insert it unchanged.
     Text(String),
-    /// Numbers select plural forms and are formatted for the locale.
+    /// A number. The built-in English texts write it as Rust's `Display` for
+    /// `f64` does (`3` for `3.0`); `glassmere-fluent` passes it to Fluent,
+    /// whose selectors choose a plural form by it. An integer past 2^53 is
+    /// not held exactly.
     Number(f64),
 }
 
@@ -37,13 +41,27 @@ impl From<&String> for MessageArg {
 macro_rules! number_arg {
     ($($type:ty),*) => {$(
         impl From<$type> for MessageArg {
+            #[allow(clippy::cast_lossless, reason = "not every type here has a `From` for `f64`")]
             fn from(number: $type) -> Self {
                 Self::Number(number as f64)
             }
         }
     )*};
 }
-number_arg!(f64, f32, i8, i16, i32, i64, isize, u8, u16, u32, u64, usize);
+number_arg!(f64, i8, i16, i32, i64, isize, u8, u16, u32, u64, usize);
+
+impl From<f32> for MessageArg {
+    /// Through the `f32`'s shortest decimal form, so that `0.1` stays `0.1`
+    /// and does not become `0.10000000149011612`.
+    fn from(number: f32) -> Self {
+        Self::Number(
+            number
+                .to_string()
+                .parse()
+                .unwrap_or_else(|_| f64::from(number)),
+        )
+    }
+}
 
 /// A source of localized text for one locale with its fallbacks.
 pub trait Messages {
@@ -96,12 +114,60 @@ pub const BUILTIN_MESSAGES: &[(&str, &str)] = &[
     ("glassmere-tab-scroll-start", "Show earlier tabs"),
     ("glassmere-tab-scroll-end", "Show later tabs"),
     ("glassmere-find-close", "Close the find bar"),
+    ("glassmere-find", "Find"),
+    ("glassmere-find-previous", "Previous"),
+    ("glassmere-find-next", "Next"),
+    ("glassmere-find-match-case", "Match case"),
+    ("glassmere-find-whole-word", "Whole word"),
+    ("glassmere-find-regex", "Regular expression"),
+    ("glassmere-find-none", "No results"),
+    ("glassmere-find-position", "{ $index } of { $total }"),
+    ("glassmere-find-total", "{ $total } results"),
+    ("glassmere-replace-with", "Replace with"),
+    ("glassmere-replace", "Replace"),
+    ("glassmere-replace-all", "Replace all"),
+    ("glassmere-editor", "Editor"),
+    ("glassmere-rich-editor", "Rich text"),
+    ("glassmere-rich-bold", "Bold ({ $shortcut })"),
+    ("glassmere-rich-italic", "Italic ({ $shortcut })"),
+    ("glassmere-rich-underline", "Underline ({ $shortcut })"),
+    (
+        "glassmere-rich-strikethrough",
+        "Strikethrough ({ $shortcut })",
+    ),
+    ("glassmere-rich-code", "Inline code ({ $shortcut })"),
+    ("glassmere-rich-heading-1", "Heading 1"),
+    ("glassmere-rich-heading-2", "Heading 2"),
+    ("glassmere-rich-heading-3", "Heading 3"),
+    ("glassmere-rich-bulleted-list", "Bulleted list"),
+    ("glassmere-rich-numbered-list", "Numbered list"),
+    ("glassmere-rich-quote", "Quote"),
+    ("glassmere-rich-code-block", "Code block"),
+    ("glassmere-list-items", "Items"),
+    ("glassmere-properties", "Properties"),
+    ("glassmere-dock-options", "Panel options"),
+    ("glassmere-dock-float", "Float"),
+    ("glassmere-dock-new-window", "Move to new window"),
+    ("glassmere-dock-main-window", "Move to main window"),
+    ("glassmere-dock-left", "Dock left"),
+    ("glassmere-dock-right", "Dock right"),
+    ("glassmere-dock-top", "Dock top"),
+    ("glassmere-dock-bottom", "Dock bottom"),
+    ("glassmere-dock-next-group", "Move to next group"),
+    ("glassmere-drag-pick-up", "Pick up"),
+    ("glassmere-drag-drop-here", "Drop here"),
     ("glassmere-minimize", "Minimize"),
     ("glassmere-maximize", "Maximize"),
     ("glassmere-restore", "Restore"),
     ("glassmere-close", "Close"),
     ("glassmere-range-minimum", "{ $name } minimum"),
     ("glassmere-range-maximum", "{ $name } maximum"),
+    ("glassmere-color-hue", "Hue"),
+    ("glassmere-color-saturation", "Saturation"),
+    ("glassmere-color-brightness", "Brightness"),
+    ("glassmere-color-opacity", "Opacity"),
+    ("glassmere-color-hex", "Hex code"),
+    ("glassmere-date-calendar", "Calendar"),
     ("glassmere-calendar-title", "{ $month } { $year }"),
     ("glassmere-calendar-previous", "Previous month"),
     ("glassmere-calendar-next", "Next month"),
@@ -151,6 +217,10 @@ pub(crate) fn substitute(pattern: &str, args: &[(&str, MessageArg)]) -> String {
         {
             Some((_, MessageArg::Text(value))) => text.push_str(value),
             Some((_, MessageArg::Number(value))) => {
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "writing to a String cannot fail"
+                )]
                 let _ = write!(text, "{value}");
             }
             None => text.push_str(&rest[open..=open + close]),
@@ -166,14 +236,15 @@ impl crate::Context {
     /// next declaration shows the new texts, so this is also how the language
     /// changes while the app runs.
     pub fn set_messages(&mut self, messages: Option<Box<dyn Messages>>) {
-        self.messages = messages;
-        self.missing_messages.borrow_mut().clear();
+        self.config.messages = messages;
+        self.config.missing_messages.borrow_mut().clear();
         self.repaint_all();
     }
 
     /// Locale of the installed messages; `en` for the built-in texts alone.
     pub fn locale(&self) -> &str {
-        self.messages
+        self.config
+            .messages
             .as_ref()
             .map_or("en", |messages| messages.locale())
     }
@@ -183,6 +254,7 @@ impl crate::Context {
     /// `missing_messages`.
     pub fn tr(&self, key: &str, args: &[(&str, MessageArg)]) -> String {
         if let Some(text) = self
+            .config
             .messages
             .as_ref()
             .and_then(|messages| messages.text(key, args))
@@ -192,7 +264,7 @@ impl crate::Context {
         if let Some(pattern) = builtin(key) {
             return substitute(pattern, args);
         }
-        let mut missing = self.missing_messages.borrow_mut();
+        let mut missing = self.config.missing_messages.borrow_mut();
         // A linear scan of at most 256 keys; a set if apps miss more.
         if missing.len() < 256 && !missing.iter().any(|known| known == key) {
             missing.push(key.to_owned());
@@ -203,22 +275,35 @@ impl crate::Context {
     /// Keys that were asked for and had no text anywhere, in the order they
     /// were first missed, since the messages were last installed.
     pub fn missing_messages(&self) -> Vec<String> {
-        self.missing_messages.borrow().clone()
+        self.config.missing_messages.borrow().clone()
     }
 }
 
-impl<'a, M: 'static> crate::Ui<'a, M> {
+impl<M: 'static> crate::Ui<'_, M> {
     /// Locale of the installed messages; `en` without any.
+    #[must_use]
     pub fn locale(&self) -> &str {
         self.context.locale()
     }
 
     /// Localized text for `key`; see `Context::tr`.
+    #[must_use]
     pub fn tr(&self, key: &str) -> String {
         self.context.tr(key, &[])
     }
 
+    /// `label`, or the text for `key` when `label` is empty: how an options
+    /// struct gives a control its default accessible name.
+    pub(crate) fn name_or(&self, label: String, key: &str) -> String {
+        if label.is_empty() {
+            self.tr(key)
+        } else {
+            label
+        }
+    }
+
     /// Localized text with arguments: `ui.tr_args("files", &[("count", 3.into())])`.
+    #[must_use]
     pub fn tr_args(&self, key: &str, args: &[(&str, MessageArg)]) -> String {
         self.context.tr(key, args)
     }

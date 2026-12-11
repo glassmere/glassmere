@@ -40,6 +40,7 @@ fn remove(source: &str, mut range: std::ops::Range<usize>) -> String {
 }
 
 /// Sets the value of a property the element has, or gives it the property.
+#[must_use]
 pub fn set_property(source: &str, element: &Element, name: &str, value: &str) -> String {
     if let Some(property) = element
         .properties
@@ -67,6 +68,10 @@ pub fn set_property(source: &str, element: &Element, name: &str, value: &str) ->
     }
 }
 
+/// Removes the property called `name` from the element, with a `;` after it and
+/// with its line when nothing else is on it. The text is returned unchanged if
+/// the element has no such property.
+#[must_use]
 pub fn remove_property(source: &str, element: &Element, name: &str) -> String {
     match element
         .properties
@@ -78,15 +83,15 @@ pub fn remove_property(source: &str, element: &Element, name: &str) -> String {
     }
 }
 
-/// Sets the text after the element's name, as the user sees it: quotes and
-/// backslashes are escaped, `{name}` stays a value.
+/// Sets the text after the element's name to `text`, written between new quotes exactly
+/// as it is given: it is the text as it stands in the file, so a quote in it is written
+/// `\"`, a backslash `\\` and a newline `\n`, and `{name}` is a value. The text of an
+/// element read back from the file (`Text::raw`) is therefore what leaves it unchanged.
+/// A quote with no backslash before it ends the text there, and a line break in it is
+/// not allowed: the caller parses the result again before keeping it.
+#[must_use]
 pub fn set_text(source: &str, element: &Element, text: &str) -> String {
-    let quoted = format!(
-        "\"{}\"",
-        text.replace('\\', "\\\\")
-            .replace('"', "\\\"")
-            .replace('\n', "\\n")
-    );
+    let quoted = format!("\"{text}\"");
     match &element.text {
         Some(text) => replace(source, text.span.clone(), &quoted),
         None => {
@@ -104,6 +109,7 @@ fn header_end(element: &Element) -> usize {
 }
 
 /// Sets the class after the element's name. An empty one removes it.
+#[must_use]
 pub fn set_class(source: &str, element: &Element, class: &str) -> String {
     let start = element.span.start + element.kind.len();
     let class = class.trim().trim_start_matches('.');
@@ -115,11 +121,15 @@ pub fn set_class(source: &str, element: &Element, class: &str) -> String {
     replace(source, start..header_end(element), &with)
 }
 
+/// Removes the element, with a `;` after it and with its whole line when
+/// nothing else is on it.
+#[must_use]
 pub fn remove_element(source: &str, element: &Element) -> String {
     remove(source, element.span.clone())
 }
 
 /// Puts `snippet` in the element as its last child.
+#[must_use]
 pub fn add_child(source: &str, element: &Element, snippet: &str) -> String {
     let outer = indent(source, element);
     let Some(body) = &element.body else {
@@ -145,6 +155,7 @@ pub fn add_child(source: &str, element: &Element, snippet: &str) -> String {
 }
 
 /// Puts `snippet` after the element, as its next sibling.
+#[must_use]
 pub fn add_after(source: &str, element: &Element, snippet: &str) -> String {
     let at = element.span.end;
     replace(
@@ -155,6 +166,7 @@ pub fn add_after(source: &str, element: &Element, snippet: &str) -> String {
 }
 
 /// Swaps the element with the sibling written before or after it.
+#[must_use]
 pub fn swap(source: &str, first: &Element, second: &Element) -> String {
     let (first, second) = if first.span.start < second.span.start {
         (first, second)
@@ -227,7 +239,7 @@ mod tests {
     #[test]
     fn text_and_class_are_set() {
         let label = find(SOURCE, "label");
-        let text = checked(set_text(SOURCE, &label, "Say \"hi\" to {name}"));
+        let text = checked(set_text(SOURCE, &label, "Say \\\"hi\\\" to {name}"));
         assert!(text.contains(r#"label.title "Say \"hi\" to {name}""#));
         let text = checked(set_class(SOURCE, &label, "muted"));
         assert!(text.contains("label.muted \"Hi\""));

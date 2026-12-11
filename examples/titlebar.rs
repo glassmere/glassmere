@@ -9,6 +9,10 @@ use glassmere::{
     Size, Style, TextWrap, Ui, WindowCommand, run,
 };
 
+/// Narrow enough to be a small window, wide enough that the title, the menu
+/// and the three caption buttons all fit in the strip, and tall enough for the page.
+const MIN_SIZE: Size = Size::new(360.0, 360.0);
+
 #[derive(Clone)]
 enum Msg {
     New,
@@ -70,6 +74,8 @@ impl App for TitleBar {
                     padding: 6.0,
                     ..Style::default()
                 }));
+                // The menu as a bar in the strip. `Ui::app_bar` assembles all
+                // of this, so this is how its pieces fit together.
                 ui.menu_bar(&menu());
                 // Everything after this sits at the far end.
                 ui.container(Style::default().grow(1.0), |_| {});
@@ -90,7 +96,7 @@ impl App for TitleBar {
             }));
             ui.label(
                 Label::new(
-                    "The strip above moves this window, and moves it twice to maximize it. The \
+                    "The strip above moves this window, and a double click on it maximizes it. The \
                  six pixels along each edge resize it. Nothing here is the system's.",
                 )
                 .style(Style {
@@ -127,6 +133,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         AppOptions {
             title: "Glassmere / Title bar".into(),
             size: Size::new(720.0, 480.0),
+            min_size: Some(MIN_SIZE),
             // Without the system's frame the window has nothing but what the
             // view draws, which is the point of this example.
             decorations: false,
@@ -134,5 +141,33 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..AppOptions::default()
         },
         TitleBar { news: 0, smoke },
-    )
+    )?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glassmere_testing::Harness;
+
+    #[test]
+    fn the_caption_buttons_fit_in_the_smallest_window() {
+        let harness = Harness::app(
+            MIN_SIZE,
+            TitleBar {
+                news: 0,
+                smoke: true,
+            },
+        );
+        for label in ["Minimize", "Maximize", "Close"] {
+            let bounds = harness.bounds(harness.by_label(label));
+            assert!(
+                bounds.x >= 0.0 && bounds.x + bounds.width <= MIN_SIZE.width,
+                "{label} is at {} to {} in a window {} wide",
+                bounds.x,
+                bounds.x + bounds.width,
+                MIN_SIZE.width
+            );
+        }
+    }
 }

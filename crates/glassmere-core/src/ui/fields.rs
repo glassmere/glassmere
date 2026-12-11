@@ -1,3 +1,7 @@
+//! Fields built on the single-line text input: autocomplete and number
+//! fields. Also the `*_at` builders the framework's own composite widgets
+//! use to declare their parts under fixed names.
+
 use super::controls::FieldExtra;
 use super::*;
 use crate::app::Handler;
@@ -10,9 +14,11 @@ use alloc::vec::Vec;
 
 /// What an autocomplete field sends besides its edits; see
 /// [`Ui::autocomplete_with`].
+#[must_use]
 pub struct Autocomplete<M = ()> {
     on_pick: Option<Box<dyn Fn(usize) -> M>>,
     on_submit: Option<M>,
+    style: Option<Style>,
 }
 
 impl<M> core::fmt::Debug for Autocomplete<M> {
@@ -26,11 +32,15 @@ impl<M> Default for Autocomplete<M> {
         Self {
             on_pick: None,
             on_submit: None,
+            style: None,
         }
     }
 }
 
 impl<M> Autocomplete<M> {
+    /// An autocomplete with no extra messages. A pick sends only the field's
+    /// `on_change`, and Enter with no suggestion highlighted sends nothing,
+    /// until [`Autocomplete::on_pick`] or [`Autocomplete::on_submit`] says so.
     pub fn new() -> Self {
         Self::default()
     }
@@ -45,6 +55,14 @@ impl<M> Autocomplete<M> {
     /// The message Enter sends when no suggestion is highlighted.
     pub fn on_submit(mut self, message: M) -> Self {
         self.on_submit = Some(message);
+        self
+    }
+
+    /// Replaces the default style, which is `Style::button()` with a width of
+    /// 280, a height of 44 and a padding of 10. Nothing is merged: start from
+    /// `Style::button()` and repeat the padding and height to keep that look.
+    pub fn style(mut self, style: Style) -> Self {
+        self.style = Some(style);
         self
     }
 }
@@ -105,12 +123,13 @@ impl<'a, M: 'static> Ui<'a, M> {
         } else {
             Vec::new()
         };
+        let field_style = extra.style.clone().unwrap_or_else(Self::field_style);
         let response = self.text_field(
             key,
             label.into(),
             value,
             "",
-            Self::field_style(),
+            field_style,
             FieldExtra {
                 number: None,
                 suggestions: Some(entries),
@@ -120,7 +139,9 @@ impl<'a, M: 'static> Ui<'a, M> {
         );
         // Picking a suggestion edits the field to it, and the kernel reports
         // that pick as the index, which names the text in `labels`.
-        let Autocomplete { on_pick, on_submit } = extra;
+        let Autocomplete {
+            on_pick, on_submit, ..
+        } = extra;
         self.set_handler(Handler::Autocomplete {
             change: Box::new(move |update, out| match update {
                 ControlUpdate::Text(text) => out.push(on_change(single_line(&text))),
@@ -138,7 +159,7 @@ impl<'a, M: 'static> Ui<'a, M> {
     }
 
     /// A number field showing `value`. Enter, leaving the field, a stepper,
-    /// Up and Down, PageUp and PageDown and the wheel commit what was typed:
+    /// Up and Down, `PageUp` and `PageDown` and the wheel commit what was typed:
     /// it parses in the context's locale, clamps and snaps, and `on` of the
     /// number is sent when that differs from `value`. Text that is not a
     /// number reverts without a message.
@@ -205,7 +226,10 @@ impl<'a, M: 'static> Ui<'a, M> {
                 max: options.max,
                 step: options.step,
             };
-            let mut style = Self::field_style();
+            let mut style = options
+                .field_style
+                .clone()
+                .unwrap_or_else(Self::field_style);
             style.width = Length::Auto;
             style.grow = 1.0;
             result = ui
@@ -222,51 +246,61 @@ impl<'a, M: 'static> Ui<'a, M> {
                     },
                 )
                 .rebind(context);
-            let (min, max) = (options.min, options.max);
             ui.set_handler(Handler::Number {
                 on: Box::new(on),
                 options: Box::new(options.clone()),
                 mixed,
             });
-            for (key, symbol, name, enabled, steps) in [
-                (
-                    "$less",
-                    "\u{2212}",
-                    ui.context.tr("glassmere-number-decrease", &[]),
-                    shown > min,
-                    -1.0,
-                ),
-                (
-                    "$more",
-                    "+",
-                    ui.context.tr("glassmere-number-increase", &[]),
-                    shown < max,
-                    1.0,
-                ),
-            ] {
-                ui.push(Element {
-                    text: symbol.into(),
-                    style: Style {
-                        width: Length::Px(32.0),
-                        height: Length::Px(44.0),
-                        padding: 10.0,
-                        ..Style::button()
-                    },
-                    enabled: ui.enabled && enabled,
-                    tooltip: Some(Box::new(crate::Tooltip::new(name))),
-                    control: Control::Stepper,
-                    ..Element::new(WidgetKey::Named(key.into()), Kind::Button)
-                });
-                ui.set_handler(Handler::Step(steps));
-            }
+            ui.number_steppers(&options, shown);
         });
         result
+    }
+
+    /// The two steppers of a number field that has them, at its value `shown`.
+    fn number_steppers(&mut self, options: &NumberOptions, shown: f64) {
+        let (min, max) = (options.min, options.max);
+        let stepper = options.stepper_style.clone().unwrap_or_else(|| Style {
+            width: Length::Px(32.0),
+            height: Length::Px(44.0),
+            padding: 10.0,
+            ..Style::button()
+        });
+        for (key, symbol, name, enabled, steps) in [
+            (
+                "$less",
+                "\u{2212}",
+                self.context.tr("glassmere-number-decrease", &[]),
+                shown > min,
+                -1.0,
+            ),
+            (
+                "$more",
+                "+",
+                self.context.tr("glassmere-number-increase", &[]),
+                shown < max,
+                1.0,
+            ),
+        ]
+        .into_iter()
+        .filter(|_| options.steppers)
+        {
+            self.push(Element {
+                text: symbol.into(),
+                style: stepper.clone(),
+                enabled: self.enabled && enabled,
+                tooltip: Some(Box::new(crate::Tooltip::new(name))),
+                control: Control::Stepper,
+                ..Element::new(WidgetKey::Named(key.into()), Kind::Button)
+            });
+            self.set_handler(Handler::Step(steps));
+        }
     }
 }
 
 /// The entries of `candidates` that contain `typed`, ignoring case, at most
 /// `limit` of them; nothing for empty text. The simple source for
 /// `Ui::autocomplete`.
+#[must_use]
 pub fn suggest<'a>(typed: &str, candidates: &[&'a str], limit: usize) -> Vec<&'a str> {
     let typed = typed.trim().to_lowercase();
     if typed.is_empty() {
@@ -432,6 +466,11 @@ impl<'a, M: 'static> Ui<'a, M> {
     }
 
     #[track_caller]
+    pub(crate) fn spacer_at(&mut self, key: impl Into<String>, style: Style) {
+        self.at(key).spacer(style);
+    }
+
+    #[track_caller]
     pub(crate) fn scroll_at(
         &mut self,
         key: impl Into<String>,
@@ -442,7 +481,10 @@ impl<'a, M: 'static> Ui<'a, M> {
     }
 
     #[track_caller]
-    #[cfg_attr(not(feature = "std"), allow(dead_code))]
+    #[cfg_attr(
+        not(feature = "std"),
+        allow(dead_code, reason = "used only with the `std` feature")
+    )]
     pub(crate) fn focus_scope_at(
         &mut self,
         key: impl Into<String>,

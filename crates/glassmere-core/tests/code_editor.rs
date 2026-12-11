@@ -3,8 +3,9 @@ mod support;
 use glassmere_core::app::Action;
 use glassmere_core::{
     App, AppDriver, CodeEditorOptions, Context, Diagnostic, EditorCommand, Effects, Event,
-    FindState, FrameStats, HighlightSpan, Highlighter, Key, Length, MonospaceMeasurer, Role,
-    Severity, Style, TOOLTIP_DELAY, TextDocument, TextEdit, TextMove, TextOp, Ui,
+    FindState, FrameStats, HighlightSpan, Highlighter, Key, Length, Modifiers, MonospaceMeasurer,
+    PointerButton, Role, Severity, Style, TOOLTIP_DELAY, TextDocument, TextEdit, TextMove, TextOp,
+    Ui,
 };
 use glassmere_scene::{Color, Point, Primitive, Size};
 use std::cell::RefCell;
@@ -98,7 +99,7 @@ impl App for Finder {
                     ..CodeEditorOptions::default()
                 },
                 |op| op,
-            )
+            );
         });
     }
 }
@@ -146,7 +147,10 @@ fn cell(line: usize, column: usize) -> Point {
 fn key(context: &mut Context, key: Key, shift: bool) {
     context.event(Event::KeyDown {
         key,
-        shift,
+        modifiers: Modifiers {
+            shift,
+            ..Modifiers::default()
+        },
         repeat: false,
     });
     context.event(Event::KeyUp(key));
@@ -231,11 +235,8 @@ fn only_visible_lines_are_declared_and_scrolling_follows_wheel_pages_and_the_car
     );
 
     app.context
-        .event(Event::PointerMoved(Point { x: 100.0, y: 100.0 }));
-    app.context.event(Event::Scroll {
-        delta_x: 0.0,
-        delta_y: LINE * 5000.0,
-    });
+        .event(Event::pointer_moved(Point { x: 100.0, y: 100.0 }));
+    app.context.event(Event::scroll(0.0, LINE * 5000.0));
     app.frame();
     assert_eq!(lines(&app.context)[0], "line 5000");
     // The wheel moves the view, not the caret.
@@ -298,11 +299,8 @@ fn the_declared_lines_are_the_lines_of_the_document_wherever_the_view_is() {
         };
         assert_eq!(check(&app).0, 0);
         app.context
-            .event(Event::PointerMoved(Point { x: 100.0, y: 100.0 }));
-        app.context.event(Event::Scroll {
-            delta_x: 0.0,
-            delta_y: LINE * 2_500.0,
-        });
+            .event(Event::pointer_moved(Point { x: 100.0, y: 100.0 }));
+        app.context.event(Event::scroll(0.0, LINE * 2_500.0));
         app.frame();
         assert!(check(&app).0 > 2_000);
         // Text moves go to the focused editor.
@@ -340,19 +338,19 @@ fn clicks_drags_and_multi_clicks_place_carets_and_select_words_and_lines() {
         (2, 5)
     );
 
-    app.context.event(Event::PointerMoved(cell(0, 4)));
-    app.context.event(Event::PointerDown);
-    app.context.event(Event::PointerMoved(cell(1, 6)));
-    app.context.event(Event::PointerUp);
+    app.context.event(Event::pointer_moved(cell(0, 4)));
+    app.context.event(Event::pointer_down());
+    app.context.event(Event::pointer_moved(cell(1, 6)));
+    app.context.event(Event::pointer_up());
     app.frame();
     assert_eq!(
         app.state().document.selected_text(),
         "alpha = beta;\nsecond"
     );
 
-    app.context.event(Event::PointerMoved(cell(0, 13)));
-    app.context.event(Event::PointerDownWithShift);
-    app.context.event(Event::PointerUp);
+    app.context.event(Event::pointer_moved(cell(0, 13)));
+    app.context.event(shift_down());
+    app.context.event(Event::pointer_up());
     app.frame();
     assert_eq!(app.state().document.selected_text(), "alpha = b");
 
@@ -410,6 +408,19 @@ fn copy_and_cut_reach_the_clipboard_in_the_batch_and_read_only_blocks_edits() {
     assert_eq!(rig.app.document.text(), "");
 }
 
+#[test]
+fn a_read_only_editor_says_so_to_assistive_technology() {
+    let mut app = started("one");
+    let read_only = |app: &Driven<State>| {
+        let id = app.context.find(&["editor", "$area"]).unwrap();
+        app.context.node(id).unwrap().semantics.read_only
+    };
+    assert!(!read_only(&app));
+    app.state_mut().read_only = true;
+    app.frame();
+    assert!(read_only(&app));
+}
+
 struct Keywords {
     calls: Vec<usize>,
 }
@@ -431,12 +442,12 @@ impl Highlighter for Keywords {
 
 #[test]
 fn highlighters_colour_visible_lines_only() {
-    let text: String = (0..1000).map(|n| format!("let x{n} = let;\n")).collect();
     // The view only has `&State`: the highlighter is a `RefCell` of the state.
     struct Highlighted {
         document: TextDocument,
         highlighter: RefCell<Keywords>,
     }
+    let text: String = (0..1000).map(|n| format!("let x{n} = let;\n")).collect();
     let mut app = Driven::new(
         ROOT,
         Highlighted {
@@ -452,7 +463,7 @@ fn highlighters_colour_visible_lines_only() {
                         ..CodeEditorOptions::default()
                     },
                     on(|s: &mut Highlighted, op: TextOp| s.document.apply(op)),
-                )
+                );
             });
         },
     );
@@ -535,7 +546,7 @@ fn a_bracket_in_a_string_is_not_marked_as_the_partner_of_one_in_code() {
                         ..CodeEditorOptions::default()
                     },
                     on(|s: &mut Highlighted, op: TextOp| s.document.apply(op)),
-                )
+                );
             });
         },
     );
@@ -594,6 +605,20 @@ fn composition_shows_inline_and_escape_then_tab_leaves_the_editor() {
     key(&mut app.context, Key::Tab, false);
     app.frame();
     assert_eq!(app.state().document.text(), "a日本 b");
+}
+
+/// One quad a grapheme leaves seams between them where they fall between
+/// pixels, as at 125% scale.
+#[test]
+fn a_selection_is_one_rectangle_for_each_line_it_covers() {
+    let mut app = started("let alpha = beta;\nsecond line\nthird");
+    app.context.event(Event::pointer_moved(cell(0, 4)));
+    app.context.event(Event::pointer_down());
+    app.context.event(Event::pointer_moved(cell(2, 3)));
+    app.context.event(Event::pointer_up());
+    app.frame();
+    // The tail that shows a selected line break is part of its line's.
+    assert_eq!(quads(&app.context, app.context.theme().highlight), 3);
 }
 
 fn quads(context: &Context, color: Color) -> usize {
@@ -694,6 +719,39 @@ fn find_and_replace_search_step_wrap_and_replace_from_the_bar_and_the_keyboard()
 }
 
 #[test]
+fn find_with_the_bar_open_and_the_caret_in_the_text_selects_the_query() {
+    let mut rig = Rig::new("foo bar");
+    click(&mut rig.context, cell(0, 7));
+    rig.frame();
+    let editor = rig.context.focused();
+    rig.context.event(Event::Editor(EditorCommand::Find));
+    rig.frame();
+    insert(&mut rig.context, "bar");
+    rig.frame();
+    let query = rig.context.focused();
+    // Escape-free way back into the text, with the bar still open.
+    let area = labelled(&rig.context, Role::MultilineTextInput, "Source");
+    click(
+        &mut rig.context,
+        Point {
+            x: area.x + PADDING + 1.0,
+            y: area.y + PADDING + 4.0,
+        },
+    );
+    rig.frame();
+    assert_eq!(rig.context.focused(), editor);
+
+    rig.context.event(Event::Editor(EditorCommand::Find));
+    rig.frame();
+    assert_eq!(rig.context.focused(), query);
+    assert_eq!(rig.context.selected_text(), Some("bar"));
+    insert(&mut rig.context, "foo");
+    rig.frame();
+    assert_eq!(rig.app.find.query, "foo");
+    assert_eq!(rig.app.document.text(), "foo bar");
+}
+
+#[test]
 fn several_cursors_come_from_alt_click_next_occurrence_and_vertical_adds() {
     let mut app = started("one two\none two\none two");
     click(&mut app.context, cell(0, 0));
@@ -766,6 +824,20 @@ fn brackets_pair_while_typing_and_the_partner_of_the_bracket_at_the_caret_is_mar
 }
 
 #[test]
+fn backspace_with_neighbouring_carets_in_a_run_of_quotes_takes_the_run() {
+    let mut app = started("\"\"\"");
+    app.state_mut().auto_close = true;
+    click(&mut app.context, cell(0, 0));
+    app.frame();
+    app.state_mut().document.set_selection(1, 1);
+    app.state_mut().document.add_selection(2, 2);
+    app.frame();
+    key(&mut app.context, Key::Backspace, false);
+    app.frame();
+    assert_eq!(app.state().document.text(), "");
+}
+
+#[test]
 fn diagnostics_underline_mark_the_gutter_and_show_their_message_on_hover() {
     let mut app = started("let x = 1;\nlet y = oops;\nlet z = 3;");
     app.state_mut().line_numbers = true;
@@ -796,7 +868,7 @@ fn diagnostics_underline_mark_the_gutter_and_show_their_message_on_hover() {
         y: PADDING + LINE + 4.0,
     };
     app.context.set_now(Duration::from_secs(5));
-    app.context.event(Event::PointerMoved(over));
+    app.context.event(Event::pointer_moved(over));
     assert_eq!(
         app.context.next_wake(),
         Some(Duration::from_secs(5) + TOOLTIP_DELAY)
@@ -805,7 +877,7 @@ fn diagnostics_underline_mark_the_gutter_and_show_their_message_on_hover() {
     app.frame();
     assert!(lines_and_labels(&app.context).contains(&"cannot find value `oops`".to_owned()));
     // Moving to plain text hides it and nothing new is due.
-    app.context.event(Event::PointerMoved(Point {
+    app.context.event(Event::pointer_moved(Point {
         x: over.x,
         y: PADDING + 2.0 * LINE + 4.0,
     }));
@@ -859,11 +931,11 @@ fn a_drag_held_below_or_above_the_editor_scrolls_it_by_the_clock_until_release()
     let text: String = (0..1000).map(|n| format!("line {n}\n")).collect();
     let mut app = started(&text);
     at(&mut app, 0);
-    app.context.event(Event::PointerMoved(cell(1, 2)));
-    app.context.event(Event::PointerDown);
+    app.context.event(Event::pointer_moved(cell(1, 2)));
+    app.context.event(Event::pointer_down());
     // Below the 216 px editor, not moving again from here on.
     app.context
-        .event(Event::PointerMoved(Point { x: 100.0, y: 300.0 }));
+        .event(Event::pointer_moved(Point { x: 100.0, y: 300.0 }));
     at(&mut app, 0);
     assert_eq!(first_line(&app.context), 0);
     assert!(app.context.next_wake().is_some());
@@ -886,19 +958,19 @@ fn a_drag_held_below_or_above_the_editor_scrolls_it_by_the_clock_until_release()
     at(&mut app, 1100);
     let near = first_line(&app.context) - before;
     app.context
-        .event(Event::PointerMoved(Point { x: 100.0, y: 900.0 }));
+        .event(Event::pointer_moved(Point { x: 100.0, y: 900.0 }));
     let before = first_line(&app.context);
     at(&mut app, 1200);
     assert!(first_line(&app.context) - before > near);
 
     // Above the editor it scrolls back up.
     app.context
-        .event(Event::PointerMoved(Point { x: 100.0, y: 2.0 }));
+        .event(Event::pointer_moved(Point { x: 100.0, y: 2.0 }));
     let before = first_line(&app.context);
     at(&mut app, 1700);
     assert!(first_line(&app.context) < before);
 
-    app.context.event(Event::PointerUp);
+    app.context.event(Event::pointer_up());
     app.frame();
     let stopped = first_line(&app.context);
     assert_eq!(app.context.next_wake(), None);
@@ -911,15 +983,15 @@ fn a_drag_held_past_the_side_scrolls_sideways_and_selects_along_the_line() {
     let line = "x".repeat(300);
     let mut app = started(&format!("{line}\nshort"));
     at(&mut app, 0);
-    app.context.event(Event::PointerMoved(cell(0, 2)));
-    app.context.event(Event::PointerDown);
+    app.context.event(Event::pointer_moved(cell(0, 2)));
+    app.context.event(Event::pointer_down());
     app.context
-        .event(Event::PointerMoved(Point { x: 630.0, y: 20.0 }));
+        .event(Event::pointer_moved(Point { x: 630.0, y: 20.0 }));
     at(&mut app, 0);
     at(&mut app, 500);
     assert!(text_left(&app.context) < PADDING - 50.0);
     assert!(app.state().document.selected_text().len() > 50);
-    app.context.event(Event::PointerUp);
+    app.context.event(Event::pointer_up());
     app.frame();
     assert_eq!(app.context.next_wake(), None);
 }
@@ -929,25 +1001,16 @@ fn long_lines_scroll_sideways_with_the_horizontal_wheel_and_the_scrollbar() {
     let mut app = started(&format!("{}\nshort", "x".repeat(300)));
     assert_eq!(text_left(&app.context), PADDING);
     app.context
-        .event(Event::PointerMoved(Point { x: 100.0, y: 100.0 }));
+        .event(Event::pointer_moved(Point { x: 100.0, y: 100.0 }));
     // Shift with the vertical wheel arrives from the host as this.
-    app.context.event(Event::Scroll {
-        delta_x: 100.0,
-        delta_y: 0.0,
-    });
+    app.context.event(Event::scroll(100.0, 0.0));
     app.frame();
     assert_eq!(text_left(&app.context), PADDING - 100.0);
-    app.context.event(Event::Scroll {
-        delta_x: -30.0,
-        delta_y: 0.0,
-    });
+    app.context.event(Event::scroll(-30.0, 0.0));
     app.frame();
     assert_eq!(text_left(&app.context), PADDING - 70.0);
     // The end of the longest line is the end of the range.
-    app.context.event(Event::Scroll {
-        delta_x: 100_000.0,
-        delta_y: 0.0,
-    });
+    app.context.event(Event::scroll(100_000.0, 0.0));
     app.frame();
     let end = text_left(&app.context);
     let range = 302.0 * ADVANCE - (600.0 - PADDING * 2.0);
@@ -960,13 +1023,13 @@ fn long_lines_scroll_sideways_with_the_horizontal_wheel_and_the_scrollbar() {
         x: PADDING + 600.0 - 2.0 * PADDING - 20.0,
         y: 216.0 - 2.0,
     };
-    app.context.event(Event::PointerMoved(bar));
-    app.context.event(Event::PointerDown);
-    app.context.event(Event::PointerMoved(Point {
+    app.context.event(Event::pointer_moved(bar));
+    app.context.event(Event::pointer_down());
+    app.context.event(Event::pointer_moved(Point {
         x: bar.x - 200.0,
         ..bar
     }));
-    app.context.event(Event::PointerUp);
+    app.context.event(Event::pointer_up());
     app.frame();
     assert!(text_left(&app.context) > end);
 }
@@ -990,11 +1053,8 @@ fn the_caret_is_kept_in_view_sideways_when_it_moves_and_not_when_the_wheel_scrol
 
     // Scrolling away leaves the caret where it is until it moves again.
     app.context
-        .event(Event::PointerMoved(Point { x: 100.0, y: 100.0 }));
-    app.context.event(Event::Scroll {
-        delta_x: 400.0,
-        delta_y: 0.0,
-    });
+        .event(Event::pointer_moved(Point { x: 100.0, y: 100.0 }));
+    app.context.event(Event::scroll(400.0, 0.0));
     app.frame();
     assert_eq!(text_left(&app.context), PADDING - 400.0);
     key(&mut app.context, Key::ArrowRight, false);
@@ -1006,16 +1066,10 @@ fn the_caret_is_kept_in_view_sideways_when_it_moves_and_not_when_the_wheel_scrol
 /// How far the editor scrolls sideways, found by sending the wheel far past
 /// the end and back. The pointer is over the editor.
 fn range_x(app: &mut Driven<State>) -> f32 {
-    app.context.event(Event::Scroll {
-        delta_x: 100_000.0,
-        delta_y: 0.0,
-    });
+    app.context.event(Event::scroll(100_000.0, 0.0));
     app.frame();
     let range = PADDING - text_left(&app.context);
-    app.context.event(Event::Scroll {
-        delta_x: -100_000.0,
-        delta_y: 0.0,
-    });
+    app.context.event(Event::scroll(-100_000.0, 0.0));
     app.frame();
     range
 }
@@ -1034,14 +1088,11 @@ fn the_horizontal_range_comes_from_the_widest_line_wherever_the_view_is_scrolled
     text.push_str(&"x".repeat(300));
     let mut app = started(&text);
     app.context
-        .event(Event::PointerMoved(Point { x: 100.0, y: 100.0 }));
+        .event(Event::pointer_moved(Point { x: 100.0, y: 100.0 }));
     let range = 302.0 * ADVANCE - (600.0 - PADDING * 2.0);
     assert!((range_x(&mut app) - range).abs() < 1.0);
 
-    app.context.event(Event::Scroll {
-        delta_x: 0.0,
-        delta_y: LINE * 100_000.0,
-    });
+    app.context.event(Event::scroll(0.0, LINE * 100_000.0));
     app.frame();
     assert!(
         lines(&app.context)
@@ -1058,10 +1109,7 @@ fn the_horizontal_range_comes_from_the_widest_line_wherever_the_view_is_scrolled
         .apply(TextOp::Insert("z".repeat(500)));
     app.frame();
     app.frame();
-    app.context.event(Event::Scroll {
-        delta_x: 0.0,
-        delta_y: LINE * 100_000.0,
-    });
+    app.context.event(Event::scroll(0.0, LINE * 100_000.0));
     app.frame();
     assert!(
         lines(&app.context)
@@ -1094,4 +1142,138 @@ fn find_steps_through_and_replaces_matches_that_span_lines() {
     rig.frame();
     press(&mut rig, Role::Button, "Replace all");
     assert_eq!(rig.app.document.text(), "on-o\nthree\non-o");
+}
+
+#[test]
+fn an_editor_that_loses_the_keyboard_or_turns_read_only_drops_its_composition() {
+    let compose = |app: &mut Driven<State>| {
+        click(&mut app.context, cell(0, 1));
+        app.frame();
+        app.context.event(Event::Text(TextEdit::Preedit {
+            text: "にほ".into(),
+            selection: Some((6, 6)),
+        }));
+        app.frame();
+        assert_eq!(lines(&app.context), ["aにほb"]);
+    };
+
+    let mut app = started("ab");
+    compose(&mut app);
+    // A press outside every widget takes the keyboard.
+    click(&mut app.context, Point { x: 630.0, y: 390.0 });
+    app.frame();
+    assert_eq!(app.context.focused(), None);
+    assert_eq!(lines(&app.context), ["ab"]);
+
+    let mut app = started("ab");
+    compose(&mut app);
+    app.state_mut().read_only = true;
+    app.frame();
+    assert!(!app.context.composing_text());
+    assert_eq!(lines(&app.context), ["ab"]);
+}
+
+/// A press of the primary button with Shift held.
+fn shift_down() -> Event {
+    Event::PointerDown {
+        button: PointerButton::Primary,
+        modifiers: Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        },
+    }
+}
+
+/// German texts for the find bar, longer than the English ones.
+struct German;
+
+impl glassmere_core::Messages for German {
+    fn locale(&self) -> &str {
+        "de"
+    }
+
+    fn text(&self, key: &str, _: &[(&str, glassmere_core::MessageArg)]) -> Option<String> {
+        let text = match key {
+            "glassmere-find" => "Suchen",
+            "glassmere-find-previous" => "Vorheriger",
+            "glassmere-find-next" => "Nächster",
+            "glassmere-find-match-case" => "Groß-/Kleinschreibung",
+            "glassmere-find-whole-word" => "Ganzes Wort",
+            "glassmere-find-regex" => "Regulärer Ausdruck",
+            "glassmere-find-total" => "12 Ergebnisse",
+            "glassmere-replace" => "Ersetzen",
+            "glassmere-replace-all" => "Alle ersetzen",
+            _ => return None,
+        };
+        Some(text.into())
+    }
+}
+
+#[test]
+fn the_find_bar_wraps_to_fit_a_narrow_editor_in_any_language_and_direction() {
+    let document = TextDocument::from_text("ab ab ab");
+    let mut find = FindState::default();
+    find.open = true;
+    find.replace = true;
+    find.query = "ab".into();
+    find.refresh(&document);
+    for german in [false, true] {
+        for direction in [
+            glassmere_core::Direction::Ltr,
+            glassmere_core::Direction::Rtl,
+        ] {
+            for width in [1100.0, 700.0, 480.0, 320.0] {
+                let mut context = Context::new();
+                context.set_direction(direction);
+                if german {
+                    context.set_messages(Some(Box::new(German)));
+                }
+                for _ in 0..2 {
+                    context.run(Size::new(1200.0, 600.0), &mut MonospaceMeasurer, |ui| {
+                        ui.keyed("editor", |ui| {
+                            ui.code_editor(
+                                &document,
+                                CodeEditorOptions {
+                                    label: "Source".into(),
+                                    style: Style::default()
+                                        .width(Length::Px(width))
+                                        .height(Length::Px(400.0)),
+                                    find: Some(&find),
+                                    ..CodeEditorOptions::default()
+                                },
+                                |_| (),
+                            );
+                        });
+                    });
+                }
+                let editor = support::bounds(&context, &["editor"]);
+                let case = format!("{width} px, {direction:?}, German {german}");
+                let mut nodes = vec![context.find(&["editor", "$find"]).unwrap()];
+                let mut controls = 0;
+                while let Some(id) = nodes.pop() {
+                    let node = context.node(id).unwrap();
+                    let b = node.bounds;
+                    assert!(
+                        b.x >= editor.x - 0.5
+                            && b.y >= editor.y - 0.5
+                            && b.x + b.width <= editor.x + editor.width + 0.5
+                            && b.y + b.height <= editor.y + editor.height + 0.5,
+                        "{case}: {:?} at {b:?} is outside the editor at {editor:?}",
+                        node.semantics.label,
+                    );
+                    controls += 1;
+                    nodes.extend(node.children);
+                }
+                assert!(controls >= 12, "{case}: only {controls} nodes in the bar");
+                // The text is still below the bar, with room for two lines.
+                let area = support::bounds(&context, &["editor", "$area"]);
+                let bar = support::bounds(&context, &["editor", "$find"]);
+                assert!(
+                    area.y >= bar.y + bar.height,
+                    "{case}: the text overlaps the bar"
+                );
+                assert!(area.height >= 2.0 * 20.0, "{case}: the text has {area:?}");
+            }
+        }
+    }
 }

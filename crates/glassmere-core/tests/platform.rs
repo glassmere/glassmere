@@ -4,7 +4,7 @@ mod support;
 
 use glassmere_core::{
     Action, App, Command, Context, Effects, Event, FileKind, FileRequest, Key, Menu, MenuEntry,
-    MonospaceMeasurer, Notification, Style, Tray, Ui,
+    Modifiers, MonospaceMeasurer, Notification, Style, Tray, Ui,
 };
 use glassmere_scene::Size;
 use std::path::PathBuf;
@@ -338,7 +338,7 @@ const MORE: [&str; 7] = ["bar", "menu0", "$popup", "1", "$popup", "1", "$popup"]
 fn press(context: &mut Context, key: Key) {
     context.event(Event::KeyDown {
         key,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
 }
@@ -349,7 +349,7 @@ fn row(context: &Context, panel: &[&str], index: &str) -> glassmere_core::NodeSn
 }
 
 fn hover(context: &mut Context, rect: glassmere_scene::Rect) {
-    context.event(Event::PointerMoved(glassmere_scene::Point {
+    context.event(Event::pointer_moved(glassmere_scene::Point {
         x: rect.x + rect.width / 2.0,
         y: rect.y + rect.height / 2.0,
     }));
@@ -475,8 +475,8 @@ fn submenus_follow_the_pointer_and_a_click_picks_in_them() {
     hover(&mut driven.context, recent);
     rest(&mut driven, 200);
     assert!(driven.context.find(&RECENT).is_some());
-    driven.context.event(Event::PointerDown);
-    driven.context.event(Event::PointerUp);
+    driven.context.event(Event::pointer_down());
+    driven.context.event(Event::pointer_up());
     driven.frame();
     assert!(driven.context.find(&RECENT).is_some());
     assert!(driven.state().picked.is_empty());
@@ -498,8 +498,8 @@ fn submenus_follow_the_pointer_and_a_click_picks_in_them() {
     rest(&mut driven, 200);
     let a = row(&driven.context, &RECENT, "0").bounds;
     hover(&mut driven.context, a);
-    driven.context.event(Event::PointerDown);
-    driven.context.event(Event::PointerUp);
+    driven.context.event(Event::pointer_down());
+    driven.context.event(Event::pointer_up());
     driven.frame();
     driven.frame();
     assert_eq!(driven.state().picked, ["a"]);
@@ -511,12 +511,12 @@ fn submenus_follow_the_pointer_and_a_click_picks_in_them() {
     rest(&mut driven, 200);
     driven
         .context
-        .event(Event::PointerMoved(glassmere_scene::Point {
+        .event(Event::pointer_moved(glassmere_scene::Point {
             x: WIDE.width - 5.0,
             y: WIDE.height - 5.0,
         }));
-    driven.context.event(Event::PointerDown);
-    driven.context.event(Event::PointerUp);
+    driven.context.event(Event::pointer_down());
+    driven.context.event(Event::pointer_up());
     driven.frame();
     assert!(driven.context.find(&FILE).is_none());
     assert_eq!(driven.state().picked, ["a"]);
@@ -635,8 +635,8 @@ fn a_click_opens_a_submenu_at_once_and_ends_the_wait() {
     let recent = row(&driven.context, &FILE, "1").bounds;
     driven.context.set_now(Duration::from_secs(1));
     hover(&mut driven.context, recent);
-    driven.context.event(Event::PointerDown);
-    driven.context.event(Event::PointerUp);
+    driven.context.event(Event::pointer_down());
+    driven.context.event(Event::pointer_up());
     driven.frame();
     assert!(driven.context.find(&RECENT).is_some());
     assert_eq!(driven.context.next_wake(), None);
@@ -674,7 +674,7 @@ fn the_pointer_leaving_the_menu_cancels_the_wait() {
     driven.context.set_now(Duration::from_millis(1100));
     driven
         .context
-        .event(Event::PointerMoved(glassmere_scene::Point {
+        .event(Event::pointer_moved(glassmere_scene::Point {
             x: WIDE.width - 5.0,
             y: WIDE.height - 5.0,
         }));
@@ -807,4 +807,60 @@ fn a_submenu_opens_on_the_other_side_where_the_window_ends() {
         "{panel:?} beside {recent:?}"
     );
     assert!(panel.x >= 0.0);
+}
+
+/// The heading of `nested_page`'s two whose menu is open.
+fn open_heading(driven: &Driven<Nested>) -> Vec<&'static str> {
+    ["menu0", "menu1"]
+        .into_iter()
+        .filter(|key| driven.context.find(&["bar", key, "$popup"]).is_some())
+        .collect()
+}
+
+#[test]
+fn an_open_menu_of_the_bar_follows_the_pointer_and_the_arrows_to_the_next() {
+    let state = Nested {
+        pushed: true,
+        ..Nested::default()
+    };
+    let mut driven = Driven::new(WIDE, state, nested_page);
+    let first = row(&driven.context, &["bar"], "menu0").bounds;
+    let file = row(&driven.context, &["bar"], "menu1").bounds;
+    // With no menu open, the pointer opens none.
+    hover(&mut driven.context, file);
+    driven.frame();
+    assert!(open_heading(&driven).is_empty());
+
+    hover(&mut driven.context, first);
+    driven.context.event(Event::pointer_down());
+    driven.context.event(Event::pointer_up());
+    driven.frame();
+    assert_eq!(open_heading(&driven), ["menu0"]);
+    hover(&mut driven.context, file);
+    driven.frame();
+    assert_eq!(open_heading(&driven), ["menu1"]);
+
+    // Left and Right go to the neighbouring menu, round at the ends.
+    press(&mut driven.context, Key::ArrowLeft);
+    driven.frame();
+    assert_eq!(open_heading(&driven), ["menu0"]);
+    press(&mut driven.context, Key::ArrowRight);
+    driven.frame();
+    assert_eq!(open_heading(&driven), ["menu1"]);
+
+    // A submenu opens before Right moves on, and closes before Left does.
+    let sub: [&str; 5] = ["bar", "menu1", "$popup", "1", "$popup"];
+    press(&mut driven.context, Key::ArrowDown);
+    press(&mut driven.context, Key::ArrowRight);
+    driven.frame();
+    assert!(driven.context.find(&sub).is_some());
+    press(&mut driven.context, Key::ArrowLeft);
+    driven.frame();
+    assert!(driven.context.find(&sub).is_none());
+    assert_eq!(open_heading(&driven), ["menu1"]);
+    press(&mut driven.context, Key::ArrowRight);
+    driven.frame();
+    press(&mut driven.context, Key::ArrowRight);
+    driven.frame();
+    assert_eq!(open_heading(&driven), ["menu0"]);
 }

@@ -1,0 +1,787 @@
+//! Pixel snapshots of the built-in widgets in the states people see: a
+//! slider under the pointer and disabled, switches on and off, a scroll area
+//! with a border scrolled part way, an open drop-down list, a tooltip and a
+//! dialog, in the dark and the light theme, and a selected list row, tree row
+//! and tab, which also have the high-contrast themes, a right-to-left variant
+//! and a focused list. They catch a change to how a widget looks that no
+//! assertion about the scene names.
+//!
+//! Text is shaped with the bundled Fira Mono, so the pixels do not depend on
+//! the fonts installed. A pixel may differ by a little between machines (the
+//! rasterizer's float math), so a pixel counts as different when a channel is
+//! more than 24 levels off, and a snapshot matches when at most 0.2% of its
+//! pixels differ. `UPDATE_SNAPSHOTS=1` writes the snapshots afresh; a
+//! failed comparison writes what it drew next to the snapshot, as
+//! `<name>.actual.png`, to look at.
+use glassmere_core::{
+    App, AppDriver, Button, CellEditor, Context, DialogOptions, Direction, Effects, Event,
+    GridColumn, GridModel, GridState, Icon, ItemId, Key, Label, Length, ListModel, ListState,
+    Modifiers, Role, SortDirection, Style, Tab, Theme, TreeItem, TreeModel, Ui, VirtualListOptions,
+};
+use glassmere_core::{
+    CodeEditorOptions, ComboBox, Date, DockLayout, DockNode, DockOptions, DockPanel, FindState,
+    FormField, NumberOptions, RichDocument, RichEditorOptions, TextDocument, TextInput, Time,
+};
+use glassmere_render_cpu::CpuRenderer;
+use glassmere_scene::{Color, Image, Point, Rect, Size};
+use glassmere_text::TextSystem;
+use glassmere_widgets::{ColorPicker, DatePicker, TimeInput, UiWidgets};
+use std::path::PathBuf;
+use std::time::Duration;
+
+const SIZE: Size = Size::new(480.0, 400.0);
+
+fn fonts() -> TextSystem {
+    TextSystem::with_fonts([include_bytes!("../fonts/FiraMono-Regular.ttf").to_vec()])
+}
+
+/// Nothing the gallery is sent changes it: each picture is one state.
+#[derive(Clone)]
+enum Msg {
+    Ignored,
+}
+
+struct Gallery {
+    page: &'static str,
+    dialog: bool,
+}
+
+fn row() -> Style {
+    Style::default().gap(8.0)
+}
+
+/// A list or tree of `rows` rows, `width` wide.
+fn rows_of(rows: usize, width: f32) -> VirtualListOptions {
+    VirtualListOptions {
+        height: 32.0 * rows as f32,
+        style: Style::default().width(Length::Px(width)),
+        ..VirtualListOptions::default()
+    }
+}
+
+/// A flat list of three rows with row `selected` selected, `width` wide.
+fn selection_list(ui: &mut Ui<'_, Msg>, selected: u64, width: f32) {
+    let model = TreeModel::new(
+        ["Inbox", "Drafts", "Sent"]
+            .iter()
+            .zip(0..)
+            .map(|(label, id)| TreeItem::new(ItemId(id), *label))
+            .collect(),
+    )
+    .unwrap();
+    let mut state = ListState::default();
+    state.select(Some(ItemId(selected)));
+    ui.virtual_list(&model, &state, rows_of(3, width), |_| Msg::Ignored);
+}
+
+/// A tree with its first folder open and its second file selected.
+fn selection_tree(ui: &mut Ui<'_, Msg>) {
+    let mut model = TreeModel::new(vec![
+        TreeItem::new(ItemId(1), "src"),
+        TreeItem::new(ItemId(2), "main.rs").parent(ItemId(1)),
+        TreeItem::new(ItemId(3), "lib.rs").parent(ItemId(1)),
+        TreeItem::new(ItemId(4), "Cargo.toml"),
+    ])
+    .unwrap();
+    model.expand_many([ItemId(1)]);
+    let mut state = ListState::default();
+    state.select(Some(ItemId(3)));
+    // The default row's folder mark is a glyph Fira Mono does not have.
+    ui.tree_view_with(
+        &model,
+        &state,
+        rows_of(4, 216.0),
+        |_| Msg::Ignored,
+        |ui, model, index, _| {
+            ui.keyed("label", |ui| {
+                ui.label(
+                    Label::new(model.label(index))
+                        .style(Style::default().width(Length::Percent(1.0)).padding(6.0)),
+                );
+            });
+        },
+    );
+}
+
+/// Three rows of two editable columns.
+struct Sheet(TreeModel, Vec<GridColumn>);
+
+impl ListModel for Sheet {
+    fn len(&self) -> usize {
+        self.0.len()
+    }
+    fn item_id(&self, index: usize) -> ItemId {
+        self.0.item_id(index)
+    }
+    fn index_of(&self, id: ItemId) -> Option<usize> {
+        self.0.index_of(id)
+    }
+    fn label(&self, index: usize) -> String {
+        self.0.label(index)
+    }
+}
+
+impl GridModel for Sheet {
+    fn columns(&self) -> &[GridColumn] {
+        &self.1
+    }
+    fn cell(&self, row: usize, column: usize) -> String {
+        format!("{} {column}", self.0.label(row))
+    }
+    fn sort(&mut self, _: usize, _: SortDirection) -> bool {
+        false
+    }
+}
+
+/// A grid whose second row is selected, with both columns editable.
+fn selection_grid(ui: &mut Ui<'_, Msg>) {
+    let sheet = Sheet(
+        TreeModel::new(
+            ["Inbox", "Drafts", "Sent"]
+                .iter()
+                .zip(0..)
+                .map(|(label, id)| TreeItem::new(ItemId(id), *label))
+                .collect(),
+        )
+        .unwrap(),
+        vec![
+            GridColumn::new("From", 140.0).editor(CellEditor::Text),
+            GridColumn::new("Subject", 140.0).editor(CellEditor::Text),
+        ],
+    );
+    let mut state = GridState::default();
+    state.rows.select(Some(ItemId(1)));
+    ui.data_grid(&sheet, &state, rows_of(4, 300.0), |_| Msg::Ignored);
+}
+
+/// A round dot, drawn in the text colour.
+fn dot() -> Icon {
+    let rgba = (0..16 * 16)
+        .flat_map(|at| {
+            let (x, y) = ((at % 16) as f32 - 7.5, (at / 16) as f32 - 7.5);
+            [255, 255, 255, if x * x + y * y < 36.0 { 255 } else { 0 }]
+        })
+        .collect();
+    Icon::new(Image::from_rgba8(16, 16, rgba).unwrap())
+}
+
+/// Tabs with an icon and with a close button, the first one selected.
+fn selection_tabs(ui: &mut Ui<'_, Msg>) {
+    ui.tabs(
+        0,
+        &[
+            Tab::new("Files").icon(dot()),
+            Tab::new("Search"),
+            Tab::closable("Notes"),
+        ],
+        |_| Msg::Ignored,
+        |ui, _| ui.label("The selected tab's panel."),
+    );
+}
+
+/// The docking example's dock, too narrow for its strips: each shows its
+/// selected tab, the last one of the left strip and the second of the bottom.
+fn crowded_dock(ui: &mut Ui<'_, Msg>) {
+    let mut layout = DockLayout::new(DockNode::row(
+        0.3,
+        DockNode::tabs(["files", "search", "outline", "history", "tasks"]),
+        DockNode::column(
+            0.6,
+            DockNode::tabs(["editor", "preview"]),
+            DockNode::tabs(["output", "problems"]),
+        ),
+    ));
+    layout.activate("tasks");
+    layout.activate("problems");
+    let panels: Vec<DockPanel> = [
+        "Files", "Search", "Outline", "History", "Tasks", "Editor", "Preview", "Output", "Problems",
+    ]
+    .into_iter()
+    .map(|name| DockPanel::new(name.to_lowercase(), name))
+    .collect();
+    ui.dock(
+        &layout,
+        &panels,
+        DockOptions::default(),
+        |_| Msg::Ignored,
+        |ui, id| ui.label(format!("The {id} panel.")),
+    );
+}
+
+impl App for Gallery {
+    type Message = Msg;
+
+    fn update(&mut self, _: Msg, _: &mut Effects<'_, Msg>) {}
+
+    fn view(&self, ui: &mut Ui<'_, Msg>) {
+        let page = Style::default()
+            .width(Length::Percent(1.0))
+            .height(Length::Percent(1.0))
+            .padding(16.0)
+            .gap(8.0);
+        match self.page {
+            "selection" => ui.column(page, |ui| {
+                ui.row(row(), |ui| {
+                    // Row 1 stands between two rows of the row colour, row 2
+                    // under one of the alternate colour.
+                    ui.keyed("odd", |ui| selection_list(ui, 1, 216.0));
+                    ui.keyed("even", |ui| selection_list(ui, 2, 216.0));
+                });
+                selection_tree(ui);
+                selection_tabs(ui);
+            }),
+            "editing" => ui.column(page, selection_grid),
+            "controls" => ui.column(page, |ui| {
+                ui.slider("Volume", 30.0, 0.0..=100.0, 1.0, |_| Msg::Ignored);
+                ui.enabled(false, |ui| {
+                    ui.slider("Muted", 60.0, 0.0..=100.0, 1.0, |_| Msg::Ignored);
+                });
+                ui.row(row(), |ui| {
+                    ui.switch("Off", false, |_| Msg::Ignored);
+                    ui.switch("On", true, |_| Msg::Ignored);
+                    ui.checkbox("Box", true, |_| Msg::Ignored);
+                });
+                ui.row(row(), |ui| {
+                    ui.combo_box("Theme", 0, &["Dark", "Light", "System"], |_| Msg::Ignored);
+                    ui.button(Button::new("Tip"));
+                    ui.tooltip("A tooltip");
+                });
+            }),
+            "fields" | "fields-disabled" => ui.column(page, |ui| {
+                ui.enabled(self.page == "fields", fields);
+            }),
+            "find" => ui.column(page, find_bar),
+            "dock" => ui.column(page, crowded_dock),
+            "colour" => ui.column(page, |ui| {
+                let blue = glassmere_scene::Color::rgb(37, 99, 235);
+                ui.color_picker(ColorPicker::new("Accent"), blue, |_| Msg::Ignored);
+            }),
+            _ => ui.column(page, |ui| {
+                ui.scroll(
+                    Style::default()
+                        .width(Length::Px(200.0))
+                        .height(Length::Px(140.0))
+                        .border(2.0)
+                        .radius(6.0),
+                    |ui| {
+                        for row in 0..20 {
+                            ui.label(Label::new(format!("Row {row}")));
+                        }
+                    },
+                );
+                ui.dialog(
+                    "ask",
+                    self.dialog,
+                    DialogOptions::new("Delete?"),
+                    |_| Msg::Ignored,
+                    |ui| ui.label("It cannot be undone."),
+                );
+            }),
+        }
+    }
+}
+
+struct Rig {
+    app: Gallery,
+    driver: AppDriver<Msg>,
+    context: Context,
+    text: TextSystem,
+    now: Duration,
+}
+
+impl Rig {
+    fn new(page: &'static str, theme: Theme) -> Self {
+        let mut rig = Self {
+            app: Gallery {
+                page,
+                dialog: false,
+            },
+            driver: AppDriver::new(|| true),
+            context: Context::new(),
+            text: fonts(),
+            now: Duration::ZERO,
+        };
+        rig.context.set_theme(theme);
+        rig.frame();
+        rig
+    }
+
+    fn frame(&mut self) {
+        self.context.set_now(self.now);
+        self.driver
+            .frame(&mut self.app, &mut self.context, SIZE, &mut self.text);
+    }
+
+    /// Frames until every transition and the tooltip delay are over.
+    fn settle(&mut self) {
+        for _ in 0..10 {
+            self.now += Duration::from_millis(200);
+            self.frame();
+        }
+    }
+
+    fn event(&mut self, event: Event) {
+        self.context.event(event);
+        self.frame();
+    }
+
+    fn at(&self, role: Role, label: &str, fx: f32) -> Point {
+        let node = self
+            .context
+            .snapshots()
+            .into_iter()
+            .find(|node| node.semantics.role == role && node.semantics.label == label)
+            .unwrap_or_else(|| panic!("no {role:?} {label}"));
+        let b = node.bounds;
+        Point {
+            x: b.x + b.width * fx,
+            y: b.y + b.height - 15.0,
+        }
+    }
+
+    /// The bounds of the node labelled `label` that is or is not selected: a
+    /// row, or a tab.
+    fn selectable(&self, label: &str, selected: bool) -> Rect {
+        self.context
+            .snapshots()
+            .into_iter()
+            .find(|node| node.semantics.label == label && node.selected == Some(selected))
+            .unwrap_or_else(|| panic!("no {label} with selected {selected}"))
+            .bounds
+    }
+
+    fn pixels(&mut self) -> Vec<u8> {
+        self.settle();
+        CpuRenderer::with_text_system(fonts())
+            .render(
+                [SIZE.width as u32, SIZE.height as u32],
+                1.0,
+                self.context.scene(),
+                self.context.theme().window,
+            )
+            .to_vec()
+    }
+}
+
+fn snapshot(name: &str, pixels: &[u8]) {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots");
+    let path = dir.join(format!("{name}.png"));
+    let (width, height) = (SIZE.width as u32, SIZE.height as u32);
+    let write = |path: &PathBuf| {
+        let file = std::fs::File::create(path).unwrap();
+        let mut encoder = png::Encoder::new(file, width, height);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder
+            .write_header()
+            .unwrap()
+            .write_image_data(pixels)
+            .unwrap();
+    };
+    if std::env::var_os("UPDATE_SNAPSHOTS").is_some() || !path.exists() {
+        let missing = !path.exists();
+        std::fs::create_dir_all(&dir).unwrap();
+        write(&path);
+        assert!(
+            !missing,
+            "{name}: wrote a new snapshot, review it and run again"
+        );
+        return;
+    }
+    let decoder = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(&path).unwrap()));
+    let mut reader = decoder.read_info().unwrap();
+    let mut expected = vec![0; reader.output_buffer_size().unwrap()];
+    let info = reader.next_frame(&mut expected).unwrap();
+    expected.truncate(info.buffer_size());
+    assert_eq!((info.width, info.height), (width, height), "{name}: size");
+    let off = expected
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(pixels.as_chunks::<4>().0)
+        .filter(|(a, b)| a.iter().zip(*b).any(|(a, b)| a.abs_diff(*b) > 24))
+        .count();
+    // Up to 0.2% of the pixels, a few edges' worth.
+    let allowed = (width * height) as usize / 500;
+    if off > allowed {
+        write(&dir.join(format!("{name}.actual.png")));
+        panic!("{name}: {off} pixels differ (at most {allowed}); see {name}.actual.png");
+    }
+}
+
+/// Whether the pixel at (`x`, `y`) is `color`, to a level of rounding.
+fn is(pixels: &[u8], x: f32, y: f32, color: Color) -> bool {
+    let at = (y as usize * SIZE.width as usize + x as usize) * 4;
+    pixels[at..at + 3]
+        .iter()
+        .zip([color.0, color.1, color.2])
+        .all(|(a, b)| a.abs_diff(b) <= 2)
+}
+
+/// The x of the pixel in the bar's place at a row's start edge and of the one
+/// in its place at the row's end edge.
+fn bar_sides(row: Rect, rtl: bool) -> (f32, f32) {
+    let (left, right) = (row.x + 3.5, row.x + row.width - 3.5);
+    if rtl { (right, left) } else { (left, right) }
+}
+
+/// A snapshot tolerates a few hundred pixels, as many as the bars and the
+/// underline have, so what it shows is also checked pixel by pixel: the
+/// selected rows have the accent bar at the start edge and not at the end, the
+/// other rows have none, and the selected tab has its underline and the others
+/// none.
+fn check_accent_edge(rig: &Rig, pixels: &[u8], rtl: bool) {
+    let accent = rig.context.theme().accent;
+    for label in ["Drafts", "Sent", "lib.rs"] {
+        let row = rig.selectable(label, true);
+        let (start, end) = bar_sides(row, rtl);
+        let y = row.y + row.height / 2.0;
+        assert!(is(pixels, start, y, accent), "{label}: no bar at the start");
+        assert!(!is(pixels, end, y, accent), "{label}: a bar at the end");
+    }
+    for label in ["Inbox", "src"] {
+        let row = rig.selectable(label, false);
+        let y = row.y + row.height / 2.0;
+        let x = bar_sides(row, rtl).0;
+        assert!(!is(pixels, x, y, accent), "{label}: a bar, not selected");
+    }
+    for (label, selected) in [("Files", true), ("Search", false)] {
+        let tab = rig.selectable(label, selected);
+        let (x, y) = (tab.x + tab.width / 2.0, tab.y + tab.height - 1.5);
+        assert_eq!(
+            is(pixels, x, y, accent),
+            selected,
+            "the underline of {label}"
+        );
+    }
+}
+
+#[test]
+fn the_selected_row_and_tab_have_an_accent_edge() {
+    for (name, theme) in [
+        ("dark", Theme::dark()),
+        ("light", Theme::light()),
+        ("high-contrast", Theme::high_contrast()),
+        ("high-contrast-light", Theme::high_contrast_light()),
+    ] {
+        let mut rig = Rig::new("selection", theme);
+        let pixels = rig.pixels();
+        check_accent_edge(&rig, &pixels, false);
+        snapshot(&format!("gallery-selection-{name}"), &pixels);
+    }
+}
+
+#[test]
+fn the_accent_edge_of_a_selected_row_and_tab_follows_right_to_left() {
+    for (name, theme) in [("dark", Theme::dark()), ("light", Theme::light())] {
+        let mut rig = Rig::new("selection", theme);
+        rig.context.set_direction(Direction::Rtl);
+        rig.driver.invalidate();
+        rig.frame();
+        let pixels = rig.pixels();
+        check_accent_edge(&rig, &pixels, true);
+        snapshot(&format!("gallery-selection-rtl-{name}"), &pixels);
+    }
+}
+
+#[test]
+fn a_focused_list_shows_its_ring_and_the_accent_bar_apart() {
+    for (name, theme) in [
+        ("dark", Theme::dark()),
+        ("light", Theme::light()),
+        ("high-contrast", Theme::high_contrast()),
+    ] {
+        let mut rig = Rig::new("selection", theme);
+        // The first list is the first stop of the Tab order.
+        rig.event(Event::KeyDown {
+            key: Key::Tab,
+            modifiers: Modifiers::default(),
+            repeat: false,
+        });
+        let pixels = rig.pixels();
+        check_accent_edge(&rig, &pixels, false);
+        // The ring is the first 2 px, the fill shows between it and the bar.
+        let (theme, row) = (rig.context.theme(), rig.selectable("Drafts", true));
+        let y = row.y + row.height / 2.0;
+        assert!(is(&pixels, row.x + 0.5, y, theme.focus), "{name}: the ring");
+        assert!(
+            is(&pixels, row.x + 2.5, y, theme.selection),
+            "{name}: the gap"
+        );
+        assert!(is(&pixels, row.x + 3.5, y, theme.accent), "{name}: the bar");
+        snapshot(&format!("gallery-selection-focus-{name}"), &pixels);
+    }
+}
+
+/// The pixels along the middle of the selected row of the grid page, from its
+/// start edge: with the grid's cursor in the first cell the bar is over that
+/// cell's fill, and with the editor open there it is not in the editor, which
+/// has its ring and its own fill.
+#[test]
+fn an_open_cell_editor_at_the_start_of_a_selected_row_has_no_bar_in_it() {
+    for (name, theme) in [
+        ("dark", Theme::dark()),
+        ("light", Theme::light()),
+        ("high-contrast", Theme::high_contrast()),
+    ] {
+        let mut rig = Rig::new("editing", theme);
+        // The grid's rows are the first stop of the Tab order.
+        rig.event(Event::KeyDown {
+            key: Key::Tab,
+            modifiers: Modifiers::default(),
+            repeat: false,
+        });
+        let pixels = rig.pixels();
+        let (theme, row) = (rig.context.theme().clone(), rig.selectable("Drafts", true));
+        let y = row.y + row.height / 2.0;
+        assert!(is(&pixels, row.x + 3.5, y, theme.accent), "{name}: the bar");
+        assert!(
+            !is(&pixels, row.x + 3.5, y, theme.selection),
+            "{name}: under it"
+        );
+        rig.event(Event::KeyDown {
+            key: Key::F2,
+            modifiers: Modifiers::default(),
+            repeat: false,
+        });
+        let pixels = rig.pixels();
+        assert!(is(&pixels, row.x + 0.5, y, theme.focus), "{name}: the ring");
+        // The ring is the first 2 px; the accent is also the ring's colour in
+        // the dark and light themes, so the field starts after it.
+        for x in 2..12 {
+            let at = row.x + x as f32 + 0.5;
+            assert!(!is(&pixels, at, y, theme.accent), "{name}: accent at {x}");
+        }
+    }
+}
+
+#[test]
+fn controls_look_as_they_did() {
+    for (name, theme) in [("dark", Theme::dark()), ("light", Theme::light())] {
+        let mut rig = Rig::new("controls", theme);
+        // The pointer on the first slider's thumb, then the tooltip shown.
+        let thumb = rig.at(Role::Slider, "Volume", 0.31);
+        rig.event(Event::pointer_moved(thumb));
+        snapshot(&format!("gallery-controls-{name}"), &rig.pixels());
+        let tip = rig.at(Role::Button, "Tip", 0.5);
+        rig.event(Event::pointer_moved(tip));
+        snapshot(&format!("gallery-tooltip-{name}"), &rig.pixels());
+        // The drop-down list open.
+        rig.event(Event::pointer_moved(rig.at(Role::ComboBox, "Theme", 0.5)));
+        rig.event(Event::pointer_down());
+        rig.event(Event::pointer_up());
+        snapshot(&format!("gallery-list-{name}"), &rig.pixels());
+        rig.event(Event::KeyDown {
+            key: Key::Escape,
+            modifiers: Modifiers::default(),
+            repeat: false,
+        });
+    }
+}
+
+#[test]
+fn a_narrow_dock_shows_the_selected_tab_of_each_strip() {
+    let mut rig = Rig::new("dock", Theme::dark());
+    snapshot("gallery-dock-dark", &rig.pixels());
+}
+
+#[test]
+fn scroll_areas_and_dialogs_look_as_they_did() {
+    for (name, theme) in [("dark", Theme::dark()), ("light", Theme::light())] {
+        let mut rig = Rig::new("surfaces", theme);
+        rig.event(Event::pointer_moved(Point { x: 60.0, y: 60.0 }));
+        for _ in 0..3 {
+            rig.event(Event::scroll(0.0, 37.0));
+        }
+        snapshot(&format!("gallery-scroll-{name}"), &rig.pixels());
+        rig.app.dialog = true;
+        rig.driver.invalidate();
+        rig.frame();
+        snapshot(&format!("gallery-dialog-{name}"), &rig.pixels());
+    }
+}
+
+/// A field as wide as a column of the fields page.
+fn field() -> Style {
+    Style {
+        padding: 10.0,
+        ..Style::button()
+    }
+    .width(Length::Px(216.0))
+    .height(Length::Px(44.0))
+}
+
+/// An editor 60 tall, as wide as a column.
+fn editor() -> Style {
+    Style::default()
+        .width(Length::Px(216.0))
+        .height(Length::Px(60.0))
+        .padding(8.0)
+        .radius(8.0)
+}
+
+/// Every kind of field, in two columns: a text field with a value, one
+/// empty with its placeholder, one with an error, a combo box and a number
+/// field on the left; the date picker, the typed date and time fields, a
+/// text area, a rich editor and a code editor on the right.
+fn fields(ui: &mut Ui<'_, Msg>) {
+    let column = Style::default().width(Length::Px(216.0)).gap(8.0);
+    ui.row(Style::default().gap(16.0), |ui| {
+        ui.column(column.clone(), |ui| {
+            ui.text_input(
+                TextInput::<Msg>::new("Name").style(field()),
+                "Ada Lovelace",
+                |_| Msg::Ignored,
+            );
+            ui.text_input(
+                TextInput::<Msg>::new("Search")
+                    .placeholder("Type to filter")
+                    .style(field()),
+                "",
+                |_| Msg::Ignored,
+            );
+            ui.form_field(
+                FormField::new("Email").error("Not an address".to_owned()),
+                |ui| {
+                    ui.text_input(
+                        TextInput::<Msg>::new("Email").style(field()),
+                        "ada@",
+                        |_| Msg::Ignored,
+                    );
+                },
+            );
+            ui.combo_box(
+                ComboBox::new("Theme").style(field()),
+                1,
+                &["Dark", "Light", "System"],
+                |_| Msg::Ignored,
+            );
+            ui.number_input(
+                "Count",
+                12.0,
+                NumberOptions::default()
+                    .style(Style::default().width(Length::Px(216.0)))
+                    .field_style(field()),
+                |_| Msg::Ignored,
+            );
+        });
+        ui.column(column, |ui| {
+            ui.date_picker(
+                DatePicker::new("Date").style(field()),
+                Date::new(2026, 9, 21),
+                |_| Msg::Ignored,
+            );
+            ui.date_input(
+                DatePicker::new("Typed date").style(field()),
+                Date::new(2026, 9, 21),
+                |_| Msg::Ignored,
+            );
+            ui.time_input(
+                TimeInput::new("Time").style(field()),
+                Time::new(7, 30, 0),
+                |_| Msg::Ignored,
+            );
+            let area = TextDocument::from_text("A text area\nof two lines");
+            ui.text_area(
+                &area,
+                CodeEditorOptions {
+                    style: editor(),
+                    line_numbers: false,
+                    ..CodeEditorOptions::default()
+                },
+                |_| Msg::Ignored,
+            );
+            ui.rich_editor(
+                &RichDocument::from_markdown("- A **rich** `bullet`\n\n```\nlet code = 1;\n```"),
+                RichEditorOptions {
+                    style: editor().height(Length::Px(76.0)),
+                    toolbar: false,
+                    ..RichEditorOptions::default()
+                },
+                |_| Msg::Ignored,
+            );
+            let code = TextDocument::from_text("fn main() {}");
+            ui.code_editor(
+                &code,
+                CodeEditorOptions {
+                    style: editor(),
+                    line_numbers: false,
+                    ..CodeEditorOptions::default()
+                },
+                |_| Msg::Ignored,
+            );
+        });
+    });
+}
+
+/// The edge a field has at rest, the focus ring over it, the error outline
+/// and the greyed-out look of a disabled field, in all four themes. A
+/// high-contrast theme is shown with the host's border on, as the system's
+/// contrast theme is.
+#[test]
+fn fields_look_as_they_did() {
+    for (name, theme, high_contrast) in [
+        ("dark", Theme::dark(), false),
+        ("light", Theme::light(), false),
+        ("high-contrast", Theme::high_contrast(), true),
+        ("high-contrast-light", Theme::high_contrast_light(), true),
+    ] {
+        for page in ["fields", "fields-disabled"] {
+            let mut rig = Rig::new(page, theme.clone());
+            rig.context.set_high_contrast(high_contrast);
+            snapshot(&format!("gallery-{page}-{name}"), &rig.pixels());
+        }
+        // Focus on the first field: the ring takes the edge's place.
+        let mut rig = Rig::new("fields", theme);
+        rig.context.set_high_contrast(high_contrast);
+        rig.frame();
+        let name_field = rig.at(Role::TextInput, "Name", 0.5);
+        rig.event(Event::pointer_moved(name_field));
+        rig.event(Event::pointer_down());
+        rig.event(Event::pointer_up());
+        snapshot(&format!("gallery-fields-focus-{name}"), &rig.pixels());
+    }
+}
+
+/// The hex field of the colour picker is a text field like the others.
+#[test]
+fn the_colour_picker_hex_field_has_the_edge() {
+    for (name, theme) in [("dark", Theme::dark()), ("light", Theme::light())] {
+        snapshot(
+            &format!("gallery-colour-{name}"),
+            &Rig::new("colour", theme).pixels(),
+        );
+    }
+}
+
+/// A code editor narrower than its find bar's one line, with the replace row.
+fn find_bar(ui: &mut Ui<'_, Msg>) {
+    let document = TextDocument::from_text("let counts = 1;\ncounts += 1;");
+    let mut find = FindState::default();
+    find.open = true;
+    find.replace = true;
+    find.query = "counts".into();
+    find.replacement = "tally".into();
+    find.refresh(&document);
+    ui.code_editor(
+        &document,
+        CodeEditorOptions {
+            style: editor()
+                .width(Length::Percent(1.0))
+                .height(Length::Px(360.0)),
+            find: Some(&find),
+            ..CodeEditorOptions::default()
+        },
+        |_| Msg::Ignored,
+    );
+}
+
+/// The find bar wraps what does not fit onto further lines and keeps its
+/// close button at the end of the first.
+#[test]
+fn a_narrow_find_bar_wraps_its_options() {
+    snapshot(
+        "gallery-find-dark",
+        &Rig::new("find", Theme::dark()).pixels(),
+    );
+}

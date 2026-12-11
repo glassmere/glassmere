@@ -1,6 +1,7 @@
 //! The app-owned model of the WYSIWYG editor: blocks of marked runs, one
 //! selection, snapshot undo and a Markdown subset for loading and saving.
 use alloc::borrow::ToOwned;
+use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec;
@@ -8,26 +9,46 @@ use alloc::vec::Vec;
 use core::ops::Range;
 use unicode_segmentation::UnicodeSegmentation;
 
+/// The inline formatting of a stretch of text: which styles are on, and
+/// where it links to. The default is plain text.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Marks {
+    /// Bold weight.
     pub bold: bool,
+    /// Italic style.
     pub italic: bool,
+    /// Underlined.
     pub underline: bool,
+    /// Struck through.
     pub strikethrough: bool,
+    /// Inline code: monospace on a subtle background.
     pub code: bool,
+    /// Target of the link the text belongs to, such as a URL; `None` when it
+    /// is not a link.
     pub link: Option<String>,
 }
 
+/// An inline style that can be switched on or off, for the selection or at
+/// the caret, with [`RichDocument::toggle_mark`]. A link is not a mark: set
+/// it with [`RichDocument::set_link`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Mark {
+    /// Bold weight.
     Bold,
+    /// Italic style.
     Italic,
+    /// Underlined.
     Underline,
+    /// Struck through.
     Strikethrough,
+    /// Inline code: monospace on a subtle background.
     Code,
 }
 
 impl Marks {
+    /// Whether `mark` is on.
+    #[must_use]
     pub fn has(&self, mark: Mark) -> bool {
         match mark {
             Mark::Bold => self.bold,
@@ -48,51 +69,97 @@ impl Marks {
     }
 }
 
+/// A stretch of text in a block that has the same [`Marks`] throughout. The
+/// document keeps neighbouring runs with equal marks merged and drops
+/// empty ones.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct InlineRun {
+    /// The text of the run.
     pub text: String,
+    /// The formatting of the whole run.
     pub marks: Marks,
 }
 
+/// What a [`Block`] is, which decides how it is laid out and how it is
+/// written as Markdown.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum BlockKind {
+    /// Body text. The default.
     #[default]
     Paragraph,
-    /// Levels 1 to 3.
+    /// Levels 1 to 3. The Markdown writer clamps any other level into that
+    /// range.
     Heading(u8),
+    /// An item of a bulleted list. Consecutive bullet blocks are written as
+    /// one Markdown list, without blank lines between them.
     Bullet,
+    /// An item of a numbered list, counted from one across consecutive
+    /// numbered blocks.
     Numbered,
+    /// A block quote.
     Quote,
     /// Monospace; keeps line breaks inside the block.
     Code,
 }
 
+/// One block of a document: a paragraph, heading, list item, quote or code
+/// block, with its text as a list of runs.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Block {
+    /// What kind of block this is.
     pub kind: BlockKind,
+    /// The text of the block, in order. The runs' text joined is the block's
+    /// plain text, and the offsets of a [`RichPosition`] count bytes in it.
     pub runs: Vec<InlineRun>,
 }
 
 /// A place in the document: a block and a byte offset into its plain text.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct RichPosition {
+    /// Index of the block in [`RichDocument::blocks`], counted from zero.
     pub block: usize,
+    /// Byte offset into the block's plain text, counted from zero.
+    /// [`RichDocument::set_cursor`] and [`RichDocument::select_word`] take one
+    /// past the end of the text to the end, and one inside a character back to
+    /// the start of that character.
     pub offset: usize,
 }
 
+/// How the cursor moves, for [`RichDocument::move_cursor`] and
+/// `RichOp::Move`. Moves that run off the edge of a block continue into the
+/// neighbouring one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum RichMotion {
+    /// One grapheme cluster back in the text. At the start of a block it goes to
+    /// the end of the previous one.
     Left,
+    /// One grapheme cluster forward in the text. At the end of a block it goes to
+    /// the start of the next one.
     Right,
+    /// To the start of the word before the cursor, skipping whitespace first.
+    /// A word is a run of letters, digits and `_`, or a run of other
+    /// characters that are not whitespace. At the start of a block it moves
+    /// like [`RichMotion::Left`].
     WordLeft,
+    /// Past the end of the word at the cursor and the whitespace after it, a
+    /// word being as for [`RichMotion::WordLeft`]. At the end of a block it
+    /// moves like [`RichMotion::Right`].
     WordRight,
+    /// To the start of the current block.
     BlockStart,
+    /// To the end of the current block.
     BlockEnd,
+    /// To the start of the first block.
     DocumentStart,
+    /// To the end of the last block.
     DocumentEnd,
 }
 
 impl Block {
+    /// A block of `kind` holding `text` as one run with no marks.
+    #[must_use]
     pub fn new(kind: BlockKind, text: &str) -> Self {
         Self {
             kind,
@@ -103,14 +170,20 @@ impl Block {
         }
     }
 
+    /// The block's plain text: its runs joined, without formatting.
+    #[must_use]
     pub fn text(&self) -> String {
         self.runs.iter().map(|run| run.text.as_str()).collect()
     }
 
+    /// Length of the block's plain text in bytes.
+    #[must_use]
     pub fn len(&self) -> usize {
         self.runs.iter().map(|run| run.text.len()).sum()
     }
 
+    /// Whether the block has no text.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
@@ -216,11 +289,17 @@ impl Block {
 #[derive(Clone, Debug)]
 struct Snapshot {
     blocks: Vec<Block>,
+    /// What the blocks hold in memory: their texts and one record for each
+    /// block and run.
+    bytes: usize,
     anchor: RichPosition,
     cursor: RichPosition,
 }
 
 const HISTORY: usize = 300;
+/// The most the undo snapshots may hold together; the newest stays even when
+/// it is larger. The same 64 MiB as the CPU renderer's photo budget.
+const HISTORY_BYTES: usize = 64 << 20;
 
 /// The part of block `index` inside the selection `start..end`.
 fn block_range(
@@ -242,6 +321,15 @@ fn block_range(
     from..to
 }
 
+/// A rich text document the application owns: blocks of formatted runs,
+/// one selection (an anchor and a cursor), a snapshot undo history and
+/// Markdown loading and saving. It always has at least one block.
+///
+/// `Ui::rich_editor` only reads it. Each edit arrives as a `RichOp`, which
+/// `update` applies with [`RichDocument::apply`], or `apply_with` to also
+/// put a copy or cut on the clipboard. The methods here are what those
+/// operations call, for editing from code too. Positions are byte offsets
+/// into a block's plain text.
 #[derive(Clone, Debug)]
 pub struct RichDocument {
     blocks: Vec<Block>,
@@ -263,7 +351,7 @@ impl Default for RichDocument {
     }
 }
 
-fn word_class(ch: char) -> u8 {
+pub(crate) fn word_class(ch: char) -> u8 {
     if ch.is_alphanumeric() || ch == '_' {
         2
     } else if ch.is_whitespace() {
@@ -274,10 +362,16 @@ fn word_class(ch: char) -> u8 {
 }
 
 impl RichDocument {
+    /// An empty document: one empty paragraph, with the cursor in it.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// A document of `blocks`, with the cursor at the start and no undo
+    /// history. An empty list becomes one empty paragraph. Empty runs are
+    /// dropped and neighbouring runs with equal marks merged.
+    #[must_use]
     pub fn from_blocks(mut blocks: Vec<Block>) -> Self {
         if blocks.is_empty() {
             blocks.push(Block::default());
@@ -297,21 +391,40 @@ impl RichDocument {
         }
     }
 
+    /// The blocks in order. There is always at least one.
+    #[must_use]
     pub fn blocks(&self) -> &[Block] {
         &self.blocks
     }
+    /// A counter that grows with every edit, undo and redo included, even an
+    /// edit that leaves the blocks as they were, such as making a paragraph a
+    /// paragraph. Moving the cursor, selecting, or toggling a mark at a caret
+    /// does not change it. It starts at zero.
+    #[must_use]
     pub fn revision(&self) -> u64 {
         self.revision
     }
+    /// The end of the selection that stays put while it is extended. It is the
+    /// same as [`RichDocument::cursor`] when nothing is selected.
+    #[must_use]
     pub fn anchor(&self) -> RichPosition {
         self.anchor
     }
+    /// The end of the selection that moves, where typing goes. It may come
+    /// before the anchor.
+    #[must_use]
     pub fn cursor(&self) -> RichPosition {
         self.cursor
     }
+    /// The selection as `(start, end)` in document order, whichever of the
+    /// anchor and the cursor comes first. Both are equal when nothing is
+    /// selected.
+    #[must_use]
     pub fn selection(&self) -> (RichPosition, RichPosition) {
         (self.anchor.min(self.cursor), self.anchor.max(self.cursor))
     }
+    /// Whether any text is selected.
+    #[must_use]
     pub fn has_selection(&self) -> bool {
         self.anchor != self.cursor
     }
@@ -326,6 +439,10 @@ impl RichDocument {
         RichPosition { block, offset }
     }
 
+    /// Moves the cursor to `position`, brought back inside the document and to
+    /// a character boundary. With `select` the anchor stays and the selection
+    /// extends; otherwise it collapses to the cursor. Marks toggled at a caret
+    /// but not typed yet are forgotten, and the next typing is a new undo step.
     pub fn set_cursor(&mut self, position: RichPosition, select: bool) {
         self.cursor = self.clamp(position);
         if !select {
@@ -335,6 +452,7 @@ impl RichDocument {
         self.coalesce = false;
     }
 
+    /// Selects the whole document.
     pub fn select_all(&mut self) {
         self.anchor = RichPosition::default();
         self.cursor = self.end();
@@ -349,6 +467,10 @@ impl RichDocument {
         }
     }
 
+    /// Selects the segment of the block's text between Unicode word
+    /// boundaries that holds `position`, the earlier one when `position` is on
+    /// a boundary. That can be a run of spaces or a punctuation mark as well
+    /// as a word. In an empty block the cursor is just placed there.
     pub fn select_word(&mut self, position: RichPosition) {
         let position = self.clamp(position);
         let text = self.blocks[position.block].text();
@@ -367,6 +489,8 @@ impl RichDocument {
         };
     }
 
+    /// Selects all the text of block `block`; an index past the end means the
+    /// last block.
     pub fn select_block(&mut self, block: usize) {
         let block = block.min(self.blocks.len() - 1);
         self.anchor = RichPosition { block, offset: 0 };
@@ -462,6 +586,9 @@ impl RichDocument {
         }
     }
 
+    /// Moves the cursor by `motion`. With `select` the selection extends;
+    /// otherwise it collapses, and with a selection already there Left and
+    /// Right only collapse it to its start or its end.
     pub fn move_cursor(&mut self, motion: RichMotion, select: bool) {
         let target = if !select && self.has_selection() {
             // A selection collapses to its edge in the direction of travel.
@@ -477,8 +604,13 @@ impl RichDocument {
     }
 
     fn snapshot(&self) -> Snapshot {
+        let run = |run: &InlineRun| {
+            size_of::<InlineRun>() + run.text.len() + run.marks.link.as_deref().map_or(0, str::len)
+        };
+        let block = |block: &Block| size_of::<Block>() + block.runs.iter().map(run).sum::<usize>();
         Snapshot {
             blocks: self.blocks.clone(),
+            bytes: self.blocks.iter().map(block).sum(),
             anchor: self.anchor,
             cursor: self.cursor,
         }
@@ -488,8 +620,9 @@ impl RichDocument {
     fn record(&mut self, typing: bool) {
         if !(typing && self.coalesce) {
             self.undo.push(self.snapshot());
-            if self.undo.len() > HISTORY {
-                self.undo.remove(0);
+            let mut bytes: usize = self.undo.iter().map(|snapshot| snapshot.bytes).sum();
+            while self.undo.len() > HISTORY || (self.undo.len() > 1 && bytes > HISTORY_BYTES) {
+                bytes -= self.undo.remove(0).bytes;
             }
         }
         self.coalesce = typing;
@@ -497,13 +630,21 @@ impl RichDocument {
         self.revision += 1;
     }
 
+    /// Whether [`RichDocument::undo`] has a change to revert.
+    #[must_use]
     pub fn can_undo(&self) -> bool {
         !self.undo.is_empty()
     }
+    /// Whether [`RichDocument::redo`] has a change to reapply.
+    #[must_use]
     pub fn can_redo(&self) -> bool {
         !self.redo.is_empty()
     }
 
+    /// Reverts the last change, restoring the selection it had, and returns
+    /// true; returns false when there is nothing to revert. Consecutive typed
+    /// characters are one step, and the history keeps the last 300 steps, fewer
+    /// when the copies of the document add up to 64 MiB.
     pub fn undo(&mut self) -> bool {
         let Some(snapshot) = self.undo.pop() else {
             return false;
@@ -513,6 +654,9 @@ impl RichDocument {
         true
     }
 
+    /// Reapplies the change [`RichDocument::undo`] reverted, and returns true;
+    /// returns false when there is none. Any new change discards what could
+    /// have been redone.
     pub fn redo(&mut self) -> bool {
         let Some(snapshot) = self.redo.pop() else {
             return false;
@@ -553,8 +697,12 @@ impl RichDocument {
     }
 
     /// Replaces the selection with plain text; line breaks start new blocks
-    /// (or stay inside a code block).
+    /// (or stay inside a code block). Empty text with nothing selected changes
+    /// nothing: no undo step, the redo steps stay and the revision stands.
     pub fn insert_text(&mut self, text: &str) {
+        if text.is_empty() && !self.has_selection() {
+            return;
+        }
         let text = text.replace("\r\n", "\n").replace('\r', "\n");
         let typing = text.chars().count() == 1 && text != "\n" && !self.has_selection();
         self.record(typing);
@@ -605,9 +753,10 @@ impl RichDocument {
         self.anchor = self.cursor;
     }
 
-    /// Enter: splits the block. An empty list item or quote becomes a
-    /// paragraph instead, and a second Enter at the end of a code block
-    /// leaves it.
+    /// Enter: removes the selection and splits the block. An empty list item
+    /// or quote becomes a paragraph instead, and a second Enter at the end of
+    /// a code block leaves it. Splitting a heading at its end leaves a
+    /// paragraph after it.
     pub fn newline(&mut self) {
         // Formatting continues on the new line, as in word processors.
         let marks = Some(self.marks()).filter(|marks| *marks != Marks::default());
@@ -671,6 +820,9 @@ impl RichDocument {
         });
     }
 
+    /// Forward delete: removes the selection, or else the character after the
+    /// cursor, or the word after it when `word` is set. At the end of a block
+    /// it joins the next block.
     pub fn delete(&mut self, word: bool) {
         self.delete_towards(if word {
             RichMotion::WordRight
@@ -687,7 +839,12 @@ impl RichDocument {
         }
     }
 
-    /// Marks at the caret (what typing would produce) or of the selection.
+    /// The marks typing would produce: the ones a toggle at the caret or a
+    /// line break left for the next typing, if any; else those of the
+    /// character before the caret, or of the first selected character (of the
+    /// last character of its block when the selection starts at the end of
+    /// the block).
+    #[must_use]
     pub fn marks(&self) -> Marks {
         if let Some(marks) = &self.typing {
             return marks.clone();
@@ -720,16 +877,21 @@ impl RichDocument {
         self.each_selected(|block, range| block.each(range, |marks| marks.set(mark, !all)));
     }
 
-    /// Links or unlinks the selection.
+    /// Links the selection to `target`, or unlinks it with `None`. Without a
+    /// selection it does nothing.
     pub fn set_link(&mut self, target: Option<&str>) {
         if !self.has_selection() {
             return;
         }
         self.record(false);
         let target = target.map(str::to_owned);
-        self.each_selected(|block, range| block.each(range, |marks| marks.link = target.clone()));
+        self.each_selected(|block, range| {
+            block.each(range, |marks| marks.link.clone_from(&target));
+        });
     }
 
+    /// The kind of the block the cursor is in.
+    #[must_use]
     pub fn block_kind(&self) -> BlockKind {
         self.blocks[self.cursor.block].kind
     }
@@ -749,6 +911,7 @@ impl RichDocument {
     }
 
     /// Selected text; blocks join with line breaks.
+    #[must_use]
     pub fn selected_text(&self) -> String {
         let (start, end) = self.selection();
         (start.block..=end.block)
@@ -760,6 +923,9 @@ impl RichDocument {
             .join("\n")
     }
 
+    /// Removes the selection and returns its text, as
+    /// [`RichDocument::selected_text`] gives it. With nothing selected it
+    /// changes nothing and returns an empty string.
     pub fn cut(&mut self) -> String {
         let text = self.selected_text();
         if self.has_selection() {
@@ -769,6 +935,7 @@ impl RichDocument {
         text
     }
 
+    /// The whole text without formatting, blocks separated by a line break.
     pub fn plain_text(&self) -> String {
         self.blocks
             .iter()
@@ -794,9 +961,14 @@ impl RichDocument {
                 out.push('\n');
             }
             if block.kind == BlockKind::Code {
-                out.push_str("```\n");
-                out.push_str(&block.text());
-                out.push_str("\n```\n");
+                let text = block.text();
+                // Longer than any line of backticks the code holds itself,
+                // indented or not: the reader trims a closing fence.
+                let longest = text.lines().map(str::trim_start).map(backticks);
+                let fence = "`".repeat(longest.max().unwrap_or(0).max(2) + 1);
+                for part in [&fence, "\n", &text, "\n", &fence, "\n"] {
+                    out.push_str(part);
+                }
                 continue;
             }
             match block.kind {
@@ -811,46 +983,102 @@ impl RichDocument {
             }
             // Marks open and close as a stack in a fixed order, so neighbouring
             // runs share their common marks instead of colliding delimiters.
+            // Emphasis cannot open before whitespace or close after it, so
+            // the whitespace at the end of a run waits in `space` until it is
+            // known which delimiters come before it.
+            let content = out.len();
             let mut open: Vec<Level> = Vec::new();
+            let mut space = String::new();
             for run in &block.runs {
-                let wanted = Level::of(&run.marks);
+                let text = run.text.as_str();
+                let (mut lead, body, trail) = if run.marks.code {
+                    ("", text, "")
+                } else {
+                    let body = text.trim();
+                    let (lead, rest) = text.split_at(text.len() - text.trim_start().len());
+                    (lead, body, &rest[body.len()..])
+                };
+                let mut wanted = Level::of(&run.marks);
                 let common = open.iter().zip(&wanted).take_while(|(a, b)| a == b).count();
-                for level in open.drain(common..).rev() {
-                    out.push_str(&level.close());
+                if body.is_empty() {
+                    // Whitespace alone starts no emphasis.
+                    let mut at = 0;
+                    wanted.retain(|level| {
+                        at += 1;
+                        at <= common || !level.emphasis()
+                    });
+                }
+                close_levels(&mut out, &mut open, common, &mut space);
+                if !body.is_empty() || wanted.len() > common {
+                    out.push_str(&space);
+                    space.clear();
                 }
                 for level in &wanted[common..] {
+                    if level.emphasis() {
+                        out.push_str(core::mem::take(&mut lead));
+                    }
                     out.push_str(level.open());
                     open.push(level.clone());
                 }
+                if body.is_empty() {
+                    space.push_str(lead);
+                    continue;
+                }
+                out.push_str(lead);
                 if run.marks.code {
-                    out.push('`');
-                    out.push_str(&run.text);
-                    out.push('`');
+                    push_code(&mut out, body);
                 } else {
-                    for ch in run.text.chars() {
-                        if matches!(ch, '\\' | '*' | '`' | '[' | ']' | '~' | '<') {
+                    let mut previous = None;
+                    let mut chars = body.chars().peekable();
+                    while let Some(ch) = chars.next() {
+                        // An underscore is emphasis only at the edge of a
+                        // word, so `snake_case` and a lone `_` stay readable.
+                        let next = chars.peek().copied();
+                        let letter = |ch: Option<char>| ch.is_some_and(char::is_alphanumeric);
+                        let beside = |ch: Option<char>| ch.is_some_and(|ch| !ch.is_whitespace());
+                        let underscore = ch == '_'
+                            && (beside(previous) || beside(next))
+                            && !(letter(previous) && letter(next));
+                        if underscore || matches!(ch, '\\' | '*' | '`' | '[' | ']' | '~' | '<') {
                             out.push('\\');
                         }
                         out.push(ch);
+                        previous = Some(ch);
                     }
                 }
+                space.push_str(trail);
             }
-            for level in open.drain(..).rev() {
-                out.push_str(&level.close());
+            close_levels(&mut out, &mut open, 0, &mut space);
+            out.push_str(&space);
+            // A heading's text starts no block of its own.
+            if !matches!(block.kind, BlockKind::Heading(_))
+                && let Some(at) = block_starter(&out[content..])
+            {
+                out.insert(content + at, '\\');
             }
             out.push('\n');
         }
         out
     }
 
-    /// Reads what `to_markdown` writes; anything else stays literal text.
+    /// Reads Markdown as one block per line: `#`, `##` and `###` headings,
+    /// `-` and `*` bullets, numbered items (digits, a full stop and a space)
+    /// and `> ` quotes, each at the start of the line, with the inline marks
+    /// `to_markdown` writes and backslash escapes. A line that starts with
+    /// three backticks or more (after any indentation), with no backtick
+    /// after them, opens a code
+    /// block that a line of at least as many closes, or the end of the text
+    /// does. Blank lines are skipped, and
+    /// anything not recognised stays literal text.
+    #[must_use]
     pub fn from_markdown(text: &str) -> Self {
         let mut blocks = Vec::new();
-        let mut code: Option<Vec<&str>> = None;
+        let mut code: Option<(usize, Vec<&str>)> = None;
         let normalized = text.replace("\r\n", "\n");
         for line in normalized.lines() {
-            if let Some(lines) = &mut code {
-                if line.trim_end() == "```" {
+            if let Some((fence, lines)) = &mut code {
+                let end = line.trim();
+                if backticks(end) >= *fence && backticks(end) == end.len() {
                     blocks.push(Block::new(BlockKind::Code, &lines.join("\n")));
                     code = None;
                 } else {
@@ -858,8 +1086,10 @@ impl RichDocument {
                 }
                 continue;
             }
-            if line.trim_start().starts_with("```") {
-                code = Some(Vec::new());
+            let opening = line.trim_start();
+            let fence = backticks(opening);
+            if fence >= 3 && !opening[fence..].contains('`') {
+                code = Some((fence, Vec::new()));
                 continue;
             }
             if line.trim().is_empty() {
@@ -887,7 +1117,7 @@ impl RichDocument {
             inline(rest, &Marks::default(), &mut runs);
             blocks.push(Block { kind, runs });
         }
-        if let Some(lines) = code {
+        if let Some((_, lines)) = code {
             blocks.push(Block::new(BlockKind::Code, &lines.join("\n")));
         }
         Self::from_blocks(blocks)
@@ -922,6 +1152,9 @@ impl Level {
         }
         levels
     }
+    fn emphasis(&self) -> bool {
+        matches!(self, Self::Bold | Self::Italic | Self::Strikethrough)
+    }
     fn open(&self) -> &'static str {
         match self {
             Self::Link(_) => "[",
@@ -933,11 +1166,190 @@ impl Level {
     }
     fn close(&self) -> String {
         match self {
-            Self::Link(target) => format!("]({target})"),
+            Self::Link(target) => {
+                let escaped = target
+                    .replace('\\', "\\\\")
+                    .replace('(', "\\(")
+                    .replace(')', "\\)");
+                format!("]({escaped})")
+            }
             Self::Underline => "</u>".into(),
             other => other.open().into(),
         }
     }
+}
+
+/// Closes the levels above the first `keep`. Whitespace that waits goes inside
+/// a link or an underline, and after the end of emphasis.
+fn close_levels(out: &mut String, open: &mut Vec<Level>, keep: usize, space: &mut String) {
+    for level in open.drain(keep..).rev() {
+        if !level.emphasis() {
+            out.push_str(space);
+            space.clear();
+        }
+        out.push_str(&level.close());
+    }
+}
+
+/// Where a backslash keeps `line` from being read as the start of a heading, a
+/// quote, a list item or a thematic break. The other block starters begin with
+/// a character that is escaped wherever it is.
+fn block_starter(line: &str) -> Option<usize> {
+    let rest = line.trim_start_matches(' ');
+    let indent = line.len() - rest.len();
+    if indent > 3 {
+        return None;
+    }
+    let ends = |tail: &str| tail.is_empty() || tail.starts_with([' ', '\t']);
+    let digits = rest.len()
+        - rest
+            .trim_start_matches(|ch: char| ch.is_ascii_digit())
+            .len();
+    let starts = match rest.chars().next()? {
+        '>' => true,
+        '#' => {
+            let tail = rest.trim_start_matches('#');
+            rest.len() - tail.len() <= 6 && ends(tail)
+        }
+        '-' | '+' if ends(&rest[1..]) => true,
+        mark @ ('-' | '_') => {
+            rest.chars().all(|ch| ch == mark || ch == ' ' || ch == '\t')
+                && rest.matches(mark).count() >= 3
+        }
+        _ => digits > 0 && rest[digits..].starts_with(['.', ')']) && ends(&rest[digits + 1..]),
+    };
+    // A number is no escape: the backslash goes before the stop after it.
+    starts.then_some(indent + digits)
+}
+
+/// How many backticks `text` starts with.
+fn backticks(text: &str) -> usize {
+    text.len() - text.trim_start_matches('`').len()
+}
+
+/// A code span, fenced by more backticks than it holds in a row, with a space
+/// of padding where the fence would run into the code.
+fn push_code(out: &mut String, code: &str) {
+    let longest = code.split(|ch| ch != '`').map(str::len).max().unwrap_or(0);
+    let fence = "`".repeat(longest + 1);
+    let spaced = code.starts_with(' ') && code.ends_with(' ') && !code.trim().is_empty();
+    let pad = if spaced || code.starts_with('`') || code.ends_with('`') {
+        " "
+    } else {
+        ""
+    };
+    for part in [&fence, pad, code, pad, &fence] {
+        out.push_str(part);
+    }
+}
+
+/// What a search of the text of one `inline` call has looked for.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Search {
+    /// A closer, past escapes and code spans.
+    Closer(&'static str),
+    /// A run of this many backticks.
+    Fence(usize),
+}
+
+/// The searches that found nothing, as the length of the longest rest of the
+/// text each was run on. Every search starts where the text is read, so one
+/// that found nothing in a rest finds nothing in any shorter one, and a line
+/// of unmatched openers is scanned once instead of once for each.
+#[derive(Default)]
+struct Misses(BTreeMap<Search, usize>);
+
+impl Misses {
+    fn known(&self, search: Search, rest: usize) -> bool {
+        self.0.get(&search).is_some_and(|longest| rest <= *longest)
+    }
+
+    fn note(&mut self, search: Search, rest: usize) {
+        let longest = self.0.entry(search).or_default();
+        *longest = (*longest).max(rest);
+    }
+}
+
+/// The code of the span `text` starts with, and the span's length.
+fn code_span<'a>(text: &'a str, misses: &mut Misses) -> Option<(&'a str, usize)> {
+    let fence = backticks(text);
+    let search = Search::Fence(fence);
+    if misses.known(search, text.len()) {
+        return None;
+    }
+    let mut at = fence;
+    while fence > 0 && at < text.len() {
+        let Some(found) = text[at..].find('`') else {
+            break;
+        };
+        let next = at + found;
+        let run = backticks(&text[next..]);
+        if run == fence {
+            let code = &text[fence..next];
+            let padded = code.starts_with(' ') && code.ends_with(' ') && !code.trim().is_empty();
+            let code = if padded {
+                &code[1..code.len() - 1]
+            } else {
+                code
+            };
+            return Some((code, next + run));
+        }
+        at = next + run;
+    }
+    misses.note(search, text.len());
+    None
+}
+
+/// Where `close` is next in `text`, past escaped characters and code spans.
+fn find_closer(text: &str, close: &'static str, misses: &mut Misses) -> Option<usize> {
+    let search = Search::Closer(close);
+    if misses.known(search, text.len()) {
+        return None;
+    }
+    let mut at = 0;
+    while at < text.len() {
+        let rest = &text[at..];
+        if rest.starts_with(close) {
+            return Some(at);
+        }
+        let mut chars = rest.chars();
+        let first = chars.next()?;
+        at += match first {
+            '\\' => 1 + chars.next().map_or(0, char::len_utf8),
+            '`' => code_span(rest, misses).map_or(backticks(rest), |(_, length)| length),
+            _ => first.len_utf8(),
+        };
+    }
+    misses.note(search, text.len());
+    None
+}
+
+/// Whether an italic opened in `text` is still open at its end.
+fn italic_is_open(text: &str) -> bool {
+    let mut open = false;
+    let mut rest = text;
+    let mut misses = Misses::default();
+    while let Some(at) = find_closer(rest, "*", &mut misses) {
+        open = !open;
+        rest = &rest[at + 1..];
+    }
+    open
+}
+
+/// A link's target as it was before its parentheses were escaped.
+fn unescape_target(target: &str) -> String {
+    let mut out = String::new();
+    let mut chars = target.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match (ch, chars.peek()) {
+            ('\\', Some(&next @ ('\\' | '(' | ')'))) => {
+                out.push(next);
+                chars.next();
+            }
+            _ => out.push(ch),
+        }
+    }
+    out
 }
 
 /// An opening delimiter, its closer and the mark it adds.
@@ -947,6 +1359,7 @@ type Delimiter = (&'static str, &'static str, fn(&mut Marks));
 fn inline(text: &str, marks: &Marks, out: &mut Vec<InlineRun>) {
     let mut plain = String::new();
     let mut rest = text;
+    let mut misses = Misses::default();
     let flush = |plain: &mut String, out: &mut Vec<InlineRun>| {
         if !plain.is_empty() {
             out.push(InlineRun {
@@ -962,36 +1375,47 @@ fn inline(text: &str, marks: &Marks, out: &mut Vec<InlineRun>) {
             rest = &rest[1 + escaped.len_utf8()..];
             continue;
         }
-        let delimited: [Delimiter; 5] = [
+        if ch == '`' {
+            if let Some((code, length)) =
+                code_span(rest, &mut misses).filter(|(code, _)| !code.is_empty())
+            {
+                flush(&mut plain, out);
+                let mut inner = marks.clone();
+                inner.code = true;
+                out.push(InlineRun {
+                    text: code.to_owned(),
+                    marks: inner,
+                });
+                rest = &rest[length..];
+            } else {
+                let run = backticks(rest);
+                plain.push_str(&rest[..run]);
+                rest = &rest[run..];
+            }
+            continue;
+        }
+        let delimited: [Delimiter; 4] = [
             ("**", "**", |marks| marks.bold = true),
             ("~~", "~~", |marks| marks.strikethrough = true),
             ("<u>", "</u>", |marks| marks.underline = true),
             ("*", "*", |marks| marks.italic = true),
-            ("`", "`", |marks| marks.code = true),
         ];
         let mut matched = false;
         for (open, close, apply) in delimited {
             let Some(body) = rest.strip_prefix(open) else {
                 continue;
             };
-            let Some(mut end) = body.find(close).filter(|end| *end > 0) else {
+            let Some(mut end) = find_closer(body, close, &mut misses).filter(|end| *end > 0) else {
                 continue;
             };
             // In `**bold *both***` the first `*` of the run closes the italic.
-            if open == "**" && body[end + 2..].starts_with('*') && body[..end].contains('*') {
+            if open == "**" && body[end + 2..].starts_with('*') && italic_is_open(&body[..end]) {
                 end += 1;
             }
             flush(&mut plain, out);
             let mut inner = marks.clone();
             apply(&mut inner);
-            if inner.code {
-                out.push(InlineRun {
-                    text: body[..end].to_owned(),
-                    marks: inner,
-                });
-            } else {
-                inline(&body[..end], &inner, out);
-            }
+            inline(&body[..end], &inner, out);
             rest = &body[end + close.len()..];
             matched = true;
             break;
@@ -1000,15 +1424,21 @@ fn inline(text: &str, marks: &Marks, out: &mut Vec<InlineRun>) {
             continue;
         }
         if ch == '['
-            && let Some(label_end) = rest.find("](")
-            && let Some(target_end) = rest[label_end..].find(')')
+            && let Some(label_end) = find_closer(rest, "](", &mut misses)
         {
-            flush(&mut plain, out);
-            let mut inner = marks.clone();
-            inner.link = Some(rest[label_end + 2..label_end + target_end].to_owned());
-            inline(&rest[1..label_end], &inner, out);
-            rest = &rest[label_end + target_end + 1..];
-            continue;
+            if let Some(target_end) = find_closer(&rest[label_end..], ")", &mut misses) {
+                flush(&mut plain, out);
+                let mut inner = marks.clone();
+                inner.link = Some(unescape_target(
+                    &rest[label_end + 2..label_end + target_end],
+                ));
+                inline(&rest[1..label_end], &inner, out);
+                rest = &rest[label_end + target_end + 1..];
+                continue;
+            }
+            // No `)` follows this `](` or any later one, so a later `[` has no
+            // link to find either.
+            misses.note(Search::Closer("]("), rest.len());
         }
         plain.push(ch);
         rest = &rest[ch.len_utf8()..];
@@ -1017,182 +1447,4 @@ fn inline(text: &str, marks: &Marks, out: &mut Vec<InlineRun>) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn at(block: usize, offset: usize) -> RichPosition {
-        RichPosition { block, offset }
-    }
-
-    fn shape(document: &RichDocument) -> Vec<(BlockKind, String)> {
-        document
-            .blocks()
-            .iter()
-            .map(|block| (block.kind, block.text()))
-            .collect()
-    }
-
-    #[test]
-    fn typing_marks_selection_marks_and_links_split_and_merge_runs() {
-        let mut document = RichDocument::new();
-        document.insert_text("plain ");
-        document.toggle_mark(Mark::Bold);
-        document.insert_text("bold");
-        document.toggle_mark(Mark::Bold);
-        document.insert_text(" tail");
-        let runs: Vec<_> = document.blocks()[0]
-            .runs
-            .iter()
-            .map(|run| (run.text.as_str(), run.marks.bold))
-            .collect();
-        assert_eq!(runs, [("plain ", false), ("bold", true), (" tail", false)]);
-
-        // Adding a mark over a mixed range covers all of it; again removes it.
-        document.set_cursor(at(0, 3), false);
-        document.set_cursor(at(0, 12), true);
-        document.toggle_mark(Mark::Bold);
-        assert!(document.blocks()[0].all(3..12, |marks| marks.bold));
-        assert!(document.marks().bold);
-        document.toggle_mark(Mark::Bold);
-        assert_eq!(document.blocks()[0].runs.len(), 1);
-        document.toggle_mark(Mark::Italic);
-        document.set_link(Some("https://example.test"));
-        let linked = &document.blocks()[0].runs[1];
-        assert_eq!(linked.text, "in bold t");
-        assert!(linked.marks.italic && linked.marks.link.is_some());
-        document.undo();
-        document.undo();
-        assert_eq!(document.blocks()[0].runs.len(), 1);
-    }
-
-    #[test]
-    fn enter_backspace_and_cross_block_deletes_keep_structure_sane() {
-        let mut document = RichDocument::new();
-        document.set_block_kind(BlockKind::Heading(1));
-        document.insert_text("Title");
-        document.newline();
-        document.insert_text("Body one\nBody two");
-        document.set_block_kind(BlockKind::Bullet);
-        document.newline();
-        document.insert_text("second");
-        document.newline();
-        // Enter on the empty item leaves the list.
-        document.newline();
-        assert_eq!(
-            shape(&document),
-            [
-                (BlockKind::Heading(1), "Title".into()),
-                (BlockKind::Paragraph, "Body one".into()),
-                (BlockKind::Bullet, "Body two".into()),
-                (BlockKind::Bullet, "second".into()),
-                (BlockKind::Paragraph, String::new()),
-            ]
-        );
-        // Backspace at a paragraph start joins; at a list item start it unlists first.
-        document.backspace(false);
-        assert_eq!(document.blocks().len(), 4);
-        assert_eq!(document.cursor(), at(3, 6));
-        document.set_cursor(at(2, 0), false);
-        document.backspace(false);
-        assert_eq!(document.blocks()[2].kind, BlockKind::Paragraph);
-        document.backspace(false);
-        assert_eq!(document.blocks()[1].text(), "Body oneBody two");
-        // A selection across blocks collapses them into one.
-        document.set_cursor(at(0, 2), false);
-        document.set_cursor(at(2, 3), true);
-        assert_eq!(document.selected_text(), "tle\nBody oneBody two\nsec");
-        document.insert_text("X");
-        assert_eq!(shape(&document), [(BlockKind::Heading(1), "TiXond".into())]);
-        document.undo();
-        assert_eq!(document.blocks().len(), 3);
-    }
-
-    #[test]
-    fn code_blocks_keep_line_breaks_and_a_second_enter_leaves_them() {
-        let mut document = RichDocument::new();
-        document.set_block_kind(BlockKind::Code);
-        document.insert_text("let a = 1;");
-        document.newline();
-        document.insert_text("let b = 2;");
-        assert_eq!(document.blocks()[0].text(), "let a = 1;\nlet b = 2;");
-        document.newline();
-        document.newline();
-        assert_eq!(
-            shape(&document),
-            [
-                (BlockKind::Code, "let a = 1;\nlet b = 2;".into()),
-                (BlockKind::Paragraph, String::new()),
-            ]
-        );
-    }
-
-    #[test]
-    fn movement_covers_graphemes_words_and_block_boundaries() {
-        let mut document = RichDocument::from_blocks(vec![
-            Block::new(BlockKind::Paragraph, "one e\u{301}👩‍💻"),
-            Block::new(BlockKind::Paragraph, "two words"),
-        ]);
-        document.set_cursor(at(0, 4), false);
-        document.move_cursor(RichMotion::Right, false);
-        assert_eq!(document.cursor(), at(0, 7));
-        document.move_cursor(RichMotion::Right, false);
-        document.move_cursor(RichMotion::Right, false);
-        assert_eq!(document.cursor(), at(1, 0));
-        document.move_cursor(RichMotion::WordRight, true);
-        assert_eq!(document.selected_text(), "two ");
-        document.move_cursor(RichMotion::Left, false);
-        assert_eq!(document.cursor(), at(1, 0));
-        document.move_cursor(RichMotion::WordLeft, false);
-        assert_eq!(document.cursor().block, 0);
-        document.select_word(at(1, 5));
-        assert_eq!(document.selected_text(), "words");
-        document.move_cursor(RichMotion::DocumentEnd, false);
-        assert_eq!(document.cursor(), at(1, 9));
-    }
-
-    #[test]
-    fn markdown_round_trips_blocks_marks_links_and_escapes() {
-        let source = "# Title\n\nSome **bold *both*** and `code` with ~~gone~~, <u>under</u> and [a link](https://example.test/x).\n\n- first\n- second \\*literal\\*\n\n1. one\n2. two\n\n> quoted\n\n```\nfn main() {}\n\nlet x = *p;\n```\n";
-        let document = RichDocument::from_markdown(source);
-        let kinds: Vec<_> = document.blocks().iter().map(|block| block.kind).collect();
-        assert_eq!(
-            kinds,
-            [
-                BlockKind::Heading(1),
-                BlockKind::Paragraph,
-                BlockKind::Bullet,
-                BlockKind::Bullet,
-                BlockKind::Numbered,
-                BlockKind::Numbered,
-                BlockKind::Quote,
-                BlockKind::Code,
-            ]
-        );
-        let paragraph = &document.blocks()[1];
-        assert_eq!(
-            paragraph.text(),
-            "Some bold both and code with gone, under and a link."
-        );
-        let both = paragraph
-            .runs
-            .iter()
-            .find(|run| run.text == "both")
-            .unwrap();
-        assert!(both.marks.bold && both.marks.italic);
-        let link = paragraph
-            .runs
-            .iter()
-            .find(|run| run.text == "a link")
-            .unwrap();
-        assert_eq!(link.marks.link.as_deref(), Some("https://example.test/x"));
-        assert_eq!(document.blocks()[3].text(), "second *literal*");
-        assert_eq!(document.blocks()[7].text(), "fn main() {}\n\nlet x = *p;");
-        // Writing and reading again is stable.
-        let written = document.to_markdown();
-        assert_eq!(
-            RichDocument::from_markdown(&written).blocks(),
-            document.blocks()
-        );
-        assert_eq!(RichDocument::from_markdown(&written).to_markdown(), written);
-    }
-}
+mod tests;

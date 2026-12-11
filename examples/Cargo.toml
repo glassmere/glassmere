@@ -16,7 +16,15 @@ icu = ["glassmere/icu"]
 platform = ["glassmere/platform"]
 
 [dependencies]
-glassmere = { path = "../crates/glassmere", features = ["embedded", "markup"] }
+# What the examples use beyond the default features. `icu` and `platform` are
+# features of this crate, for the examples that use them.
+glassmere = { path = "../crates/glassmere", features = [
+    "embedded",
+    "fluent",
+    "markup",
+    "regex",
+    "syntax",
+] }
 embedded-firmware = { path = "embedded-firmware" }
 
 [dev-dependencies]
@@ -50,6 +58,11 @@ name = "counter"
 path = "counter.rs"
 
 [[example]]
+name = "dashboard"
+path = "dashboard.rs"
+test = true
+
+[[example]]
 name = "dates"
 path = "dates.rs"
 
@@ -74,6 +87,11 @@ name = "grid"
 path = "grid.rs"
 
 [[example]]
+name = "ide"
+path = "ide.rs"
+test = true
+
+[[example]]
 name = "images"
 path = "images.rs"
 
@@ -88,14 +106,24 @@ path = "localization.rs"
 [[example]]
 name = "embedded"
 path = "embedded.rs"
+test = true
 
 [[example]]
 name = "markup"
 path = "markup.rs"
 
 [[example]]
+name = "memo"
+path = "memo.rs"
+test = true
+
+[[example]]
 name = "panes"
 path = "panes.rs"
+
+[[example]]
+name = "paths"
+path = "paths.rs"
 
 [[example]]
 name = "platform"
@@ -115,16 +143,23 @@ name = "richtext"
 path = "richtext.rs"
 
 [[example]]
+name = "shader"
+path = "shader.rs"
+test = true
+
+[[example]]
 name = "tasks"
 path = "tasks.rs"
 
 [[example]]
 name = "theming"
 path = "theming.rs"
+test = true
 
 [[example]]
 name = "titlebar"
 path = "titlebar.rs"
+test = true
 
 [[example]]
 name = "windows"

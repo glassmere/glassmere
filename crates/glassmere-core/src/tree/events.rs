@@ -5,10 +5,16 @@ use super::*;
 use alloc::vec;
 use alloc::vec::Vec;
 
+/// How far an arrow key scrolls a scroll view, in logical pixels.
+const KEY_SCROLL_STEP: f32 = 40.0;
+/// How much of its height Page Up and Page Down scroll a scroll view by.
+const PAGE_FRACTION: f32 = 0.9;
+
 impl Context {
     /// What has reached an event area since its last declaration.
     pub(crate) fn take_area_events(&self, id: NodeId) -> Vec<crate::UiEvent> {
-        self.pending_area_events
+        self.dispatch
+            .pending_area_events
             .borrow_mut()
             .remove(&id)
             .unwrap_or_default()
@@ -23,6 +29,28 @@ impl Context {
             .nodes
             .get(&id)
             .is_some_and(|node| node.custom.is_some())
+    }
+
+    /// What a finger there drives, as it does a slider, rather than panning:
+    /// a widget of the application's own that hears the pointer and is not
+    /// pressed like a button, or an area that keeps the pointer from all
+    /// inside it.
+    pub(super) fn takes_finger(&self, at: Point) -> Option<NodeId> {
+        self.deepest_at(at)
+            .filter(|_| !self.dispatch.areas.is_empty())
+            .and_then(|deepest| {
+                self.path_to(deepest).into_iter().find(|id| {
+                    let node = &self.nodes[id];
+                    node.enabled
+                        && self.dispatch.areas.get(id).is_some_and(|area| {
+                            area.pointer
+                                && match &node.custom {
+                                    Some(widget) => !widget.semantics.role.is_pressed(),
+                                    None => area.capture && area.consume,
+                                }
+                        })
+                })
+            })
     }
 
     /// The path from the root down to `id`.
@@ -55,7 +83,7 @@ impl Context {
         // Down first: an area that captures may take the event away from the
         // widgets inside it.
         for id in path {
-            let Some(area) = self.areas.get(id).copied() else {
+            let Some(area) = self.dispatch.areas.get(id).copied() else {
                 continue;
             };
             if area.capture && area.watches(&event) {
@@ -70,7 +98,7 @@ impl Context {
         if !consumed {
             // Then up, innermost first, over what the widgets left.
             for id in path.iter().rev() {
-                let Some(area) = self.areas.get(id).copied() else {
+                let Some(area) = self.dispatch.areas.get(id).copied() else {
                     continue;
                 };
                 // Consuming here keeps the event from the areas further out,
@@ -86,70 +114,129 @@ impl Context {
         if arrived.is_empty() {
             return false;
         }
-        let mut pending = self.pending_area_events.borrow_mut();
         for (id, _) in &arrived {
-            pending.entry(*id).or_default().push(event.clone());
-        }
-        drop(pending);
-        for (id, _) in &arrived {
-            if !self.queued.contains(&(*id, Queued::Area)) {
-                self.queued.push((*id, Queued::Area));
-            }
-            self.stale_unless_handled(*id);
+            self.send_to_area(*id, event.clone());
         }
         consumed
+    }
+
+    /// Hands `event` to the area or widget `id`, to be answered by its
+    /// handler as if it had reached it.
+    pub(super) fn send_to_area(&mut self, id: NodeId, event: crate::UiEvent) {
+        self.dispatch
+            .pending_area_events
+            .borrow_mut()
+            .entry(id)
+            .or_default()
+            .push(event);
+        if !self.dispatch.queued.contains(&(id, Queued::Area)) {
+            self.dispatch.queued.push((id, Queued::Area));
+        }
+        self.stale_unless_handled(id);
     }
 
     /// The innermost node a point is inside, whatever it is. Areas contain
     /// things rather than taking the pointer themselves, so this is not the
     /// hit test.
     pub(super) fn deepest_at(&self, point: Point) -> Option<NodeId> {
-        let mut order = Vec::new();
-        self.order(self.root, &mut order);
-        order
-            .into_iter()
-            .rev()
-            .find(|id| self.nodes[id].clip.contains(point))
+        // The last node, in painting order, whose clip holds the point, in
+        // the layer on top there: nothing under a layer is inside it.
+        self.last_at(self.layer_at(point), point, false, &mut |_, _| true)
     }
 
     /// Where an event goes: what it is over, or what has the focus.
     pub(super) fn travelled(&mut self, event: &Event) -> bool {
-        if self.areas.is_empty() {
+        if self.dispatch.areas.is_empty() {
             return false;
         }
-        let pointer = self.pointer;
+        let pointer = self.pointer.position;
+        let primary = !event.other_button();
+        if primary && matches!(event, Event::PointerDown { .. }) {
+            self.pointer.pressed_on = pointer.and_then(|at| self.deepest_at(at));
+        }
+        // Where the press started, while that keeps it: something around it
+        // holds the pointer, or nothing does and it was a finger's press or
+        // one on a widget of the application's own. Plain content keeps none.
+        let started = self.pointer.pressed_on.filter(|id| {
+            self.nodes
+                .get(id)
+                .is_some_and(|node| match self.pointer.captured {
+                    Some(held) => self.path_to(*id).contains(&held),
+                    None => {
+                        self.touch.touching
+                            || node
+                                .custom
+                                .as_ref()
+                                .is_some_and(|widget| widget.input.pointer)
+                    }
+                })
+        });
         let (carried, target) = match event {
-            Event::PointerDown | Event::PointerDownWithShift => (
-                pointer.map(crate::UiEvent::PointerDown),
-                pointer.and_then(|at| self.deepest_at(at)),
+            // Only the primary button holds anything: another one goes to
+            // what is under the pointer and leaves the held press alone.
+            Event::PointerDown { button, modifiers } => (
+                pointer.map(|position| crate::UiEvent::PointerDown {
+                    position,
+                    button: *button,
+                    modifiers: *modifiers,
+                }),
+                if primary {
+                    self.pointer.pressed_on
+                } else {
+                    pointer.and_then(|at| self.deepest_at(at))
+                },
             ),
-            // A press holds the pointer, so a drag goes on reaching what it
-            // started on however far it wanders.
-            Event::PointerUp => (
-                pointer.map(crate::UiEvent::PointerUp),
-                self.captured
-                    .or_else(|| pointer.and_then(|at| self.deepest_at(at))),
+            // A press that is held goes on reaching what it started on however
+            // far it wanders.
+            Event::PointerUp { button, modifiers } => {
+                let held = if primary {
+                    self.pointer.pressed_on = None;
+                    started.or(self.pointer.captured)
+                } else {
+                    None
+                };
+                (
+                    pointer.map(|position| crate::UiEvent::PointerUp {
+                        position,
+                        button: *button,
+                        modifiers: *modifiers,
+                    }),
+                    held.or_else(|| pointer.and_then(|at| self.deepest_at(at))),
+                )
+            }
+            Event::PointerMoved {
+                position,
+                modifiers,
+            } => (
+                Some(crate::UiEvent::PointerMoved {
+                    position: *position,
+                    modifiers: *modifiers,
+                }),
+                started
+                    .or(self.pointer.captured)
+                    .or_else(|| self.deepest_at(*position)),
             ),
-            Event::PointerMoved(at) => (
-                Some(crate::UiEvent::PointerMoved(*at)),
-                self.captured.or_else(|| self.deepest_at(*at)),
-            ),
-            Event::Scroll { delta_x, delta_y } => (
+            Event::Scroll {
+                delta_x,
+                delta_y,
+                modifiers,
+            } => (
                 Some(crate::UiEvent::Scroll {
                     delta_x: *delta_x,
                     delta_y: *delta_y,
+                    modifiers: *modifiers,
                 }),
                 pointer.and_then(|at| self.deepest_at(at)),
             ),
-            Event::KeyDown { key, shift, .. } => (
+            Event::KeyDown { key, modifiers, .. } => (
                 Some(crate::UiEvent::Key {
                     key: *key,
-                    shift: *shift,
+                    modifiers: *modifiers,
                 }),
-                self.focused,
+                self.focus.current,
             ),
-            Event::Text(TextEdit::Insert(text)) => {
-                (Some(crate::UiEvent::Text(text.clone())), self.focused)
+            Event::Text(TextEdit::Insert(text) | TextEdit::Paste(text)) => {
+                (Some(crate::UiEvent::Text(text.clone())), self.focus.current)
             }
             _ => (None, None),
         };
@@ -161,20 +248,27 @@ impl Context {
         let consumed = self.travel(carried, &path);
         // Where the pointer is remains the window's business: an area may
         // keep a move from the widgets, but not from the context.
-        if consumed && let Event::PointerMoved(at) = event {
-            self.pointer = Some(*at);
+        if consumed && let Event::PointerMoved { position: at, .. } = event {
+            self.pointer.position = Some(*at);
         }
         consumed
     }
 
+    /// The node that receives a pointer at `position`, in logical window
+    /// pixels, or `None` if nothing there takes it. The search follows reverse
+    /// paint order and the clips of the ancestors: open popup panels and
+    /// popovers come first, then the rest of the tree. A modal dialog is hit
+    /// itself instead of what lies behind it, and nothing inside a capturing
+    /// area that consumes pointer events is hit at all, unless the area is on
+    /// a widget of the application's own.
     pub fn hit_test(&self, position: Point) -> Option<NodeId> {
         // A capturing area that consumes pointer events stands between the
         // pointer and everything under it, like a scrim: nothing there is
         // hovered, pressed or dragged while it is up.
-        if !self.areas.is_empty()
+        if !self.dispatch.areas.is_empty()
             && let Some(deepest) = self.deepest_at(position)
             && self.path_to(deepest).iter().any(|id| {
-                matches!(self.areas.get(id), Some(area) if area.capture && area.consume && area.pointer)
+                matches!(self.dispatch.areas.get(id), Some(area) if area.capture && area.consume && area.pointer)
                     && self.may_consume_pointer(*id)
             })
         {
@@ -182,22 +276,7 @@ impl Context {
         }
         let popovers = self.popovers();
         let panels = self.popup_panels();
-        let mut hit = |_, node: &Node| {
-            let dialog_surface = match node.kind {
-                Kind::Dialog => matches!(node.control, Control::Dialog { modal: true, .. }),
-                Kind::Container => node
-                    .parent
-                    .is_some_and(|parent| self.nodes[&parent].kind == Kind::Dialog),
-                _ => false,
-            };
-            node.takes_pointer()
-                // Floating groups block clicks to whatever lies under them.
-                || matches!(
-                    node.kind,
-                    Kind::Popup | Kind::Popover | Kind::DockFloat | Kind::Toast
-                )
-                || dialog_surface
-        };
+        let mut hit = |_, node: &Node| node.takes_pointer() || self.covers(node);
         // Without popups and popovers there are no panels to search, and the
         // clips of the tree rule out whole subtrees.
         let prune = self.can_prune_at();
@@ -211,16 +290,82 @@ impl Context {
             .find_map(|top| self.last_at(*top, position, prune, &mut hit))
     }
 
+    /// Whether `node` is a layer that blocks the pointer and the wheel from
+    /// what lies under it: a popup, a popover, a floating group, a toast, the
+    /// scrim of a modal dialog or the panel of a dialog. The census counts the
+    /// kinds this holds for, which `layer_at` goes by: change them together.
+    pub(super) fn covers(&self, node: &Node) -> bool {
+        match node.kind {
+            Kind::Popup | Kind::Popover | Kind::DockFloat | Kind::Toast => true,
+            Kind::Dialog => matches!(node.control, Control::Dialog { modal: true, .. }),
+            Kind::Container => node
+                .parent
+                .is_some_and(|parent| self.nodes[&parent].kind == Kind::Dialog),
+            _ => false,
+        }
+    }
+
     /// Returns true if a declaration/redraw is needed. Pointer capture survives
     /// leaving the window, but activation requires release over the same button.
     pub fn event(&mut self, event: Event) -> bool {
+        if event.other_button() {
+            return self.other_button_event(&event);
+        }
+        // Which input this is, for the focus ring of a widget that takes no
+        // typed text: a press hides it, a key that did something shows it. A
+        // key nothing took changes nothing on screen, so it does not, and
+        // the return value stays what the widgets said.
+        let pointer = matches!(
+            event,
+            Event::PointerDown { .. }
+                | Event::Touch {
+                    phase: TouchPhase::Started,
+                    ..
+                }
+        );
+        let keyboard = matches!(
+            event,
+            Event::KeyDown { .. } | Event::Text(_) | Event::Shortcut(_)
+        );
+        let handled = self.deliver_event(event);
+        if pointer {
+            self.set_keyboard_modality(false);
+        } else if keyboard && handled {
+            self.set_keyboard_modality(true);
+        }
+        handled
+    }
+
+    /// A press or release of a button other than the primary one. Nothing
+    /// acts on it but event areas and widgets of the application's own, which
+    /// are handed it at the next declaration.
+    fn other_button_event(&mut self, event: &Event) -> bool {
+        let waiting = |context: &Self| {
+            let pending = context.dispatch.pending_area_events.borrow();
+            pending.values().map(Vec::len).sum::<usize>()
+        };
+        let waited = waiting(self);
+        self.travelled(event) || waiting(self) > waited
+    }
+
+    /// Repaints the focused widget when the ring it shows changes with it.
+    fn set_keyboard_modality(&mut self, keyboard: bool) {
+        if keyboard != self.focus.keyboard_modality {
+            self.focus.keyboard_modality = keyboard;
+            if let Some(id) = self.focus.current {
+                self.invalidate_paint(id);
+            }
+        }
+    }
+
+    fn deliver_event(&mut self, event: Event) -> bool {
         if self.escape_tooltip(&event) {
             return true;
         }
         // Areas see an event before and after the widgets, and may keep it
         // from them.
         let waiting = |context: &Self| -> usize {
-            let pending = context.pending_area_events.borrow();
+            let pending = context.dispatch.pending_area_events.borrow();
             pending.values().map(Vec::len).sum()
         };
         let waited = waiting(self);
@@ -239,54 +384,81 @@ impl Context {
                 force,
                 pen,
             } => {
+                let queued = self.dispatch.queued.len();
+                let menus = self.popup_levels().count();
+                let lifted_pan = phase == TouchPhase::Ended && self.panning(id);
+                self.take_plain_scroll();
                 let handled = self.touch_event(id, phase, position, force, pen);
+                let arrived = waiting(self) > waited;
+                let plain = self.take_plain_scroll();
                 self.note_focus();
-                self.view_stale |= handled;
-                return handled;
+                // As for the mouse, a press that only takes hold of a button
+                // and a scroll of plain areas change nothing the view reads,
+                // and neither does lifting the finger after a pan.
+                let unchanged = !arrived
+                    && self.dispatch.queued.len() == queued
+                    && self.popup_levels().count() == menus
+                    && match phase {
+                        TouchPhase::Started => self.holds_handler_button(self.pressed_by(id)),
+                        TouchPhase::Moved => plain,
+                        TouchPhase::Ended => lifted_pan,
+                        TouchPhase::Cancelled => false,
+                    };
+                if handled && !unchanged {
+                    self.note_handled(queued);
+                }
+                return handled || arrived;
             }
             Event::Zoom(factor) => {
                 let handled = self.pointer_gesture(factor, 0.0);
-                self.view_stale |= handled;
+                self.redeclare.view_stale |= handled;
                 return handled;
             }
             Event::Rotate(radians) => {
                 let handled = self.pointer_gesture(1.0, radians);
-                self.view_stale |= handled;
+                self.redeclare.view_stale |= handled;
                 return handled;
             }
-            Event::FocusLost => self.stop_touches(),
+            Event::FocusLost => {
+                self.stop_touches();
+                self.pointer.pressed_on = None;
+            }
             // Any other way of scrolling or pressing ends a fling.
-            Event::PointerDown | Event::PointerDownWithShift => {
-                self.fling = None;
+            Event::PointerDown { .. } => {
+                self.touch.fling = None;
                 // Which press of a quick row this is, for a selectable label.
                 // A press that an area kept from the widgets is not counted,
                 // and neither is one without a pointer.
-                if let Some(point) = self.pointer {
+                if let Some(point) = self.pointer.position {
                     let node = self.hit_test(point);
-                    let count = press_count::next(self.last_press, self.now, point, node);
-                    self.last_press = Some(press_count::Press {
+                    let count = press_count::next(self.input.last_press, self.now, point, node);
+                    self.input.last_press = Some(press_count::Press {
                         when: self.now,
                         point,
                         node,
                         count,
                     });
-                    self.press_count = count;
+                    self.input.press_count = count;
                 }
             }
-            Event::Scroll { .. } => self.fling = None,
+            Event::Scroll { .. } => self.touch.fling = None,
             _ => {}
         }
-        let queued = self.queued.len();
-        let focus = self.noted_focus;
+        let queued = self.dispatch.queued.len();
+        let focus = self.focus.noted;
         let menus = self.popup_levels().count();
-        let mut handled = self.handle_event(event.clone());
+        // The mouse only: a tap goes on to press the heading, which would
+        // close the menu this had just opened.
+        let followed =
+            matches!(event, Event::PointerMoved { position, .. } if self.follow_menu_bar(position));
+        let mut handled = self.handle_event(event.clone()) || followed;
         // Only a press from here is counted: touch calls `handle_event` itself.
-        self.press_count = 1;
+        self.input.press_count = 1;
         // The range goes with the press that took it, however that ends.
-        if let Some((id, _)) = &self.taken_range
-            && self.captured != Some(*id)
+        if let Some((id, _)) = &self.input.taken_range
+            && self.pointer.captured != Some(*id)
         {
-            self.taken_range = None;
+            self.input.taken_range = None;
         }
         // A press outside a menu closes it and still goes on to what is under
         // it, which may change nothing else, and the menu has to be redrawn.
@@ -294,141 +466,98 @@ impl Context {
         self.track_hover(&event);
         self.note_focus();
         self.track_focus(&event, focus, queued);
-        // Moving the pointer changes what is hovered, which only repaints
-        // unless the view observed it; holding something while moving it
-        // (a scrollbar, a drag) changes what the view reads.
-        let moved = matches!(event, Event::PointerMoved(_) | Event::PointerLeft)
-            && self.queued.len() == queued
-            && self.captured.is_none()
-            && self.scrollbar_grab.is_none()
-            && self.drag.is_none()
-            && self.dock_drag.is_none();
-        // Typing a draft into a number field that sends messages is not a
-        // change the view reads: the draft waits for Enter or for leaving.
-        let draft = matches!(event, Event::Text(_))
-            && self.focused.is_some_and(|id| self.sends_numbers(id));
-        // A wheel step that moved only plain scroll areas changed nothing the
-        // view reads, unless the last declaration read a scroll offset.
-        let wheel_alone = matches!(event, Event::Scroll { .. })
-            && self.wheel_moved_plain
-            && !self.wheel_moved_other
-            && !self.view_reads_scroll;
-        self.wheel_moved_plain = false;
-        self.wheel_moved_other = false;
-        if handled && !moved && !draft && !wheel_alone {
+        let unchanged = self.leaves_view_unchanged(&event, queued, menus, arrived);
+        if handled && !unchanged {
             self.note_handled(queued);
         }
         handled || arrived
     }
 
+    /// Whether the event just handled changed nothing the view reads, so that the
+    /// view need not be declared again: a pointer that only moved, a draft
+    /// number, a wheel step over plain areas or a press that only holds a button.
+    /// It takes the plain-scroll flag, so call it once per event, always.
+    fn leaves_view_unchanged(
+        &mut self,
+        event: &Event,
+        queued: usize,
+        menus: usize,
+        arrived: bool,
+    ) -> bool {
+        // Moving the pointer changes what is hovered, which only repaints
+        // unless the view observed it; holding something while moving it
+        // (a scrollbar, a drag) changes what the view reads.
+        let moved = matches!(event, Event::PointerMoved { .. } | Event::PointerLeft)
+            && self.dispatch.queued.len() == queued
+            && self.pointer.captured.is_none()
+            && self.pointer.scrollbar_grab.is_none()
+            && self.pointer.drag.is_none()
+            && self.pointer.dock_drag.is_none();
+        // Typing a draft into a number field that sends messages is not a
+        // change the view reads: the draft waits for Enter or for leaving.
+        let draft = matches!(event, Event::Text(_))
+            && self.focus.current.is_some_and(|id| self.sends_numbers(id));
+        // A wheel step that moved only plain scroll areas changed nothing the
+        // view reads, unless the last declaration read a scroll offset.
+        let plain = self.take_plain_scroll();
+        let wheel_alone = matches!(event, Event::Scroll { .. }) && plain;
+        // A press only takes hold of a button: nothing the view reads changes
+        // until the release queues what its handler answers, and a pressed or
+        // focused state the view observed is compared by `view_wanted`.
+        let held = match event {
+            Event::PointerDown { .. } => self.pointer.captured,
+            Event::KeyDown {
+                key: Key::Enter | Key::Space,
+                ..
+            } => self.focus.current,
+            _ => None,
+        };
+        let press_alone = !arrived
+            && self.dispatch.queued.len() == queued
+            && self.popup_levels().count() == menus
+            && self.holds_handler_button(held);
+        moved || draft || wheel_alone || press_alone
+    }
+
     pub(super) fn handle_event(&mut self, event: Event) -> bool {
-        if let Some(handled) = self.scrollbar_event(&event) {
+        // Before the handlers below, which take a press for their own widget.
+        if matches!(event, Event::PointerDown { .. }) {
+            self.dismiss_outside_popovers(self.pointer.hovered);
+        }
+        if let Some(handled) = self.widget_event(&event) {
             return handled;
-        }
-        if let Some(handled) = self.drag_event(&event) {
-            return handled;
-        }
-        if let Some(handled) = self.dock_event(&event) {
-            return handled;
-        }
-        if let Some(handled) = self.rich_editor_event(&event) {
-            return handled;
-        }
-        if let Some(handled) = self.text_area_event(&event) {
-            return handled;
-        }
-        if let Some(handled) = self.rich_text_event(&event) {
-            return handled;
-        }
-        if let Event::Command(wanted) = &event {
-            return self
-                .command_target(wanted)
-                .is_some_and(|id| self.activate(id));
-        }
-        if let Event::Shortcut(shortcut) = &event {
-            return match self.shortcut_target(shortcut) {
-                Some(id) => self.activate(id),
-                None => self.date_picker_shortcut(shortcut),
-            };
-        }
-        if let Some(handled) = self.collection_event(&event) {
-            return handled;
-        }
-        if let Some(handled) = self.control_event(&event) {
-            return handled;
-        }
-        if let Some(handled) = self.dialog_event(&event) {
-            return handled;
-        }
-        if let Event::Scroll { delta_x, delta_y } = event {
-            return self.wheel(delta_x, delta_y);
         }
         let before = (
-            self.hovered,
-            self.focused,
-            self.captured,
-            self.keyboard_pressed,
+            self.pointer.hovered,
+            self.focus.current,
+            self.pointer.captured,
+            self.input.keyboard_pressed,
         );
         let mut activated = false;
+        // What was pressed is on screen already, see `focus_in_place`.
+        let pressed = matches!(event, Event::PointerDown { .. });
         match event {
-            Event::PointerMoved(position) => {
-                self.pointer = Some(position);
-                self.hovered = self.hit_test(position);
+            Event::PointerMoved { position, .. } => {
+                self.pointer.position = Some(position);
+                self.pointer.hovered = self.hit_test(position);
             }
             Event::PointerLeft => {
-                self.pointer = None;
-                self.hovered = None;
+                self.pointer.position = None;
+                self.pointer.hovered = None;
             }
-            Event::PointerDown | Event::PointerDownWithShift => {
-                self.captured = self.hovered;
-                self.focused = self
-                    .hovered
-                    // A press on a reveal button leaves the keyboard with
-                    // its password field, so typing goes on.
-                    .map(|id| {
-                        self.reveal_field(id)
-                            .or_else(|| self.calendar_focus_of(id))
-                            .unwrap_or(id)
-                    })
-                    .filter(|id| self.nodes[id].focusable());
-                self.quiet_focus = self.focused.filter(|&id| self.in_title_bar(id));
-                self.keyboard_pressed = None;
-                self.press_window_frame();
-            }
-            Event::PointerUp => {
-                if let Some(id) = self
-                    .captured
-                    .take()
-                    .filter(|id| self.hovered == Some(*id) && self.nodes[id].activatable())
-                {
-                    activated = self.activate(id);
-                    if activated {
-                        self.pointer_clicks.insert(id);
-                    }
-                }
-            }
+            Event::PointerDown { .. } => self.press_at_pointer(),
+            Event::PointerUp { .. } => activated = self.release_pointer(),
             Event::KeyDown {
                 key: Key::Escape, ..
             } => {
-                self.captured = None;
-                self.keyboard_pressed = None;
+                self.pointer.captured = None;
+                self.input.keyboard_pressed = None;
             }
             Event::KeyDown {
                 key: key @ (Key::Enter | Key::Space),
                 repeat: false,
                 ..
-            } => {
-                if self.keyboard_pressed.is_none() {
-                    self.keyboard_pressed = self
-                        .focused
-                        // A link answers Enter, as one on a page does, and not Space.
-                        .filter(|id| {
-                            self.nodes[id].activatable()
-                                && !(key == Key::Space && self.nodes[id].kind == Kind::Link)
-                        })
-                        .map(|id| (id, key));
-                }
-            }
+            } => self.press_key(key),
             Event::KeyDown { key, .. }
                 if matches!(
                     key,
@@ -447,24 +576,15 @@ impl Context {
                 }
             }
             Event::KeyDown { .. } => {}
-            Event::KeyUp(key) => {
-                if let Some((id, pressed_key)) = self.keyboard_pressed
-                    && pressed_key == key
-                {
-                    self.keyboard_pressed = None;
-                    if self.focused == Some(id) {
-                        activated = self.activate(id);
-                    }
-                }
-            }
+            Event::KeyUp(key) => activated = self.release_key(key),
             Event::FocusLost => {
-                self.captured = None;
-                self.keyboard_pressed = None;
-                self.hovered = None;
-                self.pointer = None;
-                self.focused = None;
-                self.clicks.clear();
-                self.pointer_clicks.clear();
+                self.pointer.captured = None;
+                self.input.keyboard_pressed = None;
+                self.pointer.hovered = None;
+                self.pointer.position = None;
+                self.focus.current = None;
+                self.dispatch.clicks.clear();
+                self.dispatch.pointer_clicks.clear();
             }
             Event::Scroll { .. } => unreachable!(),
             Event::Text(_)
@@ -480,23 +600,150 @@ impl Context {
             | Event::Rotate(_) => {}
         }
         let after = (
-            self.hovered,
-            self.focused,
-            self.captured,
-            self.keyboard_pressed,
+            self.pointer.hovered,
+            self.focus.current,
+            self.pointer.captured,
+            self.input.keyboard_pressed,
         );
-        self.interaction_changed(before, after, activated)
+        self.interaction_changed(before, after, activated, pressed)
+    }
+
+    /// Offers the event to the engines and widgets that take their own events,
+    /// one after the other. `None` leaves it to the plain pointer and keyboard
+    /// handling.
+    fn widget_event(&mut self, event: &Event) -> Option<bool> {
+        if let Some(handled) = self.scrollbar_event(event) {
+            return Some(handled);
+        }
+        if let Some(handled) = self.drag_event(event) {
+            return Some(handled);
+        }
+        if let Some(handled) = self.dock_event(event) {
+            return Some(handled);
+        }
+        if let Some(handled) = self.rich_editor_event(event) {
+            return Some(handled);
+        }
+        if let Some(handled) = self.text_area_event(event) {
+            return Some(handled);
+        }
+        if let Some(handled) = self.rich_text_event(event) {
+            return Some(handled);
+        }
+        if let Event::Command(wanted) = event {
+            return Some(
+                self.command_target(wanted)
+                    .is_some_and(|id| self.activate(id)),
+            );
+        }
+        if let Event::Shortcut(shortcut) = event {
+            return Some(match self.shortcut_target(shortcut) {
+                Some(id) => self.activate(id),
+                None => self.widget_shortcut(shortcut),
+            });
+        }
+        if let Some(handled) = self.collection_event(event) {
+            return Some(handled);
+        }
+        if let Some(handled) = self.control_event(event) {
+            return Some(handled);
+        }
+        if let Some(handled) = self.navigation_event(event) {
+            return Some(handled);
+        }
+        if let Event::Scroll {
+            delta_x, delta_y, ..
+        } = *event
+        {
+            return Some(self.wheel(delta_x, delta_y));
+        }
+        None
+    }
+
+    /// A press captures and focuses what is under the pointer.
+    fn press_at_pointer(&mut self) {
+        self.pointer.captured = self.pointer.hovered;
+        self.focus.current = self
+            .pointer
+            .hovered
+            // A press on a reveal button leaves the keyboard with
+            // its password field, so typing goes on; so does one on a rich
+            // editor's toolbar button with the editor's text.
+            .map(|id| {
+                self.reveal_field(id)
+                    .or_else(|| self.toolbar_editor(id))
+                    .or_else(|| self.widget_keyboard_owner(id))
+                    .unwrap_or(id)
+            })
+            .filter(|id| self.nodes[id].focusable());
+        self.focus.quiet = self.focus.current.filter(|&id| self.in_title_bar(id));
+        self.input.keyboard_pressed = None;
+        self.press_window_frame();
+    }
+
+    /// A release activates what the press captured when the pointer is still
+    /// over it. Returns whether it did.
+    fn release_pointer(&mut self) -> bool {
+        let mut activated = false;
+        if let Some(id) = self
+            .pointer
+            .captured
+            .take()
+            .filter(|id| self.pointer.hovered == Some(*id) && self.nodes[id].activatable())
+        {
+            activated = self.activate(id);
+            if activated {
+                self.dispatch.pointer_clicks.insert(id);
+            }
+        }
+        activated
+    }
+
+    /// Enter or Space presses the focused control until the key is released.
+    fn press_key(&mut self, key: Key) {
+        if self.input.keyboard_pressed.is_none() {
+            self.input.keyboard_pressed = self
+                .focus
+                .current
+                // A link answers Enter, as one on a page does, and not Space.
+                .filter(|id| {
+                    self.nodes[id].activatable()
+                        && !(key == Key::Space && self.nodes[id].kind == Kind::Link)
+                })
+                .map(|id| (id, key));
+        }
+    }
+
+    /// The release of the key that pressed a control activates it. Returns
+    /// whether it did.
+    fn release_key(&mut self, key: Key) -> bool {
+        let mut activated = false;
+        if let Some((id, pressed_key)) = self.input.keyboard_pressed
+            && pressed_key == key
+        {
+            self.input.keyboard_pressed = None;
+            if self.focus.current == Some(id) {
+                activated = self.activate(id);
+            }
+        }
+        activated
     }
 
     /// The innermost enabled command with that id, wherever the focus is: a
-    /// menu belongs to the window, not to what has the keyboard.
+    /// menu belongs to the window, not to what has the keyboard. A command
+    /// beneath the top modal dialog does not take part.
     fn command_target(&self, wanted: &str) -> Option<NodeId> {
+        let modal = self.top_modal_layer();
         let mut best: Option<(usize, NodeId)> = None;
         for (id, node) in &self.nodes {
             let Control::Command { id: declared, .. } = &node.control else {
                 continue;
             };
-            if !node.enabled || declared != wanted || !self.attached(*id) {
+            if !node.enabled
+                || declared != wanted
+                || !self.attached(*id)
+                || modal.is_some_and(|modal| self.beneath(*id, modal))
+            {
                 continue;
             }
             let depth = self.depth(*id);
@@ -508,8 +755,10 @@ impl Context {
     }
 
     /// The command a shortcut activates. The innermost scope that holds the
-    /// focus wins, so a panel may take a shortcut the window also has.
+    /// focus wins, so a panel may take a shortcut the window also has. A command
+    /// beneath the top modal dialog does not take part.
     fn shortcut_target(&self, shortcut: &Shortcut) -> Option<NodeId> {
+        let modal = self.top_modal_layer();
         let mut best: Option<(usize, NodeId)> = None;
         for (id, node) in &self.nodes {
             let Control::Command {
@@ -525,11 +774,12 @@ impl Context {
                 || binding != shortcut
                 || !(*while_editing || !self.accepts_text())
                 || !self.attached(*id)
+                || modal.is_some_and(|modal| self.beneath(*id, modal))
             {
                 continue;
             }
             let scope = self.scope_of(*id);
-            let inside = match (scope, self.focused) {
+            let inside = match (scope, self.focus.current) {
                 (Some(scope), Some(focused)) => self.within(focused, scope),
                 // A command outside every scope belongs to the window.
                 (None, _) => true,
@@ -550,7 +800,10 @@ impl Context {
     fn wheel(&mut self, delta_x: f32, delta_y: f32) -> bool {
         // The wheel steps a number field only while it has the keyboard
         // and the pointer, so scrolling a page never edits values in passing.
-        if let Some(id) = self.focused.filter(|id| self.hovered == Some(*id))
+        if let Some(id) = self
+            .focus
+            .current
+            .filter(|id| self.pointer.hovered == Some(*id))
             && delta_y != 0.0
             && self.step_number(id, if delta_y < 0.0 { 1.0 } else { -1.0 })
         {
@@ -568,20 +821,24 @@ impl Context {
     /// Scrolls the nearest scrolling ancestor of the focus by a navigation
     /// key. Returns whether anything moved.
     fn scroll_by_key(&mut self, key: Key) -> bool {
-        let mut target = self.focused;
+        let mut target = self.focus.current;
         while let Some(id) = target {
             let node = &self.nodes[&id];
             if node.kind == Kind::Scroll && matches!(key, Key::ArrowLeft | Key::ArrowRight) {
-                let step = if key == Key::ArrowRight { 40.0 } else { -40.0 };
+                let step = if key == Key::ArrowRight {
+                    KEY_SCROLL_STEP
+                } else {
+                    -KEY_SCROLL_STEP
+                };
                 if self.scroll_x_by(id, step) {
                     return true;
                 }
             } else if node.kind == Kind::Scroll {
                 let offset = match key {
-                    Key::ArrowUp => node.scroll.offset - 40.0,
-                    Key::ArrowDown => node.scroll.offset + 40.0,
-                    Key::PageUp => node.scroll.offset - node.bounds.height * 0.9,
-                    Key::PageDown => node.scroll.offset + node.bounds.height * 0.9,
+                    Key::ArrowUp => node.scroll.offset - KEY_SCROLL_STEP,
+                    Key::ArrowDown => node.scroll.offset + KEY_SCROLL_STEP,
+                    Key::PageUp => node.scroll.offset - node.bounds.height * PAGE_FRACTION,
+                    Key::PageDown => node.scroll.offset + node.bounds.height * PAGE_FRACTION,
                     Key::Home => 0.0,
                     Key::End => node.scroll.maximum,
                     _ => unreachable!(),
@@ -595,6 +852,21 @@ impl Context {
         false
     }
 
+    /// Whether `held` is a button, checkbox, switch or radio button that
+    /// answers through a handler.
+    fn holds_handler_button(&self, held: Option<NodeId>) -> bool {
+        held.and_then(|id| self.nodes.get(&id)).is_some_and(|node| {
+            node.handler.is_some()
+                && match (node.kind, &node.control) {
+                    (Kind::Button, _) => true,
+                    (Kind::Widget, Control::Widget(widget)) => {
+                        widget.checked().is_some() || widget.selected().is_some()
+                    }
+                    _ => false,
+                }
+        })
+    }
+
     /// Repaints whatever gained or lost hover, focus, capture or a keyboard
     /// press, and says whether the event changed anything.
     fn interaction_changed(
@@ -602,11 +874,12 @@ impl Context {
         before: EventState,
         after: EventState,
         activated: bool,
+        pressed: bool,
     ) -> bool {
         if before.1 != after.1 {
-            self.cancel_compositions_except(self.focused);
+            self.cancel_compositions_except(self.focus.current);
             self.pending |= Dirty::ACCESSIBILITY;
-            if let Some(id) = self.focused {
+            if let Some(id) = self.focus.current.filter(|_| !pressed) {
                 self.scroll_into_view(id);
             }
         }
@@ -643,1108 +916,4 @@ type EventState = (
 );
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::{Align, ComboBox, DatePicker, Direction, Tab};
-    use crate::{
-        Button, DialogOptions, DockFloat, DockLayout, DockNode, DockOptions, DockPanel, DockTabs,
-        Label, Length, MenuItem, MonospaceMeasurer, PopoverOptions, Style, Toast, Ui,
-    };
-    use alloc::collections::BTreeSet;
-    use glassmere_scene::Size;
-
-    const WINDOW: Size = Size::new(320.0, 260.0);
-
-    fn sized(width: f32, height: f32) -> Style {
-        Style::default()
-            .width(Length::Px(width))
-            .height(Length::Px(height))
-    }
-
-    fn button(ui: &mut Ui<'_>, key: &'static str, style: Style, enabled: bool) {
-        ui.keyed(key, |ui| {
-            ui.button(Button::new(key).enabled(enabled).style(style))
-        });
-    }
-
-    /// Overlapping siblings, nested scroll views, two popovers (one over the
-    /// anchor of the next), a context menu, a floating dock group and, when
-    /// asked, a modal dialog or a dialog that is not modal.
-    fn page(ui: &mut Ui<'_>, dialog: Dialog) {
-        ui.keyed("page", |ui| {
-            ui.column(Style::default().gap(0.0), |ui| {
-                ui.keyed("row", |ui| {
-                    ui.row(Style::default().gap(0.0), |ui| {
-                        button(ui, "a", sized(80.0, 40.0), true);
-                        button(ui, "b", sized(80.0, 40.0).offset(-30.0, 0.0), true);
-                        button(ui, "c", sized(80.0, 40.0).offset(-40.0, 10.0), false);
-                    })
-                });
-                ui.keyed("outer", |ui| {
-                    ui.scroll(sized(260.0, 120.0), |ui| {
-                        ui.keyed("inner", |ui| {
-                            ui.scroll(sized(200.0, 70.0), |ui| {
-                                for key in ["i1", "i2", "i3", "i4"] {
-                                    button(ui, key, sized(180.0, 30.0), true);
-                                }
-                            })
-                        });
-                        ui.keyed("label", |ui| {
-                            ui.label(Label::new("text").style(sized(90.0, 20.0)))
-                        });
-                        for key in ["o1", "o2", "o3"] {
-                            button(ui, key, sized(240.0, 40.0), true);
-                        }
-                    })
-                });
-                ui.keyed("menu", |ui| {
-                    ui.context_menu(
-                        &[MenuItem::new("Copy"), MenuItem::new("Paste")],
-                        sized(120.0, 40.0),
-                        |_: usize| (),
-                        |ui| button(ui, "inside", sized(60.0, 20.0), true),
-                    );
-                });
-                ui.keyed("anchor", |ui| ui.button("Anchor"));
-                ui.keyed("pop", |ui| {
-                    ui.popover(
-                        true,
-                        PopoverOptions::default(),
-                        |_| (),
-                        |ui| {
-                            button(ui, "p1", sized(100.0, 30.0), true);
-                        },
-                    );
-                });
-                ui.keyed("later", |ui| ui.button("Later"));
-                ui.keyed("dock", |ui| {
-                    let layout = DockLayout {
-                        root: Some(DockNode::Tabs(DockTabs {
-                            panels: vec!["main".into()],
-                            active: 0,
-                        })),
-                        floating: vec![DockFloat {
-                            x: 60.0,
-                            y: 20.0,
-                            width: 140.0,
-                            height: 90.0,
-                            tabs: DockTabs {
-                                panels: vec!["tools".into()],
-                                active: 0,
-                            },
-                        }],
-                        windows: Vec::new(),
-                    };
-                    ui.dock(
-                        &layout,
-                        &[
-                            DockPanel::new("main", "Main"),
-                            DockPanel::new("tools", "Tools"),
-                        ],
-                        DockOptions {
-                            style: sized(260.0, 150.0).offset(0.0, 0.0),
-                            ..DockOptions::default()
-                        },
-                        |_| (),
-                        |ui, id| ui.label(id),
-                    );
-                });
-                ui.keyed("pop2", |ui| {
-                    ui.popover(
-                        true,
-                        PopoverOptions::default(),
-                        |_| (),
-                        |ui| {
-                            button(ui, "p2", sized(120.0, 50.0), true);
-                        },
-                    );
-                });
-            })
-        });
-        ui.dialog(
-            "confirm",
-            dialog == Dialog::Modal,
-            DialogOptions::new("Sure?").modal(true),
-            |_| (),
-            |ui| button(ui, "yes", sized(60.0, 24.0), true),
-        );
-        ui.dialog(
-            "note",
-            dialog == Dialog::Plain,
-            DialogOptions::new("Note").modal(false),
-            |_| (),
-            |ui| button(ui, "ok", sized(50.0, 24.0), true),
-        );
-    }
-
-    #[derive(Clone, Copy, PartialEq)]
-    enum Dialog {
-        None,
-        Modal,
-        Plain,
-    }
-
-    /// The node a point is over, found the way a flat list of the whole tree
-    /// is searched from the back: the root, then the popovers, then the
-    /// panels.
-    fn reference(context: &Context, position: Point) -> Option<NodeId> {
-        let mut order = Vec::new();
-        context.order(context.root, &mut order);
-        for popover in context.popovers() {
-            context.order(popover, &mut order);
-        }
-        for panel in context.popup_panels() {
-            context.order(panel, &mut order);
-        }
-        order.into_iter().rev().find(|id| {
-            let node = &context.nodes[id];
-            let dialog_surface = match node.kind {
-                Kind::Dialog => matches!(node.control, Control::Dialog { modal: true, .. }),
-                Kind::Container => node
-                    .parent
-                    .is_some_and(|parent| context.nodes[&parent].kind == Kind::Dialog),
-                _ => false,
-            };
-            (node.takes_pointer()
-                || matches!(
-                    node.kind,
-                    Kind::Popup | Kind::Popover | Kind::DockFloat | Kind::Toast
-                )
-                || dialog_surface)
-                && node.clip.contains(position)
-        })
-    }
-
-    fn grid() -> Vec<Point> {
-        let mut points = vec![
-            Point {
-                x: f32::NAN,
-                y: 10.0,
-            },
-            Point {
-                x: 10.0,
-                y: f32::NAN,
-            },
-            Point {
-                x: f32::INFINITY,
-                y: 0.0,
-            },
-            Point { x: -5.0, y: -5.0 },
-            Point { x: 400.0, y: 300.0 },
-        ];
-        for row in 0..30 {
-            for column in 0..38 {
-                points.push(Point {
-                    x: column as f32 * 9.0 - 6.0,
-                    y: row as f32 * 9.0 - 6.0,
-                });
-            }
-        }
-        points
-    }
-
-    /// The grid, and a point just inside each corner and at the middle of
-    /// every node, so that thin or small nodes are tried too.
-    fn probes(context: &Context) -> Vec<Point> {
-        let mut points = grid();
-        for node in context.nodes.values() {
-            let rect = node.bounds;
-            for (x, y) in [
-                (rect.x + 1.0, rect.y + 1.0),
-                (rect.x + rect.width - 1.0, rect.y + rect.height - 1.0),
-                (rect.x + rect.width / 2.0, rect.y + rect.height / 2.0),
-            ] {
-                points.push(Point { x, y });
-            }
-            let clip = node.clip;
-            for (x, y) in [
-                (clip.x - 0.5, clip.y + clip.height / 2.0),
-                (clip.x, clip.y),
-                (clip.x + clip.width / 2.0, clip.y - 0.5),
-                (clip.x + clip.width / 2.0, clip.y + clip.height + 0.5),
-                (clip.x + clip.width + 0.5, clip.y + clip.height / 2.0),
-                (clip.x + clip.width - 0.25, clip.y + clip.height - 0.25),
-            ] {
-                points.push(Point { x, y });
-            }
-        }
-        points
-    }
-
-    /// Hit tests the probes against the flat search, and returns how many
-    /// different nodes were found and whether one of each of `kinds` was.
-    fn agrees(context: &Context, kinds: &[Kind]) -> usize {
-        let mut found = BTreeSet::new();
-        for position in probes(context) {
-            let hit = context.hit_test(position);
-            assert_eq!(hit, reference(context, position), "at {position:?}");
-            found.insert(hit.map(|id| id.0));
-        }
-        for kind in kinds {
-            assert!(
-                found
-                    .iter()
-                    .flatten()
-                    .any(|id| context.nodes[&NodeId(*id)].kind == *kind),
-                "no point is over a {kind:?}"
-            );
-        }
-        found.len()
-    }
-
-    fn run(context: &mut Context, dialog: Dialog) {
-        context.run(WINDOW, &mut MonospaceMeasurer, |ui| page(ui, dialog));
-    }
-
-    #[test]
-    fn hit_test_finds_what_a_search_of_the_flattened_tree_finds() {
-        let mut context = Context::new();
-        run(&mut context, Dialog::None);
-        let inner = context.find(&["page", "outer", "inner"]).unwrap();
-        let outer = context.find(&["page", "outer"]).unwrap();
-        context.set_scroll(inner, 25.0);
-        context.set_scroll(outer, 40.0);
-        run(&mut context, Dialog::None);
-        context.push_toast(Toast::new("Saved"));
-        run(&mut context, Dialog::None);
-        // Open a menu over the page, so that its panel is searched first.
-        let area = context.find(&["page", "menu"]).unwrap();
-        let area = context.nodes[&area].bounds;
-        context.event(Event::ContextMenu(Point {
-            x: area.x + 10.0,
-            y: area.y + 10.0,
-        }));
-        run(&mut context, Dialog::None);
-        assert!(!context.popup_panels().is_empty());
-        assert_eq!(context.popovers().len(), 2);
-        assert!(agrees(&context, &[Kind::DockFloat, Kind::Toast]) > 12);
-        // A modal dialog stands over all of it.
-        run(&mut context, Dialog::Modal);
-        assert!(agrees(&context, &[Kind::Dialog, Kind::Container]) > 3);
-        // A dialog that is not modal leaves the page under it to the pointer.
-        run(&mut context, Dialog::Plain);
-        assert!(agrees(&context, &[Kind::DockFloat, Kind::Container]) > 12);
-    }
-
-    fn press(context: &mut Context, position: Point) {
-        context.event(Event::PointerMoved(position));
-        context.event(Event::PointerDown);
-        context.event(Event::PointerUp);
-    }
-
-    fn center(context: &Context, path: &[&str]) -> Point {
-        let bounds = context.nodes[&context.find(path).unwrap()].bounds;
-        Point {
-            x: bounds.x + bounds.width / 2.0,
-            y: bounds.y + bounds.height / 2.0,
-        }
-    }
-
-    /// The nodes of `kind` the tree holds.
-    fn counted(context: &Context, kind: Kind) -> usize {
-        context
-            .nodes
-            .values()
-            .filter(|node| node.kind == kind)
-            .count()
-    }
-
-    /// Scroll views of 80 rows, one of them with a scroll view among its
-    /// rows and one with its content wider than the view.
-    fn lists(ui: &mut Ui<'_>, rtl: bool) {
-        let direction = if rtl { Direction::Rtl } else { Direction::Ltr };
-        ui.keyed("lists", |ui| {
-            ui.row(sized(320.0, 260.0).direction(direction), |ui| {
-                ui.keyed("long", |ui| {
-                    ui.scroll(sized(150.0, 240.0), |ui| {
-                        for row in 0..80 {
-                            ui.keyed(format!("r{row}"), |ui| {
-                                ui.row(sized(130.0, 24.0), |ui| {
-                                    button(ui, "a", sized(40.0, 20.0), true);
-                                    button(ui, "b", sized(60.0, 20.0), row % 3 != 0);
-                                })
-                            });
-                        }
-                    })
-                });
-                ui.keyed("nested", |ui| {
-                    ui.scroll(sized(150.0, 160.0), |ui| {
-                        button(ui, "first", sized(120.0, 30.0), true);
-                        ui.keyed("inner", |ui| {
-                            ui.scroll(sized(120.0, 60.0), |ui| {
-                                for row in 0..10 {
-                                    ui.keyed(format!("r{row}"), |ui| {
-                                        ui.button(Button::new("in").style(sized(300.0, 20.0)))
-                                    });
-                                }
-                            })
-                        });
-                        for row in 0..12 {
-                            ui.keyed(format!("r{row}"), |ui| {
-                                ui.button(Button::new("out").style(sized(260.0, 24.0)))
-                            });
-                        }
-                    })
-                });
-            })
-        });
-    }
-
-    #[test]
-    fn hit_test_of_scrolled_lists_finds_what_a_search_of_the_flattened_tree_finds() {
-        for rtl in [false, true] {
-            let mut context = Context::new();
-            let declare = |context: &mut Context| {
-                context.run(WINDOW, &mut MonospaceMeasurer, |ui| lists(ui, rtl));
-            };
-            declare(&mut context);
-            assert!(context.can_prune_at());
-            let long = context.find(&["lists", "long"]).unwrap();
-            let nested = context.find(&["lists", "nested"]).unwrap();
-            let inner = context.find(&["lists", "nested", "inner"]).unwrap();
-            let maximum = context.nodes[&long].scroll.maximum;
-            assert!(maximum > 1000.0);
-            let mut found = 0;
-            for offset in [0.0, 13.0, maximum / 2.0, maximum - 5.0, maximum] {
-                context.set_scroll(long, offset);
-                context.set_scroll(nested, offset / 40.0);
-                context.set_scroll(inner, offset / 100.0);
-                context.set_scroll_x(inner, offset / 20.0);
-                context.set_scroll_x(nested, offset / 30.0);
-                declare(&mut context);
-                found = found.max(agrees(&context, &[Kind::Button]));
-            }
-            assert!(found > 8);
-        }
-    }
-
-    /// A row that lines its children up by baseline, with children whose
-    /// text is of different sizes, in a scroll view and in another such row.
-    fn baselines(ui: &mut Ui<'_>) {
-        let row = |ui: &mut Ui<'_>, height: f32, content: &dyn Fn(&mut Ui<'_>)| {
-            ui.row(
-                sized(300.0, height).align_items(Align::Baseline).gap(4.0),
-                |ui| content(ui),
-            )
-        };
-        ui.keyed("baselines", |ui| {
-            ui.scroll(sized(320.0, 100.0), |ui| {
-                ui.keyed("outer", |ui| {
-                    row(ui, 20.0, &|ui| {
-                        ui.keyed("small", |ui| {
-                            ui.button(Button::new("small").style(Style::default().font_size(10.0)))
-                        });
-                        ui.keyed("large", |ui| {
-                            ui.button(Button::new("large").style(Style::default().font_size(28.0)))
-                        });
-                        ui.keyed("nested", |ui| {
-                            row(ui, 24.0, &|ui| {
-                                ui.keyed("tiny", |ui| {
-                                    ui.button(
-                                        Button::new("tiny").style(Style::default().font_size(8.0)),
-                                    )
-                                });
-                                ui.keyed("big", |ui| {
-                                    ui.button(
-                                        Button::new("big").style(Style::default().font_size(22.0)),
-                                    )
-                                });
-                            })
-                        });
-                    })
-                });
-                for key in ["after", "later", "last"] {
-                    button(ui, key, sized(200.0, 40.0), true);
-                }
-            })
-        });
-    }
-
-    #[test]
-    fn hit_test_finds_a_child_a_baseline_shift_moved_below_its_parent() {
-        let mut context = Context::new();
-        context.run(WINDOW, &mut MonospaceMeasurer, baselines);
-        assert!(context.can_prune_at());
-        let row = context.find(&["baselines", "outer"]).unwrap();
-        for path in [
-            &["baselines", "outer", "small"][..],
-            &["baselines", "outer", "nested", "tiny"][..],
-        ] {
-            let child = context.find(path).unwrap();
-            let parent = context.nodes[&context.nodes[&child].parent.unwrap()].bounds;
-            assert!(
-                context.nodes[&child].bounds.y > parent.y + 0.01,
-                "{path:?} moves down"
-            );
-        }
-        // A point under the row's clip and over the moved child.
-        let small = context.find(&["baselines", "outer", "small"]).unwrap();
-        let (row_clip, clip) = (context.nodes[&row].clip, context.nodes[&small].clip);
-        assert!(clip.y + clip.height > row_clip.y + row_clip.height);
-        let below = Point {
-            x: clip.x + 1.0,
-            y: row_clip.y + row_clip.height + 0.5,
-        };
-        assert_eq!(context.hit_test(below), Some(small));
-        let outer = context.find(&["baselines"]).unwrap();
-        let mut found = 0;
-        for offset in [0.0, 7.0, 31.0] {
-            context.set_scroll(outer, offset);
-            context.run(WINDOW, &mut MonospaceMeasurer, baselines);
-            found = found.max(agrees(&context, &[Kind::Button]));
-        }
-        assert!(found > 3);
-    }
-
-    /// Tabs that do not fit, with a scroll button on one side or both.
-    fn strip(ui: &mut Ui<'_>, rtl: bool) {
-        let direction = if rtl { Direction::Rtl } else { Direction::Ltr };
-        let tabs: Vec<Tab> = (0..14)
-            .map(|n| Tab::new(format!("Tab number {n}")))
-            .collect();
-        ui.keyed("strip", |ui| {
-            ui.column(sized(280.0, 140.0).direction(direction), |ui| {
-                ui.tabs(
-                    3,
-                    &tabs,
-                    |_: usize| (),
-                    |ui, index| {
-                        ui.label(format!("Panel {index}"));
-                    },
-                );
-            })
-        });
-    }
-
-    #[test]
-    fn hit_test_of_overflowing_tab_strips_finds_what_a_search_of_the_flattened_tree_finds() {
-        for rtl in [false, true] {
-            let mut context = Context::new();
-            let declare = |context: &mut Context| {
-                context.run(WINDOW, &mut MonospaceMeasurer, |ui| strip(ui, rtl));
-            };
-            declare(&mut context);
-            assert!(context.can_prune_at());
-            let list = context
-                .nodes
-                .iter()
-                .find(|(_, node)| node.kind == Kind::TabList)
-                .map(|(id, _)| *id)
-                .unwrap();
-            let maximum = context.nodes[&list].scroll.maximum_x;
-            assert!(maximum > 100.0);
-            let mut hidden = BTreeSet::new();
-            for offset in [0.0, 40.0, maximum / 2.0, maximum] {
-                context.set_scroll_x(list, offset);
-                declare(&mut context);
-                for node in context.nodes.values() {
-                    if matches!(node.control, Control::StripScroll { .. }) {
-                        hidden.insert(node.clip.width == 0.0);
-                    }
-                }
-                agrees(&context, &[Kind::Tab]);
-            }
-            assert_eq!(hidden.len(), 2, "scroll buttons both shown and hidden");
-        }
-    }
-
-    /// What `scroll_at_pointer` does, worked out from a flat list: the
-    /// innermost scrollable node under the pointer that can move by `delta`.
-    fn scrolled_by(context: &Context, pointer: Point, delta: f32) -> Option<NodeId> {
-        let mut order = Vec::new();
-        context.order(context.root, &mut order);
-        order.into_iter().rev().find(|id| {
-            let node = &context.nodes[id];
-            matches!(
-                node.kind,
-                Kind::Scroll | Kind::Popup | Kind::Collection | Kind::TextArea | Kind::RichEditor
-            ) && node.clip.contains(pointer)
-                && (node.scroll.offset + delta).clamp(0.0, node.scroll.maximum)
-                    != node.scroll.offset
-        })
-    }
-
-    /// Turns the wheel over `position` and checks that the node `scrolled_by`
-    /// names is the one that moved, and the only one.
-    fn wheel_agrees(context: &mut Context, position: Point, delta: f32) -> Option<NodeId> {
-        context.event(Event::PointerMoved(position));
-        let expected = scrolled_by(context, position, delta);
-        let before: Vec<_> = context
-            .nodes
-            .iter()
-            .map(|(id, node)| (*id, node.scroll.offset))
-            .collect();
-        let changed = context.scroll_at_pointer(delta);
-        assert_eq!(changed, expected.is_some(), "at {position:?}");
-        for (id, offset) in before {
-            let now = context.nodes[&id].scroll.offset;
-            assert_eq!(now != offset, expected == Some(id), "at {position:?}");
-        }
-        expected
-    }
-
-    #[test]
-    fn the_wheel_moves_the_innermost_view_a_search_of_the_flattened_tree_finds() {
-        let mut context = Context::new();
-        context.run(WINDOW, &mut MonospaceMeasurer, |ui| lists(ui, false));
-        assert!(context.can_prune_at());
-        let mut moved = BTreeSet::new();
-        for (step, position) in grid().into_iter().enumerate() {
-            let delta = if step % 5 == 4 { -30.0 } else { 25.0 };
-            moved.extend(wheel_agrees(&mut context, position, delta).map(|id| id.0));
-        }
-        assert!(moved.len() >= 3);
-    }
-
-    /// A popover opened by a button in a list, with a list of its own.
-    fn popover_in_list(ui: &mut Ui<'_>) {
-        ui.keyed("list", |ui| {
-            ui.scroll(sized(300.0, 100.0), |ui| {
-                ui.keyed("anchor", |ui| {
-                    ui.button(Button::new("Anchor").style(sized(100.0, 30.0)))
-                });
-                ui.keyed("popover", |ui| {
-                    ui.popover(
-                        true,
-                        PopoverOptions::default(),
-                        |_| (),
-                        |ui| {
-                            ui.keyed("inner", |ui| {
-                                ui.scroll(sized(100.0, 60.0), |ui| {
-                                    for row in 0..8 {
-                                        ui.keyed(format!("r{row}"), |ui| {
-                                            ui.button(Button::new("row").style(sized(80.0, 24.0)))
-                                        });
-                                    }
-                                })
-                            });
-                        },
-                    );
-                });
-                for key in ["a", "b", "c", "d", "e", "f"] {
-                    button(ui, key, sized(200.0, 40.0), true);
-                }
-            })
-        });
-    }
-
-    #[test]
-    fn hit_test_and_wheel_reach_a_popover_whose_anchor_is_scrolled_out_of_view() {
-        let mut context = Context::new();
-        context.run(WINDOW, &mut MonospaceMeasurer, popover_in_list);
-        assert_eq!(context.popover_count, 1);
-        assert!(!context.can_prune_at());
-        let list = context.find(&["list"]).unwrap();
-        let anchor = context.find(&["list", "anchor"]).unwrap();
-        let inner = context
-            .find(&["list", "anchor", "popover", "inner"])
-            .unwrap();
-        let mut apart = 0;
-        for offset in [0.0, 12.0, 30.0, 33.0, 40.0, 60.0, 120.0] {
-            context.set_scroll(list, offset);
-            context.run(WINDOW, &mut MonospaceMeasurer, popover_in_list);
-            agrees(&context, &[]);
-            let clip = context.nodes[&inner].clip;
-            if context.nodes[&anchor].clip.height == 0.0 && clip.height > 0.0 {
-                let middle = Point {
-                    x: clip.x + clip.width / 2.0,
-                    y: clip.y + clip.height / 2.0,
-                };
-                assert_eq!(wheel_agrees(&mut context, middle, 10.0), Some(inner));
-                apart += 1;
-            }
-        }
-        assert!(apart > 0, "the popover shows with its anchor out of view");
-    }
-
-    /// A popover opened by a button in a list, with tabs that do not fit.
-    fn strip_in_popover(ui: &mut Ui<'_>) {
-        ui.keyed("list", |ui| {
-            ui.scroll(sized(300.0, 100.0), |ui| {
-                ui.keyed("anchor", |ui| {
-                    ui.button(Button::new("Anchor").style(sized(100.0, 30.0)))
-                });
-                ui.keyed("popover", |ui| {
-                    ui.popover(
-                        true,
-                        PopoverOptions::default(),
-                        |_| (),
-                        |ui| {
-                            let tabs: Vec<Tab> = (0..14)
-                                .map(|n| Tab::new(format!("Tab number {n}")))
-                                .collect();
-                            ui.column(sized(200.0, 60.0), |ui| {
-                                ui.tabs(3, &tabs, |_: usize| (), |_, _| ());
-                            });
-                        },
-                    );
-                });
-                for key in ["a", "b", "c", "d", "e", "f"] {
-                    button(ui, key, sized(200.0, 40.0), true);
-                }
-            })
-        });
-    }
-
-    #[test]
-    fn the_wheel_moves_a_tab_strip_in_a_popover_whose_anchor_is_scrolled_out_of_view() {
-        let mut context = Context::new();
-        context.run(WINDOW, &mut MonospaceMeasurer, strip_in_popover);
-        assert_eq!(context.popover_count, 1);
-        assert!(!context.can_prune_at());
-        let list = context.find(&["list"]).unwrap();
-        let anchor = context.find(&["list", "anchor"]).unwrap();
-        let strip = context
-            .nodes
-            .iter()
-            .find(|(_, node)| node.kind == Kind::TabList)
-            .map(|(id, _)| *id)
-            .unwrap();
-        let mut apart = 0;
-        for offset in [0.0, 12.0, 30.0, 33.0, 40.0, 60.0, 120.0] {
-            context.set_scroll(list, offset);
-            context.run(WINDOW, &mut MonospaceMeasurer, strip_in_popover);
-            let clip = context.nodes[&strip].clip;
-            if context.nodes[&anchor].clip.height == 0.0 && clip.height > 0.0 {
-                let position = Point {
-                    x: clip.x + clip.width / 2.0,
-                    y: clip.y + clip.height / 2.0,
-                };
-                context.event(Event::PointerMoved(position));
-                let before = context.nodes[&strip].scroll.offset_x;
-                assert!(context.scroll_strip_at_pointer(20.0), "at {position:?}");
-                assert_ne!(context.nodes[&strip].scroll.offset_x, before);
-                apart += 1;
-            }
-        }
-        assert!(apart > 0, "the strip shows with its anchor out of view");
-    }
-
-    /// Fails to measure wrapped text that reads "BOOM" while armed.
-    struct Failing {
-        armed: bool,
-    }
-
-    impl crate::TextMeasurer for Failing {
-        fn measure_styled(
-            &mut self,
-            text: &str,
-            style: &crate::TextStyle,
-            width: Option<f32>,
-        ) -> Size {
-            assert!(!(self.armed && text == "BOOM" && width.is_some()), "boom");
-            MonospaceMeasurer.measure_styled(text, style, width)
-        }
-
-        fn geometry(
-            &mut self,
-            text: &str,
-            style: &crate::TextStyle,
-            width: Option<f32>,
-        ) -> glassmere_scene::TextGeometry {
-            MonospaceMeasurer.geometry(text, style, width)
-        }
-    }
-
-    #[test]
-    fn hit_test_after_a_frame_unwound_between_reconcile_and_layout_finds_what_it_found() {
-        let group = |panel: &str| {
-            DockNode::Tabs(DockTabs {
-                panels: vec![panel.into()],
-                active: 0,
-            })
-        };
-        let split = |first: DockNode, second: DockNode| DockNode::Split {
-            axis: crate::Axis::Horizontal,
-            fraction: 0.5,
-            first: Box::new(first),
-            second: Box::new(second),
-        };
-        let declare =
-            |context: &mut Context, measurer: &mut Failing, root, wrapped: bool| {
-                let layout = DockLayout {
-                    root: Some(root),
-                    floating: Vec::new(),
-                    windows: Vec::new(),
-                };
-                context.run(WINDOW, measurer, |ui| {
-                    ui.dock(
-                        &layout,
-                        &[
-                            DockPanel::new("main", "Main"),
-                            DockPanel::new("tools", "Tools"),
-                        ],
-                        DockOptions {
-                            style: sized(300.0, 200.0),
-                            ..DockOptions::default()
-                        },
-                        |_| (),
-                        |ui, id| {
-                            ui.keyed(id, |ui| {
-                                ui.column(Style::default(), |ui| {
-                                    button(ui, "b", sized(60.0, 24.0), true);
-                                    if wrapped {
-                                        ui.keyed("t", |ui| {
-                                            ui.label(Label::new("BOOM").style(
-                                                Style::default().wrap(crate::TextWrap::Word),
-                                            ))
-                                        });
-                                    }
-                                })
-                            });
-                        },
-                    );
-                });
-            };
-        let mut context = Context::new();
-        let mut measurer = Failing { armed: false };
-        declare(
-            &mut context,
-            &mut measurer,
-            split(group("main"), group("tools")),
-            false,
-        );
-        assert!(context.can_prune_at());
-        let found = |context: &Context| {
-            grid()
-                .into_iter()
-                .map(|position| context.hit_test(position))
-                .collect::<Vec<_>>()
-        };
-        let before = found(&context);
-        assert!(before.iter().flatten().count() > 20);
-        // The panels swap sides, and the frame unwinds in layout, after
-        // reconcile gave them their new parents.
-        measurer.armed = true;
-        let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            declare(
-                &mut context,
-                &mut measurer,
-                split(group("tools"), group("main")),
-                true,
-            );
-        }));
-        measurer.armed = false;
-        assert!(unwound.is_err());
-        assert!(!context.can_prune_at());
-        assert_eq!(found(&context), before);
-        agrees(&context, &[Kind::Button]);
-        // A frame that completes sets the clips right again.
-        declare(
-            &mut context,
-            &mut measurer,
-            split(group("tools"), group("main")),
-            true,
-        );
-        assert!(context.can_prune_at());
-        agrees(&context, &[Kind::Button]);
-    }
-
-    #[test]
-    fn the_wheel_moves_the_tab_strip_a_search_of_the_flattened_tree_finds() {
-        let mut context = Context::new();
-        context.run(WINDOW, &mut MonospaceMeasurer, |ui| strip(ui, false));
-        assert!(context.can_prune_at());
-        let mut moved = 0;
-        for (step, position) in grid().into_iter().enumerate() {
-            let delta = if step % 4 == 3 { -30.0 } else { 20.0 };
-            context.event(Event::PointerMoved(position));
-            let mut order = Vec::new();
-            context.order(context.root, &mut order);
-            let expected = order.into_iter().rev().find(|id| {
-                let node = &context.nodes[id];
-                node.kind == Kind::TabList
-                    && node.scroll.maximum_x > 0.0
-                    && node.clip.contains(position)
-            });
-            let before = expected.map(|id| context.nodes[&id].scroll.offset_x);
-            let changed = context.scroll_strip_at_pointer(delta);
-            let moves = before.is_some_and(|offset| {
-                let maximum = context.nodes[&expected.unwrap()].scroll.maximum_x;
-                (offset + delta).clamp(0.0, maximum) != offset
-            });
-            assert_eq!(changed, moves, "at {position:?}");
-            moved += usize::from(changed);
-        }
-        assert!(moved > 3);
-    }
-
-    /// A list that holds a combo box, a date picker and a menu, so that a
-    /// popup can be opened over a view that has scrolled it out of sight.
-    fn pickers(ui: &mut Ui<'_>) {
-        ui.keyed("pickers", |ui| {
-            ui.scroll(sized(300.0, 100.0), |ui| {
-                ui.keyed("combo", |ui| {
-                    ui.combo_box(
-                        ComboBox::new("Theme"),
-                        1,
-                        &["Light", "Dark", "Sepia"],
-                        |_| (),
-                    )
-                });
-                ui.keyed("date", |ui| {
-                    ui.date_picker(DatePicker::new("Day"), None, |_| ())
-                });
-                for key in ["a", "b", "c", "d", "e", "f"] {
-                    button(ui, key, sized(200.0, 40.0), true);
-                }
-            })
-        });
-    }
-
-    #[test]
-    fn hit_test_finds_the_rows_of_a_popup_whose_owner_is_scrolled_out_of_view() {
-        let mut context = Context::new();
-        context.run(WINDOW, &mut MonospaceMeasurer, pickers);
-        assert!(context.can_prune_at());
-        let owner = center(&context, &["pickers", "combo"]);
-        press(&mut context, owner);
-        context.run(WINDOW, &mut MonospaceMeasurer, pickers);
-        assert_eq!(counted(&context, Kind::Popup), 1);
-        assert_eq!(context.popup_count, 1);
-        assert!(!context.can_prune_at());
-        let view = context.find(&["pickers"]).unwrap();
-        let maximum = context.nodes[&view].scroll.maximum;
-        let combo = context.find(&["pickers", "combo"]).unwrap();
-        let mut apart = 0;
-        for offset in [0.0, 20.0, 46.0, 60.0, 90.0, maximum] {
-            context.set_scroll(view, offset);
-            context.run(WINDOW, &mut MonospaceMeasurer, pickers);
-            assert_eq!(context.popup_count, 1, "the popup stays open");
-            agrees(&context, &[]);
-            // The popup is over the window, whatever the view clips of its owner.
-            let popup = context.popup_panels()[0];
-            let rows = context.nodes[&popup].children.clone();
-            for row in rows {
-                let clip = context.nodes[&row].clip;
-                if clip.width > 0.0 && clip.height > 0.0 && context.nodes[&combo].clip.height == 0.0
-                {
-                    let middle = Point {
-                        x: clip.x + clip.width / 2.0,
-                        y: clip.y + clip.height / 2.0,
-                    };
-                    let hit = context.hit_test(middle).unwrap();
-                    assert!(context.path_to(hit).contains(&popup));
-                    apart += 1;
-                }
-            }
-        }
-        assert!(apart > 0, "a popup row shows with its owner out of view");
-    }
-
-    #[test]
-    fn hit_test_finds_a_popup_the_context_closed_before_the_next_declaration() {
-        let mut context = Context::new();
-        context.run(WINDOW, &mut MonospaceMeasurer, pickers);
-        let owner = center(&context, &["pickers", "date"]);
-        press(&mut context, owner);
-        context.run(WINDOW, &mut MonospaceMeasurer, pickers);
-        assert_eq!(context.popup_count, 1);
-        agrees(&context, &[]);
-        context.event(Event::KeyDown {
-            key: Key::Escape,
-            shift: false,
-            repeat: false,
-        });
-        // The popup is closed, but its node stays until the next declaration.
-        assert!(context.popup_panels().is_empty());
-        assert_eq!(counted(&context, Kind::Popup), 1);
-        assert!(!context.can_prune_at());
-        agrees(&context, &[]);
-        context.run(WINDOW, &mut MonospaceMeasurer, pickers);
-        assert_eq!(counted(&context, Kind::Popup), 0);
-        assert!(context.can_prune_at());
-        agrees(&context, &[Kind::ComboBox]);
-    }
-
-    #[test]
-    fn the_popup_and_popover_counts_follow_the_nodes_that_come_and_go() {
-        let recount = |context: &Context| {
-            assert_eq!(context.popup_count, counted(context, Kind::Popup));
-            assert_eq!(context.popover_count, counted(context, Kind::Popover));
-            (context.popup_count, context.popover_count)
-        };
-        let page = |ui: &mut Ui<'_>, popover: bool| {
-            pickers(ui);
-            ui.keyed("popover", |ui| {
-                ui.popover(
-                    popover,
-                    PopoverOptions::default(),
-                    |_| (),
-                    |ui| button(ui, "p", sized(60.0, 20.0), true),
-                );
-            });
-        };
-        let mut context = Context::new();
-        context.run(WINDOW, &mut MonospaceMeasurer, |ui| page(ui, false));
-        assert_eq!(recount(&context), (0, 0));
-        let combo = center(&context, &["pickers", "combo"]);
-        press(&mut context, combo);
-        context.run(WINDOW, &mut MonospaceMeasurer, |ui| page(ui, false));
-        assert_eq!(recount(&context), (1, 0));
-        // A popup and a popover at once.
-        context.run(WINDOW, &mut MonospaceMeasurer, |ui| page(ui, true));
-        assert_eq!(recount(&context), (1, 1));
-        // The combo box closes, then the date picker opens in its place.
-        context.event(Event::KeyDown {
-            key: Key::Escape,
-            shift: false,
-            repeat: false,
-        });
-        context.run(WINDOW, &mut MonospaceMeasurer, |ui| page(ui, true));
-        assert_eq!(recount(&context), (0, 1));
-        let date = center(&context, &["pickers", "date"]);
-        press(&mut context, date);
-        context.run(WINDOW, &mut MonospaceMeasurer, |ui| page(ui, false));
-        assert_eq!(recount(&context), (1, 0));
-        // The whole list goes away with its popup.
-        context.run(WINDOW, &mut MonospaceMeasurer, |ui| {
-            ui.keyed("popover", |ui| ui.label("none"))
-        });
-        assert_eq!(recount(&context), (0, 0));
-    }
-
-    #[test]
-    fn hit_test_without_a_frame_or_a_window_or_children_finds_nothing() {
-        let mut context = Context::new();
-        for position in grid() {
-            assert_eq!(context.hit_test(position), reference(&context, position));
-        }
-        for size in [
-            Size::new(0.0, 0.0),
-            Size::new(320.0, 0.0),
-            Size::new(0.0, 100.0),
-        ] {
-            context.run(size, &mut MonospaceMeasurer, |ui| {
-                ui.scroll(sized(100.0, 100.0), |ui| {
-                    button(ui, "a", sized(50.0, 20.0), true)
-                })
-            });
-            agrees(&context, &[]);
-        }
-        context.run(WINDOW, &mut MonospaceMeasurer, |_| ());
-        agrees(&context, &[]);
-        assert!(context.can_prune_at());
-    }
-
-    #[test]
-    fn hit_test_follows_a_dock_whose_panels_move_and_hide() {
-        let tabs = |panels: &[&str], active: usize| {
-            DockNode::Tabs(DockTabs {
-                panels: panels.iter().map(|id| (*id).into()).collect(),
-                active,
-            })
-        };
-        let declare = |context: &mut Context, root: DockNode| {
-            let layout = DockLayout {
-                root: Some(root),
-                floating: Vec::new(),
-                windows: Vec::new(),
-            };
-            context.run(WINDOW, &mut MonospaceMeasurer, |ui| {
-                ui.dock(
-                    &layout,
-                    &[
-                        DockPanel::new("main", "Main"),
-                        DockPanel::new("tools", "Tools"),
-                        DockPanel::new("log", "Log"),
-                    ],
-                    DockOptions {
-                        style: sized(300.0, 200.0),
-                        ..DockOptions::default()
-                    },
-                    |_| (),
-                    |ui, id| {
-                        ui.keyed(id, |ui| {
-                            ui.scroll(sized(120.0, 80.0), |ui| {
-                                for row in 0..8 {
-                                    ui.keyed(format!("r{row}"), |ui| {
-                                        ui.button(Button::new("row").style(sized(100.0, 24.0)))
-                                    });
-                                }
-                            })
-                        })
-                    },
-                );
-            });
-        };
-        let mut context = Context::new();
-        let split = |first: DockNode, second: DockNode| DockNode::Split {
-            axis: crate::Axis::Horizontal,
-            fraction: 0.5,
-            first: Box::new(first),
-            second: Box::new(second),
-        };
-        for root in [
-            tabs(&["main", "tools", "log"], 0),
-            tabs(&["main", "tools", "log"], 2),
-            split(tabs(&["main"], 0), tabs(&["tools", "log"], 0)),
-            split(tabs(&["tools"], 0), tabs(&["log", "main"], 1)),
-            tabs(&["main", "tools", "log"], 1),
-            tabs(&["main", "tools", "log"], 0),
-        ] {
-            declare(&mut context, root);
-            agrees(&context, &[Kind::Button]);
-        }
-    }
-
-    /// How many nodes of each kind the editors' counters should hold.
-    fn recounted(context: &Context) -> (usize, usize) {
-        let count = |kind| {
-            context
-                .nodes
-                .values()
-                .filter(|node| node.kind == kind)
-                .count()
-        };
-        (count(Kind::TextArea), count(Kind::RichEditor))
-    }
-
-    #[test]
-    fn the_editor_counters_follow_the_nodes_that_come_and_go() {
-        use crate::{CodeEditorOptions, RichDocument, RichEditorOptions, TextDocument};
-        let text = TextDocument::from_text("one\ntwo");
-        let notes = RichDocument::new();
-        // Which of two text areas and one rich editor are declared, and
-        // whether a label stands in the first one's place.
-        let declare =
-            |context: &mut Context, first: bool, second: bool, rich: bool, label: bool| {
-                context.run(WINDOW, &mut MonospaceMeasurer, |ui| {
-                    if label {
-                        ui.keyed("first", |ui| ui.label("first"));
-                    }
-                    if first {
-                        ui.keyed("first", |ui| {
-                            ui.text_area(&text, CodeEditorOptions::default(), |_| ())
-                        });
-                    }
-                    if second {
-                        ui.keyed("second", |ui| {
-                            ui.code_editor(&text, CodeEditorOptions::default(), |_| ())
-                        });
-                    }
-                    if rich {
-                        ui.keyed("rich", |ui| {
-                            ui.rich_editor(&notes, RichEditorOptions::default(), |_| ());
-                        });
-                    }
-                });
-                (context.text_area_count, context.rich_editor_count)
-            };
-        let mut context = Context::new();
-        for (first, second, rich, label, expected) in [
-            (false, false, false, false, (0, 0)),
-            (true, false, false, false, (1, 0)),
-            (true, true, true, false, (2, 1)),
-            (true, true, true, false, (2, 1)),
-            (false, true, true, true, (1, 1)),
-            (true, true, false, false, (2, 0)),
-            (false, false, true, false, (0, 1)),
-            (false, false, false, false, (0, 0)),
-        ] {
-            let counts = declare(&mut context, first, second, rich, label);
-            assert_eq!(counts, expected);
-            assert_eq!(counts, recounted(&context));
-        }
-    }
-}
+mod tests;

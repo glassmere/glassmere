@@ -1,7 +1,11 @@
+//! Tooltips, popovers and context menus: when a tooltip is due, where it
+//! goes and what takes it away, and opening and dismissing the other two.
+//! Also the host's clock (`set_now`, `next_wake`) that the delays run on,
+//! and input for tabs, split dividers and sizers.
+
 use super::*;
-use crate::{Axis, Length, Tooltip, TooltipPlacement, panes::TOOLTIP_DELAY};
+use crate::{Length, Tooltip, TooltipPlacement, panes::TOOLTIP_DELAY};
 use alloc::borrow::Cow;
-use alloc::format;
 use alloc::vec::Vec;
 
 /// How soon after a tooltip goes away the next one is shown without its full
@@ -103,8 +107,10 @@ impl Context {
     /// When the context next wants to be run without input, on the `set_now` clock.
     pub fn next_wake(&self) -> Option<Duration> {
         let tooltip = [
-            self.hover_since.map(|dwell| (dwell, Dwell::Pointer)),
-            self.focus_since.map(|dwell| (dwell, Dwell::Focus)),
+            self.overlays
+                .hover_since
+                .map(|dwell| (dwell, Dwell::Pointer)),
+            self.focus.since.map(|dwell| (dwell, Dwell::Focus)),
         ]
         .into_iter()
         .flatten()
@@ -156,6 +162,7 @@ impl Context {
     fn tooltip_due(&self, id: NodeId, since: Duration, by: Dwell) -> Option<Duration> {
         // It is on show already, or the pointer's is.
         if self
+            .overlays
             .tooltip
             .is_some_and(|(owner, shown)| owner == id || shown == Dwell::Pointer)
         {
@@ -163,6 +170,7 @@ impl Context {
         }
         let delay = self.tooltip_for(id, by)?.delay.unwrap_or(TOOLTIP_DELAY);
         let following = self
+            .overlays
             .tooltip_left
             .is_some_and(|left| since <= left + FOLLOW_WINDOW);
         Some(
@@ -181,38 +189,36 @@ impl Context {
         // A press, a scroll and losing the window end every tooltip.
         if matches!(
             event,
-            Event::PointerDown
-                | Event::PointerDownWithShift
-                | Event::FocusLost
-                | Event::Scroll { .. }
+            Event::PointerDown { .. } | Event::FocusLost | Event::Scroll { .. }
         ) {
-            self.hover_since = None;
-            self.focus_since = None;
+            self.overlays.hover_since = None;
+            self.focus.since = None;
             self.hide_tooltip(false);
             return;
         }
         // A key, or the pointer leaving the window, ends the pointer's only.
         if matches!(event, Event::KeyDown { .. } | Event::PointerLeft) {
-            self.hover_since = None;
+            self.overlays.hover_since = None;
             self.hide_pointer_tooltip(false);
             return;
         }
         // Only movement re-arms the dwell; a release over the same widget does not.
-        if !matches!(event, Event::PointerMoved(_)) {
+        if !matches!(event, Event::PointerMoved { .. }) {
             return;
         }
         // Inside an editor the text under the pointer changes as it moves.
-        let editor = self.hovered.is_some_and(|id| {
+        let editor = self.pointer.hovered.is_some_and(|id| {
             self.nodes
                 .get(&id)
                 .is_some_and(|node| node.kind == Kind::TextArea)
         });
-        if editor || self.hover_since.map(|(id, _)| id) != self.hovered {
-            self.hover_since = self.hovered.map(|id| (id, self.now));
+        if editor || self.overlays.hover_since.map(|(id, _)| id) != self.pointer.hovered {
+            self.overlays.hover_since = self.pointer.hovered.map(|id| (id, self.now));
             if editor
                 || self
+                    .overlays
                     .tooltip
-                    .is_some_and(|(owner, _)| Some(owner) != self.hovered)
+                    .is_some_and(|(owner, _)| Some(owner) != self.pointer.hovered)
             {
                 self.hide_pointer_tooltip(true);
             }
@@ -222,9 +228,9 @@ impl Context {
     /// Takes the tooltip off. `left` when it went because its widget was left,
     /// which makes the next tooltip quick.
     fn hide_tooltip(&mut self, left: bool) {
-        if self.tooltip.take().is_some() {
+        if self.overlays.tooltip.take().is_some() {
             if left {
-                self.tooltip_left = Some(self.now);
+                self.overlays.tooltip_left = Some(self.now);
             }
             self.pending |= Dirty::PAINT;
         }
@@ -232,6 +238,7 @@ impl Context {
 
     fn hide_pointer_tooltip(&mut self, left: bool) {
         if self
+            .overlays
             .tooltip
             .is_some_and(|(_, shown)| shown == Dwell::Pointer)
         {
@@ -242,8 +249,12 @@ impl Context {
     /// Focus moved: the tooltip the keyboard brought up, or was about to, was
     /// for the widget that had it.
     pub(super) fn blur_tooltip(&mut self) {
-        self.focus_since = None;
-        if self.tooltip.is_some_and(|(_, shown)| shown == Dwell::Focus) {
+        self.focus.since = None;
+        if self
+            .overlays
+            .tooltip
+            .is_some_and(|(_, shown)| shown == Dwell::Focus)
+        {
             self.hide_tooltip(true);
         }
     }
@@ -261,19 +272,24 @@ impl Context {
             return;
         }
         let acted = self
+            .dispatch
             .queued
             .get(queued..)
-            .is_some_and(|new| new.iter().any(|(id, _)| Some(*id) == self.focused));
+            .is_some_and(|new| new.iter().any(|(id, _)| Some(*id) == self.focus.current));
         if acted {
-            self.focus_since = None;
-            if self.tooltip.is_some_and(|(_, shown)| shown == Dwell::Focus) {
+            self.focus.since = None;
+            if self
+                .overlays
+                .tooltip
+                .is_some_and(|(_, shown)| shown == Dwell::Focus)
+            {
                 self.hide_tooltip(false);
             }
-        } else if self.noted_focus != before
+        } else if self.focus.noted != before
             // Escape leaves what it dismissed, and focus goes back to where it was.
             && matches!(event, Event::KeyDown { key, .. } if *key != Key::Escape)
         {
-            self.focus_since = self.noted_focus.map(|id| (id, self.now));
+            self.focus.since = self.focus.noted.map(|id| (id, self.now));
         }
     }
 
@@ -290,8 +306,12 @@ impl Context {
         ) {
             return false;
         }
-        self.focus_since = None;
-        if self.tooltip.is_none_or(|(_, shown)| shown != Dwell::Focus) {
+        self.focus.since = None;
+        if self
+            .overlays
+            .tooltip
+            .is_none_or(|(_, shown)| shown != Dwell::Focus)
+        {
             return false;
         }
         self.hide_tooltip(false);
@@ -307,11 +327,11 @@ impl Context {
                 .map(|(id, _)| id)
         };
         // The pointer's goes first, and replaces one the keyboard brought up.
-        if let Some(id) = due(self, self.hover_since, Dwell::Pointer) {
-            self.tooltip = Some((id, Dwell::Pointer));
-            self.focus_since = None;
-        } else if let Some(id) = due(self, self.focus_since, Dwell::Focus) {
-            self.tooltip = Some((id, Dwell::Focus));
+        if let Some(id) = due(self, self.overlays.hover_since, Dwell::Pointer) {
+            self.overlays.tooltip = Some((id, Dwell::Pointer));
+            self.focus.since = None;
+        } else if let Some(id) = due(self, self.focus.since, Dwell::Focus) {
+            self.overlays.tooltip = Some((id, Dwell::Focus));
         } else {
             return;
         }
@@ -320,11 +340,11 @@ impl Context {
 
     /// Paints the visible tooltip after all content and overlays.
     pub(super) fn paint_tooltip(&mut self, scene: &mut Scene, measurer: &mut impl TextMeasurer) {
-        let Some((owner, by)) = self.tooltip else {
+        let Some((owner, by)) = self.overlays.tooltip else {
             return;
         };
         let Some(node) = self.nodes.get(&owner) else {
-            self.tooltip = None;
+            self.overlays.tooltip = None;
             return;
         };
         let (anchor, rtl, in_editor) = (
@@ -345,7 +365,7 @@ impl Context {
             font_size: custom.and_then(|style| style.font_size).unwrap_or(13.0),
             family: custom
                 .and_then(|style| style.font_family.clone())
-                .unwrap_or_else(|| self.theme.font_family.clone()),
+                .unwrap_or_else(|| self.config.theme.font_family.clone()),
             weight: custom.and_then(|style| style.font_weight).unwrap_or(400),
             italic: custom.and_then(|style| style.italic).unwrap_or(false),
             wrap: TextWrap::Word,
@@ -363,7 +383,7 @@ impl Context {
         );
         // Editor messages belong to a spot in the text, not to the whole
         // editor, unless a placement was asked for.
-        let pointer = self.pointer.filter(|_| {
+        let pointer = self.pointer.position.filter(|_| {
             by == Dwell::Pointer && in_editor && tooltip.placement == TooltipPlacement::Auto
         });
         let rect = match pointer {
@@ -382,14 +402,7 @@ impl Context {
             }
             None => place_tooltip(tooltip.placement, rtl, anchor, size, window),
         };
-        self.painted_overlay(rect);
-        scene.primitives.push(Primitive::Quad {
-            rect,
-            color: custom
-                .and_then(|style| style.background)
-                .unwrap_or(self.theme.popup),
-            radius,
-        });
+        self.paint_tooltip_bubble(scene, rect, radius, custom);
         scene.primitives.push(Primitive::StyledText {
             rect: Rect {
                 x: rect.x + padding,
@@ -401,7 +414,65 @@ impl Context {
             style,
             color: custom
                 .and_then(|style| style.foreground)
-                .unwrap_or(self.theme.text),
+                .unwrap_or(self.config.theme.text),
+        });
+    }
+
+    /// Paints the shadow, the rim and the fill of a tooltip at `rect`. Its text
+    /// goes over them.
+    fn paint_tooltip_bubble(
+        &mut self,
+        scene: &mut Scene,
+        rect: Rect,
+        radius: f32,
+        custom: Option<&Style>,
+    ) {
+        let shadow = custom
+            .and_then(|style| style.shadow.as_deref().copied())
+            .unwrap_or_else(|| self.config.theme.tooltip_shadow());
+        self.painted_overlay(super::paint::grown(
+            rect,
+            super::paint::shadow_reach(&shadow),
+        ));
+        if !shadow.inset && shadow.color.3 > 0 {
+            scene.primitives.push(Primitive::Shadow {
+                rect,
+                radius,
+                color: shadow.color,
+                blur: shadow.blur,
+                spread: shadow.spread,
+                offset: Point {
+                    x: shadow.offset.0,
+                    y: shadow.offset.1,
+                },
+                inset: false,
+            });
+        }
+        // An edge, so that a tooltip reads apart from a surface of its
+        // colour: a rim just outside the bubble, which stays the quad drawn
+        // right under the text.
+        let border = custom.map_or(0.0, |style| style.border);
+        let (width, edge) = if border > 0.0 {
+            (
+                border,
+                custom
+                    .and_then(|style| style.border_color)
+                    .unwrap_or(self.config.theme.track),
+            )
+        } else {
+            (1.0, self.config.theme.popup_border)
+        };
+        scene.primitives.push(Primitive::Quad {
+            rect: super::paint::grown(rect, width),
+            color: edge,
+            radius: radius + width,
+        });
+        scene.primitives.push(Primitive::Quad {
+            rect,
+            color: custom
+                .and_then(|style| style.background)
+                .unwrap_or(self.config.theme.popup),
+            radius,
         });
     }
 
@@ -409,138 +480,13 @@ impl Context {
     pub(super) fn popovers(&self) -> Vec<NodeId> {
         // Asked on every paint and every hit test, and there are usually
         // none: the tree is walked only when there is one to find.
-        if self.popover_count == 0 {
+        if self.census.popover_count == 0 {
             return Vec::new();
         }
         let mut order = Vec::new();
         self.order(self.root, &mut order);
         order.retain(|id| self.nodes[id].kind == Kind::Popover);
         order
-    }
-
-    fn sibling_tabs(&self, tab: NodeId) -> Vec<NodeId> {
-        let Some(strip) = self.nodes[&tab].parent else {
-            return Vec::new();
-        };
-        self.nodes[&strip]
-            .children
-            .iter()
-            .copied()
-            .filter(|id| self.nodes[id].kind == Kind::Tab && self.nodes[id].enabled)
-            .collect()
-    }
-
-    /// Selects a tab: queues the choice on the tabs owner and moves focus to it.
-    pub(super) fn select_tab(&mut self, tab: NodeId) -> bool {
-        let Some(node) = self.nodes.get(&tab).filter(|node| node.enabled) else {
-            return false;
-        };
-        let Control::Tab { index, .. } = node.control else {
-            return false;
-        };
-        let Some(owner) = node.parent.and_then(|strip| self.nodes[&strip].parent) else {
-            return false;
-        };
-        self.queue_update(owner, ControlUpdate::Choice(index));
-        self.focus_control(tab);
-        self.pending |= Dirty::ACCESSIBILITY;
-        true
-    }
-
-    pub(super) fn tab_key(&mut self, tab: NodeId, key: Key) -> Option<bool> {
-        let siblings = self.sibling_tabs(tab);
-        let current = siblings.iter().position(|id| *id == tab)?;
-        // In a right-to-left strip the next tab is on the left.
-        let key = match key {
-            Key::ArrowLeft if self.nodes[&tab].resolved.rtl() => Key::ArrowRight,
-            Key::ArrowRight if self.nodes[&tab].resolved.rtl() => Key::ArrowLeft,
-            other => other,
-        };
-        let target = match key {
-            Key::ArrowLeft | Key::ArrowUp => {
-                siblings[(current + siblings.len() - 1) % siblings.len()]
-            }
-            Key::ArrowRight | Key::ArrowDown => siblings[(current + 1) % siblings.len()],
-            Key::Home => siblings[0],
-            Key::End => siblings[siblings.len() - 1],
-            Key::Delete => {
-                let Control::Tab {
-                    index,
-                    closable: true,
-                    ..
-                } = self.nodes[&tab].control
-                else {
-                    return Some(false);
-                };
-                let strip = self.nodes[&tab].parent?;
-                let close = self.nodes[&strip]
-                    .children_by_key
-                    .get(&WidgetKey::Named(format!("$close-{index}")))
-                    .copied()?;
-                self.queue_click(close);
-                self.invalidate_paint(close);
-                return Some(true);
-            }
-            _ => return None,
-        };
-        if target == tab {
-            return Some(false);
-        }
-        Some(self.select_tab(target))
-    }
-
-    /// Sets a split's fraction from its divider, clamped by the pane minimums.
-    pub(super) fn set_fraction(&mut self, divider: NodeId, fraction: f32) -> bool {
-        let Some(node) = self.nodes.get(&divider).filter(|node| node.enabled) else {
-            return false;
-        };
-        let Control::Divider {
-            axis,
-            fraction: current,
-            min_first,
-            min_second,
-        } = node.control
-        else {
-            return false;
-        };
-        let Some(owner) = node.parent else {
-            return false;
-        };
-        let split = self.nodes[&owner].bounds;
-        let extent = match axis {
-            Axis::Horizontal => split.width,
-            Axis::Vertical => split.height,
-        } - node.bounds.width.min(node.bounds.height);
-        let (low, high) = if extent > 0.0 {
-            (
-                (min_first / extent).min(1.0),
-                (1.0 - min_second / extent).max(0.0),
-            )
-        } else {
-            (0.0, 1.0)
-        };
-        let fraction = if fraction.is_finite() {
-            fraction
-        } else {
-            current
-        };
-        let next = if low <= high {
-            fraction.clamp(low, high)
-        } else {
-            0.5
-        };
-        if (next - current).abs() < f32::EPSILON {
-            return false;
-        }
-        if let Control::Divider { fraction, .. } =
-            &mut self.nodes.get_mut(&divider).unwrap().control
-        {
-            *fraction = next;
-        }
-        self.queue_update(owner, ControlUpdate::Number(f64::from(next)));
-        self.pending |= Dirty::ACCESSIBILITY;
-        self.invalidate_paint(divider);
-        true
     }
 
     /// Asks the declaration for a new size; the widget that owns the sizer applies it.
@@ -565,64 +511,17 @@ impl Context {
         true
     }
 
-    pub(super) fn divider_pointer(&mut self, divider: NodeId, position: Point) -> bool {
-        let node = &self.nodes[&divider];
-        if let Control::Sizer { size, .. } = node.control {
-            // The handle sits on the edge it moves, so the distance from its
-            // middle to the pointer is how much the size is off.
-            let off = position.x - (node.bounds.x + node.bounds.width / 2.0);
-            let off = if node.resolved.rtl() { -off } else { off };
-            return self.set_size(divider, size + off);
-        }
-        let Control::Divider { axis, .. } = node.control else {
+    /// Follows the pointer that a press on a column sizer captured.
+    pub(super) fn sizer_pointer(&mut self, sizer: NodeId, position: Point) -> bool {
+        let node = &self.nodes[&sizer];
+        let Control::Sizer { size, .. } = node.control else {
             return false;
         };
-        let Some(owner) = node.parent else {
-            return false;
-        };
-        let split = self.nodes[&owner].bounds;
-        let thickness = node.bounds.width.min(node.bounds.height);
-        let (offset, extent) = match axis {
-            // The first pane of a right-to-left split is on the right.
-            Axis::Horizontal if node.resolved.rtl() => {
-                (split.x + split.width - position.x, split.width)
-            }
-            Axis::Horizontal => (position.x - split.x, split.width),
-            Axis::Vertical => (position.y - split.y, split.height),
-        };
-        let usable = (extent - thickness).max(1.0);
-        self.set_fraction(divider, (offset - thickness / 2.0) / usable)
-    }
-
-    pub(super) fn divider_key(&mut self, divider: NodeId, key: Key) -> Option<bool> {
-        let node = &self.nodes[&divider];
-        let Control::Divider { axis, fraction, .. } = node.control else {
-            return None;
-        };
-        let owner = node.parent?;
-        let split = self.nodes[&owner].bounds;
-        let extent = match axis {
-            Axis::Horizontal => split.width,
-            Axis::Vertical => split.height,
-        }
-        .max(1.0);
-        let step = 10.0 / extent;
-        // Arrows move the divider the way they point.
-        let step = if axis == Axis::Horizontal && node.resolved.rtl() {
-            -step
-        } else {
-            step
-        };
-        let next = match (axis, key) {
-            (Axis::Horizontal, Key::ArrowLeft) | (Axis::Vertical, Key::ArrowUp) => fraction - step,
-            (Axis::Horizontal, Key::ArrowRight) | (Axis::Vertical, Key::ArrowDown) => {
-                fraction + step
-            }
-            (_, Key::Home) => 0.0,
-            (_, Key::End) => 1.0,
-            _ => return None,
-        };
-        Some(self.set_fraction(divider, next))
+        // The handle sits on the edge it moves, so the distance from its
+        // middle to the pointer is how much the size is off.
+        let off = position.x - (node.bounds.x + node.bounds.width / 2.0);
+        let off = if node.resolved.rtl() { -off } else { off };
+        self.set_size(sizer, size + off)
     }
 
     /// Opens the context menu of the deepest enabled area containing `point`.
@@ -630,13 +529,8 @@ impl Context {
         if let Some(opened) = self.open_strip_menu_at(point) {
             return opened;
         }
-        let mut order = Vec::new();
-        self.order(self.root, &mut order);
-        let Some(owner) = order.into_iter().rev().find(|id| {
-            let node = &self.nodes[id];
-            matches!(node.control, Control::ContextMenu { .. })
-                && node.enabled
-                && node.clip.contains(point)
+        let Some(owner) = self.node_at(point, |node| {
+            matches!(node.control, Control::ContextMenu { .. }) && node.enabled
         }) else {
             return false;
         };
@@ -645,7 +539,7 @@ impl Context {
 
     /// Opens the context menu around the focused node from the keyboard.
     pub(super) fn open_context_menu_for_focus(&mut self) -> bool {
-        let Some(focused) = self.focused else {
+        let Some(focused) = self.focus.current else {
             return false;
         };
         if let Some(menu) = self.strip_menu(focused) {
@@ -678,12 +572,13 @@ impl Context {
 
     /// Focuses the first control of popovers created by this declaration.
     pub(super) fn focus_new_popovers(&mut self) {
-        for popover in core::mem::take(&mut self.new_popovers) {
+        for popover in core::mem::take(&mut self.overlays.new_popovers) {
             if !self.nodes.contains_key(&popover) {
                 continue;
             }
             let inside = self
-                .focused
+                .focus
+                .current
                 .is_some_and(|focused| self.within(focused, popover));
             if inside {
                 continue;
@@ -714,7 +609,7 @@ impl Context {
 
     /// The popover around the focus, for Escape.
     pub(super) fn focused_popover(&self) -> Option<NodeId> {
-        let mut next = self.focused;
+        let mut next = self.focus.current;
         while let Some(id) = next {
             let node = self.nodes.get(&id)?;
             if node.kind == Kind::Popover {

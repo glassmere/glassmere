@@ -1,10 +1,9 @@
 [workspace]
 resolver = "2"
-# Built for a bare-metal target, with its own lock file.
-exclude = ["examples/embedded-firmware"]
 members = [
     "crates/glassmere",
     "crates/glassmere-core",
+    "crates/glassmere-widgets",
     "crates/glassmere-scene",
     "crates/glassmere-text",
     "crates/glassmere-render-wgpu",
@@ -27,60 +26,94 @@ members = [
     "examples",
     # A widget built the way a third party would build one.
     "examples/dial-widget",
+    # The programs the guide in `book/` includes.
+    "book/snippets",
 ]
 
 [workspace.package]
-version = "0.1.9"
+version = "0.2.0"
 edition = "2024"
-rust-version = "1.90"
+rust-version = "1.92"
 license = "Apache-2.0"
 readme = "README.md"
 repository = "https://github.com/glassmere/glassmere"
+homepage = "https://github.com/glassmere/glassmere"
 
 [workspace.dependencies]
 # `default-features = false` lets the two kernel crates build without `std`; each member asks for it.
-glassmere = { path = "crates/glassmere", version = "0.1.9", default-features = false }
-glassmere-core = { path = "crates/glassmere-core", version = "0.1.9", default-features = false }
-glassmere-scene = { path = "crates/glassmere-scene", version = "0.1.9", default-features = false }
-glassmere-text = { path = "crates/glassmere-text", version = "0.1.9" }
-glassmere-render-cpu = { path = "crates/glassmere-render-cpu", version = "0.1.9" }
-glassmere-embedded = { path = "crates/glassmere-embedded", version = "0.1.9" }
-glassmere-render-wgpu = { path = "crates/glassmere-render-wgpu", version = "0.1.9" }
-glassmere-winit = { path = "crates/glassmere-winit", version = "0.1.9" }
-glassmere-testing = { path = "crates/glassmere-testing", version = "0.1.9" }
-glassmere-devtools = { path = "crates/glassmere-devtools", version = "0.1.9" }
-glassmere-syntax = { path = "crates/glassmere-syntax", version = "0.1.9" }
-glassmere-image = { path = "crates/glassmere-image", version = "0.1.9" }
-glassmere-derive = { path = "crates/glassmere-derive", version = "0.1.9" }
-glassmere-fluent = { path = "crates/glassmere-fluent", version = "0.1.9" }
-glassmere-icu = { path = "crates/glassmere-icu", version = "0.1.9" }
-glassmere-win32 = { path = "crates/glassmere-win32", version = "0.1.9" }
-glassmere-markup = { path = "crates/glassmere-markup", version = "0.1.9" }
+glassmere = { path = "crates/glassmere", version = "0.2.0", default-features = false }
+glassmere-core = { path = "crates/glassmere-core", version = "0.2.0", default-features = false }
+glassmere-widgets = { path = "crates/glassmere-widgets", version = "0.2.0", default-features = false }
+glassmere-scene = { path = "crates/glassmere-scene", version = "0.2.0", default-features = false }
+glassmere-text = { path = "crates/glassmere-text", version = "0.2.0" }
+glassmere-render-cpu = { path = "crates/glassmere-render-cpu", version = "0.2.0" }
+glassmere-embedded = { path = "crates/glassmere-embedded", version = "0.2.0" }
+glassmere-render-wgpu = { path = "crates/glassmere-render-wgpu", version = "0.2.0" }
+glassmere-winit = { path = "crates/glassmere-winit", version = "0.2.0" }
+glassmere-testing = { path = "crates/glassmere-testing", version = "0.2.0" }
+glassmere-devtools = { path = "crates/glassmere-devtools", version = "0.2.0" }
+glassmere-syntax = { path = "crates/glassmere-syntax", version = "0.2.0" }
+glassmere-image = { path = "crates/glassmere-image", version = "0.2.0" }
+glassmere-derive = { path = "crates/glassmere-derive", version = "0.2.0" }
+glassmere-fluent = { path = "crates/glassmere-fluent", version = "0.2.0" }
+glassmere-icu = { path = "crates/glassmere-icu", version = "0.2.0" }
+glassmere-win32 = { path = "crates/glassmere-win32", version = "0.2.0" }
+glassmere-markup = { path = "crates/glassmere-markup", version = "0.2.0" }
 bitflags = "2.13"
 hashbrown = { version = "0.17", default-features = false, features = ["default-hasher"] }
 libm = "0.2"
-ropey = "1.6"
+# Without `unicode_lines` (and `cr_lines`) the rope counts only `\n` as a line break,
+# which is the one `TextDocument` defines; `simd` is kept for speed.
+ropey = { version = "1.6", default-features = false, features = ["simd"] }
 serde = { version = "1.0.229", default-features = false, features = ["derive", "alloc"] }
 tracing = { version = "0.1.44", default-features = false }
-taffy = { version = "0.10.1", default-features = false, features = ["taffy_tree", "flexbox", "grid"] }
-wgpu = "29.0.4"
+taffy = { version = "0.16", default-features = false, features = ["taffy_tree", "flexbox", "grid"] }
+wgpu = "30"
 winit = "0.30.13"
 # The version glyphon uses, so that both share one font system type.
-cosmic-text = "0.18"
-glyphon = "0.11.0"
+cosmic-text = "0.19"
+glyphon = "0.12.0"
 bytemuck = { version = "1.25", features = ["derive"] }
-pollster = "0.4"
-accesskit = "0.24.1"
-accesskit_winit = "0.32.2"
+pollster = "1.0"
+accesskit = "0.25"
+accesskit_winit = "0.34"
 unicode-segmentation = "1.13"
-arboard = { version = "3.6.1", default-features = false }
+arboard = { version = "3.7", default-features = false }
 sys-locale = "0.3.2"
+# `muda` and `tray-icon` without the GTK 3 and libappindicator defaults; see glassmere-winit.
+muda = { version = "0.22", default-features = false }
+tray-icon = { version = "0.27", default-features = false }
+# The macro crates of glassmere-derive and of the API snapshot test: each asks for its own features.
+syn = { version = "3.0", default-features = false }
+quote = { version = "1.0", default-features = false }
+proc-macro2 = { version = "1.0", default-features = false }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
 
+# Copied by hand into the tables of glassmere-win32 and glassmere-allocations.
 [workspace.lints.clippy]
 all = "warn"
+must_use_candidate = "warn"
+return_self_not_must_use = "warn"
+let_underscore_must_use = "warn"
+print_stdout = "warn"
+print_stderr = "warn"
+missing_errors_doc = "warn"
+missing_panics_doc = "warn"
+allow_attributes_without_reason = "warn"
+semicolon_if_nothing_returned = "warn"
+default_trait_access = "warn"
+explicit_iter_loop = "warn"
+map_unwrap_or = "warn"
+redundant_closure_for_method_calls = "warn"
+cast_lossless = "warn"
+assigning_clones = "warn"
+elidable_lifetime_names = "warn"
+doc_markdown = "warn"
+items_after_statements = "warn"
+if_not_else = "warn"
+too_many_lines = "warn"
 
 [profile.dev]
 debug = 1

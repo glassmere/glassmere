@@ -1,7 +1,11 @@
+//! Declares the toast stack. The context declares it after the
+//! application's view; what the toast buttons did goes back in a
+//! `ToastOutbox`, which the context applies after the declaration.
+
 use super::*;
 #[cfg(feature = "std")]
 use crate::ToastSender;
-use crate::{Align, Effect, Length, Toast, ToastId, ToastKind, Transition};
+use crate::{Align, Effect, Length, Theme, Toast, ToastId, ToastKind, Transition};
 use alloc::format;
 use alloc::vec::Vec;
 use glassmere_scene::{Color, TextWrap};
@@ -14,20 +18,21 @@ pub(crate) struct ToastOutbox {
     pub closed: Vec<(ToastId, bool)>,
 }
 
-// Fixed colours: the theme has no toast tokens.
-fn accent(kind: ToastKind, info: Color) -> Color {
+/// The colour of the mark beside a toast's text, from the theme's tokens.
+fn accent(kind: ToastKind, theme: &Theme) -> Color {
     match kind {
-        ToastKind::Info => info,
-        ToastKind::Success => Color::rgb(52, 199, 123),
-        ToastKind::Warning => Color::rgb(245, 166, 35),
-        ToastKind::Error => Color::rgb(235, 87, 87),
+        ToastKind::Info => theme.accent,
+        ToastKind::Success => theme.success,
+        ToastKind::Warning => theme.warning,
+        ToastKind::Error => theme.danger,
     }
 }
 
-impl<'a, M: 'static> Ui<'a, M> {
+impl<M: 'static> Ui<'_, M> {
     /// For raising toasts in this window from other threads.
     #[cfg(feature = "std")]
     #[track_caller]
+    #[must_use]
     pub fn toast_sender(&self) -> ToastSender {
         self.context.toast_sender()
     }
@@ -44,7 +49,7 @@ impl<'a, M: 'static> Ui<'a, M> {
         if toasts.is_empty() {
             return;
         }
-        let theme = self.context.theme().clone();
+        let theme = self.context.theme();
         let stack = Style {
             gap: 8.0,
             align_items: Align::End,
@@ -60,9 +65,9 @@ impl<'a, M: 'static> Ui<'a, M> {
                     radius: 10.0,
                     align_items: Align::Center,
                     background: Some(theme.popup),
-                    enter: Some(Effect::slide(0.0, 16.0, 180)),
-                    exit: Some(Effect::fade(160)),
-                    layout_transition: Some(Transition::new(160)),
+                    enter: Some(Box::new(Effect::slide(0.0, 16.0, 180))),
+                    exit: Some(Box::new(Effect::fade(160))),
+                    layout_transition: Some(Box::new(Transition::new(160))),
                     ..Style::default()
                 };
                 ui.group(
@@ -76,7 +81,7 @@ impl<'a, M: 'static> Ui<'a, M> {
                                 width: Length::Px(4.0),
                                 align_self: Some(Align::Stretch),
                                 radius: 2.0,
-                                background: Some(accent(toast.kind, theme.accent)),
+                                background: Some(accent(toast.kind, theme)),
                                 ..Style::default()
                             },
                             |_| {},

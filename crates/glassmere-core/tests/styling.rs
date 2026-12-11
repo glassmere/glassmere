@@ -1,11 +1,12 @@
 mod support;
 
 use glassmere_core::{
-    Action, Context, Event, FontFamily, FrameStats, Length, MonospaceMeasurer, Paint, Style,
-    StyleSheet, StyleSheetError, TextWrap, Theme, Track, Ui, WindowId, WindowRequest,
+    Action, Context, Event, FontFamily, FrameStats, Length, Modifiers, MonospaceMeasurer, Paint,
+    Style, StyleSheet, TextWrap, Theme, Track, Ui, WindowId, WindowRequest,
 };
 use glassmere_core::{Button, Label};
 use glassmere_scene::{Color, Point, Primitive, Size};
+use glassmere_widgets::UiWidgets;
 use support::Driven;
 
 fn frame(context: &mut Context, view: impl FnOnce(&mut Ui<'_>)) -> FrameStats {
@@ -19,6 +20,23 @@ fn quads(context: &Context) -> Vec<Color> {
         .iter()
         .filter_map(|primitive| match primitive {
             Primitive::Quad { color, .. } => Some(*color),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The colours of quads and of stroked paths: a focus ring is either.
+fn rings(context: &Context) -> Vec<Color> {
+    context
+        .scene()
+        .primitives
+        .iter()
+        .filter_map(|primitive| match primitive {
+            Primitive::Quad { color, .. } => Some(*color),
+            Primitive::Path {
+                stroke: Some(stroke),
+                ..
+            } => Some(stroke.color),
             _ => None,
         })
         .collect()
@@ -52,15 +70,15 @@ fn page(ui: &mut Ui<'_>, size: Option<f32>, family: Option<FontFamily>) {
                         font_size: Some(30.0),
                         foreground: Some(Color::rgb(10, 200, 10)),
                         ..Style::default()
-                    }))
+                    }));
                 });
                 ui.keyed("nested", |ui| {
                     ui.row(Style::default(), |ui| {
                         ui.keyed("deep", |ui| ui.label("deep"));
-                    })
+                    });
                 });
             },
-        )
+        );
     });
 }
 
@@ -96,7 +114,7 @@ fn text_properties_inherit_from_ancestors_then_the_theme() {
     assert_eq!(details(&context, &["page", "overrides"]).font_size, 30.0);
     // A family change is a text change too.
     let stats = frame(&mut context, |ui| {
-        page(ui, Some(24.0), Some(FontFamily::Monospace))
+        page(ui, Some(24.0), Some(FontFamily::Monospace));
     });
     assert!(stats.text_measures >= 2);
     assert_eq!(
@@ -105,7 +123,7 @@ fn text_properties_inherit_from_ancestors_then_the_theme() {
     );
     // Unchanged declaration: no work.
     let stats = frame(&mut context, |ui| {
-        page(ui, Some(24.0), Some(FontFamily::Monospace))
+        page(ui, Some(24.0), Some(FontFamily::Monospace));
     });
     assert_eq!((stats.text_measures, stats.layout_passes), (0, 0));
     assert!(!stats.scene_rebuilt);
@@ -122,7 +140,7 @@ fn theme_switch_repaints_without_layout_and_controls_follow_tokens() {
                 ui.enabled(false, |ui| {
                     ui.keyed("off", |ui| ui.button("Off"));
                 });
-            })
+            });
         });
     };
     frame(&mut context, view);
@@ -144,7 +162,7 @@ fn theme_switch_repaints_without_layout_and_controls_follow_tokens() {
     // Hover and focus use the theme's state tokens.
     let save = context.find(&["page", "save"]).unwrap();
     let bounds = context.node(save).unwrap().bounds;
-    context.event(Event::PointerMoved(Point {
+    context.event(Event::pointer_moved(Point {
         x: bounds.x + 2.0,
         y: bounds.y + 2.0,
     }));
@@ -152,7 +170,7 @@ fn theme_switch_repaints_without_layout_and_controls_follow_tokens() {
     assert!(quads(&context).contains(&light.control_hover));
     context.action(save, Action::Focus);
     frame(&mut context, view);
-    assert!(quads(&context).contains(&light.focus));
+    assert!(rings(&context).contains(&light.focus));
     // A theme with a different font size relayouts once.
     context.set_theme(Theme {
         font_size: 20.0,
@@ -195,7 +213,7 @@ fn state_overrides_apply_per_interaction_state_and_stay_repaint_only() {
                 ui.keyed("stop", |ui| {
                     ui.button(Button::new("Stop").enabled(false).style(style))
                 });
-            })
+            });
         });
     };
     frame(&mut context, view);
@@ -207,19 +225,32 @@ fn state_overrides_apply_per_interaction_state_and_stay_repaint_only() {
         x: bounds.x + 3.0,
         y: bounds.y + 3.0,
     };
-    context.event(Event::PointerMoved(inside));
+    context.event(Event::pointer_moved(inside));
     let stats = frame(&mut context, view);
     assert_eq!(stats.layout_passes, 0);
     assert!(quads(&context).contains(&hover));
-    context.event(Event::PointerDown);
+    context.event(Event::pointer_down());
     frame(&mut context, view);
     assert!(quads(&context).contains(&pressed));
     assert!(!quads(&context).contains(&hover), "pressed wins over hover");
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_up());
     frame(&mut context, view);
     // The click focused the button: focused text color and radius override.
     assert!(text_colors(&context).contains(&focused));
-    assert!(quads(&context).contains(&Theme::dark().focus));
+    assert!(
+        !rings(&context).contains(&Theme::dark().focus),
+        "a click does not draw the ring"
+    );
+    context.event(Event::KeyDown {
+        key: glassmere_core::Key::Tab,
+        modifiers: Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        },
+        repeat: false,
+    });
+    frame(&mut context, view);
+    assert!(rings(&context).contains(&Theme::dark().focus));
     context.event(Event::PointerLeft);
     frame(&mut context, view);
     assert!(!quads(&context).contains(&hover));
@@ -279,12 +310,10 @@ fn stylesheets_parse_themes_tokens_classes_and_report_errors_with_lines() {
     assert_eq!(sheet.classes().count(), 2);
 
     let error = |text: &str| StyleSheet::parse(text).unwrap_err();
+    let unknown = error("theme dark\ntoken nope #ffffff");
     assert_eq!(
-        error("theme dark\ntoken nope #ffffff"),
-        StyleSheetError {
-            line: 2,
-            message: "unknown token `nope`".into()
-        }
+        (unknown.line, unknown.message.as_str()),
+        (2, "unknown token `nope`")
     );
     // Tokens without a base theme overlay whichever theme is active.
     let overlay = StyleSheet::parse("token accent #ff00ff").unwrap();
@@ -350,7 +379,7 @@ fn installed_classes_style_widgets_and_unknown_classes_warn_once() {
                 ui.keyed("plain2", |ui| {
                     ui.button(Button::new("Plain").enabled(true).style(missing))
                 });
-            })
+            });
         });
     };
     frame(&mut context, view);
@@ -423,6 +452,23 @@ fn views_switch_themes_and_sheet_tokens_survive_the_switch() {
     );
 }
 
+#[test]
+fn a_replaced_sheet_puts_back_the_tokens_the_new_one_leaves_out() {
+    let mut context = Context::new();
+    let magenta = Color::rgb(255, 0, 255);
+    context.set_stylesheet(StyleSheet::parse("token accent #ff00ff").unwrap());
+    assert_eq!(context.theme().accent, magenta);
+    context.set_stylesheet(StyleSheet::default());
+    assert_eq!(context.theme().accent, Theme::dark().accent);
+
+    // The theme the host switched to is what a sheet is applied to.
+    context.set_theme(Theme::light());
+    context.set_stylesheet(StyleSheet::parse("token accent #ff00ff").unwrap());
+    context.set_stylesheet(StyleSheet::parse("token focus #00ff00").unwrap());
+    assert_eq!(context.theme().accent, Theme::light().accent);
+    assert_eq!(context.theme().focus, Color::rgb(0, 255, 0));
+}
+
 /// What a window's batch asked for reaches every window, not only the one
 /// whose batch ran the update.
 #[test]
@@ -453,9 +499,9 @@ fn a_theme_asked_for_in_one_window_reaches_every_window() {
         x: button.x + button.width / 2.0,
         y: button.y + button.height / 2.0,
     };
-    context.event(Event::PointerMoved(at));
-    context.event(Event::PointerDown);
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_moved(at));
+    context.event(Event::pointer_down());
+    context.event(Event::pointer_up());
     app.frame();
     // The first window applies it in its own next batch, which the host wakes.
     app.frame();
@@ -463,7 +509,7 @@ fn a_theme_asked_for_in_one_window_reaches_every_window() {
     assert_eq!(app.context.theme().name, "light");
 }
 
-fn error_of(text: &str) -> StyleSheetError {
+fn error_of(text: &str) -> glassmere_core::StyleSheetError {
     StyleSheet::parse(text).unwrap_err()
 }
 
@@ -569,12 +615,10 @@ fn a_fallback_stands_in_for_a_variable_that_is_not_declared() {
          }",
     );
     // `--set` is a colour, so `padding` cannot take it: the error is at its line.
+    let error = sheet.unwrap_err();
     assert_eq!(
-        sheet.unwrap_err(),
-        StyleSheetError {
-            line: 5,
-            message: "invalid number `#112233`".into()
-        }
+        (error.line, error.message.as_str()),
+        (5, "invalid number `#112233`")
     );
     let sheet = StyleSheet::parse(
         "--set: #112233\n\
@@ -604,12 +648,13 @@ fn a_fallback_stands_in_for_a_variable_that_is_not_declared() {
 
 #[test]
 fn variable_errors_name_the_line_they_were_found_on() {
+    let error = error_of("class a {\n  padding: 1\n  background: var(--accent)\n}");
     assert_eq!(
-        error_of("class a {\n  padding: 1\n  background: var(--accent)\n}"),
-        StyleSheetError {
-            line: 3,
-            message: "unknown variable `--accent`; variables must be declared before use".into()
-        }
+        (error.line, error.message.as_str()),
+        (
+            3,
+            "unknown variable `--accent`; variables must be declared before use"
+        )
     );
     // Variables are resolved in order, so a later declaration is too late.
     let late = error_of("--a: var(--b)\n--b: 1");
@@ -626,12 +671,10 @@ fn variable_errors_name_the_line_they_were_found_on() {
         assert_eq!(error.message, "variable `--a` refers to itself", "{text}");
     }
     // A value is read where it is used, so a bad one is reported there.
+    let error = error_of("--size: wide\n\nclass a {\n  padding: 1\n  gap: var(--size)\n}");
     assert_eq!(
-        error_of("--size: wide\n\nclass a {\n  padding: 1\n  gap: var(--size)\n}"),
-        StyleSheetError {
-            line: 5,
-            message: "invalid number `wide`".into()
-        }
+        (error.line, error.message.as_str()),
+        (5, "invalid number `wide`")
     );
     assert_eq!(
         error_of("--c: red\nclass a { background: var(--c) }").message,
@@ -653,13 +696,13 @@ fn variable_errors_name_the_line_they_were_found_on() {
             .message
             .contains("unclosed `var(`")
     );
+    let error = error_of("class a {\n  --a: 1\n}");
     assert_eq!(
-        error_of("class a {\n  --a: 1\n}"),
-        StyleSheetError {
-            line: 2,
-            message: "variables are declared at the top level of the sheet, not inside class `a`"
-                .into()
-        }
+        (error.line, error.message.as_str()),
+        (
+            2,
+            "variables are declared at the top level of the sheet, not inside class `a`"
+        )
     );
 }
 
@@ -802,15 +845,19 @@ fn nested_rules_may_share_a_line_with_the_class_and_with_each_other() {
         Some(Color::rgb(4, 5, 6))
     );
     assert_eq!(nested.class("g.h").unwrap().padding, 7.0);
-    // Braces inside quotes and `url(...)` are not rules.
-    let plain = StyleSheet::parse(
-        "class a { font-family: \"A {B}\" }\nclass b { background-image: url(x{1}.png) }",
-    )
-    .unwrap();
+    // Braces inside quotes are not rules.
+    let plain = StyleSheet::parse("class a { font-family: \"A {B}\" }").unwrap();
     assert_eq!(
         plain.class("a").unwrap().font_family,
         Some(FontFamily::Named("A {B}".into()))
     );
+}
+
+// An image is a path, which needs `std`.
+#[cfg(feature = "std")]
+#[test]
+fn braces_inside_a_url_are_not_rules() {
+    let plain = StyleSheet::parse("class b { background-image: url(x{1}.png) }").unwrap();
     assert!(plain.class("b").unwrap().background_image.is_some());
 }
 
@@ -940,4 +987,269 @@ fn a_reloaded_sheet_with_variables_and_nesting_replaces_the_installed_one() {
     // installs only a sheet that parsed, so the last good one stays.
     assert!(StyleSheet::parse(&format!("{}\nclass bad {{ &.x", text("#123456"))).is_err());
     assert_eq!(context.theme().accent, Color::rgb(0, 0, 255));
+}
+
+/// The WCAG 2 contrast of two opaque colours.
+fn contrast(a: Color, b: Color) -> f32 {
+    a.contrast_ratio(b)
+}
+
+/// The fill and the text of one button with `background` and `foreground`:
+/// at rest, under the pointer and held down.
+fn button_states(theme: &Theme, background: Color, foreground: Color) -> [(Color, Color); 3] {
+    let mut context = Context::new();
+    context.set_theme(theme.clone());
+    let view = |ui: &mut Ui<'_>| {
+        let style = Style::button()
+            .background(background)
+            .foreground(foreground);
+        ui.keyed("go", |ui| ui.button(Button::new("Go").style(style)));
+    };
+    let painted = |context: &mut Context| {
+        frame(context, view);
+        // A see-through button at rest fills nothing.
+        let fill = quads(context)
+            .first()
+            .copied()
+            .unwrap_or(Color::TRANSPARENT);
+        (fill, text_colors(context)[0])
+    };
+    let rest = painted(&mut context);
+    let go = context.find(&["go"]).unwrap();
+    let bounds = context.node(go).unwrap().bounds;
+    context.event(Event::pointer_moved(Point {
+        x: bounds.x + 2.0,
+        y: bounds.y + bounds.height / 2.0,
+    }));
+    let hover = painted(&mut context);
+    context.event(Event::pointer_down());
+    let pressed = painted(&mut context);
+    [rest, hover, pressed]
+}
+
+#[test]
+fn a_hovered_or_pressed_button_with_its_own_background_stays_readable() {
+    for theme in [Theme::light(), Theme::dark()] {
+        for (background, foreground) in [
+            // A toolbar button that is on.
+            (theme.accent, theme.window),
+            (Color::rgb(192, 57, 43), Color::WHITE),
+            // Nearly white and nearly black: shaded the other way.
+            (Color::WHITE, Color::rgb(15, 23, 42)),
+            (Color::rgb(24, 35, 49), Color::rgb(226, 232, 240)),
+        ] {
+            let [rest, hover, pressed] = button_states(&theme, background, foreground);
+            assert_eq!(rest, (background, foreground));
+            assert_ne!(hover.0, rest.0, "the pointer shows");
+            assert_ne!(pressed.0, hover.0, "the press shows");
+            for (fill, text) in [hover, pressed] {
+                assert!(
+                    contrast(fill, text) >= 4.5,
+                    "{} on {} over {}: {:.2}",
+                    text.hex(),
+                    fill.hex(),
+                    background.hex(),
+                    contrast(fill, text)
+                );
+            }
+        }
+        // A button that is see-through takes the theme's colours.
+        let [_, hover, pressed] = button_states(&theme, Color::TRANSPARENT, theme.text);
+        assert_eq!(
+            (hover.0, pressed.0),
+            (theme.control_hover, theme.control_pressed)
+        );
+    }
+}
+
+/// Muted text is hints and placeholders, which are read: the window, a panel, a
+/// popup and a field are where they appear.
+#[test]
+fn muted_text_can_be_read_where_it_appears() {
+    for theme in [Theme::light(), Theme::dark()] {
+        for (place, fill) in [
+            ("window", theme.window),
+            ("surface", theme.surface),
+            ("popup", theme.popup),
+            ("field", theme.control),
+        ] {
+            let ratio = contrast(theme.text_muted, fill);
+            assert!(ratio >= 4.5, "{} {place}: {ratio:.2}", theme.name);
+        }
+    }
+}
+
+#[test]
+fn the_knob_of_a_switch_that_is_on_stands_out_from_its_track() {
+    for theme in [Theme::light(), Theme::dark()] {
+        let mut context = Context::new();
+        context.set_theme(theme.clone());
+        frame(&mut context, |ui| {
+            ui.keyed("wifi", |ui| ui.switch("Wi-Fi", true, |_| ()));
+        });
+        let [track, knob] = quads(&context)[..] else {
+            panic!("a track and a knob, got {:?}", quads(&context));
+        };
+        assert!(
+            contrast(track, knob) >= 3.0,
+            "{}: {:.2}",
+            theme.name,
+            contrast(track, knob)
+        );
+    }
+}
+
+#[test]
+fn a_switch_that_is_off_shows_on_the_window_and_its_knob_shows_on_its_track() {
+    for theme in [Theme::light(), Theme::dark()] {
+        let mut context = Context::new();
+        context.set_theme(theme.clone());
+        frame(&mut context, |ui| {
+            ui.keyed("wifi", |ui| ui.switch("Wi-Fi", false, |_| ()));
+        });
+        let [track, knob] = quads(&context)[..] else {
+            panic!("a track and a knob, got {:?}", quads(&context));
+        };
+        let (on_window, knob_on_track) = (contrast(track, theme.window), contrast(knob, track));
+        assert!(on_window >= 3.0, "{} track: {on_window:.2}", theme.name);
+        assert!(
+            knob_on_track >= 3.0,
+            "{} knob: {knob_on_track:.2}",
+            theme.name
+        );
+    }
+}
+
+#[test]
+fn the_filled_part_of_a_disabled_slider_range_slider_or_progress_bar_shows_on_its_groove() {
+    type View = fn(&mut Ui<'_>);
+    let views: [(&str, View); 3] = [
+        ("slider", |ui| {
+            ui.slider("Volume", 50.0, 0.0..=100.0, 1.0, |_| ());
+        }),
+        ("range slider", |ui| {
+            ui.range_slider("Span", 20.0..=60.0, 0.0..=100.0, 1.0, |_| ());
+        }),
+        ("progress bar", |ui| {
+            ui.progress(glassmere_widgets::Progress::new("Upload"), Some(0.5));
+        }),
+    ];
+    for theme in [Theme::light(), Theme::dark()] {
+        for (name, view) in views {
+            let mut context = Context::new();
+            context.set_theme(theme.clone());
+            frame(&mut context, |ui| ui.enabled(false, view));
+            let [groove, fill, ..] = quads(&context)[..] else {
+                panic!("{name}: a groove and a fill, got {:?}", quads(&context));
+            };
+            // The value is the part that stands out from the window, not the
+            // groove it runs in.
+            let (fill_on_window, groove_on_window) =
+                (contrast(fill, theme.window), contrast(groove, theme.window));
+            assert!(
+                fill_on_window > groove_on_window,
+                "{} {name}: fill {fill_on_window:.2}, groove {groove_on_window:.2}",
+                theme.name
+            );
+            let apart = contrast(fill, groove);
+            assert!(apart >= 1.5, "{} {name}: {apart:.2}", theme.name);
+        }
+    }
+}
+
+#[test]
+fn the_accent_and_the_thumb_of_both_themes_can_be_told_from_what_they_lie_on() {
+    for (name, theme) in [("dark", Theme::dark()), ("light", Theme::light())] {
+        let text = contrast(theme.accent, theme.window);
+        assert!(text >= 4.5, "{name} accent: {text:.2}");
+        // A thumb is wider than the groove it runs in, so it is read against
+        // the window around it; the groove is checked against the window too.
+        let knob = contrast(theme.thumb, theme.window);
+        assert!(knob >= 3.0, "{name} thumb: {knob:.2}");
+    }
+}
+
+#[test]
+fn style_warnings_from_a_view_are_kept_once_and_in_a_bounded_list() {
+    let mut context = Context::new();
+    frame(&mut context, |ui| {
+        ui.style_warning("width: invalid length `abc`");
+        ui.style_warning("width: invalid length `abc`");
+        for value in 0..200 {
+            ui.style_warning(format!("width: invalid length `{value}px`"));
+        }
+    });
+    let warnings = context.style_warnings();
+    assert_eq!(warnings.len(), 64);
+    assert_eq!(warnings[0], "width: invalid length `abc`");
+    assert_eq!(warnings[1], "width: invalid length `0px`");
+}
+
+#[test]
+fn a_property_that_fails_leaves_the_style_as_it_was() {
+    for (name, value) in [
+        ("hover.background", "not-a-colour"),
+        ("pressed.translate", "x"),
+    ] {
+        let mut style = Style::default().padding(7.0);
+        let before = style.clone();
+        assert!(style.set_property(name, value).is_err(), "{name}");
+        assert_eq!(style, before, "{name}");
+    }
+}
+
+#[test]
+fn an_areas_template_with_65536_columns_is_an_error_not_a_wrapped_layout() {
+    let row = vec!["."; 65_536].join(" ");
+    let error = Style::default()
+        .set_property("areas", &format!("\"{row}\""))
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("too many"), "{error}");
+    let almost = vec!["."; 65_534].join(" ");
+    assert!(
+        Style::default()
+            .set_property("areas", &format!("\"{almost}\""))
+            .is_ok()
+    );
+}
+
+#[test]
+fn is_property_knows_the_names_set_property_accepts_whatever_the_value() {
+    for name in [
+        "width",
+        "columns",
+        "transition",
+        "padding",
+        "background",
+        "font-size",
+        "hover.background",
+        "pressed.foreground",
+        "focused.radius",
+        "disabled.opacity",
+        "hover.scale",
+        " padding ",
+    ] {
+        assert!(Style::is_property(name), "{name}");
+        let error = Style::default()
+            .set_property(name, "!")
+            .unwrap_err()
+            .to_string();
+        assert!(
+            !error.contains("unknown") && !error.contains("cannot set"),
+            "{name}: {error}"
+        );
+    }
+    for name in [
+        "",
+        "backgrund",
+        "hover.backgrund",
+        "sparkle.background",
+        "hover.",
+        ".background",
+        "a.b.c",
+    ] {
+        assert!(!Style::is_property(name), "{name}");
+        assert!(Style::default().set_property(name, "1").is_err(), "{name}");
+    }
 }

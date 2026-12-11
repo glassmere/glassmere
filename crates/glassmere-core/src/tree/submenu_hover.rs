@@ -21,22 +21,29 @@ impl Context {
     /// owns. A menu with nothing open beside it highlights the row at once;
     /// one with a submenu open keeps it until the pointer has rested here.
     pub(super) fn hover_menu_row(&mut self, row: NodeId, owner: NodeId, index: usize) {
-        let innermost = self.popup.is_some_and(|popup| popup.owner == owner);
+        let innermost = self
+            .overlays
+            .popup
+            .is_some_and(|popup| popup.owner == owner);
         let opens = self.opens_submenu(row);
-        if innermost && let Some(popup) = &mut self.popup {
+        if innermost && let Some(popup) = &mut self.overlays.popup {
             popup.highlighted = index;
             popup.reveal_highlight = false;
         }
         if !innermost || opens {
             // The wait starts when the pointer came onto the row, not over.
-            if self.menu_dwell.is_none_or(|dwell| dwell.row != row) {
-                self.menu_dwell = Some(MenuDwell {
+            if self
+                .overlays
+                .menu_dwell
+                .is_none_or(|dwell| dwell.row != row)
+            {
+                self.overlays.menu_dwell = Some(MenuDwell {
                     row,
                     since: self.now,
                 });
             }
         } else {
-            self.menu_dwell = None;
+            self.overlays.menu_dwell = None;
         }
     }
 
@@ -48,13 +55,13 @@ impl Context {
     /// Before a batch decides whether to declare: the row the pointer has
     /// rested on takes effect.
     pub(super) fn update_menu_dwell(&mut self) {
-        let Some(dwell) = self.menu_dwell else {
+        let Some(dwell) = self.overlays.menu_dwell else {
             return;
         };
         if self.now < dwell.since + SUBMENU_DELAY {
             return;
         }
-        self.menu_dwell = None;
+        self.overlays.menu_dwell = None;
         let Some((owner, index)) = self.row_place(dwell.row) else {
             return;
         };
@@ -62,7 +69,7 @@ impl Context {
             return;
         }
         self.close_levels_below(owner);
-        if let Some(popup) = &mut self.popup {
+        if let Some(popup) = &mut self.overlays.popup {
             popup.highlighted = index;
             popup.reveal_highlight = false;
         }
@@ -71,11 +78,13 @@ impl Context {
         }
         self.invalidate_paint(owner);
         self.pending |= Dirty::PAINT | Dirty::ACCESSIBILITY;
-        self.view_stale = true;
+        self.redeclare.view_stale = true;
     }
 
     /// When the row the pointer is resting on is due to take effect.
     pub(super) fn menu_dwell_wake(&self) -> Option<Duration> {
-        self.menu_dwell.map(|dwell| dwell.since + SUBMENU_DELAY)
+        self.overlays
+            .menu_dwell
+            .map(|dwell| dwell.since + SUBMENU_DELAY)
     }
 }

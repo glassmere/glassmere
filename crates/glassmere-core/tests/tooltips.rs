@@ -2,8 +2,8 @@ mod support;
 
 use glassmere_core::app::Action as Msg;
 use glassmere_core::{
-    Action, Button, Context, DialogOptions, Direction, Event, Key, Length, MonospaceMeasurer, Role,
-    Style, TOOLTIP_DELAY, Tooltip, TooltipPlacement, Ui,
+    Action, Button, Context, DialogOptions, Direction, Event, Key, Length, Modifiers,
+    MonospaceMeasurer, Role, Style, TOOLTIP_DELAY, Tooltip, TooltipPlacement, Ui,
 };
 use glassmere_scene::{Color, Point, Primitive, Rect, Size};
 use std::borrow::Cow;
@@ -65,7 +65,7 @@ fn shown(context: &Context, text: &str) -> bool {
 
 fn hover(context: &mut Context, key: &str) {
     let rect = widget(context, key);
-    context.event(Event::PointerMoved(Point {
+    context.event(Event::pointer_moved(Point {
         x: rect.x + rect.width / 2.0,
         y: rect.y + rect.height / 2.0,
     }));
@@ -95,7 +95,7 @@ fn bubble_of(
             x,
             y,
             Some(Tooltip::new(text).placement(placement)),
-        )
+        );
     };
     context.set_now(Duration::ZERO);
     frame(&mut context, view);
@@ -306,7 +306,7 @@ fn a_tooltip_style_changes_the_bubble() {
             150.0,
             130.0,
             Some(Tooltip::new(TEXT).style(style.clone())),
-        )
+        );
     };
     context.set_now(Duration::ZERO);
     frame(&mut context, plain);
@@ -357,7 +357,7 @@ fn a_tooltip_style_can_limit_the_width() {
             20.0,
             20.0,
             Some(Tooltip::new(long).style(Style::default().max_width(Length::Px(120.0)))),
-        )
+        );
     };
     context.set_now(Duration::ZERO);
     frame(&mut context, view);
@@ -397,7 +397,10 @@ fn the_text_is_the_description_and_names_an_icon_button() {
 fn press(context: &mut Context, key: Key, shift: bool) -> bool {
     let handled = context.event(Event::KeyDown {
         key,
-        shift,
+        modifiers: Modifiers {
+            shift,
+            ..Modifiers::default()
+        },
         repeat: false,
     });
     context.event(Event::KeyUp(key));
@@ -438,7 +441,7 @@ fn toolbar_at(now: Duration) -> Context {
 fn keyboard_focus_shows_the_tooltip_after_its_delay_against_the_widget() {
     let mut context = toolbar_at(Duration::ZERO);
     // The pointer is somewhere else altogether.
-    context.event(Event::PointerMoved(Point { x: 380.0, y: 280.0 }));
+    context.event(Event::pointer_moved(Point { x: 380.0, y: 280.0 }));
     context.set_now(ms(10));
     tab(&mut context);
     assert_eq!(focused_key(&context), "first");
@@ -473,7 +476,7 @@ fn a_focus_tooltip_follows_its_placement() {
             150.0,
             130.0,
             Some(Tooltip::new(SHORT).placement(TooltipPlacement::After)),
-        )
+        );
     };
     let mut context = Context::new();
     context.set_now(Duration::ZERO);
@@ -518,8 +521,8 @@ fn pointer_focus_shows_no_focus_tooltip() {
     let mut context = toolbar_at(Duration::ZERO);
     // A click focuses the button; the pointer then leaves, so only focus is left.
     hover(&mut context, "first");
-    context.event(Event::PointerDown);
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_down());
+    context.event(Event::pointer_up());
     assert_eq!(focused_key(&context), "first");
     context.event(Event::PointerLeft);
     assert_eq!(context.next_wake(), None, "nothing to wait for");

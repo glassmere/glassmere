@@ -5,10 +5,11 @@
 
 use glassmere_core::{
     Action, Button, Context, Direction, DockLayout, DockNode, DockOptions, DockPanel, DockTarget,
-    DockZone, Easing, Effect, Event, Key, Label, Length, MonospaceMeasurer, NodeId, Style, Theme,
-    Transition, Ui,
+    DockZone, Easing, Effect, Event, Key, Label, Length, Modifiers, MonospaceMeasurer, NodeId,
+    Style, Theme, Transition, Ui,
 };
 use glassmere_scene::{Color, Point, Primitive, Size};
+use glassmere_widgets::UiWidgets;
 use std::time::Duration;
 
 const WINDOW: Size = Size::new(480.0, 360.0);
@@ -25,7 +26,7 @@ fn middle(context: &Context, path: &[&str]) -> Point {
 fn press(context: &mut Context, key: Key) {
     context.event(Event::KeyDown {
         key,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     context.event(Event::KeyUp(key));
@@ -33,7 +34,7 @@ fn press(context: &mut Context, key: Key) {
 
 fn point_at(context: &mut Context, path: &[&str]) {
     let at = middle(context, path);
-    context.event(Event::PointerMoved(at));
+    context.event(Event::pointer_moved(at));
 }
 
 fn focus(context: &mut Context, path: &[&str]) {
@@ -42,10 +43,7 @@ fn focus(context: &mut Context, path: &[&str]) {
 }
 
 fn wheel(context: &mut Context, delta_y: f32) {
-    context.event(Event::Scroll {
-        delta_x: 0.0,
-        delta_y,
-    });
+    context.event(Event::scroll(0.0, delta_y));
 }
 
 /// Two contexts that are given the same views and the same input. The second
@@ -177,7 +175,7 @@ fn form(ui: &mut Ui<'_>, form: Form) {
                                 style = style.font_weight(700);
                             }
                             ui.keyed("label", |ui| {
-                                ui.label(Label::new(format!("{} {row}", form.text)).style(style))
+                                ui.label(Label::new(format!("{} {row}", form.text)).style(style));
                             });
                             ui.keyed("check", |ui| {
                                 ui.checkbox("Tick", form.ticked && row % 2 == 0, |_| ());
@@ -292,10 +290,10 @@ fn shrinking(ui: &mut Ui<'_>, ticked: bool, labels: usize) {
         ui.column(Style::default(), |ui| {
             for index in 0..labels {
                 ui.keyed(format!("label{index}"), |ui| {
-                    ui.label(format!("label {index}"))
+                    ui.label(format!("label {index}"));
                 });
             }
-        })
+        });
     });
 }
 
@@ -341,7 +339,7 @@ fn crowded(ui: &mut Ui<'_>, layout: &DockLayout) {
             DockOptions::default(),
             |_| (),
             |ui, id| ui.label(format!("content:{id}")),
-        )
+        );
     });
 }
 
@@ -446,7 +444,7 @@ fn docked(ui: &mut Ui<'_>, layout: &DockLayout) {
             |ui, id| {
                 ui.button(format!("Button of {id}"));
             },
-        )
+        );
     });
 }
 
@@ -473,7 +471,7 @@ fn ancestry(context: &Context, label: &str) -> Vec<NodeId> {
 
 fn point_at_label(context: &mut Context, label: &str) {
     let bounds = labelled(context, label).bounds;
-    context.event(Event::PointerMoved(Point {
+    context.event(Event::pointer_moved(Point {
         x: bounds.x + bounds.width / 2.0,
         y: bounds.y + bounds.height / 2.0,
     }));
@@ -597,10 +595,10 @@ fn wall(ui: &mut Ui<'_>, lit: bool) {
                                 })
                                 .transition(Transition::new(300).easing(Easing::EaseInOut)),
                         ),
-                    )
+                    );
                 });
             }
-        })
+        });
     });
 }
 
@@ -680,12 +678,12 @@ fn a_node_is_cached_until_its_paint_is_invalidated_and_not_while_its_old_chunk_w
 /// and a node that is clipped away is not painted, so it caches nothing and
 /// neither do the nodes in it: 20 of the form's 35 nodes cache a chunk.
 const RECORDED_CACHES: [(usize, usize); 7] = [
-    (20, 170),
+    (20, 172),
     (20, 0),
-    (16, 61),
-    (20, 170),
+    (16, 62),
+    (20, 172),
     (4, 10),
-    (20, 170),
+    (20, 172),
     (0, 0),
 ];
 
@@ -694,11 +692,12 @@ type Clear = fn(&mut Context);
 
 #[test]
 fn chunks_left_by_invalidations_before_a_bulk_clear_are_painted_over_like_any_other() {
-    let clears: [(&str, Clear); 3] = [
+    let clears: [(&str, Clear); 4] = [
         ("a new direction", |context| {
-            context.set_direction(Direction::Rtl)
+            context.set_direction(Direction::Rtl);
         }),
         ("reduced motion", |context| context.set_reduced_motion(true)),
+        ("high contrast", |context| context.set_high_contrast(true)),
         ("a new theme", |context| context.set_theme(Theme::light())),
     ];
     for (name, clear) in clears {

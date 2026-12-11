@@ -4,8 +4,8 @@
 mod support;
 
 use glassmere_core::{
-    App, Button, Context, Effects, Event, Key, Length, MonospaceMeasurer, ResizeEdge, Style, Ui,
-    WindowCommand, WindowInfo,
+    App, Button, Context, Effects, Event, Key, Length, Modifiers, MonospaceMeasurer, ResizeEdge,
+    Style, Ui, WindowCommand, WindowInfo,
 };
 use glassmere_scene::{Point, Primitive, Size};
 use std::time::Duration;
@@ -54,7 +54,7 @@ impl App for Chrome {
                     ui.keyed("gap", |ui| ui.container(Style::default().grow(1.0), |_| {}));
                     ui.keyed("buttons", |ui| ui.window_buttons(Msg::Window));
                 },
-            )
+            );
         });
         ui.keyed("body", |ui| ui.label("Content"));
         ui.keyed("edges", |ui| ui.resize_frame(6.0));
@@ -70,9 +70,9 @@ fn centre(context: &Context, path: &[&str]) -> Point {
 }
 
 fn press(context: &mut Context, at: Point) {
-    context.event(Event::PointerMoved(at));
-    context.event(Event::PointerDown);
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_moved(at));
+    context.event(Event::pointer_down());
+    context.event(Event::pointer_up());
 }
 
 #[test]
@@ -148,7 +148,7 @@ fn a_press_in_the_bar_takes_focus_without_a_ring_and_the_keyboard_brings_it_back
 
     h.context.event(Event::KeyDown {
         key: Key::Tab,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     h.frame();

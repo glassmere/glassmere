@@ -2,12 +2,13 @@
 //!
 //! A path is flattened into straight edges. A stroke becomes a rectangle per
 //! segment and a join per corner, all filled together by the non-zero rule.
+//! A fill takes the rule it is given.
 //! Coverage is taken at four scanlines per pixel row and exactly across each
 //! pixel, which looks smooth enough for icons and thin lines.
 use crate::math::FloatMath;
 use crate::raster::IRect;
 use alloc::vec::Vec;
-use glassmere_scene::{LineCap, LineJoin, Path, Point, Segment};
+use glassmere_scene::{Cap, FillRule, Join, Path, Point, Segment, Stroke};
 
 type Pt = [f32; 2];
 
@@ -24,7 +25,8 @@ struct Edge {
 }
 
 /// Scratch space for filling one path at a time, kept between frames so that
-/// drawing does not allocate once it has grown.
+/// drawing reuses its buffers, which keep the size of the biggest path drawn.
+/// Only the small fan of a round join or cap is allocated for each use.
 #[derive(Default)]
 pub(crate) struct PathScratch {
     points: Vec<Pt>,
@@ -34,6 +36,8 @@ pub(crate) struct PathScratch {
     cover: Vec<u8>,
     low: Pt,
     high: Pt,
+    /// Whether the loaded shape is filled by the even-odd rule.
+    even_odd: bool,
 }
 
 /// Longest stretch of a curve that is not split further, in pixels, and the
@@ -43,8 +47,6 @@ const MAX_SPLITS: f32 = 32.0;
 /// Scanlines per pixel row, and how much each is worth: four 64s fill a pixel.
 const SUBROWS: usize = 4;
 const SUBROW_WEIGHT: f32 = 64.0;
-/// A corner is mitred while the tip is at most this many widths from it.
-const MITER_LIMIT: f32 = 4.0;
 
 fn finite(point: Pt) -> bool {
     point[0].is_finite() && point[1].is_finite()
@@ -162,6 +164,8 @@ fn flatten(
                 // What follows starts again where this subpath did.
                 points.clear();
             }
+            // A kind of segment this renderer does not know draws nothing.
+            _ => {}
         }
     }
     if points.len() > 1 {
@@ -244,8 +248,9 @@ impl PathScratch {
 
     /// Loads the area of `path` moved by `offset`; every subpath is closed.
     /// Nothing is loaded when a coordinate is not a number.
-    pub fn fill(&mut self, path: &Path, offset: Pt) {
+    pub fn fill(&mut self, path: &Path, offset: Pt, rule: FillRule) {
         self.clear();
+        self.even_odd = rule == FillRule::EvenOdd;
         let mut points = core::mem::take(&mut self.points);
         let valid = flatten(path, offset, &mut points, &mut |points, _| {
             if points.len() >= 3 {
@@ -258,16 +263,25 @@ impl PathScratch {
         }
     }
 
-    /// Loads the outline of `path` moved by `offset`, `width` across.
-    pub fn stroke(&mut self, path: &Path, offset: Pt, width: f32) {
+    /// Loads the outline of `path` moved by `offset`, as `stroke` draws it:
+    /// its width, its caps and its joins. A dash is not applied.
+    pub fn stroke(&mut self, path: &Path, offset: Pt, stroke: &Stroke) {
         self.clear();
+        self.even_odd = false;
+        let width = stroke.width;
         if !(width > 0.0 && width.is_finite()) {
             return;
         }
         let mut points = core::mem::take(&mut self.points);
-        let (cap, join) = (path.cap(), path.join());
+        let (cap, join) = (stroke.cap, stroke.join);
+        // A limit that is not a number, or is infinite, bevels every corner.
+        let miter = if stroke.miter_limit.is_finite() {
+            stroke.miter_limit.max(1.0)
+        } else {
+            1.0
+        };
         let valid = flatten(path, offset, &mut points, &mut |points, closed| {
-            self.outline(points, closed, width / 2.0, cap, join);
+            self.outline(points, closed, width / 2.0, cap, join, miter);
         });
         self.points = points;
         if !valid {
@@ -276,8 +290,17 @@ impl PathScratch {
     }
 
     /// A rectangle along each segment and a join at each corner. `half` is
-    /// half the line's width.
-    fn outline(&mut self, points: &[Pt], closed: bool, half: f32, cap: LineCap, join: LineJoin) {
+    /// half the line's width, and a mitred corner is cut to a bevel when its
+    /// tip would be more than `miter` widths from the inside of the corner.
+    fn outline(
+        &mut self,
+        points: &[Pt],
+        closed: bool,
+        half: f32,
+        cap: Cap,
+        join: Join,
+        miter: f32,
+    ) {
         // A closed line that comes back to its first point has no segment there.
         let line = match points {
             [first, .., last] if closed && first == last => &points[..points.len() - 1],
@@ -321,14 +344,14 @@ impl PathScratch {
             let (p0, p1) = ([v[0] + o0[0], v[1] + o0[1]], [v[0] + o1[0], v[1] + o1[1]]);
             // The tip of the mitre is `half / cos(turn / 2)` from the corner,
             // and a mitre is cut when that is over the limit.
-            if join == LineJoin::Miter && 1.0 + cosine >= 2.0 / (MITER_LIMIT * MITER_LIMIT) {
+            if join == Join::Miter && 1.0 + cosine >= 2.0 / (miter * miter) {
                 let reach = 1.0 / (1.0 + cosine);
                 let tip = [
                     v[0] + (o0[0] + o1[0]) * reach,
                     v[1] + (o0[1] + o1[1]) * reach,
                 ];
                 self.solid_polygon(&[v, p0, tip, p1]);
-            } else if join == LineJoin::Round {
+            } else if join == Join::Round {
                 // A fan from the corner along the arc between the two edges.
                 let turned =
                     libm::atan2f(o0[0] * o1[1] - o0[1] * o1[0], o0[0] * o1[0] + o0[1] * o1[1]);
@@ -341,7 +364,7 @@ impl PathScratch {
         }
         // The ends of a line that is not closed. The first segment's end is
         // its start, seen the other way round.
-        if !closed && cap != LineCap::Butt {
+        if !closed && cap != Cap::Butt {
             let (first, last) = (direction(0), direction(segments - 1));
             let reversed = [-first[0], -first[1]];
             self.cap(line[0], reversed, half, cap);
@@ -350,11 +373,11 @@ impl PathScratch {
     }
 
     /// The cap at `end`, a point a line with unit direction `d` runs out at.
-    fn cap(&mut self, end: Pt, d: Pt, half: f32, cap: LineCap) {
+    fn cap(&mut self, end: Pt, d: Pt, half: f32, cap: Cap) {
         let n = [-d[1] * half, d[0] * half];
         match cap {
-            LineCap::Butt => {}
-            LineCap::Square => {
+            Cap::Butt => {}
+            Cap::Square => {
                 let past = [d[0] * half, d[1] * half];
                 self.solid_polygon(&[
                     [end[0] + n[0], end[1] + n[1]],
@@ -363,13 +386,15 @@ impl PathScratch {
                     [end[0] - n[0], end[1] - n[1]],
                 ]);
             }
-            LineCap::Round => {
+            Cap::Round => {
                 // The half disc from one side of the line, round the way it
                 // runs, to the other.
                 let mut fan = Vec::new();
                 arc(&mut fan, end, n, -core::f32::consts::PI);
                 self.solid_polygon(&fan);
             }
+            // A cap added later is drawn as a butt one until this learns it.
+            _ => {}
         }
     }
 
@@ -380,6 +405,7 @@ impl PathScratch {
         self.sums.resize(width, 0);
         self.cover.resize(width, 0);
         let (left, right) = (bounds.x0 as f32, bounds.x1 as f32);
+        let even_odd = self.even_odd;
         for y in bounds.y0..bounds.y1 {
             self.sums.fill(0);
             for sub in 0..SUBROWS {
@@ -392,13 +418,21 @@ impl PathScratch {
                     }
                 }
                 self.crossings.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+                let inside = |winding: i32| {
+                    if even_odd {
+                        winding % 2 != 0
+                    } else {
+                        winding != 0
+                    }
+                };
                 let (mut winding, mut start) = (0, 0.0);
                 for &(x, step) in &self.crossings {
-                    let before = winding;
+                    let before = inside(winding);
                     winding += step;
-                    if before == 0 {
+                    let after = inside(winding);
+                    if !before && after {
                         start = x;
-                    } else if winding == 0 {
+                    } else if before && !after {
                         add_span(&mut self.sums, left, right, start, x);
                     }
                 }
@@ -475,7 +509,7 @@ mod tests {
     #[test]
     fn a_square_fills_whole_pixels_and_half_pixels() {
         let mut scratch = PathScratch::default();
-        scratch.fill(&square(1.0, 1.0, 2.5), [0.0, 0.0]);
+        scratch.fill(&square(1.0, 1.0, 2.5), [0.0, 0.0], FillRule::NonZero);
         let (bounds, rows) = coverage(&mut scratch);
         assert_eq!(
             bounds,
@@ -500,7 +534,7 @@ mod tests {
             .line_to(point(4.0, 2.0))
             .close();
         let mut scratch = PathScratch::default();
-        scratch.fill(&path, [0.0, 0.0]);
+        scratch.fill(&path, [0.0, 0.0], FillRule::NonZero);
         let (_, rows) = coverage(&mut scratch);
         assert_eq!(rows[0], [255; 6]);
         assert_eq!(rows[2], [255, 255, 0, 0, 255, 255]);
@@ -530,7 +564,7 @@ mod tests {
             )
             .close();
         let mut scratch = PathScratch::default();
-        scratch.fill(&path, [0.0, 0.0]);
+        scratch.fill(&path, [0.0, 0.0], FillRule::NonZero);
         let (_, rows) = coverage(&mut scratch);
         let area: f32 = rows
             .iter()
@@ -548,7 +582,7 @@ mod tests {
         let mut path = Path::new();
         path.move_to(point(2.0, 5.0)).line_to(point(8.0, 5.0));
         let mut scratch = PathScratch::default();
-        scratch.stroke(&path, [0.0, 0.0], 2.0);
+        scratch.stroke(&path, [0.0, 0.0], &plain(2.0));
         let (bounds, rows) = coverage(&mut scratch);
         assert_eq!(
             bounds,
@@ -569,7 +603,7 @@ mod tests {
             .line_to(point(12.0, 12.0))
             .line_to(point(12.0, 2.0));
         let mut scratch = PathScratch::default();
-        scratch.stroke(&path, [0.0, 0.0], 4.0);
+        scratch.stroke(&path, [0.0, 0.0], &plain(4.0));
         let (bounds, rows) = coverage(&mut scratch);
         assert_eq!((bounds.x0, bounds.y0, bounds.x1, bounds.y1), (2, 2, 14, 14));
         // The outer corner pixel is filled, which a bevel would leave half empty.
@@ -580,8 +614,20 @@ mod tests {
 
     /// The area a stroke of `path` covers, in pixels, from its coverage.
     fn stroked_area(path: &Path, width: f32) -> f32 {
+        styled_area(path, &plain(width))
+    }
+
+    /// A stroke of `width` with the default caps and joins.
+    fn plain(width: f32) -> Stroke {
+        Stroke {
+            width,
+            ..Stroke::default()
+        }
+    }
+
+    fn styled_area(path: &Path, stroke: &Stroke) -> f32 {
         let mut scratch = PathScratch::default();
-        scratch.stroke(path, [0.0, 0.0], width);
+        scratch.stroke(path, [0.0, 0.0], stroke);
         let (_, rows) = coverage(&mut scratch);
         rows.iter().flatten().map(|&c| f32::from(c) / 255.0).sum()
     }
@@ -594,8 +640,20 @@ mod tests {
             line
         };
         let butt = stroked_area(&line(), 4.0);
-        let square = stroked_area(&line().with_cap(LineCap::Square), 4.0);
-        let round = stroked_area(&line().with_cap(LineCap::Round), 4.0);
+        let square = styled_area(
+            &line(),
+            &Stroke {
+                cap: Cap::Square,
+                ..plain(4.0)
+            },
+        );
+        let round = styled_area(
+            &line(),
+            &Stroke {
+                cap: Cap::Round,
+                ..plain(4.0)
+            },
+        );
         // 20 by 4; half the width longer at both ends; a half circle at each.
         assert!((butt - 80.0).abs() < 1.0, "{butt}");
         assert!((square - 96.0).abs() < 1.0, "{square}");
@@ -606,7 +664,13 @@ mod tests {
         // And the same at the start: a line drawn the other way is the same shape.
         let mut back = Path::new();
         back.move_to(point(30.0, 10.0)).line_to(point(10.0, 10.0));
-        let back = stroked_area(&back.with_cap(LineCap::Round), 4.0);
+        let back = styled_area(
+            &back,
+            &Stroke {
+                cap: Cap::Round,
+                ..plain(4.0)
+            },
+        );
         assert!((back - round).abs() < 0.5, "{back} against {round}");
     }
 
@@ -622,8 +686,20 @@ mod tests {
             path
         };
         let miter = stroked_area(&square(), 2.0);
-        let bevel = stroked_area(&square().with_join(LineJoin::Bevel), 2.0);
-        let round = stroked_area(&square().with_join(LineJoin::Round), 2.0);
+        let bevel = styled_area(
+            &square(),
+            &Stroke {
+                join: Join::Bevel,
+                ..plain(2.0)
+            },
+        );
+        let round = styled_area(
+            &square(),
+            &Stroke {
+                join: Join::Round,
+                ..plain(2.0)
+            },
+        );
         // The band between 12 by 12 and 8 by 8; a bevel takes half a square off
         // each corner and a round join what is outside a quarter circle.
         assert!((miter - 80.0).abs() < 1.0, "{miter}");
@@ -641,7 +717,13 @@ mod tests {
         let mut dash = Path::new();
         dash.move_to(point(10.0, 10.0)).line_to(point(14.0, 10.0));
         let square = stroked_area(&dash, 4.0);
-        let stadium = stroked_area(&dash.with_cap(LineCap::Round), 4.0);
+        let stadium = styled_area(
+            &dash,
+            &Stroke {
+                cap: Cap::Round,
+                ..plain(4.0)
+            },
+        );
         assert!((square - 16.0).abs() < 0.5, "{square}");
         assert!(
             (stadium - (16.0 + core::f32::consts::PI * 4.0)).abs() < 1.5,
@@ -656,7 +738,7 @@ mod tests {
             .line_to(point(20.0, 20.0))
             .line_to(point(0.0, 19.0));
         let mut scratch = PathScratch::default();
-        scratch.stroke(&path, [0.0, 0.0], 4.0);
+        scratch.stroke(&path, [0.0, 0.0], &plain(4.0));
         let bounds = scratch.bounds();
         assert!(bounds.x1 <= 23 && bounds.y1 <= 23, "{bounds:?}");
     }
@@ -664,7 +746,7 @@ mod tests {
     #[test]
     fn a_closed_stroke_joins_all_the_way_round() {
         let mut scratch = PathScratch::default();
-        scratch.stroke(&square(2.0, 2.0, 8.0), [0.0, 0.0], 2.0);
+        scratch.stroke(&square(2.0, 2.0, 8.0), [0.0, 0.0], &plain(2.0));
         let (bounds, rows) = coverage(&mut scratch);
         assert_eq!(
             bounds,
@@ -688,15 +770,15 @@ mod tests {
         bad.move_to(point(0.0, 0.0))
             .line_to(point(f32::NAN, 4.0))
             .line_to(point(4.0, 4.0));
-        scratch.fill(&bad, [0.0, 0.0]);
+        scratch.fill(&bad, [0.0, 0.0], FillRule::NonZero);
         assert!(scratch.bounds().is_empty());
         let mut line = Path::new();
         line.move_to(point(0.0, 0.0)).line_to(point(4.0, 4.0));
-        scratch.fill(&line, [0.0, 0.0]);
+        scratch.fill(&line, [0.0, 0.0], FillRule::NonZero);
         assert!(scratch.bounds().is_empty(), "a line has no area");
-        scratch.stroke(&line, [0.0, 0.0], f32::NAN);
+        scratch.stroke(&line, [0.0, 0.0], &plain(f32::NAN));
         assert!(scratch.bounds().is_empty());
-        scratch.stroke(&Path::new(), [0.0, 0.0], 2.0);
+        scratch.stroke(&Path::new(), [0.0, 0.0], &plain(2.0));
         assert!(scratch.bounds().is_empty());
     }
 }

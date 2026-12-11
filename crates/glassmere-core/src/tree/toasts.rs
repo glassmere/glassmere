@@ -1,3 +1,7 @@
+//! The toast queue of a window: toasts pushed by the view, the host or
+//! another thread, how many show at once, when each one's time starts and
+//! runs out, and the actions their buttons queue for the next declaration.
+
 use super::*;
 #[cfg(feature = "std")]
 use crate::ToastSender;
@@ -12,6 +16,9 @@ use {alloc::sync::Arc, std::sync::Mutex};
 
 /// Toasts on screen at once; later ones wait and their time starts when shown.
 pub(crate) const VISIBLE_TOASTS: usize = 4;
+/// Toasts showing and waiting at most; past it the oldest is dropped, as in a
+/// sender's inbox.
+const MAX_QUEUED: usize = 256;
 /// What every toast is given again after the pointer or the keyboard leaves them.
 const GRACE: Duration = Duration::from_millis(1500);
 
@@ -22,6 +29,8 @@ struct Queued {
     expires: Option<Duration>,
 }
 
+/// The toasts showing and waiting, oldest first, with the actions their
+/// buttons queued and what other threads sent.
 pub(super) struct ToastState {
     queue: Vec<Queued>,
     next_id: Cell<u64>,
@@ -51,6 +60,7 @@ impl Default for ToastState {
 impl Context {
     /// Shows a toast, as `Effects::toast` does; for hosts and tests. A toast equal
     /// to one already waiting or showing restarts that one instead of stacking.
+    /// With 256 toasts showing and waiting, the oldest is dropped.
     pub fn push_toast(&mut self, toast: Toast) -> ToastId {
         let id = self.next_toast_id();
         self.queue_toast(id, toast)
@@ -63,7 +73,7 @@ impl Context {
     }
 
     fn queue_toast(&mut self, id: ToastId, toast: Toast) -> ToastId {
-        self.redraw_requested = true;
+        self.host.redraw_requested = true;
         if let Some(same) = self.toast.queue.iter_mut().find(|same| same.toast == toast) {
             // The newest caller's id is the one that stays valid.
             same.id = id;
@@ -75,6 +85,10 @@ impl Context {
             toast,
             expires: None,
         });
+        // A producer that outruns the window does not grow the queue without end.
+        if self.toast.queue.len() > MAX_QUEUED {
+            self.toast.queue.remove(0);
+        }
         id
     }
 
@@ -87,10 +101,12 @@ impl Context {
             .map(|queued| (queued.id, &queued.toast))
     }
 
+    /// Removes a toast from the queue, shown or waiting, as if it had timed
+    /// out or been closed. An id that is already gone removes nothing.
     pub fn dismiss_toast(&mut self, id: ToastId) {
         self.toast.queue.retain(|queued| queued.id != id);
         self.pending |= Dirty::PAINT;
-        self.view_stale = true;
+        self.redeclare.view_stale = true;
     }
 
     /// How `ToastSender::send` wakes this context's window; hosts install it.
@@ -162,7 +178,8 @@ impl Context {
         }
         // Reading or reaching for a toast keeps all of them; afterwards each
         // gets a moment more, however long the pointer rested.
-        let paused = self.within_toast(self.hovered) || self.within_toast(self.focused);
+        let paused =
+            self.within_toast(self.pointer.hovered) || self.within_toast(self.focus.current);
         let resumed = self.toast.paused && !paused;
         self.toast.paused = paused;
         let now = self.now;
@@ -182,13 +199,14 @@ impl Context {
                 .queue
                 .retain(|queued| queued.expires.is_none_or(|expires| expires > now));
             // The toasts are declared, so one leaving declares again.
-            self.view_stale |= self.toast.queue.len() != before;
+            self.redeclare.view_stale |= self.toast.queue.len() != before;
         }
         // After the leavers are gone, so that toasts moving up from the wait
         // start their time now and the next wake already knows about them.
         for queued in self.toast.queue.iter_mut().take(VISIBLE_TOASTS) {
             if let Some(duration) = queued.toast.duration {
-                queued.expires.get_or_insert(now + duration);
+                // A duration too long for the clock never runs out.
+                queued.expires = queued.expires.or(now.checked_add(duration));
             }
         }
     }
@@ -219,7 +237,7 @@ impl Context {
                 });
                 // Hosts redraw while this is true, so the action is delivered
                 // as a message in the next batch even with no input.
-                self.redraw_requested = true;
+                self.host.redraw_requested = true;
             }
             self.dismiss_toast(id);
         }

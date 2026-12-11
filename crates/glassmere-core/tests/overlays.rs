@@ -6,7 +6,7 @@ use glassmere_core::{
 };
 use glassmere_scene::{Point, Primitive, Size};
 use std::time::Duration;
-use support::{Driven, center, click, on, shows};
+use support::{Driven, bounds, center, click, key, on, shows};
 
 const ROOT: Size = Size::new(500.0, 400.0);
 
@@ -17,24 +17,11 @@ fn frame(context: &mut Context, view: impl FnOnce(&mut Ui<'_>)) -> glassmere_cor
     context.run(ROOT, &mut MonospaceMeasurer, view)
 }
 
-fn key(context: &mut Context, key: Key) {
-    context.event(Event::KeyDown {
-        key,
-        shift: false,
-        repeat: false,
-    });
-    context.event(Event::KeyUp(key));
-}
-
 fn focused_key(context: &Context) -> String {
     context
         .focused()
         .and_then(|id| context.details(id))
         .map_or_else(|| "none".into(), |details| details.key)
-}
-
-fn bounds(context: &Context, path: &[&str]) -> glassmere_scene::Rect {
-    context.node(context.find(path).unwrap()).unwrap().bounds
 }
 
 fn click_at(context: &mut Context, path: &[&str]) {
@@ -57,7 +44,7 @@ fn tooltips_appear_after_a_dwell_request_a_wake_and_hide_on_movement_or_input() 
                 ui.keyed("save", |ui| ui.button("Save"));
                 ui.tooltip("Saves the document");
                 ui.keyed("plain", |ui| ui.button("Plain"));
-            })
+            });
         });
     };
     context.set_now(Duration::ZERO);
@@ -68,7 +55,7 @@ fn tooltips_appear_after_a_dwell_request_a_wake_and_hide_on_movement_or_input() 
         Some("Saves the document")
     );
     assert_eq!(context.next_wake(), None);
-    context.event(Event::PointerMoved(center(&context, &["page", "save"])));
+    context.event(Event::pointer_moved(center(&context, &["page", "save"])));
     assert_eq!(context.next_wake(), Some(TOOLTIP_DELAY));
     frame(&mut context, view);
     assert!(!scene_text(&context, "Saves the document"), "not yet due");
@@ -78,17 +65,17 @@ fn tooltips_appear_after_a_dwell_request_a_wake_and_hide_on_movement_or_input() 
     assert!(scene_text(&context, "Saves the document"));
     assert_eq!(context.next_wake(), None, "nothing pending while shown");
     // Moving onto a widget without a tooltip hides it and requests no wake.
-    context.event(Event::PointerMoved(center(&context, &["page", "plain"])));
+    context.event(Event::pointer_moved(center(&context, &["page", "plain"])));
     frame(&mut context, view);
     assert!(!scene_text(&context, "Saves the document"));
     assert_eq!(context.next_wake(), None);
     // Pressing hides an active tooltip and does not re-arm until the pointer moves on.
-    context.event(Event::PointerMoved(center(&context, &["page", "save"])));
+    context.event(Event::pointer_moved(center(&context, &["page", "save"])));
     context.set_now(Duration::from_secs(2));
     frame(&mut context, view);
     assert!(scene_text(&context, "Saves the document"));
-    context.event(Event::PointerDown);
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_down());
+    context.event(Event::pointer_up());
     frame(&mut context, view);
     assert!(!scene_text(&context, "Saves the document"));
     assert_eq!(context.next_wake(), None);
@@ -127,6 +114,9 @@ fn tabs_select_by_click_and_arrows_expose_roles_and_report_closes() {
     let first = context.find(&["tabs", "$strip", "0"]).unwrap();
     assert_eq!(context.node(first).unwrap().semantics.role, Role::Tab);
     assert_eq!(context.node(first).unwrap().selected, Some(true));
+    // Assistive technology reads "1 of 3".
+    let place = context.node(first).unwrap().collection.unwrap();
+    assert_eq!((place.index, place.total), (0, 3));
     let panel = context.find(&["tabs", "$panel"]).unwrap();
     assert_eq!(context.node(panel).unwrap().semantics.role, Role::TabPanel);
     assert!(scene_text(context, "panel 0"));
@@ -232,12 +222,12 @@ fn split_dividers_drag_within_minimums_move_with_keys_and_accept_semantic_values
     // Drag to the right, then past the second pane's minimum.
     driven
         .context
-        .event(Event::PointerMoved(Point { x: 255.0, y: 100.0 }));
-    driven.context.event(Event::PointerDown);
+        .event(Event::pointer_moved(Point { x: 255.0, y: 100.0 }));
+    driven.context.event(Event::pointer_down());
     assert_eq!(driven.context.captured(), Some(divider));
     driven
         .context
-        .event(Event::PointerMoved(Point { x: 300.0, y: 100.0 }));
+        .event(Event::pointer_moved(Point { x: 300.0, y: 100.0 }));
     driven.frame();
     let fraction = driven.state().fraction;
     assert!((fraction - 295.0 / 490.0).abs() < 0.001, "{fraction}");
@@ -245,14 +235,14 @@ fn split_dividers_drag_within_minimums_move_with_keys_and_accept_semantic_values
     assert!((first.width - 500.0 * fraction).abs() < 1.0);
     driven
         .context
-        .event(Event::PointerMoved(Point { x: 480.0, y: 100.0 }));
+        .event(Event::pointer_moved(Point { x: 480.0, y: 100.0 }));
     driven.frame();
     let fraction = driven.state().fraction;
     assert!(
         (fraction - (1.0 - 100.0 / 490.0)).abs() < 0.001,
         "clamped: {fraction}"
     );
-    driven.context.event(Event::PointerUp);
+    driven.context.event(Event::pointer_up());
     // Keyboard: ten logical pixels per step, Home to the first minimum.
     driven.context.action(divider, Action::Focus);
     let before = driven.state().fraction;
@@ -366,9 +356,9 @@ fn a_press_on_empty_space_outside_an_open_context_menu_closes_and_repaints_it_at
 
     // Nothing is under the pointer here, so the press itself changes nothing else.
     let empty = Point { x: 480.0, y: 380.0 };
-    driven.context.event(Event::PointerMoved(empty));
+    driven.context.event(Event::pointer_moved(empty));
     assert!(
-        driven.context.event(Event::PointerDown),
+        driven.context.event(Event::pointer_down()),
         "a host redraws only for a handled event"
     );
     driven.frame();
@@ -419,7 +409,7 @@ fn pop_page(state: &Pops, ui: &mut Ui<'_, Handler<Pops>>) {
                 );
             });
             ui.keyed("other", |ui| ui.button("Other"));
-        })
+        });
     });
 }
 
@@ -522,11 +512,10 @@ fn a_plain_tab_strip_with_more_tabs_than_fit_scrolls_to_the_selected_tab() {
     let point = center(&driven.context, &["tabs", "$strip"]);
     driven
         .context
-        .event(glassmere_core::Event::PointerMoved(point));
-    driven.context.event(glassmere_core::Event::Scroll {
-        delta_x: -100_000.0,
-        delta_y: 0.0,
-    });
+        .event(glassmere_core::Event::pointer_moved(point));
+    driven
+        .context
+        .event(glassmere_core::Event::scroll(-100_000.0, 0.0));
     driven.frame();
     assert_eq!(bounds(&driven.context, &["tabs", "$strip", "0"]).x, strip.x);
 }
@@ -638,11 +627,8 @@ fn scroll_buttons_and_shades_show_only_on_the_sides_with_hidden_tabs_and_are_nam
 
     // In the middle both have.
     let point = center(&driven.context, &["tabs", "$strip"]);
-    driven.context.event(Event::PointerMoved(point));
-    driven.context.event(Event::Scroll {
-        delta_x: 0.0,
-        delta_y: 200.0,
-    });
+    driven.context.event(Event::pointer_moved(point));
+    driven.context.event(Event::scroll(0.0, 200.0));
     driven.frame();
     assert!(button_shown(&driven.context, &START));
     assert!(button_shown(&driven.context, &END));
@@ -655,10 +641,7 @@ fn scroll_buttons_and_shades_show_only_on_the_sides_with_hidden_tabs_and_are_nam
     assert!((start.x - strip.x).abs() < 0.001, "{start:?}");
 
     // At the end only the start has.
-    driven.context.event(Event::Scroll {
-        delta_x: 0.0,
-        delta_y: 100_000.0,
-    });
+    driven.context.event(Event::scroll(0.0, 100_000.0));
     driven.frame();
     assert!(button_shown(&driven.context, &START));
     assert!(!button_shown(&driven.context, &END));
@@ -791,8 +774,8 @@ fn a_press_held_on_a_scroll_button_repeats_like_a_scrollbar_track() {
     };
     at(&mut driven, 1000);
     let point = center(&driven.context, &END);
-    driven.context.event(Event::PointerMoved(point));
-    driven.context.event(Event::PointerDown);
+    driven.context.event(Event::pointer_moved(point));
+    driven.context.event(Event::pointer_down());
     driven.frame();
     let once = first_tab_x(&driven.context);
     assert!(once < bounds(&driven.context, &["tabs", "$strip"]).x);
@@ -814,7 +797,7 @@ fn a_press_held_on_a_scroll_button_repeats_like_a_scrollbar_track() {
         first_tab_x(&driven.context) < twice,
         "then at a steady interval"
     );
-    driven.context.event(Event::PointerUp);
+    driven.context.event(Event::pointer_up());
     assert_eq!(driven.context.next_wake(), None);
     let held = first_tab_x(&driven.context);
     at(&mut driven, 5000);
@@ -823,8 +806,8 @@ fn a_press_held_on_a_scroll_button_repeats_like_a_scrollbar_track() {
 
     // It stops where the button goes away: the end of the strip.
     let point = center(&driven.context, &END);
-    driven.context.event(Event::PointerMoved(point));
-    driven.context.event(Event::PointerDown);
+    driven.context.event(Event::pointer_moved(point));
+    driven.context.event(Event::pointer_down());
     for step in 0..60 {
         at(&mut driven, 6000 + step * 50);
     }
@@ -857,4 +840,94 @@ fn a_right_to_left_strip_mirrors_its_buttons_and_arrows() {
     assert!(!button_shown(&driven.context, &START));
     let first = bounds(&driven.context, &["tabs", "$strip", "0"]);
     assert!((first.x + first.width - (strip.x + strip.width)).abs() < 0.5);
+}
+
+/// The theme's popup shadow and edge under an open drop-down list, which is
+/// rounded; and the theme's dialog shadow and edge on a dialog's panel.
+#[test]
+fn floating_panels_cast_the_themes_shadow_and_have_an_edge() {
+    let mut context = Context::new();
+    let view = |ui: &mut Ui<'_>| {
+        ui.keyed("pick", |ui| {
+            ui.combo_box("Theme", 0, &["Dark", "Light"], |_| ());
+        });
+    };
+    frame(&mut context, view);
+    click_at(&mut context, &["pick"]);
+    frame(&mut context, view);
+    let theme = context.theme().clone();
+    let shadows: Vec<_> = context
+        .scene()
+        .primitives
+        .iter()
+        .filter_map(|primitive| match primitive {
+            Primitive::Shadow {
+                color,
+                blur,
+                radius,
+                ..
+            } => Some((*color, *blur, *radius)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(shadows, [(theme.shadow, 8.0, 6.0)]);
+    assert!(context.scene().primitives.iter().any(|primitive| matches!(
+        primitive,
+        Primitive::Path { stroke: Some(stroke), .. } if stroke.color == theme.popup_border
+    )));
+
+    let mut context = Context::new();
+    frame(&mut context, |ui| {
+        ui.dialog(
+            "ask",
+            true,
+            glassmere_core::DialogOptions::new("Delete?"),
+            |_| (),
+            |ui| ui.label("Gone for good."),
+        );
+    });
+    assert!(context.scene().primitives.iter().any(|primitive| matches!(
+        primitive,
+        Primitive::Shadow { color, blur, .. } if *color == theme.shadow && *blur == 16.0
+    )));
+}
+
+/// A change to a node that casts a shadow repaints as far as the shadow
+/// reaches, not only its box.
+#[test]
+fn repainting_a_node_with_a_shadow_damages_where_the_shadow_falls() {
+    let mut context = Context::new();
+    let card = |on: bool| {
+        move |ui: &mut Ui<'_>| {
+            ui.keyed("card", |ui| {
+                ui.column(
+                    Style::default()
+                        .width(Length::Px(100.0))
+                        .height(Length::Px(60.0))
+                        .margin(100.0)
+                        .background(if on {
+                            glassmere_scene::Color::rgb(200, 0, 0)
+                        } else {
+                            glassmere_scene::Color::rgb(0, 0, 200)
+                        })
+                        .shadow(glassmere_core::Shadow::lift(
+                            glassmere_scene::Color(0, 0, 0, 100),
+                            10.0,
+                            0.0,
+                        )),
+                    |_| {},
+                );
+            });
+        }
+    };
+    frame(&mut context, card(false));
+    frame(&mut context, card(true));
+    let card = bounds(&context, &["card"]);
+    let damaged = context.damage_regions();
+    assert!(
+        damaged.iter().any(|rect| rect.x <= card.x - 30.0
+            && rect.y <= card.y - 30.0
+            && rect.x + rect.width >= card.x + card.width + 30.0),
+        "{damaged:?} does not reach 30 px past {card:?}"
+    );
 }

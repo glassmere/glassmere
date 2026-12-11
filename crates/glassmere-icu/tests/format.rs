@@ -101,7 +101,7 @@ impl App for Price {
 
 #[test]
 fn the_number_input_shows_and_reads_numbers_in_the_installed_locale() {
-    use glassmere_core::{Action, AppDriver, Event, Key, TextEdit};
+    use glassmere_core::{Action, AppDriver, Event, Key, Modifiers, TextEdit};
     let mut context = Context::new();
     context.set_format(Some(Box::new(IcuFormat::new("cs-CZ").unwrap())));
     let mut app = Price(1234.5);
@@ -121,7 +121,7 @@ fn the_number_input_shows_and_reads_numbers_in_the_installed_locale() {
     context.event(Event::Text(TextEdit::Insert("2 500,75".into())));
     context.event(Event::KeyDown {
         key: Key::Enter,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     driver.frame(
@@ -152,4 +152,30 @@ fn the_number_input_shows_and_reads_numbers_in_the_installed_locale() {
     assert_eq!(shown(&context), "2500.75 Kč");
     assert_eq!(context.format_date(DAY, DateStyle::Long), "2026-09-21");
     assert_eq!(context.format_time(AFTERNOON, false), "14:05");
+}
+
+fn is_send_sync<T: Send + Sync + 'static>() {}
+
+#[test]
+fn an_icu_error_names_the_text_and_keeps_the_cause() {
+    use glassmere_icu::IcuError;
+    use std::error::Error as _;
+
+    is_send_sync::<IcuError>();
+    let error = IcuFormat::new("not a locale").err().unwrap();
+    assert!(matches!(error, IcuError::Locale { .. }));
+    assert!(
+        error
+            .to_string()
+            .starts_with("`not a locale` is not a locale: ")
+    );
+    assert!(error.source().is_some());
+
+    let failed = IcuError::Format {
+        what: "no date format",
+        locale: "xx".into(),
+        source: "no data".into(),
+    };
+    assert_eq!(failed.to_string(), "no date format for xx: no data");
+    assert_eq!(failed.source().unwrap().to_string(), "no data");
 }

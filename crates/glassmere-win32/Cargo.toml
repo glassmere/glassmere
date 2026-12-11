@@ -1,6 +1,6 @@
 [package]
 name = "glassmere-win32"
-description = "The one crate with unsafe code: what Windows will only tell a window procedure."
+description = "Windows only, empty elsewhere: the snap layouts hit test, the frame shadow, the animation and high-contrast settings, the notification name and the menu bar. The one library crate with unsafe code."
 keywords = ["gui", "windows", "win32", "snap-layouts"]
 categories = ["os::windows-apis", "gui"]
 version.workspace = true
@@ -8,13 +8,25 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-readme.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/glassmere-win32"
+readme = "README.md"
+
+[features]
+# A window's menu bar, which muda attaches with unsafe calls.
+menu = ["dep:muda"]
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = [
+muda = { workspace = true, optional = true }
+windows-sys = { version = "0.101", features = [
+    "Wdk_System_SystemServices",
     "Win32_Foundation",
     "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Registry",
+    "Win32_System_SystemInformation",
+    "Win32_UI_Accessibility",
     "Win32_UI_Controls",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
@@ -26,9 +38,31 @@ default-target = "x86_64-pc-windows-msvc"
 targets = ["x86_64-pc-windows-msvc"]
 
 # Deliberately not `workspace = true`: this crate exists to hold the unsafe
-# the rest of the workspace forbids. Everything here is one window procedure.
+# the rest of the workspace forbids. Everything here is one window procedure,
+# a few single calls and the menu bar.
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
 
+# The list of `[workspace.lints.clippy]` in the root Cargo.toml, which this table cannot inherit; keep the two in step.
 [lints.clippy]
 all = "warn"
+must_use_candidate = "warn"
+return_self_not_must_use = "warn"
+let_underscore_must_use = "warn"
+print_stdout = "warn"
+print_stderr = "warn"
+missing_errors_doc = "warn"
+missing_panics_doc = "warn"
+allow_attributes_without_reason = "warn"
+semicolon_if_nothing_returned = "warn"
+default_trait_access = "warn"
+explicit_iter_loop = "warn"
+map_unwrap_or = "warn"
+redundant_closure_for_method_calls = "warn"
+cast_lossless = "warn"
+assigning_clones = "warn"
+elidable_lifetime_names = "warn"
+doc_markdown = "warn"
+items_after_statements = "warn"
+if_not_else = "warn"
+too_many_lines = "warn"

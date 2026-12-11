@@ -3,17 +3,17 @@ mod support;
 use glassmere_core::app::Action as Message;
 use glassmere_core::{
     Action, Command, Context, DragOutcome, DragPayload, DragSourceBuilder, DropKind,
-    DropTargetBuilder, Event, Key, Length, Shortcut, Style, Ui, WindowId, WindowRequest,
+    DropTargetBuilder, Event, Key, Length, Modifiers, Shortcut, Style, Ui, WindowId, WindowRequest,
 };
 use glassmere_scene::{Point, Size};
-use support::{Driven, act, center};
+use support::{Driven, act, center, misuse_reported};
 
 const ROOT: Size = Size::new(500.0, 500.0);
 
 fn key(context: &mut Context, key: Key) {
     context.event(Event::KeyDown {
         key,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
 }
@@ -44,9 +44,9 @@ fn can_drop(context: &Context, path: &[&str]) -> bool {
         .can_drop
 }
 fn drag_to(context: &mut Context, target: &str) {
-    context.event(Event::PointerMoved(center(context, &["source"])));
-    context.event(Event::PointerDown);
-    context.event(Event::PointerMoved(center(context, &[target])));
+    context.event(Event::pointer_moved(center(context, &["source"])));
+    context.event(Event::pointer_down());
+    context.event(Event::pointer_moved(center(context, &[target])));
 }
 
 /// What the board's drag source and its drop targets sent.
@@ -82,7 +82,7 @@ fn board_view(state: &Board, ui: &mut Ui<'_, Message<Board>>) {
             |ui| {
                 ui.label("Card");
             },
-        )
+        );
     });
     ui.enabled(state.target_enabled, |ui| {
         ui.keyed("text", |ui| {
@@ -91,7 +91,7 @@ fn board_view(state: &Board, ui: &mut Ui<'_, Message<Board>>) {
                 DropTargetBuilder::new("Text bin", DropKind::Text)
                     .on_drop(|payload| act(move |s: &mut Board| s.text.push(payload.clone()))),
                 |_| {},
-            )
+            );
         });
     });
     ui.keyed("item", |ui| {
@@ -100,7 +100,7 @@ fn board_view(state: &Board, ui: &mut Ui<'_, Message<Board>>) {
             DropTargetBuilder::new("Item bin", DropKind::Item)
                 .on_drop(|payload| act(move |s: &mut Board| s.item.push(payload.clone()))),
             |_| {},
-        )
+        );
     });
 }
 
@@ -108,23 +108,23 @@ fn board_view(state: &Board, ui: &mut Ui<'_, Message<Board>>) {
 fn pointer_drag_needs_a_threshold_matches_payload_kind_and_delivers_once() {
     let mut app = board(hello());
     let start = center(&app.context, &["source"]);
-    app.context.event(Event::PointerMoved(start));
-    app.context.event(Event::PointerDown);
-    app.context.event(Event::PointerMoved(Point {
+    app.context.event(Event::pointer_moved(start));
+    app.context.event(Event::pointer_down());
+    app.context.event(Event::pointer_moved(Point {
         x: start.x + 3.0,
         y: start.y + 3.0,
     }));
     assert!(!dragging(&app.context, &["source"]));
     assert!(!can_drop(&app.context, &["text"]));
     app.context
-        .event(Event::PointerMoved(center(&app.context, &["text"])));
+        .event(Event::pointer_moved(center(&app.context, &["text"])));
     assert!(dragging(&app.context, &["source"]));
     assert!(can_drop(&app.context, &["text"]));
     assert!(!can_drop(&app.context, &["item"]));
     assert_eq!(app.context.captured(), None);
     app.frame();
     assert!(app.state().text.is_empty());
-    app.context.event(Event::PointerUp);
+    app.context.event(Event::pointer_up());
     app.frame();
     assert_eq!(app.state().text, [hello()]);
     app.frame();
@@ -132,7 +132,7 @@ fn pointer_drag_needs_a_threshold_matches_payload_kind_and_delivers_once() {
     assert!(!dragging(&app.context, &["source"]));
 
     drag_to(&mut app.context, "item");
-    app.context.event(Event::PointerUp);
+    app.context.event(Event::pointer_up());
     app.frame();
     assert!(app.state().item.is_empty() && app.state().text.len() == 1);
 
@@ -140,7 +140,7 @@ fn pointer_drag_needs_a_threshold_matches_payload_kind_and_delivers_once() {
     app.frame();
     drag_to(&mut app.context, "text");
     assert!(!can_drop(&app.context, &["text"]));
-    app.context.event(Event::PointerUp);
+    app.context.event(Event::pointer_up());
     app.frame();
     assert_eq!(app.state().text.len(), 1);
 }
@@ -152,12 +152,12 @@ fn escape_and_focus_loss_cancel_an_active_drag() {
     assert!(dragging(&app.context, &["source"]));
     assert!(app.context.event(Event::KeyDown {
         key: Key::Escape,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     }));
     assert!(!dragging(&app.context, &["source"]));
     assert!(!can_drop(&app.context, &["text"]));
-    app.context.event(Event::PointerUp);
+    app.context.event(Event::pointer_up());
     app.frame();
     assert!(app.state().text.is_empty());
 
@@ -165,7 +165,7 @@ fn escape_and_focus_loss_cancel_an_active_drag() {
     assert!(dragging(&app.context, &["source"]));
     app.context.event(Event::FocusLost);
     assert!(!dragging(&app.context, &["source"]));
-    app.context.event(Event::PointerUp);
+    app.context.event(Event::pointer_up());
     app.frame();
     assert!(app.state().text.is_empty());
 }
@@ -178,7 +178,7 @@ fn keyboard_and_accessibility_drags_share_the_pointer_delivery_path() {
     assert!(app.context.action(source, Action::Focus));
     assert!(app.context.event(Event::KeyDown {
         key: Key::Space,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     }));
     assert!(dragging(&app.context, &["source"]));
@@ -205,13 +205,13 @@ fn a_host_exports_an_active_drag_and_the_source_hears_how_it_ended_once() {
     let mut app = board(files.clone());
     // Nothing to export before the drag threshold is passed.
     app.context
-        .event(Event::PointerMoved(center(&app.context, &["source"])));
-    app.context.event(Event::PointerDown);
+        .event(Event::pointer_moved(center(&app.context, &["source"])));
+    app.context.event(Event::pointer_down());
     assert_eq!(app.context.dragging(), None);
     assert_eq!(app.context.export_drag(), None);
     // The pointer leaves the window; the host takes the drag over.
     app.context
-        .event(Event::PointerMoved(Point { x: -40.0, y: 20.0 }));
+        .event(Event::pointer_moved(Point { x: -40.0, y: 20.0 }));
     assert_eq!(app.context.dragging(), Some(&files));
     assert_eq!(app.context.export_drag(), Some(files.clone()));
     assert_eq!(app.context.dragging(), None);
@@ -244,7 +244,7 @@ fn files_view(_: &Dropped, ui: &mut Ui<'_, Message<Dropped>>) {
             DropTargetBuilder::new("Files", DropKind::Files)
                 .on_drop(|payload| act(move |s: &mut Dropped| s.dropped.push(payload.clone()))),
             |_| {},
-        )
+        );
     });
 }
 
@@ -303,7 +303,7 @@ fn shortcuts_view(state: &Shortcuts, ui: &mut Ui<'_, Message<Shortcuts>>) {
     });
     ui.keyed("input", |ui| {
         ui.text_input("Name", &state.value, |text| {
-            act(move |s: &mut Shortcuts| s.value = text.clone())
+            act(move |s: &mut Shortcuts| s.value.clone_from(&text))
         })
     });
 }
@@ -338,9 +338,16 @@ fn duplicate_view(_: &(), ui: &mut Ui<'_, Message<()>>) {
 }
 
 #[test]
-#[should_panic(expected = "duplicate enabled command shortcut")]
+#[cfg_attr(
+    debug_assertions,
+    should_panic(expected = "duplicate enabled command shortcut")
+)]
 fn duplicate_enabled_shortcuts_are_rejected_at_declaration() {
-    let _ = Driven::new(ROOT, (), duplicate_view);
+    let driven = Driven::new(ROOT, (), duplicate_view);
+    assert!(misuse_reported(
+        &driven.context,
+        "duplicate enabled command shortcut"
+    ));
 }
 
 /// A bin that takes text, for a drag the host carries in and out of it.
@@ -351,7 +358,7 @@ fn bin_view(_: &Dropped, ui: &mut Ui<'_, Message<Dropped>>) {
             DropTargetBuilder::new("Text bin", DropKind::Text)
                 .on_drop(|payload| act(move |s: &mut Dropped| s.dropped.push(payload.clone()))),
             |_| {},
-        )
+        );
     });
 }
 
@@ -370,7 +377,7 @@ fn an_adopted_drag_can_be_taken_back_without_ending_it() {
     app.frame();
     assert!(!can_drop(&app.context, &["bin"]));
     // Nothing was dropped and nothing was exported, so no outcome is owed.
-    app.context.event(Event::PointerUp);
+    app.context.event(Event::pointer_up());
     app.frame();
     assert!(app.state().dropped.is_empty());
 }
@@ -400,7 +407,7 @@ fn cross() -> (Driven<Cross>, WindowId) {
                 |ui| {
                     ui.label("Card");
                 },
-            )
+            );
         });
     });
     app.set_window_view(|_, _, ui| {
@@ -410,7 +417,7 @@ fn cross() -> (Driven<Cross>, WindowId) {
                 DropTargetBuilder::new("Item bin", DropKind::Item)
                     .on_drop(|payload| act(move |s: &mut Cross| s.dropped.push(payload.clone()))),
                 |_| {},
-            )
+            );
         });
     });
     app.effects(|state, effects| {
@@ -432,10 +439,10 @@ fn a_drag_crosses_to_another_window_and_the_source_hears_how_it_ended() {
 
     // The drag starts, then the pointer leaves the first window.
     let source = center(&app.context, &["source"]);
-    app.context.event(Event::PointerMoved(source));
-    app.context.event(Event::PointerDown);
+    app.context.event(Event::pointer_moved(source));
+    app.context.event(Event::pointer_down());
     app.context
-        .event(Event::PointerMoved(Point { x: 600.0, y: 20.0 }));
+        .event(Event::pointer_moved(Point { x: 600.0, y: 20.0 }));
     let carried = app.context.export_drag().expect("the host takes it over");
     assert_eq!(carried, card());
     app.frame();
@@ -453,7 +460,7 @@ fn a_drag_crosses_to_another_window_and_the_source_hears_how_it_ended() {
         app.window(id).context.accepts_drop(over, &carried),
         "and would take it"
     );
-    app.window(id).context.event(Event::PointerUp);
+    app.window(id).context.event(Event::pointer_up());
     app.frame();
     assert_eq!(app.state().dropped, [card()]);
 

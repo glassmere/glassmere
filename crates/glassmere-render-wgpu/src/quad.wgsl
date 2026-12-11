@@ -30,6 +30,10 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let radius = min(max(input.radius, 0.0), min(input.size.x, input.size.y) * 0.5);
     let q = abs(input.local - input.size * 0.5) - input.size * 0.5 + vec2<f32>(radius);
     let distance = length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - radius;
-    let coverage = 1.0 - smoothstep(-fwidth(distance), fwidth(distance), distance);
+    // Square quads tile, like square images: rows of a selection abut, and
+    // softened edges would leave a seam. The rasterizer gives every pixel to
+    // exactly one of them instead.
+    let rounded = 1.0 - smoothstep(-fwidth(distance), fwidth(distance), distance);
+    let coverage = select(rounded, 1.0, radius <= 0.0);
     return vec4<f32>(input.color.rgb, input.color.a * coverage);
 }

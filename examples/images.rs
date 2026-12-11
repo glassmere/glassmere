@@ -7,7 +7,7 @@
 use glassmere::{
     Align, App, AppOptions, BackgroundImage, Button, Color, DragOutcome, DragPayload,
     DragSourceBuilder, Effects, Image, ImageFit, ImageOptions, ImageTint, Justify, Label, Length,
-    Size, Style, Ui, run,
+    Size, Style, TextAlign, Ui, run,
 };
 
 const ASSETS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets");
@@ -75,7 +75,7 @@ fn skin() -> Image {
 fn caption<M: 'static>(ui: &mut Ui<'_, M>, key: &str, text: &str) {
     let style = Style {
         font_size: Some(12.0),
-        foreground: Some(Color::rgb(153, 171, 193)),
+        foreground: Some(ui.theme().text_muted),
         ..Style::default()
     };
     ui.keyed(key, |ui| ui.label(Label::new(text).style(style)));
@@ -106,7 +106,7 @@ impl App for Gallery {
             Msg::Exported(DragOutcome::Dropped) => {
                 self.exported = "Dropped outside the window.";
             }
-            Msg::Exported(DragOutcome::Cancelled) => {
+            Msg::Exported(_) => {
                 self.exported = "The drag was cancelled.";
             }
         }
@@ -126,7 +126,7 @@ impl App for Gallery {
         let panel = Style {
             padding: 12.0,
             radius: 10.0,
-            background: Some(Color::rgb(24, 35, 49)),
+            background: Some(ui.theme().surface),
             ..Style::default()
         };
         ui.column(page, |ui| {
@@ -135,168 +135,199 @@ impl App for Gallery {
                 ..Style::default()
             }));
 
-            caption(
-                ui,
-                "fits-caption",
-                "One 320 by 200 file in four 120 by 120 boxes: contain, cover, fill, none",
-            );
-            ui.row(Style::default().gap(14.0), |ui| {
-                for (key, fit) in [
-                    ("contain", ImageFit::Contain),
-                    ("cover", ImageFit::Cover),
-                    ("fill", ImageFit::Fill),
-                    ("none", ImageFit::None),
-                ] {
-                    let frame = Style {
-                        width: Length::Px(120.0),
-                        height: Length::Px(120.0),
-                        radius: 12.0,
-                        background: panel.background,
-                        ..Style::default()
-                    };
-                    let options = ImageOptions::new(format!("Hills at dusk, {key}"))
-                        .fit(fit)
-                        .style(frame);
-                    ui.keyed(key, |ui| {
-                        ui.image_file(format!("{ASSETS}/dusk.png"), options)
-                    });
-                }
-            });
+            fits(ui, &panel);
 
-            caption(
-                ui,
-                "icons-caption",
-                "SVG icons take the text colour; the badge is one SVG at three sizes",
-            );
-            let icons = Style {
-                gap: 16.0,
-                align_items: Align::Center,
-                ..Style::default()
-            };
-            ui.row(icons, |ui| {
-                for name in ["search", "sliders"] {
-                    let options = ImageOptions::default().tint(ImageTint::Foreground);
-                    ui.keyed(name, |ui| {
-                        ui.image_file(format!("{ASSETS}/{name}.svg"), options)
-                    });
-                }
-                let heart = if liked {
-                    ImageTint::Color(Color::rgb(240, 82, 110))
-                } else {
-                    ImageTint::Foreground
-                };
-                let description = if liked { "Liked" } else { "Not liked" };
-                ui.image_file(
-                    format!("{ASSETS}/heart.svg"),
-                    ImageOptions::new(description).tint(heart),
-                );
-                ui.button(Button::new(if liked { "Unlike" } else { "Like" }).on_click(Msg::Like));
-                for (key, side) in [
-                    ("badge-small", 24.0),
-                    ("badge", 64.0),
-                    ("badge-large", 96.0),
-                ] {
-                    let options = ImageOptions::default().style(Style {
-                        width: Length::Px(side),
-                        ..Style::default()
-                    });
-                    ui.keyed(key, |ui| {
-                        ui.image_file(format!("{ASSETS}/badge.svg"), options)
-                    });
-                }
-            });
+            icons(ui, liked);
 
-            caption(
-                ui,
-                "made-caption",
-                "Pixels made in code, translucent over a panel; a 512 px checkerboard shown at \
+            self.made_in_code(ui, &panel);
+
+            self.backgrounds(ui);
+
+            self.file_card(ui, panel);
+        });
+    }
+}
+
+impl Gallery {
+    fn made_in_code(&self, ui: &mut Ui<'_, Msg>, panel: &Style) {
+        caption(
+            ui,
+            "made-caption",
+            "Pixels made in code, translucent over a panel; a 512 px checkerboard shown at \
                  64 px; a file that does not exist; an animated GIF, which loops on its own",
-            );
-            ui.row(Style::default().gap(16.0), |ui| {
-                let backing = Style {
-                    background: Some(Color::rgb(22, 105, 99)),
-                    ..panel.clone()
-                };
-                ui.container(backing, |ui| {
-                    ui.image(
-                        &self.made,
-                        ImageOptions::new("Checkerboard").style(Style {
-                            width: Length::Px(96.0),
-                            radius: 8.0,
-                            ..Style::default()
-                        }),
-                    );
-                });
+        );
+        ui.row(Style::default().gap(16.0), |ui| {
+            let backing = Style {
+                background: Some(Color::rgb(22, 105, 99)),
+                ..panel.clone()
+            };
+            ui.container(backing, |ui| {
                 ui.image(
-                    &self.fine,
-                    ImageOptions::new("Fine checkerboard").style(Style {
-                        width: Length::Px(64.0),
+                    &self.made,
+                    ImageOptions::new("Checkerboard").style(Style {
+                        width: Length::Px(96.0),
                         radius: 8.0,
                         ..Style::default()
                     }),
                 );
-                let missing = ImageOptions::new("not-there.png is missing").style(Style {
-                    width: Length::Px(220.0),
-                    height: Length::Px(120.0),
-                    background: None,
-                    ..panel.clone()
-                });
-                ui.image_file(format!("{ASSETS}/not-there.png"), missing);
-                let orbit = ImageOptions::new("Dots orbiting, an animated GIF").style(Style {
-                    width: Length::Px(96.0),
+            });
+            ui.image(
+                &self.fine,
+                ImageOptions::new("Fine checkerboard").style(Style {
+                    width: Length::Px(64.0),
                     radius: 8.0,
                     ..Style::default()
-                });
-                ui.image_file(format!("{ASSETS}/orbit.gif"), orbit);
-            });
-
-            caption(
-                ui,
-                "backgrounds-caption",
-                "Backgrounds: a stylesheet photo, one SVG frame nine-sliced over three boxes, a \
-                 24 px skin made in code",
+                }),
             );
-            let backgrounds = Style {
-                gap: 16.0,
-                align_items: Align::Start,
+            let missing = ImageOptions::new("not-there.png is missing").style(Style {
+                width: Length::Px(220.0),
+                height: Length::Px(120.0),
+                background: None,
+                ..panel.clone()
+            });
+            ui.image_file(format!("{ASSETS}/not-there.png"), missing);
+            let orbit = ImageOptions::new("Dots orbiting, an animated GIF").style(Style {
+                width: Length::Px(96.0),
+                radius: 8.0,
                 ..Style::default()
-            };
-            ui.row(backgrounds, |ui| {
-                let hero = ui.class("hero");
-                ui.column(hero, |ui| ui.label("Hills at dusk"));
-                for (key, width, height) in [
-                    ("small", 90.0, 56.0),
-                    ("wide", 170.0, 56.0),
-                    ("tall", 120.0, 150.0),
-                ] {
-                    let frame = Style {
-                        width: Length::Px(width),
-                        height: Length::Px(height),
-                        ..ui.class("frame")
-                    };
-                    ui.keyed(key, |ui| ui.column(frame, |ui| ui.label(key)));
-                }
-                let skinned = Style {
-                    width: Length::Px(170.0),
-                    height: Length::Px(64.0),
-                    align_items: Align::Center,
-                    justify_content: Justify::Center,
-                    ..Style::default()
-                }
-                .background_image(BackgroundImage::new(&self.skin).slice(8.0, 8.0, 8.0, 8.0));
-                ui.column(skinned, |ui| ui.label("Raster skin"));
             });
-
-            caption(ui, "export-caption", self.exported);
-            let file = std::path::PathBuf::from(format!("{ASSETS}/dusk.png"));
-            let source =
-                DragSourceBuilder::new("dusk.png, draggable file", DragPayload::Files(vec![file]))
-                    .on_drag_end(Msg::Exported);
-            ui.drag_source(panel, source, |ui| {
-                ui.label("dusk.png");
-            });
+            ui.image_file(format!("{ASSETS}/orbit.gif"), orbit);
         });
     }
+
+    fn backgrounds(&self, ui: &mut Ui<'_, Msg>) {
+        caption(
+            ui,
+            "backgrounds-caption",
+            "Backgrounds: a stylesheet photo, one SVG frame nine-sliced over three boxes, a \
+                 24 px skin made in code",
+        );
+        let backgrounds = Style {
+            gap: 16.0,
+            align_items: Align::Start,
+            ..Style::default()
+        };
+        ui.row(backgrounds, |ui| {
+            let hero = ui.class("hero");
+            ui.column(hero, |ui| ui.label("Hills at dusk"));
+            for (key, width, height) in [
+                ("small", 90.0, 56.0),
+                ("wide", 170.0, 56.0),
+                ("tall", 120.0, 150.0),
+            ] {
+                let frame = Style {
+                    width: Length::Px(width),
+                    height: Length::Px(height),
+                    ..ui.class("frame")
+                };
+                ui.keyed(key, |ui| ui.column(frame, |ui| ui.label(key)));
+            }
+            let skinned = Style {
+                width: Length::Px(170.0),
+                height: Length::Px(64.0),
+                align_items: Align::Center,
+                justify_content: Justify::Center,
+                ..Style::default()
+            }
+            .background_image(BackgroundImage::new(&self.skin).slice(8.0, 8.0, 8.0, 8.0));
+            ui.column(skinned, |ui| ui.label("Raster skin"));
+        });
+    }
+
+    fn file_card(&self, ui: &mut Ui<'_, Msg>, panel: Style) {
+        caption(ui, "export-caption", self.exported);
+        let file = std::path::PathBuf::from(format!("{ASSETS}/dusk.png"));
+        let source =
+            DragSourceBuilder::new("dusk.png, draggable file", DragPayload::Files(vec![file]))
+                .on_drag_end(Msg::Exported);
+        ui.drag_source(panel, source, |ui| {
+            ui.label("dusk.png");
+        });
+    }
+}
+
+fn fits(ui: &mut Ui<'_, Msg>, panel: &Style) {
+    caption(
+        ui,
+        "fits-caption",
+        "One 320 by 200 file in four 120 by 120 boxes: contain, cover, fill, none",
+    );
+    ui.row(Style::default().gap(14.0), |ui| {
+        for (key, fit) in [
+            ("contain", ImageFit::Contain),
+            ("cover", ImageFit::Cover),
+            ("fill", ImageFit::Fill),
+            ("none", ImageFit::None),
+        ] {
+            let frame = Style {
+                width: Length::Px(120.0),
+                height: Length::Px(120.0),
+                radius: 12.0,
+                background: panel.background,
+                ..Style::default()
+            };
+            let options = ImageOptions::new(format!("Hills at dusk, {key}"))
+                .fit(fit)
+                .style(frame);
+            ui.keyed(key, |ui| {
+                ui.image_file(format!("{ASSETS}/dusk.png"), options);
+            });
+        }
+    });
+}
+
+fn icons(ui: &mut Ui<'_, Msg>, liked: bool) {
+    caption(
+        ui,
+        "icons-caption",
+        "SVG icons take the text colour; the badge is one SVG at three sizes",
+    );
+    let icons = Style {
+        gap: 16.0,
+        align_items: Align::Center,
+        ..Style::default()
+    };
+    ui.row(icons, |ui| {
+        for name in ["search", "sliders"] {
+            let options = ImageOptions::default().tint(ImageTint::Foreground);
+            ui.keyed(name, |ui| {
+                ui.image_file(format!("{ASSETS}/{name}.svg"), options);
+            });
+        }
+        let heart = if liked {
+            ImageTint::Color(Color::rgb(240, 82, 110))
+        } else {
+            ImageTint::Foreground
+        };
+        let description = if liked { "Liked" } else { "Not liked" };
+        ui.image_file(
+            format!("{ASSETS}/heart.svg"),
+            ImageOptions::new(description).tint(heart),
+        );
+        // As wide as the longer label, so that the badges beside it stay put.
+        ui.button(
+            Button::new(if liked { "Unlike" } else { "Like" })
+                .style(
+                    Style::button()
+                        .width(Length::Px(96.0))
+                        .text_align(TextAlign::Center),
+                )
+                .on_click(Msg::Like),
+        );
+        for (key, side) in [
+            ("badge-small", 24.0),
+            ("badge", 64.0),
+            ("badge-large", 96.0),
+        ] {
+            let options = ImageOptions::default().style(Style {
+                width: Length::Px(side),
+                ..Style::default()
+            });
+            ui.keyed(key, |ui| {
+                ui.image_file(format!("{ASSETS}/badge.svg"), options);
+            });
+        }
+    });
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -318,5 +349,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             liked: false,
             exported: "Drag the card out of the window to copy the file somewhere.",
         },
-    )
+    )?;
+    Ok(())
 }

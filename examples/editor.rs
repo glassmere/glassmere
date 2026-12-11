@@ -1,7 +1,12 @@
+//! A code editor over a `TextDocument`: syntax highlighting, find and replace,
+//! diagnostics from a stand-in lint, and editor commands on shortcuts. `--open`
+//! starts with the find bar showing.
+//! Run it with `cargo run -p glassmere-examples --example editor`.
 use glassmere::syntax::SyntectHighlighter;
 use glassmere::{
-    App, AppOptions, CodeEditorOptions, Diagnostic, Effects, FindState, Highlighter, Label, Length,
-    RichRun, RichText, Severity, Size, Style, TextDocument, TextInput, TextOp, TextWrap, Ui, run,
+    App, AppOptions, CodeEditorOptions, Command, Diagnostic, EditorCommand, Effects, FindState,
+    Highlighter, Length, RichRun, RichText, Severity, Shortcut, Size, Style, TextDocument,
+    TextInput, TextOp, TextWrap, Ui, run,
 };
 use std::cell::RefCell;
 
@@ -52,6 +57,8 @@ enum Msg {
     /// A link of the rich text block was followed.
     Link(String),
     Mixed(String),
+    /// The "Line numbers" tool.
+    LineNumbers,
 }
 
 struct Editor {
@@ -64,6 +71,7 @@ struct Editor {
     light: RefCell<SyntectHighlighter>,
     followed: String,
     mixed: String,
+    line_numbers: bool,
 }
 
 impl App for Editor {
@@ -80,96 +88,105 @@ impl App for Editor {
             }
             Msg::Link(target) => self.followed = target,
             Msg::Mixed(text) => self.mixed = text,
+            Msg::LineNumbers => self.line_numbers = !self.line_numbers,
         }
     }
 
     fn view(&self, ui: &mut Ui<'_, Msg>) {
         let theme = ui.theme().clone();
-        let window = theme.window;
-        let dark = u32::from(window.0) + u32::from(window.1) + u32::from(window.2) < 384;
+        let dark = theme.is_dark();
         let highlighter: &RefCell<dyn Highlighter> = if dark { &self.dark } else { &self.light };
+        let window = Style::default()
+            .width(Length::Percent(1.0))
+            .height(Length::Percent(1.0));
         let page = Style::default()
             .width(Length::Percent(1.0))
-            .height(Length::Percent(1.0))
+            .grow(1.0)
+            .shrink(1.0)
             .padding(20.0)
             .gap(12.0);
-        ui.column(page, |ui| {
-            let intro = RichText::new()
-                .text("A ")
-                .bold("rich text")
-                .text(" block mixes ")
-                .italic("styles")
-                .text(", ")
-                .code("inline code")
-                .text(", ")
-                .run(RichRun::new("decorations").underline())
-                .text(" and links such as ")
-                .link("the architecture notes", "docs/architecture.md")
-                .text(" or ")
-                .link("the widget guide", "docs/widgets.md")
-                .text(
-                    ". In the editor: Ctrl+F and Ctrl+H search and replace, F3 steps, Ctrl+D \
+        ui.column(window, |ui| {
+            ui.toolbar(|ui| {
+                // The editor takes Ctrl+F itself while it has the keyboard; the
+                // shortcut here shows in the tooltip and works from elsewhere.
+                let find = Command::with_id("find", "Find", Some(Shortcut::primary('f')))
+                    .icon(glassmere::icons::search());
+                ui.tool_button(&find, Msg::Edit(TextOp::Command(EditorCommand::Find)));
+                ui.tool_separator();
+                let numbers = Command::with_id("line-numbers", "Line numbers", None)
+                    .checked(self.line_numbers);
+                ui.tool_button(&numbers, Msg::LineNumbers);
+            });
+            ui.column(page, |ui| {
+                let intro = RichText::new()
+                    .text("A ")
+                    .bold("rich text")
+                    .text(" block mixes ")
+                    .italic("styles")
+                    .text(", ")
+                    .code("inline code")
+                    .text(", ")
+                    .run(RichRun::new("decorations").underline())
+                    .text(" and links such as ")
+                    .link("the architecture notes", "docs/architecture.md")
+                    .text(" or ")
+                    .link("the widget guide", "docs/widgets.md")
+                    .text(
+                        ". In the editor: Ctrl+F and Ctrl+H search and replace, F3 steps, Ctrl+D \
                      selects the next occurrence, Alt+click and Ctrl+Alt+Up/Down add cursors.",
-                );
-            ui.rich_text(
-                &intro,
-                Style::default()
-                    .width(Length::Percent(1.0))
-                    .wrap(TextWrap::Word),
-                Msg::Link,
-            );
-            // Latin, Hebrew and Arabic in one field: arrows move on screen, and the
-            // caret carries a small flag showing the direction of the text it is in.
-            ui.text_input(
-                TextInput::new("Bidirectional text")
-                    .placeholder("")
-                    .style(Style {
-                        width: Length::Px(420.0),
-                        height: Length::Px(40.0),
-                        padding: 10.0,
-                        ..Style::button()
-                    }),
-                &self.mixed,
-                Msg::Mixed,
-            );
-            ui.code_editor(
-                &self.document,
-                CodeEditorOptions {
-                    label: "Rust source".into(),
-                    style: Style::default()
-                        .width(Length::Percent(1.0))
-                        .grow(1.0)
-                        .shrink(1.0)
-                        .padding(8.0)
-                        .radius(8.0),
-                    highlighter: Some(highlighter),
-                    find: Some(&self.find),
-                    diagnostics: &self.diagnostics,
-                    ..CodeEditorOptions::default()
-                },
-                Msg::Edit,
-            );
-            let (line, byte) = self.document.position(self.document.primary().cursor);
-            ui.label(
-                Label::new(format!(
-                    "Ln {}, byte {}  ·  {} cursors  ·  {} problems  ·  {}  ·  last link: {}",
-                    line + 1,
-                    byte,
-                    self.document.selections().len(),
-                    self.diagnostics.len(),
-                    if self.document.is_modified() {
-                        "modified"
-                    } else {
-                        "saved"
-                    },
-                    self.followed,
-                ))
-                .style(
+                    );
+                ui.rich_text(
+                    &intro,
                     Style::default()
-                        .font_size(13.0)
-                        .foreground(theme.text_muted),
-                ),
-            );
+                        .width(Length::Percent(1.0))
+                        .wrap(TextWrap::Word),
+                    Msg::Link,
+                );
+                // Latin, Hebrew and Arabic in one field: arrows move on screen, and the
+                // caret carries a small flag showing the direction of the text it is in.
+                ui.text_input(
+                    TextInput::new("Bidirectional text")
+                        .placeholder("")
+                        .style(Style {
+                            width: Length::Px(420.0),
+                            height: Length::Px(40.0),
+                            padding: 10.0,
+                            ..Style::button()
+                        }),
+                    &self.mixed,
+                    Msg::Mixed,
+                );
+                ui.code_editor(
+                    &self.document,
+                    CodeEditorOptions {
+                        label: "Rust source".into(),
+                        style: Style::default()
+                            .width(Length::Percent(1.0))
+                            .grow(1.0)
+                            .shrink(1.0)
+                            .padding(8.0)
+                            .radius(8.0),
+                        highlighter: Some(highlighter),
+                        find: Some(&self.find),
+                        diagnostics: &self.diagnostics,
+                        line_numbers: self.line_numbers,
+                        ..CodeEditorOptions::default()
+                    },
+                    Msg::Edit,
+                );
+            });
+            let (line, byte) = self.document.position(self.document.primary().cursor);
+            ui.status_bar(|ui| {
+                ui.label(format!("Ln {}, byte {}", line + 1, byte));
+                ui.label(format!("{} cursors", self.document.selections().len()));
+                ui.label(format!("{} problems", self.diagnostics.len()));
+                ui.label(if self.document.is_modified() {
+                    "modified"
+                } else {
+                    "saved"
+                });
+                ui.label(format!("last link: {}", self.followed));
+            });
         });
     }
 }
@@ -199,6 +216,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             dark: RefCell::new(SyntectHighlighter::new("rs", true)),
             light: RefCell::new(SyntectHighlighter::new("rs", false)),
             followed: String::from("none"),
+            line_numbers: true,
             mixed: String::from(
                 "name: \u{5e9}\u{5dc}\u{5d5}\u{5dd} \u{5e2}\u{5d5}\u{5dc}\u{5dd} (\u{633}\u{644}\u{627}\u{645}) ok",
             ),

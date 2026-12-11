@@ -1,5 +1,6 @@
 use glassmere_core::{
-    Action, Context, Direction, Event, Key, Length, MonospaceMeasurer, NodeId, Style, TextWrap, Ui,
+    Action, Context, Direction, Event, Key, Length, Modifiers, MonospaceMeasurer, NodeId, Style,
+    TextWrap, Ui,
 };
 use glassmere_core::{Button, Label};
 use glassmere_scene::{Point, Primitive, Rect, Size};
@@ -27,12 +28,12 @@ fn wide(ui: &mut Ui<'_>) {
                             ui.button(Button::new(key).enabled(true).style(sized(300.0, 40.0)))
                         });
                     }
-                })
+                });
             });
             ui.keyed("tall", |ui| {
-                ui.label(Label::new("").style(sized(10.0, 500.0)))
+                ui.label(Label::new("").style(sized(10.0, 500.0)));
             });
-        })
+        });
     });
 }
 
@@ -47,7 +48,7 @@ fn bounds(context: &Context, path: &[&str]) -> Rect {
 fn key(context: &mut Context, key: Key) {
     context.event(Event::KeyDown {
         key,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
 }
@@ -74,11 +75,8 @@ fn content_wider_than_a_scroll_view_scrolls_sideways_with_the_wheel_and_is_clipp
     assert_eq!((scroll.maximum_x, scroll.offset_x), (600.0, 0.0));
     assert!(scroll.maximum > 0.0, "and it still scrolls down");
 
-    context.event(Event::PointerMoved(Point { x: 150.0, y: 100.0 }));
-    assert!(context.event(Event::Scroll {
-        delta_x: 250.0,
-        delta_y: 0.0
-    }));
+    context.event(Event::pointer_moved(Point { x: 150.0, y: 100.0 }));
+    assert!(context.event(Event::scroll(250.0, 0.0)));
     frame(&mut context, wide);
     assert_eq!(bounds(&context, &["view", "strip", "first"]).x, -250.0);
     assert_eq!(bounds(&context, &["view", "strip", "second"]).x, 50.0);
@@ -94,17 +92,11 @@ fn content_wider_than_a_scroll_view_scrolls_sideways_with_the_wheel_and_is_clipp
     );
 
     // One diagonal gesture moves both axes; offsets clamp at their ends.
-    context.event(Event::Scroll {
-        delta_x: 5000.0,
-        delta_y: 30.0,
-    });
+    context.event(Event::scroll(5000.0, 30.0));
     frame(&mut context, wide);
     let scroll = context.node(view).unwrap().scroll.unwrap();
     assert_eq!((scroll.offset_x, scroll.offset), (600.0, 30.0));
-    assert!(!context.event(Event::Scroll {
-        delta_x: 10.0,
-        delta_y: 0.0
-    }));
+    assert!(!context.event(Event::scroll(10.0, 0.0)));
 }
 
 #[test]
@@ -114,15 +106,22 @@ fn both_scrollbars_show_only_where_there_is_somewhere_to_go() {
     let bars = thumbs(&context);
     assert_eq!(bars.len(), 2);
     let across = bars.iter().find(|bar| bar.height == 4.0).unwrap();
-    // A third of the content is in view, so the thumb is a third of the track.
-    assert_eq!((across.x, across.y, across.width), (0.0, 196.0, 100.0));
+    // A third of the content is in view, so the thumb is a third of the
+    // track. The track keeps 2 px from the edges and stops short of the
+    // corner the vertical bar runs into: 300 - 2 * 2 - 10.
+    let track = 286.0;
+    assert_eq!((across.x, across.y), (2.0, 194.0));
+    assert!((across.width - track / 3.0).abs() < 0.01, "{across:?}");
     context.action(find(&context, &["view"]), Action::ScrollToX(600.0));
     frame(&mut context, wide);
     let across = thumbs(&context)
         .into_iter()
         .find(|bar| bar.height == 4.0)
         .unwrap();
-    assert_eq!(across.x, 200.0);
+    assert!(
+        (across.x - (2.0 + track * 2.0 / 3.0)).abs() < 0.01,
+        "{across:?}"
+    );
 
     // Wrapped text and full-width children do not overflow: no sideways bar.
     let mut context = Context::new();
@@ -137,7 +136,7 @@ fn both_scrollbars_show_only_where_there_is_somewhere_to_go() {
                                     .width(Length::Percent(1.0))
                                     .wrap(TextWrap::Word),
                             ),
-                    )
+                    );
                 });
                 ui.keyed("wide", |ui| {
                     ui.button(
@@ -146,7 +145,7 @@ fn both_scrollbars_show_only_where_there_is_somewhere_to_go() {
                             .style(Style::button().width(Length::Percent(1.0))),
                     )
                 });
-            })
+            });
         });
     };
     frame(&mut context, narrow);
@@ -192,20 +191,20 @@ fn the_innermost_view_that_can_still_move_takes_the_wheel() {
                         ui.keyed("inner", |ui| {
                             ui.scroll(sized(200.0, 100.0), |ui| {
                                 ui.keyed("long", |ui| {
-                                    ui.label(Label::new("").style(sized(260.0, 20.0)))
+                                    ui.label(Label::new("").style(sized(260.0, 20.0)));
                                 });
-                            })
+                            });
                         });
                         ui.keyed("rest", |ui| {
-                            ui.label(Label::new("").style(sized(600.0, 20.0)))
+                            ui.label(Label::new("").style(sized(600.0, 20.0)));
                         });
-                    })
+                    });
                 });
-            })
+            });
         });
     };
     frame(&mut context, nested);
-    context.event(Event::PointerMoved(Point { x: 50.0, y: 50.0 }));
+    context.event(Event::pointer_moved(Point { x: 50.0, y: 50.0 }));
     let offsets = |context: &Context| {
         let offset = |path: &[&str]| {
             context
@@ -217,22 +216,13 @@ fn the_innermost_view_that_can_still_move_takes_the_wheel() {
         };
         (offset(&["outer", "content", "inner"]), offset(&["outer"]))
     };
-    context.event(Event::Scroll {
-        delta_x: 50.0,
-        delta_y: 0.0,
-    });
+    context.event(Event::scroll(50.0, 0.0));
     assert_eq!(offsets(&context), (50.0, 0.0));
     // The inner view has 10 px left; the gesture that exhausts it stays there,
     // and the next one moves the page.
-    context.event(Event::Scroll {
-        delta_x: 50.0,
-        delta_y: 0.0,
-    });
+    context.event(Event::scroll(50.0, 0.0));
     assert_eq!(offsets(&context), (60.0, 0.0));
-    context.event(Event::Scroll {
-        delta_x: 50.0,
-        delta_y: 0.0,
-    });
+    context.event(Event::scroll(50.0, 0.0));
     assert_eq!(offsets(&context), (60.0, 50.0));
 }
 
@@ -252,7 +242,10 @@ fn right_to_left_views_overflow_and_scroll_from_the_right() {
         .into_iter()
         .find(|bar| bar.height == 4.0)
         .unwrap();
-    assert_eq!(across.x + across.width, view_bounds.x + view_bounds.width);
+    assert_eq!(
+        across.x + across.width,
+        view_bounds.x + view_bounds.width - 2.0
+    );
 
     // Scrolling physically left goes toward the end of the content.
     context.action(view, Action::ScrollByX(-250.0));
@@ -282,8 +275,8 @@ fn offsets(context: &Context) -> (f32, f32) {
 }
 
 fn press(context: &mut Context, at: Point) {
-    context.event(Event::PointerMoved(at));
-    context.event(Event::PointerDown);
+    context.event(Event::pointer_moved(at));
+    context.event(Event::pointer_down());
 }
 
 #[test]
@@ -298,13 +291,14 @@ fn a_scrollbar_thumb_drags_and_its_track_pages() {
         .maximum;
 
     // On the bar, it widens to show it can be taken.
-    context.event(Event::PointerMoved(Point { x: 297.0, y: 5.0 }));
+    context.event(Event::pointer_moved(Point { x: 297.0, y: 5.0 }));
     frame(&mut context, wide);
     let down = thumbs(&context)
         .into_iter()
         .find(|bar| bar.x > 280.0)
         .unwrap();
-    assert_eq!((down.x, down.width), (292.0, 8.0));
+    // Clear of the edge by 2 px.
+    assert_eq!((down.x, down.width), (290.0, 8.0));
 
     // Taken in the middle, the thumb follows the pointer and stops at the end.
     press(
@@ -314,8 +308,8 @@ fn a_scrollbar_thumb_drags_and_its_track_pages() {
             y: down.height / 2.0,
         },
     );
-    context.event(Event::PointerMoved(Point { x: 0.0, y: 1000.0 }));
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_moved(Point { x: 0.0, y: 1000.0 }));
+    context.event(Event::pointer_up());
     frame(&mut context, wide);
     assert_eq!(offsets(&context), (0.0, maximum));
     assert_eq!(
@@ -326,17 +320,21 @@ fn a_scrollbar_thumb_drags_and_its_track_pages() {
 
     // A press on the track before the thumb goes back a view.
     press(&mut context, Point { x: 297.0, y: 2.0 });
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_up());
     assert_eq!(offsets(&context), (0.0, maximum - 200.0));
 
-    // Sideways: a third of the track is the thumb, so dragging it 100 px is a
-    // third of the way along the content.
+    // Sideways: dragging the thumb half the room it has to travel is half
+    // the way along the content.
+    let travel = 286.0 * 2.0 / 3.0;
     press(&mut context, Point { x: 50.0, y: 198.0 });
-    context.event(Event::PointerMoved(Point { x: 150.0, y: 150.0 }));
-    context.event(Event::PointerUp);
-    assert_eq!(offsets(&context).0, 300.0);
+    context.event(Event::pointer_moved(Point {
+        x: 50.0 + travel / 2.0,
+        y: 150.0,
+    }));
+    context.event(Event::pointer_up());
+    assert!((offsets(&context).0 - 300.0).abs() < 0.01);
     press(&mut context, Point { x: 280.0, y: 198.0 });
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_up());
     assert_eq!(offsets(&context).0, 600.0);
 }
 
@@ -355,12 +353,12 @@ fn a_right_to_left_scrollbar_drags_toward_the_start() {
             y: 198.0,
         },
     );
-    context.event(Event::PointerMoved(Point {
-        x: right - 150.0,
+    context.event(Event::pointer_moved(Point {
+        x: right - 50.0 - 286.0 / 3.0,
         y: 198.0,
     }));
-    context.event(Event::PointerUp);
-    assert_eq!(offsets(&context).0, 300.0);
+    context.event(Event::pointer_up());
+    assert!((offsets(&context).0 - 300.0).abs() < 0.01);
     // The vertical bar is on the left edge.
     press(
         &mut context,
@@ -369,6 +367,40 @@ fn a_right_to_left_scrollbar_drags_toward_the_start() {
             y: 190.0,
         },
     );
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_up());
     assert_eq!(offsets(&context).1, 200.0);
+}
+
+/// What a bordered view scrolls is cut inside its border, so that it never
+/// slides over the border, and its bar keeps clear of the border too.
+#[test]
+fn a_bordered_view_cuts_its_content_inside_the_border() {
+    let mut context = Context::new();
+    let view = |ui: &mut Ui<'_>| {
+        ui.keyed("view", |ui| {
+            ui.scroll(sized(300.0, 200.0).border(3.0), |ui| {
+                ui.label(Label::new("").style(sized(10.0, 900.0)));
+            });
+        });
+    };
+    frame(&mut context, view);
+    let inside = Rect {
+        x: 3.0,
+        y: 3.0,
+        width: 294.0,
+        height: 194.0,
+    };
+    assert!(
+        context
+            .scene()
+            .primitives
+            .iter()
+            .any(|primitive| *primitive == Primitive::PushClip(inside)),
+        "no clip inside the border"
+    );
+    let down = thumbs(&context)[0];
+    assert_eq!(
+        (down.x + down.width, down.y),
+        (300.0 - 3.0 - 2.0, 3.0 + 2.0)
+    );
 }

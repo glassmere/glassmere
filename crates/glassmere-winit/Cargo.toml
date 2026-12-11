@@ -5,7 +5,9 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-readme.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/glassmere-winit"
+readme = "README.md"
 description = "Event-driven desktop host for glassmere: logical coordinates, a wgpu surface, and native windows."
 keywords = ["gui", "winit", "wgpu", "window", "desktop"]
 categories = ["gui", "graphics"]
@@ -17,7 +19,7 @@ features = ["diagnostics", "images"]
 diagnostics = []
 # Native file dialogs, notifications, menu bars and tray icons. Off by
 # default: each is a dependency an application may not want in its binary.
-platform = ["dep:rfd", "dep:notify-rust", "dep:muda", "dep:tray-icon"]
+platform = ["dep:rfd", "dep:notify-rust", "dep:muda", "dep:tray-icon", "glassmere-win32/menu"]
 # Decoding for `Ui::image_file`; without it image files report an error.
 images = ["dep:glassmere-image", "arboard/image-data"]
 
@@ -38,14 +40,12 @@ accesskit.workspace = true
 accesskit_winit.workspace = true
 arboard.workspace = true
 sys-locale.workspace = true
-# Characters and words of a text field's accessibility text run.
-unicode-segmentation.workspace = true
-rfd = { version = "0.17.2", optional = true }
-notify-rust = { version = "4.18.0", optional = true }
+rfd = { version = "0.18.0", optional = true }
+notify-rust = { version = "4.18.2", optional = true }
 # muda's and tray-icon's default features (GTK 3, libxdo, libappindicator)
 # only apply to Linux, which uses KSNI instead: see below.
-muda = { version = "0.20.0", optional = true, default-features = false }
-tray-icon = { version = "0.25.1", optional = true, default-features = false }
+muda = { workspace = true, optional = true }
+tray-icon = { workspace = true, optional = true }
 
 # On Linux and the BSDs the tray is a StatusNotifierItem served over D-Bus
 # (KSNI), with its menu sent as a snapshot of the muda menu. That needs no GTK
@@ -54,7 +54,7 @@ tray-icon = { version = "0.25.1", optional = true, default-features = false }
 # panic. It is declared for these targets only, because the snapshot feature
 # changes how muda shares menu state on every platform.
 [target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))'.dependencies]
-tray-icon = { version = "0.25.1", optional = true, default-features = false, features = ["ksni"] }
+tray-icon = { workspace = true, optional = true, features = ["ksni"] }
 
 # Outgoing file drags. On Linux the crate wants a GTK window, which winit is not.
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
@@ -68,6 +68,9 @@ arboard = { workspace = true, features = ["wayland-data-control"] }
 # only a window procedure can answer.
 [target.'cfg(windows)'.dependencies]
 glassmere-win32.workspace = true
+
+[dev-dependencies]
+glassmere-widgets = { workspace = true, features = ["std"] }
 
 [lints]
 workspace = true

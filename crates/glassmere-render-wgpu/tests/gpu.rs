@@ -1,7 +1,7 @@
-use glassmere_render_wgpu::{CustomDraw, Renderer, TextSystem, wgpu};
+use glassmere_render_wgpu::{CustomDraw, RenderFrame, Renderer, TextSystem, wgpu};
 use glassmere_scene::{
-    Affine, Color, FontFamily, GradientStop, Image, Point, Primitive, Rect, Scene, Size,
-    TextMeasurer, TextSpan, TextStyle, TextWrap, VectorImage,
+    Affine, Brush, Color, Dash, Fill, FillRule, FontFamily, GradientStop, Image, Path, Point,
+    Primitive, Rect, Scene, Size, Stroke, TextMeasurer, TextSpan, TextStyle, TextWrap, VectorImage,
 };
 
 /// GPU tests take turns. The test harness starts one thread per core, and many
@@ -58,131 +58,9 @@ fn renders_ordered_clipped_quads_and_shaped_text_at_two_x_scale() {
             view_formats: &[],
         });
         let mut renderer = Renderer::new(&device, &queue, wgpu::TextureFormat::Rgba8UnormSrgb);
-        let rect = |x, y, width, height| Rect {
-            x,
-            y,
-            width,
-            height,
-        };
-        let scene = Scene {
-            size: Size::new(64.0, 64.0),
-            primitives: vec![
-                Primitive::Quad {
-                    rect: rect(0.0, 0.0, 64.0, 64.0),
-                    color: Color::rgb(200, 0, 0),
-                    radius: 0.0,
-                },
-                Primitive::PushClip(rect(4.0, 4.0, 16.0, 16.0)),
-                Primitive::Quad {
-                    rect: rect(0.0, 0.0, 64.0, 64.0),
-                    color: Color::rgb(0, 180, 0),
-                    radius: 0.0,
-                },
-                Primitive::PopClip,
-                Primitive::PushClip(rect(0.0, 32.0, 16.0, 32.0)),
-                Primitive::Text {
-                    rect: rect(0.0, 32.0, 64.0, 32.0),
-                    text: "Hello".into(),
-                    font_size: 16.0,
-                    color: Color::WHITE,
-                },
-                Primitive::PopClip,
-                Primitive::Text {
-                    rect: rect(32.0, 0.0, 32.0, 24.0),
-                    text: "X".into(),
-                    font_size: 16.0,
-                    color: Color::WHITE,
-                },
-                // This quad must cover the previous X: renderers cannot batch all text last.
-                Primitive::Quad {
-                    rect: rect(32.0, 0.0, 32.0, 24.0),
-                    color: Color::rgb(0, 0, 220),
-                    radius: 0.0,
-                },
-            ],
-        };
-        renderer
-            .render(
-                &device,
-                &queue,
-                &texture.create_view(&Default::default()),
-                [128, 128],
-                2.0,
-                &scene,
-                Color::rgb(0, 0, 0),
-            )
-            .unwrap();
-        for _ in 0..4 {
-            renderer
-                .render_cached(
-                    &device,
-                    &queue,
-                    &texture.create_view(&Default::default()),
-                    [128, 128],
-                    2.0,
-                    &scene,
-                    Color::rgb(0, 0, 0),
-                    false,
-                    &[],
-                )
-                .unwrap();
-        }
-        assert_eq!(
-            renderer.stats().preparations,
-            1,
-            "exposure frames reuse prepared geometry and glyphs"
-        );
-        assert_eq!(renderer.stats().quad_buffer_allocations, 1);
-        assert_eq!(renderer.stats().text_batches, 1);
-        assert_eq!(renderer.stats().text_renderer_allocations, 1);
-        // A changed scene and a DPI change each invalidate prepared data, while
-        // updates that fit the existing quad buffer do not allocate another one.
-        for (scale, changed) in [(2.0, true), (1.0, false), (2.0, false)] {
-            renderer
-                .render_cached(
-                    &device,
-                    &queue,
-                    &texture.create_view(&Default::default()),
-                    [128, 128],
-                    scale,
-                    &scene,
-                    Color::rgb(0, 0, 0),
-                    changed,
-                    &[],
-                )
-                .unwrap();
-        }
-        assert_eq!(renderer.stats().preparations, 4);
-        assert_eq!(renderer.stats().quad_buffer_allocations, 1);
-        let output = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("smoke readback"),
-            size: 128 * 128 * 4,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        let mut encoder = device.create_command_encoder(&Default::default());
-        encoder.copy_texture_to_buffer(
-            texture.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &output,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(512),
-                    rows_per_image: Some(128),
-                },
-            },
-            texture.size(),
-        );
-        queue.submit(Some(encoder.finish()));
-        let (sender, receiver) = std::sync::mpsc::channel();
-        output
-            .slice(..)
-            .map_async(wgpu::MapMode::Read, move |result| {
-                sender.send(result).unwrap();
-            });
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-        receiver.recv().unwrap().unwrap();
-        let data = output.slice(..).get_mapped_range();
+        let scene = smoke_scene();
+        render_and_reuse(&device, &queue, &texture, &mut renderer, &scene);
+        let data = readback(&device, &queue, &texture, 128, 128);
         let pixel = |x: usize, y: usize| &data[(y * 128 + x) * 4..(y * 128 + x) * 4 + 4];
         assert_eq!(pixel(2, 2), [200, 0, 0, 255]);
         assert_eq!(pixel(16, 16), [0, 180, 0, 255]);
@@ -205,91 +83,180 @@ fn renders_ordered_clipped_quads_and_shaped_text_at_two_x_scale() {
             ink > 100,
             "Expected visible shaped glyphs, found {ink} ink pixels"
         );
-        drop(data);
-        output.unmap();
+        wrapped_text_stays_in_bounds(&device, &queue, &texture, &mut renderer);
+    });
+}
 
-        let style = TextStyle {
-            font_size: 10.0,
-            family: FontFamily::Monospace,
-            weight: 700,
-            wrap: TextWrap::Word,
-            ..TextStyle::default()
-        };
-        let text = "AA AA AA AA";
-        let size = renderer
-            .text_system()
-            .measure_styled(text, &style, Some(26.0));
-        assert!(
-            size.height >= 56.0,
-            "four wrapped lines should share the measured line height"
-        );
-        let wrapped = Scene {
-            size: Size::new(64.0, 64.0),
-            primitives: vec![
-                Primitive::PushClip(rect(8.0, 2.0, 26.0, 62.0)),
-                Primitive::StyledText {
-                    rect: rect(8.0, 2.0, 26.0, 62.0),
-                    text: text.into(),
-                    style,
-                    color: Color::WHITE,
-                },
-                Primitive::PopClip,
-            ],
-        };
-        renderer
-            .render(
-                &device,
-                &queue,
-                &texture.create_view(&Default::default()),
-                [128, 128],
-                2.0,
-                &wrapped,
-                Color::rgb(0, 0, 0),
-            )
-            .unwrap();
-        let mut encoder = device.create_command_encoder(&Default::default());
-        encoder.copy_texture_to_buffer(
-            texture.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &output,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(512),
-                    rows_per_image: Some(128),
-                },
+/// Ordered quads, text clipped to a column, and a quad over more text.
+fn smoke_scene() -> Scene {
+    Scene {
+        size: Size::new(64.0, 64.0),
+        primitives: vec![
+            Primitive::Quad {
+                rect: rect(0.0, 0.0, 64.0, 64.0),
+                color: Color::rgb(200, 0, 0),
+                radius: 0.0,
             },
-            texture.size(),
+            Primitive::PushClip(rect(4.0, 4.0, 16.0, 16.0)),
+            Primitive::Quad {
+                rect: rect(0.0, 0.0, 64.0, 64.0),
+                color: Color::rgb(0, 180, 0),
+                radius: 0.0,
+            },
+            Primitive::PopClip,
+            Primitive::PushClip(rect(0.0, 32.0, 16.0, 32.0)),
+            Primitive::Text {
+                rect: rect(0.0, 32.0, 64.0, 32.0),
+                text: "Hello".into(),
+                font_size: 16.0,
+                color: Color::WHITE,
+            },
+            Primitive::PopClip,
+            Primitive::Text {
+                rect: rect(32.0, 0.0, 32.0, 24.0),
+                text: "X".into(),
+                font_size: 16.0,
+                color: Color::WHITE,
+            },
+            // This quad must cover the previous X: renderers cannot batch all text last.
+            Primitive::Quad {
+                rect: rect(32.0, 0.0, 32.0, 24.0),
+                color: Color::rgb(0, 0, 220),
+                radius: 0.0,
+            },
+        ],
+    }
+}
+
+/// Renders `scene` once and then from the cache, and checks what the frames
+/// prepare again.
+fn render_and_reuse(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    texture: &wgpu::Texture,
+    renderer: &mut Renderer,
+    scene: &Scene,
+) {
+    renderer
+        .render(
+            device,
+            queue,
+            &texture.create_view(&wgpu::TextureViewDescriptor::default()),
+            [128, 128],
+            2.0,
+            scene,
+            Color::rgb(0, 0, 0),
+        )
+        .unwrap();
+    for _ in 0..4 {
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let mut frame = RenderFrame::new(
+            device,
+            queue,
+            &view,
+            [128, 128],
+            2.0,
+            scene,
+            Color::rgb(0, 0, 0),
         );
-        queue.submit(Some(encoder.finish()));
-        let (sender, receiver) = std::sync::mpsc::channel();
-        output
-            .slice(..)
-            .map_async(wgpu::MapMode::Read, move |result| {
-                sender.send(result).unwrap()
-            });
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-        receiver.recv().unwrap().unwrap();
-        let data = output.slice(..).get_mapped_range();
-        let pixel = |x: usize, y: usize| &data[(y * 128 + x) * 4..(y * 128 + x) * 4 + 4];
-        for line in 0..4 {
-            let ink = (4 + line * 28..32 + line * 28)
-                .flat_map(|y| (16..68).map(move |x| (x, y)))
-                .filter(|(x, y)| pixel(*x, *y)[0] > 100)
-                .count();
-            assert!(ink > 40, "missing wrapped line {line}: {ink} pixels");
-        }
-        for y in 0..128 {
-            for x in 0..128 {
-                if !(16..68).contains(&x) || y < 4 {
-                    assert_eq!(
-                        pixel(x, y),
-                        [0, 0, 0, 255],
-                        "wrapped text escaped its bounds"
-                    );
-                }
+        frame.scene_changed = false;
+        renderer.render_cached(frame).unwrap();
+    }
+    assert_eq!(
+        renderer.stats().preparations,
+        1,
+        "exposure frames reuse prepared geometry and glyphs"
+    );
+    assert_eq!(renderer.stats().quad_buffer_allocations, 1);
+    assert_eq!(renderer.stats().text_batches, 1);
+    assert_eq!(renderer.stats().text_renderer_allocations, 1);
+    // A changed scene and a DPI change each invalidate prepared data, while
+    // updates that fit the existing quad buffer do not allocate another one.
+    for (scale, changed) in [(2.0, true), (1.0, false), (2.0, false)] {
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let mut frame = RenderFrame::new(
+            device,
+            queue,
+            &view,
+            [128, 128],
+            scale,
+            scene,
+            Color::rgb(0, 0, 0),
+        );
+        frame.scene_changed = changed;
+        renderer.render_cached(frame).unwrap();
+    }
+    assert_eq!(renderer.stats().preparations, 4);
+    assert_eq!(renderer.stats().quad_buffer_allocations, 1);
+}
+
+/// Wrapped lines share the measured line height, and the text stays inside its
+/// bounds.
+fn wrapped_text_stays_in_bounds(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    texture: &wgpu::Texture,
+    renderer: &mut Renderer,
+) {
+    let style = TextStyle {
+        font_size: 10.0,
+        family: FontFamily::Monospace,
+        weight: 700,
+        wrap: TextWrap::Word,
+        ..TextStyle::default()
+    };
+    let text = "AA AA AA AA";
+    let size = renderer
+        .text_system()
+        .measure_styled(text, &style, Some(26.0));
+    assert!(
+        size.height >= 56.0,
+        "four wrapped lines should share the measured line height"
+    );
+    let wrapped = Scene {
+        size: Size::new(64.0, 64.0),
+        primitives: vec![
+            Primitive::PushClip(rect(8.0, 2.0, 26.0, 62.0)),
+            Primitive::StyledText {
+                rect: rect(8.0, 2.0, 26.0, 62.0),
+                text: text.into(),
+                style,
+                color: Color::WHITE,
+            },
+            Primitive::PopClip,
+        ],
+    };
+    renderer
+        .render(
+            device,
+            queue,
+            &texture.create_view(&wgpu::TextureViewDescriptor::default()),
+            [128, 128],
+            2.0,
+            &wrapped,
+            Color::rgb(0, 0, 0),
+        )
+        .unwrap();
+    let data = readback(device, queue, texture, 128, 128);
+    let pixel = |x: usize, y: usize| &data[(y * 128 + x) * 4..(y * 128 + x) * 4 + 4];
+    for line in 0..4 {
+        let ink = (4 + line * 28..32 + line * 28)
+            .flat_map(|y| (16..68).map(move |x| (x, y)))
+            .filter(|(x, y)| pixel(*x, *y)[0] > 100)
+            .count();
+        assert!(ink > 40, "missing wrapped line {line}: {ink} pixels");
+    }
+    for y in 0..128 {
+        for x in 0..128 {
+            if !(16..68).contains(&x) || y < 4 {
+                assert_eq!(
+                    pixel(x, y),
+                    [0, 0, 0, 255],
+                    "wrapped text escaped its bounds"
+                );
             }
         }
-    });
+    }
 }
 
 fn readback(
@@ -306,7 +273,7 @@ fn readback(
         usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
         mapped_at_creation: false,
     });
-    let mut encoder = device.create_command_encoder(&Default::default());
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
     encoder.copy_texture_to_buffer(
         texture.as_image_copy(),
         wgpu::TexelCopyBufferInfo {
@@ -324,11 +291,14 @@ fn readback(
     output
         .slice(..)
         .map_async(wgpu::MapMode::Read, move |result| {
-            sender.send(result).unwrap()
+            sender.send(result).unwrap();
         });
     device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
     receiver.recv().unwrap().unwrap();
-    let data = output.slice(..).get_mapped_range();
+    let data = output
+        .slice(..)
+        .get_mapped_range()
+        .expect("the readback buffer is mapped");
     let pixels = data
         .chunks(padded)
         .flat_map(|row| row[..width * 4].iter().copied())
@@ -339,7 +309,7 @@ fn readback(
 }
 
 /// Uses only the bundled font, so the reference is stable across machines.
-/// Regenerate with UPDATE_SNAPSHOTS=1 after intentional rendering changes.
+/// Regenerate with `UPDATE_SNAPSHOTS=1` after intentional rendering changes.
 #[test]
 #[ignore = "requires a graphics adapter"]
 fn pixel_snapshot_matches_reference_with_bundled_font() {
@@ -408,7 +378,7 @@ fn pixel_snapshot_matches_reference_with_bundled_font() {
             .render(
                 &device,
                 &queue,
-                &texture.create_view(&Default::default()),
+                &texture.create_view(&wgpu::TextureViewDescriptor::default()),
                 [WIDTH as u32, HEIGHT as u32],
                 1.0,
                 &scene,
@@ -425,39 +395,45 @@ fn pixel_snapshot_matches_reference_with_bundled_font() {
             "expected shaped glyphs from the bundled font, got {ink} ink pixels"
         );
 
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots");
-        let reference = dir.join("reference.rgba");
-        let write = || {
-            std::fs::create_dir_all(&dir).unwrap();
-            std::fs::write(&reference, &actual).unwrap();
-            let mut ppm = format!("P6\n{WIDTH} {HEIGHT}\n255\n").into_bytes();
-            ppm.extend(actual.chunks(4).flat_map(|p| p[..3].iter().copied()));
-            std::fs::write(dir.join("reference.ppm"), ppm).unwrap();
-        };
-        if std::env::var_os("UPDATE_SNAPSHOTS").is_some() {
-            write();
-            return;
-        }
-        let Ok(expected) = std::fs::read(&reference) else {
-            write();
-            panic!(
-                "pixel snapshot created at {}; review reference.ppm and rerun",
-                reference.display()
-            );
-        };
-        assert_eq!(expected.len(), actual.len(), "reference size changed");
-        let close = expected
-            .iter()
-            .zip(&actual)
-            .filter(|(a, b)| a.abs_diff(**b) <= 2)
-            .count();
-        let ratio = close as f64 / actual.len() as f64;
-        assert!(
-            ratio >= 0.995,
-            "{:.2}% of channels within tolerance; set UPDATE_SNAPSHOTS=1 if the change is intended",
-            ratio * 100.0
-        );
+        assert_matches_reference(&actual, WIDTH, HEIGHT);
     });
+}
+
+/// Compares `actual`, `width` by `height` pixels, with the reference picture, or
+/// writes the reference when `UPDATE_SNAPSHOTS` is set or there is none.
+fn assert_matches_reference(actual: &[u8], width: usize, height: usize) {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots");
+    let reference = dir.join("reference.rgba");
+    let write = || {
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(&reference, actual).unwrap();
+        let mut ppm = format!("P6\n{width} {height}\n255\n").into_bytes();
+        ppm.extend(actual.chunks(4).flat_map(|p| p[..3].iter().copied()));
+        std::fs::write(dir.join("reference.ppm"), ppm).unwrap();
+    };
+    if std::env::var_os("UPDATE_SNAPSHOTS").is_some() {
+        write();
+        return;
+    }
+    let Ok(expected) = std::fs::read(&reference) else {
+        write();
+        panic!(
+            "pixel snapshot created at {}; review reference.ppm and rerun",
+            reference.display()
+        );
+    };
+    assert_eq!(expected.len(), actual.len(), "reference size changed");
+    let close = expected
+        .iter()
+        .zip(actual)
+        .filter(|(a, b)| a.abs_diff(**b) <= 2)
+        .count();
+    let ratio = close as f64 / actual.len() as f64;
+    assert!(
+        ratio >= 0.995,
+        "{:.2}% of channels within tolerance; set UPDATE_SNAPSHOTS=1 if the change is intended",
+        ratio * 100.0
+    );
 }
 
 /// A 128×128 sRGB target and a bundled-font renderer for the layer tests.
@@ -481,6 +457,19 @@ impl Gpu {
 
     /// Requests those of `wanted` the adapter has, as a host would.
     fn with_features(wanted: wgpu::Features) -> Self {
+        Self::request(wanted, wgpu::Limits::default())
+    }
+
+    /// A device that holds no buffer over `max_buffer_size` bytes.
+    fn with_buffer_limit(max_buffer_size: u64) -> Self {
+        let limits = wgpu::Limits {
+            max_buffer_size,
+            ..wgpu::Limits::default()
+        };
+        Self::request(wgpu::Features::empty(), limits)
+    }
+
+    fn request(wanted: wgpu::Features, limits: wgpu::Limits) -> Self {
         let turn = turn();
         pollster::block_on(async {
             let instance = wgpu::Instance::new(
@@ -493,6 +482,7 @@ impl Gpu {
             let (device, queue) = adapter
                 .request_device(&wgpu::DeviceDescriptor {
                     required_features: adapter.features() & wanted,
+                    required_limits: limits,
                     ..Default::default()
                 })
                 .await
@@ -541,19 +531,21 @@ impl Gpu {
             size: Size::new(SIDE as f32 / scale, SIDE as f32 / scale),
             primitives: primitives.to_vec(),
         };
-        self.renderer
-            .render_cached(
-                &self.device,
-                &self.queue,
-                &self.texture.create_view(&Default::default()),
-                [SIDE as u32; 2],
-                scale,
-                &scene,
-                Color::WHITE,
-                changed,
-                damage,
-            )
-            .unwrap();
+        let view = self
+            .texture
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        let mut frame = RenderFrame::new(
+            &self.device,
+            &self.queue,
+            &view,
+            [SIDE as u32; 2],
+            scale,
+            &scene,
+            Color::WHITE,
+        );
+        frame.scene_changed = changed;
+        frame.damage = damage;
+        self.renderer.render_cached(frame).unwrap();
         readback(&self.device, &self.queue, &self.texture, SIDE, SIDE)
     }
 }
@@ -859,7 +851,24 @@ fn oversized_layers_render_at_a_capped_resolution() {
     assert_eq!(gpu.renderer.stats().layer_texture_bytes, 256 * 256 * 4);
 }
 
-/// Four red then four blue 9.6 px FiraMono cells starting at x = 8, over a
+#[test]
+#[ignore = "requires a graphics adapter"]
+fn a_scene_past_the_largest_buffer_draws_what_fits() {
+    // The 64 KiB that reading the frame back takes holds 247 of these 400 quads.
+    let mut gpu = Gpu::with_buffer_limit(64 * 1024);
+    let grid: Vec<_> = (0..400)
+        .map(|n| {
+            let (x, y) = ((n % 20) as f32 * 6.0, (n / 20) as f32 * 6.0);
+            quad(rect(x, y, 6.0, 6.0), RED)
+        })
+        .collect();
+    let pixels = gpu.render(1.0, &grid, true);
+    assert_pixel(&pixels, 3, 3, [255, 0, 0]);
+    assert_pixel(&pixels, 117, 117, [255; 3]);
+    assert_eq!(gpu.renderer.stats().quads, 247);
+}
+
+/// Four red then four blue 9.6 px `FiraMono` cells starting at x = 8, over a
 /// green default colour that no glyph should use.
 fn two_colour_block() -> Primitive {
     Primitive::RichText {
@@ -1090,6 +1099,42 @@ fn atlas_neighbours_do_not_bleed_and_share_a_draw() {
     assert_eq!((stats.atlas_pages, stats.image_textures), (1, 0));
     assert_eq!(stats.image_uploads, 3, "the second blue picture is cached");
     assert_eq!(stats.image_draws, 1, "one page under one clip is one draw");
+}
+
+#[test]
+#[ignore = "requires a graphics adapter"]
+fn square_quads_that_abut_leave_no_seam() {
+    let mut gpu = Gpu::new();
+    // The rows of a selection: 21 logical pixels each, so at 125% they meet
+    // between device pixels.
+    let rows: Vec<Primitive> = (0..3)
+        .map(|n| quad(rect(10.0, 10.0 + n as f32 * 21.0, 40.0, 21.0), RED))
+        .collect();
+    for scale in [1.0, 1.25] {
+        let pixels = gpu.render(scale, &rows, true);
+        let inside = |logical: f32| (logical * scale) as usize;
+        for y in inside(11.0)..inside(72.0) {
+            assert_pixel(&pixels, inside(30.0), y, [255, 0, 0]);
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires a graphics adapter"]
+fn a_square_quad_thinner_than_a_pixel_does_not_vanish() {
+    let mut gpu = Gpu::new();
+    // Neither holds the centre of a pixel.
+    let lines = [
+        quad(rect(30.6, 10.0, 0.4, 40.0), RED),
+        quad(rect(50.0, 30.6, 40.0, 0.4), RED),
+    ];
+    let pixels = gpu.render(1.0, &lines, true);
+    for (name, x, y) in [("upright", 30, 20), ("flat", 70, 30)] {
+        // On white, the less green is left the more red covers.
+        let green = pixels[(y * SIDE + x) * 4 + 1];
+        // Part of a pixel's worth of it: seen, and not as heavy as a whole.
+        assert!((60..230).contains(&green), "{name}: {green}");
+    }
 }
 
 #[test]
@@ -1372,7 +1417,6 @@ fn without_profiling_there_is_no_profile_and_replays_stay_identical() {
 #[test]
 #[ignore = "requires a graphics adapter"]
 fn memory_is_counted_by_category_and_the_peak_survives_eviction() {
-    let mut gpu = Gpu::new();
     #[track_caller]
     fn consistent(gpu: &Gpu) -> glassmere_render_wgpu::MemoryStats {
         let memory = gpu.renderer.stats().memory;
@@ -1389,6 +1433,7 @@ fn memory_is_counted_by_category_and_the_peak_survives_eviction() {
         assert!(memory.peak >= memory.total);
         memory
     }
+    let mut gpu = Gpu::new();
     gpu.render(1.0, &[quad(rect(0.0, 0.0, 8.0, 8.0), RED)], true);
     let quads = consistent(&gpu);
     assert!(quads.buffers > 0);
@@ -1644,19 +1689,19 @@ fn a_resized_target_redraws_in_full_however_small_the_damage() {
         size: Size::new(SMALL as f32, SMALL as f32),
         primitives: vec![quad(rect(0.0, 0.0, 10.0, 10.0), BLUE)],
     };
-    gpu.renderer
-        .render_cached(
-            &gpu.device,
-            &gpu.queue,
-            &small.create_view(&Default::default()),
-            [SMALL as u32; 2],
-            1.0,
-            &scene,
-            Color::WHITE,
-            true,
-            &[rect(0.0, 0.0, 4.0, 4.0)],
-        )
-        .unwrap();
+    let view = small.create_view(&wgpu::TextureViewDescriptor::default());
+    let mut frame = RenderFrame::new(
+        &gpu.device,
+        &gpu.queue,
+        &view,
+        [SMALL as u32; 2],
+        1.0,
+        &scene,
+        Color::WHITE,
+    );
+    let damage = [rect(0.0, 0.0, 4.0, 4.0)];
+    frame.damage = &damage;
+    gpu.renderer.render_cached(frame).unwrap();
     let stats = gpu.renderer.stats();
     assert_eq!(stats.redrawn, (SMALL * SMALL) as u64);
     assert_eq!(stats.memory.canvas, (SMALL * SMALL * 4) as u64);
@@ -1783,6 +1828,151 @@ fn radial_gradient_runs_from_its_centre_to_the_far_corner() {
     assert_pixel(&pixels, 20, 20, [255; 3]);
 }
 
+fn polygon(points: &[(f32, f32)]) -> Path {
+    let mut path = Path::new();
+    for (index, (x, y)) in points.iter().enumerate() {
+        if index == 0 {
+            path.move_to(point(*x, *y));
+        } else {
+            path.line_to(point(*x, *y));
+        }
+    }
+    path.close();
+    path
+}
+
+/// A path's gradient is laid over its bounds as a rectangle's is over itself,
+/// and mixes light; the even-odd rule leaves a hole the non-zero rule fills;
+/// a dash leaves gaps.
+#[test]
+#[ignore = "requires a graphics adapter"]
+fn paths_take_gradients_fill_rules_and_dashes() {
+    let mut gpu = Gpu::new();
+    let band = rect(24.0, 24.0, 81.0, 40.0);
+    let across = polygon(&[(24.0, 24.0), (105.0, 24.0), (105.0, 64.0), (24.0, 64.0)]);
+    let mut ring = polygon(&[(24.0, 72.0), (56.0, 72.0), (56.0, 104.0), (24.0, 104.0)]);
+    ring.move_to(point(32.0, 80.0))
+        .line_to(point(48.0, 80.0))
+        .line_to(point(48.0, 96.0))
+        .line_to(point(32.0, 96.0))
+        .close();
+    let mut line = Path::new();
+    line.move_to(point(64.0, 88.0)).line_to(point(112.0, 88.0));
+    let pixels = gpu.render(
+        1.0,
+        &[
+            Primitive::Path {
+                path: across,
+                fill: Some(Fill {
+                    brush: Brush::Linear {
+                        from: point(0.0, 0.0),
+                        to: point(1.0, 0.0),
+                        stops: vec![stop(0.0, RED), stop(1.0, BLUE)],
+                    },
+                    rule: FillRule::NonZero,
+                }),
+                stroke: None,
+            },
+            Primitive::Path {
+                path: ring,
+                fill: Some(Fill {
+                    rule: FillRule::EvenOdd,
+                    ..RED.into()
+                }),
+                stroke: None,
+            },
+            Primitive::Path {
+                path: line,
+                fill: None,
+                stroke: Some(Stroke {
+                    width: 4.0,
+                    color: BLUE,
+                    dash: Some(Dash::new([8.0, 8.0])),
+                    ..Stroke::default()
+                }),
+            },
+        ],
+        true,
+    );
+    assert_eq!(pixels.len(), SIDE * SIDE * 4);
+    assert_eq!(gpu.renderer.stats().gradients, 1);
+    for x in [26, 44, 64, 84, 102] {
+        let at = (x as f32 + 0.5 - band.x) / band.width;
+        assert_pixel(&pixels, x, 44, [srgb(1.0 - at), 0, srgb(at)]);
+    }
+    // The ramp runs along x alone.
+    assert_pixel(&pixels, 64, 26, [188, 0, 188]);
+    assert_pixel(&pixels, 64, 62, [188, 0, 188]);
+    assert_pixel(&pixels, 20, 44, [255; 3]);
+    // Wound the same way as the outer ring, the inner one is a hole.
+    assert_pixel(&pixels, 28, 76, [255, 0, 0]);
+    assert_pixel(&pixels, 40, 88, [255; 3]);
+    // The dashes run 64 to 72, 80 to 88 and so on.
+    for (x, ink) in [
+        (68, true),
+        (76, false),
+        (84, true),
+        (92, false),
+        (100, true),
+    ] {
+        assert_pixel(&pixels, x, 88, if ink { [0, 0, 255] } else { [255; 3] });
+    }
+}
+
+/// A ramp with no length is all its last colour, as a path's and a
+/// rectangle's alike; a stroke cut into more dashes than the most is solid.
+#[test]
+#[ignore = "requires a graphics adapter"]
+fn a_ramp_with_no_length_is_its_last_colour_and_too_fine_a_dash_is_solid() {
+    let mut gpu = Gpu::new();
+    let same = point(0.5, 0.5);
+    let stops = vec![stop(0.0, RED), stop(1.0, BLUE)];
+    let mut square = polygon(&[(24.0, 24.0), (60.0, 24.0), (60.0, 60.0), (24.0, 60.0)]);
+    square.close();
+    let mut line = Path::new();
+    line.move_to(point(24.0, 100.0))
+        .line_to(point(120.0, 100.0));
+    let pixels = gpu.render(
+        1.0,
+        &[
+            Primitive::Gradient {
+                rect: rect(70.0, 24.0, 36.0, 36.0),
+                radius: 0.0,
+                from: same,
+                to: same,
+                stops: stops.clone(),
+                radial: false,
+            },
+            Primitive::Path {
+                path: square,
+                fill: Some(Fill {
+                    brush: Brush::Radial {
+                        from: same,
+                        to: same,
+                        stops,
+                    },
+                    rule: FillRule::NonZero,
+                }),
+                stroke: None,
+            },
+            Primitive::Path {
+                path: line,
+                fill: None,
+                stroke: Some(Stroke {
+                    width: 4.0,
+                    color: BLUE,
+                    dash: Some(Dash::new([0.01, 0.01])),
+                    ..Stroke::default()
+                }),
+            },
+        ],
+        true,
+    );
+    assert_pixel(&pixels, 80, 40, [0, 0, 255]);
+    assert_pixel(&pixels, 40, 40, [0, 0, 255]);
+    assert_pixel(&pixels, 60, 100, [0, 0, 255]);
+}
+
 /// A shadow darkens around its rectangle, out to the spread and three standard
 /// deviations, and no further.
 #[test]
@@ -1887,13 +2077,13 @@ fn solid_pipeline(device: &wgpu::Device) -> wgpu::RenderPipeline {
         vertex: wgpu::VertexState {
             module: &shader,
             entry_point: Some("vs_main"),
-            compilation_options: Default::default(),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
             buffers: &[],
         },
         fragment: Some(wgpu::FragmentState {
             module: &shader,
             entry_point: Some("fs_main"),
-            compilation_options: Default::default(),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
             targets: &[Some(wgpu::TextureFormat::Rgba8UnormSrgb.into())],
         }),
         primitive: wgpu::PrimitiveState::default(),

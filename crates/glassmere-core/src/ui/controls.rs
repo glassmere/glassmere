@@ -1,21 +1,25 @@
+//! The value controls: text input, slider, combo box and
+//! menus, and the command button. Each shows a value the application
+//! passes in and sends a message when the user changes it. Also declares
+//! the popup rows of a combo box or menu while it is open.
+
 use super::*;
 use crate::{
-    Length, MenuItem,
+    Align, Length, MenuItem,
     app::Handler,
-    controls::slider_value,
     editor::{single_line, single_line_owned},
 };
-use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
 use alloc::string::ToString;
+use alloc::vec;
 use alloc::vec::Vec;
-use core::ops::RangeInclusive;
 
 /// What makes a text field a number or autocomplete field.
 #[derive(Default)]
-pub(super) struct FieldExtra {
+#[doc(hidden)]
+pub struct FieldExtra {
     pub number: Option<crate::NumericValue>,
     pub suggestions: Option<Vec<MenuItem>>,
     /// The suggestion popup while it is open.
@@ -23,6 +27,50 @@ pub(super) struct FieldExtra {
     /// See `Control::TextInput::draft`.
     pub draft: bool,
     pub password: bool,
+}
+
+/// Splits the style of a password field that has a reveal button beside it,
+/// into the row and the field. The row takes the place the plain field would
+/// have had, so it gets what places, sizes and hides the control in its
+/// parent; the field keeps what styles it, and fills what the button leaves.
+/// Its enter, exit, animation and transition effects stay on the field.
+fn reveal_styles(mut field: Style) -> (Style, Style) {
+    let (mut row, plain) = (Style::default(), Style::default());
+    macro_rules! lift {
+        ($($name:ident),+) => {
+            $(row.$name = core::mem::replace(&mut field.$name, plain.$name);)+
+        };
+    }
+    lift!(
+        width,
+        height,
+        min_width,
+        max_width,
+        min_height,
+        max_height,
+        aspect_ratio,
+        margin,
+        margin_auto,
+        grow,
+        shrink,
+        basis,
+        align_self,
+        justify_self,
+        area,
+        area_name,
+        hidden,
+        opacity,
+        transform,
+        offset,
+        offset_end,
+        blocks_pointer,
+        z_index
+    );
+    row.gap = 4.0;
+    // The field and the button take the height of the row.
+    row.align_items = Align::Stretch;
+    field.grow = 1.0;
+    (row, field)
 }
 
 impl<'a, M: 'static> Ui<'a, M> {
@@ -40,7 +88,7 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// number field declared under `key` since the last declaration. Typed
     /// text that arrived stays for `take_update`.
     #[track_caller]
-    pub(super) fn take_steps(&mut self, key: &WidgetKey) -> Option<f64> {
+    pub(crate) fn take_steps(&mut self, key: &WidgetKey) -> Option<f64> {
         let id = self.context.child(self.parent, key, Kind::TextInput)?;
         let Some(ControlUpdate::Number(steps)) = self.updates.get(&id) else {
             return None;
@@ -50,8 +98,9 @@ impl<'a, M: 'static> Ui<'a, M> {
         self.enabled.then_some(steps)
     }
 
+    #[doc(hidden)]
     #[track_caller]
-    fn control(
+    pub fn control(
         &mut self,
         key: WidgetKey,
         kind: Kind,
@@ -70,12 +119,27 @@ impl<'a, M: 'static> Ui<'a, M> {
             children: Vec::new(),
             custom: None,
             tooltip: None,
+            field: None,
             control,
         })
     }
 
     /// A single-line text field showing `value`: an edit sends
     /// `on_change(text)`, and Enter what [`TextInput::on_submit`] names.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glassmere_core::TextInput;
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # #[derive(Clone)]
+    /// # enum Msg { Name(String), Submit }
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| ui.map(|_: Msg| (), |ui| {
+    /// ui.text_input("Name", "Ada", Msg::Name);
+    /// ui.text_input(TextInput::new("Search").placeholder("Type to filter").on_submit(Msg::Submit), "", Msg::Name);
+    /// # }));
+    /// ```
     #[track_caller]
     pub fn text_input(
         &mut self,
@@ -103,22 +167,7 @@ impl<'a, M: 'static> Ui<'a, M> {
             self.set_handler(handler);
             return response;
         }
-        // The row takes the place the field would have had; the field fills
-        // what the button leaves.
-        let row = Style {
-            width: style.width,
-            height: Length::Auto,
-            padding: 0.0,
-            gap: 4.0,
-            grow: style.grow,
-            shrink: style.shrink,
-            ..Style::default()
-        };
-        let field_style = Style {
-            width: Length::Auto,
-            grow: 1.0,
-            ..style
-        };
+        let (row, field_style) = reveal_styles(style);
         let mut result = Response::default();
         let context = self.context;
         self.group(key, Kind::Row, row, |ui| {
@@ -156,7 +205,6 @@ impl<'a, M: 'static> Ui<'a, M> {
             ui.push(Element {
                 text: ui.context.tr(text, &[]),
                 style: Style {
-                    height: field_style.height,
                     padding: 10.0,
                     ..Style::button()
                 },
@@ -171,7 +219,8 @@ impl<'a, M: 'static> Ui<'a, M> {
 
     /// The look of a default text field.
     #[track_caller]
-    pub(super) fn field_style() -> Style {
+    #[doc(hidden)]
+    pub fn field_style() -> Style {
         Style {
             width: Length::Px(280.0),
             height: Length::Px(44.0),
@@ -182,7 +231,8 @@ impl<'a, M: 'static> Ui<'a, M> {
 
     /// Every single-line field: plain, number and autocomplete.
     #[track_caller]
-    pub(super) fn text_field(
+    #[doc(hidden)]
+    pub fn text_field(
         &mut self,
         key: WidgetKey,
         label: String,
@@ -203,6 +253,7 @@ impl<'a, M: 'static> Ui<'a, M> {
             children: extra.children,
             custom: None,
             tooltip: None,
+            field: None,
             control: Control::TextInput {
                 label,
                 value: single_line_owned(value),
@@ -213,158 +264,6 @@ impl<'a, M: 'static> Ui<'a, M> {
                 password: extra.password,
             },
         })
-    }
-
-    /// A checkbox showing `checked`; a click sends `on_toggle(!checked)`.
-    #[track_caller]
-    pub fn checkbox(
-        &mut self,
-        label: impl Into<String>,
-        checked: bool,
-        on_toggle: impl Fn(bool) -> M,
-    ) -> Response<'a> {
-        let label = label.into();
-        let shown = label.clone();
-        let response = self.checkbox_shown(label, &shown, checked, None);
-        self.set_handler(Handler::Message(on_toggle(!checked)));
-        response
-    }
-
-    /// [`checkbox`](Self::checkbox) with a style of its own, for a box that
-    /// is not as tall as the default: `Checkbox::new("Notify").style(..)`.
-    #[track_caller]
-    pub fn checkbox_with(
-        &mut self,
-        checkbox: impl Into<crate::Checkbox>,
-        checked: bool,
-        on_toggle: impl Fn(bool) -> M,
-    ) -> Response<'a> {
-        let checkbox = checkbox.into();
-        let shown = checkbox.label.clone();
-        let response = self.checkbox_shown(checkbox.label, &shown, checked, checkbox.style);
-        self.set_handler(Handler::Message(on_toggle(!checked)));
-        response
-    }
-
-    /// A checkbox whose visible text differs from its accessible label, for
-    /// layouts that show the name elsewhere.
-    #[track_caller]
-    pub(super) fn checkbox_shown(
-        &mut self,
-        label: impl Into<String>,
-        shown: &str,
-        checked: bool,
-        style: Option<Style>,
-    ) -> Response<'a> {
-        let key = self.next_key();
-        let label = label.into();
-        self.control(
-            key,
-            Kind::Checkbox,
-            shown.to_owned(),
-            style.unwrap_or_else(Style::button),
-            Control::Checkbox { label, checked },
-        )
-    }
-
-    /// One of a set of choices, selected while `selected == option`; a click
-    /// sends `on_select(option)`.
-    #[track_caller]
-    pub fn radio(
-        &mut self,
-        label: impl Into<String>,
-        selected: usize,
-        option: usize,
-        on_select: impl Fn(usize) -> M,
-    ) -> Response<'a> {
-        let key = self.next_key();
-        let response = self.radio_shown(key, label.into(), selected == option, None);
-        // Choosing what is already chosen changes nothing, so it sends
-        // nothing, as a web page's `change` and a Qt `toggled` do not either.
-        if selected != option {
-            self.set_handler(Handler::Message(on_select(option)));
-        }
-        response
-    }
-
-    /// [`radio`](Self::radio) with a style of its own: `Radio::new("Quiet").style(..)`.
-    #[track_caller]
-    pub fn radio_with(
-        &mut self,
-        radio: impl Into<crate::Radio>,
-        selected: usize,
-        option: usize,
-        on_select: impl Fn(usize) -> M,
-    ) -> Response<'a> {
-        let radio = radio.into();
-        let key = self.next_key();
-        let response = self.radio_shown(key, radio.label, selected == option, radio.style);
-        if selected != option {
-            self.set_handler(Handler::Message(on_select(option)));
-        }
-        response
-    }
-
-    #[track_caller]
-    fn radio_shown(
-        &mut self,
-        key: WidgetKey,
-        label: String,
-        selected: bool,
-        style: Option<Style>,
-    ) -> Response<'a> {
-        self.control(
-            key,
-            Kind::Radio,
-            label.clone(),
-            style.unwrap_or_else(Style::button),
-            Control::Radio { label, selected },
-        )
-    }
-
-    /// A slider showing `value` over `range`: a drag sends `on_change` of
-    /// the value it reaches, snapped to `step`.
-    #[track_caller]
-    pub fn slider(
-        &mut self,
-        label: impl Into<String>,
-        value: f64,
-        range: RangeInclusive<f64>,
-        step: f64,
-        on_change: impl Fn(f64) -> M + 'static,
-    ) -> Response<'a> {
-        let (min, max) = (*range.start(), *range.end());
-        if !(min.is_finite() && max.is_finite() && min < max && step.is_finite() && step > 0.0) {
-            self.misuse("slider requires finite ordered bounds and a positive step".to_owned());
-            return Response::default();
-        }
-        let key = self.next_key();
-        let label = label.into();
-        let value = slider_value(value, min, max, step);
-        let response = self.control(
-            key,
-            Kind::Slider,
-            format!("{label}: {value:.2}"),
-            Style {
-                width: Length::Px(280.0),
-                height: Length::Px(64.0),
-                padding: 10.0,
-                ..Style::button()
-            },
-            Control::Slider {
-                label,
-                value,
-                min,
-                max,
-                step,
-                span: None,
-            },
-        );
-        self.set_handler(Handler::Map(Box::new(move |update| match update {
-            ControlUpdate::Number(number) => Some(on_change(slider_value(number, min, max, step))),
-            _ => None,
-        })));
-        response
     }
 
     /// A drop-down showing `selected` over `items`; a choice sends
@@ -455,7 +354,8 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// command shows its shortcut as a hint, and choosing one activates that
     /// command, exactly as in [`Ui::menu_bar`]: through the command the view
     /// declared, with [`Ui::command_button`]. A command that is disabled
-    /// cannot be chosen.
+    /// cannot be chosen, and in a modal dialog neither can one declared
+    /// outside it.
     #[track_caller]
     pub fn command_menu(&mut self, label: impl Into<String>, menu: &crate::Menu) -> Response<'a> {
         let key = self.next_key();
@@ -485,7 +385,7 @@ impl<'a, M: 'static> Ui<'a, M> {
 
     /// A menu with a caller-chosen button look and popup width.
     #[track_caller]
-    pub(super) fn menu_shown(
+    pub(crate) fn menu_shown(
         &mut self,
         key: WidgetKey,
         text: impl Into<String>,
@@ -507,8 +407,11 @@ impl<'a, M: 'static> Ui<'a, M> {
         })
     }
 
+    /// The popup of the combo box or menu declared under `key`: a panel
+    /// with one row per item, or nothing while the popup is closed.
     #[track_caller]
-    pub(super) fn popup_children(
+    #[doc(hidden)]
+    pub fn popup_children(
         &mut self,
         key: &WidgetKey,
         kind: Kind,
@@ -524,33 +427,36 @@ impl<'a, M: 'static> Ui<'a, M> {
         else {
             return Vec::new();
         };
-        let selection = self.context.theme().selection;
+        let (selection, text) = {
+            let theme = self.context.theme();
+            (theme.selection, theme.text)
+        };
+        let rows = popup_rows_height(items);
+        // A list is cut short and scrolls; a menu shows every row the window
+        // has room for.
+        let height = if menu { rows } else { rows.min(280.0) };
+        let lead = crate::MenuItem::lead(items);
         let mut child = self.scope(owner);
         child.group(
             WidgetKey::named("$popup"),
             Kind::Popup,
-            Style {
-                // Percent widths match the owner; compact owners pass pixels.
-                width,
-                height: Length::Px((items.len() as f32 * 34.0 + 8.0).min(280.0)),
-                gap: 2.0,
-                padding: 4.0,
-                ..Style::default()
-            },
+            // Percent widths match the owner; compact owners pass pixels.
+            popup_style(width, height),
             |ui| {
                 for (index, item) in items.iter().enumerate() {
+                    if item.is_separator() {
+                        ui.push(separator_row(WidgetKey::Named(index.to_string()), text));
+                        continue;
+                    }
                     ui.push(Element {
                         text: item.label.clone(),
-                        style: Style {
-                            width: Length::Percent(1.0),
-                            height: Length::Px(32.0),
-                            padding: 5.0,
-                            background: (index == popup.highlighted).then_some(selection),
-                            ..Style::default()
-                        },
+                        style: item_style(index == popup.highlighted, selection),
                         enabled: item.enabled,
                         control: Control::Choice {
                             hint: item.hint.clone(),
+                            icon: item.icon.clone(),
+                            checked: item.checked,
+                            lead,
                             index,
                             selected: selected == index,
                             menu,
@@ -565,10 +471,84 @@ impl<'a, M: 'static> Ui<'a, M> {
     }
 }
 
+/// The height of a popup that shows every one of `items`, with its padding.
+/// The mark of a collapsed row or of a submenu. It points toward what opens:
+/// right in a left-to-right window, left in a right-to-left one.
+pub(super) fn forward_mark(direction: crate::Direction) -> &'static str {
+    match direction {
+        crate::Direction::Ltr => "\u{25b8}",
+        crate::Direction::Rtl => "\u{25c2}",
+    }
+}
+
+pub(super) fn popup_rows_height(items: &[MenuItem]) -> f32 {
+    items
+        .iter()
+        .map(|item| if item.is_separator() { 11.0 } else { 34.0 })
+        .sum::<f32>()
+        + 8.0
+}
+
+/// The panel of a combo box or menu popup, `height` tall.
+pub(super) fn popup_style(width: Length, height: f32) -> Style {
+    Style {
+        width,
+        height: Length::Px(height),
+        gap: 2.0,
+        padding: 4.0,
+        ..Style::default()
+    }
+}
+
+/// A rule across the middle of a short row, in the text colour `text` made
+/// faint. The row keeps its index, so the keyboard and the highlight count it
+/// like any other, and it is no choice, so nothing can pick it.
+pub(super) fn separator_row(key: WidgetKey, text: Color) -> Element {
+    let Color(r, g, b, _) = text;
+    Element {
+        style: Style {
+            width: Length::Percent(1.0),
+            height: Length::Px(9.0),
+            justify_content: crate::Justify::Center,
+            ..Style::default()
+        },
+        enabled: false,
+        children: vec![Element {
+            style: Style {
+                width: Length::Percent(1.0),
+                height: Length::Px(1.0),
+                background: Some(Color(r, g, b, 48)),
+                ..Style::default()
+            },
+            ..Element::new(WidgetKey::named("$rule"), Kind::Container)
+        }],
+        ..Element::new(key, Kind::Container)
+    }
+}
+
+/// The row of one choice of a popup.
+pub(super) fn item_style(highlighted: bool, selection: Color) -> Style {
+    Style {
+        width: Length::Percent(1.0),
+        height: Length::Px(32.0),
+        padding: 5.0,
+        background: highlighted.then_some(selection),
+        radius: 4.0,
+        ..Style::default()
+    }
+}
+
 impl<'a, M: 'static> Ui<'a, M> {
     /// One command declaration per window, whose click sends `message`. Its
     /// shortcut and a menu pick of the command reach the same message, since
     /// they activate this button.
+    ///
+    /// # Panics
+    ///
+    /// In a debug build, once the view is declared, if another enabled command
+    /// of the same scope has this shortcut. A release build reports a
+    /// [`DiagnosticKind::Misuse`](crate::DiagnosticKind::Misuse) diagnostic and
+    /// leaves both in the view.
     #[track_caller]
     pub fn command_button(&mut self, command: &crate::Command, message: M) -> Response<'a> {
         let command = self.command(command);
@@ -582,6 +562,10 @@ impl<'a, M: 'static> Ui<'a, M> {
             shortcut: command.shortcut,
             while_editing: command.while_editing,
             scoped: command.scoped,
+            label: command.label,
+            icon: None,
+            checked: None,
+            lead: 0.0,
         });
         self.set_handler(Handler::Message(message));
         response

@@ -1,4 +1,8 @@
 //! What `Effects` asks of the driver across windows, tasks and dialogs.
+#![expect(
+    clippy::let_underscore_must_use,
+    reason = "a test ignores a send to a receiver that is gone and a wait that times out"
+)]
 use glassmere_core::{App, AppDriver, Context, Effects, MonospaceMeasurer, Ui};
 use glassmere_scene::Size;
 use std::cell::RefCell;
@@ -88,4 +92,24 @@ fn a_finished_and_delivered_task_leaves_nothing_behind() {
         let _ = woken.recv_timeout(Duration::from_millis(50));
         driver.frame(&mut app, &mut context, ROOT, &mut MonospaceMeasurer);
     }
+}
+
+#[test]
+fn pending_tasks_counts_a_job_until_its_result_is_delivered() {
+    let mut app = Tasks::default();
+    let mut context = Context::new();
+    let (wake, woken) = mpsc::channel();
+    let mut driver = AppDriver::new(move || wake.send(()).is_ok());
+    assert_eq!(driver.pending_tasks(), 0);
+    driver.send(Msg::Task("job".into()));
+    driver.frame(&mut app, &mut context, ROOT, &mut MonospaceMeasurer);
+    // The batch that started the job cannot have delivered it.
+    assert_eq!(driver.pending_tasks(), 1);
+    let started = Instant::now();
+    while driver.pending_tasks() > 0 {
+        assert!(started.elapsed() < Duration::from_secs(10), "job stalled");
+        let _ = woken.recv_timeout(Duration::from_millis(50));
+        driver.frame(&mut app, &mut context, ROOT, &mut MonospaceMeasurer);
+    }
+    assert_eq!(app.done, 1);
 }

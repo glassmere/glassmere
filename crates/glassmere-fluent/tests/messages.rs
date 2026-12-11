@@ -203,6 +203,9 @@ fn shipped_catalogs_translate_every_built_in_key_and_nothing_else() {
             ("name", "[name]".into()),
             ("month", "[month]".into()),
             ("year", "[year]".into()),
+            ("index", "[index]".into()),
+            ("total", "[total]".into()),
+            ("shortcut", "[shortcut]".into()),
         ];
         for (key, english) in BUILTIN_MESSAGES {
             let text = messages
@@ -258,11 +261,14 @@ impl App for Form {
                 |message| message,
                 |grid| {
                     grid.group("Rozměry", |grid| {
-                        grid.default(2.0)
-                            .number("Šířka", self.width, Default::default());
+                        grid.default(2.0).number(
+                            "Šířka",
+                            self.width,
+                            glassmere_core::NumberOptions::default(),
+                        );
                     });
                 },
-            )
+            );
         });
     }
 }

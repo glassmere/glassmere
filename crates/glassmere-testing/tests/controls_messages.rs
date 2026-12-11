@@ -5,6 +5,7 @@
 use glassmere_core::{App, Command, Effects, Event, MenuItem, Ui, WindowCommand};
 use glassmere_scene::Size;
 use glassmere_testing::Harness;
+use glassmere_widgets::UiWidgets;
 
 mod support;
 use support::find_keyed;
@@ -42,7 +43,7 @@ impl App for Controls {
             Msg::Pick(index) => self.choice = *index,
             Msg::Menu(index) => self.menu = *index,
             Msg::Save => self.saved = true,
-            Msg::Query(text) => self.query = text.clone(),
+            Msg::Query(text) => self.query.clone_from(text),
             Msg::Window(command) => {
                 self.window = Some(*command);
                 effects.window_command(*command);

@@ -2,11 +2,11 @@ mod support;
 
 use glassmere_core::app::Action as Message;
 use glassmere_core::{
-    Action, Button, Event, Key, NodeId, NumberOptions, PropertyGridOptions, PropertyGridState,
-    PropertyMsg, Role, TextEdit, Ui,
+    Action, Button, Direction, Event, Key, Modifiers, NodeId, NumberOptions, PropertyGridOptions,
+    PropertyGridState, PropertyMsg, Role, TextEdit, Ui,
 };
 use glassmere_scene::{Color, Point, Size};
-use support::{Driven, act};
+use support::{Driven, act, misuse_reported, shows};
 
 const ROOT: Size = Size::new(640.0, 900.0);
 
@@ -57,7 +57,7 @@ fn property_msg(message: PropertyMsg) -> Message<Settings> {
                 s.shape.fill = *value;
                 s.changed.push(path.clone());
             }
-            PropertyMsg::Filter(_) | PropertyMsg::Group { .. } | PropertyMsg::NameShare(_) => {}
+            _ => {}
         }
     })
 }
@@ -94,7 +94,7 @@ fn settings_view(state: &Settings, ui: &mut Ui<'_, Message<Settings>>) {
                     grid.readonly("Kind", "Rectangle");
                 });
             },
-        )
+        );
     });
 }
 
@@ -151,12 +151,12 @@ impl App {
 
     fn click(&mut self, id: NodeId) {
         let bounds = self.driven.context.node(id).unwrap().bounds;
-        self.driven.context.event(Event::PointerMoved(Point {
+        self.driven.context.event(Event::pointer_moved(Point {
             x: bounds.x + bounds.width / 2.0,
             y: bounds.y + bounds.height / 2.0,
         }));
-        self.driven.context.event(Event::PointerDown);
-        self.driven.context.event(Event::PointerUp);
+        self.driven.context.event(Event::pointer_down());
+        self.driven.context.event(Event::pointer_up());
     }
 
     fn retype(&mut self, id: NodeId, text: &str) {
@@ -221,7 +221,7 @@ fn rows_bind_values_line_up_with_the_header_and_report_changes_by_path() {
     assert!(app.changed().is_empty());
     app.driven.context.event(Event::KeyDown {
         key: Key::Enter,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     app.frame();
@@ -327,7 +327,10 @@ fn groups_collapse_and_the_filter_opens_matches_and_hides_the_rest() {
 }
 
 #[test]
-#[should_panic(expected = "property `Width` holds a f64 but its default is a i32")]
+#[cfg_attr(
+    debug_assertions,
+    should_panic(expected = "property `Width` holds a f64 but its default is a i32")
+)]
 fn a_default_of_the_wrong_type_is_a_programming_error_with_a_clear_message() {
     fn view(_: &Settings, ui: &mut Ui<'_, Message<Settings>>) {
         ui.keyed("grid", |ui| {
@@ -339,10 +342,14 @@ fn a_default_of_the_wrong_type_is_a_programming_error_with_a_clear_message() {
                     grid.default(100)
                         .number("Width", 1.0, NumberOptions::default());
                 },
-            )
+            );
         });
     }
-    let _ = Driven::new(ROOT, settings(), view);
+    let driven = Driven::new(ROOT, settings(), view);
+    assert!(misuse_reported(
+        &driven.context,
+        "property `Width` holds a f64 but its default is a i32"
+    ));
 }
 
 #[test]
@@ -354,7 +361,7 @@ fn a_scrolling_grid_keeps_its_rows_clear_of_the_scrollbar_and_under_the_header()
                 for (index, value) in state.values.iter().enumerate() {
                     grid.number(&format!("Value {index}"), *value, NumberOptions::default());
                 }
-            })
+            });
         });
     }
     let mut driven = Driven::new(ROOT, settings(), view);
@@ -399,7 +406,7 @@ fn the_header_divider_sizes_the_name_column() {
     for _ in 0..5 {
         app.driven.context.event(Event::KeyDown {
             key: Key::ArrowRight,
-            shift: false,
+            modifiers: Modifiers::default(),
             repeat: false,
         });
     }
@@ -441,7 +448,7 @@ fn colours_follow_whole_hex_values_and_drop_drafts_when_the_field_is_left() {
     app.frame();
     app.driven.context.event(Event::KeyDown {
         key: Key::Tab,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     app.frame();
@@ -465,11 +472,11 @@ fn tall_view(state: &Settings, ui: &mut Ui<'_, Message<Settings>>) {
             for index in 0..10_000 {
                 grid.number(
                     &format!("Value {index}"),
-                    index as f64,
+                    f64::from(index),
                     NumberOptions::default(),
                 );
             }
-        })
+        });
     });
 }
 
@@ -484,7 +491,7 @@ fn grouped_view(state: &Settings, ui: &mut Ui<'_, Message<Settings>>) {
                     }
                 });
             }
-        })
+        });
     });
 }
 
@@ -726,7 +733,10 @@ fn tab_walks_the_rows_of_a_scrolled_grid_and_keeps_the_focus_in_view() {
     let press = |driven: &mut Driven<Settings>, shift: bool| {
         driven.context.event(Event::KeyDown {
             key: Key::Tab,
-            shift,
+            modifiers: Modifiers {
+                shift,
+                ..Modifiers::default()
+            },
             repeat: false,
         });
         driven.frame();
@@ -830,7 +840,7 @@ fn pair_view(state: &Pair, ui: &mut Ui<'_, Message<Pair>>) {
                 grid.mixed(differs(|a, b| a.name.len() == b.name.len()))
                     .readonly("Name length", first.name.len().to_string());
             },
-        )
+        );
     });
 }
 
@@ -861,7 +871,7 @@ fn drawn(driven: &Driven<Pair>, needle: &str) -> usize {
 fn press(driven: &mut Driven<Pair>, key: Key) {
     driven.context.event(Event::KeyDown {
         key,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     driven.frame();
@@ -878,12 +888,12 @@ fn retype_pair(driven: &mut Driven<Pair>, id: NodeId, text: &str) {
 
 fn click_pair(driven: &mut Driven<Pair>, id: NodeId) {
     let bounds = driven.context.node(id).unwrap().bounds;
-    driven.context.event(Event::PointerMoved(Point {
+    driven.context.event(Event::pointer_moved(Point {
         x: bounds.x + bounds.width / 2.0,
         y: bounds.y + bounds.height / 2.0,
     }));
-    driven.context.event(Event::PointerDown);
-    driven.context.event(Event::PointerUp);
+    driven.context.event(Event::pointer_down());
+    driven.context.event(Event::pointer_up());
     driven.frame();
 }
 
@@ -1028,7 +1038,10 @@ fn mixed_numbers_step_from_the_first_value_and_ignore_text_that_is_no_number() {
 }
 
 #[test]
-#[should_panic(expected = "PropertyGrid::mixed was not followed by a row")]
+#[cfg_attr(
+    debug_assertions,
+    should_panic(expected = "PropertyGrid::mixed was not followed by a row")
+)]
 fn mixed_before_a_group_or_a_custom_row_is_a_programming_error() {
     let mut driven = Driven::new(ROOT, settings(), |_, ui| {
         ui.property_grid(
@@ -1038,9 +1051,13 @@ fn mixed_before_a_group_or_a_custom_row_is_a_programming_error() {
             |grid| {
                 grid.mixed(true).custom("Clicks", |_, _| {});
             },
-        )
+        );
     });
     driven.frame();
+    assert!(misuse_reported(
+        &driven.context,
+        "PropertyGrid::mixed was not followed by a row"
+    ));
 }
 
 #[test]
@@ -1062,7 +1079,7 @@ fn an_optional_row_has_a_toggle_and_an_editor_that_is_off_while_the_property_is_
                         NumberOptions::default(),
                     );
                 },
-            )
+            );
         });
     });
     driven.frame();
@@ -1084,12 +1101,12 @@ fn an_optional_row_has_a_toggle_and_an_editor_that_is_off_while_the_property_is_
 
     // A click on the box sends the opposite, and the editor goes off.
     let bounds = driven.context.node(set).unwrap().bounds;
-    driven.context.event(Event::PointerMoved(Point {
+    driven.context.event(Event::pointer_moved(Point {
         x: bounds.x + bounds.width / 2.0,
         y: bounds.y + bounds.height / 2.0,
     }));
-    driven.context.event(Event::PointerDown);
-    driven.context.event(Event::PointerUp);
+    driven.context.event(Event::pointer_down());
+    driven.context.event(Event::pointer_up());
     driven.frame();
     assert!(!driven.state().shape.visible);
     driven.frame();
@@ -1101,7 +1118,10 @@ fn an_optional_row_has_a_toggle_and_an_editor_that_is_off_while_the_property_is_
 }
 
 #[test]
-#[should_panic(expected = "PropertyGrid::optional was not followed by a row")]
+#[cfg_attr(
+    debug_assertions,
+    should_panic(expected = "PropertyGrid::optional was not followed by a row")
+)]
 fn optional_before_a_group_is_a_programming_error() {
     let mut driven = Driven::new(ROOT, settings(), |_, ui| {
         ui.property_grid(
@@ -1112,7 +1132,25 @@ fn optional_before_a_group_is_a_programming_error() {
                 grid.optional(true, |_| act(|_: &mut Settings| {}));
                 grid.group("Layout", |_| {});
             },
-        )
+        );
     });
     driven.frame();
+    assert!(misuse_reported(
+        &driven.context,
+        "PropertyGrid::optional was not followed by a row"
+    ));
+}
+
+#[test]
+fn a_collapsed_group_points_its_mark_toward_its_rows_in_both_directions() {
+    for (direction, mark) in [
+        (Direction::Ltr, "\u{25b8}  Group 0"),
+        (Direction::Rtl, "\u{25c2}  Group 0"),
+    ] {
+        let mut driven = Driven::new(ROOT, settings(), grouped_view);
+        driven.context.set_direction(direction);
+        driven.state_mut().grid.collapsed.insert("Group 0".into());
+        driven.frame();
+        assert!(shows(&driven.context, mark), "{direction:?}: {mark}");
+    }
 }

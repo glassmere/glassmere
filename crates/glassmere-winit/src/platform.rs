@@ -13,7 +13,9 @@ pub(crate) use enabled::*;
 
 #[cfg(feature = "platform")]
 mod enabled {
-    use glassmere_core::{Command, FileKind, FileRequest, Menu, MenuEntry, Notification, Tray};
+    use glassmere_core::{
+        Command, FileKind, FileRequest, Menu, MenuEntry, Notification, Theme, Tray,
+    };
     use glassmere_scene::Image;
     use std::path::PathBuf;
     use winit::window::Window;
@@ -41,16 +43,31 @@ mod enabled {
             FileKind::OpenMany => dialog.pick_files().unwrap_or_default(),
             FileKind::Save => dialog.save_file().into_iter().collect(),
             FileKind::Directory => dialog.pick_folder().into_iter().collect(),
+            other => {
+                debug_assert!(false, "unhandled file dialog {other:?}");
+                Vec::new()
+            }
         }
     }
 
     /// Posts under the application's id, so the notification server can find
     /// its `.desktop` file; notify-rust would use the executable's name.
-    pub(crate) fn notify(notification: &Notification, app_id: &str) {
+    /// `name` is there when the application chose the id itself.
+    pub(crate) fn notify(notification: &Notification, app_id: &str, name: Option<&str>) {
         let mut post = notify_rust::Notification::new();
         post.appname(app_id)
             .summary(&notification.title)
             .body(&notification.body);
+        // Windows labels a notification with the name registered for the id
+        // it is posted under, and without one posts it as PowerShell's.
+        #[cfg(windows)]
+        if let Some(name) = name
+            && glassmere_win32::register_app_id(app_id, name)
+        {
+            post.app_id(app_id);
+        }
+        #[cfg(not(windows))]
+        let _ = name;
         // macOS notifications have no urgency.
         #[cfg(not(target_os = "macos"))]
         if notification.urgent {
@@ -62,26 +79,86 @@ mod enabled {
     }
 
     /// The application's menu where the platform has one of its own. That is
-    /// the menu bar on macOS; on Windows and Linux a menu bar belongs to the
-    /// window, and putting one there needs unsafe platform calls this
-    /// workspace does not make, so `Ui::menu_bar` draws it instead.
-    pub(crate) struct NativeMenu(#[allow(dead_code)] muda::Menu);
+    /// the menu bar on macOS and, for a window with the system's frame whose
+    /// view does not draw the menu itself, the window's own menu bar on
+    /// Windows. A window that draws its own title bar has no room for a
+    /// Win32 menu bar, and on Linux a menu bar belongs to the window as well
+    /// and is not put there, so `Ui::menu_bar` or an `AppBar` draws it
+    /// instead.
+    ///
+    /// The Windows bar is attached to the window and detached when this is
+    /// dropped. Windows opens it on Alt or F10, as it does for any window
+    /// with a menu bar. The framework does not use a lone Alt or F10, but a
+    /// shortcut with Alt in it is offered to the bar's mnemonics by Windows
+    /// as well; none of this has been tried on a real desktop.
+    pub(crate) struct NativeMenu(
+        #[allow(dead_code, reason = "kept so that dropping it removes the menu")] Held,
+    );
+
+    #[cfg(windows)]
+    type Held = glassmere_win32::MenuBar;
+    #[cfg(not(windows))]
+    type Held = muda::Menu;
 
     impl NativeMenu {
-        pub(crate) fn install(menu: &Menu) -> Option<Self> {
+        /// `framed` is whether the window has the system's frame, and
+        /// `theme` the one the window follows, for a bar that is drawn dark
+        /// or light with it.
+        pub(crate) fn install(
+            menu: &Menu,
+            window: &Window,
+            framed: bool,
+            theme: &Theme,
+        ) -> Option<Self> {
+            #[cfg(not(windows))]
+            let _ = (window, framed, theme);
             let native = build(&menu.entries)?;
             #[cfg(target_os = "macos")]
             native.init_for_nsapp();
-            #[cfg(not(target_os = "macos"))]
-            return Some(Self(native));
-            #[cfg(target_os = "macos")]
+            #[cfg(windows)]
+            return framed
+                .then(|| attach(window, native, theme))
+                .flatten()
+                .map(Self);
+            #[cfg(not(windows))]
             Some(Self(native))
+        }
+
+        /// The bar follows the window's theme.
+        pub(crate) fn set_theme(&mut self, theme: &Theme) {
+            #[cfg(windows)]
+            self.0.set_dark(theme.is_dark());
+            #[cfg(not(windows))]
+            let _ = theme;
+        }
+    }
+
+    #[cfg(windows)]
+    fn attach(window: &Window, menu: muda::Menu, theme: &Theme) -> Option<Held> {
+        let bar =
+            hwnd(window).and_then(|hwnd| glassmere_win32::attach_menu(hwnd, menu, theme.is_dark()));
+        if bar.is_none() {
+            tracing::warn!("menu bar not attached to the window");
+        }
+        bar
+    }
+
+    /// The window as Windows knows it.
+    #[cfg(windows)]
+    fn hwnd(window: &Window) -> Option<isize> {
+        use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        match window.window_handle().ok()?.as_raw() {
+            RawWindowHandle::Win32(handle) => Some(isize::from(handle.hwnd)),
+            _ => None,
         }
     }
 
     /// An icon in the notification area, with the menu it opens. Dropping it
     /// takes the icon away.
-    pub(crate) struct NativeTray(#[allow(dead_code)] tray_icon::TrayIcon);
+    pub(crate) struct NativeTray(
+        #[allow(dead_code, reason = "kept so that dropping it removes the icon")]
+        tray_icon::TrayIcon,
+    );
 
     impl NativeTray {
         pub(crate) fn install(tray: &Tray) -> Option<Self> {
@@ -115,27 +192,74 @@ mod enabled {
             .ok()
     }
 
+    /// Whether anything in these entries can be chosen: a submenu with
+    /// nothing to choose is greyed, as the drawn menu greys it.
+    pub(super) fn any_enabled(entries: &[MenuEntry]) -> bool {
+        entries.iter().any(|entry| match entry {
+            MenuEntry::Command(command) => command.enabled,
+            MenuEntry::Submenu { entries, .. } => any_enabled(entries),
+            _ => false,
+        })
+    }
+
     fn items(entries: &[MenuEntry]) -> Vec<Box<dyn muda::IsMenuItem>> {
         entries
             .iter()
             .filter_map(|entry| -> Option<Box<dyn muda::IsMenuItem>> {
                 Some(match entry {
-                    MenuEntry::Command(command) => Box::new(muda::MenuItem::with_id(
-                        command.id.clone(),
-                        label(command),
-                        command.enabled,
-                        None,
-                    )),
+                    // A toggle is a check item, and an icon goes on the item
+                    // when it has pixels: a vector icon has none to give.
+                    MenuEntry::Command(command) => match (command.checked, native_icon(command)) {
+                        (Some(checked), _) => Box::new(muda::CheckMenuItem::with_id(
+                            command.id.clone(),
+                            label(command),
+                            command.enabled,
+                            checked,
+                            None,
+                        )),
+                        (None, Some(icon)) => Box::new(muda::IconMenuItem::with_id(
+                            command.id.clone(),
+                            label(command),
+                            command.enabled,
+                            Some(icon),
+                            None,
+                        )),
+                        (None, None) => Box::new(muda::MenuItem::with_id(
+                            command.id.clone(),
+                            label(command),
+                            command.enabled,
+                            None,
+                        )),
+                    },
                     MenuEntry::Separator => Box::new(muda::PredefinedMenuItem::separator()),
                     MenuEntry::Submenu { label, entries } => {
                         let inside = items(entries);
                         let borrowed: Vec<&dyn muda::IsMenuItem> =
                             inside.iter().map(AsRef::as_ref).collect();
-                        Box::new(muda::Submenu::with_items(label, true, &borrowed).ok()?)
+                        let enabled = any_enabled(entries);
+                        Box::new(muda::Submenu::with_items(label, enabled, &borrowed).ok()?)
+                    }
+                    other => {
+                        debug_assert!(false, "unhandled menu entry {other:?}");
+                        return None;
                     }
                 })
             })
             .collect()
+    }
+
+    /// A command's icon as a native menu takes it: straight-alpha pixels.
+    /// Only an icon in its own colours goes there: the host does not know
+    /// the colour of a native menu's text to tint one with.
+    fn native_icon(command: &Command) -> Option<muda::Icon> {
+        let icon = command
+            .icon
+            .as_ref()
+            .filter(|icon| icon.tint_mode() == glassmere_core::ImageTint::None)?;
+        let (width, height, pixels) = icon.image().pixels()?;
+        muda::Icon::from_rgba(crate::input::straight_rgba(pixels), width, height)
+            .inspect_err(|error| tracing::warn!("menu icon not used: {error}"))
+            .ok()
     }
 
     /// The shortcut goes in the label, because the framework dispatches its
@@ -161,12 +285,14 @@ mod enabled {
     /// would wake the loop and a chosen command would wait for unrelated
     /// input. Once a handler is set, muda's own channel stays empty.
     pub(crate) fn wake_on_menu_events(wake: crate::wakeup::WakeHandle) {
-        muda::MenuEvent::set_event_handler(Some(move |event: muda::MenuEvent| {
-            if let Ok(mut chosen) = CHOSEN.lock() {
-                chosen.push(event.id.0);
-            }
-            wake.request_redraw();
-        }));
+        muda::MenuEvent::set_event_handler(Some(std::sync::Arc::new(
+            move |event: muda::MenuEvent| {
+                if let Ok(mut chosen) = CHOSEN.lock() {
+                    chosen.push(event.id.0);
+                }
+                wake.wake();
+            },
+        )));
     }
 
     /// Commands chosen in a platform menu since the last call.
@@ -180,7 +306,7 @@ mod enabled {
 
 #[cfg(not(feature = "platform"))]
 mod disabled {
-    use glassmere_core::{FileRequest, Menu, Notification, Tray};
+    use glassmere_core::{FileRequest, Menu, Notification, Theme, Tray};
     use std::path::PathBuf;
     use winit::window::Window;
 
@@ -189,16 +315,18 @@ mod disabled {
         Vec::new()
     }
 
-    pub(crate) fn notify(_: &Notification, _: &str) {
+    pub(crate) fn notify(_: &Notification, _: &str, _: Option<&str>) {
         tracing::warn!("a notification was asked for without the `platform` feature");
     }
 
     pub(crate) struct NativeMenu;
 
     impl NativeMenu {
-        pub(crate) fn install(_: &Menu) -> Option<Self> {
+        pub(crate) fn install(_: &Menu, _: &Window, _: bool, _: &Theme) -> Option<Self> {
             None
         }
+
+        pub(crate) fn set_theme(&mut self, _: &Theme) {}
     }
 
     pub(crate) struct NativeTray;
@@ -213,5 +341,55 @@ mod disabled {
 
     pub(crate) fn chosen_commands() -> Vec<String> {
         Vec::new()
+    }
+}
+
+/// Whether the command `id` is a check item somewhere in these entries.
+pub(crate) fn is_check_item(entries: &[glassmere_core::MenuEntry], id: &str) -> bool {
+    entries.iter().any(|entry| match entry {
+        glassmere_core::MenuEntry::Command(command) => {
+            command.id == id && command.checked.is_some()
+        }
+        glassmere_core::MenuEntry::Submenu { entries, .. } => is_check_item(entries, id),
+        _ => false,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_check_item;
+    use glassmere_core::{Command, MenuEntry};
+
+    #[test]
+    fn a_check_item_is_found_in_a_submenu_and_an_ordinary_command_is_not_one() {
+        let entries = [
+            MenuEntry::Command(Command::with_id("open", "Open", None)),
+            MenuEntry::submenu(
+                "View",
+                [MenuEntry::Command(
+                    Command::with_id("wrap", "Word wrap", None).checked(false),
+                )],
+            ),
+        ];
+        assert!(is_check_item(&entries, "wrap"));
+        assert!(!is_check_item(&entries, "open"));
+        assert!(!is_check_item(&entries, "missing"));
+    }
+
+    #[cfg(feature = "platform")]
+    #[test]
+    fn a_submenu_with_nothing_to_choose_is_disabled_as_the_drawn_menu_has_it() {
+        let command = |id: &str, enabled: bool| {
+            MenuEntry::Command(Command::with_id(id, id, None).enabled(enabled))
+        };
+        let any = super::enabled::any_enabled;
+        assert!(!any(&[command("save", false), MenuEntry::Separator]));
+        assert!(any(&[command("save", false), command("copy", true)]));
+        let nested = MenuEntry::submenu("More", [command("copy", true)]);
+        assert!(any(&[command("save", false), nested]));
+        assert!(!any(&[MenuEntry::submenu(
+            "More",
+            [command("save", false)]
+        )]));
     }
 }

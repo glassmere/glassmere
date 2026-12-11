@@ -1,10 +1,11 @@
 //! Dates: a calendar and date pickers over a range of days, with the names of
 //! months and weekdays following the language. Run it with `--features icu`
 //! and the dates follow the language as well, and with `--rtl` to mirror it.
+use glassmere::UiWidgets;
 use glassmere::fluent::FluentMessages;
 use glassmere::{
     App, AppOptions, Button, Calendar, Date, DatePicker, DateStyle, DirectionChoice, Effects,
-    Label, Length, Size, Style, TextWrap, Theme, Ui, Weekday, run,
+    Label, Length, Size, Style, TextWrap, Theme, Time, TimeInput, Ui, Weekday, run,
 };
 
 /// The first and the last day that can be picked in every control.
@@ -34,13 +35,15 @@ enum Msg {
     Light(bool),
     Appointment(Date),
     Departure(Date),
-    Return(Date),
+    Return(Option<Date>),
+    Leaves(Option<Time>),
 }
 
 struct Dates {
     appointment: Option<Date>,
     departure: Option<Date>,
     back: Option<Date>,
+    leaves: Option<Time>,
 }
 
 /// Switches the messages, and with `--features icu` the date format.
@@ -65,7 +68,7 @@ impl App for Dates {
         match message {
             Msg::Locale(locale) => set_locale(effects, locale),
             Msg::Light(light) => {
-                effects.set_theme(if light { Theme::light() } else { Theme::dark() })
+                effects.set_theme(if light { Theme::light() } else { Theme::dark() });
             }
             Msg::Appointment(date) => self.appointment = Some(date),
             Msg::Departure(date) => {
@@ -75,7 +78,8 @@ impl App for Dates {
                     self.back = None;
                 }
             }
-            Msg::Return(date) => self.back = Some(date),
+            Msg::Return(date) => self.back = date,
+            Msg::Leaves(time) => self.leaves = time,
         }
     }
 
@@ -144,8 +148,16 @@ impl App for Dates {
                         self.departure,
                         Msg::Departure,
                     );
+                    // Typed, or picked from the list of the day's hours.
+                    ui.label("Leaves at");
+                    ui.time_input(
+                        TimeInput::new("Departure time").placeholder("14:30"),
+                        self.leaves,
+                        Msg::Leaves,
+                    );
+                    // Typed in the locale's short form, or picked from the calendar.
                     ui.label("Return");
-                    ui.date_picker(
+                    ui.date_input(
                         DatePicker::new("Return date")
                             .min(self.departure.unwrap_or(FIRST))
                             .max(LAST)
@@ -188,6 +200,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             appointment: Date::new(2026, 9, 21),
             departure: Date::new(2026, 9, 21),
             back: None,
+            leaves: None,
         },
-    )
+    )?;
+    Ok(())
 }

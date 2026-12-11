@@ -1,8 +1,10 @@
-//! The reduced-motion preference of GNOME and the desktops that follow it,
-//! asked of `gsettings`. The tool takes tens of milliseconds and may hang, so
+//! The reduced-motion preference, the text scaling factor and the
+//! high-contrast setting of GNOME and the desktops that follow it, asked of
+//! `gsettings`. The tool takes tens of milliseconds and may hang, so
 //! it runs on a thread of its own and the window only ever reads the answer
 //! that was kept. A tool that is still running when the application exits is
 //! left to end by itself.
+use super::SystemContrast;
 use crate::wakeup::WakeHandle;
 use std::{
     ffi::{OsStr, OsString},
@@ -28,6 +30,34 @@ const TOOL_POLL: Duration = Duration::from_millis(5);
 const MAX_OUTPUT: usize = 1024;
 
 static PROBE: Probe = Probe::new();
+static TEXT_PROBE: Probe<f32> = Probe::new();
+static CONTRAST_PROBE: Probe<SystemContrast> = Probe::new();
+
+/// `high-contrast` is on or off; on is a contrast theme.
+fn contrast_from_high_contrast(stdout: &str) -> Option<bool> {
+    match stdout.trim() {
+        "true" => Some(true),
+        "false" => Some(false),
+        _ => None,
+    }
+}
+
+/// `color-scheme`: `'prefer-dark'` is a dark ground, and `'default'` and
+/// `'prefer-light'` a light one, as GNOME draws them.
+fn light_from_color_scheme(stdout: &str) -> Option<bool> {
+    match stdout.trim() {
+        "'prefer-dark'" => Some(false),
+        "'default'" | "'prefer-light'" => Some(true),
+        _ => None,
+    }
+}
+
+/// `text-scaling-factor`, a number such as `1.25`; 1.0 is the usual size.
+/// Nothing outside 0.5 to 3.0, which GNOME's own settings offer, is taken.
+fn text_scale_from(stdout: &str) -> Option<f32> {
+    let scale: f32 = stdout.trim().parse().ok()?;
+    (0.5..=3.0).contains(&scale).then_some(scale)
+}
 
 /// `enable-animations` is on or off; off is reduced motion.
 fn reduced_from_enable_animations(stdout: &str) -> Option<bool> {
@@ -43,7 +73,7 @@ fn probe_due(running: bool, last_start: Option<Instant>, now: Instant) -> bool {
 }
 
 /// Without a session bus there is no desktop session whose setting could be
-/// followed. `gsettings` would still be started, and GLib would create its
+/// followed. `gsettings` would still be started, and `GLib` would create its
 /// dconf cache file, on every headless run, so it is not asked.
 fn session_bus_present(address: Option<&OsStr>, runtime_bus_exists: bool) -> bool {
     address.is_some_and(|address| !address.is_empty()) || runtime_bus_exists
@@ -74,6 +104,10 @@ fn collect(mut child: Child, limit: Duration) -> Option<String> {
     let started = Instant::now();
     let (sender, receiver) = mpsc::channel();
     if let Some(stdout) = child.stdout.take() {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "without the reader the tool just times out"
+        )]
         let _ = thread::Builder::new()
             .name("glassmere-motion-read".into())
             .spawn(move || forward(stdout, sender));
@@ -84,7 +118,15 @@ fn collect(mut child: Child, limit: Duration) -> Option<String> {
             Ok(None) if started.elapsed() < limit => thread::sleep(TOOL_POLL),
             _ => {
                 // Reaped as well, so a hung tool leaves no zombie behind.
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "the tool may have ended already"
+                )]
                 let _ = child.kill();
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "the tool may have ended already"
+                )]
                 let _ = child.wait();
                 return None;
             }
@@ -125,11 +167,15 @@ fn forward(mut stdout: impl Read, sender: mpsc::Sender<Vec<u8>>) {
         }
     }
     drop(sender);
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "draining is best effort; the tool ends anyway"
+    )]
     let _ = io::copy(&mut stdout, &mut io::sink());
 }
 
-struct State {
-    answer: Option<bool>,
+struct State<T> {
+    answer: Option<T>,
     running: bool,
     last_start: Option<Instant>,
 }
@@ -138,12 +184,12 @@ struct State {
 /// The generation changes together with the answer under one lock, so the
 /// pair a `snapshot` returns is always one the probe stored. The atomic
 /// copy of it lets a frame ask whether anything changed without the lock.
-struct Probe {
+struct Probe<T = bool> {
     generation: AtomicUsize,
-    state: Mutex<State>,
+    state: Mutex<State<T>>,
 }
 
-impl Probe {
+impl<T: Copy + PartialEq + Send + 'static> Probe<T> {
     const fn new() -> Self {
         Self {
             generation: AtomicUsize::new(0),
@@ -157,7 +203,7 @@ impl Probe {
 
     /// Nothing that can panic runs under the lock; a poisoned one is still
     /// consistent.
-    fn lock(&self) -> MutexGuard<'_, State> {
+    fn lock(&self) -> MutexGuard<'_, State<T>> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -165,7 +211,7 @@ impl Probe {
         self.generation.load(Ordering::Acquire)
     }
 
-    fn snapshot(&self) -> (usize, Option<bool>) {
+    fn snapshot(&self) -> (usize, Option<T>) {
         let state = self.lock();
         (self.generation.load(Ordering::Acquire), state.answer)
     }
@@ -173,7 +219,7 @@ impl Probe {
     /// Keeps `answer` and says whether it differs from the one kept. No
     /// answer, a failed read, changes nothing: the setting did not change
     /// because it could not be read.
-    fn store(&self, answer: Option<bool>) -> bool {
+    fn store(&self, answer: Option<T>) -> bool {
         let Some(answer) = answer else {
             return false;
         };
@@ -193,7 +239,7 @@ impl Probe {
     fn refresh(
         &'static self,
         now: Instant,
-        read: impl FnOnce() -> Option<bool> + Send + 'static,
+        read: impl FnOnce() -> Option<T> + Send + 'static,
         changed: impl FnOnce() + Send + 'static,
     ) -> Option<JoinHandle<()>> {
         {
@@ -210,7 +256,7 @@ impl Probe {
         // either.
         let running = Running(self);
         thread::Builder::new()
-            .name("glassmere-motion".into())
+            .name("glassmere-gsettings".into())
             .spawn(move || {
                 let _running = running;
                 if self.store(read()) {
@@ -221,11 +267,15 @@ impl Probe {
     }
 }
 
-struct Running(&'static Probe);
+struct Running<T: 'static>(&'static Probe<T>);
 
-impl Drop for Running {
+impl<T> Drop for Running<T> {
     fn drop(&mut self) {
-        self.0.lock().running = false;
+        self.0
+            .state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .running = false;
     }
 }
 
@@ -242,12 +292,20 @@ pub(crate) fn generation() -> usize {
 /// What `gsettings` is asked: the value of `enable-animations`.
 const QUESTION: [&str; 3] = ["get", "org.gnome.desktop.interface", "enable-animations"];
 
+/// What `gsettings` is asked for the text size.
+const TEXT_QUESTION: [&str; 3] = ["get", "org.gnome.desktop.interface", "text-scaling-factor"];
+
 /// Whether the tool `command` (a program and the arguments that go before the
 /// question) says animations are off, and so asks for reduced motion.
 fn ask(command: &[&str]) -> Option<bool> {
+    ask_with(command, QUESTION, reduced_from_enable_animations)
+}
+
+/// What the tool `command` answers to `question`, read by `parse`.
+fn ask_with<T>(command: &[&str], question: [&str; 3], parse: fn(&str) -> Option<T>) -> Option<T> {
     let (program, before) = command.split_first()?;
-    let args: Vec<&str> = before.iter().copied().chain(QUESTION).collect();
-    read_stdout(program, &args, TOOL_TIMEOUT).and_then(|text| reduced_from_enable_animations(&text))
+    let args: Vec<&str> = before.iter().copied().chain(question).collect();
+    read_stdout(program, &args, TOOL_TIMEOUT).and_then(|text| parse(&text))
 }
 
 /// Whether the environment, read through `var`, has a session bus.
@@ -267,12 +325,88 @@ fn refresh_from(
     command: &'static [&'static str],
     changed: impl FnOnce() + Send + 'static,
 ) -> Option<JoinHandle<()>> {
-    if crate::system_motion_switched_off(var(crate::SYSTEM_MOTION_VARIABLE).as_deref())
-        || !session_bus_in(var)
+    if crate::reduced_motion::system_motion_switched_off(
+        var(crate::reduced_motion::SYSTEM_MOTION_VARIABLE).as_deref(),
+    ) || !session_bus_in(var)
     {
         return None;
     }
     probe.refresh(now, move || ask(command), changed)
+}
+
+/// The text scaling factor kept and the generation it has, together.
+pub(crate) fn text_snapshot() -> (usize, Option<f32>) {
+    TEXT_PROBE.snapshot()
+}
+
+/// Differs from the generation of a `text_snapshot` once the factor changed.
+pub(crate) fn text_generation() -> usize {
+    TEXT_PROBE.generation()
+}
+
+/// Asks `gsettings` for the text scaling factor in the background, and wakes
+/// the event loop if it changed. Not without a session bus, as for motion.
+pub(crate) fn refresh_text(wake: &WakeHandle) {
+    if !session_bus_in(|name| std::env::var_os(name)) {
+        return;
+    }
+    let wake = wake.clone();
+    TEXT_PROBE.refresh(
+        Instant::now(),
+        || ask_with(&["gsettings"], TEXT_QUESTION, text_scale_from),
+        move || {
+            wake.wake();
+        },
+    );
+}
+
+/// What `gsettings` is asked for high contrast.
+const CONTRAST_QUESTION: [&str; 3] = ["get", "org.gnome.desktop.a11y.interface", "high-contrast"];
+
+/// What `gsettings` is asked for the colour scheme: the ground of a contrast
+/// theme is the scheme's.
+const SCHEME_QUESTION: [&str; 3] = ["get", "org.gnome.desktop.interface", "color-scheme"];
+
+/// Whether the tool `command` says a contrast theme is on, and then whether
+/// the colour scheme is a light one. The scheme is asked only while contrast
+/// is on; one that cannot be read, as on a GNOME without the key, is dark.
+fn ask_contrast(command: &[&str]) -> Option<SystemContrast> {
+    if !ask_with(command, CONTRAST_QUESTION, contrast_from_high_contrast)? {
+        return Some(SystemContrast::Off);
+    }
+    let light = ask_with(command, SCHEME_QUESTION, light_from_color_scheme);
+    Some(if light == Some(true) {
+        SystemContrast::Light
+    } else {
+        SystemContrast::Dark
+    })
+}
+
+/// The high-contrast setting kept and the generation it has, together.
+pub(crate) fn contrast_snapshot() -> (usize, Option<SystemContrast>) {
+    CONTRAST_PROBE.snapshot()
+}
+
+/// Differs from the generation of a `contrast_snapshot` once the setting changed.
+pub(crate) fn contrast_generation() -> usize {
+    CONTRAST_PROBE.generation()
+}
+
+/// Asks `gsettings` for the high-contrast setting in the background, and
+/// wakes the event loop if it changed. Not without a session bus, as for
+/// motion.
+pub(crate) fn refresh_contrast(wake: &WakeHandle) {
+    if !session_bus_in(|name| std::env::var_os(name)) {
+        return;
+    }
+    let wake = wake.clone();
+    CONTRAST_PROBE.refresh(
+        Instant::now(),
+        || ask_contrast(&["gsettings"]),
+        move || {
+            wake.wake();
+        },
+    );
 }
 
 /// Asks `gsettings` in the background, and wakes the event loop if the answer
@@ -286,7 +420,7 @@ pub(crate) fn refresh(wake: &WakeHandle) {
         Instant::now(),
         &["gsettings"],
         move || {
-            wake.request_redraw();
+            wake.wake();
         },
     );
 }
@@ -335,6 +469,96 @@ mod tests {
             .join()
             .expect("the probe thread did not panic");
         called.load(Ordering::SeqCst)
+    }
+
+    #[test]
+    fn text_scaling_factors_in_range_are_taken() {
+        assert_eq!(text_scale_from("1.0\n"), Some(1.0));
+        assert_eq!(text_scale_from("1.25"), Some(1.25));
+        assert_eq!(text_scale_from(" 2 \n"), Some(2.0));
+        for text in ["", "abc", "0.1", "4.0", "NaN", "inf", "1,25"] {
+            assert_eq!(text_scale_from(text), None, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn gsettings_high_contrast_answers_map_to_the_setting() {
+        assert_eq!(contrast_from_high_contrast("true\n"), Some(true));
+        assert_eq!(contrast_from_high_contrast(" false "), Some(false));
+        for text in ["", "1", "True", "(true,)", "No such key ?high-contrast?"] {
+            assert_eq!(contrast_from_high_contrast(text), None, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn the_tool_is_asked_for_the_high_contrast_setting() {
+        let script = "[ $# -eq 3 ] && [ \"$1\" = get ] && [ \"$2\" = org.gnome.desktop.a11y.interface ] \
+                      && [ \"$3\" = high-contrast ] && echo true";
+        let command = ["sh", "-c", script, "sh"];
+        let asked = ask_with(&command, CONTRAST_QUESTION, contrast_from_high_contrast);
+        assert_eq!(asked, Some(true));
+    }
+
+    #[test]
+    fn color_scheme_answers_map_to_light_or_dark() {
+        assert_eq!(light_from_color_scheme("'prefer-dark'\n"), Some(false));
+        assert_eq!(light_from_color_scheme("'default'\n"), Some(true));
+        assert_eq!(light_from_color_scheme(" 'prefer-light' "), Some(true));
+        for text in [
+            "",
+            "prefer-dark",
+            "'dark'",
+            "(true,)",
+            "No such key ?color-scheme?",
+        ] {
+            assert_eq!(light_from_color_scheme(text), None, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_contrast_theme_is_light_or_dark_by_the_colour_scheme() {
+        // A stand-in that answers `contrast` for the high-contrast key and
+        // `scheme` for the colour scheme: a command, or nothing.
+        let answers = |contrast: &str, scheme: &str| {
+            let script = format!(
+                "case \"$3\" in high-contrast) {contrast};; color-scheme) {scheme};; *) exit 1;; esac"
+            );
+            ask_contrast(&["sh", "-c", &script, "sh"])
+        };
+        let on = "echo true";
+        assert_eq!(answers("echo false", "exit 1"), Some(SystemContrast::Off));
+        assert_eq!(
+            answers("echo false", "echo \"'prefer-dark'\""),
+            Some(SystemContrast::Off)
+        );
+        assert_eq!(
+            answers(on, "echo \"'prefer-dark'\""),
+            Some(SystemContrast::Dark)
+        );
+        assert_eq!(
+            answers(on, "echo \"'default'\""),
+            Some(SystemContrast::Light)
+        );
+        assert_eq!(
+            answers(on, "echo \"'prefer-light'\""),
+            Some(SystemContrast::Light)
+        );
+        // No colour scheme to read: dark, as before it was asked.
+        assert_eq!(answers(on, "exit 1"), Some(SystemContrast::Dark));
+        // No answer about contrast is no answer.
+        assert_eq!(answers("exit 1", "echo \"'default'\""), None);
+    }
+
+    #[test]
+    fn a_probe_keeps_a_text_scale_too() {
+        static TEXT: Probe<f32> = Probe::new();
+        let base = Instant::now();
+        let called = TEXT
+            .refresh(base, || Some(1.5), || {})
+            .expect("the probe was due")
+            .join();
+        assert!(called.is_ok());
+        assert_eq!(TEXT.snapshot(), (1, Some(1.5)));
     }
 
     #[test]
@@ -390,13 +614,13 @@ mod tests {
     #[test]
     fn a_failed_read_keeps_the_last_answer() {
         static KEPT: Probe = Probe::new();
+        static NEVER: Probe = Probe::new();
         let base = Instant::now();
         assert!(probe_once(&KEPT, base, Some(true)));
         assert!(!probe_once(&KEPT, base + 2 * SECOND, None));
         assert_eq!(KEPT.snapshot(), (1, Some(true)));
         assert_eq!(KEPT.generation(), 1);
 
-        static NEVER: Probe = Probe::new();
         assert!(!probe_once(&NEVER, base, None));
         assert_eq!(NEVER.snapshot(), (0, None));
     }
@@ -708,6 +932,10 @@ mod tests {
     #[test]
     fn the_environment_can_switch_the_tool_off() {
         let marker = std::env::temp_dir().join(format!("glassmere-ran-{}", std::process::id()));
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the marker may not exist yet"
+        )]
         let _ = std::fs::remove_file(&marker);
         let script = format!("touch '{}'; echo false", marker.display());
         let command: &'static [&'static str] = Box::leak(
@@ -751,8 +979,8 @@ mod tests {
                 for variable in [None, Some(off), Some(OsStr::new("on"))] {
                     for bus in [false, true] {
                         let expected = !app && following && variable != Some(off) && bus;
-                        let wanted = crate::probe_wanted(app, following)
-                            && !crate::system_motion_switched_off(variable)
+                        let wanted = crate::reduced_motion::probe_wanted(app, following)
+                            && !crate::reduced_motion::system_motion_switched_off(variable)
                             && session_bus_present(None, bus);
                         assert_eq!(wanted, expected, "{app} {following} {variable:?} {bus}");
                     }

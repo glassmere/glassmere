@@ -1,7 +1,12 @@
-use crate::Application;
+//! Keyboard and clipboard input of a window: winit key events become core
+//! events, text edits and editor commands, with the platform's shortcut
+//! modifier (Command on macOS, Ctrl elsewhere), and copy, cut and paste go
+//! through the system clipboard.
+use crate::application::{Application, modifiers_of};
 use glassmere_core::{
-    Action, Clip, Context, EditorCommand, Event, Key, NodeId, TextEdit, TextMove,
+    Action, Clip, Context, EditorCommand, Event, Key, NodeId, Role, ShortcutKey, TextEdit, TextMove,
 };
+use glassmere_devtools::Recorder;
 #[cfg(feature = "images")]
 use glassmere_scene::Image;
 use winit::{
@@ -9,6 +14,8 @@ use winit::{
     keyboard::{Key as WinitKey, ModifiersState, NamedKey},
 };
 
+/// What a key press comes to: an event for the window, or a clipboard
+/// operation the host carries out.
 enum Command {
     Input(Event),
     Copy,
@@ -16,6 +23,9 @@ enum Command {
     Paste,
 }
 
+/// The window lost or regained the keyboard. Losing it remembers the focused
+/// node in `restore` and tells the context; regaining it focuses that node
+/// again unless something else took focus meanwhile.
 pub(super) fn window_focus(
     context: &mut Context,
     restore: &mut Option<NodeId>,
@@ -47,6 +57,35 @@ pub(super) fn window_focus(
     }
 }
 
+/// Winit's function keys in order: the position plus one is the number of
+/// `Key::F`, F2 included.
+const FUNCTION_KEYS: [NamedKey; 24] = [
+    NamedKey::F1,
+    NamedKey::F2,
+    NamedKey::F3,
+    NamedKey::F4,
+    NamedKey::F5,
+    NamedKey::F6,
+    NamedKey::F7,
+    NamedKey::F8,
+    NamedKey::F9,
+    NamedKey::F10,
+    NamedKey::F11,
+    NamedKey::F12,
+    NamedKey::F13,
+    NamedKey::F14,
+    NamedKey::F15,
+    NamedKey::F16,
+    NamedKey::F17,
+    NamedKey::F18,
+    NamedKey::F19,
+    NamedKey::F20,
+    NamedKey::F21,
+    NamedKey::F22,
+    NamedKey::F23,
+    NamedKey::F24,
+];
+
 fn named(key: &WinitKey) -> Option<Key> {
     Some(match key {
         WinitKey::Named(NamedKey::Tab) => Key::Tab,
@@ -64,18 +103,28 @@ fn named(key: &WinitKey) -> Option<Key> {
         WinitKey::Named(NamedKey::Backspace) => Key::Backspace,
         WinitKey::Named(NamedKey::Delete) => Key::Delete,
         WinitKey::Named(NamedKey::ContextMenu) => Key::ContextMenu,
-        WinitKey::Named(NamedKey::F2) => Key::F2,
+        WinitKey::Named(function) => {
+            Key::F(1 + FUNCTION_KEYS.iter().position(|f| f == function)? as u8)
+        }
         _ => return None,
     })
 }
 
+/// The modifier of shortcuts: Command on macOS, Ctrl elsewhere.
+const COMMAND: ModifiersState = if cfg!(target_os = "macos") {
+    ModifiersState::SUPER
+} else {
+    ModifiersState::CONTROL
+};
+
+/// Whether the modifier of shortcuts is held.
+fn command_held(modifiers: ModifiersState) -> bool {
+    modifiers.intersects(COMMAND)
+}
+
 /// Keys of a focused code editor that are not text editing.
 fn editor_command(key: &WinitKey, modifiers: ModifiersState) -> Option<EditorCommand> {
-    let command = if cfg!(target_os = "macos") {
-        modifiers.super_key()
-    } else {
-        modifiers.control_key()
-    };
+    let command = command_held(modifiers);
     match key {
         WinitKey::Named(NamedKey::F3) if modifiers.shift_key() => Some(EditorCommand::FindPrevious),
         WinitKey::Named(NamedKey::F3) => Some(EditorCommand::FindNext),
@@ -102,6 +151,9 @@ fn editor_command(key: &WinitKey, modifiers: ModifiersState) -> Option<EditorCom
     }
 }
 
+/// What a pressed key means. `text` is what the key would type, `editing`
+/// whether a text field has the focus, and `composing` whether an input
+/// method is composing, which then owns all keys but Escape and Tab.
 fn pressed(
     key: &WinitKey,
     text: Option<&str>,
@@ -110,24 +162,27 @@ fn pressed(
     editing: bool,
     composing: bool,
 ) -> Option<Command> {
-    let command = if cfg!(target_os = "macos") {
-        modifiers.super_key()
-    } else {
-        modifiers.control_key()
-    };
+    let command = command_held(modifiers);
     let shift = modifiers.shift_key();
-    if editing {
-        // The IME owns character and navigation keys until it commits/cancels.
-        if composing && !matches!(key, WinitKey::Named(NamedKey::Escape | NamedKey::Tab)) {
-            return None;
+    // The IME owns character and navigation keys until it commits/cancels.
+    if composing && !matches!(key, WinitKey::Named(NamedKey::Escape | NamedKey::Tab)) {
+        return None;
+    }
+    let shortcut = match key {
+        WinitKey::Character(character) if command && !modifiers.alt_key() => {
+            Some(character.to_lowercase())
         }
-        if command
-            && !modifiers.alt_key()
-            && let WinitKey::Character(character) = key
-        {
-            return Some(match character.to_lowercase().as_str() {
-                "a" => Command::Input(Event::Text(TextEdit::SelectAll)),
-                "c" => Command::Copy,
+        _ => None,
+    };
+    // Selecting and copying work on read-only text too, which takes no input.
+    match shortcut.as_deref() {
+        Some("a") => return Some(Command::Input(Event::Text(TextEdit::SelectAll))),
+        Some("c") => return Some(Command::Copy),
+        _ => {}
+    }
+    if editing {
+        if let Some(letter) = shortcut {
+            return Some(match letter.as_str() {
                 "x" => Command::Cut,
                 "v" => Command::Paste,
                 "z" if shift => Command::Input(Event::Text(TextEdit::Redo)),
@@ -165,26 +220,46 @@ fn pressed(
                     select: shift,
                     word: false,
                 },
-                _ => return Some(Command::Input(Event::KeyDown { key, shift, repeat })),
+                _ => {
+                    return Some(Command::Input(Event::KeyDown {
+                        key,
+                        modifiers: modifiers_of(modifiers),
+                        repeat,
+                    }));
+                }
             };
             return Some(Command::Input(Event::Text(edit)));
         }
-        // Ctrl+Alt is AltGr on Windows/Linux and may produce printable text.
-        if (!command || modifiers.alt_key())
-            && !modifiers.super_key()
-            && let Some(text) =
-                text.filter(|text| !text.is_empty() && text.chars().all(|ch| !ch.is_control()))
-        {
-            return Some(Command::Input(Event::Text(TextEdit::Insert(text.into()))));
-        }
     }
-    named(key).map(|key| Command::Input(Event::KeyDown { key, shift, repeat }))
+    // Outside a text field a grid or a custom widget still hears what is typed.
+    // There Space stays a key, which activates, and Alt is left to menus.
+    let types = editing
+        || (!matches!(key, WinitKey::Named(NamedKey::Space))
+            && (!modifiers.alt_key() || modifiers.control_key()));
+    // Ctrl+Alt is AltGr on Windows/Linux and may produce printable text.
+    if types
+        && (!command || modifiers.alt_key())
+        && !modifiers.super_key()
+        && let Some(text) =
+            text.filter(|text| !text.is_empty() && text.chars().all(|ch| !ch.is_control()))
+    {
+        return Some(Command::Input(Event::Text(TextEdit::Insert(text.into()))));
+    }
+    named(key).map(|key| {
+        Command::Input(Event::KeyDown {
+            key,
+            modifiers: modifiers_of(modifiers),
+            repeat,
+        })
+    })
 }
 
 // The clipboard is opened on first use and kept for the life of the
 // application, which also keeps X11 clipboard data alive after a copy.
 trait ClipboardAccess {
-    fn read(&mut self) -> Result<String, ()>;
+    /// The text on the clipboard, `None` when it holds none (empty, or only an
+    /// image or files), and an error when the clipboard could not be read.
+    fn read(&mut self) -> Result<Option<String>, ()>;
     fn write(&mut self, text: &str) -> Result<(), ()>;
 }
 
@@ -218,23 +293,26 @@ impl HostClipboard {
         if let Some((width, height, pixels)) = clip.image.as_ref().and_then(Image::pixels) {
             let straight = straight_rgba(pixels);
             if let Ok(system) = self.system() {
-                let _ = system.set_image(arboard::ImageData {
+                let image = arboard::ImageData {
                     width: width as usize,
                     height: height as usize,
                     bytes: straight.into(),
-                });
+                };
+                if let Err(error) = system.set_image(image) {
+                    tracing::warn!("image not copied to the clipboard: {error}");
+                }
             }
             return;
         }
-        if !clip.text.is_empty() {
-            let _ = self.write(&clip.text);
+        if !clip.text.is_empty() && self.write(&clip.text).is_err() {
+            tracing::warn!("text not copied to the clipboard");
         }
     }
 
     /// What is on the clipboard now. Private bytes come back only while the
     /// text beside them is still the one they were copied with.
     pub(crate) fn read_clip(&mut self) -> Clip {
-        let text = self.read().unwrap_or_default();
+        let text = self.read().ok().flatten().unwrap_or_default();
         let mut clip = Clip::text(text.clone());
         #[cfg(feature = "images")]
         if let Ok(system) = self.system()
@@ -276,17 +354,67 @@ pub(crate) fn straight_rgba(premultiplied: &[u8]) -> Vec<u8> {
 }
 
 impl ClipboardAccess for HostClipboard {
-    fn read(&mut self) -> Result<String, ()> {
-        self.system()?.get_text().map_err(|_| ())
+    fn read(&mut self) -> Result<Option<String>, ()> {
+        match self.system()?.get_text() {
+            Ok(text) => Ok(Some(text)),
+            Err(arboard::Error::ContentNotAvailable) => Ok(None),
+            Err(_) => Err(()),
+        }
     }
     fn write(&mut self, text: &str) -> Result<(), ()> {
         self.system()?.set_text(text).map_err(|_| ())
     }
 }
 
-fn execute(context: &mut Context, clipboard: &mut impl ClipboardAccess, command: Command) -> bool {
+/// Hands the window an event, and records it for the inspector if there is a
+/// recorder.
+pub(crate) fn deliver(
+    context: &mut Context,
+    recorder: Option<&mut Recorder>,
+    event: Event,
+) -> bool {
+    let Some(recorder) = recorder else {
+        return context.event(event);
+    };
+    // Told before it is delivered, which may move the focus.
+    let description = describe(context, &event);
+    let handled = context.event(event);
+    recorder.event(context.stats().frame, description, handled);
+    handled
+}
+
+/// An event as the inspector keeps it: all of it, but for what is typed into a
+/// password field.
+fn describe(context: &Context, event: &Event) -> String {
+    let typed = match event {
+        Event::Text(_) => true,
+        Event::Shortcut(shortcut) => matches!(
+            shortcut.key,
+            ShortcutKey::Character(_) | ShortcutKey::Named(Key::Space)
+        ),
+        Event::KeyDown { key, .. } | Event::KeyUp(key) => *key == Key::Space,
+        _ => false,
+    };
+    let secret = typed
+        && context
+            .focused()
+            .and_then(|id| context.node(id))
+            .is_some_and(|node| node.semantics.role == Role::PasswordInput);
+    if secret {
+        "typed in a password field".into()
+    } else {
+        format!("{event:?}")
+    }
+}
+
+fn execute(
+    context: &mut Context,
+    recorder: Option<&mut Recorder>,
+    clipboard: &mut impl ClipboardAccess,
+    command: Command,
+) -> bool {
     match command {
-        Command::Input(event) => context.event(event),
+        Command::Input(event) => deliver(context, recorder, event),
         Command::Copy | Command::Cut => {
             // Multi-line editors keep their text in an app-owned document: the
             // copy is an operation the application applies, and puts on the
@@ -298,15 +426,43 @@ fn execute(context: &mut Context, clipboard: &mut impl ClipboardAccess, command:
                 return false;
             };
             if clipboard.write(selected).is_err() {
+                tracing::warn!("selection not copied to the clipboard");
                 return false;
             }
             matches!(command, Command::Cut)
-                && context.event(Event::Text(TextEdit::Insert(String::new())))
+                && deliver(
+                    context,
+                    recorder,
+                    Event::Text(TextEdit::Insert(String::new())),
+                )
         }
-        Command::Paste => clipboard
-            .read()
-            .ok()
-            .is_some_and(|text| context.event(Event::Text(TextEdit::Insert(text)))),
+        Command::Paste => match clipboard.read() {
+            Ok(Some(text)) => deliver(context, recorder, Event::Text(TextEdit::Paste(text))),
+            Ok(None) => false,
+            Err(()) => {
+                tracing::warn!("text not pasted from the clipboard");
+                false
+            }
+        },
+    }
+}
+
+/// What a zoom key asks for: `Some(Some(true))` for Ctrl (Command on macOS)
+/// with `=` or `+`, `Some(Some(false))` with `-`, `Some(None)` with `0` to go
+/// back to 100%, and `None` for any other key. Alt must not be held, so
+/// `AltGr` layouts keep their characters.
+fn zoom_key(key: &WinitKey, modifiers: ModifiersState) -> Option<Option<bool>> {
+    if !command_held(modifiers) || modifiers.alt_key() {
+        return None;
+    }
+    match key {
+        WinitKey::Character(text) => match text.as_str() {
+            "=" | "+" => Some(Some(true)),
+            "-" => Some(Some(false)),
+            "0" => Some(None),
+            _ => None,
+        },
+        _ => None,
     }
 }
 
@@ -320,7 +476,7 @@ impl Application {
         {
             self.input(Event::KeyDown {
                 key: Key::ContextMenu,
-                shift: true,
+                modifiers: self.held(),
                 repeat: false,
             });
             return;
@@ -343,21 +499,40 @@ impl Application {
                 key => named(key).map(glassmere_core::ShortcutKey::Named),
             };
             if let Some(key) = key
-                && self
-                    .context
-                    .event(Event::Shortcut(glassmere_core::Shortcut {
+                && deliver(
+                    &mut self.context,
+                    self.options.devtools.then_some(&mut self.recorder),
+                    Event::Shortcut(glassmere_core::Shortcut {
                         key,
                         control: self.modifiers.control_key(),
                         alt: self.modifiers.alt_key(),
                         shift: self.modifiers.shift_key(),
                         super_key: self.modifiers.super_key(),
-                    }))
+                    }),
+                )
             {
                 if let Some(state) = &self.state {
                     state.window.request_redraw();
                 }
                 return;
             }
+        }
+        if self.options.zoom_keys
+            && event.state == ElementState::Pressed
+            && !self.context.composing_text()
+            && let Some(zoom) = zoom_key(&event.logical_key, self.modifiers)
+        {
+            let now = self.context.zoom();
+            let next = match zoom {
+                Some(bigger) => glassmere_core::zoom_step(now, bigger),
+                None => 1.0,
+            };
+            if self.context.set_zoom(next)
+                && let Some(state) = &self.state
+            {
+                state.window.request_redraw();
+            }
+            return;
         }
         let editor = (event.state == ElementState::Pressed
             && self.context.editor_focused()
@@ -381,6 +556,7 @@ impl Application {
         if let Some(command) = command
             && execute(
                 &mut self.context,
+                self.options.devtools.then_some(&mut self.recorder),
                 &mut *self.clipboard.borrow_mut(),
                 command,
             )
@@ -394,6 +570,48 @@ impl Application {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn function_keys_are_numbered_and_f2_is_function_key_2() {
+        let function = |key| named(&WinitKey::Named(key));
+        assert_eq!(function(NamedKey::F1), Some(Key::F(1)));
+        assert_eq!(function(NamedKey::F2), Some(Key::F(2)));
+        assert_eq!(function(NamedKey::F12), Some(Key::F(12)));
+        assert_eq!(function(NamedKey::F24), Some(Key::F(24)));
+        // Winit goes on to F35; the numbers above 24 name no key here.
+        assert_eq!(function(NamedKey::F25), None);
+    }
+
+    #[test]
+    fn the_shortcut_modifier_is_command_on_macos_and_ctrl_elsewhere() {
+        let other = if cfg!(target_os = "macos") {
+            ModifiersState::CONTROL
+        } else {
+            ModifiersState::SUPER
+        };
+        assert!(command_held(COMMAND));
+        assert!(command_held(
+            COMMAND | ModifiersState::SHIFT | ModifiersState::ALT
+        ));
+        assert!(!command_held(ModifiersState::empty()));
+        assert!(!command_held(other | ModifiersState::SHIFT));
+    }
+
+    #[test]
+    fn zoom_keys_need_the_primary_modifier_and_no_alt() {
+        let primary = COMMAND;
+        let key = |text: &str| WinitKey::Character(text.into());
+        assert_eq!(zoom_key(&key("="), primary), Some(Some(true)));
+        assert_eq!(
+            zoom_key(&key("+"), primary | ModifiersState::SHIFT),
+            Some(Some(true))
+        );
+        assert_eq!(zoom_key(&key("-"), primary), Some(Some(false)));
+        assert_eq!(zoom_key(&key("0"), primary), Some(None));
+        assert_eq!(zoom_key(&key("1"), primary), None);
+        assert_eq!(zoom_key(&key("="), ModifiersState::empty()), None);
+        assert_eq!(zoom_key(&key("="), primary | ModifiersState::ALT), None);
+    }
     use glassmere_core::{Action, App, AppDriver, Effects, MonospaceMeasurer, Ui};
     use glassmere_scene::Size;
 
@@ -404,11 +622,11 @@ mod tests {
         writes: usize,
     }
     impl ClipboardAccess for Clipboard {
-        fn read(&mut self) -> Result<String, ()> {
+        fn read(&mut self) -> Result<Option<String>, ()> {
             if self.fail {
                 Err(())
             } else {
-                Ok(self.text.clone())
+                Ok((!self.text.is_empty()).then(|| self.text.clone()))
             }
         }
         fn write(&mut self, text: &str) -> Result<(), ()> {
@@ -449,6 +667,53 @@ mod tests {
     }
 
     #[test]
+    fn a_clipboard_that_fails_is_logged_for_copy_cut_and_paste() {
+        let mut context = Context::new();
+        let mut field = Field {
+            value: "text".into(),
+        };
+        frame(&mut context, &mut field);
+        context.action(context.find(&["input"]).unwrap(), Action::Focus);
+        context.event(Event::Text(TextEdit::SelectAll));
+        let mut clipboard = Clipboard {
+            fail: true,
+            ..Clipboard::default()
+        };
+        let events = crate::collected::events(|| {
+            assert!(!execute(&mut context, None, &mut clipboard, Command::Copy));
+            assert!(!execute(&mut context, None, &mut clipboard, Command::Cut));
+            assert!(!execute(&mut context, None, &mut clipboard, Command::Paste));
+        });
+        let messages: Vec<_> = events.iter().map(|(_, message)| message.as_str()).collect();
+        assert_eq!(
+            messages,
+            [
+                "selection not copied to the clipboard",
+                "selection not copied to the clipboard",
+                "text not pasted from the clipboard",
+            ]
+        );
+        assert!(events.iter().all(|(level, _)| level == "WARN"));
+    }
+
+    #[test]
+    fn a_clipboard_with_no_text_is_not_logged_on_paste() {
+        let mut context = Context::new();
+        let mut field = Field {
+            value: "text".into(),
+        };
+        frame(&mut context, &mut field);
+        context.action(context.find(&["input"]).unwrap(), Action::Focus);
+        context.event(Event::Text(TextEdit::SelectAll));
+        let mut clipboard = Clipboard::default();
+        let events = crate::collected::events(|| {
+            assert!(!execute(&mut context, None, &mut clipboard, Command::Paste));
+        });
+        assert_eq!(events, []);
+        assert_eq!(context.selected_text(), Some("text"));
+    }
+
+    #[test]
     fn clipboard_cut_is_transactional_and_paste_is_single_undoable_edit() {
         let mut context = Context::new();
         let mut field = Field {
@@ -461,31 +726,137 @@ mod tests {
             fail: true,
             ..Clipboard::default()
         };
-        assert!(!execute(&mut context, &mut clipboard, Command::Cut));
+        assert!(!execute(&mut context, None, &mut clipboard, Command::Cut));
         assert_eq!(context.selected_text(), Some("日本語"));
         clipboard.fail = false;
-        assert!(execute(&mut context, &mut clipboard, Command::Cut));
+        assert!(execute(&mut context, None, &mut clipboard, Command::Cut));
         frame(&mut context, &mut field);
         assert!(field.value.is_empty());
         assert_eq!(clipboard.text, "日本語");
         clipboard.text = "two\nlines".into();
-        assert!(execute(&mut context, &mut clipboard, Command::Paste));
+        assert!(execute(&mut context, None, &mut clipboard, Command::Paste));
         frame(&mut context, &mut field);
         assert_eq!(field.value, "two lines");
         context.event(Event::Text(TextEdit::Undo));
         frame(&mut context, &mut field);
         assert!(field.value.is_empty());
-        assert!(!execute(&mut context, &mut clipboard, Command::Copy));
+        assert!(!execute(&mut context, None, &mut clipboard, Command::Copy));
         assert_eq!(clipboard.writes, 1);
+    }
+
+    /// A code editor, which closes a bracket or a quote that is typed.
+    struct Code(glassmere_core::TextDocument);
+
+    impl App for Code {
+        type Message = glassmere_core::TextOp;
+
+        fn update(&mut self, op: glassmere_core::TextOp, _: &mut Effects<'_, Self::Message>) {
+            self.0.apply(op);
+        }
+
+        fn view(&self, ui: &mut Ui<'_, Self::Message>) {
+            ui.keyed("code", |ui| {
+                ui.code_editor(
+                    &self.0,
+                    glassmere_core::CodeEditorOptions::default(),
+                    |op| op,
+                );
+            });
+        }
+    }
+
+    #[test]
+    fn a_pasted_quote_is_not_closed_as_a_typed_one_is() {
+        let mut context = Context::new();
+        let mut code = Code(glassmere_core::TextDocument::from_text("a "));
+        let run = |context: &mut Context, code: &mut Code| {
+            AppDriver::new(|| true).frame(
+                code,
+                context,
+                Size::new(400.0, 200.0),
+                &mut MonospaceMeasurer,
+            );
+        };
+        run(&mut context, &mut code);
+        context.action(context.find(&["code", "$area"]).unwrap(), Action::Focus);
+        code.0.set_selection(2, 2);
+        let mut clipboard = Clipboard {
+            text: "\"".into(),
+            ..Clipboard::default()
+        };
+        assert!(execute(&mut context, None, &mut clipboard, Command::Paste));
+        run(&mut context, &mut code);
+        assert_eq!(code.0.text(), "a \"");
+        // The same character typed gets its partner.
+        context.event(Event::Text(TextEdit::Insert("\"".into())));
+        run(&mut context, &mut code);
+        assert_eq!(code.0.text(), "a \"\"\"");
+    }
+
+    struct Login;
+
+    impl App for Login {
+        type Message = String;
+
+        fn update(&mut self, _: String, _: &mut Effects<'_, String>) {}
+
+        fn view(&self, ui: &mut Ui<'_, String>) {
+            ui.keyed("name", |ui| ui.text_input("Name", "", |value| value));
+            ui.keyed("password", |ui| {
+                let field = glassmere_core::TextInput::new("Password").password();
+                ui.text_input(field, "", |value| value)
+            });
+        }
+    }
+
+    #[test]
+    fn the_inspector_records_the_keyboard_but_not_what_is_typed_into_a_password() {
+        let mut context = Context::new();
+        AppDriver::new(|| true).frame(
+            &mut Login,
+            &mut context,
+            Size::new(400.0, 200.0),
+            &mut MonospaceMeasurer,
+        );
+        let mut recorder = Recorder::new(16);
+        let mut clipboard = Clipboard {
+            text: "hunter2".into(),
+            ..Clipboard::default()
+        };
+        for field in ["name", "password"] {
+            context.action(context.find(&[field]).unwrap(), Action::Focus);
+            let typed = Command::Input(Event::Text(TextEdit::Insert("secret".into())));
+            execute(&mut context, Some(&mut recorder), &mut clipboard, typed);
+            execute(
+                &mut context,
+                Some(&mut recorder),
+                &mut clipboard,
+                Command::Paste,
+            );
+            let shortcut = Event::Shortcut(glassmere_core::Shortcut {
+                key: ShortcutKey::Character('q'),
+                control: false,
+                alt: false,
+                shift: false,
+                super_key: false,
+            });
+            deliver(&mut context, Some(&mut recorder), shortcut);
+        }
+        let recorded: Vec<&str> = recorder
+            .events()
+            .iter()
+            .map(|event| event.description.as_str())
+            .collect();
+        assert_eq!(recorded.len(), 6);
+        for (plain, typed) in recorded[..3].iter().zip(["secret", "hunter2", "'q'"]) {
+            assert!(plain.contains(typed), "{plain}");
+        }
+        assert_eq!(recorded[3..], ["typed in a password field"; 3]);
     }
 
     #[test]
     fn keyboard_shortcuts_altgr_and_ime_ownership_are_distinct() {
-        let command = if cfg!(target_os = "macos") {
-            ModifiersState::SUPER
-        } else {
-            ModifiersState::CONTROL
-        };
+        let command = COMMAND;
         let character = WinitKey::Character("z".into());
         assert!(matches!(
             pressed(&character, Some("z"), command, false, true, false),
@@ -542,6 +913,69 @@ mod tests {
             matches!(pressed(&WinitKey::Character("@".into()), Some("@"), ModifiersState::CONTROL | ModifiersState::ALT, false, true, false), Some(Command::Input(Event::Text(TextEdit::Insert(text)))) if text == "@")
         );
         assert!(pressed(&character, Some("z"), command, false, false, false).is_none());
+    }
+
+    #[test]
+    fn a_key_press_carries_every_modifier_held() {
+        let held = ModifiersState::CONTROL
+            | ModifiersState::ALT
+            | ModifiersState::SHIFT
+            | ModifiersState::SUPER;
+        let down = |modifiers| {
+            let key = WinitKey::Named(NamedKey::ArrowUp);
+            match pressed(&key, None, modifiers, false, false, false) {
+                Some(Command::Input(Event::KeyDown { modifiers, .. })) => modifiers,
+                _ => panic!("an arrow key is a key press"),
+            }
+        };
+        let all = down(held);
+        assert!(all.control && all.alt && all.shift && all.super_key);
+        let alt = down(ModifiersState::ALT);
+        assert!(alt.alt && !alt.control && !alt.shift && !alt.super_key);
+    }
+
+    #[test]
+    fn text_that_takes_no_input_still_selects_copies_and_hears_typing() {
+        let command = COMMAND;
+        // `editing` is false: a selectable label, a read-only editor, a grid.
+        let outside = |key: &str, modifiers| {
+            let character = WinitKey::Character(key.into());
+            pressed(&character, Some(key), modifiers, false, false, false)
+        };
+        assert!(matches!(outside("c", command), Some(Command::Copy)));
+        assert!(matches!(
+            outside("a", command),
+            Some(Command::Input(Event::Text(TextEdit::SelectAll)))
+        ));
+        assert!(outside("x", command).is_none());
+        assert!(outside("v", command).is_none());
+        // A grid starts editing with what is typed into it.
+        for (key, modifiers) in [
+            ("q", ModifiersState::empty()),
+            ("@", ModifiersState::CONTROL | ModifiersState::ALT),
+        ] {
+            assert!(matches!(
+                outside(key, modifiers),
+                Some(Command::Input(Event::Text(TextEdit::Insert(text)))) if text == key
+            ));
+        }
+        // Space still activates, and Alt is left to menus.
+        let space = WinitKey::Named(NamedKey::Space);
+        assert!(matches!(
+            pressed(
+                &space,
+                Some(" "),
+                ModifiersState::empty(),
+                false,
+                false,
+                false
+            ),
+            Some(Command::Input(Event::KeyDown {
+                key: Key::Space,
+                ..
+            }))
+        ));
+        assert!(outside("f", ModifiersState::ALT).is_none());
     }
 
     #[test]

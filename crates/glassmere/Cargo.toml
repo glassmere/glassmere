@@ -5,30 +5,49 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-readme.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/glassmere"
+readme = "README.md"
 description = "Immediate-style GUI framework over a retained, incremental UI kernel, with widgets, layout, text, theming and accessibility."
 keywords = ["gui", "ui", "immediate-mode", "widgets", "wgpu"]
 categories = ["gui", "graphics"]
+# These tests read the sibling crates or the repository's `examples/`, `docs/` or
+# `book/`, which a package does not have.
+exclude = [
+    "tests/api.rs",
+    "tests/snapshots",
+    "tests/compile_time.rs",
+    "tests/docs_links.rs",
+    "tests/docs_readme_snippets.rs",
+    "tests/docs_styling_text_markup_snippets.rs",
+    "tests/tr_macro.rs",
+]
 
 # `tr!` in this crate's tests checks keys and arguments against this catalog.
 [package.metadata.glassmere]
 messages = "../../examples/locales/en.ftl"
 
 [package.metadata.docs.rs]
-features = ["diagnostics", "embedded", "icu", "markup", "serde"]
+features = ["diagnostics", "embedded", "fluent", "icu", "markup", "regex", "serde", "syntax"]
 
 [features]
-default = ["desktop", "syntax", "images", "derive", "fluent", "regex"]
+# What most applications use. A feature can be added to these in a later
+# release, but not taken out without breaking an application that counted on
+# it, so the ones that only some applications need are opt-in.
+default = ["desktop", "derive", "images"]
 desktop = ["dep:glassmere-winit", "dep:glassmere-render-wgpu"]
 diagnostics = ["desktop", "glassmere-winit/diagnostics"]
-# `glassmere::syntax`: syntect highlighting for the code editor.
+# `glassmere::syntax`: syntect highlighting for the code editor. Not on by
+# default: only an application with a code editor needs it, and it adds about
+# twenty-five crates to compile.
 syntax = ["dep:glassmere-syntax"]
 # `glassmere::image`: PNG, JPEG, WebP, GIF and SVG decoding, and `Ui::image_file` on the desktop.
 images = ["dep:glassmere-image", "glassmere-winit?/images"]
 # `glassmere::icu`: CLDR numbers, dates and times through ICU4X. Not on by
 # default: a large dependency tree, and about a megabyte of compiled data.
 icu = ["dep:glassmere-icu"]
-# `glassmere::fluent`: Fluent catalogs for `Ui::tr`.
+# `glassmere::fluent`: Fluent catalogs for `Ui::tr`. Not on by default: an
+# application in one language needs no catalogs.
 fluent = ["dep:glassmere-fluent"]
 # `glassmere::embedded`: the framebuffer renderer for microcontrollers, to
 # simulate a device on the desk. Firmware depends on `glassmere-core` and
@@ -38,7 +57,9 @@ embedded = ["dep:glassmere-embedded"]
 markup = ["dep:glassmere-markup"]
 # `#[derive(Properties)]` for property grids.
 derive = ["dep:glassmere-derive"]
-# Regular expressions in the code editor's find bar.
+# Regular expressions in the code editor's find bar. Not on by default: only
+# an application with a find bar needs it. Without it a search that asks for
+# one reports that the feature is off.
 regex = ["glassmere-core/regex"]
 # Native file dialogs, notifications, application menus and tray icons. Not
 # on by default: four dependencies an application may not want.
@@ -48,6 +69,7 @@ serde = ["glassmere-core/serde"]
 
 [dependencies]
 glassmere-core = { workspace = true, features = ["std"] }
+glassmere-widgets = { workspace = true, features = ["std"] }
 glassmere-scene = { workspace = true, features = ["std"] }
 glassmere-devtools.workspace = true
 glassmere-render-cpu.workspace = true
@@ -64,9 +86,24 @@ glassmere-markup = { workspace = true, optional = true }
 [dev-dependencies]
 glassmere-testing.workspace = true
 # Reads the crates' own sources for the public-surface snapshot.
-syn = { version = "2.0", features = ["full", "parsing", "printing"] }
-quote = "1.0"
-proc-macro2 = "1.0"
+syn = { workspace = true, default-features = true, features = ["full"] }
+quote = { workspace = true, default-features = true }
+proc-macro2 = { workspace = true, default-features = true }
+
+# The README and snippet tests run what the documentation shows, and the
+# documentation shows the default features, so they are built only with the
+# features each one uses.
+[[test]]
+name = "docs_readme"
+required-features = ["desktop", "derive"]
+
+[[test]]
+name = "docs_readme_snippets"
+required-features = ["desktop", "derive", "images", "syntax", "fluent"]
+
+[[test]]
+name = "docs_state_widgets_snippets"
+required-features = ["desktop"]
 
 [lints]
 workspace = true

@@ -1,3 +1,8 @@
+//! The property grid: a two-column editor of named values with a filter,
+//! collapsible groups and one row per property, declared through the
+//! `PropertyGrid` builder. A grid with a height scrolls and declares only
+//! the rows in view, which is why its rows and headers are all one height.
+
 use super::collections::realized_rows;
 use super::controls::FieldExtra;
 use super::*;
@@ -30,29 +35,6 @@ const ROW_GAP: f32 = 4.0;
 
 fn contains(text: &str, filter: &str) -> bool {
     text.to_lowercase().contains(filter)
-}
-
-fn hex(color: Color) -> String {
-    let Color(r, g, b, a) = color;
-    if a == 255 {
-        format!("#{r:02x}{g:02x}{b:02x}")
-    } else {
-        format!("#{r:02x}{g:02x}{b:02x}{a:02x}")
-    }
-}
-
-fn parse_hex(text: &str) -> Option<Color> {
-    let digits = text.trim().trim_start_matches('#');
-    if !(digits.len() == 6 || digits.len() == 8) || !digits.is_ascii() {
-        return None;
-    }
-    let channel = |index: usize| u8::from_str_radix(&digits[index..index + 2], 16).ok();
-    Some(Color(
-        channel(0)?,
-        channel(2)?,
-        channel(4)?,
-        if digits.len() == 8 { channel(6)? } else { 255 },
-    ))
 }
 
 /// Share of the width the content takes in a scrolling grid, which leaves the
@@ -187,9 +169,8 @@ impl<M: 'static> PropertyGrid<'_, '_, M> {
     fn flush(&mut self, key: &str) {
         if self.skipped > 0 {
             let height = self.skipped as f32 * (ROW_HEIGHT + ROW_GAP) - ROW_GAP;
-            self.ui.label_at(
+            self.ui.spacer_at(
                 key,
-                "",
                 Style {
                     height: Length::Px(height),
                     ..Style::default()
@@ -207,6 +188,15 @@ impl<M: 'static> PropertyGrid<'_, '_, M> {
 
     /// Gives the next row a reset button that sends `value` again; it is
     /// enabled while the property differs. The type must be the row's type.
+    ///
+    /// # Panics
+    ///
+    /// In a debug build, if the row that follows holds another type than `T`,
+    /// or a group, a [`custom`](Self::custom) or [`readonly`](Self::readonly)
+    /// row or the end of the grid follows instead of an editor row. A release
+    /// build drops the default, so the row has no reset button, and reports a
+    /// [`DiagnosticKind::Misuse`](crate::DiagnosticKind::Misuse)
+    /// diagnostic.
     pub fn default<T: Any>(&mut self, value: T) -> &mut Self {
         self.default = Some((Box::new(value), core::any::type_name::<T>()));
         self
@@ -219,6 +209,14 @@ impl<M: 'static> PropertyGrid<'_, '_, M> {
     /// and sends what is typed even when it equals the first object's value, a
     /// checkbox sends `true`, and a reset button is enabled. A row of
     /// [`custom`](Self::custom) cannot be mixed.
+    ///
+    /// # Panics
+    ///
+    /// In a debug build, if a group, a [`custom`](Self::custom) row or the
+    /// end of the grid follows instead of an editor row. A release build
+    /// drops the mark and reports a
+    /// [`DiagnosticKind::Misuse`](crate::DiagnosticKind::Misuse)
+    /// diagnostic.
     pub fn mixed(&mut self, mixed: bool) -> &mut Self {
         self.mixed = mixed;
         self
@@ -230,6 +228,14 @@ impl<M: 'static> PropertyGrid<'_, '_, M> {
     /// property has no value, and then shows the value that a click on the
     /// checkbox is meant to give it. A row of [`custom`](Self::custom) or
     /// [`readonly`](Self::readonly) cannot be optional.
+    ///
+    /// # Panics
+    ///
+    /// In a debug build, if a group, a [`custom`](Self::custom) or
+    /// [`readonly`](Self::readonly) row or the end of the grid follows
+    /// instead of an editor row. A release build drops the mark and reports a
+    /// [`DiagnosticKind::Misuse`](crate::DiagnosticKind::Misuse)
+    /// diagnostic.
     pub fn optional(&mut self, set: bool, on: impl Fn(bool) -> M) -> &mut Self {
         self.optional = Some((set, on(!set)));
         self
@@ -295,7 +301,11 @@ impl<M: 'static> PropertyGrid<'_, '_, M> {
                     background: Some(grid.ui.context.theme().track),
                     ..Style::default()
                 };
-                let arrow = if collapsed { "\u{25b8}" } else { "\u{25be}" };
+                let arrow = if collapsed {
+                    super::controls::forward_mark(grid.ui.context.direction())
+                } else {
+                    "\u{25be}"
+                };
                 let indent = "    ".repeat(depth);
                 let toggle = (grid.send)(PropertyMsg::Group {
                     path: joined.clone(),
@@ -583,7 +593,7 @@ impl<M: 'static> PropertyGrid<'_, '_, M> {
                         ui.context.tr("glassmere-property-mixed", &[]),
                     )
                 } else {
-                    (hex(value), "#rrggbb".to_owned())
+                    (value.hex(), "#rrggbb".to_owned())
                 };
                 let field = Style {
                     grow: 1.0,
@@ -619,7 +629,9 @@ impl<M: 'static> PropertyGrid<'_, '_, M> {
                 );
                 hex_field.set_handler(Handler::Field {
                     change: Some(Box::new(move |update| match update {
-                        ControlUpdate::Text(text) => parse_hex(&text).map(|color| on(color)),
+                        ControlUpdate::Text(text) => {
+                            super::color::parse_hex(&text, true, 255).map(|color| on(color))
+                        }
                         _ => None,
                     })),
                     submit: None,
@@ -668,7 +680,7 @@ impl<M: 'static> PropertyGrid<'_, '_, M> {
     }
 }
 
-impl<'a, M: 'static> Ui<'a, M> {
+impl<M: 'static> Ui<'_, M> {
     /// A two-column editor for named values: a filter box, a header whose
     /// divider sizes the name column, collapsible groups and one row per
     /// property, declared through the builder. The grid shows `state` and
@@ -704,19 +716,7 @@ impl<'a, M: 'static> Ui<'a, M> {
         });
         self.column(style, |ui| {
             if options.filter {
-                let send = send.clone();
-                let placeholder = ui.context.tr("glassmere-filter-placeholder", &[]);
-                let label = ui.context.tr(
-                    "glassmere-grid-filter",
-                    &[("name", options.label.as_str().into())],
-                );
-                ui.at("$filter").text_input(
-                    TextInput::new(label)
-                        .placeholder(placeholder)
-                        .style(fill().width(content_width)),
-                    &state.filter,
-                    move |text| send(PropertyMsg::Filter(text)),
-                );
+                ui.property_filter(state, &options, content_width, &send);
             }
             let header = |key: &'static str, indent: f32| {
                 move |ui: &mut Ui<'_, M>| {
@@ -728,7 +728,7 @@ impl<'a, M: 'static> Ui<'a, M> {
                     };
                     // Clear of the divider, over the text of the fields.
                     ui.row_at("$cell", Style::default().gap(indent), |ui| {
-                        ui.label_at("$indent", "", Style::default());
+                        ui.spacer_at("$indent", Style::default());
                         ui.label_at("$title", text, title);
                     });
                 }
@@ -751,26 +751,7 @@ impl<'a, M: 'static> Ui<'a, M> {
             );
             // A grid that scrolls declares the rows in view and a few beyond,
             // like a virtual list, where the last declaration left the scroll.
-            let window = options.height.map(|height| {
-                ui.context.note_scroll_read();
-                let offset = ui
-                    .context
-                    .child(ui.parent, &WidgetKey::named("$scroll"), Kind::Scroll)
-                    .and_then(|scroll| ui.context.node(scroll))
-                    .and_then(|node| node.scroll)
-                    .map_or(0.0, |scroll| scroll.offset);
-                let list = VirtualListOptions {
-                    height,
-                    row_height: ROW_HEIGHT + ROW_GAP,
-                    ..VirtualListOptions::default()
-                };
-                Window {
-                    range: realized_rows(usize::MAX, offset, &list),
-                    counted: Cell::new(0),
-                    offset,
-                    height,
-                }
-            });
+            let window = options.height.map(|height| ui.property_window(height));
             let rows = |ui: &mut Ui<'_, M>| {
                 let mut grid = PropertyGrid {
                     ui,
@@ -809,5 +790,51 @@ impl<'a, M: 'static> Ui<'a, M> {
                 None => ui.column_at("$rows", body, rows),
             }
         });
+    }
+
+    /// The filter box over the properties.
+    fn property_filter(
+        &mut self,
+        state: &PropertyGridState,
+        options: &PropertyGridOptions,
+        content_width: Length,
+        send: &Rc<dyn Fn(PropertyMsg) -> M>,
+    ) {
+        let send = send.clone();
+        let placeholder = self.context.tr("glassmere-filter-placeholder", &[]);
+        let name = self.name_or(options.label.clone(), "glassmere-properties");
+        let label = self
+            .context
+            .tr("glassmere-grid-filter", &[("name", name.as_str().into())]);
+        self.at("$filter").text_input(
+            TextInput::new(label)
+                .placeholder(placeholder)
+                .style(fill().width(content_width)),
+            &state.filter,
+            move |text| send(PropertyMsg::Filter(text)),
+        );
+    }
+
+    /// The rows a grid of `height` that scrolls declares, where the last
+    /// declaration left the scroll.
+    fn property_window(&mut self, height: f32) -> Window {
+        self.context.note_scroll_read();
+        let offset = self
+            .context
+            .child(self.parent, &WidgetKey::named("$scroll"), Kind::Scroll)
+            .and_then(|scroll| self.context.node(scroll))
+            .and_then(|node| node.scroll)
+            .map_or(0.0, |scroll| scroll.offset);
+        let list = VirtualListOptions {
+            height,
+            row_height: ROW_HEIGHT + ROW_GAP,
+            ..VirtualListOptions::default()
+        };
+        Window {
+            range: realized_rows(usize::MAX, offset, &list),
+            counted: Cell::new(0),
+            offset,
+            height,
+        }
     }
 }

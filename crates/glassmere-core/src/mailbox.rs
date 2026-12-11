@@ -1,3 +1,6 @@
+//! A bounded channel from worker threads to the UI thread. Sending wakes the
+//! window, and the application drains the [`Mailbox`] before it declares its
+//! view. Only built with the `std` feature.
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 use std::sync::{
@@ -6,6 +9,8 @@ use std::sync::{
     mpsc::{self, Receiver, SendError, SyncSender, TrySendError},
 };
 
+/// What both ends hold: the count of messages sent and not yet drained, and
+/// the callback that asks for a UI turn.
 struct Shared {
     pending: AtomicUsize,
     wake: Box<dyn Fn() -> bool + Send + Sync>,
@@ -25,8 +30,13 @@ impl<T> Clone for MessageSender<T> {
     }
 }
 impl<T> MessageSender<T> {
-    /// Sends without waiting. A full mailbox hands the message back, so the
-    /// sender decides whether to drop it, keep it or wait.
+    /// Sends without waiting.
+    ///
+    /// # Errors
+    ///
+    /// A full mailbox hands the message back as [`TrySendError::Full`], so the
+    /// sender decides whether to drop it, keep it or wait. A mailbox whose
+    /// receiving end is gone hands it back as [`TrySendError::Disconnected`].
     pub fn try_send(&self, message: T) -> Result<(), TrySendError<T>> {
         self.shared.pending.fetch_add(1, Ordering::AcqRel);
         match self.sender.try_send(message) {
@@ -44,6 +54,10 @@ impl<T> MessageSender<T> {
     /// Waits for room, which is what a worker producing a long stream wants:
     /// the alternative is a retry loop of its own. Never call it on the UI
     /// thread, which is the thread that makes room.
+    ///
+    /// # Errors
+    ///
+    /// Hands the message back when the receiving end is gone.
     pub fn send_blocking(&self, message: T) -> Result<(), SendError<T>> {
         self.shared.pending.fetch_add(1, Ordering::AcqRel);
         match self.sender.send(message) {
@@ -60,6 +74,7 @@ impl<T> MessageSender<T> {
 
     /// Asks for a UI turn without sending anything, for a worker whose news
     /// is that it has stopped.
+    #[expect(clippy::must_use_candidate, reason = "called for its effect")]
     pub fn wake(&self) -> bool {
         (self.shared.wake)()
     }
@@ -70,6 +85,11 @@ pub struct Mailbox<T> {
     shared: Arc<Shared>,
 }
 impl<T> Mailbox<T> {
+    /// Takes up to `limit` messages, oldest first. `limit` must be at least
+    /// one: a debug build panics on zero, and a release build takes one. When
+    /// messages are left, it asks for another UI turn so they are not
+    /// stranded.
+    #[must_use]
     pub fn drain(&self, limit: usize) -> Vec<T> {
         debug_assert!(limit > 0, "mailbox drain limit must be positive");
         let limit = limit.max(1);
@@ -84,6 +104,7 @@ impl<T> Mailbox<T> {
     }
 
     /// Messages sent and not yet drained.
+    #[must_use]
     pub fn pending(&self) -> usize {
         self.shared.pending.load(Ordering::Acquire)
     }

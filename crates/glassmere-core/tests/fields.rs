@@ -3,8 +3,8 @@ mod support;
 use glassmere_core::MonospaceMeasurer;
 use glassmere_core::app::Action as Msg;
 use glassmere_core::{
-    Action, Autocomplete, Context, Event, Key, Length, NodeId, NumberOptions, Role, Style,
-    TextEdit, TextInput, TextMove, Ui, suggest,
+    Action, Autocomplete, Context, Event, Key, Length, Modifiers, NodeId, NumberOptions, Role,
+    Style, TextEdit, TextInput, TextMove, Ui, suggest,
 };
 use glassmere_scene::{Point, Primitive, Size, TextMeasurer};
 use std::time::Duration;
@@ -15,7 +15,7 @@ const ROOT: Size = Size::new(600.0, 400.0);
 fn key(context: &mut Context, key: Key) -> bool {
     context.event(Event::KeyDown {
         key,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     })
 }
@@ -27,12 +27,12 @@ fn retype(context: &mut Context, text: &str) {
 
 fn click(context: &mut Context, id: NodeId) {
     let bounds = context.node(id).unwrap().bounds;
-    context.event(Event::PointerMoved(Point {
+    context.event(Event::pointer_moved(Point {
         x: bounds.x + bounds.width / 2.0,
         y: bounds.y + bounds.height / 2.0,
     }));
-    context.event(Event::PointerDown);
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_down());
+    context.event(Event::pointer_up());
 }
 
 struct Amount {
@@ -162,11 +162,8 @@ fn arrows_pages_buttons_the_wheel_and_assistive_technology_step_the_value() {
         x: bounds.x + 10.0,
         y: bounds.y + 10.0,
     };
-    app.context.event(Event::PointerMoved(over));
-    app.context.event(Event::Scroll {
-        delta_x: 0.0,
-        delta_y: 40.0,
-    });
+    app.context.event(Event::pointer_moved(over));
+    app.context.event(Event::scroll(0.0, 40.0));
     app.frame();
     assert_eq!(
         app.state().value,
@@ -174,10 +171,7 @@ fn arrows_pages_buttons_the_wheel_and_assistive_technology_step_the_value() {
         "not focused: the wheel scrolls the page"
     );
     app.context.action(field, Action::Focus);
-    app.context.event(Event::Scroll {
-        delta_x: 0.0,
-        delta_y: 40.0,
-    });
+    app.context.event(Event::scroll(0.0, 40.0));
     app.frame();
     assert_eq!(app.state().value, 1.5);
 
@@ -412,6 +406,22 @@ fn the_typed_part_of_a_suggestion_is_drawn_bold_whatever_its_case() {
         })
         .collect();
     assert_eq!(bold, ["zm"]);
+
+    // A row that stays in the list follows what is typed next.
+    retype(&mut app.context, "ZMI");
+    app.frame();
+    app.frame();
+    let bold: Vec<String> = app
+        .context
+        .scene()
+        .primitives
+        .iter()
+        .filter_map(|primitive| match primitive {
+            Primitive::RichText { spans, .. } => Some(spans[1].text.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(bold, ["zmi"]);
 }
 
 #[derive(Default)]
@@ -504,12 +514,12 @@ fn a_click_in_a_password_field_lands_between_the_bullets() {
     let width = MonospaceMeasurer
         .measure_styled(&"\u{2022}".repeat(3), &style, None)
         .width;
-    app.context.event(Event::PointerMoved(Point {
+    app.context.event(Event::pointer_moved(Point {
         x: rect.x + width / 3.0 + 1.0,
         y: rect.y + rect.height / 2.0,
     }));
-    app.context.event(Event::PointerDown);
-    app.context.event(Event::PointerUp);
+    app.context.event(Event::pointer_down());
+    app.context.event(Event::pointer_up());
     app.context.event(Event::Text(TextEdit::Insert("_".into())));
     app.frame();
     assert_eq!(app.state().password, "a_ñb");
@@ -675,7 +685,7 @@ fn a_drag_held_past_the_edge_of_a_field_keeps_scrolling_it_until_release() {
     let field = app.context.find(&["field"]).unwrap();
     let bounds = app.context.node(field).unwrap().bounds;
     let middle = bounds.y + bounds.height / 2.0;
-    let selected = |app: &Driven<Form>| app.context.selected_text().map_or(0, |text| text.len());
+    let selected = |app: &Driven<Form>| app.context.selected_text().map_or(0, str::len);
     let at = |app: &mut Driven<Form>, milliseconds: u64| {
         app.context
             .set_now(std::time::Duration::from_millis(milliseconds));
@@ -684,12 +694,12 @@ fn a_drag_held_past_the_edge_of_a_field_keeps_scrolling_it_until_release() {
 
     // The field shows the end of its text. Press there and hold to its left.
     at(&mut app, 0);
-    app.context.event(Event::PointerMoved(Point {
+    app.context.event(Event::pointer_moved(Point {
         x: bounds.x + bounds.width - 20.0,
         y: middle,
     }));
-    app.context.event(Event::PointerDown);
-    app.context.event(Event::PointerMoved(Point {
+    app.context.event(Event::pointer_down());
+    app.context.event(Event::pointer_moved(Point {
         x: bounds.x - 30.0,
         y: middle,
     }));
@@ -713,7 +723,7 @@ fn a_drag_held_past_the_edge_of_a_field_keeps_scrolling_it_until_release() {
     assert_eq!(app.context.next_wake(), None);
 
     // Held past the right edge it scrolls back the other way.
-    app.context.event(Event::PointerMoved(Point {
+    app.context.event(Event::pointer_moved(Point {
         x: bounds.x + bounds.width + 30.0,
         y: middle,
     }));
@@ -723,7 +733,7 @@ fn a_drag_held_past_the_edge_of_a_field_keeps_scrolling_it_until_release() {
     at(&mut app, 8100);
     at(&mut app, 8200);
     assert!(selected(&app) < back);
-    app.context.event(Event::PointerUp);
+    app.context.event(Event::pointer_up());
     at(&mut app, 8300);
     assert_eq!(app.context.next_wake(), None);
     // Nothing was typed, so the application's text is as it was.
@@ -1049,35 +1059,6 @@ fn a_declared_value_is_shown_without_its_control_characters_and_a_draft_is_rever
 }
 
 #[test]
-fn a_double_click_in_a_text_field_places_a_caret_and_selects_no_word() {
-    struct Name {
-        typed: String,
-    }
-    let mut app = Driven::new(
-        ROOT,
-        Name {
-            typed: "alpha beta gamma".into(),
-        },
-        |state: &Name, ui: &mut Ui<'_, Msg<Name>>| {
-            ui.keyed("name", |ui| {
-                ui.text_input(
-                    "Name",
-                    &state.typed,
-                    on(|s: &mut Name, text: String| s.typed = text),
-                );
-            });
-        },
-    );
-    let name = app.context.find(&["name"]).unwrap();
-    for when in [0, 100] {
-        app.context.set_now(Duration::from_millis(when));
-        click(&mut app.context, name);
-    }
-    let selection = app.context.node(name).unwrap().text_selection.unwrap();
-    assert_eq!(selection.anchor, selection.cursor);
-}
-
-#[test]
 fn a_number_range_the_fields_make_empty_or_not_a_number_does_not_stop_a_frame() {
     let ranges = [
         (10.0, 5.0, 7.0, 10.0),
@@ -1101,4 +1082,126 @@ fn a_number_range_the_fields_make_empty_or_not_a_number_does_not_stop_a_frame() 
     assert_eq!(options.constrain(-3.0), 0.0);
     assert_eq!(options.constrain(4.0), 4.0);
     assert_eq!(options.constrain(30.0), 10.0);
+}
+
+#[test]
+fn escape_in_a_field_that_is_not_composing_closes_the_dialog_around_it() {
+    struct Rename {
+        open: bool,
+        name: String,
+    }
+    let mut app = Driven::new(
+        ROOT,
+        Rename {
+            open: true,
+            name: String::new(),
+        },
+        |state: &Rename, ui: &mut Ui<'_, Msg<Rename>>| {
+            ui.dialog(
+                "rename",
+                state.open,
+                glassmere_core::DialogOptions::new("Rename"),
+                on(|s: &mut Rename, open: bool| s.open = open),
+                |ui| {
+                    ui.keyed("name", |ui| {
+                        ui.text_input(
+                            "Name",
+                            &state.name,
+                            on(|s: &mut Rename, name: String| s.name = name),
+                        );
+                    });
+                },
+            );
+        },
+    );
+    let name = app
+        .context
+        .find(&["$dialog:rename", "$panel", "name"])
+        .unwrap();
+    app.context.action(name, Action::Focus);
+    // The input method is composing: Escape is its to cancel.
+    app.context.event(Event::Text(TextEdit::Preedit {
+        text: "ni".into(),
+        selection: None,
+    }));
+    assert!(key(&mut app.context, Key::Escape));
+    app.frame();
+    assert!(!app.context.composing_text());
+    assert!(app.state().open);
+    key(&mut app.context, Key::Escape);
+    app.frame();
+    assert!(!app.state().open);
+}
+
+#[test]
+fn a_double_press_takes_the_word_of_a_field_and_a_triple_press_all_of_it() {
+    let mut app = Driven::new(
+        ROOT,
+        City {
+            text: "alpha beta gamma".into(),
+        },
+        |state: &City, ui: &mut Ui<'_, Msg<City>>| {
+            ui.keyed("city", |ui| {
+                ui.text_input(
+                    "City",
+                    &state.text,
+                    on(|s: &mut City, text: String| s.text = text),
+                );
+            });
+            ui.keyed("password", |ui| {
+                ui.text_input(
+                    TextInput::new("Password").password(),
+                    &state.text,
+                    on(|s: &mut City, text: String| s.text = text),
+                );
+            });
+        },
+    );
+    // A press inside the second word, as a share of the text's width.
+    let over_beta = |app: &Driven<City>, key: &str| {
+        let id = app.context.find(&[key]).unwrap();
+        let bounds = app.context.node(id).unwrap().bounds;
+        let primitives = &app.context.scene().primitives;
+        let (rect, style, text) = primitives
+            .iter()
+            .find_map(|primitive| match primitive {
+                Primitive::StyledText {
+                    rect, style, text, ..
+                } if rect.y >= bounds.y && rect.y < bounds.y + bounds.height => {
+                    Some((*rect, style.clone(), text.clone()))
+                }
+                _ => None,
+            })
+            .unwrap();
+        let width = MonospaceMeasurer.measure_styled(&text, &style, None).width;
+        Point {
+            x: rect.x + width * 7.5 / 16.0,
+            y: bounds.y + bounds.height / 2.0,
+        }
+    };
+    let press = |context: &mut Context, at: Point| {
+        context.event(Event::pointer_moved(at));
+        context.event(Event::pointer_down());
+        context.event(Event::pointer_up());
+    };
+
+    let at = over_beta(&app, "city");
+    press(&mut app.context, at);
+    assert_eq!(app.context.selected_text(), Some(""));
+    app.frame();
+    press(&mut app.context, at);
+    assert_eq!(app.context.selected_text(), Some("beta"));
+    app.frame();
+    press(&mut app.context, at);
+    assert_eq!(app.context.selected_text(), Some("alpha beta gamma"));
+
+    // A password gives no word away: a double press takes all of it, which
+    // typing then replaces.
+    app.context.set_now(Duration::from_secs(2));
+    let at = over_beta(&app, "password");
+    press(&mut app.context, at);
+    press(&mut app.context, at);
+    app.context.event(Event::Text(TextEdit::Insert("x".into())));
+    app.frame();
+    assert_eq!(app.state().text, "x");
 }

@@ -5,7 +5,9 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-readme.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/glassmere-testing"
+readme = "README.md"
 description = "Headless harness, semantic finders and text snapshots for glassmere UI tests."
 keywords = ["gui", "testing", "accessibility", "snapshot", "ui"]
 categories = ["development-tools::testing", "gui"]
@@ -13,6 +15,9 @@ categories = ["development-tools::testing", "gui"]
 [dependencies]
 glassmere-core = { workspace = true, features = ["std"] }
 glassmere-scene = { workspace = true, features = ["std"] }
+
+[dev-dependencies]
+glassmere-widgets = { workspace = true, features = ["std"] }
 
 [lints]
 workspace = true

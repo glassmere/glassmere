@@ -3,10 +3,11 @@
 //! accessibility bounds follow them.
 
 use glassmere_core::{
-    App, Effects, GridColumn, GridModel, GridMsg, GridState, ItemId, Key, ListModel, ListState,
-    NodeId, RowHeights, SortDirection, TreeItem, TreeModel, Ui, VirtualListOptions,
+    App, DiagnosticKind, Effects, GridColumn, GridModel, GridMsg, GridState, ItemId, Key,
+    ListModel, ListState, NodeId, RowHeights, SortDirection, TreeItem, TreeModel, Ui,
+    VirtualListOptions,
 };
-use glassmere_scene::{Point, Rect, Size};
+use glassmere_scene::{Point, Size};
 use glassmere_testing::Harness;
 use std::cell::Cell;
 
@@ -118,7 +119,7 @@ impl App for Lists {
 
     fn view(&self, ui: &mut Ui<'_, Msg>) {
         ui.keyed("list", |ui| {
-            ui.virtual_list(&self.model, &self.state, options(), Msg::Select)
+            ui.virtual_list(&self.model, &self.state, options(), Msg::Select);
         });
     }
 }
@@ -149,10 +150,6 @@ fn list(harness: &Harness<Lists>) -> NodeId {
     harness.find(&["list"])
 }
 
-fn bounds(harness: &Harness<Lists>, id: NodeId) -> Rect {
-    harness.context().node(id).unwrap().bounds
-}
-
 fn row(harness: &Harness<Lists>, index: usize) -> Option<NodeId> {
     harness.context().find(&["list", &format!("item-{index}")])
 }
@@ -174,9 +171,9 @@ fn selected(harness: &Harness<Lists>) -> Option<ItemId> {
 #[test]
 fn rows_lay_out_at_the_offsets_their_heights_add_up_to() {
     let harness = lists(Mixed::new(1000));
-    let top = bounds(&harness, list(&harness)).y;
+    let top = harness.bounds(list(&harness)).y;
     for index in 0..9 {
-        let shown = bounds(&harness, row(&harness, index).expect("in the viewport"));
+        let shown = harness.bounds(row(&harness, index).expect("in the viewport"));
         assert_eq!(
             shown.y - top,
             top_of(harness.state().model.heights(), index)
@@ -232,8 +229,8 @@ fn selecting_a_far_row_scrolls_it_into_view() {
     select(&mut harness, 5000);
     let heights = harness.state().model.heights();
     let (first, last) = (top_of(heights, 5000), top_of(heights, 5001));
-    let shown = bounds(&harness, row(&harness, 5000).expect("revealed"));
-    let view = bounds(&harness, list(&harness));
+    let shown = harness.bounds(row(&harness, 5000).expect("revealed"));
+    let view = harness.bounds(list(&harness));
     assert!(shown.y >= view.y && shown.y + shown.height <= view.y + view.height + 0.5);
     // Revealed at the bottom edge, from where it was above the view.
     assert_eq!(offset(&harness), last - VIEW);
@@ -268,8 +265,8 @@ fn page_keys_move_by_the_viewport() {
         assert_eq!(selected(&harness), Some(ItemId(target as u64)));
         // The selected row is one view further down, and in sight.
         assert!(top_of(heights, target) >= top_of(heights, from) + VIEW - 80.0);
-        let shown = bounds(&harness, row(&harness, target).unwrap());
-        let view = bounds(&harness, owner);
+        let shown = harness.bounds(row(&harness, target).unwrap());
+        let view = harness.bounds(owner);
         assert!(shown.y >= view.y && shown.y + shown.height <= view.y + view.height + 0.5);
         from = target;
     }
@@ -326,7 +323,7 @@ fn a_model_of_100_000_rows_declares_only_the_viewport() {
 #[test]
 fn patching_a_height_moves_the_rows_below_it() {
     let mut harness = lists(Mixed::new(1000));
-    let before = bounds(&harness, row(&harness, 4).unwrap()).y;
+    let before = harness.bounds(row(&harness, 4).unwrap()).y;
     let maximum = |harness: &Harness<Lists>| {
         harness
             .context()
@@ -341,14 +338,14 @@ fn patching_a_height_moves_the_rows_below_it() {
     let heights = harness.app_mut().model.heights.as_mut().unwrap();
     heights.set(1, Some(100.0));
     harness.run();
-    assert_eq!(bounds(&harness, row(&harness, 1).unwrap()).height, 100.0);
-    assert_eq!(bounds(&harness, row(&harness, 4).unwrap()).y, before + 70.0);
+    assert_eq!(harness.bounds(row(&harness, 1).unwrap()).height, 100.0);
+    assert_eq!(harness.bounds(row(&harness, 4).unwrap()).y, before + 70.0);
     assert_eq!(maximum(&harness), was + 70.0);
 
     let heights = harness.app_mut().model.heights.as_mut().unwrap();
     heights.set(1, None);
     harness.run();
-    assert_eq!(bounds(&harness, row(&harness, 4).unwrap()).y, before);
+    assert_eq!(harness.bounds(row(&harness, 4).unwrap()).y, before);
     assert_eq!(maximum(&harness), was);
 }
 
@@ -390,11 +387,20 @@ fn heights_that_are_all_unset_lay_out_as_the_default() {
 }
 
 #[test]
-#[should_panic(expected = "one entry per row")]
+#[cfg_attr(debug_assertions, should_panic(expected = "one entry per row"))]
 fn heights_for_another_number_of_rows_are_misuse() {
     let mut model = Mixed::new(10);
     model.heights = Some(RowHeights::new((0..9).map(height_of)));
-    lists(model);
+    let harness = lists(model);
+    // A release build reports the misuse where a debug build panics.
+    assert!(
+        harness
+            .context()
+            .diagnostics()
+            .iter()
+            .any(|entry| entry.kind == DiagnosticKind::Misuse
+                && entry.message.contains("one entry per row"))
+    );
 }
 
 struct Grid {
@@ -409,7 +415,7 @@ impl App for Grid {
 
     fn view(&self, ui: &mut Ui<'_, Msg>) {
         ui.keyed("grid", |ui| {
-            ui.data_grid(&self.model, &self.state, options(), Msg::Select)
+            ui.data_grid(&self.model, &self.state, options(), Msg::Select);
         });
     }
 }
@@ -449,7 +455,7 @@ impl App for Outline {
 
     fn view(&self, ui: &mut Ui<'_, Msg>) {
         ui.keyed("tree", |ui| {
-            ui.tree_view(&self.model, &self.state, options(), Msg::Select)
+            ui.tree_view(&self.model, &self.state, options(), Msg::Select);
         });
     }
 }
@@ -460,6 +466,7 @@ fn tree_heights_follow_their_items_as_the_tree_expands() {
         id: ItemId(id),
         parent: parent.map(ItemId),
         label: format!("Item {id}"),
+        ..TreeItem::default()
     };
     let mut model = TreeModel::new(vec![
         item(1, None),

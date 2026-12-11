@@ -1,75 +1,89 @@
-//! A small text format for named style classes and theme tokens.
-//!
-//! ```text
-//! // comments start with //
-//! theme dark            // optional base; tokens overlay whichever theme is active
-//! token accent #1a9c8f
-//!
-//! class primary {
-//!     background: #1a9c8f
-//!     foreground: #ffffff
-//!     padding: 12
-//!     radius: 8
-//!     font-size: 16
-//!     font-weight: 700
-//!     hover.background: #22b0a0
-//!     pressed.background: #157d72
-//! }
-//! class danger extends primary { background: #c0392b }
-//! ```
-//!
-//! `--name: value` declares a variable that any later value can use as
-//! `var(--name)` or `var(--name, fallback)`; a variable may use the ones above
-//! it. A class may nest `&:hover`, `&:pressed`, `&:focused` and `&:disabled`
-//! blocks, which set that state's properties, and `&.name` blocks, which are
-//! the class `card.name` extending the class they are in:
-//!
-//! ```text
-//! --brand: #1a9c8f
-//! class card {
-//!     background: var(--brand)
-//!     &:hover { background: #22b0a0 }
-//!     &.selected { foreground: #ffffff }   // the class `card.selected`
-//! }
-//! ```
-//!
-//! Properties: width, height, min-width, max-width, min-height, max-height
-//! (`auto`, `50%`, `120`), aspect-ratio, padding, gap, grow, shrink, radius,
-//! align-items, align-self, justify-self (`start`, `center`, `end`, `stretch`,
-//! `baseline`), justify-content (also `space-between`, `space-around`,
-//! `space-evenly`), columns, rows, auto-columns, auto-rows (`120 50% 1fr auto
-//! minmax(100, 1fr) repeat(3, 1fr) repeat(auto-fill, minmax(120, 1fr))`),
-//! row-gap, column-gap (`gap` sets both), auto-flow (`row`, `column`, `row
-//! dense`, `column dense`), areas (`"header header" "nav main"`, `.` for an
-//! empty cell), area (`column row [colspan rowspan]`, `auto` for a line left to auto-flow, or the name of an area),
-//! background, foreground (`#rrggbb` or `#rrggbbaa`), background-image
-//! (`url(panel.png)`, relative to the sheet's file once the host has called
-//! `rebase`, or `none`), background-fit (`cover`, `contain`, `fill`, `none`),
-//! background-slice (nine-slice insets in image pixels: one number, `vertical
-//! horizontal`, or `top right bottom left`; `none`), background-tint
-//! (`foreground`, a colour, `none`), font-size, font-weight,
-//! font-family (`sans`, `serif`, `monospace`, `"Name"`), italic, wrap (`word`,
-//! `none`), direction (`ltr`, `rtl`), opacity, translate (`x y`), scale (`factor` or `x y`), rotate
-//! (clockwise degrees), transition and layout-transition (`150ms ease-out
-//! [delay]`, easings `linear`, `ease-in`, `ease-out`, `ease-in-out`,
-//! `cubic-bezier(x1, y1, x2, y2)`), `enter-`/`exit-` prefixed opacity,
-//! translate, scale, rotate and transition, and `hover.`/`pressed.`/
-//! `focused.`/`disabled.` prefixed background, foreground, radius, opacity,
-//! translate, scale and rotate. One property per line or `;`-separated.
+//! A small text format for named style classes and theme tokens, described on
+//! [`StyleSheet`].
 use crate::animation::{Easing, Effect, Transform, Transition};
 use crate::collections::HashMap;
+// Needed where `core` lacks the method (the MSRV); unused where `core` has it.
 #[cfg(not(feature = "std"))]
+#[allow(
+    unused_imports,
+    reason = "newer compilers have these float methods in `core`; older ones, down to the MSRV, need the trait"
+)]
 use crate::float::FloatExt as _;
 use crate::style::template_areas;
-use crate::{Align, AutoFlow, GridArea, Justify, Length, Paint, Style, Theme, Track, TrackSize};
+use crate::{
+    Align, AutoFlow, CoreError, GridArea, Justify, Length, Paint, Style, TextDecoration,
+    TextOverflow, Theme, Track, TrackSize,
+};
 use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::time::Duration;
-use glassmere_scene::{Color, FontFamily, TextWrap};
+use glassmere_scene::{Color, FontFamily, TextAlign, TextWrap};
 
+/// A parsed stylesheet: named style classes, an optional base theme and
+/// theme token overrides. [`StyleSheet::parse`] reads the text format below,
+/// and `StyleSheet::default()` is an empty sheet.
+///
+/// # Format
+///
+/// ```text
+/// // comments start with //
+/// theme dark            // optional base; tokens overlay whichever theme is active
+/// token accent #1a9c8f
+///
+/// class primary {
+///     background: #1a9c8f
+///     foreground: #ffffff
+///     padding: 12
+///     radius: 8
+///     font-size: 16
+///     font-weight: 700
+///     hover.background: #22b0a0
+///     pressed.background: #157d72
+/// }
+/// class danger extends primary { background: #c0392b }
+/// ```
+///
+/// `--name: value` declares a variable that any later value can use as
+/// `var(--name)` or `var(--name, fallback)`; a variable may use the ones above
+/// it. A class may nest `&:hover`, `&:pressed`, `&:focused` and `&:disabled`
+/// blocks, which set that state's properties, and `&.name` blocks, which are
+/// the class `card.name` extending the class they are in:
+///
+/// ```text
+/// --brand: #1a9c8f
+/// class card {
+///     background: var(--brand)
+///     &:hover { background: #22b0a0 }
+///     &.selected { foreground: #ffffff }   // the class `card.selected`
+/// }
+/// ```
+///
+/// `theme` is `dark` or `light`. A `token` line names one of
+/// [`TOKENS`](crate::TOKENS). `extends` starts a class from one defined above
+/// it. `//` starts a comment. One property per line, or several separated by
+/// `;`.
+///
+/// # Properties
+///
+/// | Group | Properties |
+/// | --- | --- |
+/// | Size | `width`, `height`, `min-width`, `max-width`, `min-height`, `max-height` (`auto`, `50%`, `120`), `aspect-ratio`, `grow`, `shrink`, `basis`, `flex` |
+/// | Spacing | `padding`, `padding-top`, `padding-right`, `padding-bottom`, `padding-left`, `margin`, `margin-top`, `margin-right`, `margin-bottom`, `margin-left`, `gap`, `row-gap`, `column-gap` (`gap` sets both) |
+/// | Border and shape | `border`, `border-width`, `border-color`, `border-top-width`, `border-right-width`, `border-bottom-width`, `border-left-width`, `radius`, `shadow`, `gradient` |
+/// | Alignment | `align-items`, `align-self`, `justify-self` (`start`, `center`, `end`, `stretch`, `baseline`), `align-content`, `justify-content` (`start`, `center`, `end`, `stretch`, `space-between`, `space-around`, `space-evenly`) |
+/// | Flow | `wrap-items`, `reverse`, `blocks-pointer`, `overflow` (`visible`, `hidden`), `visibility` (`visible`, `hidden`), `z-index`, `direction` (`ltr`, `rtl`) |
+/// | Grid | `columns`, `rows`, `auto-columns`, `auto-rows` (`120 50% 1fr auto minmax(100, 1fr) repeat(3, 1fr) repeat(auto-fill, minmax(120, 1fr))`), `auto-flow` (`row`, `column`, `row dense`, `column dense`), `areas` (`"header header" "nav main"`, `.` for an empty cell), `area` (`column row [colspan rowspan]`, `auto` for a line left to auto-flow, or the name of an area) |
+/// | Colour | `background`, `foreground` (`#rrggbb` or `#rrggbbaa`) |
+/// | Image | `background-image` (`url(panel.png)`, relative to the sheet's file once the host has called `rebase`, or `none`), `background-fit` (`cover`, `contain`, `fill`, `none`), `background-slice` (nine-slice insets in image pixels: one number, `vertical horizontal`, or `top right bottom left`; `none`), `background-tint` (`foreground`, a colour, `none`) |
+/// | Text | `font-size`, `font-weight`, `font-family` (`sans`, `serif`, `monospace`, `"Name"`), `italic`, `line-height`, `letter-spacing`, `text-align` (`start`, `center`, `end`, `justify`), `text-decoration` (`none`, `underline`, `line-through`), `text-overflow` (`clip`, `ellipsis`), `wrap` (`word`, `none`) |
+/// | Motion | `opacity`, `translate` (`x y`), `scale` (`factor` or `x y`), `rotate` (clockwise degrees), `transition` and `layout-transition` (`150ms ease-out [delay]`; easings `linear`, `ease-in`, `ease-out`, `ease-in-out`, `cubic-bezier(x1, y1, x2, y2)`), and `opacity`, `translate`, `scale`, `rotate` and `transition` with the prefix `enter-` or `exit-` |
+/// | States | `hover.`, `pressed.`, `focused.` and `disabled.` before `background`, `foreground`, `radius`, `opacity`, `translate`, `scale` or `rotate` |
+///
+/// [`Style::set_property`] takes the same names and values as a line of a
+/// class. `docs/styling.md` in the repository describes the values of each.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct StyleSheet {
     /// Base theme declared by the sheet, applied when the sheet is installed.
@@ -79,9 +93,16 @@ pub struct StyleSheet {
     classes: HashMap<String, Style>,
 }
 
+/// Why [`StyleSheet::parse`] rejected a sheet: the first problem found, with
+/// the line it is on.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct StyleSheetError {
+    /// Line of the sheet the problem is on, counting from 1. A class that is
+    /// never closed is reported on the last line of the sheet.
     pub line: usize,
+    /// What is wrong, in a sentence; [`Display`](core::fmt::Display) puts the
+    /// line in front of it.
     pub message: String,
 }
 
@@ -93,10 +114,15 @@ impl core::fmt::Display for StyleSheetError {
 impl core::error::Error for StyleSheetError {}
 
 impl StyleSheet {
+    /// The style of the class called `name`, or `None` when the sheet has no
+    /// such class. A nested block `&.selected` in `card` is the class
+    /// `card.selected`.
+    #[must_use]
     pub fn class(&self, name: &str) -> Option<&Style> {
         self.classes.get(name)
     }
 
+    /// Adds `style` as the class `name`, replacing a class of that name.
     pub fn insert(&mut self, name: impl Into<String>, style: Style) {
         self.classes.insert(name.into(), style);
     }
@@ -115,6 +141,7 @@ impl StyleSheet {
         }
     }
 
+    /// Every class in the sheet with its name, in no particular order.
     pub fn classes(&self) -> impl Iterator<Item = (&str, &Style)> {
         self.classes
             .iter()
@@ -122,18 +149,43 @@ impl StyleSheet {
     }
 
     /// The sheet's base theme, or `current`, with the sheet's tokens applied.
+    #[must_use]
     pub fn apply_to(&self, current: &Theme) -> Theme {
-        let mut theme = self.theme.clone().unwrap_or_else(|| current.clone());
+        let base = self.theme.as_ref().unwrap_or(current);
+        self.apply_tokens_to(base)
+    }
+
+    /// `current` with the sheet's tokens applied, whatever base theme the
+    /// sheet names.
+    pub(crate) fn apply_tokens_to(&self, current: &Theme) -> Theme {
+        let mut theme = current.clone();
         for (name, color) in &self.tokens {
             theme.set_token(name, *color);
         }
         theme
     }
 
+    /// Parses a sheet from its text.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first error, with its line, and no partial sheet: an
+    /// unknown property or state, a value that does not parse, an unclosed
+    /// block, a variable used before it is declared, a value of more than
+    /// 65,536 bytes once its `var()` calls are replaced, variables that hold
+    /// more than 1 MiB together, or rules or `var()` fallbacks nested more
+    /// than 16 levels deep.
+    ///
+    /// # Panics
+    ///
+    /// Panics only through a bug in this crate: it closes a block it has just
+    /// seen open.
     pub fn parse(text: &str) -> Result<Self, StyleSheetError> {
+        // An editor may save a UTF-8 byte order mark that is not part of the text.
+        let text = text.strip_prefix('\u{feff}').unwrap_or(text);
         let mut sheet = Self::default();
         let mut current: Option<Open> = None;
-        let mut variables = Variables::new();
+        let mut variables = Variables::default();
         let fail = |line: usize, message: String| Err(StyleSheetError { line, message });
         for (index, raw) in text.lines().enumerate() {
             let line = index + 1;
@@ -189,46 +241,7 @@ impl StyleSheet {
                     sheet.tokens.push((name.to_owned(), color));
                 }
                 Some("class") => {
-                    let Some(name) = words.next() else {
-                        return fail(line, "expected a class name".into());
-                    };
-                    let name = name.trim_end_matches('{').to_owned();
-                    let mut style = Style::default();
-                    let mut rest: Vec<&str> = words.collect();
-                    if rest.first() == Some(&"extends") {
-                        let Some(base) = rest.get(1) else {
-                            return fail(line, "expected a base class after `extends`".into());
-                        };
-                        let base = base.trim_end_matches('{');
-                        style =
-                            sheet
-                                .classes
-                                .get(base)
-                                .cloned()
-                                .ok_or_else(|| StyleSheetError {
-                                    line,
-                                    message: format!("unknown base class `{base}`"),
-                                })?;
-                        rest.drain(..2);
-                    }
-                    let inline = rest.join(" ");
-                    let inline = inline.trim();
-                    let inline = inline.strip_prefix('{').unwrap_or(inline).trim();
-                    let mut open = Open::new(name, style);
-                    if braces(inline).any(|(_, b)| b == '{') {
-                        if read_nested(&mut open, inline, line, &variables)? {
-                            open.finish(&mut sheet.classes)?;
-                        } else {
-                            current = Some(open);
-                        }
-                    } else if let Some(body) = inline.strip_suffix('}') {
-                        open.properties(body, line, &variables)?;
-                        open.finish(&mut sheet.classes)?;
-                    } else if inline.is_empty() {
-                        current = Some(open);
-                    } else {
-                        return fail(line, "class bodies start with `{` on the same line".into());
-                    }
+                    open_class(words, line, &mut sheet.classes, &variables, &mut current)?;
                 }
                 Some(other) => {
                     return fail(line, format!("unknown directive `{other}`"));
@@ -246,20 +259,130 @@ impl StyleSheet {
     }
 }
 
+/// Opens the class a line of the sheet names: `words` are what follows
+/// `class` on it. A class that is complete on the line is added to `classes`,
+/// one that is not becomes the `current` one.
+fn open_class(
+    mut words: core::str::SplitWhitespace<'_>,
+    line: usize,
+    classes: &mut HashMap<String, Style>,
+    variables: &Variables,
+    current: &mut Option<Open>,
+) -> Result<(), StyleSheetError> {
+    let Some(name) = words.next() else {
+        return Err(StyleSheetError {
+            line,
+            message: "expected a class name".into(),
+        });
+    };
+    let name = name.trim_end_matches('{').to_owned();
+    let mut style = Style::default();
+    let mut rest: Vec<&str> = words.collect();
+    if rest.first() == Some(&"extends") {
+        let Some(base) = rest.get(1) else {
+            return Err(StyleSheetError {
+                line,
+                message: "expected a base class after `extends`".into(),
+            });
+        };
+        let base = base.trim_end_matches('{');
+        style = classes.get(base).cloned().ok_or_else(|| StyleSheetError {
+            line,
+            message: format!("unknown base class `{base}`"),
+        })?;
+        rest.drain(..2);
+    }
+    let inline = rest.join(" ");
+    let inline = inline.trim();
+    let inline = inline.strip_prefix('{').unwrap_or(inline).trim();
+    let mut open = Open::new(name, style);
+    if braces(inline).any(|(_, b)| b == '{') {
+        if read_nested(&mut open, inline, line, variables)? {
+            open.finish(classes)?;
+        } else {
+            *current = Some(open);
+        }
+    } else if let Some(body) = inline.strip_suffix('}') {
+        open.properties(body, line, variables)?;
+        open.finish(classes)?;
+    } else if inline.is_empty() {
+        *current = Some(open);
+    } else {
+        return Err(StyleSheetError {
+            line,
+            message: "class bodies start with `{` on the same line".into(),
+        });
+    }
+    Ok(())
+}
+
 impl Style {
     /// Sets one property the way a line of a stylesheet class does:
     /// `set_property("padding", "12")`, `set_property("hover.background",
-    /// "#22b0a0")`. The error says what was wrong with the name or the value.
-    pub fn set_property(&mut self, name: &str, value: &str) -> Result<(), String> {
-        apply(self, name.trim(), value.trim())
+    /// "#22b0a0")`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CoreError::Property`], whose text says what was wrong with the
+    /// name or the value; the style is as it was then.
+    pub fn set_property(&mut self, name: &str, value: &str) -> Result<(), CoreError> {
+        // On a copy, as some properties start to change the style before they
+        // read the value.
+        let mut changed = self.clone();
+        apply(&mut changed, name.trim(), value.trim()).map_err(CoreError::Property)?;
+        *self = changed;
+        Ok(())
+    }
+
+    /// Whether `name` is a property that [`Style::set_property`] knows, such
+    /// as `padding` or `hover.background`, whatever the value.
+    pub fn is_property(name: &str) -> bool {
+        let name = name.trim();
+        if let Some((state, property)) = name.split_once('.') {
+            return STATES.contains(&state) && STATE_PROPERTIES.contains(&property);
+        }
+        // A group answers `Ok(false)` for a key that is not its own before it
+        // reads the value.
+        let mut style = Style::default();
+        GROUPS
+            .iter()
+            .any(|group| !matches!(group(&mut style, name, ""), Ok(false)))
     }
 }
 
 /// Variables by name, with `--`, and their values with every `var()` resolved.
-type Variables = HashMap<String, String>;
+#[derive(Default)]
+struct Variables {
+    values: HashMap<String, String>,
+    /// The bytes of all the values.
+    bytes: usize,
+}
+
+/// How deep nested rules, and the fallbacks of `var()`, may go.
+const MAX_DEPTH: usize = 16;
+
+/// The longest a value may be once its `var()` calls are replaced. A variable
+/// that uses another twice doubles it, so a short sheet could ask for gigabytes.
+const MAX_VALUE: usize = 64 * 1024;
+
+/// The most all the variables may hold together. Without it, a line that
+/// copies a 64 KiB variable stores another 64 KiB.
+const MAX_VARIABLES: usize = 1024 * 1024;
 
 /// The states a nested `&:state` block can set, as in `hover.background`.
 const STATES: [&str; 4] = ["hover", "pressed", "focused", "disabled"];
+
+/// What a state can set, as in `hover.background`. Keep in step with
+/// `apply_state`.
+const STATE_PROPERTIES: [&str; 7] = [
+    "background",
+    "foreground",
+    "radius",
+    "opacity",
+    "translate",
+    "scale",
+    "rotate",
+];
 
 /// A class being read. Its own properties apply as they are read; the
 /// `&.name` rules nested in it are kept as text and applied once it is
@@ -358,6 +481,11 @@ impl Open {
         let fail = |message: String| Err(StyleSheetError { line, message });
         if let Some(Scope::State(state)) = self.scopes.last() {
             return fail(format!("`&:{state}` cannot contain nested rules"));
+        }
+        if self.scopes.len() >= MAX_DEPTH {
+            return fail(format!(
+                "rules are nested more than {MAX_DEPTH} levels deep"
+            ));
         }
         let scope = if let Some(state) = header.strip_prefix("&:") {
             if !STATES.contains(&state) {
@@ -497,7 +625,15 @@ fn declare(content: &str, line: usize, variables: &mut Variables) -> Result<(), 
             return Err(fail(format!("variable `{name}` needs a value")));
         }
         let value = substitute(value, variables, Some(name)).map_err(fail)?;
-        variables.insert(name.to_owned(), value);
+        let replaced = variables.values.get(name).map_or(0, String::len);
+        let bytes = variables.bytes - replaced + value.len();
+        if bytes > MAX_VARIABLES {
+            return Err(fail(format!(
+                "the variables hold more than {MAX_VARIABLES} bytes once var() is replaced"
+            )));
+        }
+        variables.bytes = bytes;
+        variables.values.insert(name.to_owned(), value);
     }
     Ok(())
 }
@@ -520,6 +656,16 @@ fn substitute(
     variables: &Variables,
     declaring: Option<&str>,
 ) -> Result<String, String> {
+    expand(value, variables, declaring, 0)
+}
+
+/// [`substitute`] for a fallback that is `depth` fallbacks deep.
+fn expand(
+    value: &str,
+    variables: &Variables,
+    declaring: Option<&str>,
+    depth: usize,
+) -> Result<String, String> {
     let mut out = String::new();
     let mut rest = value;
     while let Some(at) = var_call(rest) {
@@ -538,19 +684,37 @@ fn substitute(
         if declaring == Some(name) {
             return Err(format!("variable `{name}` refers to itself"));
         }
-        match (variables.get(name), fallback) {
+        match (variables.values.get(name), fallback) {
             (Some(found), _) => out.push_str(found),
-            (None, Some(fallback)) => out.push_str(&substitute(fallback, variables, declaring)?),
+            (None, Some(_)) if depth >= MAX_DEPTH => {
+                return Err(format!(
+                    "var() fallbacks are nested more than {MAX_DEPTH} levels deep"
+                ));
+            }
+            (None, Some(fallback)) => {
+                out.push_str(&expand(fallback, variables, declaring, depth + 1)?);
+            }
             (None, None) => {
                 return Err(format!(
                     "unknown variable `{name}`; variables must be declared before use"
                 ));
             }
         }
+        too_long(&out)?;
         rest = &inside[end + 1..];
     }
     out.push_str(rest);
+    too_long(&out)?;
     Ok(out)
+}
+
+fn too_long(value: &str) -> Result<(), String> {
+    if value.len() > MAX_VALUE {
+        return Err(format!(
+            "a value is longer than {MAX_VALUE} bytes once var() is replaced"
+        ));
+    }
+    Ok(())
 }
 
 /// Where the first `var(` outside quotes starts.
@@ -580,28 +744,59 @@ fn closing_paren(text: &str) -> Option<usize> {
     None
 }
 
+/// Sets the properties of one group if `key` is one of them, and says whether
+/// it was.
+type PropertyGroup = fn(&mut Style, &str, &str) -> Result<bool, String>;
+
+const GROUPS: [PropertyGroup; 6] = [
+    apply_size,
+    apply_grid,
+    apply_motion,
+    apply_box,
+    apply_paint,
+    apply_text,
+];
+
+/// Sets one property of a style from a stylesheet line. Each group of
+/// properties has a function of its own; the first that knows `key` sets it.
 fn apply(style: &mut Style, key: &str, value: &str) -> Result<(), String> {
     if let Some((state, property)) = key.split_once('.') {
-        let states = style.states.get_or_insert_with(Default::default);
-        let paint: &mut Paint = match state {
-            "hover" => &mut states.hover,
-            "pressed" => &mut states.pressed,
-            "focused" => &mut states.focused,
-            "disabled" => &mut states.disabled,
-            _ => return Err(format!("unknown state `{state}`")),
-        };
-        match property {
-            "background" => paint.background = Some(color(value)?),
-            "foreground" => paint.foreground = Some(color(value)?),
-            "radius" => paint.radius = Some(number(value)?),
-            "opacity" => paint.opacity = Some(number(value)?),
-            "translate" | "scale" | "rotate" => {
-                transform(paint.transform.get_or_insert_default(), property, value)?;
-            }
-            _ => return Err(format!("state `{state}` cannot set `{property}`")),
-        }
-        return Ok(());
+        return apply_state(style, state, property, value);
     }
+    for group in GROUPS {
+        if group(style, key, value)? {
+            return Ok(());
+        }
+    }
+    Err(format!("unknown property `{key}`"))
+}
+
+/// A `state.property` line such as `hover.background`: the paint of one
+/// interaction state.
+fn apply_state(style: &mut Style, state: &str, property: &str, value: &str) -> Result<(), String> {
+    let states = style.states.get_or_insert_with(Default::default);
+    let paint: &mut Paint = match state {
+        "hover" => &mut states.hover,
+        "pressed" => &mut states.pressed,
+        "focused" => &mut states.focused,
+        "disabled" => &mut states.disabled,
+        _ => return Err(format!("unknown state `{state}`")),
+    };
+    match property {
+        "background" => paint.background = Some(color(value)?),
+        "foreground" => paint.foreground = Some(color(value)?),
+        "radius" => paint.radius = Some(number(value)?),
+        "opacity" => paint.opacity = Some(number(value)?),
+        "translate" | "scale" | "rotate" => {
+            transform(paint.transform.get_or_insert_default(), property, value)?;
+        }
+        _ => return Err(format!("state `{state}` cannot set `{property}`")),
+    }
+    Ok(())
+}
+
+/// Sizes, flex factors and alignment. Returns whether `key` is one of them.
+fn apply_size(style: &mut Style, key: &str, value: &str) -> Result<bool, String> {
     match key {
         "width" => style.width = length(value)?,
         "height" => style.height = length(value)?,
@@ -626,6 +821,26 @@ fn apply(style: &mut Style, key: &str, value: &str) -> Result<(), String> {
                 _ => return Err(format!("unknown justify-content `{value}`")),
             }
         }
+        "align-content" => {
+            style.align_content = Some(match value {
+                "start" => Justify::Start,
+                "center" => Justify::Center,
+                "end" => Justify::End,
+                "stretch" => Justify::Stretch,
+                "space-between" => Justify::SpaceBetween,
+                "space-around" => Justify::SpaceAround,
+                "space-evenly" => Justify::SpaceEvenly,
+                _ => return Err(format!("unknown align-content `{value}`")),
+            });
+        }
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+/// Grid tracks and placement, and the writing direction. Returns whether `key` is one of them.
+fn apply_grid(style: &mut Style, key: &str, value: &str) -> Result<bool, String> {
+    match key {
         "columns" => style.columns = tracks(value)?,
         "rows" => style.rows = tracks(value)?,
         "auto-columns" => style.auto_columns = tracks(value)?,
@@ -690,10 +905,18 @@ fn apply(style: &mut Style, key: &str, value: &str) -> Result<(), String> {
                 _ => return Err(format!("direction is `ltr` or `rtl`, got `{value}`")),
             });
         }
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+/// Opacity, transforms, transitions, enter and exit effects, and stacking. Returns whether `key` is one of them.
+fn apply_motion(style: &mut Style, key: &str, value: &str) -> Result<bool, String> {
+    match key {
         "opacity" => style.opacity = number(value)?,
         "translate" | "scale" | "rotate" => transform(&mut style.transform, key, value)?,
-        "transition" => style.transition = Some(transition(value)?),
-        "layout-transition" => style.layout_transition = Some(transition(value)?),
+        "transition" => style.transition = Some(Box::new(transition(value)?)),
+        "layout-transition" => style.layout_transition = Some(Box::new(transition(value)?)),
         "enter-opacity" | "enter-translate" | "enter-scale" | "enter-rotate"
         | "enter-transition" => {
             effect(&mut style.enter, &key[6..], value)?;
@@ -701,7 +924,67 @@ fn apply(style: &mut Style, key: &str, value: &str) -> Result<(), String> {
         "exit-opacity" | "exit-translate" | "exit-scale" | "exit-rotate" | "exit-transition" => {
             effect(&mut style.exit, &key[5..], value)?;
         }
-        "padding" => style.padding = number(value)?,
+        "z-index" => {
+            style.z_index = value
+                .trim()
+                .parse::<i32>()
+                .map_err(|_| format!("z-index is a whole number, got `{value}`"))?;
+        }
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+/// Padding, margins, borders, gaps and flex layout. Returns whether `key` is one of them.
+fn apply_box(style: &mut Style, key: &str, value: &str) -> Result<bool, String> {
+    match key {
+        "padding" => {
+            let sides = edges(value)?;
+            if value.split_whitespace().count() == 1 {
+                style.padding = sides.top;
+                style.padding_sides = None;
+            } else {
+                style.padding_sides = Some(sides);
+            }
+        }
+        "padding-top" => padding_side(style, value, |sides| &mut sides.top)?,
+        "padding-right" => padding_side(style, value, |sides| &mut sides.right)?,
+        "padding-bottom" => padding_side(style, value, |sides| &mut sides.bottom)?,
+        "padding-left" => padding_side(style, value, |sides| &mut sides.left)?,
+        // One to four numbers, in the order CSS gives them: all sides;
+        // vertical and horizontal; top, horizontal and bottom; top, right,
+        // bottom and left.
+        // Numbers, or `auto` for the room left over: `margin: 0 auto`.
+        "margin" => margin_sides(style, value)?,
+        "margin-top" => margin_side(style, value, |s| {
+            (&mut s.margin.top, &mut s.margin_auto.top)
+        })?,
+        "margin-right" => margin_side(style, value, |s| {
+            (&mut s.margin.right, &mut s.margin_auto.right)
+        })?,
+        "margin-bottom" => margin_side(style, value, |s| {
+            (&mut s.margin.bottom, &mut s.margin_auto.bottom)
+        })?,
+        "margin-left" => margin_side(style, value, |s| {
+            (&mut s.margin.left, &mut s.margin_auto.left)
+        })?,
+        // `border: 2 #475a7a` is a width and, optionally, a colour.
+        "border" => {
+            let mut parts = value.split_whitespace();
+            style.border = number(parts.next().unwrap_or(""))?;
+            if let Some(colour) = parts.next() {
+                style.border_color = Some(color(colour)?);
+            }
+            if parts.next().is_some() {
+                return Err(format!("border is a width and a colour, got `{value}`"));
+            }
+        }
+        "border-width" => style.border = number(value)?,
+        "border-color" => style.border_color = Some(color(value)?),
+        "border-top-width" => border_side(style, value, |sides| &mut sides.top)?,
+        "border-right-width" => border_side(style, value, |sides| &mut sides.right)?,
+        "border-bottom-width" => border_side(style, value, |sides| &mut sides.bottom)?,
+        "border-left-width" => border_side(style, value, |sides| &mut sides.left)?,
         "gap" => {
             style.gap = number(value)?;
             style.row_gap = None;
@@ -710,6 +993,47 @@ fn apply(style: &mut Style, key: &str, value: &str) -> Result<(), String> {
         "row-gap" => style.row_gap = Some(number(value)?),
         "column-gap" => style.column_gap = Some(number(value)?),
         "grow" => style.grow = number(value)?,
+        "wrap-items" => {
+            style.wrap_items = match value {
+                "true" | "wrap" => true,
+                "false" | "nowrap" => false,
+                _ => return Err(format!("wrap-items is `true` or `false`, got `{value}`")),
+            };
+        }
+        "reverse" => {
+            style.reverse = match value {
+                "true" => true,
+                "false" => false,
+                _ => return Err(format!("reverse is `true` or `false`, got `{value}`")),
+            };
+        }
+        "blocks-pointer" => {
+            style.blocks_pointer = match value {
+                "true" => true,
+                "false" => false,
+                _ => {
+                    return Err(format!(
+                        "blocks-pointer is `true` or `false`, got `{value}`"
+                    ));
+                }
+            };
+        }
+        "basis" => style.basis = length(value)?,
+        // `flex: 1`: grow by that factor, shrink, and start from nothing.
+        "flex" => {
+            let factor = number(value)?;
+            style.grow = factor;
+            style.shrink = 1.0;
+            style.basis = Length::Px(0.0);
+        }
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+/// Corners, colours, shadows, gradients and background images. Returns whether `key` is one of them.
+fn apply_paint(style: &mut Style, key: &str, value: &str) -> Result<bool, String> {
+    match key {
         "radius" => style.radius = number(value)?,
         "background" => style.background = Some(color(value)?),
         "foreground" => style.foreground = Some(color(value)?),
@@ -755,7 +1079,7 @@ fn apply(style: &mut Style, key: &str, value: &str) -> Result<(), String> {
                     if let Some(old) = &style.background_image {
                         (image.fit, image.slice, image.tint) = (old.fit, old.slice, old.tint);
                     }
-                    Some(image)
+                    Some(Box::new(image))
                 }
             };
         }
@@ -806,6 +1130,20 @@ fn apply(style: &mut Style, key: &str, value: &str) -> Result<(), String> {
                 }
             }
         }
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+/// Fonts, text layout, overflow and visibility. Returns whether `key` is one of them.
+fn apply_text(style: &mut Style, key: &str, value: &str) -> Result<bool, String> {
+    Ok(apply_font(style, key, value)? || apply_text_layout(style, key, value)?)
+}
+
+/// Font size, weight and family, italics, line height and letter spacing.
+/// Returns whether `key` is one of them.
+fn apply_font(style: &mut Style, key: &str, value: &str) -> Result<bool, String> {
+    match key {
         "font-size" => style.font_size = Some(number(value)?),
         "font-weight" => {
             let weight: u16 = value
@@ -829,7 +1167,7 @@ fn apply(style: &mut Style, key: &str, value: &str) -> Result<(), String> {
                             "font family `{value}` must be sans, serif, monospace or a quoted name"
                         )
                     })?
-                    .to_owned(),
+                    .into(),
             ),
         }),
         "italic" => {
@@ -837,7 +1175,80 @@ fn apply(style: &mut Style, key: &str, value: &str) -> Result<(), String> {
                 "true" => true,
                 "false" => false,
                 _ => return Err(format!("italic must be true or false, got `{value}`")),
-            })
+            });
+        }
+        "line-height" => {
+            let multiple = number(value)?;
+            if !(multiple.is_finite() && multiple > 0.0) {
+                return Err(format!("line-height must be above zero, got `{value}`"));
+            }
+            style.line_height = Some(multiple);
+        }
+        "letter-spacing" => style.letter_spacing = Some(number(value)?),
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+/// Text decoration, overflow, alignment and wrapping, and visibility. Returns
+/// whether `key` is one of them.
+fn apply_text_layout(style: &mut Style, key: &str, value: &str) -> Result<bool, String> {
+    match key {
+        "text-decoration" => {
+            style.text_decoration = match value {
+                "none" => TextDecoration::None,
+                "underline" => TextDecoration::Underline,
+                "line-through" => TextDecoration::LineThrough,
+                _ => {
+                    return Err(format!(
+                        "text-decoration is `none`, `underline` or `line-through`, got `{value}`"
+                    ));
+                }
+            };
+        }
+        "text-overflow" => {
+            style.text_overflow = match value {
+                "clip" => TextOverflow::Clip,
+                "ellipsis" => TextOverflow::Ellipsis,
+                _ => {
+                    return Err(format!(
+                        "text-overflow is `clip` or `ellipsis`, got `{value}`"
+                    ));
+                }
+            };
+        }
+        "text-align" => {
+            style.text_align = Some(match value {
+                "start" => TextAlign::Start,
+                "center" => TextAlign::Center,
+                "end" => TextAlign::End,
+                "justify" => TextAlign::Justify,
+                _ => {
+                    return Err(format!(
+                        "text-align is `start`, `center`, `end` or `justify`, got `{value}`"
+                    ));
+                }
+            });
+        }
+        "overflow" => {
+            style.unclipped = match value {
+                "visible" => true,
+                "hidden" => false,
+                _ => {
+                    return Err(format!("overflow is `visible` or `hidden`, got `{value}`"));
+                }
+            }
+        }
+        "visibility" => {
+            style.hidden = match value {
+                "visible" => false,
+                "hidden" => true,
+                _ => {
+                    return Err(format!(
+                        "visibility is `visible` or `hidden`, got `{value}`"
+                    ));
+                }
+            }
         }
         "wrap" => {
             style.wrap = match value {
@@ -846,9 +1257,9 @@ fn apply(style: &mut Style, key: &str, value: &str) -> Result<(), String> {
                 _ => return Err(format!("wrap must be word or none, got `{value}`")),
             }
         }
-        _ => return Err(format!("unknown property `{key}`")),
+        _ => return Ok(false),
     }
-    Ok(())
+    Ok(true)
 }
 
 fn transform(target: &mut Transform, key: &str, value: &str) -> Result<(), String> {
@@ -924,11 +1335,13 @@ fn transition(value: &str) -> Result<Transition, String> {
     Ok(result)
 }
 
-fn effect(target: &mut Option<Effect>, property: &str, value: &str) -> Result<(), String> {
-    let effect = target.get_or_insert(Effect {
-        opacity: 1.0,
-        transform: Transform::IDENTITY,
-        transition: Transition::new(150),
+fn effect(target: &mut Option<Box<Effect>>, property: &str, value: &str) -> Result<(), String> {
+    let effect = target.get_or_insert_with(|| {
+        Box::new(Effect {
+            opacity: 1.0,
+            transform: Transform::IDENTITY,
+            transition: Transition::new(150),
+        })
     });
     match property {
         "opacity" => effect.opacity = number(value)?,
@@ -1089,7 +1502,10 @@ fn shadow(value: &str) -> Result<crate::Shadow, String> {
     Ok(crate::Shadow {
         color: color(hex)?,
         offset: (number(words[0])?, number(words[1])?),
-        blur: number(words[2])?,
+        // As in CSS's `box-shadow`, the blur radius is twice the standard
+        // deviation, which is what `Shadow::blur` holds; so a value copied
+        // from CSS looks the same.
+        blur: number(words[2])? / 2.0,
         spread: words
             .get(3)
             .map(|spread| number(spread))
@@ -1130,6 +1546,99 @@ fn gradient(value: &str) -> Result<crate::Gradient, String> {
             .collect::<Result<_, String>>()?,
         radial,
     })
+}
+
+/// One side of the padding, the others being what they were.
+fn padding_side(
+    style: &mut Style,
+    value: &str,
+    side: impl Fn(&mut crate::Edges) -> &mut f32,
+) -> Result<(), String> {
+    let mut sides = style
+        .padding_sides
+        .unwrap_or_else(|| crate::Edges::all(style.padding));
+    *side(&mut sides) = number(value)?;
+    style.padding_sides = Some(sides);
+    Ok(())
+}
+
+/// One side of the border, the others being what they were.
+fn border_side(
+    style: &mut Style,
+    value: &str,
+    side: impl Fn(&mut crate::Edges) -> &mut f32,
+) -> Result<(), String> {
+    let mut sides = style
+        .border_sides
+        .unwrap_or_else(|| crate::Edges::all(style.border));
+    *side(&mut sides) = number(value)?;
+    style.border_sides = Some(sides);
+    Ok(())
+}
+
+fn edges(value: &str) -> Result<crate::Edges, String> {
+    let numbers = value
+        .split_whitespace()
+        .map(number)
+        .collect::<Result<Vec<f32>, String>>()?;
+    match numbers.as_slice() {
+        [all] => Ok(crate::Edges::all(*all)),
+        [vertical, horizontal] => Ok(crate::Edges::xy(*horizontal, *vertical)),
+        [top, horizontal, bottom] => Ok(crate::Edges::new(*top, *horizontal, *bottom, *horizontal)),
+        [top, right, bottom, left] => Ok(crate::Edges::new(*top, *right, *bottom, *left)),
+        _ => Err(format!(
+            "margin and padding are one to four numbers, got `{value}`"
+        )),
+    }
+}
+
+/// One side of the margin: a number, or `auto`.
+fn margin_side(
+    style: &mut Style,
+    value: &str,
+    side: impl Fn(&mut Style) -> (&mut f32, &mut bool),
+) -> Result<(), String> {
+    let (length, auto) = side(style);
+    if value.trim() == "auto" {
+        *auto = true;
+    } else {
+        *length = number(value)?;
+        *auto = false;
+    }
+    Ok(())
+}
+
+/// The `margin` shorthand: one to four values, each a number or `auto`, in
+/// the order CSS gives them.
+fn margin_sides(style: &mut Style, value: &str) -> Result<(), String> {
+    let words: Vec<&str> = value.split_whitespace().collect();
+    let [top, right, bottom, left] = match words.as_slice() {
+        [all] => [*all; 4],
+        [vertical, horizontal] => [*vertical, *horizontal, *vertical, *horizontal],
+        [top, horizontal, bottom] => [*top, *horizontal, *bottom, *horizontal],
+        [top, right, bottom, left] => [*top, *right, *bottom, *left],
+        _ => {
+            return Err(format!(
+                "margin is one to four numbers or `auto`, got `{value}`"
+            ));
+        }
+    };
+    let side = |word: &str| -> Result<(f32, bool), String> {
+        if word == "auto" {
+            Ok((0.0, true))
+        } else {
+            Ok((number(word)?, false))
+        }
+    };
+    let (t, r, b, l) = (side(top)?, side(right)?, side(bottom)?, side(left)?);
+    style.margin = crate::Edges::new(t.0, r.0, b.0, l.0);
+    style.margin_auto = crate::AutoEdges {
+        top: t.1,
+        right: r.1,
+        bottom: b.1,
+        left: l.1,
+    };
+    Ok(())
 }
 
 fn color(value: &str) -> Result<Color, String> {

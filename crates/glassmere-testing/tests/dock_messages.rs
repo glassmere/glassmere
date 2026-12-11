@@ -132,14 +132,6 @@ fn keyed(context: &Context, key: &str) -> Vec<NodeId> {
     found
 }
 
-fn center(context: &Context, id: NodeId) -> Point {
-    let bounds = context.node(id).unwrap().bounds;
-    Point {
-        x: bounds.x + bounds.width / 2.0,
-        y: bounds.y + bounds.height / 2.0,
-    }
-}
-
 #[test]
 fn a_tab_click_sends_the_panel_it_picks_and_declares_once() {
     let mut harness = harness();
@@ -210,16 +202,16 @@ fn a_split_msg_divider_sends_its_f32_and_update_applies_it() {
 #[test]
 fn dragging_a_tab_onto_another_group_sends_a_move() {
     let mut harness = harness();
-    let from = center(harness.context(), harness.by_label("Files"));
-    let to = center(harness.context(), harness.by_label("Output"));
-    harness.event(Event::PointerMoved(from));
-    harness.event(Event::PointerDown);
-    harness.event(Event::PointerMoved(Point {
+    let from = harness.center(harness.by_label("Files"));
+    let to = harness.center(harness.by_label("Output"));
+    harness.event(Event::pointer_moved(from));
+    harness.event(Event::pointer_down());
+    harness.event(Event::pointer_moved(Point {
         x: from.x + 20.0,
         y: from.y + 20.0,
     }));
-    harness.event(Event::PointerMoved(to));
-    harness.event(Event::PointerUp);
+    harness.event(Event::pointer_moved(to));
+    harness.event(Event::pointer_up());
     let stats = harness.run();
     assert!(stats.declared);
     assert!(matches!(

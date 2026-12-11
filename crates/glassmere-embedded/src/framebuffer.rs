@@ -61,6 +61,7 @@ impl<'a, P: Pixel> Framebuffer<'a, P> {
     }
 
     /// Places the buffer's top left pixel at screen position `(x, y)`.
+    #[must_use]
     pub fn at(mut self, x: i32, y: i32) -> Self {
         self.origin = [x, y];
         self
@@ -71,24 +72,34 @@ impl<'a, P: Pixel> Framebuffer<'a, P> {
         self.origin = [x, y];
     }
 
+    /// Width of the buffer in pixels.
+    #[must_use]
     pub fn width(&self) -> u32 {
         self.width
     }
 
+    /// Height of the buffer in pixels.
+    #[must_use]
     pub fn height(&self) -> u32 {
         self.height
     }
 
+    /// Pixels from the start of one row to the start of the next; at least
+    /// `width`; a buffer that is a window into a wider one has a stride past
+    /// its width.
+    #[must_use]
     pub fn stride(&self) -> u32 {
         self.stride
     }
 
     /// The screen position of the top left pixel.
+    #[must_use]
     pub fn origin(&self) -> [i32; 2] {
         self.origin
     }
 
     /// The part of the screen the buffer covers.
+    #[must_use]
     pub fn bounds(&self) -> Rect {
         Rect {
             x: self.origin[0] as f32,
@@ -109,6 +120,7 @@ impl<'a, P: Pixel> Framebuffer<'a, P> {
     }
 
     /// The pixel at screen position `(x, y)`, if the buffer covers it.
+    #[must_use]
     pub fn pixel(&self, x: i32, y: i32) -> Option<P> {
         let (column, row) = (
             u32::try_from(x.checked_sub(self.origin[0])?).ok()?,
@@ -123,6 +135,7 @@ impl<'a, P: Pixel> Framebuffer<'a, P> {
     /// # Panics
     ///
     /// When `row` is not under `height`.
+    #[must_use]
     pub fn row(&self, row: u32) -> &[P] {
         assert!(row < self.height);
         let start = row as usize * self.stride as usize;
@@ -130,10 +143,13 @@ impl<'a, P: Pixel> Framebuffer<'a, P> {
     }
 
     /// The slice the buffer lives in, `stride` pixels to a row.
+    #[must_use]
     pub fn pixels(&self) -> &[P] {
         self.pixels
     }
 
+    /// The same slice, to write to directly, for example to clear it or to
+    /// fill it from a decoder. Rows are `stride` pixels apart.
     pub fn pixels_mut(&mut self) -> &mut [P] {
         self.pixels
     }

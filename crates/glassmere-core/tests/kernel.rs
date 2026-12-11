@@ -2,9 +2,10 @@ mod support;
 
 use glassmere_core::app::Action as Message;
 use glassmere_core::{Button, Label};
-use glassmere_core::{Context, Dirty, Event, Key, Length, MonospaceMeasurer, Style, Ui};
+use glassmere_core::{Context, Dirty, Event, Key, Length, Modifiers, MonospaceMeasurer, Style, Ui};
 use glassmere_scene::{Color, Point, Primitive, Size};
-use support::{Driven, act, center};
+use glassmere_widgets::UiWidgets;
+use support::{Driven, act, center, misuse_reported};
 
 const ROOT: Size = Size::new(640.0, 480.0);
 
@@ -24,7 +25,7 @@ fn buttons(ui: &mut Ui<'_>) {
                 )
             });
             ui.keyed("last", |ui| ui.button("Last"));
-        })
+        });
     });
 }
 
@@ -71,12 +72,12 @@ fn keys_are_scoped_to_parent_and_type_changes_replace_nodes() {
         ui.keyed("a", |ui| {
             ui.column(Style::default(), |ui| {
                 ui.keyed("child", |ui| ui.label("a"));
-            })
+            });
         });
         ui.keyed("b", |ui| {
             ui.column(Style::default(), |ui| {
                 ui.keyed("child", |ui| ui.label("b"));
-            })
+            });
         });
     });
     assert_ne!(context.find(&["a", "child"]), context.find(&["b", "child"]));
@@ -89,23 +90,27 @@ fn keys_are_scoped_to_parent_and_type_changes_replace_nodes() {
 }
 
 #[test]
-#[should_panic(expected = "duplicate widget key")]
+#[cfg_attr(debug_assertions, should_panic(expected = "duplicate widget key"))]
 fn duplicate_sibling_keys_are_rejected() {
-    frame(&mut Context::new(), |ui| {
+    let mut context = Context::new();
+    frame(&mut context, |ui| {
         ui.keyed("x", |ui| ui.label("one"));
         ui.keyed("x", |ui| ui.label("two"));
     });
+    assert!(misuse_reported(&context, "duplicate widget key"));
 }
 
 #[test]
-#[should_panic(expected = "duplicate widget key")]
+#[cfg_attr(debug_assertions, should_panic(expected = "duplicate widget key"))]
 fn a_duplicate_sibling_key_is_rejected_among_many_siblings() {
-    frame(&mut Context::new(), |ui| {
+    let mut context = Context::new();
+    frame(&mut context, |ui| {
         for index in 0..12 {
             ui.keyed(format!("item{index}"), |ui| ui.label("item"));
         }
         ui.keyed("item3", |ui| ui.label("again"));
     });
+    assert!(misuse_reported(&context, "duplicate widget key"));
 }
 
 /// One view that shows a notice only sometimes, ahead of a button.
@@ -131,7 +136,7 @@ fn a_widget_after_a_conditional_one_keeps_its_identity_and_focus() {
     let before = send(&context);
     context.event(Event::KeyDown {
         key: Key::Tab,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     assert_eq!(context.focused(), before);
@@ -213,7 +218,7 @@ fn call_site_numbers_go_on_counting_past_the_eighth_line_of_a_container() {
     // The first widget the loop declares and the eight after it are the
     // first of their lines, so their keys are the lines themselves.
     let mut lines = vec![keys[0].as_str()];
-    lines.extend(keys[4..12].iter().map(|key| key.as_str()));
+    lines.extend(keys[4..12].iter().map(std::string::String::as_str));
     for (index, line) in lines.iter().enumerate() {
         assert!(line.starts_with("kernel.rs:"), "{line}");
         assert!(!lines[..index].contains(line), "{line} repeats a line");
@@ -288,14 +293,14 @@ fn paint_changes_skip_layout_and_text_changes_update_geometry() {
             ui.label(Label::new(text).style(Style {
                 foreground: Some(color),
                 ..Style::default()
-            }))
+            }));
         });
     };
     frame(&mut context, |ui| declare(ui, "Hello", Color::WHITE));
     let id = context.find(&["text"]).unwrap();
     let initial = context.node(id).unwrap().bounds;
     let stats = frame(&mut context, |ui| {
-        declare(ui, "Hello", Color::rgb(255, 0, 0))
+        declare(ui, "Hello", Color::rgb(255, 0, 0));
     });
     assert_eq!(stats.layout_passes, 0);
     assert_eq!(stats.text_measures, 0);
@@ -352,16 +357,16 @@ fn click_view(_: &Clicks, ui: &mut Ui<'_, Message<Clicks>>) {
 fn click_is_delivered_once_and_release_outside_cancels_activation() {
     let mut app = Driven::new(ROOT, Clicks::default(), click_view);
     let position = center(&app.context, &["click"]);
-    app.context.event(Event::PointerMoved(position));
-    app.context.event(Event::PointerDown);
+    app.context.event(Event::pointer_moved(position));
+    app.context.event(Event::pointer_down());
     assert_eq!(app.context.captured(), app.context.find(&["click"]));
     app.context.event(Event::PointerLeft);
-    app.context.event(Event::PointerUp);
+    app.context.event(Event::pointer_up());
     app.frame();
     assert_eq!(app.state().count, 0);
-    app.context.event(Event::PointerMoved(position));
-    app.context.event(Event::PointerDown);
-    app.context.event(Event::PointerUp);
+    app.context.event(Event::pointer_moved(position));
+    app.context.event(Event::pointer_down());
+    app.context.event(Event::pointer_up());
     app.frame();
     app.frame();
     assert_eq!(app.state().count, 1);
@@ -387,7 +392,7 @@ fn presses_view(_: &Presses, ui: &mut Ui<'_, Message<Presses>>) {
                 )
             });
             ui.keyed("last", |ui| ui.button("Last"));
-        })
+        });
     });
 }
 
@@ -396,7 +401,10 @@ fn tab_skips_disabled_buttons_and_keyboard_repeat_does_not_double_activate() {
     let mut app = Driven::new(ROOT, Presses::default(), presses_view);
     let tab = |shift| Event::KeyDown {
         key: Key::Tab,
-        shift,
+        modifiers: Modifiers {
+            shift,
+            ..Modifiers::default()
+        },
         repeat: false,
     };
     app.context.event(tab(false));
@@ -413,12 +421,12 @@ fn tab_skips_disabled_buttons_and_keyboard_repeat_does_not_double_activate() {
     let first = app.context.focused().unwrap();
     app.context.event(Event::KeyDown {
         key: Key::Space,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     app.context.event(Event::KeyDown {
         key: Key::Space,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: true,
     });
     app.context.event(Event::KeyUp(Key::Enter));
@@ -433,15 +441,18 @@ fn tab_skips_disabled_buttons_and_keyboard_repeat_does_not_double_activate() {
 fn removing_or_disabling_pressed_nodes_clears_focus_and_capture() {
     let mut context = Context::new();
     frame(&mut context, buttons);
-    context.event(Event::PointerMoved(center(&context, &["actions", "first"])));
-    context.event(Event::PointerDown);
+    context.event(Event::pointer_moved(center(
+        &context,
+        &["actions", "first"],
+    )));
+    context.event(Event::pointer_down());
     frame(&mut context, |ui| {
         ui.keyed("actions", |ui| {
             ui.row(Style::default(), |ui| {
                 ui.keyed("first", |ui| {
                     ui.button(Button::new("First").enabled(false).style(Style::button()))
                 });
-            })
+            });
         });
     });
     assert!(context.focused().is_none());
@@ -465,7 +476,7 @@ fn clipping_applies_to_hit_testing_and_resize_updates_layout() {
                 |ui| {
                     ui.keyed("wide", |ui| ui.button("A very wide button"));
                 },
-            )
+            );
         });
     };
     frame(&mut context, view);
@@ -480,10 +491,13 @@ fn clipping_applies_to_hit_testing_and_resize_updates_layout() {
 fn focus_loss_cancels_pending_activation() {
     let mut context = Context::new();
     frame(&mut context, buttons);
-    context.event(Event::PointerMoved(center(&context, &["actions", "first"])));
-    context.event(Event::PointerDown);
+    context.event(Event::pointer_moved(center(
+        &context,
+        &["actions", "first"],
+    )));
+    context.event(Event::pointer_down());
     context.event(Event::FocusLost);
-    assert!(!context.event(Event::PointerUp));
+    assert!(!context.event(Event::pointer_up()));
     assert!(context.focused().is_none());
     assert!(context.captured().is_none());
 }

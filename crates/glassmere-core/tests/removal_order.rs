@@ -15,7 +15,7 @@ fn frame(context: &mut Context, now: u64, names: &[String]) {
     context.run(ROOT, &mut MonospaceMeasurer, |ui: &mut Ui<'_>| {
         for name in names {
             ui.keyed(name.as_str(), |ui| {
-                ui.label(Label::new(name.as_str()).style(Style::default().exit(Effect::fade(100))))
+                ui.label(Label::new(name.as_str()).style(Style::default().exit(Effect::fade(100))));
             });
         }
     });

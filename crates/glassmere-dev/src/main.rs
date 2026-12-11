@@ -4,6 +4,7 @@
 //! rebuilds it. After a successful build the running app is asked to stop
 //! (it saves its state through `App::save_state`), and the new build starts
 //! where the previous one was. A failed build leaves the running app alone.
+#![expect(clippy::print_stderr, reason = "a command line tool")]
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitCode, Stdio};
@@ -146,26 +147,83 @@ fn start(executable: &Path, options: &Options, state: &Path, stop: &Path) -> Opt
             eprintln!(
                 "glassmere-dev: cannot start {}: {error}",
                 executable.display()
-            )
+            );
         })
         .ok()
 }
 
 /// Asks the app to save and exit, and kills it if it does not.
 fn stop(child: &mut Child, stop_file: &Path) {
-    let _ = std::fs::write(stop_file, "stop");
+    if let Err(error) = std::fs::write(stop_file, "stop") {
+        eprintln!("glassmere-dev: cannot ask the app to stop: {error}");
+    }
     let deadline = Instant::now() + STOP_TIMEOUT;
     while Instant::now() < deadline {
         if matches!(child.try_wait(), Ok(Some(_))) {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "a stop file that is already gone is fine"
+            )]
             let _ = std::fs::remove_file(stop_file);
             return;
         }
         std::thread::sleep(Duration::from_millis(50));
     }
     eprintln!("glassmere-dev: the app did not stop in time; its state may be stale");
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the app may have exited already"
+    )]
     let _ = child.kill();
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the app may have exited already"
+    )]
     let _ = child.wait();
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "a stop file that is already gone is fine"
+    )]
     let _ = std::fs::remove_file(stop_file);
+}
+
+/// How many names `state_directory` tries before it gives up.
+const DIRECTORY_ATTEMPTS: u32 = 16;
+
+/// A builder of one directory, for its owner alone where the system has modes.
+#[cfg(unix)]
+fn directory_builder() -> std::fs::DirBuilder {
+    use std::os::unix::fs::DirBuilderExt;
+    let mut builder = std::fs::DirBuilder::new();
+    builder.mode(0o700);
+    builder
+}
+
+/// A builder of one directory, for its owner alone where the system has modes.
+#[cfg(not(unix))]
+fn directory_builder() -> std::fs::DirBuilder {
+    std::fs::DirBuilder::new()
+}
+
+/// Makes this session's directory for the state and stop files under
+/// `parent`, named for the process. It has to be new, so that a directory
+/// another user left or planted under the same name is not taken over, and
+/// it is for its owner alone on Unix.
+fn state_directory(parent: &Path, process: u32) -> std::io::Result<PathBuf> {
+    let builder = directory_builder();
+    for attempt in 0..DIRECTORY_ATTEMPTS {
+        let name = match attempt {
+            0 => format!("glassmere-dev-{process}"),
+            _ => format!("glassmere-dev-{process}-{attempt}"),
+        };
+        let directory = parent.join(name);
+        match builder.create(&directory) {
+            Ok(()) => return Ok(directory),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Err(std::io::ErrorKind::AlreadyExists.into())
 }
 
 fn main() -> ExitCode {
@@ -176,11 +234,14 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let directory = std::env::temp_dir().join(format!("glassmere-dev-{}", std::process::id()));
-    if let Err(error) = std::fs::create_dir_all(&directory) {
-        eprintln!("glassmere-dev: {}: {error}", directory.display());
-        return ExitCode::FAILURE;
-    }
+    let temporary = std::env::temp_dir();
+    let directory = match state_directory(&temporary, std::process::id()) {
+        Ok(directory) => directory,
+        Err(error) => {
+            eprintln!("glassmere-dev: {}: {error}", temporary.display());
+            return ExitCode::FAILURE;
+        }
+    };
     let (state_file, stop_file) = (directory.join("state"), directory.join("stop"));
     let mut seen = snapshot(&options.watch);
     let mut child: Option<Child> = build(&options.cargo)
@@ -211,10 +272,18 @@ fn main() -> ExitCode {
         }
         child = start(&executable, &options, &state_file, &stop_file);
     };
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "a state directory left behind is harmless"
+    )]
     let _ = std::fs::remove_dir_all(&directory);
     ExitCode::from(u8::try_from(code).unwrap_or(1))
 }
 
+#[expect(
+    clippy::let_underscore_must_use,
+    reason = "cleanup of a scratch directory that may not exist"
+)]
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -269,6 +338,39 @@ mod tests {
             Some(PathBuf::from(r#"D:\dev\my "app"\demo.exe"#))
         );
         assert_eq!(executable_from(strings(&["{}"])), None);
+    }
+
+    #[test]
+    fn the_state_directory_is_new_even_when_its_name_is_taken() {
+        let parent =
+            std::env::temp_dir().join(format!("glassmere-dev-parent-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&parent);
+        std::fs::create_dir_all(&parent).unwrap();
+        let planted = parent.join("glassmere-dev-7");
+        std::fs::create_dir(&planted).unwrap();
+        std::fs::write(planted.join("state"), "planted").unwrap();
+        let first = state_directory(&parent, 7).unwrap();
+        assert_eq!(first, parent.join("glassmere-dev-7-1"));
+        assert_eq!(std::fs::read_dir(&first).unwrap().count(), 0);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&first).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o700, "for its owner alone");
+        }
+        assert_eq!(
+            std::fs::read_to_string(planted.join("state")).unwrap(),
+            "planted"
+        );
+        assert_eq!(
+            state_directory(&parent, 7).unwrap(),
+            parent.join("glassmere-dev-7-2")
+        );
+        assert_eq!(
+            state_directory(&parent, 8).unwrap(),
+            parent.join("glassmere-dev-8")
+        );
+        std::fs::remove_dir_all(&parent).unwrap();
     }
 
     #[test]

@@ -1,5 +1,8 @@
+mod support;
+
 use glassmere_core::{Context, Length, MonospaceMeasurer, StateKind, Store, Style, Ui};
 use glassmere_scene::Size;
+use support::turn;
 
 const ROOT: Size = Size::new(400.0, 300.0);
 
@@ -8,6 +11,7 @@ const ROOT: Size = Size::new(400.0, 300.0);
 /// the view says so.
 #[test]
 fn a_view_declared_from_a_store_shows_its_graph_to_the_inspector() {
+    let _turn = turn();
     let store = Store::new();
     let celsius = store.signal("celsius", 20i32);
     let read = celsius.clone();
@@ -48,6 +52,7 @@ fn a_view_declared_from_a_store_shows_its_graph_to_the_inspector() {
 /// only when something it was declared from has moved.
 #[test]
 fn a_memoized_subtree_follows_the_store_version() {
+    let _turn = turn();
     let store = Store::new();
     let items = store.signal("items", vec!["one".to_owned()]);
     let unrelated = store.signal("unrelated", 0u32);

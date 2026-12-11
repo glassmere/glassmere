@@ -1,3 +1,7 @@
+//! Keyboard focus: Tab order, focus scopes and what they remember, arrow-key
+//! navigation inside a scope, keeping focus within a modal dialog, and
+//! Escape dismissing a dialog or popover.
+
 use super::*;
 use alloc::vec::Vec;
 
@@ -34,14 +38,21 @@ impl Context {
         scopes
     }
 
-    /// The innermost focus scope, dialog or popover holding `id`.
+    /// The innermost focus scope, dialog or popover holding `id`, which is
+    /// the scope its commands belong to. A toolbar is a scope only for the
+    /// arrow keys: a command in it belongs to what holds the toolbar.
     pub(super) fn scope_of(&self, id: NodeId) -> Option<NodeId> {
-        self.scopes_of(id).first().copied()
+        self.scopes_of(id).into_iter().find(|scope| {
+            !matches!(
+                self.nodes[scope].control,
+                Control::FocusScope { toolbar: true, .. }
+            )
+        })
     }
 
     fn traps(&self, scope: NodeId) -> bool {
         match &self.nodes[&scope].control {
-            Control::FocusScope { scope } => scope.trap,
+            Control::FocusScope { scope, .. } => scope.trap,
             Control::Dialog { modal, .. } => *modal,
             _ => false,
         }
@@ -60,10 +71,39 @@ impl Context {
             })
     }
 
+    /// The topmost modal dialog layer as the pointer sees it ([`Self::covers`]):
+    /// an enabled one or not, so a dialog under a disabled ancestor still holds
+    /// the commands outside it back.
+    pub(super) fn top_modal_layer(&self) -> Option<NodeId> {
+        self.nodes[&self.root]
+            .children
+            .iter()
+            .rev()
+            .copied()
+            .find(|id| matches!(self.nodes[id].control, Control::Dialog { modal: true, .. }))
+    }
+
+    /// Whether `id` lies beneath the modal dialog `modal`: in the content or in
+    /// a layer stacked below it. What the dialog holds, and the layers above it
+    /// (a menu or popover opened from it, a dialog declared inside it or after
+    /// it, a toast), are not beneath it; the pointer reaches those too.
+    pub(super) fn beneath(&self, id: NodeId, modal: NodeId) -> bool {
+        let layers = &self.nodes[&self.root].children;
+        let mut layer = id;
+        while let Some(parent) = self.nodes.get(&layer).and_then(|node| node.parent) {
+            if parent == self.root {
+                break;
+            }
+            layer = parent;
+        }
+        layers.iter().position(|root| *root == layer)
+            < layers.iter().position(|root| *root == modal)
+    }
+
     /// Innermost trapping scope around the focus, or the top modal when nothing
     /// (or something outside it) is focused.
     fn traversal_root(&self) -> NodeId {
-        if let Some(focused) = self.focused {
+        if let Some(focused) = self.focus.current {
             for scope in self.scopes_of(focused) {
                 if self.traps(scope) {
                     return scope;
@@ -83,22 +123,14 @@ impl Context {
             if !node.focusable() || node.kind == Kind::Choice {
                 return false;
             }
-            if let Control::Radio {
-                selected: false, ..
-            } = node.control
-            {
+            if node.radio() && !node.chosen() {
                 let siblings = &self.nodes[&node.parent.unwrap()].children;
                 let radios = || {
                     siblings
                         .iter()
-                        .filter(|id| self.nodes[*id].kind == Kind::Radio && self.nodes[*id].enabled)
+                        .filter(|id| self.nodes[*id].radio() && self.nodes[*id].enabled)
                 };
-                return !radios().any(|id| {
-                    matches!(
-                        self.nodes[id].control,
-                        Control::Radio { selected: true, .. }
-                    )
-                }) && radios().next() == Some(id);
+                return !radios().any(|id| self.nodes[id].chosen()) && radios().next() == Some(id);
             }
             true
         });
@@ -108,7 +140,7 @@ impl Context {
     fn tab(&mut self, shift: bool) {
         let root = self.traversal_root();
         let order = self.tab_candidates(root);
-        let current = order.iter().position(|id| Some(*id) == self.focused);
+        let current = order.iter().position(|id| Some(*id) == self.focus.current);
         let Some(mut next) = (!order.is_empty()).then(|| {
             let index = match (current, shift) {
                 (Some(index), true) => (index + order.len() - 1) % order.len(),
@@ -118,8 +150,8 @@ impl Context {
             };
             order[index]
         }) else {
-            self.focused = None;
-            self.keyboard_pressed = None;
+            self.focus.current = None;
+            self.input.keyboard_pressed = None;
             return;
         };
         // Entering a scope lands on the child it remembers.
@@ -128,7 +160,8 @@ impl Context {
             .into_iter()
             .filter(|scope| {
                 !self
-                    .focused
+                    .focus
+                    .current
                     .is_some_and(|focused| self.within(focused, *scope))
             })
             .collect();
@@ -145,18 +178,18 @@ impl Context {
                 break;
             }
         }
-        self.focused = Some(next);
-        self.keyboard_pressed = None;
+        self.focus.current = Some(next);
+        self.input.keyboard_pressed = None;
     }
 
     /// Records focus movement into scopes: what to restore and what to remember.
     pub(super) fn note_focus(&mut self) {
-        let focused = self.focused;
-        if focused == self.noted_focus {
+        let focused = self.focus.current;
+        if focused == self.focus.noted {
             return;
         }
-        let previous = self.noted_focus;
-        self.noted_focus = focused;
+        let previous = self.focus.noted;
+        self.focus.noted = focused;
         self.blur_tooltip();
         if let Some(old) = previous.filter(|old| Some(*old) != focused) {
             self.queue_blur(old);
@@ -164,9 +197,12 @@ impl Context {
         let Some(new) = focused else {
             return;
         };
+        // Focus coming back from a node that is gone, such as a closed nested
+        // dialog, keeps the scope's earlier target instead of the dead node.
+        let previous = previous.filter(|old| self.attached(*old));
         for scope in self.scopes_of(new) {
             let outside = previous.is_none_or(|old| !self.within(old, scope));
-            let state = self.nodes.get_mut(&scope).unwrap().scope.as_mut().unwrap();
+            let state = live_mut(&mut self.nodes, scope).scope.as_mut().unwrap();
             state.last_focused = Some(new);
             if outside && previous.is_some() {
                 state.restore_to = previous;
@@ -180,7 +216,7 @@ impl Context {
         let Some(top) = self.top_modal() else {
             return;
         };
-        if self.focused.is_some_and(|id| self.within(id, top)) {
+        if self.focus.current.is_some_and(|id| self.within(id, top)) {
             return;
         }
         let remembered = self.nodes[&top]
@@ -192,7 +228,7 @@ impl Context {
         match target {
             Some(id) => self.focus_control(id),
             None => {
-                if let Some(old) = self.focused.take() {
+                if let Some(old) = self.focus.current.take() {
                     self.invalidate_paint(old);
                 }
                 self.pending |= Dirty::PAINT | Dirty::ACCESSIBILITY;
@@ -219,7 +255,8 @@ impl Context {
     /// The dialog that should receive Escape: the innermost one around the
     /// focus, else the topmost modal.
     fn escape_target(&self) -> Option<NodeId> {
-        self.focused
+        self.focus
+            .current
             .and_then(|focused| {
                 self.scopes_of(focused)
                     .into_iter()
@@ -230,26 +267,29 @@ impl Context {
 
     fn consumes_arrows(&self, id: NodeId) -> bool {
         let node = &self.nodes[&id];
-        self.popup.is_some()
+        self.overlays.popup.is_some()
             || matches!(
                 node.kind,
                 Kind::Slider
                     | Kind::TextInput
                     | Kind::Collection
                     | Kind::CollectionRow
-                    | Kind::Radio
                     | Kind::Scroll
                     | Kind::Choice
                     | Kind::Tab
-                    | Kind::Divider
-                    | Kind::DockHandle
                     | Kind::TextArea
                     | Kind::RichEditor
             )
+            || node.radio()
+            || node.handle()
     }
 
+    /// Moves focus within a scope that asks for arrow navigation to the
+    /// nearest candidate in the key's direction, counting sideways distance
+    /// double. `None` when the focused widget uses the arrows itself or is
+    /// in no such scope.
     fn arrow_navigate(&mut self, key: Key) -> Option<bool> {
-        let focused = self.focused?;
+        let focused = self.focus.current?;
         if self.consumes_arrows(focused) {
             return None;
         }
@@ -257,7 +297,8 @@ impl Context {
             matches!(
                 self.nodes[scope].control,
                 Control::FocusScope {
-                    scope: crate::FocusScope { arrows: true, .. }
+                    scope: crate::FocusScope { arrows: true, .. },
+                    ..
                 }
             )
         })?;
@@ -291,19 +332,21 @@ impl Context {
         }
     }
 
-    pub(super) fn dialog_event(&mut self, event: &Event) -> Option<bool> {
+    /// Tab and the arrows move focus, Escape and a press on a modal's scrim
+    /// dismiss, and a wheel turn that a modal blocks goes no further.
+    pub(super) fn navigation_event(&mut self, event: &Event) -> Option<bool> {
         match event {
             Event::KeyDown {
                 key: Key::Tab,
-                shift,
+                modifiers,
                 ..
             } => {
-                let before = self.focused;
-                self.tab(*shift);
-                for id in [before, self.focused].into_iter().flatten() {
+                let before = self.focus.current;
+                self.tab(modifiers.shift);
+                for id in [before, self.focus.current].into_iter().flatten() {
                     self.invalidate_paint(id);
                 }
-                if let Some(id) = self.focused {
+                if let Some(id) = self.focus.current {
                     self.scroll_into_view(id);
                 }
                 self.pending |= Dirty::PAINT | Dirty::ACCESSIBILITY;
@@ -319,27 +362,26 @@ impl Context {
                 ..
             } => {
                 if let Some(popover) = self.focused_popover() {
-                    self.captured = None;
-                    self.keyboard_pressed = None;
+                    self.pointer.captured = None;
+                    self.input.keyboard_pressed = None;
                     return Some(self.dismiss_popover(popover));
                 }
                 let target = self.escape_target()?;
-                self.captured = None;
-                self.keyboard_pressed = None;
+                self.pointer.captured = None;
+                self.input.keyboard_pressed = None;
                 Some(self.dismiss(target))
             }
-            Event::PointerDown | Event::PointerDownWithShift => {
-                self.dismiss_outside_popovers(self.hovered);
-                let id = self.hovered?;
+            Event::PointerDown { .. } => {
+                let id = self.pointer.hovered?;
                 if self.nodes[&id].kind != Kind::Dialog {
                     return None;
                 }
-                self.captured = Some(id);
-                self.keyboard_pressed = None;
+                self.pointer.captured = Some(id);
+                self.input.keyboard_pressed = None;
                 Some(true)
             }
-            Event::PointerUp => {
-                let id = self.captured?;
+            Event::PointerUp { .. } => {
+                let id = self.pointer.captured?;
                 if self
                     .nodes
                     .get(&id)
@@ -347,12 +389,12 @@ impl Context {
                 {
                     return None;
                 }
-                self.captured = None;
-                Some(self.hovered == Some(id) && self.dismiss(id))
+                self.pointer.captured = None;
+                Some(self.pointer.hovered == Some(id) && self.dismiss(id))
             }
             Event::Scroll { .. } => {
                 let top = self.top_modal()?;
-                let pointer = self.pointer?;
+                let pointer = self.pointer.position?;
                 let hit = self.hit_test(pointer)?;
                 (!self.within(hit, top) || hit == top).then_some(false)
             }

@@ -5,6 +5,7 @@
 //! The crate is `#![no_std]` and uses `alloc` for scratch memory that it keeps
 //! between frames. There is no floating-point hardware assumption beyond what
 //! `f32` costs on the target; the functions `core` lacks come from `libm`.
+//! The target needs atomics with compare-and-swap, because `glassmere-scene` holds its images in an `Arc`.
 //!
 //! ```
 //! use glassmere_embedded::{EmbeddedMeasurer, EmbeddedRenderer, Framebuffer, Rgb565};
@@ -50,11 +51,12 @@
 //! | `Gradient` | Linear and radial, up to eight stops |
 //! | `Shadow` | Approximated from the distance to the shape's edge; can be turned off |
 //! | `PushClip`, `PopClip` | Rectangles, rounded outward to whole pixels |
-//! | `PushLayer`, `PopLayer` | Without an offscreen buffer: the opacity multiplies into everything inside, a move is applied, and scale, rotation and skew are ignored |
-//! | `Path` | Fills by the non-zero rule and strokes with mitred or bevelled corners |
+//! | `PushLayer`, `PopLayer` | Without an offscreen buffer: the opacity multiplies into everything inside, and a transform that is only a move is applied; one with any scale, rotation or skew is ignored whole, its move included |
+//! | `Path` | Fills by the fill's rule in one colour (the first stop for a gradient), and strokes with the stroke's width, caps, joins and miter limit; dashes are not drawn |
 //! | `Custom` | Skipped; draw into the buffer yourself afterwards |
 //!
-//! Text is left to right whatever its style says. The face is the one whose
+//! Text is left to right whatever its style says, and the style's `align`,
+//! `line_height` and `letter_spacing` are ignored. The face is the one whose
 //! cell height is nearest the style's font size, bold from a weight of 600;
 //! the family and italic are ignored. Every character takes one cell, lines
 //! break at `\n` and, for wrapping styles, at spaces, and a character the font
@@ -74,6 +76,7 @@
 //! [`FontSet::BUILTIN`] has 6x13 and 9x18 faces, regular and bold, about 35 KiB
 //! in all. `examples/bdf_convert.rs` makes more from BDF files; see the README.
 #![no_std]
+#![warn(missing_docs)]
 
 extern crate alloc;
 

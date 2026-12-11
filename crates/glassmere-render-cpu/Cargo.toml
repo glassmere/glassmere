@@ -5,7 +5,9 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-readme.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/glassmere-render-cpu"
+readme = "README.md"
 description = "CPU renderer for glassmere scenes: screenshots, export, and a desktop fallback without a GPU."
 keywords = ["gui", "renderer", "software", "rasterizer"]
 categories = ["rendering", "gui"]
@@ -17,7 +19,9 @@ glassmere-text.workspace = true
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
 
 [dev-dependencies]
+glassmere-widgets = { workspace = true, features = ["std"] }
 glassmere-core = { workspace = true, features = ["std"] }
+png = "0.18"
 glassmere-render-wgpu.workspace = true
 wgpu.workspace = true
 pollster.workspace = true

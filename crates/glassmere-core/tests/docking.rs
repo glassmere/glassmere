@@ -3,10 +3,10 @@ mod support;
 use glassmere_core::app::Action as Message;
 use glassmere_core::{
     Axis, Context, DockArea, DockLayout, DockNode, DockOptions, DockPanel, DockPlace, DockTarget,
-    DockWindowId, DockZone, Event, Key, Role, Ui,
+    DockWindowId, DockZone, Event, Key, Modifiers, Role, Ui,
 };
 use glassmere_scene::{Point, Primitive, Rect, Size};
-use support::{Driven, act, labelled, shows};
+use support::{Driven, act, key, labelled, shows};
 
 const ROOT: Size = Size::new(800.0, 600.0);
 /// For the tests of what a panel keeps: tall enough that its text area stays in
@@ -24,6 +24,25 @@ fn workspace() -> DockLayout {
             DockNode::tabs(["output"]),
         ),
     ))
+}
+
+#[cfg(target_pointer_width = "64")]
+#[test]
+fn a_new_window_past_the_largest_id_is_refused() {
+    let mut layout = DockLayout::parse(
+        "dock v1
+main { tabs 0 \"a\" \"b\" }
+window 18446744073709551615 300 300 { tabs 0 \"c\" }
+",
+    )
+    .unwrap();
+    let before = layout.clone();
+    let target = DockTarget::Window {
+        width: 400.0,
+        height: 300.0,
+    };
+    assert!(!layout.move_panel("b", target));
+    assert_eq!(layout, before);
 }
 
 fn group<'a>(layout: &'a DockLayout, panel: &str) -> Vec<&'a str> {
@@ -268,7 +287,15 @@ fn the_text_format_round_trips_tolerates_damage_and_reports_lines() {
         DockLayout::default()
     );
 
+    // `//` comments run to the end of the line, anywhere on it.
+    assert_eq!(
+        DockLayout::parse("dock v1 // header\n// alone\nmain { } // trailing\n").unwrap(),
+        DockLayout::default()
+    );
+
     for (text, line) in [
+        // A single `/` is not a comment, and is reported rather than skipped.
+        ("dock v1\nmain { } / oops", 2),
         ("dock v2", 1),
         ("dock v1\nmain {\n  split sideways 0.5 { }\n}", 3),
         (
@@ -282,6 +309,71 @@ fn the_text_format_round_trips_tolerates_damage_and_reports_lines() {
     ] {
         assert_eq!(DockLayout::parse(text).unwrap_err().line, line, "{text}");
     }
+}
+
+/// `main { split { split { .. tabs "leaf" tabs "p0" } tabs "p1" } }` with
+/// `levels` splits.
+fn nested_splits(levels: usize) -> String {
+    let mut text = String::from("dock v1\nmain {\n");
+    text.push_str(&"split horizontal 0.5 {\n".repeat(levels));
+    text.push_str("tabs 0 \"leaf\"\n");
+    for level in 0..levels {
+        text.push_str(&format!("tabs 0 \"p{level}\"\n}}\n"));
+    }
+    text.push_str("}\n");
+    text
+}
+
+/// Parses on a thread with a 1 MiB stack, the smallest main thread of the
+/// platforms; a stack overflow aborts the process and so fails the run.
+fn parse_on_small_stack(text: String) -> Result<DockLayout, glassmere_core::DockLayoutError> {
+    std::thread::Builder::new()
+        .stack_size(1 << 20)
+        .spawn(move || DockLayout::parse(&text))
+        .unwrap()
+        .join()
+        .unwrap()
+}
+
+#[test]
+fn splits_nest_at_most_64_levels_deep_in_the_text_form() {
+    let layout = parse_on_small_stack(nested_splits(64)).unwrap();
+    assert_eq!(layout.panels().len(), 65);
+    let error = parse_on_small_stack(nested_splits(65)).unwrap_err();
+    assert_eq!(error.line, 67);
+    assert_eq!(error.message, "splits are nested more than 64 levels deep");
+}
+
+#[test]
+fn deeply_nested_splits_that_are_never_closed_are_an_error_not_an_overflow() {
+    for levels in [1_000, 100_000] {
+        let text = format!(
+            "dock v1\nmain {{\n{}",
+            "split horizontal 0.5 {\n".repeat(levels)
+        );
+        let error = parse_on_small_stack(text).unwrap_err();
+        assert_eq!(error.message, "splits are nested more than 64 levels deep");
+    }
+}
+
+#[test]
+fn the_split_depth_limit_holds_in_window_blocks_and_siblings_do_not_add_up() {
+    // Two sibling subtrees of 40 levels are 40 deep, not 80.
+    let side = |levels: usize| {
+        let mut text = "split horizontal 0.5 {\n".repeat(levels);
+        text.push_str("tabs 0 \"x\"\n");
+        text.push_str(&"tabs 0 \"y\"\n}\n".repeat(levels));
+        text
+    };
+    let sibling = format!(
+        "dock v1\nmain {{\nsplit vertical 0.5 {{\n{0}{0}}}\n}}\n",
+        side(40)
+    );
+    assert!(parse_on_small_stack(sibling).is_ok());
+    let window = |levels| format!("dock v1\nwindow 1 640 480 {{\n{}}}\n", side(levels));
+    assert!(parse_on_small_stack(window(64)).is_ok());
+    let error = parse_on_small_stack(window(65)).unwrap_err();
+    assert_eq!(error.message, "splits are nested more than 64 levels deep");
 }
 
 #[cfg(feature = "serde")]
@@ -321,7 +413,7 @@ fn view(state: &Docked, ui: &mut Ui<'_, Message<Docked>>) {
                 })
             },
             |ui, id| ui.label(format!("content:{id}")),
-        )
+        );
     });
 }
 
@@ -364,18 +456,18 @@ fn center(rect: Rect) -> Point {
 }
 
 fn press(context: &mut Context, point: Point) {
-    context.event(Event::PointerMoved(point));
-    context.event(Event::PointerDown);
+    context.event(Event::pointer_moved(point));
+    context.event(Event::pointer_down());
 }
 
 fn drag(context: &mut Context, from: Point, to: Point) {
     press(context, from);
-    context.event(Event::PointerMoved(Point {
+    context.event(Event::pointer_moved(Point {
         x: from.x + 20.0,
         y: from.y + 20.0,
     }));
-    context.event(Event::PointerMoved(to));
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_moved(to));
+    context.event(Event::pointer_up());
 }
 
 /// The group (tab strip plus panel) showing `content:<panel>`.
@@ -399,15 +491,6 @@ fn group_bounds(context: &Context, panel: &str) -> Rect {
     context.node(id).unwrap().bounds
 }
 
-fn key(context: &mut Context, key: Key) {
-    context.event(Event::KeyDown {
-        key,
-        shift: false,
-        repeat: false,
-    });
-    context.event(Event::KeyUp(key));
-}
-
 #[test]
 fn the_dock_declares_active_panels_switches_tabs_and_closes_them() {
     let mut app = App::start(false);
@@ -428,14 +511,14 @@ fn the_dock_declares_active_panels_switches_tabs_and_closes_them() {
 
     let preview = center(labelled(app.context(), Role::Tab, "Preview"));
     press(app.context(), preview);
-    app.context().event(Event::PointerUp);
+    app.context().event(Event::pointer_up());
     assert!(app.frame());
     assert!(shows(app.context(), "content:preview") && !shows(app.context(), "content:editor"));
 
     // Delete closes the focused closable tab and reports it.
     app.context().event(Event::KeyDown {
         key: Key::Delete,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     app.frame();
@@ -455,12 +538,12 @@ fn dragging_a_tab_onto_indicators_strips_and_empty_space_docks_reorders_and_floa
         y: output.y + output.height / 2.0,
     };
     press(app.context(), preview);
-    app.context().event(Event::PointerMoved(left));
+    app.context().event(Event::pointer_moved(left));
     assert!(app.context().dock_dragging());
     app.frame();
     // The overlay shows the dragged title next to the pointer.
     assert!(shows(app.context(), "Preview"));
-    app.context().event(Event::PointerUp);
+    app.context().event(Event::pointer_up());
     assert!(!app.context().dock_dragging());
     assert!(app.frame());
     let moved = group_bounds(app.context(), "preview");
@@ -470,13 +553,13 @@ fn dragging_a_tab_onto_indicators_strips_and_empty_space_docks_reorders_and_floa
     // Escape cancels a drag.
     let editor = center(labelled(app.context(), Role::Tab, "Editor"));
     press(app.context(), editor);
-    app.context().event(Event::PointerMoved(center(output)));
+    app.context().event(Event::pointer_moved(center(output)));
     app.context().event(Event::KeyDown {
         key: Key::Escape,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
-    app.context().event(Event::PointerUp);
+    app.context().event(Event::pointer_up());
     assert!(!app.frame());
 
     // Onto another strip, before its first tab.
@@ -546,7 +629,7 @@ fn floating_groups_move_resize_by_pointer_and_keys_block_clicks_and_rise_to_the_
 
     // Pressing inside the back float raises it.
     press(app.context(), Point { x: 110.0, y: 250.0 });
-    app.context().event(Event::PointerUp);
+    app.context().event(Event::pointer_up());
     app.frame();
     assert_eq!(app.layout().floating[1].tabs.panels, ["preview"]);
     // Its surface swallows the press instead of reaching the editor tab below.
@@ -555,11 +638,11 @@ fn floating_groups_move_resize_by_pointer_and_keys_block_clicks_and_rise_to_the_
     app.frame();
     let grip = center(labelled(app.context(), Role::Group, "Move floating panel"));
     press(app.context(), grip);
-    app.context().event(Event::PointerMoved(Point {
+    app.context().event(Event::pointer_moved(Point {
         x: grip.x + 50.0,
         y: grip.y + 30.0,
     }));
-    app.context().event(Event::PointerUp);
+    app.context().event(Event::pointer_up());
     app.frame();
     let moved = app.layout().floating.last().unwrap();
     assert_eq!((moved.x, moved.y), (150.0, 130.0));
@@ -580,8 +663,8 @@ fn floating_groups_move_resize_by_pointer_and_keys_block_clicks_and_rise_to_the_
     ));
     press(app.context(), resize);
     app.context()
-        .event(Event::PointerMoved(Point { x: 0.0, y: 0.0 }));
-    app.context().event(Event::PointerUp);
+        .event(Event::pointer_moved(Point { x: 0.0, y: 0.0 }));
+    app.context().event(Event::pointer_up());
     app.frame();
     let float = app.layout().floating.last().unwrap();
     assert_eq!(float.tabs.panels, ["output"]);
@@ -606,7 +689,7 @@ fn choose(app: &mut App, downs: usize) {
 fn refocus(app: &mut App) {
     let tab = center(labelled(app.context(), Role::Tab, "Editor"));
     press(app.context(), tab);
-    app.context().event(Event::PointerUp);
+    app.context().event(Event::pointer_up());
     app.frame();
 }
 
@@ -615,7 +698,7 @@ fn the_panel_menu_docks_floats_and_detaches_panels_from_the_keyboard() {
     let mut app = App::start(true);
     let editor = center(labelled(app.context(), Role::Tab, "Editor"));
     press(app.context(), editor);
-    app.context().event(Event::PointerUp);
+    app.context().event(Event::pointer_up());
     app.frame();
 
     // Float, new window, (main window: disabled), dock left, dock right.
@@ -735,7 +818,7 @@ mod detached {
                         })
                     },
                     |ui, id| ui.label(format!("content:{id}")),
-                )
+                );
             });
         });
         app.set_window_view(|state, _, ui| {
@@ -760,7 +843,7 @@ mod detached {
                         })
                     },
                     |ui, id| ui.label(format!("content:{id}")),
-                )
+                );
             });
         });
         app.on_window_closed(|state, window, _| {
@@ -782,7 +865,7 @@ mod detached {
         // Alone in its window, the panel's first enabled item is "Move to main window".
         let tab = center(labelled(&app.window(id).context, Role::Tab, "Editor"));
         press(&mut app.window(id).context, tab);
-        app.window(id).context.event(Event::PointerUp);
+        app.window(id).context.event(Event::pointer_up());
         app.frame();
         key(&mut app.window(id).context, Key::ContextMenu);
         app.frame();
@@ -841,7 +924,7 @@ fn crowded() -> Driven<DockLayout> {
                     })
                 },
                 |ui, id| ui.label(format!("content:{id}")),
-            )
+            );
         });
     })
 }
@@ -858,14 +941,9 @@ fn clip_in_strip(context: &Context, key: &str) -> Rect {
     context.node(context.find(&path).unwrap()).unwrap().clip
 }
 
-#[test]
-fn a_tab_strip_with_more_tabs_than_fit_scrolls_and_keeps_its_menu_in_place() {
-    let mut app = crowded();
-    let strip = app
-        .context
-        .node(app.context.find(&STRIP).unwrap())
-        .unwrap()
-        .bounds;
+/// What the first frame of a crowded strip lays out and paints: its menu at
+/// the end, and its tabs cut where the scroll button starts.
+fn assert_the_strip_is_cut_at_its_scroll_button(app: &Driven<DockLayout>, strip: Rect) {
     let end = strip.x + strip.width;
     // The menu sits at the end of the strip, and the tabs stop where it starts.
     let menu = in_strip(&app.context, "$menu");
@@ -931,13 +1009,22 @@ fn a_tab_strip_with_more_tabs_than_fit_scrolls_and_keeps_its_menu_in_place() {
         texts.contains(&"Panel 0") && !texts.contains(&"Panel 29"),
         "{texts:?}"
     );
+}
+
+#[test]
+fn a_tab_strip_with_more_tabs_than_fit_scrolls_and_keeps_its_menu_in_place() {
+    let mut app = crowded();
+    let strip = app
+        .context
+        .node(app.context.find(&STRIP).unwrap())
+        .unwrap()
+        .bounds;
+    assert_the_strip_is_cut_at_its_scroll_button(&app, strip);
+    let menu = in_strip(&app.context, "$menu");
 
     // A wheel turned over the strip moves the tabs, not the menu.
-    app.context.event(Event::PointerMoved(center(strip)));
-    app.context.event(Event::Scroll {
-        delta_x: 0.0,
-        delta_y: 120.0,
-    });
+    app.context.event(Event::pointer_moved(center(strip)));
+    app.context.event(Event::scroll(0.0, 120.0));
     app.frame();
     assert_eq!(in_strip(&app.context, "0").x, strip.x - 120.0);
     assert_eq!(in_strip(&app.context, "$menu"), menu);
@@ -955,18 +1042,12 @@ fn a_tab_strip_with_more_tabs_than_fit_scrolls_and_keeps_its_menu_in_place() {
     assert!((shown.width - close.width).abs() < 0.01, "{shown:?}");
     // The range ends a gap further on, and the wheel stops there.
     for _ in 0..2 {
-        app.context.event(Event::Scroll {
-            delta_x: 0.0,
-            delta_y: 500.0,
-        });
+        app.context.event(Event::scroll(0.0, 500.0));
         app.frame();
     }
     let end_of_range = in_strip(&app.context, "29");
     assert!(last.x - end_of_range.x <= 4.5, "{end_of_range:?}");
-    app.context.event(Event::Scroll {
-        delta_x: 0.0,
-        delta_y: 500.0,
-    });
+    app.context.event(Event::scroll(0.0, 500.0));
     app.frame();
     assert_eq!(in_strip(&app.context, "29"), end_of_range);
 
@@ -978,7 +1059,7 @@ fn a_tab_strip_with_more_tabs_than_fit_scrolls_and_keeps_its_menu_in_place() {
     app.context.action(tab, glassmere_core::Action::Focus);
     app.context.event(Event::KeyDown {
         key: Key::Home,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     app.frame();
@@ -1023,7 +1104,7 @@ fn a_dock_group_strip_has_scroll_buttons_beside_its_menu_that_leave_the_layout_a
     // moves, and the menu stays where it was.
     let point = center(end);
     press(&mut app.context, point);
-    app.context.event(Event::PointerUp);
+    app.context.event(Event::pointer_up());
     app.frame();
     assert!(in_strip(&app.context, "0").x < before);
     assert_eq!(*app.state(), layout);
@@ -1046,11 +1127,8 @@ fn a_tab_strip_whose_tabs_fit_does_not_scroll() {
     let strip = app.context().find(&path).unwrap();
     let before = app.context().node(strip).unwrap().bounds;
     let context = app.context();
-    context.event(Event::PointerMoved(center(before)));
-    context.event(Event::Scroll {
-        delta_x: 0.0,
-        delta_y: 120.0,
-    });
+    context.event(Event::pointer_moved(center(before)));
+    context.event(Event::scroll(0.0, 120.0));
     app.frame();
     let first = app.context().node(strip).unwrap().children[0];
     assert_eq!(app.context().node(first).unwrap().bounds.x, before.x);
@@ -1082,7 +1160,7 @@ fn a_tab_brought_into_view_on_the_first_frame_leaves_the_window_drawn() {
                     })
                 },
                 |ui, id| ui.label(format!("content:{id}")),
-            )
+            );
         });
     });
     let group = app
@@ -1091,6 +1169,236 @@ fn a_tab_brought_into_view_on_the_first_frame_leaves_the_window_drawn() {
         .unwrap();
     let group = app.context.node(group).unwrap();
     assert_eq!(group.clip, group.bounds);
+}
+
+/// The docking example's panels, in a dock that shows `layout`.
+fn example_dock(size: Size, layout: DockLayout) -> Driven<DockLayout> {
+    Driven::new(size, layout, |layout, ui| {
+        let panels = [
+            DockPanel::pinned("editor", "Editor"),
+            DockPanel::new("files", "Files"),
+            DockPanel::new("search", "Search"),
+            DockPanel::new("outline", "Outline"),
+            DockPanel::new("history", "History"),
+            DockPanel::new("tasks", "Tasks"),
+            DockPanel::new("preview", "Preview"),
+            DockPanel::new("output", "Output"),
+            DockPanel::new("problems", "Problems"),
+            DockPanel::new("inspector", "Inspector"),
+        ];
+        ui.keyed("dock", |ui| {
+            ui.dock(
+                layout,
+                &panels,
+                DockOptions::default(),
+                |action| {
+                    act(move |layout: &mut DockLayout| {
+                        layout.apply(action.clone());
+                    })
+                },
+                |ui, id| ui.label(format!("content:{id}")),
+            );
+        });
+    })
+}
+
+/// The docking example's layout, its left group's tabs in the given order,
+/// with `selected` chosen in it and Problems in the bottom group.
+fn example_layout(left: [&str; 5], selected: &str) -> DockLayout {
+    let mut layout = DockLayout::new(DockNode::row(
+        0.22,
+        DockNode::tabs(left),
+        DockNode::row(
+            0.72,
+            DockNode::column(
+                0.7,
+                DockNode::tabs(["editor", "preview"]),
+                DockNode::tabs(["output", "problems"]),
+            ),
+            DockNode::tabs(["inspector"]),
+        ),
+    ));
+    assert!(layout.activate(selected) && layout.activate("problems"));
+    layout
+}
+
+const LEFT: [&str; 5] = ["files", "search", "outline", "history", "tasks"];
+
+/// In every tab strip, the selected tab shows at least in part, and nothing
+/// of a tab or a close button is drawn under a scroll button.
+fn assert_strips_show_their_selected_tab(context: &Context) {
+    let snapshots = context.snapshots();
+    for strip in snapshots
+        .iter()
+        .filter(|node| node.semantics.role == Role::TabList)
+    {
+        let children: Vec<_> = strip
+            .children
+            .iter()
+            .map(|id| context.node(*id).unwrap())
+            .collect();
+        let drawn =
+            |node: &&glassmere_core::NodeSnapshot| node.clip.width > 0.5 && node.clip.height > 0.5;
+        let selected = children
+            .iter()
+            .find(|node| node.semantics.role == Role::Tab && node.selected == Some(true))
+            .unwrap();
+        assert!(
+            drawn(&selected),
+            "{:?} is out of sight: {:?} in {:?}",
+            selected.semantics.label,
+            selected.bounds,
+            strip.bounds
+        );
+        let arrows = children.iter().filter(|node| {
+            drawn(node)
+                && matches!(
+                    node.semantics.label.as_str(),
+                    "Show earlier tabs" | "Show later tabs"
+                )
+        });
+        for arrow in arrows {
+            for other in children.iter().filter(drawn) {
+                if other.id == arrow.id || other.semantics.label == "Panel options" {
+                    continue;
+                }
+                let (left, right) = (other.clip.x, other.clip.x + other.clip.width);
+                assert!(
+                    right <= arrow.bounds.x + 0.001
+                        || left >= arrow.bounds.x + arrow.bounds.width - 0.001,
+                    "{:?} is drawn under {:?}: {:?} over {:?}",
+                    other.semantics.label,
+                    arrow.semantics.label,
+                    other.clip,
+                    arrow.bounds
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_loaded_layout_shows_the_selected_tab_of_every_strip() {
+    for size in [Size::new(1100.0, 760.0), Size::new(600.0, 450.0)] {
+        let app = example_dock(size, example_layout(LEFT, "tasks"));
+        assert_strips_show_their_selected_tab(&app.context);
+    }
+}
+
+#[test]
+fn a_strip_that_narrows_keeps_its_selected_tab_in_sight() {
+    let mut app = example_dock(Size::new(1600.0, 760.0), example_layout(LEFT, "tasks"));
+    assert_strips_show_their_selected_tab(&app.context);
+    for width in [1100.0, 800.0, 600.0, 450.0, 300.0] {
+        app.size = Size::new(width, 450.0);
+        app.frame();
+        assert_strips_show_their_selected_tab(&app.context);
+    }
+    // And the first tab, once selected, when the window narrows again.
+    app.state_mut().activate("files");
+    app.size = Size::new(1600.0, 760.0);
+    app.frame();
+    app.size = Size::new(600.0, 450.0);
+    app.frame();
+    assert_strips_show_their_selected_tab(&app.context);
+}
+
+#[test]
+fn replacing_the_layout_shows_the_selected_tab_where_it_now_is() {
+    let mut app = example_dock(Size::new(1100.0, 760.0), example_layout(LEFT, "tasks"));
+    assert_strips_show_their_selected_tab(&app.context);
+    // The strip is scrolled back to its start by hand.
+    let path = ["dock", "$split", "$first", "$group", "$tabs", "$strip"];
+    let bounds = app
+        .context
+        .node(app.context.find(&path).unwrap())
+        .unwrap()
+        .bounds;
+    app.context.event(Event::pointer_moved(center(bounds)));
+    app.context.event(Event::scroll(0.0, -10_000.0));
+    app.frame();
+    // A layout comes in whose selected tab is at the same place in the
+    // strip, but is another panel, past the strip's end.
+    *app.state_mut() = example_layout(
+        ["files", "search", "outline", "tasks", "history"],
+        "history",
+    );
+    app.frame();
+    assert_strips_show_their_selected_tab(&app.context);
+}
+
+#[test]
+fn the_later_tabs_button_scrolls_a_strip_narrower_than_its_selected_tab() {
+    for width in [600.0, 700.0] {
+        let mut app = example_dock(Size::new(width, 450.0), example_layout(LEFT, "files"));
+        let strips: Vec<_> = app
+            .context
+            .snapshots()
+            .into_iter()
+            .filter(|node| node.semantics.role == Role::TabList)
+            .map(|node| node.id)
+            .collect();
+        for strip in strips {
+            let first_x = |app: &Driven<DockLayout>| {
+                let first = app.context.node(strip).unwrap().children[0];
+                app.context.node(first).unwrap().bounds.x
+            };
+            let button = |app: &Driven<DockLayout>, label: &str| {
+                app.context
+                    .node(strip)
+                    .unwrap()
+                    .children
+                    .into_iter()
+                    .map(|id| app.context.node(id).unwrap())
+                    .find(|node| node.semantics.label == label && node.clip.width > 0.5)
+                    .map(|node| node.bounds)
+            };
+            // Each press moves the tabs on, and they stay moved, until that
+            // end of the strip, where the button goes away; then back.
+            for (label, sign) in [("Show later tabs", -1.0), ("Show earlier tabs", 1.0)] {
+                let mut presses = 0;
+                while let Some(at) = button(&app, label) {
+                    let before = first_x(&app);
+                    press(&mut app.context, center(at));
+                    app.context.event(Event::pointer_up());
+                    app.frame();
+                    let after = first_x(&app);
+                    app.frame();
+                    assert!(
+                        (after - before) * sign > 0.0,
+                        "{width} {label}: did nothing"
+                    );
+                    assert_eq!(first_x(&app), after, "{width}: the strip moved back");
+                    presses += 1;
+                    assert!(presses < 20, "{width} {label}: never goes away");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_selected_tab_wider_than_its_strip_shows_from_its_start() {
+    for selected in ["outline", "files", "tasks"] {
+        let mut app = example_dock(Size::new(1100.0, 760.0), example_layout(LEFT, selected));
+        app.size = Size::new(600.0, 450.0);
+        app.frame();
+        assert_strips_show_their_selected_tab(&app.context);
+        let tab = app
+            .context
+            .snapshots()
+            .into_iter()
+            .find(|node| node.semantics.role == Role::Tab && node.selected == Some(true))
+            .unwrap();
+        // Its label shows from its first character: nothing of its start is
+        // cut by the strip's edge or a scroll button.
+        assert!(
+            tab.clip.width > 0.5 && (tab.clip.x - tab.bounds.x).abs() < 0.5,
+            "{selected}: {:?} shown of {:?}",
+            tab.clip,
+            tab.bounds
+        );
+    }
 }
 
 mod retained {
@@ -1167,7 +1475,7 @@ mod retained {
                         );
                     });
                 },
-            )
+            );
         });
     }
 
@@ -1249,11 +1557,8 @@ mod retained {
         let nodes = content(&app.context);
         for id in [nodes.scroll, nodes.area] {
             let bounds = app.context.node(id).unwrap().bounds;
-            app.context.event(Event::PointerMoved(center(bounds)));
-            app.context.event(Event::Scroll {
-                delta_x: 0.0,
-                delta_y: 60.0,
-            });
+            app.context.event(Event::pointer_moved(center(bounds)));
+            app.context.event(Event::scroll(0.0, 60.0));
             app.frame();
         }
         assert!(scrolled(&app.context, nodes.scroll) > 0.0);
@@ -1410,7 +1715,10 @@ mod retained {
             for _ in 0..12 {
                 app.context.event(Event::KeyDown {
                     key: Key::Tab,
-                    shift,
+                    modifiers: Modifiers {
+                        shift,
+                        ..Modifiers::default()
+                    },
                     repeat: false,
                 });
                 app.frame();
@@ -1511,7 +1819,7 @@ mod retained {
                             act(move |s: &mut Saves| s.saved.push(owner.clone())),
                         );
                     },
-                )
+                );
             },
         );
         for (panel, saved) in [

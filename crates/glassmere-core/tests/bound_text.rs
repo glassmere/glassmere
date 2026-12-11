@@ -1,12 +1,16 @@
 //! A label bound to a signal or memo follows it, and a view that says what
 //! it reads is not run again for a message that changes nothing it reads.
+mod support;
+
 use glassmere_core::{
-    Action, App, AppDriver, Button, Context, Effects, FrameStats, Memo, MonospaceMeasurer, Signal,
-    Store, Ui,
+    Action, App, AppDriver, Button, Context, Effects, Event, FrameStats, Key, Length, Memo,
+    Modifiers, MonospaceMeasurer, Signal, Store, Style, TextEdit, TouchPhase, Ui,
 };
-use glassmere_scene::Size;
+use glassmere_scene::{Point, Size};
 use std::cell::Cell;
 use std::rc::Rc;
+use std::time::Duration;
+use support::turn;
 
 const SIZE: Size = Size::new(400.0, 300.0);
 
@@ -74,6 +78,15 @@ impl App for Counter {
         ui.keyed("rename", |ui| {
             ui.button(Button::new("Rename").on_click(Msg::Rename))
         });
+        ui.keyed("rows", |ui| {
+            ui.scroll(Style::default().height(Length::Px(80.0)), |ui| {
+                for row in 0..20 {
+                    ui.keyed(row.to_string(), |ui| {
+                        ui.button(Button::new("Row").on_click(Msg::Add))
+                    });
+                }
+            });
+        });
     }
 
     fn view_state(&self) -> Option<u64> {
@@ -130,6 +143,7 @@ impl Rig {
 
 #[test]
 fn a_bound_label_shows_the_source_when_the_view_declares_it() {
+    let _turn = turn();
     let rig = Rig::new(Declares::Never);
     assert_eq!(rig.text("caption"), "Count 0");
     assert_eq!(rig.text("name"), "Ada");
@@ -137,6 +151,7 @@ fn a_bound_label_shows_the_source_when_the_view_declares_it() {
 
 #[test]
 fn without_a_view_state_every_message_runs_the_view() {
+    let _turn = turn();
     let mut rig = Rig::new(Declares::Never);
     let before = rig.app.views.get();
     let stats = rig.press("add");
@@ -147,6 +162,7 @@ fn without_a_view_state_every_message_runs_the_view() {
 
 #[test]
 fn a_message_that_leaves_the_view_state_alone_skips_the_view_and_still_updates_the_label() {
+    let _turn = turn();
     let mut rig = Rig::new(Declares::Constant);
     let before = rig.app.views.get();
     let narrow = rig.width("caption");
@@ -169,6 +185,7 @@ fn a_message_that_leaves_the_view_state_alone_skips_the_view_and_still_updates_t
 
 #[test]
 fn a_source_the_message_did_not_touch_is_not_shown_again() {
+    let _turn = turn();
     let mut rig = Rig::new(Declares::Constant);
     rig.press("add");
     let stats = rig.press("rename");
@@ -179,6 +196,7 @@ fn a_source_the_message_did_not_touch_is_not_shown_again() {
 
 #[test]
 fn a_changed_view_state_runs_the_view() {
+    let _turn = turn();
     let mut rig = Rig::new(Declares::Items);
     let before = rig.app.views.get();
     let stats = rig.press("add");
@@ -195,9 +213,129 @@ fn a_changed_view_state_runs_the_view() {
 
 #[test]
 fn a_frame_with_nothing_to_show_changes_nothing() {
+    let _turn = turn();
     let mut rig = Rig::new(Declares::Constant);
     rig.press("add");
     let stats = rig.frame();
     assert!(!stats.declared);
     assert_eq!(rig.text("caption"), "Count 1");
+}
+
+/// A real press and release, and a real Enter, as a window delivers them:
+/// the press itself queues nothing and must not run the view either.
+#[test]
+fn a_click_and_a_key_press_leave_a_covered_view_alone() {
+    let _turn = turn();
+    let mut rig = Rig::new(Declares::Constant);
+    let before = rig.app.views.get();
+    let id = rig.context.find(&["add"]).unwrap();
+    let bounds = rig.context.node(id).unwrap().bounds;
+    let point = Point {
+        x: bounds.x + bounds.width / 2.0,
+        y: bounds.y + bounds.height / 2.0,
+    };
+    for (step, event) in [
+        Event::pointer_moved(point),
+        Event::pointer_down(),
+        Event::pointer_up(),
+        Event::KeyDown {
+            key: Key::Enter,
+            modifiers: Modifiers::default(),
+            repeat: false,
+        },
+        Event::KeyUp(Key::Enter),
+        Event::KeyDown {
+            key: Key::Space,
+            modifiers: Modifiers::default(),
+            repeat: false,
+        },
+        Event::Text(TextEdit::Insert(" ".into())),
+        Event::KeyUp(Key::Space),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        rig.context.event(event);
+        rig.frame();
+        assert_eq!(
+            rig.app.views.get(),
+            before,
+            "the view ran after step {step}"
+        );
+    }
+    assert_eq!(rig.text("caption"), "Count 3");
+}
+
+#[test]
+fn a_tap_leaves_a_covered_view_alone() {
+    let _turn = turn();
+    let mut rig = Rig::new(Declares::Constant);
+    let before = rig.app.views.get();
+    let id = rig.context.find(&["add"]).unwrap();
+    let bounds = rig.context.node(id).unwrap().bounds;
+    let position = Point {
+        x: bounds.x + bounds.width / 2.0,
+        y: bounds.y + bounds.height / 2.0,
+    };
+    for phase in [TouchPhase::Started, TouchPhase::Ended] {
+        rig.context.event(Event::Touch {
+            id: 1,
+            phase,
+            position,
+            force: None,
+            pen: None,
+        });
+        rig.frame();
+        assert_eq!(
+            rig.app.views.get(),
+            before,
+            "the view ran on a touch {phase:?}"
+        );
+    }
+    assert_eq!(rig.text("caption"), "Count 1");
+}
+
+#[test]
+fn a_touch_pan_and_its_fling_over_a_scroll_area_leave_a_covered_view_alone() {
+    let _turn = turn();
+    let mut rig = Rig::new(Declares::Constant);
+    let before = rig.app.views.get();
+    let id = rig.context.find(&["rows", "0"]).unwrap();
+    let bounds = rig.context.node(id).unwrap().bounds;
+    let x = bounds.x + bounds.width / 2.0;
+    let y = bounds.y + bounds.height / 2.0;
+    let offset = |rig: &Rig| {
+        let id = rig.context.find(&["rows"]).unwrap();
+        rig.context.node(id).unwrap().scroll.unwrap().offset
+    };
+    let mut time = 0;
+    for (phase, travelled) in [
+        (TouchPhase::Started, 0.0),
+        (TouchPhase::Moved, 20.0),
+        (TouchPhase::Moved, 40.0),
+        (TouchPhase::Ended, 40.0),
+    ] {
+        time += 10;
+        rig.context.set_now(Duration::from_millis(time));
+        rig.context.event(Event::Touch {
+            id: 1,
+            phase,
+            position: Point {
+                x,
+                y: y - travelled,
+            },
+            force: None,
+            pen: None,
+        });
+        rig.frame();
+        assert_eq!(rig.app.views.get(), before, "the view ran on {phase:?}");
+    }
+    let panned = offset(&rig);
+    for _ in 0..5 {
+        time += 16;
+        rig.context.set_now(Duration::from_millis(time));
+        rig.frame();
+    }
+    assert!(offset(&rig) > panned, "it flung");
+    assert_eq!(rig.app.views.get(), before, "the view ran during the fling");
 }

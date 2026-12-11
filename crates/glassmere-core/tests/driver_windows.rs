@@ -29,6 +29,9 @@ enum Win {
 #[derive(Default)]
 struct Wins {
     log: Vec<&'static str>,
+    /// Whether `close_requested` keeps the window, and the windows it was asked about.
+    keep: bool,
+    asked: Vec<Option<WindowId>>,
 }
 
 impl App for Wins {
@@ -68,6 +71,11 @@ impl App for Wins {
             }
             Win::Pasted(name) | Win::Chosen(name) => self.log.push(name),
         }
+    }
+
+    fn close_requested(&mut self, window: Option<WindowId>, _: &mut Effects<'_, Win>) -> bool {
+        self.asked.push(window);
+        !self.keep
     }
 
     fn view(&self, ui: &mut Ui<'_, Win>) {
@@ -126,12 +134,12 @@ impl Rig {
     fn click_go(&mut self, window: WindowId) {
         let context = self.context(window);
         let bounds = context.node(context.find(&["go"]).unwrap()).unwrap().bounds;
-        context.event(Event::PointerMoved(Point {
+        context.event(Event::pointer_moved(Point {
             x: bounds.x + bounds.width / 2.0,
             y: bounds.y + bounds.height / 2.0,
         }));
-        context.event(Event::PointerDown);
-        context.event(Event::PointerUp);
+        context.event(Event::pointer_down());
+        context.event(Event::pointer_up());
     }
 
     fn toasts(&mut self, window: WindowId) -> Vec<String> {
@@ -198,6 +206,33 @@ fn in_window_aims_an_effect_at_one_window() {
         [WindowCommand::Close]
     );
     assert!(rig.driver.awaiting().is_empty());
+}
+
+#[test]
+fn a_close_the_app_vetoes_keeps_the_window() {
+    let mut rig = Rig::new();
+    rig.app.keep = true;
+    assert!(!rig.driver.close_requested(&mut rig.app, MAIN));
+    assert!(!rig.driver.close_requested(&mut rig.app, SECOND));
+    assert_eq!(rig.app.asked, [None, Some(SECOND)]);
+    rig.app.keep = false;
+    assert!(rig.driver.close_requested(&mut rig.app, SECOND));
+}
+
+#[test]
+fn a_close_the_app_asked_for_is_not_asked_about() {
+    let mut rig = Rig::new();
+    rig.app.keep = true;
+    for window in [MAIN, SECOND] {
+        rig.driver.send(Win::Command(window));
+        rig.frame(MAIN);
+        rig.frame(SECOND);
+        assert!(rig.driver.close_requested(&mut rig.app, window));
+    }
+    assert!(rig.app.asked.is_empty());
+    // It was the app's own close, once: the next one from outside is asked.
+    assert!(!rig.driver.close_requested(&mut rig.app, SECOND));
+    assert_eq!(rig.app.asked, [Some(SECOND)]);
 }
 
 #[test]

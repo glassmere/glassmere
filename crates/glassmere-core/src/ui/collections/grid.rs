@@ -1,0 +1,1023 @@
+//! The data grid builder: `Ui::data_grid` declares the grid and handles its
+//! cell cursor and editor, and the header, filter row and footer are declared
+//! by the functions at the end of the file from what they share in `GridParts`.
+
+use super::*;
+use super::{DragSourceBuilder, DropTargetBuilder};
+use crate::widget_kind::WidgetKind;
+use crate::{CollectionInfo, Role};
+// Needed where `core` lacks the method (the MSRV); unused where `core` has it.
+#[cfg(not(feature = "std"))]
+#[allow(
+    unused_imports,
+    reason = "newer compilers have these float methods in `core`; older ones, down to the MSRV, need the trait"
+)]
+use crate::float::FloatExt as _;
+use crate::{
+    GridModel, GridMsg, GridState, Length, SortDirection, VirtualListOptions,
+    collection::{After, CollectionInput, CollectionKind, FilterNote},
+};
+use alloc::borrow::ToOwned;
+use alloc::boxed::Box;
+use alloc::format;
+use alloc::rc::Rc;
+use alloc::string::String;
+use alloc::string::ToString;
+use alloc::vec::Vec;
+
+impl<Msg: 'static> Ui<'_, Msg> {
+    /// A virtual grid whose changes are sent as [`GridMsg`]s, shown from
+    /// `state`, which the view does not change. Dragging a header's end edge
+    /// sends `ResizeColumn`, a header clicked sends `Sort`, a header dropped
+    /// on another sends `MoveColumn`, the header menu sends `HideColumn`,
+    /// `ShowAllColumns`, `ResetColumns` or `FreezeColumns`, a
+    /// row chosen by pointer or keyboard sends `Select`, and typing in a
+    /// filter field sends `Filter`, which the grid turns into
+    /// `FiltersApplied` once typing pauses; filter text the application set
+    /// itself applies at once. Committing a cell edit sends `Edit`, and Enter
+    /// on a cell that cannot be edited sends `Activate`. The model's
+    /// [`footer`](GridModel::footer) rows are pinned under the body.
+    ///
+    /// The cell cursor, the sideways scroll and the cell being edited belong
+    /// to the grid's node, not to `state`. An edit stays open, showing its
+    /// draft, until the model's value for the cell differs from what it was
+    /// when the edit began, so a `set_cell` that refuses the value leaves the
+    /// editor open. Report the refusal with [`GridState::refuse_edit`] and the
+    /// editor shows it and accepts another commit; Escape cancels the edit.
+    /// Messages that follow a commit (the edit itself, the move to the next
+    /// row) are sent one batch later.
+    ///
+    /// # Panics
+    ///
+    /// In a debug build, if the model has no columns or a column's width is
+    /// not finite and positive, or if `options` is out of range as
+    /// [`VirtualListOptions`] says. A release build leaves the grid out and
+    /// reports a [`DiagnosticKind::Misuse`](crate::DiagnosticKind::Misuse)
+    /// diagnostic.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glassmere_core::{GridMsg, GridState, VirtualListOptions};
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # use glassmere_core::{GridColumn, GridModel, ItemId, ListModel, SortDirection};
+    /// # struct People { rows: Vec<[&'static str; 2]>, columns: Vec<GridColumn> }
+    /// # impl People {
+    /// #     fn new() -> Self {
+    /// #         let rows = vec![["Ada", "London"], ["Grace", "New York"]];
+    /// #         Self { rows, columns: vec![GridColumn::new("Name", 160.0), GridColumn::new("City", 120.0)] }
+    /// #     }
+    /// # }
+    /// # impl ListModel for People {
+    /// #     fn len(&self) -> usize { self.rows.len() }
+    /// #     fn item_id(&self, index: usize) -> ItemId { ItemId(index as u64) }
+    /// #     fn index_of(&self, id: ItemId) -> Option<usize> { Some(id.0 as usize).filter(|row| *row < self.rows.len()) }
+    /// #     fn label(&self, index: usize) -> String { self.rows[index][0].to_owned() }
+    /// # }
+    /// # impl GridModel for People {
+    /// #     fn columns(&self) -> &[GridColumn] { &self.columns }
+    /// #     fn cell(&self, row: usize, column: usize) -> String { self.rows[row][column].to_owned() }
+    /// #     fn sort(&mut self, _column: usize, _direction: SortDirection) -> bool { false }
+    /// # }
+    /// # #[derive(Clone)]
+    /// # enum Msg { Grid(GridMsg) }
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| ui.map(|_: Msg| (), |ui| {
+    /// let model = People::new();
+    /// let state = GridState::default();
+    /// ui.data_grid(&model, &state, VirtualListOptions::default(), Msg::Grid);
+    /// # }));
+    /// ```
+    #[track_caller]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one declaration: its steps share about thirty locals"
+    )]
+    pub fn data_grid(
+        &mut self,
+        model: &impl GridModel,
+        state: &GridState,
+        options: VirtualListOptions,
+        on: impl Fn(GridMsg) -> Msg + 'static,
+    ) {
+        let on: Rc<dyn Fn(GridMsg) -> Msg> = Rc::new(on);
+        let key = self.next_key();
+        let columns = model.columns().to_vec();
+        if columns.is_empty()
+            || !columns
+                .iter()
+                .all(|column| column.width.is_finite() && column.width > 0.0)
+        {
+            self.misuse("grid columns need finite positive widths".to_owned());
+            return;
+        }
+        // The same limits as a list or tree, checked before anything is
+        // declared. The rows' own check, made on the height that is left for
+        // them, then only has the extent of the model to add.
+        if let Err(message) = options.check(0.0) {
+            self.misuse(message.to_owned());
+            return;
+        }
+        let count = columns.len();
+        let visible = state.columns.visible(count);
+        let widths: Vec<f32> = visible
+            .iter()
+            .map(|column| state.columns.width(*column, columns[*column].width))
+            .collect();
+        let rtl = self.context.direction() == crate::Direction::Rtl;
+        let invalid_number = self.context.tr("glassmere-number-invalid", &[]);
+        let domain = format!("grid-column:{}", key.describe());
+        let filterable = columns.iter().any(|column| column.filterable);
+        let rows = self
+            .context
+            .child(self.parent, &key, Kind::Column)
+            .and_then(|grid| {
+                self.context.child(
+                    Some(grid),
+                    &WidgetKey::Named("$rows".into()),
+                    Kind::Collection,
+                )
+            });
+
+        // The cursor, the sideways scroll and the open editor are the grid
+        // node's. What only a grid understands arrives in its inbox.
+        let mut grid = rows
+            .map(|rows| self.context.take_grid(rows))
+            .unwrap_or_default();
+        let selected = state.rows.selected();
+        // What the next batch is to send: the edits, and the row to go to.
+        let mut sends = Vec::new();
+        let mut inputs = core::mem::take(&mut grid.inbox);
+        if !self.enabled {
+            inputs.clear();
+        }
+        if !visible.contains(&grid.cursor) {
+            grid.cursor = visible[0];
+        }
+        let editable = columns
+            .get(grid.cursor)
+            .is_some_and(|column| column.editor.is_some());
+        let cursor_before = grid.cursor;
+        // Where the keyboard goes once this declaration is reconciled.
+        let (mut focus_editor, mut focus_rows) = (false, false);
+        for input in inputs {
+            let mut start = None;
+            match input {
+                // Enter opens an editable cell; elsewhere it activates the row.
+                CollectionInput::Activate if editable => start = Some(None),
+                CollectionInput::Activate => {
+                    if let Some(item) = selected
+                        && grid.edit.is_none()
+                    {
+                        sends.push(CollectionInput::Activated(item));
+                    }
+                }
+                CollectionInput::Cell { item, position } => {
+                    let Some(&column) = visible.get(position) else {
+                        continue;
+                    };
+                    // A second press on the current cell opens it.
+                    let again =
+                        grid.edit.is_none() && grid.cursor == column && grid.shown == Some(item);
+                    grid.cursor = column;
+                    start = again.then_some(None);
+                }
+                CollectionInput::Column(by) if grid.edit.is_none() => {
+                    let at = visible
+                        .iter()
+                        .position(|column| *column == grid.cursor)
+                        .unwrap_or(0);
+                    grid.cursor = visible[at.saturating_add_signed(by).min(visible.len() - 1)];
+                }
+                CollectionInput::ScrollX(delta) => {
+                    grid.scroll_x += if rtl { -delta } else { delta };
+                }
+                CollectionInput::Edit => start = Some(None),
+                CollectionInput::Type(text) => start = Some(Some(text)),
+                CollectionInput::EditKey { key, shift } => {
+                    let step = if shift { -1 } else { 1 };
+                    if key == crate::Key::Escape {
+                        grid.edit = None;
+                        focus_rows = true;
+                    } else {
+                        // Enter and Tab send the value first; a refused value
+                        // keeps the editor open and the cursor where it is.
+                        let after = if key == crate::Key::Enter {
+                            After::Row(step)
+                        } else {
+                            After::Column(step)
+                        };
+                        if commit_edit(
+                            model,
+                            &mut grid,
+                            &columns,
+                            &invalid_number,
+                            after,
+                            &mut sends,
+                            self.context,
+                        ) {
+                            finish_edit(after, &mut grid, &visible, &mut sends, &mut focus_rows);
+                        }
+                    }
+                }
+                _ => {}
+            }
+            if let Some(typed) = start
+                && grid.edit.is_none()
+            {
+                focus_editor |= begin_edit(
+                    self.context,
+                    model,
+                    &mut grid,
+                    &columns,
+                    selected,
+                    typed,
+                    &mut sends,
+                );
+            }
+        }
+        // A refusal the application reported answers the edit that waits for
+        // it: the editor stays, shows why, and can be committed again.
+        if state.refusals != grid.refusals_seen {
+            grid.refusals_seen = state.refusals;
+            if let (Some(edit), Some((item, column, message))) = (&mut grid.edit, &state.refusal)
+                && edit.waiting.is_some()
+                && edit.item == *item
+                && edit.column == *column
+            {
+                edit.error = Some(message.clone());
+                edit.waiting = None;
+            }
+        }
+        // An edit the model has taken is over.
+        if let Some(edit) = &grid.edit
+            && let Some(after) = edit.waiting
+            && model
+                .index_of(edit.item)
+                .is_none_or(|row| model.value(row, edit.column) != edit.original)
+        {
+            grid.edit = None;
+            finish_edit(after, &mut grid, &visible, &mut sends, &mut focus_rows);
+        }
+
+        // Filters: typing waits for a pause, which the kernel times; text the
+        // application set applies at once. The view reports what is pending.
+        let wanted = state.wanted_filters();
+        let pending = wanted.as_slice() != state.applied_filters();
+        let mut typed_filter = false;
+        // Which columns exist this frame. The first declaration does not know
+        // its width yet and shows everything; the next one knows.
+        let viewport = rows
+            .and_then(|rows| self.context.read_viewport(rows))
+            .map(|bounds| bounds.width);
+        if viewport.is_none() {
+            self.request_redraw();
+        }
+        let plan = ColumnPlan::new(
+            &visible,
+            &widths,
+            state.columns.frozen,
+            viewport.unwrap_or(f32::INFINITY),
+            &mut grid.scroll_x,
+            (grid.cursor != cursor_before).then_some(grid.cursor),
+            rtl,
+        );
+        let rows_focused = rows.is_some_and(|rows| self.context.focused() == Some(rows));
+        let theme = self.context.theme();
+        // The text of a refused edit is read on `danger` in the colour the
+        // contrast checker pairs with it, and the caret follows the text. No
+        // colour is read on `danger` and on `highlight`, so text selected in
+        // the cell is below 4.5:1.
+        let (cursor_fill, error_fill, error_text, footer_fill) = (
+            theme.control_hover,
+            theme.danger,
+            theme.window,
+            theme.control,
+        );
+        let footer = model.footer();
+        // Set by the editor in its cell, applied after the rows are declared:
+        // a choice was picked, or the keyboard left the cell.
+        let (mut picked, mut left) = (false, false);
+        self.group(
+            key,
+            Kind::Column,
+            {
+                let mut wrapper = Style {
+                    width: options.style.width,
+                    gap: 0.0,
+                    ..Style::default()
+                };
+                if options.fill {
+                    // The header and the footer take what they need and the
+                    // rows, which also grow, share the rest: the wrapper
+                    // has to be what the parent leaves, or they have none.
+                    wrapper.height = Length::Px(0.0);
+                    wrapper.min_height = Length::Px(0.0);
+                    wrapper.grow = 1.0;
+                    wrapper.shrink = 1.0;
+                }
+                wrapper
+            },
+            |ui| {
+                let parts = GridParts {
+                    columns: &columns,
+                    state,
+                    plan: &plan,
+                    visible: &visible,
+                    on: &on,
+                    row_height: options.row_height,
+                };
+                grid_header(ui, &parts, &domain, rtl);
+                if filterable {
+                    typed_filter |= grid_filters(ui, &parts);
+                }
+                let header_rows = if filterable { 2.0 } else { 1.0 };
+                let nav = ui.rows(
+                    WidgetKey::named("$rows"),
+                    model,
+                    &state.rows,
+                    VirtualListOptions {
+                        height: (options.height
+                            - options.row_height * (header_rows + footer.len() as f32)
+                            - plan.bar_height())
+                        .max(1.0),
+                        ..options.clone()
+                    },
+                    CollectionKind::Grid,
+                    |ui, model, index, is_selected| {
+                        let item = model.item_id(index);
+                        spread(
+                            ui,
+                            "$cells",
+                            options.row_height,
+                            &plan,
+                            &mut |ui, position, column, width| {
+                                let cell = Style {
+                                    width: Length::Px(width),
+                                    height: Length::Px(options.row_height),
+                                    padding: 6.0,
+                                    ..Style::default()
+                                };
+                                let cursor = grid.cursor;
+                                if let Some(edit) = grid
+                                    .edit
+                                    .as_mut()
+                                    .filter(|edit| edit.item == item && edit.column == column)
+                                {
+                                    // The editor takes the cell's place.
+                                    let descriptor = &columns[column];
+                                    // A number cell is a number field: Up and Down,
+                                    // PageUp and PageDown, the wheel and assistive
+                                    // technology step its draft, which stays a draft
+                                    // until Enter or Tab stores it.
+                                    let number = if let Some(crate::CellEditor::Number(options)) =
+                                        &descriptor.editor
+                                    {
+                                        let from = match edit.original {
+                                            crate::CellValue::Number(number) => number,
+                                            _ => options.constrain(0.0),
+                                        };
+                                        let step = if options.step > 0.0 {
+                                            options.step
+                                        } else {
+                                            1.0
+                                        };
+                                        if let Some(steps) =
+                                            ui.take_steps(&WidgetKey::Named("$edit".into()))
+                                        {
+                                            let base = options
+                                                .parse_in(ui.context, &edit.text)
+                                                .unwrap_or(from);
+                                            let next = options.constrain(base + steps * step);
+                                            edit.text = options.bare_in(ui.context, next);
+                                            edit.error = None;
+                                        }
+                                        Some(crate::NumericValue {
+                                            value: options
+                                                .parse_in(ui.context, &edit.text)
+                                                .unwrap_or(from),
+                                            min: options.min,
+                                            max: options.max,
+                                            step,
+                                        })
+                                    } else {
+                                        None
+                                    };
+                                    let mut style = Style {
+                                        padding: 4.0,
+                                        radius: 0.0,
+                                        ..Style::button()
+                                    }
+                                    .width(Length::Px(width))
+                                    .height(Length::Px(options.row_height));
+                                    if edit.error.is_some() {
+                                        style.background = Some(error_fill);
+                                        style.foreground = Some(error_text);
+                                    }
+                                    let response = match &descriptor.editor {
+                                        Some(crate::CellEditor::Choice(choices)) => {
+                                            let choices: Vec<&str> =
+                                                choices.iter().map(String::as_str).collect();
+                                            let (response, changed) = ui.combo_box_at(
+                                                "$edit",
+                                                descriptor.label.clone(),
+                                                &mut edit.choice,
+                                                &choices,
+                                                style,
+                                            );
+                                            // Picking a choice is the whole edit.
+                                            picked |= changed;
+                                            response
+                                        }
+                                        _ => {
+                                            ui.text_input_at(
+                                                "$edit",
+                                                descriptor.label.clone(),
+                                                &mut edit.text,
+                                                "",
+                                                style,
+                                                number,
+                                            )
+                                            .0
+                                        }
+                                    };
+                                    if let Some(error) = &edit.error {
+                                        ui.tooltip(error.clone());
+                                    }
+                                    if focus_editor {
+                                        ui.request_focus("$edit");
+                                    }
+                                    // Leaving the cell any other way sends the value too.
+                                    left |= edit.focused && !response.focused;
+                                    edit.focused |= response.focused;
+                                    return;
+                                }
+                                let current = is_selected && column == cursor && rows_focused;
+                                ui.label_at(
+                                    column.to_string(),
+                                    model.cell(index, column),
+                                    Style {
+                                        background: current.then_some(cursor_fill),
+                                        ..cell
+                                    },
+                                );
+                                ui.set_control(Control::Widget(Box::new(GridCell {
+                                    row: index,
+                                    column: position,
+                                    header: false,
+                                    sort: None,
+                                })));
+                            },
+                        );
+                    },
+                );
+                ui.set_handler(rows_handler(on.clone(), nav));
+                if !footer.is_empty() {
+                    grid_footer(ui, &parts, &footer, model.len(), footer_fill);
+                }
+                plan.scrollbar(ui, rtl);
+                if focus_rows || core::mem::take(&mut grid.refocus) {
+                    ui.request_focus("$rows");
+                }
+            },
+        );
+        if picked || left {
+            let after = if picked {
+                After::Refocus
+            } else {
+                After::Nothing
+            };
+            if commit_edit(
+                model,
+                &mut grid,
+                &columns,
+                &invalid_number,
+                after,
+                &mut sends,
+                self.context,
+            ) {
+                // The combo box that had the keyboard is gone with the editor:
+                // the next declaration hands the keyboard back to the rows.
+                finish_edit(after, &mut grid, &visible, &mut sends, &mut focus_rows);
+                if picked {
+                    self.request_redraw();
+                }
+            }
+        }
+        let queued = !sends.is_empty();
+        // Filters this grid already sent and the application has not applied
+        // are not sent again, and do not keep frames coming.
+        let mut waiting = pending;
+        if let Some(rows) = rows {
+            if pending {
+                if typed_filter || self.context.grid_filters_waiting(rows) {
+                    self.context
+                        .note_grid_filters(rows, FilterNote::Waiting(wanted));
+                } else if self.context.grid_filters_sent(rows, &wanted) {
+                    self.context
+                        .note_grid_filters(rows, FilterNote::Sent(wanted));
+                    waiting = false;
+                } else {
+                    // Set from code: the model hears about it at once.
+                    self.context
+                        .queue_grid_input(rows, CollectionInput::FiltersDue);
+                    self.context
+                        .note_grid_filters(rows, FilterNote::Sent(wanted));
+                }
+            } else {
+                self.context.note_grid_filters(rows, FilterNote::Applied);
+            }
+            for input in sends.drain(..) {
+                self.context.queue_grid_input(rows, input);
+            }
+            grid.shown = selected;
+            self.context.put_grid(rows, grid);
+        }
+        // Frames until what was queued has been sent, and until the delay of
+        // typed filters is over.
+        if waiting || queued {
+            self.request_redraw();
+        }
+        self.set_control(Control::Widget(Box::new(GridWidget {
+            label: self.name_or(options.label, "glassmere-list-items"),
+            rows: model.len() + footer.len(),
+            columns: visible.len(),
+        })));
+    }
+}
+
+/// The end edge of each header that a pointer drags to resize its column, in
+/// logical pixels.
+const SIZER: f32 = 5.0;
+/// What one "Wider" or "Narrower" of the column menu changes.
+const WIDTH_STEP: f32 = 20.0;
+
+/// What the header, the filter row and the footer of one grid read.
+struct GridParts<'g, Msg> {
+    columns: &'g [crate::GridColumn],
+    state: &'g GridState,
+    plan: &'g ColumnPlan,
+    /// The columns shown, in the order they are shown.
+    visible: &'g [usize],
+    on: &'g Rc<dyn Fn(GridMsg) -> Msg>,
+    row_height: f32,
+}
+
+/// The header row: for each column a sort button that is also a drag source
+/// and a drop target for reordering, a resize handle, and a context menu.
+fn grid_header<Msg: 'static>(
+    ui: &mut Ui<'_, Msg>,
+    parts: &GridParts<'_, Msg>,
+    domain: &str,
+    rtl: bool,
+) {
+    let (columns, state, on, visible) = (parts.columns, parts.state, parts.on, parts.visible);
+    // Menu entries name physical directions; the start is on the right in a
+    // right-to-left grid.
+    let (toward_start, toward_end) = if rtl {
+        ("glassmere-grid-move-right", "glassmere-grid-move-left")
+    } else {
+        ("glassmere-grid-move-left", "glassmere-grid-move-right")
+    };
+    let (toward_start, toward_end) = (
+        ui.context.tr(toward_start, &[]),
+        ui.context.tr(toward_end, &[]),
+    );
+    let layout = Rc::new(state.columns.clone());
+    let visible_shared = Rc::new(visible.to_vec());
+    let domain = domain.to_owned();
+    spread(
+        ui,
+        "$header",
+        parts.row_height,
+        parts.plan,
+        &mut |ui, position, column, width| {
+            let descriptor = &columns[column];
+            let direction = state
+                .sort
+                .filter(|(selected, _)| *selected == column)
+                .map(|(_, direction)| direction);
+            let label = format!(
+                "{}{}",
+                descriptor.label,
+                match direction {
+                    Some(SortDirection::Ascending) => " ↑",
+                    Some(SortDirection::Descending) => " ↓",
+                    None => "",
+                }
+            );
+            let cell = Style {
+                width: Length::Px(width),
+                height: Length::Px(parts.row_height),
+                gap: 0.0,
+                ..Style::default()
+            };
+            let (actions, menu) = column_menu(
+                ui.context,
+                parts,
+                column,
+                position,
+                width,
+                (&toward_start, &toward_end),
+            );
+            let pick = column_pick(parts, &layout, &visible_shared, actions, column);
+            let domain = &domain;
+            ui.at(column.to_string())
+                .context_menu_with(&menu, cell.clone(), pick, |ui| {
+                    ui.row_at("$cell", cell.clone(), |ui| {
+                        // Unnamed, so pointer-only: the menu is the keyboard path.
+                        let payload = crate::DragPayload::Item {
+                            domain: domain.clone(),
+                            id: crate::ItemId(column as u64),
+                        };
+                        let grip = cell.clone().width(Length::Px(width - SIZER));
+                        // The drop's handler follows: it takes only this
+                        // grid's columns.
+                        let target = DropTargetBuilder::new("", crate::DropKind::Item);
+                        ui.at("$drop").drop_target(grip.clone(), target, |ui| {
+                            let source = DragSourceBuilder::new("", payload);
+                            ui.at("$drag").drag_source(grip, source, |ui| {
+                                let sort = Style {
+                                    padding: 6.0,
+                                    radius: 0.0,
+                                    ..Style::button()
+                                }
+                                .width(Length::Px(width - SIZER))
+                                .height(Length::Px(parts.row_height));
+                                ui.button_at("$sort", label, descriptor.sortable, sort);
+                                if descriptor.sortable {
+                                    let next = if direction == Some(SortDirection::Ascending) {
+                                        SortDirection::Descending
+                                    } else {
+                                        SortDirection::Ascending
+                                    };
+                                    ui.set_handler(crate::app::Handler::Message(on(
+                                        GridMsg::Sort(column, next),
+                                    )));
+                                }
+                                ui.set_control(Control::Widget(Box::new(GridCell {
+                                    row: 0,
+                                    column: position,
+                                    header: true,
+                                    sort: direction,
+                                })));
+                            });
+                        });
+                        header_edge(ui, parts, column, width, domain);
+                    });
+                });
+        },
+    );
+}
+
+/// What an entry of a column's menu does.
+#[derive(Clone, Copy)]
+enum ColumnAction {
+    MoveStart,
+    MoveEnd,
+    Wider,
+    Narrower,
+    Hide,
+    ShowAll,
+    Reset,
+    Freeze,
+    Unfreeze,
+}
+
+/// The entries of a column's menu, and what each does while it can be picked.
+/// The two labels are those of the entries that move the column.
+fn column_menu<Msg: 'static>(
+    context: &crate::Context,
+    parts: &GridParts<'_, Msg>,
+    column: usize,
+    position: usize,
+    width: f32,
+    (toward_start, toward_end): (&str, &str),
+) -> ([Option<ColumnAction>; 9], [crate::MenuItem; 9]) {
+    let (columns, state, visible) = (parts.columns, parts.state, parts.visible);
+    let count = columns.len();
+    let descriptor = &columns[column];
+    let text = |key: &str| context.tr(key, &[]);
+    let named = |key: &str| context.tr(key, &[("name", descriptor.label.as_str().into())]);
+    let item = |label: &str, enabled| crate::MenuItem {
+        enabled,
+        ..crate::MenuItem::new(label)
+    };
+    let entries = [
+        (ColumnAction::MoveStart, item(toward_start, position > 0)),
+        (
+            ColumnAction::MoveEnd,
+            item(toward_end, position + 1 < visible.len()),
+        ),
+        (
+            ColumnAction::Wider,
+            item(
+                &text("glassmere-grid-wider"),
+                width < crate::GridColumns::MAX_WIDTH,
+            ),
+        ),
+        (
+            ColumnAction::Narrower,
+            item(
+                &text("glassmere-grid-narrower"),
+                width > crate::GridColumns::MIN_WIDTH,
+            ),
+        ),
+        (
+            ColumnAction::Hide,
+            item(&named("glassmere-grid-hide"), visible.len() > 1),
+        ),
+        (
+            ColumnAction::ShowAll,
+            item(&text("glassmere-grid-show-all"), visible.len() < count),
+        ),
+        (
+            ColumnAction::Reset,
+            item(&text("glassmere-grid-reset"), true),
+        ),
+        (
+            ColumnAction::Freeze,
+            item(
+                &named("glassmere-grid-freeze"),
+                state.columns.frozen != position + 1,
+            ),
+        ),
+        (
+            ColumnAction::Unfreeze,
+            item(&text("glassmere-grid-unfreeze"), state.columns.frozen > 0),
+        ),
+    ];
+    (
+        entries
+            .each_ref()
+            .map(|(action, item)| item.enabled.then_some(*action)),
+        entries.map(|(_, item)| item),
+    )
+}
+
+/// The handler of a column's menu: what a pick sends to change the columns.
+fn column_pick<Msg: 'static>(
+    parts: &GridParts<'_, Msg>,
+    layout: &Rc<crate::GridColumns>,
+    visible_shared: &Rc<Vec<usize>>,
+    actions: [Option<ColumnAction>; 9],
+    column: usize,
+) -> crate::app::Handler<Msg> {
+    let count = parts.columns.len();
+    // A pick sends what it does to the columns.
+    let (on_pick, layout, visible_now) = (parts.on.clone(), layout.clone(), visible_shared.clone());
+    let default_width = parts.columns[column].width;
+    crate::app::Handler::Map(Box::new(move |update| {
+        let ControlUpdate::Choice(index) = update else {
+            return None;
+        };
+        let action = actions.get(index).copied().flatten()?;
+        let width = layout.width(column, default_width);
+        let message = match action {
+            ColumnAction::MoveStart | ColumnAction::MoveEnd => {
+                let mut next = (*layout).clone();
+                let start = matches!(action, ColumnAction::MoveStart);
+                next.shift(count, column, if start { -1 } else { 1 });
+                GridMsg::MoveColumn(next.order)
+            }
+            ColumnAction::Wider => GridMsg::ResizeColumn(column, width + WIDTH_STEP),
+            ColumnAction::Narrower => GridMsg::ResizeColumn(column, width - WIDTH_STEP),
+            ColumnAction::Hide => GridMsg::HideColumn(column),
+            ColumnAction::ShowAll => GridMsg::ShowAllColumns,
+            ColumnAction::Reset => GridMsg::ResetColumns,
+            ColumnAction::Freeze => {
+                let at = visible_now.iter().position(|other| *other == column);
+                GridMsg::FreezeColumns(at.map_or(0, |at| at + 1))
+            }
+            ColumnAction::Unfreeze => GridMsg::FreezeColumns(0),
+        };
+        Some(on_pick(message))
+    }))
+}
+
+/// The end of a column's header: where a dropped header lands, and the
+/// handle that resizes the column.
+fn header_edge<Msg: 'static>(
+    ui: &mut Ui<'_, Msg>,
+    parts: &GridParts<'_, Msg>,
+    column: usize,
+    width: f32,
+    domain: &str,
+) {
+    let (columns, state, on, visible) = (parts.columns, parts.state, parts.on, parts.visible);
+    let resize_label = ui.context.tr(
+        "glassmere-grid-resize",
+        &[("name", columns[column].label.as_str().into())],
+    );
+    let arranged = state.columns.arranged(columns.len());
+    let (drop_domain, visible_now, on_drop) = (domain.to_owned(), visible.to_vec(), on.clone());
+    ui.set_handler(crate::app::Handler::Map(Box::new(
+        move |update| match update {
+            ControlUpdate::Drop(crate::DragPayload::Item { domain: from, id })
+                if from == drop_domain =>
+            {
+                Some(on_drop(GridMsg::MoveColumn(moved_order(
+                    &arranged,
+                    &visible_now,
+                    id.0 as usize,
+                    column,
+                ))))
+            }
+            _ => None,
+        },
+    )));
+    ui.push(Element {
+        style: Style::default()
+            .width(Length::Px(SIZER))
+            .height(Length::Px(parts.row_height)),
+        enabled: ui.enabled,
+        control: Control::Sizer {
+            label: resize_label,
+            size: width,
+            min: crate::GridColumns::MIN_WIDTH,
+            max: crate::GridColumns::MAX_WIDTH,
+        },
+        ..Element::new(WidgetKey::Named("$size".into()), Kind::Divider)
+    });
+    let on_resize = on.clone();
+    ui.set_handler(crate::app::Handler::Map(Box::new(
+        move |update| match update {
+            ControlUpdate::Number(size) => {
+                Some(on_resize(GridMsg::ResizeColumn(column, size as f32)))
+            }
+            _ => None,
+        },
+    )));
+}
+
+/// The filter row under the header: a text field for each filterable column.
+/// Returns whether one of them was typed in since the last declaration.
+fn grid_filters<Msg: 'static>(ui: &mut Ui<'_, Msg>, parts: &GridParts<'_, Msg>) -> bool {
+    let mut typed = false;
+    spread(
+        ui,
+        "$filters",
+        parts.row_height,
+        parts.plan,
+        &mut |ui, _, column, width| {
+            let descriptor = &parts.columns[column];
+            let field = Style {
+                padding: 4.0,
+                radius: 0.0,
+                ..Style::button()
+            }
+            .width(Length::Px(width))
+            .height(Length::Px(parts.row_height));
+            if descriptor.filterable {
+                typed |= ui
+                    .context
+                    .child(
+                        ui.parent,
+                        &WidgetKey::Named(column.to_string()),
+                        Kind::TextInput,
+                    )
+                    .is_some_and(|id| ui.context.text_typed(id));
+                let mut shown = parts
+                    .state
+                    .filters
+                    .get(&column)
+                    .cloned()
+                    .unwrap_or_default();
+                ui.text_input_at(
+                    column.to_string(),
+                    ui.context.tr(
+                        "glassmere-grid-filter",
+                        &[("name", descriptor.label.as_str().into())],
+                    ),
+                    &mut shown,
+                    &ui.context.tr("glassmere-filter-placeholder", &[]),
+                    field,
+                    None,
+                );
+                let on_filter = parts.on.clone();
+                ui.set_handler(crate::app::Handler::Field {
+                    change: Some(Box::new(move |update| match update {
+                        ControlUpdate::Text(text) => {
+                            Some(on_filter(GridMsg::Filter { column, text }))
+                        }
+                        _ => None,
+                    })),
+                    submit: None,
+                });
+            } else {
+                ui.label_at(
+                    column.to_string(),
+                    "",
+                    field.background(glassmere_scene::Color::TRANSPARENT),
+                );
+            }
+        },
+    );
+    typed
+}
+
+/// The footer rows the model pins under the body, in the same columns.
+fn grid_footer<Msg: 'static>(
+    ui: &mut Ui<'_, Msg>,
+    parts: &GridParts<'_, Msg>,
+    footer: &[Vec<String>],
+    first_row: usize,
+    fill: glassmere_scene::Color,
+) {
+    // Pinned under the body, in the same columns.
+    ui.column_at("$footer", Style::default().gap(0.0), |ui| {
+        for (index, texts) in footer.iter().enumerate() {
+            spread(
+                ui,
+                &index.to_string(),
+                parts.row_height,
+                parts.plan,
+                &mut |ui, position, column, width| {
+                    let text = texts.get(column).cloned().unwrap_or_default();
+                    ui.label_at(
+                        column.to_string(),
+                        text,
+                        Style {
+                            width: Length::Px(width),
+                            height: Length::Px(parts.row_height),
+                            padding: 6.0,
+                            background: Some(fill),
+                            font_weight: Some(700),
+                            ..Style::default()
+                        },
+                    );
+                    ui.set_control(Control::Widget(Box::new(GridCell {
+                        row: first_row + index,
+                        column: position,
+                        header: false,
+                        sort: None,
+                    })));
+                },
+            );
+        }
+    });
+}
+
+/// The data grid, named by its label.
+#[derive(Clone, Debug, PartialEq)]
+struct GridWidget {
+    label: String,
+    /// Its rows, footer rows included and header rows not.
+    rows: usize,
+    /// The columns it shows.
+    columns: usize,
+}
+
+impl WidgetKind for GridWidget {
+    fn label(&self) -> Option<&str> {
+        Some(&self.label)
+    }
+
+    fn role(&self) -> Option<Role> {
+        Some(Role::Grid)
+    }
+
+    fn collection_info(&self) -> Option<CollectionInfo> {
+        Some(CollectionInfo {
+            item: None,
+            index: 0,
+            total: self.rows,
+            level: 0,
+            column: None,
+            columns: Some(self.columns),
+            sort: None,
+        })
+    }
+}
+
+/// A cell of the data grid, or a header, at its row in the model and its
+/// display position.
+#[derive(Clone, Debug, PartialEq)]
+struct GridCell {
+    row: usize,
+    column: usize,
+    header: bool,
+    sort: Option<SortDirection>,
+}
+
+impl WidgetKind for GridCell {
+    fn role(&self) -> Option<Role> {
+        Some(if self.header {
+            Role::ColumnHeader
+        } else {
+            Role::Cell
+        })
+    }
+
+    fn collection_info(&self) -> Option<CollectionInfo> {
+        Some(CollectionInfo {
+            item: None,
+            index: self.row,
+            total: 0,
+            level: 0,
+            column: Some(self.column),
+            columns: None,
+            sort: self.sort,
+        })
+    }
+}

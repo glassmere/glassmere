@@ -2,8 +2,9 @@
 //! pinch and rotate about the point between them, and a pinch on a trackpad
 //! or Ctrl with the wheel zooms about the pointer. The two sliders above the
 //! photo can be dragged at the same time, one finger each.
+use glassmere::UiWidgets;
 use glassmere::{
-    Align, App, AppOptions, Button, Color, Effects, GestureBuilder, GestureResponse, ImageFit,
+    Align, App, AppOptions, Button, Effects, GestureBuilder, GestureResponse, ImageFit,
     ImageOptions, Justify, Length, Size, Style, Transform, Ui, run,
 };
 
@@ -99,7 +100,7 @@ impl App for Gestures {
                 width: Length::Px(CANVAS.width),
                 height: Length::Px(CANVAS.height),
                 radius: 12.0,
-                background: Some(Color::rgb(24, 35, 49)),
+                background: Some(ui.theme().surface),
                 align_items: Align::Center,
                 justify_content: Justify::Center,
                 ..Style::default()

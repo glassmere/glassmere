@@ -3,13 +3,20 @@
 use super::*;
 
 impl Context {
+    /// Asks `target` to do `action`, the way assistive technology or a test
+    /// would. Returns whether the node took it: `false` for a node that is
+    /// gone or not attached to the tree, a disabled one, an action the node
+    /// has no meaning for, or one that changes nothing, such as scrolling
+    /// past the end. What the action does is what the matching pointer or
+    /// keyboard input does: `Activate` on a button queues its click, for
+    /// example, so the widget's message is sent in the next batch.
     pub fn action(&mut self, target: NodeId, action: Action) -> bool {
         // Parked content is not there to act on, whatever the host was told.
         if !self.attached(target) {
             return false;
         }
         let focus = matches!(action, Action::Focus);
-        let queued = self.queued.len();
+        let queued = self.dispatch.queued.len();
         let handled = self.handle_action(target, action);
         self.note_focus();
         // Focus only repaints unless the view observed it.
@@ -34,12 +41,12 @@ impl Context {
         };
         match action {
             Action::Focus if node.focusable() => {
-                if let Some(old) = self.focused {
+                if let Some(old) = self.focus.current {
                     self.invalidate_paint(old);
                 }
-                self.focused = Some(target);
+                self.focus.current = Some(target);
                 self.invalidate_paint(target);
-                self.keyboard_pressed = None;
+                self.input.keyboard_pressed = None;
                 self.scroll_into_view(target);
                 self.pending |= Dirty::PAINT | Dirty::ACCESSIBILITY;
                 true

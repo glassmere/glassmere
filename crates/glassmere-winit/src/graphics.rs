@@ -1,26 +1,56 @@
-use std::fmt;
+//! The graphics part of `AppOptions`: which backend to render with, how the
+//! device is set up, and the order in which backends are tried before the
+//! window falls back to the CPU renderer.
+use std::{
+    fmt,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 
-/// Automatic selection probes one platform-compatible backend at a time.
+/// Automatic selection probes one platform-compatible backend at a time. An
+/// explicit backend is the only one tried and overrides `WGPU_BACKEND`. When
+/// every backend tried fails to start, or there is none to try (the one asked
+/// for is not compiled in), the window prints what failed and falls back to
+/// the CPU renderer. `GLASSMERE_RENDERER=cpu` in the environment chooses the CPU
+/// renderer whatever the backend, upper or lower case. A window whose device is
+/// lost later makes a new one once, and falls back to the CPU renderer in the
+/// same way when it cannot.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum GraphicsBackend {
+    /// Try each backend compiled in for this platform, in the order Metal,
+    /// Direct3D 12, Vulkan, OpenGL, and use the first that starts.
+    /// `WGPU_BACKEND`, a comma-separated list of backends, if set, narrows the
+    /// ones tried. Falls back to the CPU renderer when none works.
     #[default]
     Auto,
+    /// Direct3D 12 only. Compiled in on Windows.
     Direct3D12,
+    /// Vulkan only.
     Vulkan,
+    /// Metal only. Compiled in on Apple platforms.
     Metal,
+    /// OpenGL only.
     OpenGl,
-    /// No graphics adapter: windows are painted by the CPU renderer. Slower,
-    /// and how an application runs at all where no driver works.
+    /// No graphics adapter: windows are painted by `CpuRenderer` and handed
+    /// to the window system through softbuffer. This is also where the other
+    /// variants end up when they find no backend that starts.
     Cpu,
 }
 
+/// How wgpu is hinted to allocate device memory. Each variant is a wgpu
+/// `MemoryHints` value, which a backend may ignore.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum GpuMemoryPolicy {
-    /// Small allocation blocks for UI workloads; larger resources still get
-    /// dedicated allocations. Backend/driver support for this hint varies.
+    /// `MemoryHints::Manual`, with memory blocks of 4 to 16 MiB for
+    /// sub-allocated resources.
     #[default]
     Compact,
-    /// wgpu's general-purpose memory-saving preset.
+    /// `MemoryHints::MemoryUsage`, which favours memory usage over
+    /// performance.
     Balanced,
 }
 
@@ -35,16 +65,92 @@ impl GpuMemoryPolicy {
     }
 }
 
+/// Which adapter the host asks for when the machine has more than one, such as
+/// an integrated and a discrete GPU. The adapter must be able to present to the
+/// window, and a backend may ignore the preference.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum GpuPowerPreference {
+    /// The adapter that draws least power, usually the integrated one.
+    #[default]
+    LowPower,
+    /// The fastest adapter, usually the discrete one.
+    HighPerformance,
+}
+
+impl GpuPowerPreference {
+    pub(crate) fn preference(self) -> wgpu::PowerPreference {
+        match self {
+            Self::LowPower => wgpu::PowerPreference::LowPower,
+            Self::HighPerformance => wgpu::PowerPreference::HighPerformance,
+        }
+    }
+}
+
+/// When a finished frame reaches the screen. A mode the surface does not offer
+/// is replaced by `Fifo`, which every surface has.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum GpuPresentMode {
+    /// A queue of frames, one shown at each refresh of the display (vertical
+    /// sync): no tearing, and a frame waits for its turn.
+    #[default]
+    Fifo,
+    /// A frame replaces the one waiting for the next refresh, so the display
+    /// shows the newest one without tearing.
+    Mailbox,
+    /// A frame is shown at once, which can tear.
+    Immediate,
+}
+
+impl GpuPresentMode {
+    fn mode(self) -> wgpu::PresentMode {
+        match self {
+            Self::Fifo => wgpu::PresentMode::Fifo,
+            Self::Mailbox => wgpu::PresentMode::Mailbox,
+            Self::Immediate => wgpu::PresentMode::Immediate,
+        }
+    }
+
+    /// The mode if the surface offers it, else `Fifo`.
+    pub(crate) fn among(self, offered: &[wgpu::PresentMode]) -> wgpu::PresentMode {
+        offered_or_fifo(self.mode(), offered)
+    }
+}
+
+/// `mode` if the surface offers it, else `Fifo`, which every surface has. A new
+/// window takes the first window's mode through this, as its surface can differ.
+pub(crate) fn offered_or_fifo(
+    mode: wgpu::PresentMode,
+    offered: &[wgpu::PresentMode],
+) -> wgpu::PresentMode {
+    if offered.contains(&mode) {
+        mode
+    } else {
+        wgpu::PresentMode::Fifo
+    }
+}
+
+/// Which graphics backend the desktop host renders with and how it sets up the
+/// device and the surface, part of `AppOptions`. The defaults are in the `Default`
+/// impl.
 #[derive(Clone, Debug)]
 pub struct GraphicsOptions {
-    /// Explicit choices override WGPU_BACKEND and do not fall back to another API.
+    /// Explicit choices override `WGPU_BACKEND` and do not try another graphics
+    /// API; see `GraphicsBackend` for what happens when it cannot start.
     pub backend: GraphicsBackend,
     /// Live non-sampler bindings, not widget count. This controls an up-front
     /// descriptor heap on Direct3D 12. Raise it for applications with many images.
     pub max_resource_bindings: u32,
-    /// One refresh favors low-latency, event-driven UI over frame throughput.
+    /// The surface's `desired_maximum_frame_latency`: 1 by default, and a 0 is
+    /// raised to 1.
     pub maximum_frame_latency: u32,
+    /// How the device allocates memory; see `GpuMemoryPolicy`.
     pub memory_policy: GpuMemoryPolicy,
+    /// Which adapter to ask for; see `GpuPowerPreference`.
+    pub power_preference: GpuPowerPreference,
+    /// When a frame is shown; see `GpuPresentMode`.
+    pub present_mode: GpuPresentMode,
 }
 
 impl Default for GraphicsOptions {
@@ -54,11 +160,16 @@ impl Default for GraphicsOptions {
             max_resource_bindings: 4096,
             maximum_frame_latency: 1,
             memory_policy: GpuMemoryPolicy::Compact,
+            power_preference: GpuPowerPreference::LowPower,
+            present_mode: GpuPresentMode::Fifo,
         }
     }
 }
 
 impl GraphicsOptions {
+    /// The backends to try, in order: those asked for (by the option, or by
+    /// `environment`, the value of `WGPU_BACKEND`, when the option is `Auto`)
+    /// that are also in `compiled`.
     pub(crate) fn candidates(
         &self,
         compiled: wgpu::Backends,
@@ -66,7 +177,7 @@ impl GraphicsOptions {
     ) -> Vec<wgpu::Backends> {
         use wgpu::Backends as B;
         let requested = match self.backend {
-            GraphicsBackend::Auto => environment.map(B::from_comma_list).unwrap_or_else(B::all),
+            GraphicsBackend::Auto => environment.map_or_else(B::all, B::from_comma_list),
             GraphicsBackend::Direct3D12 => B::DX12,
             GraphicsBackend::Vulkan => B::VULKAN,
             GraphicsBackend::Metal => B::METAL,
@@ -79,19 +190,123 @@ impl GraphicsOptions {
             .collect()
     }
 
-    /// Whether windows should be painted without a graphics adapter. The
-    /// environment variable is there to try the fallback on a working machine.
+    /// Whether windows should be painted without a graphics adapter: the CPU
+    /// backend was chosen, or `environment`, the value of `GLASSMERE_RENDERER`,
+    /// is `cpu` in any case. The variable is there to try the fallback on a
+    /// working machine.
     pub(crate) fn wants_cpu(&self, environment: Option<&str>) -> bool {
         self.backend == GraphicsBackend::Cpu
             || environment.is_some_and(|value| value.eq_ignore_ascii_case("cpu"))
     }
 
-    pub(crate) fn limits(&self) -> wgpu::Limits {
+    /// The limits to ask the device for, given what `adapter` offers. The
+    /// largest texture is asked for up to `MAX_TEXTURE_SIDE`, since wgpu's
+    /// default of 8192 is below a window across three 4K screens.
+    pub(crate) fn limits(&self, adapter: &wgpu::Limits) -> wgpu::Limits {
         wgpu::Limits {
             max_non_sampler_bindings: self.max_resource_bindings,
+            max_texture_dimension_2d: adapter.max_texture_dimension_2d.min(MAX_TEXTURE_SIDE),
             ..Default::default()
         }
     }
+}
+
+/// The largest texture side the device is asked for: what Direct3D 12 allows,
+/// and what most adapters offer.
+const MAX_TEXTURE_SIDE: u32 = 16_384;
+
+/// The size to give a window's surface: the window's, but at least a pixel and
+/// at most `limit`, the largest side of a texture the device can make
+/// (`max_texture_dimension_2d`). Past that wgpu panics, and a window spanning
+/// several screens, or one at a high scale factor, can get there.
+pub(crate) fn surface_extent(window: [u32; 2], limit: u32) -> [u32; 2] {
+    window.map(|side| side.clamp(1, limit.max(1)))
+}
+
+/// What a window does when its graphics device or surface is lost.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Recovery {
+    /// Make a new device and surface; the window falls back to the CPU
+    /// renderer, as at start, when that fails.
+    Recreate,
+    /// Go straight to the CPU renderer.
+    Cpu,
+}
+
+/// How many times in a row a surface is reconfigured when it is found out of
+/// date, before it is taken for lost.
+const RECONFIGURATIONS: u8 = 3;
+
+/// Keeps a window from recreating its graphics in a loop: a loss is answered
+/// with a new device, and one that follows before a frame has been shown is
+/// answered with the CPU renderer. A surface that stays out of date through
+/// `RECONFIGURATIONS` reconfigurations without a frame is a loss too.
+#[derive(Default)]
+pub(crate) struct LossLadder {
+    recreated: bool,
+    reconfigured: u8,
+}
+
+impl LossLadder {
+    pub(crate) fn lost(&mut self) -> Recovery {
+        self.reconfigured = 0;
+        if std::mem::replace(&mut self.recreated, true) {
+            Recovery::Cpu
+        } else {
+            Recovery::Recreate
+        }
+    }
+
+    /// The surface is out of date. True when reconfiguring it has not helped
+    /// and it is to be taken for lost.
+    pub(crate) fn outdated(&mut self) -> bool {
+        self.reconfigured += 1;
+        self.reconfigured > RECONFIGURATIONS
+    }
+
+    /// A frame reached the screen on a device that is still there.
+    pub(crate) fn presented(&mut self) {
+        *self = Self::default();
+    }
+}
+
+/// A flag that goes up when `device` is lost or out of memory, which only a
+/// new device cures. `wake` is called then, so that the windows see it without
+/// waiting for input. Other errors that wgpu cannot hand back (it panics on
+/// them unless told otherwise) are reported, the first through `report` and
+/// the rest as `tracing` events, and the frame goes on.
+pub(crate) fn watch(
+    device: &wgpu::Device,
+    wake: impl Fn() + Send + Sync + 'static,
+) -> Arc<AtomicBool> {
+    let gone = Arc::new(AtomicBool::new(false));
+    let wake = Arc::new(wake);
+    let (flag, call) = (gone.clone(), wake.clone());
+    device.set_device_lost_callback(move |reason, message| {
+        flag.store(true, Ordering::Release);
+        // Dropping a device, as closing a window or recovering one does, is
+        // reported as `Destroyed` and is no news.
+        if reason != wgpu::DeviceLostReason::Destroyed {
+            crate::report(format_args!(
+                "glassmere: the graphics device was lost ({reason:?}): {message}"
+            ));
+            call();
+        }
+    });
+    let flag = gone.clone();
+    let reported = AtomicBool::new(false);
+    device.on_uncaptured_error(Arc::new(move |error: wgpu::Error| {
+        if matches!(error, wgpu::Error::OutOfMemory { .. }) {
+            flag.store(true, Ordering::Release);
+            wake();
+        }
+        if reported.swap(true, Ordering::Relaxed) {
+            tracing::error!(%error, "graphics error");
+        } else {
+            crate::report(format_args!("glassmere: graphics error: {error}"));
+        }
+    }));
+    gone
 }
 
 pub(crate) async fn first_available<T, E: fmt::Display, F, Fut>(
@@ -153,6 +368,156 @@ mod tests {
         let auto = GraphicsOptions::default();
         assert!(!auto.wants_cpu(None) && !auto.wants_cpu(Some("vulkan")));
         assert!(auto.wants_cpu(Some("CPU")));
+    }
+
+    #[test]
+    fn the_defaults_ask_for_the_adapter_and_the_presentation_the_host_always_used() {
+        let options = GraphicsOptions::default();
+        assert_eq!(
+            options.power_preference.preference(),
+            wgpu::PowerPreference::LowPower
+        );
+        assert_eq!(options.present_mode.mode(), wgpu::PresentMode::Fifo);
+        let chosen = GraphicsOptions {
+            power_preference: GpuPowerPreference::HighPerformance,
+            present_mode: GpuPresentMode::Mailbox,
+            ..Default::default()
+        };
+        assert_eq!(
+            chosen.power_preference.preference(),
+            wgpu::PowerPreference::HighPerformance
+        );
+        assert_eq!(chosen.present_mode.mode(), wgpu::PresentMode::Mailbox);
+        assert_eq!(
+            GpuPresentMode::Immediate.mode(),
+            wgpu::PresentMode::Immediate
+        );
+        // A mode the surface lacks gives way to the one every surface has.
+        let offered = [wgpu::PresentMode::Fifo, wgpu::PresentMode::Mailbox];
+        assert_eq!(
+            GpuPresentMode::Mailbox.among(&offered),
+            wgpu::PresentMode::Mailbox
+        );
+        assert_eq!(
+            GpuPresentMode::Immediate.among(&offered),
+            wgpu::PresentMode::Fifo
+        );
+        // A window opened later checks the first window's mode the same way.
+        assert_eq!(
+            offered_or_fifo(wgpu::PresentMode::Mailbox, &[wgpu::PresentMode::Fifo]),
+            wgpu::PresentMode::Fifo
+        );
+    }
+
+    #[test]
+    fn the_largest_texture_asked_for_is_the_adapters_up_to_a_cap() {
+        let adapter = |side| wgpu::Limits {
+            max_texture_dimension_2d: side,
+            ..Default::default()
+        };
+        let options = GraphicsOptions::default();
+        assert_eq!(
+            options.limits(&adapter(32_768)).max_texture_dimension_2d,
+            16_384
+        );
+        assert_eq!(
+            options.limits(&adapter(16_384)).max_texture_dimension_2d,
+            16_384
+        );
+        // An adapter below wgpu's default is not asked for more than it has.
+        assert_eq!(
+            options.limits(&adapter(4_096)).max_texture_dimension_2d,
+            4_096
+        );
+        assert_eq!(
+            options.limits(&adapter(4_096)).max_non_sampler_bindings,
+            4096
+        );
+    }
+
+    #[test]
+    fn a_surface_is_never_empty_and_never_past_what_the_device_can_hold() {
+        assert_eq!(surface_extent([800, 600], 8192), [800, 600]);
+        assert_eq!(surface_extent([8192, 8192], 8192), [8192, 8192]);
+        // Three 4K screens side by side, and a tall one: each side on its own.
+        assert_eq!(surface_extent([11_520, 2_160], 8192), [8192, 2_160]);
+        assert_eq!(surface_extent([3_000, 20_000], 8192), [3_000, 8192]);
+        assert_eq!(surface_extent([0, 5], 8192), [1, 5]);
+        // A limit of zero would panic `clamp`.
+        assert_eq!(surface_extent([0, 9], 0), [1, 1]);
+    }
+
+    #[test]
+    fn a_lost_gpu_is_recreated_once_and_then_the_cpu_takes_over() {
+        let mut ladder = LossLadder::default();
+        assert_eq!(ladder.lost(), Recovery::Recreate);
+        // The new graphics were lost before a frame was shown: no loop.
+        assert_eq!(ladder.lost(), Recovery::Cpu);
+        assert_eq!(ladder.lost(), Recovery::Cpu);
+    }
+
+    #[test]
+    fn a_surface_that_stays_out_of_date_is_lost_and_a_frame_clears_the_count() {
+        let mut ladder = LossLadder::default();
+        for _ in 0..RECONFIGURATIONS {
+            assert!(!ladder.outdated());
+        }
+        assert!(ladder.outdated());
+        // A resize that was answered by a frame is not counted against the next.
+        ladder.presented();
+        assert!(!ladder.outdated());
+        // The new graphics start with their own allowance.
+        for _ in 0..RECONFIGURATIONS {
+            ladder.outdated();
+        }
+        assert_eq!(ladder.lost(), Recovery::Recreate);
+        assert!(!ladder.outdated());
+    }
+
+    #[test]
+    fn a_frame_shown_after_a_recreation_makes_the_next_loss_recoverable_again() {
+        let mut ladder = LossLadder::default();
+        // A frame shown without a loss changes nothing.
+        ladder.presented();
+        assert_eq!(ladder.lost(), Recovery::Recreate);
+        ladder.presented();
+        assert_eq!(ladder.lost(), Recovery::Recreate);
+        assert_eq!(ladder.lost(), Recovery::Cpu);
+    }
+
+    /// Requires a graphics adapter. Run explicitly on a machine with graphics
+    /// drivers, and not without the filter: the other ignored test of this
+    /// crate writes to the clipboard. `cargo test -p glassmere-winit --lib
+    /// graphics:: -- --ignored`
+    #[test]
+    #[ignore = "requires a graphics adapter"]
+    fn a_device_that_is_gone_raises_the_flag_and_other_errors_do_not_panic() {
+        pollster::block_on(async {
+            let instance = wgpu::Instance::new(
+                wgpu::InstanceDescriptor::new_without_display_handle_from_env(),
+            );
+            let adapter = instance
+                .request_adapter(&wgpu::RequestAdapterOptions::default())
+                .await
+                .expect("graphics adapter");
+            let (device, _queue) = adapter
+                .request_device(&wgpu::DeviceDescriptor::default())
+                .await
+                .unwrap();
+            let lost = watch(&device, || {});
+            // Without the handler wgpu panics on this.
+            drop(device.create_buffer(&wgpu::BufferDescriptor {
+                label: None,
+                size: 4,
+                usage: wgpu::BufferUsages::empty(),
+                mapped_at_creation: false,
+            }));
+            device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+            assert!(!lost.load(Ordering::Acquire));
+            device.destroy();
+            device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+            assert!(lost.load(Ordering::Acquire));
+        });
     }
 
     #[test]

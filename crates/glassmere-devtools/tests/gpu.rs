@@ -11,7 +11,7 @@ const TARGET: Size = Size::new(400.0, 300.0);
 fn declare(context: &mut Context, recorder: &mut Recorder) {
     let stats = context.run(TARGET, &mut MonospaceMeasurer, |ui| {
         ui.keyed("page", |ui| {
-            ui.column(Style::default(), |ui| ui.label("content"))
+            ui.column(Style::default(), |ui| ui.label("content"));
         });
     });
     recorder.frame(

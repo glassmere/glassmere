@@ -3,13 +3,19 @@ use crate::ast::{Component, Element, Node, PropertyKind};
 use crate::eval::Scope;
 use crate::{Markup, MarkupEvent, ShowOptions, Value};
 use glassmere_core::{
-    Button, Collapsible, ComboBox, ImageFit, ImageOptions, Label, Link, NumberOptions, Progress,
-    Shadow, Spinner, Style, Switch, Tab, TextInput, Ui,
+    Button, ComboBox, ImageFit, ImageOptions, Label, Length, Link, NumberOptions, Shadow, Style,
+    Tab, TextInput, Ui,
 };
+use glassmere_widgets::{Checkbox, Collapsible, Progress, Radio, Spinner, Switch, UiWidgets};
 use std::rc::Rc;
 
 /// How deep components may use each other before one is taken to use itself.
 const DEPTH: usize = 32;
+
+/// How many elements, conditions and loops one show visits before it stops.
+/// Depth alone does not bound the work: a component that uses itself twice
+/// would expand 2^32 times before its depth ran out.
+pub(crate) const BUDGET: usize = 100_000;
 
 pub(crate) struct Shower<'m, M> {
     pub markup: &'m Markup,
@@ -17,26 +23,102 @@ pub(crate) struct Shower<'m, M> {
     pub on: Rc<dyn Fn(MarkupEvent) -> M>,
     pub options: &'m ShowOptions,
     pub depth: usize,
+    /// What is left of `BUDGET`.
+    pub budget: usize,
 }
 
-/// The key of the node an element becomes. [`Markup::pick`] reads the
-/// element's number back out of it.
-fn key(prefix: &str, id: usize) -> String {
-    format!("{prefix}gm{id}")
+/// Where in its parent's children the elements being shown sit.
+///
+/// A loop adds the position of the item to `full`, so that an element without
+/// `key` is told apart by it. `stable` leaves the position out, and is what an
+/// element with `key` is scoped by: the name of the key says which item it is.
+pub(crate) struct Path {
+    full: String,
+    stable: String,
+}
+
+impl Path {
+    /// The top level of one `show`: `scope` is the place that called it.
+    pub fn top(scope: String) -> Self {
+        Self {
+            stable: scope.clone(),
+            full: scope,
+        }
+    }
+
+    fn within(&self, full: String, stable: String) -> Self {
+        Self {
+            full: format!("{}{full}", self.full),
+            stable: format!("{}{stable}", self.stable),
+        }
+    }
+
+    /// The same part of the key for both: a condition's branch, or a component.
+    fn both(&self, piece: &str) -> Self {
+        self.within(piece.to_owned(), piece.to_owned())
+    }
+}
+
+/// The key of the node an element becomes: the path, the element's `key` if
+/// it has one, and the element's number, which comes last so that
+/// [`Markup::pick`] can read it back out of the end of the key.
+fn key(prefix: &str, id: usize, name: Option<&str>) -> String {
+    match name {
+        Some(name) => format!("{prefix}{name}~gm{id}"),
+        None => format!("{prefix}gm{id}"),
+    }
+}
+
+/// Declares `content` as the widget itself when the element has no style,
+/// and otherwise inside a container that carries the style, for the widgets
+/// whose own API takes none. The container takes the key the widget would have.
+fn boxed<M: 'static>(
+    ui: &mut Ui<'_, M>,
+    style: Option<Style>,
+    content: impl FnOnce(&mut Ui<'_, M>),
+) {
+    match style {
+        None => content(ui),
+        Some(style) => ui.container(style, |ui| ui.keyed("widget", content)),
+    }
+}
+
+/// Declares a spinner.
+fn declare_spinner<M: 'static>(ui: &mut Ui<'_, M>, style: Option<Style>, text: String) {
+    let mut spinner = Spinner::new(text);
+    if let Some(mut style) = style {
+        // The spinner's own style is 24 square, and a size left
+        // to the layout would be none.
+        for side in [&mut style.width, &mut style.height] {
+            if matches!(side, Length::Auto) {
+                *side = Length::Px(24.0);
+            }
+        }
+        spinner = spinner.style(style);
+    }
+    ui.spinner(spinner);
 }
 
 impl<M: 'static> Shower<'_, M> {
-    /// `prefix` keeps the keys of siblings apart where a loop, a condition or
+    /// `path` keeps the keys of siblings apart where a loop, a condition or
     /// a component puts the same elements into one parent more than once.
-    pub fn nodes(&mut self, ui: &mut Ui<'_, M>, nodes: &[Node], prefix: &str) {
+    pub fn nodes(&mut self, ui: &mut Ui<'_, M>, nodes: &[Node], path: &Path) {
         for node in nodes {
+            if self.budget == 0 {
+                ui.style_warning(format!(
+                    "markup stopped after {BUDGET} elements, conditions and loops; \
+                     does a component use itself twice?"
+                ));
+                return;
+            }
+            self.budget -= 1;
             match node {
-                Node::Element(element) => self.element(ui, element, prefix),
+                Node::Element(element) => self.element(ui, element, path),
                 Node::If(node) => {
                     if self.scope.eval(&node.test).truthy() {
-                        self.nodes(ui, &node.then, &format!("{prefix}{}t/", node.id));
+                        self.nodes(ui, &node.then, &path.both(&format!("{}t/", node.id)));
                     } else {
-                        self.nodes(ui, &node.otherwise, &format!("{prefix}{}e/", node.id));
+                        self.nodes(ui, &node.otherwise, &path.both(&format!("{}e/", node.id)));
                     }
                 }
                 Node::For(node) => {
@@ -47,7 +129,9 @@ impl<M: 'static> Shower<'_, M> {
                         if let Some(name) = &node.index {
                             self.scope.locals.push((name.clone(), index.into()));
                         }
-                        self.nodes(ui, &node.body, &format!("{prefix}{}[{index}]/", node.id));
+                        let inner =
+                            path.within(format!("{}[{index}]/", node.id), format!("{}/", node.id));
+                        self.nodes(ui, &node.body, &inner);
                         self.scope.locals.truncate(locals);
                     }
                 }
@@ -102,7 +186,7 @@ impl<M: 'static> Shower<'_, M> {
         for property in &element.properties {
             match &property.kind {
                 PropertyKind::Event { name: sent, args } if property.name == name => {
-                    event.name = sent.clone();
+                    event.name.clone_from(sent);
                     event.args = args.iter().map(|arg| self.scope.eval(arg)).collect();
                 }
                 PropertyKind::Bind(path) if bound => event.bind = Some(path.join(".")),
@@ -130,6 +214,10 @@ impl<M: 'static> Shower<'_, M> {
                 let mut style = ui.class(class);
                 for property in &element.properties {
                     if matches!(property.kind, PropertyKind::Style) {
+                        #[expect(
+                            clippy::let_underscore_must_use,
+                            reason = "fixed properties were checked when the file was parsed"
+                        )]
                         let _ = style.set_property(&property.name, &property.value);
                     }
                 }
@@ -138,8 +226,13 @@ impl<M: 'static> Shower<'_, M> {
             None => (*element.fixed).clone(),
         };
         for property in &element.properties {
-            if let PropertyKind::DynamicStyle(pieces) = &property.kind {
-                let _ = style.set_property(&property.name, &self.scope.text(pieces));
+            if let PropertyKind::DynamicStyle(pieces) = &property.kind
+                && let Err(message) = style.set_property(&property.name, &self.scope.text(pieces))
+            {
+                ui.style_warning(format!(
+                    "markup line {}: `{}`: {message}",
+                    property.line, property.name
+                ));
             }
         }
         if selected {
@@ -152,10 +245,12 @@ impl<M: 'static> Shower<'_, M> {
         Some(style)
     }
 
-    fn element(&mut self, ui: &mut Ui<'_, M>, element: &Element, prefix: &str) {
+    fn element(&mut self, ui: &mut Ui<'_, M>, element: &Element, path: &Path) {
+        // With `key`, the name says which item this is, so the position of
+        // the item among those of its loop is left out.
         let key = match self.value(element, "key") {
-            Some(name) => format!("{}:{name}", key(prefix, element.id)),
-            None => key(prefix, element.id),
+            Some(name) => key(&path.stable, element.id, Some(&name.to_string())),
+            None => key(&path.full, element.id, None),
         };
         if let Some(component) = self.markup.components.get(&element.kind) {
             self.component(ui, element, component, &key);
@@ -181,6 +276,11 @@ impl<M: 'static> Shower<'_, M> {
         key: &str,
     ) {
         if self.depth >= DEPTH {
+            ui.style_warning(format!(
+                "component `{}` is used more than {DEPTH} levels deep and was left out; \
+                 does it use itself?",
+                element.kind
+            ));
             return;
         }
         let locals = component
@@ -200,7 +300,7 @@ impl<M: 'static> Shower<'_, M> {
             .collect();
         let outer = std::mem::replace(&mut self.scope.locals, locals);
         self.depth += 1;
-        self.nodes(ui, &component.body, &format!("{key}/"));
+        self.nodes(ui, &component.body, &Path::top(format!("{key}/")));
         self.depth -= 1;
         self.scope.locals = outer;
     }
@@ -210,19 +310,19 @@ impl<M: 'static> Shower<'_, M> {
         let text = self.text(element);
         match element.kind.as_str() {
             "column" => ui.column(style.unwrap_or_default(), |ui| {
-                self.nodes(ui, &element.children, "");
+                self.nodes(ui, &element.children, &Path::top(String::new()));
             }),
             "row" => ui.row(style.unwrap_or_default(), |ui| {
-                self.nodes(ui, &element.children, "");
+                self.nodes(ui, &element.children, &Path::top(String::new()));
             }),
             "box" => ui.container(style.unwrap_or_default(), |ui| {
-                self.nodes(ui, &element.children, "");
+                self.nodes(ui, &element.children, &Path::top(String::new()));
             }),
             "grid" => ui.grid(style.unwrap_or_default(), |ui| {
-                self.nodes(ui, &element.children, "");
+                self.nodes(ui, &element.children, &Path::top(String::new()));
             }),
             "scroll" => ui.scroll(style.unwrap_or_default(), |ui| {
-                self.nodes(ui, &element.children, "");
+                self.nodes(ui, &element.children, &Path::top(String::new()));
             }),
             "spacer" => {
                 let mut style = style.unwrap_or_default();
@@ -263,7 +363,11 @@ impl<M: 'static> Shower<'_, M> {
             "checkbox" => {
                 let send = self.handler(element, "on-toggle", true);
                 let checked = self.current(element, "checked").truthy();
-                ui.checkbox(text, checked, move |checked| send(checked.into()));
+                let mut checkbox = Checkbox::new(text);
+                if let Some(style) = style {
+                    checkbox = checkbox.style(style);
+                }
+                ui.checkbox_with(checkbox, checked, move |checked| send(checked.into()));
             }
             "switch" => {
                 let send = self.handler(element, "on-toggle", true);
@@ -274,80 +378,10 @@ impl<M: 'static> Shower<'_, M> {
                 let on = self.current(element, "checked").truthy();
                 ui.switch(switch, on, move |on| send(on.into()));
             }
-            "radio" => {
-                let send = self.handler(element, "on-select", true);
-                let option = self.number(element, "option").unwrap_or(0.0) as usize;
-                let selected = self
-                    .current(element, "selected")
-                    .number()
-                    .map_or(usize::MAX, |selected| selected as usize);
-                ui.radio(text, selected, option, move |option| send(option.into()));
-            }
-            "slider" => {
-                let send = self.handler(element, "on-change", true);
-                let minimum = self.number(element, "min").unwrap_or(0.0);
-                let maximum = self.number(element, "max").unwrap_or(100.0).max(minimum);
-                let step = self.number(element, "step").unwrap_or(1.0);
-                let value = self.current(element, "value").number().unwrap_or(minimum);
-                ui.slider(
-                    text,
-                    value.clamp(minimum, maximum),
-                    minimum..=maximum,
-                    step,
-                    move |value| send(value.into()),
-                );
-            }
-            "input" => {
-                let send = self.handler(element, "on-change", true);
-                let value = self.current(element, "value").to_string();
-                let mut input = TextInput::new(text);
-                if let Some(placeholder) = self.value(element, "placeholder") {
-                    input = input.placeholder(placeholder.to_string());
-                }
-                if self
-                    .value(element, "password")
-                    .is_some_and(|value| value.truthy())
-                {
-                    input = input.password();
-                }
-                if element
-                    .properties
-                    .iter()
-                    .any(|property| property.name == "on-submit")
-                {
-                    input = input.on_submit(self.handler(element, "on-submit", false)(
-                        value.as_str().into(),
-                    ));
-                }
-                if let Some(style) = style {
-                    input = input.style(style);
-                }
-                ui.text_input(input, &value, move |text| send(text.into()));
-            }
-            "number" => {
-                let send = self.handler(element, "on-change", true);
-                let mut options = NumberOptions::default();
-                if let Some(minimum) = self.number(element, "min") {
-                    options.min = minimum;
-                }
-                if let Some(maximum) = self.number(element, "max") {
-                    options.max = maximum;
-                }
-                if let Some(step) = self.number(element, "step") {
-                    options = options.step(step);
-                }
-                if let Some(decimals) = self.number(element, "decimals") {
-                    options = options.decimals(decimals as usize);
-                }
-                if let Some(suffix) = self.value(element, "suffix") {
-                    options = options.suffix(suffix.to_string());
-                }
-                if let Some(style) = style {
-                    options = options.style(style);
-                }
-                let value = self.current(element, "value").number().unwrap_or(0.0);
-                ui.number_input(text, value, options, move |value| send(value.into()));
-            }
+            "radio" => self.declare_radio(ui, element, style, text),
+            "slider" => self.declare_slider(ui, element, style, text),
+            "input" => self.declare_input(ui, element, style, text),
+            "number" => self.declare_number(ui, element, style, text),
             "progress" => {
                 let mut progress = Progress::new(text);
                 if let Some(style) = style {
@@ -355,87 +389,281 @@ impl<M: 'static> Shower<'_, M> {
                 }
                 ui.progress(progress, self.number(element, "value"));
             }
-            "spinner" => ui.spinner(Spinner::new(text)),
-            "combo" => {
-                let send = self.handler(element, "on-choose", true);
-                let items: Vec<String> = self
-                    .value(element, "items")
-                    .unwrap_or_default()
-                    .list()
-                    .iter()
-                    .map(Value::to_string)
-                    .collect();
-                let items: Vec<&str> = items.iter().map(String::as_str).collect();
-                let selected = self.current(element, "selected").number().unwrap_or(0.0) as usize;
-                let mut combo = ComboBox::new(text);
-                if let Some(style) = style {
-                    combo = combo.style(style);
-                }
-                ui.combo_box(combo, selected, &items, move |index| send(index.into()));
-            }
-            "image" => {
-                let source = self.value(element, "src").unwrap_or_default().to_string();
-                let path = match &self.options.base_dir {
-                    Some(base) => base.join(&source),
-                    None => source.into(),
-                };
-                let fit = match self
-                    .value(element, "fit")
-                    .unwrap_or_default()
-                    .to_string()
-                    .as_str()
-                {
-                    "cover" => ImageFit::Cover,
-                    "fill" => ImageFit::Fill,
-                    "none" => ImageFit::None,
-                    _ => ImageFit::Contain,
-                };
-                let options = ImageOptions::new(text)
-                    .fit(fit)
-                    .style(style.unwrap_or_default());
-                ui.image_file(path, options);
-            }
-            "tabs" => {
-                let send = self.handler(element, "on-select", true);
-                let pages: Vec<&Element> = element
-                    .children
-                    .iter()
-                    .filter_map(|child| match child {
-                        Node::Element(page) => Some(page),
-                        _ => None,
-                    })
-                    .collect();
-                let tabs: Vec<Tab> = pages.iter().map(|page| Tab::new(self.text(page))).collect();
-                let selected = self.current(element, "selected").number().unwrap_or(0.0) as usize;
-                ui.tabs(
-                    selected.min(tabs.len().saturating_sub(1)),
-                    &tabs,
-                    move |index| send(index.into()),
-                    |ui, index| {
-                        if let Some(page) = pages.get(index) {
-                            self.nodes(ui, &page.children, "");
+            "spinner" => declare_spinner(ui, style, text),
+            "combo" => self.declare_combo(ui, element, style, text),
+            "image" => self.declare_image(ui, element, style, text),
+            "tabs" => self.declare_tabs(ui, element, style),
+            "collapsible" => self.declare_collapsible(ui, element, style, text),
+            // The parser reads the names in `KINDS`, and a `tab` is shown by its `tabs`;
+            // a test shows every kind, so a kind without an arm is found there.
+            kind => ui.style_warning(format!(
+                "`{kind}` is not shown: this is a bug in glassmere-markup"
+            )),
+        }
+    }
+
+    /// Declares a radio button.
+    fn declare_radio(
+        &mut self,
+        ui: &mut Ui<'_, M>,
+        element: &Element,
+        style: Option<Style>,
+        text: String,
+    ) {
+        let send = self.handler(element, "on-select", true);
+        let option = self.number(element, "option").unwrap_or(0.0) as usize;
+        let selected = self
+            .current(element, "selected")
+            .number()
+            .map_or(usize::MAX, |selected| selected as usize);
+        let mut radio = Radio::new(text);
+        if let Some(style) = style {
+            radio = radio.style(style);
+        }
+        ui.radio_with(radio, selected, option, move |option| send(option.into()));
+    }
+
+    /// Declares a slider.
+    fn declare_slider(
+        &mut self,
+        ui: &mut Ui<'_, M>,
+        element: &Element,
+        style: Option<Style>,
+        text: String,
+    ) {
+        let send = self.handler(element, "on-change", true);
+        let minimum = self.number(element, "min").unwrap_or(0.0);
+        let maximum = self.number(element, "max").unwrap_or(100.0).max(minimum);
+        let step = self.number(element, "step").unwrap_or(1.0);
+        let value = self.current(element, "value").number().unwrap_or(minimum);
+        boxed(ui, style, |ui| {
+            ui.slider(text, value, minimum..=maximum, step, move |value| {
+                send(value.into())
+            });
+        });
+    }
+
+    /// Declares a text input.
+    fn declare_input(
+        &mut self,
+        ui: &mut Ui<'_, M>,
+        element: &Element,
+        style: Option<Style>,
+        text: String,
+    ) {
+        let send = self.handler(element, "on-change", true);
+        let value = self.current(element, "value").to_string();
+        let mut input = TextInput::new(text);
+        if let Some(placeholder) = self.value(element, "placeholder") {
+            input = input.placeholder(placeholder.to_string());
+        }
+        if self
+            .value(element, "password")
+            .is_some_and(|value| value.truthy())
+        {
+            input = input.password();
+        }
+        if element
+            .properties
+            .iter()
+            .any(|property| property.name == "on-submit")
+        {
+            input = input.on_submit(self.handler(element, "on-submit", false)(
+                value.as_str().into(),
+            ));
+        }
+        if let Some(style) = style {
+            input = input.style(style);
+        }
+        ui.text_input(input, &value, move |text| send(text.into()));
+    }
+
+    /// Declares a number input.
+    fn declare_number(
+        &mut self,
+        ui: &mut Ui<'_, M>,
+        element: &Element,
+        style: Option<Style>,
+        text: String,
+    ) {
+        let send = self.handler(element, "on-change", true);
+        let mut options = NumberOptions::default();
+        if let Some(minimum) = self.number(element, "min") {
+            options.min = minimum;
+        }
+        if let Some(maximum) = self.number(element, "max") {
+            options.max = maximum;
+        }
+        if let Some(step) = self.number(element, "step") {
+            options = options.step(step);
+        }
+        if let Some(decimals) = self.number(element, "decimals") {
+            options = options.decimals(decimals as usize);
+        }
+        if let Some(suffix) = self.value(element, "suffix") {
+            options = options.suffix(suffix.to_string());
+        }
+        if let Some(style) = style {
+            options = options.style(style);
+        }
+        let value = self.current(element, "value").number().unwrap_or(0.0);
+        ui.number_input(text, value, options, move |value| send(value.into()));
+    }
+
+    /// Declares a combo box.
+    fn declare_combo(
+        &mut self,
+        ui: &mut Ui<'_, M>,
+        element: &Element,
+        style: Option<Style>,
+        text: String,
+    ) {
+        let send = self.handler(element, "on-choose", true);
+        let items: Vec<String> = self
+            .value(element, "items")
+            .unwrap_or_default()
+            .list()
+            .iter()
+            .map(Value::to_string)
+            .collect();
+        let items: Vec<&str> = items.iter().map(String::as_str).collect();
+        let selected = self.current(element, "selected").number().unwrap_or(0.0) as usize;
+        let mut combo = ComboBox::new(text);
+        if let Some(style) = style {
+            combo = combo.style(style);
+        }
+        ui.combo_box(combo, selected, &items, move |index| send(index.into()));
+    }
+
+    /// Declares an image.
+    fn declare_image(
+        &mut self,
+        ui: &mut Ui<'_, M>,
+        element: &Element,
+        style: Option<Style>,
+        text: String,
+    ) {
+        let source = self.value(element, "src").unwrap_or_default().to_string();
+        let path = match &self.options.base_dir {
+            Some(base) => base.join(&source),
+            None => source.into(),
+        };
+        let fit = match self
+            .value(element, "fit")
+            .unwrap_or_default()
+            .to_string()
+            .as_str()
+        {
+            "cover" => ImageFit::Cover,
+            "fill" => ImageFit::Fill,
+            "none" => ImageFit::None,
+            _ => ImageFit::Contain,
+        };
+        let options = ImageOptions::new(text)
+            .fit(fit)
+            .style(style.unwrap_or_default());
+        ui.image_file(path, options);
+    }
+
+    /// Declares tabs and their pages.
+    fn declare_tabs(&mut self, ui: &mut Ui<'_, M>, element: &Element, style: Option<Style>) {
+        let send = self.handler(element, "on-select", true);
+        let pages: Vec<&Element> = element
+            .children
+            .iter()
+            .filter_map(|child| match child {
+                Node::Element(page) => Some(page),
+                _ => None,
+            })
+            .collect();
+        let tabs: Vec<Tab> = pages.iter().map(|page| Tab::new(self.text(page))).collect();
+        let selected = self.current(element, "selected").number().unwrap_or(0.0) as usize;
+        boxed(ui, style, |ui| {
+            ui.tabs(
+                selected.min(tabs.len().saturating_sub(1)),
+                &tabs,
+                move |index| send(index.into()),
+                |ui, index| {
+                    let Some(page) = pages.get(index) else {
+                        return;
+                    };
+                    let children = Path::top(String::new());
+                    match self.style(ui, page) {
+                        None => self.nodes(ui, &page.children, &children),
+                        // The page is declared in a container that
+                        // carries the tab's style, and is the element
+                        // that a click leads back to.
+                        Some(style) => {
+                            ui.keyed(key("", page.id, None), |ui| {
+                                ui.container(style, |ui| {
+                                    self.nodes(ui, &page.children, &children);
+                                });
+                            });
                         }
-                    },
-                );
-            }
-            "collapsible" => {
-                let send = self.handler(element, "on-toggle", true);
-                let mut section = Collapsible::new(text);
-                if let Some(style) = style {
-                    section = section.style(style);
-                }
-                let open = self.current(element, "open").truthy();
-                ui.collapsible(
-                    section,
-                    open,
-                    move |open| send(open.into()),
-                    |ui| {
-                        self.nodes(ui, &element.children, "");
-                    },
-                );
-            }
-            // The parser lets no other name through.
-            _ => {}
+                    }
+                },
+            );
+        });
+    }
+
+    /// Declares a collapsible section.
+    fn declare_collapsible(
+        &mut self,
+        ui: &mut Ui<'_, M>,
+        element: &Element,
+        style: Option<Style>,
+        text: String,
+    ) {
+        let send = self.handler(element, "on-toggle", true);
+        let mut section = Collapsible::new(text);
+        if let Some(style) = style {
+            section = section.style(style);
+        }
+        let open = self.current(element, "open").truthy();
+        ui.collapsible(
+            section,
+            open,
+            move |open| send(open.into()),
+            |ui| {
+                self.nodes(ui, &element.children, &Path::top(String::new()));
+            },
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::parse::KINDS;
+    use crate::{Markup, MarkupEvent, Values};
+    use glassmere_core::{App, Effects, Ui};
+    use glassmere_scene::Size;
+    use glassmere_testing::Harness;
+
+    struct View(Markup);
+
+    impl App for View {
+        type Message = MarkupEvent;
+        fn update(&mut self, _: MarkupEvent, _: &mut Effects<'_, MarkupEvent>) {}
+        fn view(&self, ui: &mut Ui<'_, MarkupEvent>) {
+            self.0.show(ui, &Values::new(), |event| event);
+        }
+    }
+
+    /// The parser and `widget` both go by element name, so a kind added to
+    /// `KINDS` without an arm in `widget` shows nothing: this shows each kind.
+    #[test]
+    fn every_kind_the_parser_reads_is_shown() {
+        for kind in KINDS.iter().map(|kind| kind.name) {
+            let source = if kind == "tab" {
+                "tabs { tab }".to_owned()
+            } else {
+                kind.to_owned()
+            };
+            let markup = Markup::parse(&source).unwrap();
+            let harness = Harness::app(Size::new(400.0, 300.0), View(markup));
+            let context = harness.context();
+            assert!(context.style_warnings().is_empty(), "{kind}");
+            assert!(context.snapshots().len() > 1, "{kind}");
         }
     }
 }

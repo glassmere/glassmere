@@ -7,10 +7,11 @@
 //! order, what assistive technology reads out, and tests that drive it
 //! headlessly. If any of that needed an internal type, the promise would be
 //! broken and this crate would not compile.
+#![warn(missing_docs)]
 
 use glassmere::{
-    Color, CustomWidget, EventArea, Key, NumericValue, Path, Point, Primitive, Rect, Role,
-    Semantics, Size, Stroke, Style, Ui, UiEvent, WidgetBuilder, WidgetInput,
+    Color, CustomWidget, EventArea, Key, NumericValue, Path, Point, PointerButton, Primitive, Rect,
+    Role, Semantics, Size, Stroke, Style, Ui, UiEvent, WidgetBuilder, WidgetInput,
 };
 
 /// How far the dial turns, in radians, and where it starts. Measured
@@ -28,6 +29,7 @@ const TICKS: usize = 25;
 /// The application keeps it in its message type, wrapped as it likes.
 #[derive(Clone, Debug)]
 pub enum DialMsg {
+    /// The dial heard this event; hand the message back to [`Dial::update`].
     Heard(UiEvent),
 }
 
@@ -43,6 +45,8 @@ pub struct Dial {
 }
 
 impl Dial {
+    /// A dial at `value`, clamped to `0.0..=1.0`.
+    #[must_use]
     pub fn new(value: f64) -> Self {
         Self {
             value: value.clamp(0.0, 1.0),
@@ -50,10 +54,13 @@ impl Dial {
         }
     }
 
+    /// The number the dial holds, from zero to one.
+    #[must_use]
     pub fn value(&self) -> f64 {
         self.value
     }
 
+    /// Turns the dial to `value`, clamped to `0.0..=1.0`.
     pub fn set_value(&mut self, value: f64) {
         self.value = value.clamp(0.0, 1.0);
     }
@@ -98,18 +105,35 @@ impl Dial {
     /// circle jumps when the pointer crosses its centre.
     fn apply(&mut self, event: &UiEvent) {
         match event {
-            UiEvent::PointerDown(at) => self.drag = Some((at.y, self.value)),
-            UiEvent::PointerMoved(at) => {
+            // Only the primary button turns it. Ctrl and click resets it, as Home does.
+            UiEvent::PointerDown {
+                position: at,
+                button: PointerButton::Primary,
+                modifiers,
+            } => {
+                if modifiers.control {
+                    self.set_value(0.0);
+                } else {
+                    self.drag = Some((at.y, self.value));
+                }
+            }
+            UiEvent::PointerMoved { position: at, .. } => {
                 if let Some((from, value)) = self.drag {
                     self.set_value(value + f64::from(from - at.y) / TRAVEL);
                 }
             }
-            UiEvent::PointerUp(_) => self.drag = None,
+            UiEvent::PointerUp {
+                button: PointerButton::Primary,
+                ..
+            } => self.drag = None,
             UiEvent::Scroll { delta_y, .. } => {
                 self.set_value(self.value + f64::from(*delta_y) / TRAVEL);
             }
-            UiEvent::Key { key, shift } => {
-                let step = if *shift { STEP / 5.0 } else { STEP };
+            // Assistive technology sets the number, or steps it, in the
+            // scale the semantics declare: percent.
+            UiEvent::SetNumber(number) => self.set_value(number / 100.0),
+            UiEvent::Key { key, modifiers } => {
+                let step = if modifiers.shift { STEP / 5.0 } else { STEP };
                 match key {
                     Key::ArrowUp | Key::ArrowRight => self.set_value(self.value + step),
                     Key::ArrowDown | Key::ArrowLeft => self.set_value(self.value - step),
@@ -124,7 +148,10 @@ impl Dial {
 
     /// What it looks like and what it is. Paint is in the widget's own
     /// coordinates, so nothing here knows where on the screen it sits.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the colours come from the theme, and are read once per declaration"
+    )]
     fn paint(
         &self,
         input: &WidgetInput,
@@ -189,6 +216,7 @@ impl Dial {
             stroke: Some(Stroke {
                 width: 4.0,
                 color: if input.enabled { mark } else { dim },
+                ..Stroke::default()
             }),
         });
         if input.hovered || input.pressed {
@@ -208,6 +236,7 @@ impl Dial {
                     max: 100.0,
                     step: STEP * 100.0,
                 }),
+                ..Semantics::default()
             },
             primitives,
             // Capturing keeps the keys and the wheel from the containers
@@ -221,6 +250,7 @@ impl Dial {
                 capture: true,
                 consume: true,
             },
+            ..CustomWidget::default()
         }
     }
 }

@@ -1,7 +1,14 @@
+//! The declarative builder API: `Ui`, which a view declares its widgets
+//! into, the `Element`s a declaration is made of, how a widget is keyed (by
+//! the source line that declares it, or by name), and the `Response` a
+//! widget reports back. The basic containers are declared here; the
+//! submodules add the builder methods of each family of widgets.
+
 use crate::collections::HashMap;
 use crate::collections::HashSet;
 use crate::collections::KeyState;
 use crate::controls::{Control, ControlUpdate};
+use crate::widget_kind::WidgetFlags;
 use crate::window::caption;
 use crate::{Component, Context, CustomWidget, NodeId, Style};
 #[cfg(feature = "std")]
@@ -16,14 +23,15 @@ use alloc::vec::Vec;
 use core::panic::Location;
 use glassmere_scene::Color;
 mod builders;
-pub use builders::{
-    Button, Calendar, Checkbox, Collapsible, ComboBox, DatePicker, Label, Link, Progress, Radio,
-    RangeSlider, Spinner, Switch, TabStyle, TextInput,
+pub use crate::widgets::{
+    split::SplitOptions,
+    tabs::{Tab, TabStyle},
 };
-mod calendar;
-mod collections;
+pub(crate) use builders::from_text;
+pub use builders::{AppBar, Button, ComboBox, Label, Link, TextInput};
 mod controls;
-mod dock;
+#[doc(hidden)]
+pub use controls::FieldExtra;
 mod fields;
 pub use fields::{Autocomplete, suggest};
 mod image;
@@ -32,8 +40,14 @@ pub use overlays::CommandPalette;
 mod property_grid;
 pub use property_grid::PropertyGrid;
 mod areas;
+mod bars;
+pub(crate) mod color;
+mod form;
+pub(crate) use form::FieldNote;
+pub use form::FormField;
 mod basic;
 pub use areas::{AreaBuilder, DragSourceBuilder, DropTargetBuilder, GestureBuilder};
+mod collections;
 mod dialog;
 mod rich_editor;
 mod rich_text;
@@ -44,10 +58,16 @@ mod window;
 pub(crate) use toasts::ToastOutbox;
 pub use window::WindowButtons;
 
-pub use dock::{DockOptions, DockPanel};
+pub use crate::widgets::dock::{DockOptions, DockPanel};
 
+/// What identifies a widget among its siblings from one declaration to
+/// the next.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum WidgetKey {
+#[expect(
+    missing_docs,
+    reason = "named only by the widgets crate, through `kernel`"
+)]
+pub enum WidgetKey {
     Named(String),
     /// Where in the source the widget was declared, and how many siblings
     /// declared from the same place came before it.
@@ -96,7 +116,8 @@ impl core::hash::Hash for WidgetKey {
 }
 
 impl WidgetKey {
-    pub(crate) fn named(key: impl Into<String>) -> Self {
+    /// A key named by the application or a widget, such as `"$strip"`.
+    pub fn named(key: impl Into<String>) -> Self {
         Self::Named(key.into())
     }
 
@@ -136,6 +157,10 @@ std::thread_local! {
 /// How many source locations a scope counts in an array before it builds a
 /// table for them.
 const SITES_INLINE: usize = 8;
+
+/// How many style warnings a context keeps, so that a value that changes
+/// every frame cannot grow the list without end.
+const MAX_STYLE_WARNINGS: usize = 64;
 
 /// How many widgets each source location has declared in one scope.
 ///
@@ -292,6 +317,9 @@ pub(crate) struct HostOutbox {
     pub watched: Vec<std::path::PathBuf>,
     /// The native menu and tray icon as the view last declared them.
     pub menu: Option<crate::Menu>,
+    /// The menus the view drew itself, and whether it placed a title bar.
+    pub drawn_menus: Vec<crate::Menu>,
+    pub frameless: bool,
     /// Whether what is being declared sits in a title bar.
     pub in_title_bar: bool,
     pub tray: Option<Option<crate::Tray>>,
@@ -304,8 +332,42 @@ pub(crate) struct HostOutbox {
     pub misuse: Vec<(Option<crate::NodeId>, String)>,
 }
 
+/// What the kernel knows a node as, besides its [`Control`].
+///
+/// A built-in widget that can state its own facts is [`Kind::Widget`]: its
+/// [`WidgetKind`](crate::widget_kind::WidgetKind) says what the kernel would
+/// read from a kind (its role, whether it is a Tab stop, how its text is
+/// placed, what fills its box, its name), so it adds no variant here. A
+/// variant is for what the kernel lays out or runs itself:
+///
+/// - Layout, scroll and structure, which the kernel lays out, clips,
+///   hit-tests and scrolls: `Column`, `Row`, `Grid`, `Container`,
+///   `FocusScope`, `Scroll`, `Split`, `SplitRow`, `Tabs`, `TabList`,
+///   `TabPanel`, `Dock`, `DockGroup`, `DockFloat`, `Dialog`, `Toasts`,
+///   `Toast`, `ContextArea`, `GestureArea`, `EventArea`, `Memo`, `Image`
+///   and `Popover`.
+/// - Text leaves, measured as text and styled by hover and press (`Label`,
+///   `Button`, `Link`, `Choice`, `MenuButton`, `ComboBox`, `Tab`,
+///   `RichText`), and editors that keep a caret, a selection, an input
+///   method and undo on the node (`TextInput`, `TextArea`, `CodeEditor`,
+///   `RichEditor`).
+/// - Engines whose state is on `Context`: `Popup` (the popup engine),
+///   `Collection` and `CollectionRow`, `DragSource` and `DropTarget`.
+/// - The numeric track, `Slider` and `RangeSlider`: one engine shares its
+///   geometry, its right-to-left mirror, the range slider's two thumbs and
+///   the snapping of a number. A widget supplies the value, the range and
+///   the paint through `WidgetKind::numeric`, `set_number` and `paint`.
+/// - `Divider`, the data grid's column sizer.
+/// - `Custom`, the leaf of `Ui::widget` and `Ui::custom`.
+///
+/// This type is reachable only through the hidden `kernel` module and is not
+/// a stable interface.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Kind {
+#[expect(
+    missing_docs,
+    reason = "named only by the widgets crate, through `kernel`"
+)]
+pub enum Kind {
     Column,
     Row,
     Grid,
@@ -318,11 +380,11 @@ pub(crate) enum Kind {
     TabPanel,
     Split,
     SplitRow,
+    /// The data grid's column sizer: pointer only, no focus.
     Divider,
     Dock,
     DockGroup,
     DockFloat,
-    DockHandle,
     TextArea,
     CodeEditor,
     RichEditor,
@@ -343,20 +405,19 @@ pub(crate) enum Kind {
     Button,
     Scroll,
     Custom,
+    /// A leaf or container whose facts come from its
+    /// [`WidgetKind`](crate::widget_kind::WidgetKind). Two widgets of
+    /// different types under one key are different nodes. The widget must be
+    /// in `Element::control` when the element is pushed: a control set
+    /// afterwards with `set_control` is not seen by the lookup that builds
+    /// the [`Response`], which then reports no hover, press or focus.
+    Widget,
     TextInput,
-    Checkbox,
-    Switch,
-    Disclosure,
     Link,
-    Radio,
     Slider,
     RangeSlider,
-    Progress,
-    Spinner,
     ComboBox,
     MenuButton,
-    /// The days of a calendar, which take the keys together.
-    Calendar,
     Popup,
     Choice,
     Collection,
@@ -366,38 +427,60 @@ pub(crate) enum Kind {
 }
 
 /// Width and height of a switch's track.
-pub(crate) const SWITCH_TRACK: (f32, f32) = (40.0, 22.0);
+pub const SWITCH_TRACK: (f32, f32) = (40.0, 22.0);
 /// The side of a checkbox's box and of a radio button's ring.
-pub(crate) const MARK: f32 = 18.0;
+pub const MARK: f32 = 18.0;
+/// The side of an [`Icon`](crate::Icon) in a menu item, a tab or a tree row.
+pub(crate) const ICON: f32 = 16.0;
+/// The room an icon or a check mark takes at the start of a row: the icon
+/// and the gap after it.
+pub(crate) const ICON_LEAD: f32 = ICON + 8.0;
 
 impl Kind {
-    pub(crate) fn text_leaf(self) -> bool {
+    /// Whether the node is a field: a text field, text area, rich editor or
+    /// combo box, which is outlined at rest and greyed out while disabled.
+    pub(crate) fn is_field(self) -> bool {
+        matches!(
+            self,
+            Self::TextInput | Self::TextArea | Self::RichEditor | Self::ComboBox
+        )
+    }
+
+    /// Whether the node only holds others, so its box is laid out by its
+    /// padding and border alone: what `Style::padding_sides` and
+    /// `Style::border_sides` apply to. The rest draw their own content at the
+    /// one `padding` and `border`.
+    pub(crate) fn holds_nodes(self) -> bool {
+        matches!(
+            self,
+            Self::Column
+                | Self::Row
+                | Self::Grid
+                | Self::Container
+                | Self::FocusScope
+                | Self::EventArea
+                | Self::Memo
+                | Self::ContextArea
+                | Self::GestureArea
+        )
+    }
+
+    /// Whether the node is measured and placed as text: a kind that always is,
+    /// or a `Kind::Widget` whose widget says so, from its `control`.
+    pub(crate) fn text_leaf(self, control: &Control) -> bool {
         matches!(
             self,
             Self::Label
                 | Self::Button
-                | Self::Checkbox
-                | Self::Switch
-                | Self::Disclosure
                 | Self::Link
-                | Self::Radio
                 | Self::Choice
                 | Self::MenuButton
                 | Self::ComboBox
                 | Self::Tab
                 | Self::RichText
-        )
-    }
-
-    /// Width of what a control draws before its text, along the start edge,
-    /// counting the gap to the text.
-    pub(crate) fn indicator_width(self) -> f32 {
-        match self {
-            Self::Switch => SWITCH_TRACK.0 + 10.0,
-            Self::Disclosure => 20.0,
-            Self::Checkbox | Self::Radio => MARK + 10.0,
-            _ => 0.0,
-        }
+        ) || (self == Self::Widget
+            && matches!(control, Control::Widget(widget)
+                if widget.flags().contains(WidgetFlags::TEXT_LEAF)))
     }
 }
 
@@ -405,7 +488,17 @@ impl Kind {
 pub(crate) type MeasureFn<'a> =
     dyn Fn(&str, &glassmere_scene::TextStyle, Option<f32>) -> glassmere_scene::Size + 'a;
 
-pub(crate) struct Element {
+/// One declared widget with its children, as a view builds it; the tree
+/// reconciles its nodes against these after the declaration.
+#[expect(
+    missing_docs,
+    reason = "named only by the widgets crate, through `kernel`"
+)]
+#[expect(
+    private_interfaces,
+    reason = "only the widgets crate names it, through `kernel`"
+)]
+pub struct Element {
     /// Where among the declaration's handlers this element's is.
     pub handler: Option<u32>,
     /// Which element of the declaration this is, from 1; 0 for one that did
@@ -419,6 +512,8 @@ pub(crate) struct Element {
     pub children: Vec<Element>,
     pub custom: Option<CustomWidget>,
     pub tooltip: Option<Box<crate::Tooltip>>,
+    /// The label, help, error and required mark of a form field around it.
+    pub field: Option<Box<form::FieldNote>>,
     pub control: Control,
 }
 
@@ -428,7 +523,8 @@ impl Element {
     /// `control` and `text_field`) write every field themselves, so that no
     /// element is built only to have most of it replaced; they spell out
     /// these defaults and must be kept in step with them.
-    pub(crate) fn new(key: WidgetKey, kind: Kind) -> Self {
+    #[must_use]
+    pub fn new(key: WidgetKey, kind: Kind) -> Self {
         Element {
             handler: None,
             seq: 0,
@@ -440,6 +536,7 @@ impl Element {
             children: Vec::new(),
             custom: None,
             tooltip: None,
+            field: None,
             control: Control::None,
         }
     }
@@ -453,7 +550,7 @@ impl Element {
 pub struct Response<'a> {
     hovered: bool,
     pressed: bool,
-    focused: bool,
+    pub(crate) focused: bool,
     observer: Option<(&'a Context, Observed)>,
 }
 
@@ -477,6 +574,7 @@ impl core::fmt::Debug for Response<'_> {
 impl Response<'_> {
     /// Whether the pointer is over the widget; the view is declared again
     /// when that changes.
+    #[must_use]
     pub fn hovered(&self) -> bool {
         self.observe();
         self.hovered
@@ -484,6 +582,7 @@ impl Response<'_> {
 
     /// Whether the widget is being held down, by pointer, touch or keyboard;
     /// the view is declared again when that changes.
+    #[must_use]
     pub fn pressed(&self) -> bool {
         self.observe();
         self.pressed
@@ -491,6 +590,7 @@ impl Response<'_> {
 
     /// Whether the widget has the keyboard; the view is declared again when
     /// that changes.
+    #[must_use]
     pub fn focused(&self) -> bool {
         self.observe();
         self.focused
@@ -498,7 +598,8 @@ impl Response<'_> {
 
     /// The same response, held for as long as `context` is: for one
     /// declared in a nested scope and returned from the outer one.
-    pub(crate) fn rebind(self, context: &Context) -> Response<'_> {
+    #[doc(hidden)]
+    pub fn rebind(self, context: &Context) -> Response<'_> {
         Response {
             hovered: self.hovered,
             pressed: self.pressed,
@@ -562,7 +663,8 @@ pub struct Ui<'a, M: 'static = ()> {
     pub(crate) host: &'a mut HostOutbox,
     /// Dialog layers, appended after normal content as root children.
     pub(crate) layers: &'a mut Vec<Element>,
-    pub(crate) enabled: bool,
+    #[doc(hidden)]
+    pub enabled: bool,
     /// What the widgets of this declaration send, in the order they were
     /// declared; an element names its own by index.
     pub(crate) handlers: &'a mut Vec<crate::app::Handler<M>>,
@@ -574,22 +676,34 @@ pub struct Ui<'a, M: 'static = ()> {
 impl<'a, M: 'static> Ui<'a, M> {
     /// Design tokens of the active theme, for application-owned surfaces.
     #[track_caller]
+    #[must_use]
     pub fn theme(&self) -> &crate::Theme {
         self.context.theme()
+    }
+
+    /// The window's zoom, 1.0 at the system's scale; see `Effects::set_zoom`.
+    #[must_use]
+    pub fn zoom(&self) -> f32 {
+        self.context.zoom()
     }
 
     /// How big `text` is in `style`, on one line, as the layout will measure
     /// it: the same font system the host draws with, so a control you paint
     /// yourself can size itself to its label with no table of glyph widths.
     ///
-    /// ```ignore
+    /// ```
+    /// use glassmere_scene::Size;
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
     /// let style = ui.text_style();
     /// let label = ui.measure_text("Save changes", &style);
     /// let size = Size::new(label.width + 24.0, label.height + 12.0);
+    /// # });
     /// ```
     ///
     /// Shaping costs time, so measure once and keep the answer when the text
     /// does not change.
+    #[must_use]
     pub fn measure_text(
         &self,
         text: &str,
@@ -599,6 +713,7 @@ impl<'a, M: 'static> Ui<'a, M> {
     }
 
     /// How big `text` is when it wraps at `width`.
+    #[must_use]
     pub fn measure_text_wrapped(
         &self,
         text: &str,
@@ -610,6 +725,7 @@ impl<'a, M: 'static> Ui<'a, M> {
 
     /// The text style the theme gives plain text: its size, family, weight
     /// and direction. Change what you need before measuring.
+    #[must_use]
     pub fn text_style(&self) -> glassmere_scene::TextStyle {
         self.context
             .base_text()
@@ -621,6 +737,7 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// without any.
     #[cfg(feature = "std")]
     #[track_caller]
+    #[must_use]
     pub fn opened_files(&self) -> &[std::path::PathBuf] {
         self.context.opened_files()
     }
@@ -679,17 +796,28 @@ impl<'a, M: 'static> Ui<'a, M> {
         match self.context.stylesheet().class(name) {
             Some(style) => style.clone(),
             None => {
-                let warning = format!("unknown style class `{name}`");
-                if !self.warnings.contains(&warning) {
-                    self.warnings.push(warning);
-                }
+                self.style_warning(format!("unknown style class `{name}`"));
                 Style::default()
             }
         }
     }
 
+    /// Reports a problem with a style that came from outside the program,
+    /// such as a value in a markup file, through `Context::style_warnings`.
+    /// A text already reported is not added again, and at most 64 are kept.
+    pub fn style_warning(&mut self, message: impl Into<String>) {
+        let message = message.into();
+        if self.warnings.len() < MAX_STYLE_WARNINGS && !self.warnings.contains(&message) {
+            self.warnings.push(message);
+        }
+    }
+
+    /// Adds an element to this scope, which every builder ends in: claims
+    /// its key among the siblings (a duplicate is a misuse and is left
+    /// out), and answers with the state of the node it matches, if any.
     #[track_caller]
-    fn push(&mut self, element: Element) -> Response<'a> {
+    #[doc(hidden)]
+    pub fn push(&mut self, element: Element) -> Response<'a> {
         // The element goes into its place before anything borrows, reads or
         // changes it, and is finished there: an argument that is touched
         // first is copied once more on its way. It is in the list from here
@@ -732,7 +860,7 @@ impl<'a, M: 'static> Ui<'a, M> {
                     WidgetKey::Site(..) => 0,
                 },
         );
-        let existing = self.context.child(self.parent, &element.key, element.kind);
+        let existing = self.context.child_of(self.parent, element);
         let context: &'a Context = self.context;
         let response = match existing {
             Some(id) => Response {
@@ -754,7 +882,8 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// with `message`; a release build leaves out what was being declared
     /// and reports a [`crate::DiagnosticKind::Misuse`] diagnostic instead.
     #[track_caller]
-    pub(crate) fn misuse(&mut self, message: String) {
+    #[doc(hidden)]
+    pub fn misuse(&mut self, message: String) {
         assert!(!self.context.misuse_panics(), "{message}");
         self.declared = None;
         self.host.misuse.push((self.parent, message));
@@ -780,7 +909,8 @@ impl<'a, M: 'static> Ui<'a, M> {
     }
 
     /// Gives the element just declared what it sends.
-    pub(crate) fn set_handler(&mut self, handler: crate::app::Handler<M>) {
+    #[doc(hidden)]
+    pub fn set_handler(&mut self, handler: crate::app::Handler<M>) {
         let index = self.handler_base + self.handlers.len() as u32;
         if let Some(element) = self.declared() {
             element.handler = Some(index);
@@ -790,7 +920,8 @@ impl<'a, M: 'static> Ui<'a, M> {
 
     /// Gives the element just declared the control that makes it what it is.
     #[track_caller]
-    pub(crate) fn set_control(&mut self, control: Control) {
+    #[doc(hidden)]
+    pub fn set_control(&mut self, control: Control) {
         if let Some(element) = self.declared() {
             element.control = control;
         }
@@ -816,6 +947,7 @@ impl<'a, M: 'static> Ui<'a, M> {
             children: Vec::new(),
             custom: None,
             tooltip: None,
+            field: None,
             control: Control::None,
         })
     }
@@ -823,7 +955,8 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// What the next element is identified by: the name [`Ui::keyed`] gave
     /// it, or failing that where it is being declared.
     #[track_caller]
-    pub(crate) fn next_key(&mut self) -> WidgetKey {
+    #[doc(hidden)]
+    pub fn next_key(&mut self) -> WidgetKey {
         if let Some(key) = self.pending_key.take() {
             return WidgetKey::Named(key);
         }
@@ -844,15 +977,28 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// fixes that. A helper of the application's that declares widgets can be
     /// `#[track_caller]`, so its widgets are told apart by where it is called.
     ///
-    /// ```ignore
+    /// ```
+    /// use glassmere_core::Style;
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # struct Pane { id: u32, title: String }
+    /// # let panes = [Pane { id: 1, title: "Inbox".into() }, Pane { id: 2, title: "Sent".into() }];
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
     /// for pane in &panes {
     ///     ui.keyed(pane.id.to_string(), |ui| {
     ///         ui.column(Style::default(), |ui| ui.label(&pane.title));
     ///     });
     /// }
+    /// # });
     /// ```
     ///
     /// The name is scoped to the parent, and two siblings may not share one.
+    ///
+    /// # Panics
+    ///
+    /// In a debug build, if a sibling in the same parent already has this
+    /// name. A release build leaves the later widget out and reports a
+    /// [`DiagnosticKind::Misuse`](crate::DiagnosticKind::Misuse) diagnostic.
     #[track_caller]
     pub fn keyed<R>(
         &mut self,
@@ -882,6 +1028,7 @@ impl<'a, M: 'static> Ui<'a, M> {
             children: Vec::new(),
             custom: None,
             tooltip: None,
+            field: None,
             control: if label.selectable {
                 Control::SelectableText
             } else {
@@ -916,6 +1063,21 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// A button. `ui.button("Save")` is the whole of it, and
     /// [`Button::new`] carries a style, a disabled state, and with
     /// [`Button::on_click`] the message a click sends.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glassmere_core::{Button, Style};
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # #[derive(Clone)]
+    /// # enum Msg { Save }
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| ui.map(|_: Msg| (), |ui| {
+    /// ui.button("Save");
+    /// ui.button(Button::new("Save").style(Style::button()).on_click(Msg::Save));
+    /// ui.button(Button::new("Delete").enabled(false));
+    /// # }));
+    /// ```
     #[track_caller]
     pub fn button(&mut self, button: impl Into<Button<M>>) -> Response<'a> {
         let button = button.into();
@@ -987,9 +1149,9 @@ impl<'a, M: 'static> Ui<'a, M> {
             pending_key: None,
             clicks: self.clicks,
             elements: self.context.take_spare(),
-            keys: Default::default(),
+            keys: Keys::default(),
             declared: None,
-            sites: Default::default(),
+            sites: Sites::default(),
             updates: self.updates,
             warnings: self.warnings,
             observed: self.observed,
@@ -1004,18 +1166,15 @@ impl<'a, M: 'static> Ui<'a, M> {
     }
 
     #[track_caller]
-    fn group(
+    #[doc(hidden)]
+    pub fn group(
         &mut self,
         key: WidgetKey,
         kind: Kind,
         style: Style,
         content: impl FnOnce(&mut Ui<'_, M>),
     ) {
-        let parent = self.context.child(self.parent, &key, kind);
-        let mut child = self.scope(parent);
-        content(&mut child);
-        let children = child.elements;
-        self.push(Element {
+        let element = Element {
             handler: None,
             seq: 0,
             key,
@@ -1023,11 +1182,81 @@ impl<'a, M: 'static> Ui<'a, M> {
             text: String::new(),
             style,
             enabled: true,
-            children,
+            children: Vec::new(),
             custom: None,
             tooltip: None,
+            field: None,
             control: Control::None,
-        });
+        };
+        self.declare_with(element, content);
+    }
+
+    /// The node that `path` leads to from where this `Ui` declares, each
+    /// step a key and the kind declared under it last frame; none before
+    /// the first frame that declared it.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn node_under(&self, path: &[(&WidgetKey, Kind)]) -> Option<NodeId> {
+        let mut parent = self.parent;
+        for (key, kind) in path {
+            parent = Some(self.context.child(parent, key, *kind)?);
+        }
+        parent
+    }
+
+    /// Whether the popup of the node `owner` is open.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn popup_open(&self, owner: NodeId) -> bool {
+        self.context.popup_of(owner).is_some()
+    }
+
+    /// The node `id` as a widget reads it, with the state it kept.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn node_ref(&self, id: NodeId) -> Option<crate::widget_kind::NodeRef<'_>> {
+        self.context.node_ref(id)
+    }
+
+    /// The text field `id`: its text, whether that is the user's typing,
+    /// and whether it has focus.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn field_state(&self, id: NodeId) -> Option<crate::tree::FieldState> {
+        self.context.field_state(id)
+    }
+
+    /// Where the slider `id` has its thumb: the value it was declared with,
+    /// or the one the user moved it to since.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn slider_number(&self, id: NodeId) -> Option<f64> {
+        self.context.slider_number(id)
+    }
+
+    /// What the user is typing into the text field `id` while it has focus,
+    /// when that is not what the field was declared with.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn field_draft(&self, id: NodeId) -> Option<String> {
+        let state = self.context.field_state(id)?;
+        (state.focused && state.draft).then_some(state.text)
+    }
+
+    /// Declares `element` with what `content` declares as its children,
+    /// which are keyed under it as under any parent.
+    #[track_caller]
+    #[doc(hidden)]
+    pub fn declare_with(
+        &mut self,
+        mut element: Element,
+        content: impl FnOnce(&mut Ui<'_, M>),
+    ) -> Response<'a> {
+        let parent = self.context.child_of(self.parent, &element);
+        let mut child = self.scope(parent);
+        content(&mut child);
+        element.children = child.elements;
+        self.push(element)
     }
 
     /// A column whose content is declared again only when `state` differs from
@@ -1083,7 +1312,7 @@ impl<'a, M: 'static> Ui<'a, M> {
             .child(self.parent, &key, Kind::Container)
             .and_then(|id| self.context.node(id))
             .map_or(0.0, |node| {
-                (node.bounds.width - 2.0 * style.padding.max(0.0)).max(0.0)
+                (node.bounds.width - 2.0 * style.inset()).max(0.0)
             });
         self.group(key, Kind::Container, style, |ui| content(ui, inside));
         inside
@@ -1106,8 +1335,15 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// Children fill `style.columns` cells in row-major order, wrapping into
     /// implicit rows sized by `auto_rows`; a child's `area` places it explicitly,
     /// and its `area_name` places it in one of the container's `areas`.
-    /// Items without a width stretch to their cell. Percentage widths resolve
-    /// against the grid container, not the cell, so prefer `Length::Auto` to fill.
+    /// Items without a width stretch to their cell. A percentage width is a
+    /// fraction of the item's grid area, as [`Length::Percent`](crate::Length::Percent) says.
+    ///
+    /// # Panics
+    ///
+    /// In a debug build, if `style.areas` is ragged or names an area that is
+    /// not one rectangle. A release build leaves the grid out and reports a
+    /// [`DiagnosticKind::Misuse`](crate::DiagnosticKind::Misuse)
+    /// diagnostic.
     #[track_caller]
     pub fn grid(&mut self, style: Style, content: impl FnOnce(&mut Ui<'_, M>)) {
         let key = self.next_key();
@@ -1131,7 +1367,10 @@ impl<'a, M: 'static> Ui<'a, M> {
     ) {
         let key = self.next_key();
         self.group(key, Kind::FocusScope, style, content);
-        self.set_control(Control::FocusScope { scope });
+        self.set_control(Control::FocusScope {
+            scope,
+            toolbar: false,
+        });
     }
 
     /// A vertical group with its own background, padding, and rectangular clip.
@@ -1139,6 +1378,17 @@ impl<'a, M: 'static> Ui<'a, M> {
     pub fn container(&mut self, style: Style, content: impl FnOnce(&mut Ui<'_, M>)) {
         let key = self.next_key();
         self.group(key, Kind::Container, style, content);
+    }
+
+    /// An empty box that only takes room: a fixed gap when `style` gives it a
+    /// width or a height, or with `grow(1.0)` the space that pushes what
+    /// follows to the far end of a row. It draws nothing, takes no input and
+    /// is left out of the accessibility tree (its style is made `hidden`), so
+    /// a screen reader does not meet an empty node where an empty label would
+    /// have been.
+    #[track_caller]
+    pub fn spacer(&mut self, style: Style) {
+        self.container(style.hidden(true), |_| {});
     }
 
     /// A vertical scroll viewport. Give it a constrained height. Positive wheel
@@ -1178,679 +1428,4 @@ impl<M: 'static> Ui<'_, M> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::app::Handler;
-    use crate::collections::{FastMap, FastSet};
-    use crate::{Button, Label, Length, Link, MonospaceMeasurer};
-    use alloc::vec;
-    use glassmere_scene::{Size, TextWrap};
-
-    #[track_caller]
-    fn here() -> &'static Location<'static> {
-        Location::caller()
-    }
-
-    /// Places that differ by line only, by column only, by both and by file
-    /// only, more of them than a scope counts in its array.
-    fn places() -> Vec<&'static Location<'static>> {
-        let mut places = vec![
-            here(),
-            here(),
-            here(),
-            here(),
-            here(),
-            here(),
-            here(),
-            here(),
-            here(),
-            here(),
-        ];
-        places.extend([here(), here(), here(), here()]);
-        // Line 1, column 1 of two files.
-        places.extend([
-            include!("ui/places/first.rs"),
-            include!("ui/places/second.rs"),
-        ]);
-        places
-    }
-
-    fn next_random(state: &mut u64) -> u64 {
-        *state ^= *state << 13;
-        *state ^= *state >> 7;
-        *state ^= *state << 17;
-        *state
-    }
-
-    #[test]
-    fn places_are_the_same_exactly_when_they_are_equal() {
-        let places = places();
-        assert!(places.len() > SITES_INLINE);
-        let differ = |by: fn(&Location<'_>, &Location<'_>) -> bool| {
-            places.iter().any(|a| places.iter().any(|b| by(a, b)))
-        };
-        assert!(differ(
-            |a, b| a.line() != b.line() && a.column() == b.column()
-        ));
-        assert!(differ(
-            |a, b| a.line() == b.line() && a.column() != b.column()
-        ));
-        assert!(differ(
-            |a, b| a.line() != b.line() && a.column() != b.column()
-        ));
-        assert!(differ(|a, b| {
-            a.line() == b.line() && a.column() == b.column() && a.file() != b.file()
-        }));
-        for a in &places {
-            for b in &places {
-                assert_eq!(same_site(a, b), a == b, "{a} and {b}");
-            }
-        }
-    }
-
-    #[test]
-    fn calls_from_one_line_are_counted_in_order() {
-        let mut sites = Sites::default();
-        for expected in 0..20 {
-            assert_eq!(sites.next(here()), expected);
-        }
-    }
-
-    #[test]
-    fn the_counts_of_the_first_places_carry_over_to_the_table() {
-        let places = places();
-        let mut sites = Sites::default();
-        // The array holds the first few places, one more call each than the
-        // one before.
-        for (index, place) in places.iter().take(SITES_INLINE).enumerate() {
-            for expected in 0..=index as u32 {
-                assert_eq!(sites.next(place), expected);
-            }
-        }
-        assert!(sites.spilled.is_none());
-        // The next place does not fit and moves the counts into a table.
-        for place in &places[SITES_INLINE..] {
-            assert_eq!(sites.next(place), 0);
-            assert_eq!(sites.next(place), 1);
-        }
-        assert!(sites.spilled.is_some());
-        for (index, place) in places.iter().take(SITES_INLINE).enumerate() {
-            assert_eq!(sites.next(place), index as u32 + 1);
-        }
-    }
-
-    #[test]
-    fn sites_number_calls_like_a_table_of_counts() {
-        let places = places();
-        let mut state = 0x9e37_79b9_7f4a_7c15;
-        for round in 0..400 {
-            let distinct = 1 + round % places.len();
-            let mut sites = Sites::default();
-            let mut table: FastMap<&Location<'_>, u32> = FastMap::default();
-            for call in 0..next_random(&mut state) % 200 {
-                let place = places[(next_random(&mut state) % distinct as u64) as usize];
-                let count = table.entry(place).or_default();
-                *count += 1;
-                assert_eq!(
-                    sites.next(place),
-                    *count - 1,
-                    "call {call} of round {round}"
-                );
-            }
-        }
-    }
-
-    /// The first `size` keys of a family of names, panels and call sites.
-    /// A name and a panel share their text, and a call site comes back with
-    /// a higher count once the places are used up.
-    fn alphabet(size: usize) -> Vec<WidgetKey> {
-        let places = places();
-        (0..size)
-            .map(|index| {
-                let at = index / 3;
-                match index % 3 {
-                    0 => WidgetKey::Named(format!("k{at}")),
-                    1 => WidgetKey::Panel(format!("k{at}")),
-                    _ => WidgetKey::Site(places[at % places.len()], (at / places.len()) as u32),
-                }
-            })
-            .collect()
-    }
-
-    /// The hashes a scope is tried with: its own, one that is the same for
-    /// every key, and one that tells only four keys apart.
-    const DIGESTS: [fn(&KeyState, &WidgetKey) -> u64; 3] =
-        [digest_of, |_, _| 0, |state, key| digest_of(state, key) & 3];
-
-    /// What `Ui::push` does with a key: take it, and put its element in the
-    /// scope if it was free.
-    fn claim(
-        keys: &mut Keys,
-        elements: &mut Vec<Element>,
-        key: &WidgetKey,
-        digest: fn(&KeyState, &WidgetKey) -> u64,
-    ) -> bool {
-        let free = keys.claim_with(elements, key, digest);
-        if free {
-            elements.push(Element::new(key.clone(), Kind::Label));
-        }
-        free
-    }
-
-    #[test]
-    fn keys_are_the_same_exactly_when_they_are_equal() {
-        let keys = alphabet(90);
-        for a in &keys {
-            for b in &keys {
-                assert_eq!(a.same(b), a == b, "{a:?} and {b:?}");
-            }
-        }
-    }
-
-    #[test]
-    fn a_call_site_hashes_by_its_content() {
-        use core::hash::BuildHasher;
-        // The same place at another address.
-        let one = here();
-        let other: &'static Location<'static> = Box::leak(Box::new(*one));
-        assert_eq!(one, other);
-        assert!(!core::ptr::eq(one, other), "the places are one location");
-        let state = KeyState::default();
-        let hash = |key: WidgetKey| state.hash_one(key);
-        assert_eq!(
-            hash(WidgetKey::Site(one, 3)),
-            hash(WidgetKey::Site(other, 3))
-        );
-        let places = places();
-        let base = WidgetKey::Site(places[0], 0);
-        let mut seen = vec![hash(base.clone())];
-        for key in [
-            WidgetKey::Site(places[0], 1),
-            WidgetKey::Site(places[1], 0),
-            WidgetKey::Site(places[SITES_INLINE + 6], 0),
-            WidgetKey::Site(places[SITES_INLINE + 7], 0),
-        ] {
-            assert_ne!(key, base);
-            seen.push(hash(key));
-        }
-        seen.sort_unstable();
-        seen.dedup();
-        assert_eq!(seen.len(), 5);
-    }
-
-    #[test]
-    fn names_hash_by_their_kind_and_all_their_bytes() {
-        use core::hash::BuildHasher;
-        let state = KeyState::default();
-        let hash = |key: WidgetKey| state.hash_one(key);
-        assert_ne!(
-            hash(WidgetKey::Named("a".into())),
-            hash(WidgetKey::Panel("a".into()))
-        );
-        assert_ne!(
-            hash(WidgetKey::Named("a".into())),
-            hash(WidgetKey::Named("a\0".into()))
-        );
-        assert_ne!(
-            hash(WidgetKey::Panel("abcdefgh".into())),
-            hash(WidgetKey::Panel("abcdefgh\0\0".into()))
-        );
-    }
-
-    #[test]
-    fn a_scope_of_names_chosen_to_collide_costs_a_few_comparisons_each() {
-        use crate::collections::tests::{one_bucket, one_hash, padded, pairs};
-        use alloc::string::ToString;
-        let rows = (0..10_000).map(|n| format!("row-{n}")).collect();
-        let ids = (100_000_000..100_010_000u32)
-            .map(|n| n.to_string())
-            .collect();
-        for (label, names) in [
-            ("one hash", one_hash(10_000)),
-            ("pairs", pairs(10_000)),
-            ("one bucket", one_bucket(10_000)),
-            ("padded", padded(10_000)),
-            ("rows", rows),
-            ("ids", ids),
-        ] {
-            let mut keys = Keys::default();
-            let mut elements = Vec::new();
-            KEY_COMPARISONS.with(|count| count.set(0));
-            for name in names {
-                assert!(claim(
-                    &mut keys,
-                    &mut elements,
-                    &WidgetKey::Named(name),
-                    digest_of
-                ));
-            }
-            let compared = KEY_COMPARISONS.with(|count| count.get());
-            assert!(compared < 20_000, "{label}: {compared} comparisons");
-        }
-    }
-
-    #[test]
-    fn keys_are_taken_exactly_like_the_members_of_a_set() {
-        let mut state = 0x2545_f491_4f6c_dd1d;
-        let (mut indexed, mut retired) = (0, 0);
-        for digest in DIGESTS {
-            for round in 0..300 {
-                let alphabet = alphabet(1 + round % 120);
-                let pick = |state: &mut u64| {
-                    alphabet[(next_random(state) % alphabet.len() as u64) as usize].clone()
-                };
-                let mut keys = Keys::default();
-                let mut elements: Vec<Element> = Vec::new();
-                let mut set: FastSet<WidgetKey> = FastSet::default();
-                let mut declared = None;
-                for step in 0..next_random(&mut state) % 160 {
-                    match next_random(&mut state) % 10 {
-                        0 | 1 => {
-                            // `Ui::take_declared`.
-                            if let Some(index) = declared.take()
-                                && index + 1 == elements.len()
-                                && let Some(element) = elements.pop()
-                            {
-                                keys.retire_with(element.key, elements.len(), digest);
-                            }
-                        }
-                        2 if step == 0 || next_random(&mut state).is_multiple_of(4) => {
-                            // An element that no claim saw, like a popup's.
-                            let key = pick(&mut state);
-                            set.insert(key.clone());
-                            elements.push(Element::new(key, Kind::Label));
-                            declared = Some(elements.len() - 1);
-                        }
-                        _ => {
-                            let key = pick(&mut state);
-                            let free = set.insert(key.clone());
-                            let taken = claim(&mut keys, &mut elements, &key, digest);
-                            assert_eq!(taken, free, "{key:?} at step {step} of round {round}");
-                            declared = free.then(|| elements.len() - 1);
-                        }
-                    }
-                }
-                // Everything the set holds is still taken, and nothing else.
-                for key in &alphabet {
-                    let free = set.insert(key.clone());
-                    assert_eq!(claim(&mut keys, &mut elements, key, digest), free);
-                }
-                indexed += usize::from(keys.index.is_some());
-                retired += usize::from(keys.retired.len() > KEYS_SCANNED);
-            }
-        }
-        // The scopes were big enough to build a table, and to take many back.
-        assert!(indexed > 300 && retired > 100, "{indexed} {retired}");
-    }
-
-    #[test]
-    fn keys_whose_hashes_are_equal_are_told_apart_by_comparing_them() {
-        let all = alphabet(40);
-        let mut keys = Keys::default();
-        let mut elements = Vec::new();
-        for key in &all {
-            assert!(claim(&mut keys, &mut elements, key, |_, _| 0), "{key:?}");
-        }
-        for key in &all {
-            assert!(!claim(&mut keys, &mut elements, key, |_, _| 0), "{key:?}");
-        }
-        assert_eq!(elements.len(), all.len());
-    }
-
-    /// Whether the next claim in a scope of `elements` that no claim saw and
-    /// `retired` taken back builds a table.
-    fn builds_a_table(elements: usize, retired: usize) -> bool {
-        let all = alphabet(elements + retired + 1);
-        let mut keys = Keys::default();
-        let scope: Vec<Element> = all[..elements]
-            .iter()
-            .map(|key| Element::new(key.clone(), Kind::Label))
-            .collect();
-        for key in &all[elements..elements + retired] {
-            keys.retire(key.clone(), elements);
-        }
-        assert!(keys.index.is_none());
-        assert!(keys.claim(&scope, &all[elements + retired]));
-        keys.index.is_some()
-    }
-
-    #[test]
-    fn a_table_is_built_when_the_elements_and_the_retired_keys_pass_the_limit() {
-        assert!(!builds_a_table(KEYS_SCANNED, 0));
-        assert!(builds_a_table(KEYS_SCANNED + 1, 0));
-        assert!(!builds_a_table(0, KEYS_SCANNED));
-        assert!(builds_a_table(0, KEYS_SCANNED + 1));
-        assert!(!builds_a_table(3, KEYS_SCANNED - 3));
-        assert!(builds_a_table(3, KEYS_SCANNED - 2));
-        assert!(builds_a_table(2, 100));
-    }
-
-    /// Declares one widget with `declare` and compares the element it added
-    /// with the one `Element::new` gives for the same key and kind once
-    /// `sets` has written what the widget sets: every other field is its
-    /// default. `children` is how many elements the widget holds, `handled`
-    /// whether it was given a handler, and `seen` how many elements the
-    /// declaration had before.
-    fn declared_as(
-        ui: &mut Ui<'_>,
-        seen: &mut u32,
-        (kind, children, handled): (Kind, usize, bool),
-        sets: impl FnOnce(&mut Element),
-        declare: impl FnOnce(&mut Ui<'_>),
-    ) {
-        let handler = ui.handlers.len() as u32;
-        declare(ui);
-        // A widget is counted after what it holds.
-        *seen += children as u32 + 1;
-        let element = ui.elements.last().unwrap();
-        let mut want = Element::new(element.key.clone(), kind);
-        want.handler = handled.then_some(handler);
-        want.seq = *seen;
-        sets(&mut want);
-        want.enabled &= ui.enabled;
-        let which = format!("{kind:?} with the scope enabled: {}", ui.enabled);
-        assert_eq!(element.handler, want.handler, "{which}");
-        assert_eq!(element.seq, want.seq, "{which}");
-        assert_eq!(element.key, want.key, "{which}");
-        assert_eq!(element.kind, want.kind, "{which}");
-        assert_eq!(element.text, want.text, "{which}");
-        assert_eq!(element.style, want.style, "{which}");
-        assert_eq!(element.enabled, want.enabled, "{which}");
-        assert_eq!(element.children.len(), children, "{which}");
-        assert_eq!(element.custom, want.custom, "{which}");
-        assert_eq!(element.tooltip, want.tooltip, "{which}");
-        assert_eq!(element.control, want.control, "{which}");
-    }
-
-    /// One of each widget that is built in one of the five builders.
-    fn declare_every_builder(ui: &mut Ui<'_>) {
-        let own = Style::default().width(Length::Px(300.0)).gap(3.0);
-        let mut seen = 0;
-        let seen = &mut seen;
-        declared_as(
-            ui,
-            seen,
-            (Kind::Label, 0, false),
-            |want| want.text = "plain".into(),
-            |ui| ui.label("plain"),
-        );
-        declared_as(
-            ui,
-            seen,
-            (Kind::Label, 0, false),
-            |want| {
-                want.text = "styled".into();
-                want.style = own.clone();
-            },
-            |ui| ui.label(Label::new("styled").style(own.clone())),
-        );
-        declared_as(
-            ui,
-            seen,
-            (Kind::Label, 0, false),
-            |want| {
-                want.text = "selectable".into();
-                want.control = Control::SelectableText;
-            },
-            |ui| ui.label(Label::new("selectable").selectable()),
-        );
-        declared_as(
-            ui,
-            seen,
-            (Kind::Button, 0, false),
-            |want| {
-                want.text = "Save".into();
-                want.style = Style::button();
-            },
-            |ui| {
-                ui.button("Save");
-            },
-        );
-        declared_as(
-            ui,
-            seen,
-            (Kind::Button, 0, true),
-            |want| {
-                want.text = "Send".into();
-                want.style = own.clone();
-            },
-            |ui| {
-                ui.button(Button::new("Send").style(own.clone()).on_click(()));
-            },
-        );
-        declared_as(
-            ui,
-            seen,
-            (Kind::Button, 0, false),
-            |want| {
-                want.text = "Off".into();
-                want.style = Style::button();
-                want.enabled = false;
-            },
-            |ui| {
-                ui.button(Button::new("Off").enabled(false));
-            },
-        );
-        declared_as(
-            ui,
-            seen,
-            (Kind::Link, 0, false),
-            |want| {
-                want.text = "Docs".into();
-                want.style = Style {
-                    padding: 3.0,
-                    radius: 3.0,
-                    wrap: TextWrap::None,
-                    ..Style::default()
-                };
-            },
-            |ui| {
-                ui.link("Docs");
-            },
-        );
-        declared_as(
-            ui,
-            seen,
-            (Kind::Link, 0, false),
-            |want| {
-                want.text = "Gone".into();
-                want.style = Style {
-                    wrap: TextWrap::None,
-                    ..own.clone()
-                };
-                want.enabled = false;
-            },
-            |ui| {
-                ui.link(Link::new("Gone").style(own.clone()).enabled(false));
-            },
-        );
-        declared_as(
-            ui,
-            seen,
-            (Kind::Checkbox, 0, true),
-            |want| {
-                want.text = "Agree".into();
-                want.style = Style::button();
-                want.control = Control::Checkbox {
-                    label: "Agree".into(),
-                    checked: true,
-                };
-            },
-            |ui| {
-                ui.checkbox("Agree", true, |_| ());
-            },
-        );
-        // The checkbox of a property grid shows no text and has no handler.
-        declared_as(
-            ui,
-            seen,
-            (Kind::Checkbox, 0, false),
-            |want| {
-                want.text = "shown".into();
-                want.style = Style::button();
-                want.control = Control::Checkbox {
-                    label: "Named".into(),
-                    checked: false,
-                };
-            },
-            |ui| {
-                ui.checkbox_shown("Named", "shown", false, None);
-            },
-        );
-        declared_as(
-            ui,
-            seen,
-            (Kind::Radio, 0, true),
-            |want| {
-                want.text = "One".into();
-                want.style = Style::button();
-                want.control = Control::Radio {
-                    label: "One".into(),
-                    selected: false,
-                };
-            },
-            |ui| {
-                ui.radio("One", 1, 0, |_| ());
-            },
-        );
-        declared_as(
-            ui,
-            seen,
-            (Kind::Slider, 0, true),
-            |want| {
-                want.text = "Volume: 5.00".into();
-                want.style = Style {
-                    width: Length::Px(280.0),
-                    height: Length::Px(64.0),
-                    padding: 10.0,
-                    ..Style::button()
-                };
-                want.control = Control::Slider {
-                    label: "Volume".into(),
-                    value: 5.0,
-                    min: 0.0,
-                    max: 10.0,
-                    step: 1.0,
-                    span: None,
-                };
-            },
-            |ui| {
-                ui.slider("Volume", 5.0, 0.0..=10.0, 1.0, |_| ());
-            },
-        );
-        declared_as(
-            ui,
-            seen,
-            (Kind::TextInput, 0, true),
-            |want| {
-                want.style = Style {
-                    wrap: TextWrap::None,
-                    ..Ui::<()>::field_style()
-                };
-                want.control = Control::TextInput {
-                    label: "Name".into(),
-                    value: "ada".into(),
-                    placeholder: String::new(),
-                    number: None,
-                    suggestions: None,
-                    draft: false,
-                    password: false,
-                };
-            },
-            |ui| {
-                ui.text_input("Name", "ada", |_| ());
-            },
-        );
-        declared_as(
-            ui,
-            seen,
-            (Kind::Row, 2, false),
-            |want| want.style = own.clone(),
-            |ui| {
-                ui.row(own.clone(), |ui| {
-                    ui.label("a");
-                    ui.label("b");
-                })
-            },
-        );
-        declared_as(
-            ui,
-            seen,
-            (Kind::Column, 1, false),
-            |want| want.style = own.clone(),
-            |ui| ui.column(own.clone(), |ui| ui.label("c")),
-        );
-        declared_as(
-            ui,
-            seen,
-            (Kind::Container, 0, false),
-            |_| {},
-            |ui| ui.container(Style::default(), |_| {}),
-        );
-        declared_as(
-            ui,
-            seen,
-            (Kind::Scroll, 1, false),
-            |want| want.style = own.clone(),
-            |ui| ui.scroll(own.clone(), |ui| ui.label("d")),
-        );
-    }
-
-    // A widget left out for its key is not in the list and is not counted,
-    // and what is declared after it is the one the calls that follow reach.
-    #[test]
-    fn a_duplicate_is_left_out_and_the_calls_after_it_reach_the_next_widget() {
-        let mut context = Context::new();
-        context.set_misuse_panics(false);
-        let stats = context.run(Size::new(400.0, 400.0), &mut MonospaceMeasurer, |ui| {
-            ui.keyed("a", |ui| ui.label("first"));
-            assert_eq!(ui.declared, Some(0));
-            ui.keyed("a", |ui| ui.label("again"));
-            assert_eq!(ui.declared, None);
-            assert!(ui.declared().is_none());
-            assert_eq!(ui.elements.len(), 1);
-            // There is nothing to give a handler or a control to.
-            ui.set_handler(Handler::Message(()));
-            ui.set_control(Control::SelectableText);
-            assert!(ui.handlers.is_empty());
-            assert_eq!(ui.elements[0].handler, None);
-            assert_eq!(ui.elements[0].control, Control::None);
-            assert!(ui.take_declared().is_none());
-
-            ui.keyed("b", |ui| ui.label("second"));
-            assert_eq!(ui.declared, Some(1));
-            assert_eq!(ui.elements.len(), 2);
-            assert_eq!(ui.elements[1].text, "second");
-            // The duplicate was not counted.
-            assert_eq!((ui.elements[0].seq, ui.elements[1].seq), (1, 2));
-            ui.set_handler(Handler::Message(()));
-            ui.set_control(Control::SelectableText);
-            assert_eq!(ui.elements[0].handler, None);
-            assert_eq!(ui.elements[0].control, Control::None);
-            assert_eq!(ui.elements[1].handler, Some(0));
-            assert_eq!(ui.elements[1].control, Control::SelectableText);
-
-            let taken = ui.take_declared().unwrap();
-            assert_eq!(taken.text, "second");
-            assert_eq!(ui.elements.len(), 1);
-            assert_eq!(ui.elements[0].text, "first");
-            assert!(ui.declared.is_none());
-        });
-        assert_eq!(stats.elements, 2);
-    }
-
-    #[test]
-    fn the_builders_that_write_every_field_give_the_base_element_with_what_they_set() {
-        for scope in [None, Some(true), Some(false)] {
-            let mut context = Context::new();
-            context.run(
-                Size::new(400.0, 4000.0),
-                &mut MonospaceMeasurer,
-                |ui| match scope {
-                    None => declare_every_builder(ui),
-                    Some(enabled) => ui.enabled(enabled, declare_every_builder),
-                },
-            );
-        }
-    }
-}
+mod tests;

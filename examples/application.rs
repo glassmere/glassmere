@@ -1,6 +1,11 @@
+//! The application workbench: a ticket list, a data grid and an area tree
+//! over data the application owns, tickets created by a worker thread,
+//! commands with shortcuts, and drag and drop between windows and from the system.
+//! Run it with `cargo run -p glassmere-examples --example application`.
+#![expect(clippy::print_stdout, reason = "an example reports on standard output")]
 use glassmere::{
-    App, AppOptions, Color, Command, DragPayload, DragSourceBuilder, DropKind, DropTargetBuilder,
-    Effects, GridColumn, GridModel, GridMsg, GridState, ItemId, ItemOrder, Key, Label, Length,
+    App, AppOptions, Command, DragPayload, DragSourceBuilder, DropKind, DropTargetBuilder, Effects,
+    GridColumn, GridModel, GridMsg, GridState, ItemId, ItemOrder, Key, Label, Launch, Length,
     ListModel, ListState, RowHeights, Shortcut, ShortcutKey, Size, SortDirection, Style, TextWrap,
     TreeItem, TreeModel, Ui, VirtualListOptions, WindowId, WindowRequest, run,
 };
@@ -161,6 +166,19 @@ struct Application {
     details: Option<WindowId>,
 }
 
+/// The names of `paths`, as the file target lists them.
+fn file_names(paths: &[std::path::PathBuf]) -> Vec<String> {
+    paths
+        .iter()
+        .map(|path| {
+            path.file_name().map_or_else(
+                || path.display().to_string(),
+                |name| name.to_string_lossy().into_owned(),
+            )
+        })
+        .collect()
+}
+
 impl Application {
     fn open_details(&mut self, effects: &mut Effects<'_, Message>) {
         if self.details.is_some() {
@@ -191,6 +209,14 @@ impl App for Application {
         });
         if self.smoke {
             self.open_details(effects);
+        }
+    }
+
+    /// Started again with files, for example by double-clicking one: the
+    /// files land in the file target, as a drop would.
+    fn launched_again(&mut self, launch: Launch, _effects: &mut Effects<'_, Message>) {
+        if !launch.files.is_empty() {
+            self.files = file_names(&launch.files);
         }
     }
 
@@ -247,15 +273,7 @@ impl App for Application {
             }
             Message::Files(payload) => {
                 if let DragPayload::Files(paths) = payload {
-                    self.files = paths
-                        .iter()
-                        .map(|path| {
-                            path.file_name().map_or_else(
-                                || path.display().to_string(),
-                                |name| name.to_string_lossy().into_owned(),
-                            )
-                        })
-                        .collect();
+                    self.files = file_names(&paths);
                 }
             }
             Message::Linked(payload) => {
@@ -269,7 +287,7 @@ impl App for Application {
     fn view(&self, ui: &mut Ui<'_, Message>) {
         let muted = Style {
             font_size: Some(13.0),
-            foreground: Some(Color::rgb(162, 180, 198)),
+            foreground: Some(ui.theme().text_muted),
             ..Style::default()
         };
         let heading = Style {
@@ -288,42 +306,6 @@ impl App for Application {
             wrap: TextWrap::Word,
             ..muted.clone()
         };
-        let delete = Shortcut {
-            key: ShortcutKey::Named(Key::Delete),
-            control: false,
-            alt: false,
-            shift: false,
-            super_key: false,
-        };
-        let panel = Style {
-            padding: 12.0,
-            radius: 8.0,
-            width: Length::Px(165.0),
-            height: Length::Px(72.0),
-            ..Style::default()
-        };
-        let list_options = VirtualListOptions {
-            label: "Tickets".into(),
-            height: 280.0,
-            row_height: 30.0,
-            ..VirtualListOptions::default()
-        };
-        let tree_options = VirtualListOptions {
-            label: "Areas".into(),
-            height: 180.0,
-            row_height: 30.0,
-            ..VirtualListOptions::default()
-        };
-        let grid_options = VirtualListOptions {
-            label: "Ticket grid".into(),
-            height: 300.0,
-            row_height: 30.0,
-            style: Style {
-                width: Length::Px(380.0),
-                ..Style::default()
-            },
-            ..VirtualListOptions::default()
-        };
         ui.scroll(page, |ui| {
             ui.label(Label::new("Application workbench").style(Style {
                 font_size: Some(28.0),
@@ -337,125 +319,17 @@ impl App for Application {
                 )
                 .style(wrapped.clone()),
             );
-            ui.row(Style::default().gap(8.0), |ui| {
-                let save = Command::new("Save   Ctrl+S", Some(Shortcut::primary('s')));
-                let new = Command::new("New ticket   Ctrl+N", Some(Shortcut::primary('n')));
-                let details = Command::new("Details window   Ctrl+D", Some(Shortcut::primary('d')));
-                let archive = Command {
-                    enabled: self.list.selected().is_some(),
-                    ..Command::new("Archive selected   Delete", Some(delete))
-                };
-                ui.command_button(&save, Message::Save);
-                ui.command_button(&new, Message::NewTicket);
-                ui.command_button(&details, Message::OpenDetails);
-                ui.command_button(&archive, Message::Archive);
-            });
-            ui.label(format!(
-                "Saved {} times  ·  {} tickets created by the worker  ·  {} archived",
-                self.saves,
-                self.background,
-                self.archived.len()
-            ));
+            self.commands(ui);
             ui.row(
                 Style::default().gap(24.0).width(Length::Percent(1.0)),
                 |ui| {
                     ui.column(Style::default().width(Length::Px(480.0)).gap(10.0), |ui| {
-                        ui.label(
-                            Label::new(format!(
-                                "Tickets ({})  ·  Enter opens details",
-                                self.tickets.len()
-                            ))
-                            .style(heading.clone()),
-                        );
-                        ui.virtual_list_with(
-                            &self.tickets,
-                            &self.list,
-                            list_options,
-                            Message::List,
-                            |ui, tickets, index, _| {
-                                let line = Style {
-                                    width: Length::Percent(1.0),
-                                    ..Style::default()
-                                };
-                                ui.column(
-                                    Style {
-                                        padding: 6.0,
-                                        gap: 0.0,
-                                        ..line.clone()
-                                    },
-                                    |ui| {
-                                        ui.label(
-                                            Label::new(tickets.label(index)).style(line.clone()),
-                                        );
-                                        let notes = Tickets::notes(tickets.item_id(index));
-                                        for (at, note) in notes.iter().enumerate() {
-                                            ui.keyed(format!("note-{at}"), |ui| {
-                                                ui.label(Label::new(*note).style(Style {
-                                                    font_size: Some(12.0),
-                                                    foreground: Some(Color::rgb(162, 180, 198)),
-                                                    ..line.clone()
-                                                }));
-                                            });
-                                        }
-                                    },
-                                );
-                            },
-                        );
-                        ui.label(
-                            Label::new("Areas  ·  arrows expand and collapse")
-                                .style(heading.clone()),
-                        );
-                        ui.tree_view(&self.tree, &self.tree_state, tree_options, Message::Tree);
+                        self.tickets(ui, &heading);
+                        self.areas(ui, &heading);
                     });
                     ui.column(Style::default().gap(10.0), |ui| {
-                        ui.label(
-                            Label::new("Grid  ·  click a header to sort").style(heading.clone()),
-                        );
-                        ui.data_grid(&self.tickets, &self.grid, grid_options, Message::Grid);
-                        ui.label(Label::new("Drag and drop").style(heading.clone()));
-                        ui.row(Style::default().gap(12.0), |ui| {
-                            let selected = self.list.selected();
-                            let source = DragSourceBuilder::new(
-                                "Selected ticket",
-                                DragPayload::Item {
-                                    domain: "ticket".into(),
-                                    id: selected.unwrap_or(ItemId(0)),
-                                },
-                            );
-                            ui.enabled(selected.is_some(), |ui| {
-                                let style = Style {
-                                    background: Some(Color::rgb(22, 105, 99)),
-                                    ..panel.clone()
-                                };
-                                ui.drag_source(style, source, |ui| {
-                                    ui.label(selected.map_or("Select a ticket".into(), |id| {
-                                        format!("Drag ticket #{}", id.0)
-                                    }));
-                                });
-                            });
-                            let archive = DropTargetBuilder::new("Archive", DropKind::Item)
-                                .on_drop(Message::Archived);
-                            let style = Style {
-                                background: Some(Color::rgb(64, 48, 96)),
-                                ..panel.clone()
-                            };
-                            ui.drop_target(style, archive, |ui| {
-                                ui.label(format!("Archive: {} tickets", self.archived.len()));
-                            });
-                            let files = DropTargetBuilder::new("Drop files", DropKind::Files)
-                                .on_drop(Message::Files);
-                            let style = Style {
-                                background: Some(Color::rgb(35, 52, 74)),
-                                ..panel.clone()
-                            };
-                            ui.drop_target(style, files, |ui| {
-                                ui.label(if self.files.is_empty() {
-                                    "Drop files here".into()
-                                } else {
-                                    self.files.join(", ")
-                                });
-                            });
-                        });
+                        self.grid(ui, &heading);
+                        self.drag_and_drop(ui, &heading);
                     });
                 },
             );
@@ -467,6 +341,12 @@ impl App for Application {
                 .style(wrapped),
             );
         });
+    }
+
+    fn window_closed(&mut self, window: WindowId, _effects: &mut Effects<'_, Message>) {
+        if self.details == Some(window) {
+            self.details = None;
+        }
     }
 
     fn view_window(&self, _window: WindowId, ui: &mut Ui<'_, Message>) {
@@ -504,7 +384,7 @@ impl App for Application {
                 radius: 8.0,
                 width: Length::Px(380.0),
                 height: Length::Px(64.0),
-                background: Some(Color::rgb(64, 48, 96)),
+                background: Some(ui.theme().highlight),
                 ..Style::default()
             };
             let link =
@@ -519,12 +399,175 @@ impl App for Application {
                 )
                 .style(Style {
                     font_size: Some(13.0),
-                    foreground: Some(Color::rgb(162, 180, 198)),
+                    foreground: Some(ui.theme().text_muted),
                     width: Length::Px(380.0),
                     wrap: TextWrap::Word,
                     ..Style::default()
                 }),
             );
+        });
+    }
+}
+
+impl Application {
+    fn commands(&self, ui: &mut Ui<'_, Message>) {
+        let delete = Shortcut {
+            key: ShortcutKey::Named(Key::Delete),
+            control: false,
+            alt: false,
+            shift: false,
+            super_key: false,
+        };
+        ui.row(Style::default().gap(8.0), |ui| {
+            let save = Command::new("Save   Ctrl+S", Some(Shortcut::primary('s')));
+            let new = Command::new("New ticket   Ctrl+N", Some(Shortcut::primary('n')));
+            // A function key as the shortcut; `Display` writes it for the label.
+            let f4 = Shortcut {
+                key: ShortcutKey::Named(Key::F(4)),
+                ..delete.clone()
+            };
+            let details = Command::new(format!("Details window   {f4}"), Some(f4));
+            let archive = Command::new("Archive selected   Delete", None)
+                .shortcut(delete)
+                .enabled(self.list.selected().is_some());
+            ui.command_button(&save, Message::Save);
+            ui.command_button(&new, Message::NewTicket);
+            ui.command_button(&details, Message::OpenDetails);
+            ui.command_button(&archive, Message::Archive);
+        });
+        ui.label(format!(
+            "Saved {} times  ·  {} tickets created by the worker  ·  {} archived",
+            self.saves,
+            self.background,
+            self.archived.len()
+        ));
+    }
+
+    fn tickets(&self, ui: &mut Ui<'_, Message>, heading: &Style) {
+        let list_options = VirtualListOptions {
+            label: "Tickets".into(),
+            height: 280.0,
+            row_height: 30.0,
+            ..VirtualListOptions::default()
+        };
+        ui.label(
+            Label::new(format!(
+                "Tickets ({})  ·  Enter opens details",
+                self.tickets.len()
+            ))
+            .style(heading.clone()),
+        );
+        ui.virtual_list_with(
+            &self.tickets,
+            &self.list,
+            list_options,
+            Message::List,
+            |ui, tickets, index, _| {
+                let line = Style {
+                    width: Length::Percent(1.0),
+                    ..Style::default()
+                };
+                ui.column(
+                    Style {
+                        padding: 6.0,
+                        gap: 0.0,
+                        ..line.clone()
+                    },
+                    |ui| {
+                        ui.label(Label::new(tickets.label(index)).style(line.clone()));
+                        let notes = Tickets::notes(tickets.item_id(index));
+                        for (at, note) in notes.iter().enumerate() {
+                            ui.keyed(format!("note-{at}"), |ui| {
+                                ui.label(Label::new(*note).style(Style {
+                                    font_size: Some(12.0),
+                                    foreground: Some(ui.theme().text_muted),
+                                    ..line.clone()
+                                }));
+                            });
+                        }
+                    },
+                );
+            },
+        );
+    }
+
+    fn areas(&self, ui: &mut Ui<'_, Message>, heading: &Style) {
+        let tree_options = VirtualListOptions {
+            label: "Areas".into(),
+            height: 180.0,
+            row_height: 30.0,
+            ..VirtualListOptions::default()
+        };
+        ui.label(Label::new("Areas  ·  arrows expand and collapse").style(heading.clone()));
+        ui.tree_view(&self.tree, &self.tree_state, tree_options, Message::Tree);
+    }
+
+    fn grid(&self, ui: &mut Ui<'_, Message>, heading: &Style) {
+        let grid_options = VirtualListOptions {
+            label: "Ticket grid".into(),
+            height: 300.0,
+            row_height: 30.0,
+            style: Style {
+                width: Length::Px(380.0),
+                ..Style::default()
+            },
+            ..VirtualListOptions::default()
+        };
+        ui.label(Label::new("Grid  ·  click a header to sort").style(heading.clone()));
+        ui.data_grid(&self.tickets, &self.grid, grid_options, Message::Grid);
+    }
+
+    fn drag_and_drop(&self, ui: &mut Ui<'_, Message>, heading: &Style) {
+        let panel = Style {
+            padding: 12.0,
+            radius: 8.0,
+            width: Length::Px(165.0),
+            height: Length::Px(72.0),
+            ..Style::default()
+        };
+        ui.label(Label::new("Drag and drop").style(heading.clone()));
+        ui.row(Style::default().gap(12.0), |ui| {
+            let selected = self.list.selected();
+            let source = DragSourceBuilder::new(
+                "Selected ticket",
+                DragPayload::Item {
+                    domain: "ticket".into(),
+                    id: selected.unwrap_or(ItemId(0)),
+                },
+            );
+            ui.enabled(selected.is_some(), |ui| {
+                let style = Style {
+                    background: Some(ui.theme().selection),
+                    ..panel.clone()
+                };
+                ui.drag_source(style, source, |ui| {
+                    ui.label(selected.map_or("Select a ticket".into(), |id| {
+                        format!("Drag ticket #{}", id.0)
+                    }));
+                });
+            });
+            let archive =
+                DropTargetBuilder::new("Archive", DropKind::Item).on_drop(Message::Archived);
+            let style = Style {
+                background: Some(ui.theme().highlight),
+                ..panel.clone()
+            };
+            ui.drop_target(style, archive, |ui| {
+                ui.label(format!("Archive: {} tickets", self.archived.len()));
+            });
+            let files =
+                DropTargetBuilder::new("Drop files", DropKind::Files).on_drop(Message::Files);
+            let style = Style {
+                background: Some(ui.theme().control),
+                ..panel.clone()
+            };
+            ui.drop_target(style, files, |ui| {
+                ui.label(if self.files.is_empty() {
+                    "Drop files here".into()
+                } else {
+                    self.files.join(", ")
+                });
+            });
         });
     }
 }
@@ -535,6 +578,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         id: ItemId(id),
         parent: parent.map(ItemId),
         label: label.into(),
+        ..TreeItem::default()
     };
     let tree = TreeModel::new(vec![
         node(1, None, "Backlog"),
@@ -551,6 +595,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             title: "Glassmere / Application workbench".into(),
             size: Size::new(1080.0, 840.0),
             frame_limit: smoke.then_some(4),
+            // `scripts/test-inspector.ps1` drives the inspector of a release
+            // build of this example, and by default only a debug build has one.
+            devtools: true,
+            // Opens where it was closed the last time. An application keeps
+            // this in its configuration directory; the example uses the
+            // temporary one so as to leave nothing behind elsewhere.
+            window_state: Some(std::env::temp_dir().join("glassmere-application-window")),
+            // Starting it again brings this window forward instead of opening
+            // a second one. Smoke runs may overlap, so they each run.
+            single_instance: !smoke,
             ..AppOptions::default()
         },
         Application {

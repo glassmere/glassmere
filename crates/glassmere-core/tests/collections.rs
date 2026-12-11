@@ -2,12 +2,13 @@ mod support;
 
 use glassmere_core::app::Action as Message;
 use glassmere_core::{
-    Action, Event, GridColumn, GridModel, GridMsg, GridState, ItemId, ItemOrder, Key, ListModel,
-    ListState, ModelError, SortDirection, TreeItem, TreeModel, Ui, VirtualListOptions,
+    Action, Event, GridColumn, GridModel, GridMsg, GridState, ItemId, ItemOrder, Key, Length,
+    ListModel, ListState, MenuItem, ModelError, Modifiers, SortDirection, Style, TreeItem,
+    TreeModel, Ui, VirtualListOptions,
 };
 use glassmere_scene::{Point, Size};
 use std::cell::Cell;
-use support::{Driven, act};
+use support::{Driven, act, center};
 
 const ROOT: Size = Size::new(500.0, 500.0);
 
@@ -82,14 +83,14 @@ fn list_msg(message: GridMsg) -> Message<Lists> {
 
 fn list_view(state: &Lists, ui: &mut Ui<'_, Message<Lists>>) {
     ui.keyed("list", |ui| {
-        ui.virtual_list(&state.model, &state.list, options(), list_msg)
+        ui.virtual_list(&state.model, &state.list, options(), list_msg);
     });
 }
 
 fn key<S: 'static>(driven: &mut Driven<S>, key: Key) {
     driven.context.event(Event::KeyDown {
         key,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
 }
@@ -166,7 +167,7 @@ fn an_application_that_keeps_a_lost_selection_is_told_once() {
                         s.list.select(Some(id));
                     }
                 })
-            })
+            });
         });
     });
     driven.state_mut().list.select(Some(ItemId(8)));
@@ -185,11 +186,11 @@ fn pointer_capture_survives_the_intervening_frame_and_keyboard_events_accumulate
     let mut driven = Driven::new(ROOT, lists(1000), list_view);
     driven
         .context
-        .event(Event::PointerMoved(Point { x: 15.0, y: 75.0 }));
-    driven.context.event(Event::PointerDown);
+        .event(Event::pointer_moved(Point { x: 15.0, y: 75.0 }));
+    driven.context.event(Event::pointer_down());
     driven.frame();
     assert!(driven.context.captured().is_some());
-    driven.context.event(Event::PointerUp);
+    driven.context.event(Event::pointer_up());
     driven.frame();
     assert_eq!(driven.state().list.selected(), Some(ItemId(2)));
     for _ in 0..7 {
@@ -199,11 +200,8 @@ fn pointer_capture_survives_the_intervening_frame_and_keyboard_events_accumulate
     assert_eq!(driven.state().list.selected(), Some(ItemId(9)));
     driven
         .context
-        .event(Event::PointerMoved(Point { x: 15.0, y: 75.0 }));
-    driven.context.event(Event::Scroll {
-        delta_x: 0.0,
-        delta_y: 450.0,
-    });
+        .event(Event::pointer_moved(Point { x: 15.0, y: 75.0 }));
+    driven.context.event(Event::scroll(0.0, 450.0));
     driven.frame();
     assert!(driven.context.find(&["list", "item-12"]).is_none());
     assert!(driven.context.find(&["list", "item-13"]).is_some());
@@ -221,9 +219,9 @@ fn empty_lists_and_disabled_collections_reject_selection() {
     driven.set_view(|state, ui| {
         ui.enabled(false, |ui| {
             ui.keyed("list", |ui| {
-                ui.virtual_list(&state.model, &state.list, options(), list_msg)
+                ui.virtual_list(&state.model, &state.list, options(), list_msg);
             });
-        })
+        });
     });
     driven.frame();
     assert!(!driven.context.action(owner, Action::Focus));
@@ -251,8 +249,24 @@ fn tree_msg(message: GridMsg) -> Message<Trees> {
 
 fn tree_view(state: &Trees, ui: &mut Ui<'_, Message<Trees>>) {
     ui.keyed("tree", |ui| {
-        ui.tree_view(&state.tree, &state.list, options(), tree_msg)
+        ui.tree_view(&state.tree, &state.list, options(), tree_msg);
     });
+}
+
+#[test]
+fn a_model_error_says_what_is_wrong_in_words() {
+    assert_eq!(
+        ModelError::Duplicate(ItemId(7)).to_string(),
+        "invalid collection model: two items have the identity 7"
+    );
+    assert_eq!(
+        ModelError::MissingParent(ItemId(8)).to_string(),
+        "invalid collection model: an item names the parent 8, and no item has it"
+    );
+    assert_eq!(
+        ModelError::Cycle(ItemId(9)).to_string(),
+        "invalid collection model: the parents of the items form a loop through 9"
+    );
 }
 
 #[test]
@@ -265,6 +279,7 @@ fn tree_validation_and_expansion_preserve_logical_identity() {
         id: ItemId(id),
         parent: parent.map(ItemId),
         label: format!("Node {id}"),
+        ..TreeItem::default()
     };
     assert!(matches!(
         TreeModel::new(vec![item(1, Some(2))]),
@@ -317,6 +332,29 @@ fn tree_validation_and_expansion_preserve_logical_identity() {
     assert_eq!(driven.state().tree.len(), 2);
 }
 
+#[test]
+fn a_saved_set_of_open_rows_is_restored_in_one_call() {
+    let item = |id, parent: Option<u64>| TreeItem {
+        id: ItemId(id),
+        parent: parent.map(ItemId),
+        ..TreeItem::default()
+    };
+    let mut tree = TreeModel::new(vec![
+        item(1, None),
+        item(2, Some(1)),
+        item(3, Some(2)),
+        item(4, None),
+    ])
+    .unwrap();
+    assert_eq!(tree.len(), 2);
+    // 3 has no children and 99 is not in the tree.
+    assert!(tree.expand_many([ItemId(1), ItemId(2), ItemId(3), ItemId(99)]));
+    assert_eq!(tree.len(), 4);
+    assert_eq!(tree.expanded(0), Some(true));
+    assert_eq!(tree.expanded(2), None);
+    assert!(!tree.expand_many([ItemId(1), ItemId(2)]));
+}
+
 struct Table {
     rows: Million,
     columns: Vec<GridColumn>,
@@ -360,7 +398,7 @@ fn grid_msg(message: GridMsg) -> Message<Table> {
 
 fn grid_view(state: &Table, ui: &mut Ui<'_, Message<Table>>) {
     ui.keyed("grid", |ui| {
-        ui.data_grid(state, &state.grid, options(), grid_msg)
+        ui.data_grid(state, &state.grid, options(), grid_msg);
     });
 }
 
@@ -455,4 +493,76 @@ fn stable_selection_outlives_unrealized_nodes_and_reorder_preserves_anchor() {
     driven.frame();
     assert_eq!(driven.state().list.selected(), None);
     assert_eq!(offset(&driven), 0.0);
+}
+
+#[test]
+fn a_list_at_the_top_stays_there_and_a_scrolled_one_keeps_its_view() {
+    let mut driven = Driven::new(ROOT, lists(1000), list_view);
+    let owner = driven.context.find(&["list"]).unwrap();
+    let offset =
+        |driven: &Driven<Lists>| driven.context.node(owner).unwrap().scroll.unwrap().offset;
+    driven.frame();
+    // A sort reversed at the top shows the new first rows.
+    driven.state_mut().model.reverse = true;
+    driven.frame();
+    assert_eq!(offset(&driven), 0.0);
+    // So does a feed with the newest first.
+    driven.state_mut().model.count = 1005;
+    driven.frame();
+    assert_eq!(offset(&driven), 0.0);
+    assert!(driven.context.find(&["list", "item-1004"]).is_some());
+    // Scrolled down, what is inserted above leaves the view where it was.
+    driven.context.action(owner, Action::ScrollTo(300.0));
+    driven.frame();
+    driven.state_mut().model.count = 1008;
+    driven.frame();
+    assert_eq!(offset(&driven), 390.0);
+}
+
+/// A page that scrolls, with a list whose lower part is below its edge and a
+/// context menu around the list.
+fn cut_off_list(state: &Lists, ui: &mut Ui<'_, Message<Lists>>) {
+    ui.keyed("page", |ui| {
+        ui.scroll(Style::default().height(Length::Px(500.0)), |ui| {
+            ui.keyed("above", |ui| {
+                ui.column(Style::default().height(Length::Px(300.0)), |_| {});
+            });
+            ui.keyed("area", |ui| {
+                ui.context_menu(
+                    &[MenuItem::new("Delete")],
+                    Style::default(),
+                    |_| act(|_: &mut Lists| {}),
+                    |ui| list_view(state, ui),
+                );
+            });
+        });
+    });
+}
+
+const CUT_OFF_ROW: [&str; 4] = ["page", "area", "list", "item-3"];
+
+#[test]
+fn a_right_click_on_a_row_selects_it_before_the_menu_opens() {
+    let mut driven = Driven::new(ROOT, lists(10), cut_off_list);
+    let at = center(&driven.context, &CUT_OFF_ROW);
+    assert!(driven.context.event(Event::ContextMenu(at)));
+    driven.frame();
+    assert_eq!(driven.state().list.selected(), Some(ItemId(3)));
+    assert!(driven.context.find(&["page", "area", "$popup"]).is_some());
+}
+
+#[test]
+fn a_press_in_a_partly_visible_list_selects_the_row_and_leaves_the_page_where_it_is() {
+    let mut driven = Driven::new(ROOT, lists(10), cut_off_list);
+    let page = driven.context.find(&["page"]).unwrap();
+    let at = center(&driven.context, &CUT_OFF_ROW);
+    driven.context.event(Event::pointer_moved(at));
+    let offset = |driven: &Driven<Lists>| driven.context.node(page).unwrap().scroll.unwrap().offset;
+    driven.context.event(Event::pointer_down());
+    driven.frame();
+    assert_eq!(offset(&driven), 0.0, "the press moved the page");
+    driven.context.event(Event::pointer_up());
+    driven.frame();
+    assert_eq!(offset(&driven), 0.0, "the release moved the page");
+    assert_eq!(driven.state().list.selected(), Some(ItemId(3)));
 }

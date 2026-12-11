@@ -51,8 +51,8 @@ impl Context {
     /// past its viewport on each axis (negative above and left of it), while
     /// the editor can still scroll that way.
     fn edge_drag(&self) -> Option<(NodeId, Point)> {
-        let id = self.captured?;
-        let pointer = self.pointer?;
+        let id = self.pointer.captured?;
+        let pointer = self.pointer.position?;
         let view = self.editor_viewport(id)?;
         let past = |value: f32, start: f32, length: f32| {
             if value < start {
@@ -91,8 +91,8 @@ impl Context {
     /// pointer is past its text box (negative to the left of it), while the
     /// field can still scroll that way.
     fn field_drag(&self) -> Option<(NodeId, f32)> {
-        let id = self.captured?;
-        let pointer = self.pointer?;
+        let id = self.pointer.captured?;
+        let pointer = self.pointer.position?;
         let node = self.nodes.get(&id)?;
         if node.kind != Kind::TextInput {
             return None;
@@ -116,7 +116,7 @@ impl Context {
         if self.edge_drag().is_none() && self.field_drag().is_none() {
             return None;
         }
-        Some(self.edge_scroll_at.unwrap_or(self.now) + TICK)
+        Some(self.input.edge_scroll_at.unwrap_or(self.now) + TICK)
     }
 
     /// Scrolls the field under a held drag by `step` and extends the
@@ -152,10 +152,10 @@ impl Context {
             .edge_drag()
             .or(field.map(|(id, over)| (id, Point { x: over, y: 0.0 })))
         else {
-            self.edge_scroll_at = None;
+            self.input.edge_scroll_at = None;
             return;
         };
-        let last = *self.edge_scroll_at.get_or_insert(self.now);
+        let last = *self.input.edge_scroll_at.get_or_insert(self.now);
         let seconds = self
             .now
             .saturating_sub(last)
@@ -164,7 +164,7 @@ impl Context {
         if seconds <= 0.0 {
             return;
         }
-        self.edge_scroll_at = Some(self.now);
+        self.input.edge_scroll_at = Some(self.now);
         let step = |distance: f32| {
             let speed = (BASE_SPEED + SPEED_PER_PIXEL * distance.abs()).min(TOP_SPEED);
             distance.signum() * speed * seconds
@@ -180,7 +180,7 @@ impl Context {
         if !(vertical || horizontal) {
             return;
         }
-        let Some(pointer) = self.pointer else {
+        let Some(pointer) = self.pointer.position else {
             return;
         };
         if self.nodes[&id].kind == Kind::TextArea {

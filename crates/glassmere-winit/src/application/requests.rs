@@ -1,0 +1,252 @@
+//! What a declaration asks of the platform, carried out between frames:
+//! window commands, notifications, the menu, the tray, file dialogs, and the
+//! system's frame for a window that draws its own title bar.
+
+use super::Application;
+use crate::{conversions::direction, platform};
+#[cfg(windows)]
+use glassmere_core::Event;
+#[cfg(windows)]
+use glassmere_scene::Point;
+use winit::event_loop::ActiveEventLoop;
+
+impl Application {
+    /// Fulfils what the last declaration asked the desktop for. Called
+    /// between frames, because a file dialog runs a message loop of its own
+    /// and nothing may be borrowed across it.
+    pub(crate) fn platform_requests(&mut self) {
+        self.caption_frame();
+        // A window that draws its own title bar asks for what the system's
+        // one would have done. The platform takes the pointer over for a
+        // move or a resize, so this happens between frames, where nothing of
+        // this window's is borrowed.
+        for command in self.context.take_window_commands() {
+            let Some(state) = &self.state else {
+                continue;
+            };
+            match command {
+                glassmere_core::WindowCommand::Drag => {
+                    if let Err(error) = state.window.drag_window() {
+                        tracing::warn!("window drag not started: {error}");
+                    }
+                }
+                glassmere_core::WindowCommand::Resize(edge) => {
+                    if let Err(error) = state.window.drag_resize_window(direction(edge)) {
+                        tracing::warn!("window resize drag not started: {error}");
+                    }
+                }
+                glassmere_core::WindowCommand::Minimize => state.window.set_minimized(true),
+                glassmere_core::WindowCommand::ToggleMaximize => {
+                    state.window.set_maximized(!state.window.is_maximized());
+                }
+                glassmere_core::WindowCommand::Close => self.close_asked = true,
+                other => debug_assert!(false, "unhandled window command {other:?}"),
+            }
+        }
+        for notification in self.context.take_notifications() {
+            let name = self.options.app_id.as_ref().map(|_| &*self.options.title);
+            platform::notify(&notification, &self.options.resolved_app_id(), name);
+        }
+        // Only a menu the view declared differently comes out of the context,
+        // so the platform's one is not rebuilt every frame.
+        if let Some(menu) = self.context.take_menu() {
+            self.declared_menu = Some(menu);
+            // Dropping the old one first: two menus is one too many.
+            self.menu = None;
+            self.menu_attempted = false;
+        }
+        if self.context.wants_frameless() {
+            self.turn_frame_off();
+        }
+        // The window's own menu bar is for a menu the view does not draw
+        // itself, in an app bar or with `Ui::menu_bar`, and for a window that
+        // has the system's frame: a Win32 menu bar sits under it.
+        let native = cfg!(not(windows))
+            || (self.options.decorations && !self.frameless && !self.context.menu_drawn());
+        if !native {
+            self.menu = None;
+            self.menu_attempted = false;
+        } else if !self.menu_attempted
+            && let (Some(menu), Some(state)) = (&self.declared_menu, &self.state)
+        {
+            self.menu_attempted = true;
+            self.menu = platform::NativeMenu::install(
+                menu,
+                &state.window,
+                self.options.decorations && !self.frameless,
+                self.context.theme(),
+            );
+        }
+        if let Some(menu) = &mut self.menu {
+            menu.set_theme(self.context.theme());
+        }
+        if let Some(tray) = self.context.take_tray() {
+            self.tray = None;
+            self.tray = tray.as_ref().and_then(platform::NativeTray::install);
+            self.declared_tray = tray;
+        }
+        if let Some(request) = self.context.take_file_request()
+            && let Some(state) = &self.state
+        {
+            let window = state.window.clone();
+            let paths = platform::choose_files(&window, request);
+            self.context.set_chosen_files(paths);
+            self.request_redraw();
+        }
+    }
+
+    /// A command was chosen in a native menu. A check item there flips its
+    /// own mark when it is chosen, whatever the application then decides, so
+    /// a menu or tray that holds it as a check item is installed again from
+    /// what the view declares: the mark always shows the application's state.
+    pub(crate) fn native_command_chosen(&mut self, id: &str) {
+        if self
+            .declared_menu
+            .as_ref()
+            .is_some_and(|menu| platform::is_check_item(&menu.entries, id))
+        {
+            self.menu = None;
+            self.menu_attempted = false;
+        }
+        if let Some(tray) = &self.declared_tray
+            && platform::is_check_item(&tray.menu.entries, id)
+        {
+            self.tray = None;
+            self.tray = platform::NativeTray::install(tray);
+        }
+    }
+
+    /// Turns the system's frame off, for a view that placed a title bar of
+    /// its own.
+    fn turn_frame_off(&mut self) {
+        let Some(state) = &mut self.state else {
+            return;
+        };
+        if self.frameless || !self.options.decorations {
+            return;
+        }
+        self.frameless = true;
+        // Without the frame the window would keep its outer size and so gain
+        // the room the frame took; it keeps the client area instead.
+        let (size, at) = (state.window.inner_size(), state.window.inner_position());
+        state.window.set_decorations(false);
+        // The shadow and rounded corners the frame gave it stay.
+        #[cfg(target_os = "windows")]
+        {
+            use winit::platform::windows::{CornerPreference, WindowExtWindows};
+            frame_shadow(&state.window);
+            state.window.set_corner_preference(CornerPreference::Round);
+        }
+        if !state.window.is_maximized() {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "a resize that is not applied at once arrives as a `Resized` event"
+            )]
+            let _ = state.window.request_inner_size(size);
+            if let Ok(at) = at {
+                state.window.set_outer_position(at);
+            }
+            state.resize();
+        }
+    }
+
+    /// Shows a window that was created hidden, because its view may place a
+    /// title bar of its own and the system's must not be seen first: it draws
+    /// the frame its view declares, takes what that asked of the platform,
+    /// which is where the system's frame goes, draws again, and only then
+    /// appears.
+    pub(crate) fn show_settled(&mut self, event_loop: &ActiveEventLoop) {
+        for _ in 0..2 {
+            if let Err(error) = self.redraw(event_loop) {
+                self.fail(error);
+                return;
+            }
+            self.platform_requests();
+        }
+        if let Some(state) = &self.state {
+            state.window.set_visible(true);
+            state.window.request_redraw();
+        }
+    }
+
+    /// Tells Windows where the application's own maximize button is, and
+    /// turns what its window procedure saw over it into ordinary events: the
+    /// button belongs to the caption as far as Windows is concerned, so no
+    /// mouse message of its own reaches it. On every other platform this
+    /// does nothing.
+    #[cfg(windows)]
+    fn caption_frame(&mut self) {
+        use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        let Some(state) = &self.state else {
+            return;
+        };
+        let scale = state.scale() as f32;
+        if self.caption.is_none() {
+            let handle = state.window.window_handle().map(|handle| handle.as_raw());
+            let Ok(RawWindowHandle::Win32(handle)) = handle else {
+                return;
+            };
+            self.caption = glassmere_win32::attach(isize::from(handle.hwnd));
+        }
+        let Some(caption) = &self.caption else {
+            return;
+        };
+        let pixels = |button: Option<glassmere_scene::Rect>| {
+            button.map(|button| {
+                (
+                    (button.x * scale) as i32,
+                    (button.y * scale) as i32,
+                    ((button.x + button.width) * scale) as i32,
+                    ((button.y + button.height) * scale) as i32,
+                )
+            })
+        };
+        caption.set_minimize(pixels(self.context.minimize_button()));
+        caption.set_maximize(pixels(self.context.maximize_button()));
+        caption.set_close(pixels(self.context.close_button()));
+        let seen = caption.take_input();
+        for event in seen {
+            match event {
+                glassmere_win32::CaptionInput::Hover(x, y) => self.caption_pointer(x, y, scale),
+                // Read here, after the client's own messages: a pointer that
+                // went from the title bar into the client is already there.
+                glassmere_win32::CaptionInput::Left if self.pointer_inside => {}
+                glassmere_win32::CaptionInput::Left => self.input(Event::PointerLeft),
+                glassmere_win32::CaptionInput::Down(x, y) => {
+                    self.caption_pointer(x, y, scale);
+                    self.input(Event::pointer_down());
+                }
+                glassmere_win32::CaptionInput::Up(x, y) => {
+                    self.caption_pointer(x, y, scale);
+                    self.input(Event::pointer_up());
+                }
+                _ => {}
+            }
+            self.request_redraw();
+        }
+    }
+
+    /// The pointer over the maximize button, which Windows reports in client
+    /// pixels outside the usual mouse messages.
+    #[cfg(windows)]
+    fn caption_pointer(&mut self, x: i32, y: i32, scale: f32) {
+        self.pointer = Point {
+            x: x as f32 / scale,
+            y: y as f32 / scale,
+        };
+        self.input(Event::pointer_moved(self.pointer));
+    }
+
+    #[cfg(not(windows))]
+    fn caption_frame(&mut self) {}
+}
+
+/// Draws the system's shadow around a window without the system's frame.
+#[cfg(windows)]
+pub(crate) fn frame_shadow(window: &winit::window::Window) {
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    if let Ok(RawWindowHandle::Win32(handle)) = window.window_handle().map(|handle| handle.as_raw())
+    {
+        glassmere_win32::frame_shadow(isize::from(handle.hwnd));
+    }
+}

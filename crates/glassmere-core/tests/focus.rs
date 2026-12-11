@@ -1,11 +1,13 @@
 mod support;
 
 use glassmere_core::{
-    Action, Button, Context, DialogOptions, Event, FocusScope, Key, Length, MonospaceMeasurer,
-    Role, Style, Ui,
+    Action, Axis, Button, Context, CustomWidget, DialogOptions, Event, FocusRing, FocusScope,
+    ItemId, Key, Length, ListModel, ListState, Modifiers, MonospaceMeasurer, Role, Semantics,
+    SplitOptions, Style, Ui, VirtualListOptions, WidgetBuilder, WidgetInput,
 };
 use glassmere_scene::{Color, Point, Primitive, Rect, Size};
-use support::{Driven, act, center, click, on};
+use glassmere_widgets::UiWidgets;
+use support::{Driven, act, center, click, key, misuse_reported, on};
 
 const ROOT: Size = Size::new(600.0, 400.0);
 
@@ -16,19 +18,13 @@ fn frame(context: &mut Context, view: impl FnOnce(&mut Ui<'_>)) -> glassmere_cor
     context.run(ROOT, &mut MonospaceMeasurer, view)
 }
 
-fn key(context: &mut Context, key: Key) {
-    context.event(Event::KeyDown {
-        key,
-        shift: false,
-        repeat: false,
-    });
-    context.event(Event::KeyUp(key));
-}
-
 fn shift_tab(context: &mut Context) {
     context.event(Event::KeyDown {
         key: Key::Tab,
-        shift: true,
+        modifiers: Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        },
         repeat: false,
     });
 }
@@ -52,7 +48,7 @@ fn trapping_scopes_cycle_tab_and_remembered_scopes_reenter_on_their_last_child()
                         ui.keyed("g1", |ui| ui.button("One"));
                         ui.keyed("g2", |ui| ui.button("Two"));
                         ui.keyed("g3", |ui| ui.button("Three"));
-                    })
+                    });
                 });
                 ui.keyed("after", |ui| ui.button("After"));
                 ui.keyed("trap", |ui| {
@@ -66,9 +62,9 @@ fn trapping_scopes_cycle_tab_and_remembered_scopes_reenter_on_their_last_child()
                             ui.keyed("t1", |ui| ui.button("T1"));
                             ui.keyed("t2", |ui| ui.button("T2"));
                         },
-                    )
+                    );
                 });
-            })
+            });
         });
     };
     frame(&mut context, view);
@@ -133,11 +129,11 @@ fn restoring_scopes_return_focus_when_they_disappear() {
                                 |ui| {
                                     ui.keyed("inside", |ui| ui.button("Inside"));
                                 },
-                            )
+                            );
                         });
                     }
                     ui.keyed("other", |ui| ui.button("Other"));
-                })
+                });
             });
         }
     };
@@ -161,7 +157,7 @@ fn restoring_scopes_return_focus_when_they_disappear() {
                 ui.keyed("panel", |ui| {
                     ui.focus_scope(FocusScope::default(), Style::default(), |ui| {
                         ui.keyed("inside", |ui| ui.button("Inside"));
-                    })
+                    });
                 });
             }
         }
@@ -196,13 +192,13 @@ fn dialog_page(state: &Dialogs, ui: &mut Ui<'_, Handler<Dialogs>>) {
                     |ui| {
                         for index in 0..20 {
                             ui.keyed(format!("row-{index}"), |ui| {
-                                ui.label(format!("Row {index}"))
+                                ui.label(format!("Row {index}"));
                             });
                         }
                     },
-                )
+                );
             });
-        })
+        });
     });
     ui.dialog(
         "confirm",
@@ -226,10 +222,41 @@ fn dialog_page(state: &Dialogs, ui: &mut Ui<'_, Handler<Dialogs>>) {
                         )
                     });
                     ui.keyed("delete", |ui| ui.button("Delete"));
-                })
+                });
             });
         },
     );
+}
+
+/// Escape closes a dismissible dialog and a button inside it closes it through
+/// its own message, after a first dismissal.
+fn assert_escape_and_buttons_close_the_dialog(driven: &mut Driven<Dialogs>) {
+    // Escape dismisses too, but not when the dialog is not dismissible.
+    driven.state_mut().open = true;
+    driven.state_mut().dismissible = false;
+    driven.frame();
+    key(&mut driven.context, Key::Escape);
+    driven.frame();
+    assert!(driven.state().open, "non-dismissible dialogs ignore Escape");
+    assert_eq!(driven.state().dismissed, 1);
+    driven.state_mut().dismissible = true;
+    driven.frame();
+    key(&mut driven.context, Key::Escape);
+    driven.frame();
+    assert!(!driven.state().open);
+    assert_eq!(driven.state().dismissed, 2);
+    // A button inside the dialog closes it through its own message, which is
+    // not a dismissal.
+    driven.state_mut().open = true;
+    driven.frame();
+    let cancel = driven
+        .context
+        .find(&["$dialog:confirm", "$panel", "actions", "cancel"])
+        .unwrap();
+    assert!(driven.context.action(cancel, Action::Activate));
+    driven.frame();
+    assert!(!driven.state().open);
+    assert_eq!(driven.state().dismissed, 2, "Cancel is not a dismissal");
 }
 
 #[test]
@@ -289,14 +316,11 @@ fn modal_dialogs_take_focus_trap_tab_block_pointer_and_wheel_and_restore_on_clos
         .count();
     assert!(scrim_quads >= 1, "a scrim quad covers the window");
     let list = driven.context.find(&["page", "list"]).unwrap();
-    driven.context.event(Event::PointerMoved(center(
+    driven.context.event(Event::pointer_moved(center(
         &driven.context,
         &["page", "list"],
     )));
-    assert!(!driven.context.event(Event::Scroll {
-        delta_x: 0.0,
-        delta_y: 40.0
-    }));
+    assert!(!driven.context.event(Event::scroll(0.0, 40.0)));
     assert_eq!(
         driven.context.node(list).unwrap().scroll.unwrap().offset,
         0.0
@@ -314,32 +338,7 @@ fn modal_dialogs_take_focus_trap_tab_block_pointer_and_wheel_and_restore_on_clos
     assert!(driven.context.find(&["$dialog:confirm"]).is_none());
     driven.frame();
     assert_eq!(driven.state().dismissed, 1, "dismissal is reported once");
-    // Escape dismisses too, but not when the dialog is not dismissible.
-    driven.state_mut().open = true;
-    driven.state_mut().dismissible = false;
-    driven.frame();
-    key(&mut driven.context, Key::Escape);
-    driven.frame();
-    assert!(driven.state().open, "non-dismissible dialogs ignore Escape");
-    assert_eq!(driven.state().dismissed, 1);
-    driven.state_mut().dismissible = true;
-    driven.frame();
-    key(&mut driven.context, Key::Escape);
-    driven.frame();
-    assert!(!driven.state().open);
-    assert_eq!(driven.state().dismissed, 2);
-    // A button inside the dialog closes it through its own message, which is
-    // not a dismissal.
-    driven.state_mut().open = true;
-    driven.frame();
-    let cancel = driven
-        .context
-        .find(&["$dialog:confirm", "$panel", "actions", "cancel"])
-        .unwrap();
-    assert!(driven.context.action(cancel, Action::Activate));
-    driven.frame();
-    assert!(!driven.state().open);
-    assert_eq!(driven.state().dismissed, 2, "Cancel is not a dismissal");
+    assert_escape_and_buttons_close_the_dialog(&mut driven);
 }
 
 #[test]
@@ -441,6 +440,134 @@ fn stacked_modals_keep_the_top_one_in_front_and_escape_closes_only_it() {
 }
 
 #[derive(Default)]
+struct Nested {
+    outer: bool,
+    inner: bool,
+    opener_gone: bool,
+}
+
+/// The shape of the `dialogs` example: a button opens a dialog whose own
+/// button opens a second one over it.
+fn nested(state: &Nested, ui: &mut Ui<'_, Handler<Nested>>) {
+    if !state.opener_gone {
+        ui.keyed("open", |ui| {
+            ui.button(Button::new("Delete file").on_click(act(|s: &mut Nested| s.outer = true)));
+        });
+    }
+    ui.keyed("other", |ui| ui.button("Other"));
+    ui.dialog(
+        "outer",
+        state.outer,
+        DialogOptions::new("Outer"),
+        on(|s: &mut Nested, open: bool| s.outer = open),
+        |ui| {
+            ui.keyed("more", |ui| {
+                ui.button(Button::new("More").on_click(act(|s: &mut Nested| s.inner = true)));
+            });
+            ui.keyed("cancel", |ui| {
+                ui.button(Button::new("Cancel").on_click(act(|s: &mut Nested| s.outer = false)));
+            });
+            ui.dialog(
+                "inner",
+                state.inner,
+                DialogOptions::new("Inner"),
+                on(|s: &mut Nested, open: bool| s.inner = open),
+                |ui| {
+                    ui.keyed("done", |ui| {
+                        ui.button(
+                            Button::new("Done").on_click(act(|s: &mut Nested| s.inner = false)),
+                        );
+                    });
+                    ui.keyed("close-all", |ui| {
+                        ui.button(Button::new("Close all").on_click(act(|s: &mut Nested| {
+                            s.inner = false;
+                            s.outer = false;
+                        })));
+                    });
+                },
+            );
+        },
+    );
+}
+
+/// Presses Enter on the focused control and runs the view it changes.
+fn enter(driven: &mut Driven<Nested>) {
+    key(&mut driven.context, Key::Enter);
+    driven.frame();
+}
+
+#[test]
+fn closing_nested_dialogs_returns_focus_to_each_opener() {
+    let mut driven = Driven::new(ROOT, Nested::default(), nested);
+    let open = driven.context.find(&["open"]).unwrap();
+    driven.context.action(open, Action::Focus);
+    enter(&mut driven);
+    assert_eq!(focused_key(&driven.context), "more");
+    enter(&mut driven);
+    assert_eq!(focused_key(&driven.context), "done");
+    key(&mut driven.context, Key::Escape);
+    driven.frame();
+    assert_eq!(
+        focused_key(&driven.context),
+        "more",
+        "closing the inner dialog returns to its opener"
+    );
+    key(&mut driven.context, Key::Escape);
+    driven.frame();
+    assert!(!driven.state().outer);
+    assert_eq!(
+        focused_key(&driven.context),
+        "open",
+        "closing the outer dialog returns to its opener"
+    );
+
+    // Done and Cancel, by pointer, end in the same place.
+    enter(&mut driven);
+    enter(&mut driven);
+    let done = center(&driven.context, &["$dialog:inner", "$panel", "done"]);
+    click(&mut driven.context, done);
+    driven.frame();
+    assert_eq!(focused_key(&driven.context), "more");
+    let cancel = center(&driven.context, &["$dialog:outer", "$panel", "cancel"]);
+    click(&mut driven.context, cancel);
+    driven.frame();
+    assert_eq!(focused_key(&driven.context), "open");
+
+    // Both closing at once also lands on the first opener.
+    enter(&mut driven);
+    enter(&mut driven);
+    key(&mut driven.context, Key::Tab);
+    assert_eq!(focused_key(&driven.context), "close-all");
+    enter(&mut driven);
+    assert!(!driven.state().outer && !driven.state().inner);
+    assert_eq!(focused_key(&driven.context), "open");
+}
+
+#[test]
+fn a_dialog_whose_opener_is_gone_closes_without_a_stale_focus() {
+    let mut driven = Driven::new(ROOT, Nested::default(), nested);
+    let open = driven.context.find(&["open"]).unwrap();
+    driven.context.action(open, Action::Focus);
+    enter(&mut driven);
+    driven.state_mut().opener_gone = true;
+    driven.frame();
+    enter(&mut driven);
+    key(&mut driven.context, Key::Escape);
+    driven.frame();
+    assert_eq!(focused_key(&driven.context), "more");
+    key(&mut driven.context, Key::Escape);
+    driven.frame();
+    assert!(!driven.state().outer);
+    assert_eq!(
+        focused_key(&driven.context),
+        "none",
+        "no focus on a removed node"
+    );
+    key(&mut driven.context, Key::Tab);
+    assert_eq!(focused_key(&driven.context), "other", "Tab starts over");
+}
+
+#[derive(Default)]
 struct Pad {
     volume: f64,
 }
@@ -458,13 +585,13 @@ fn pad(state: &Pad, ui: &mut Ui<'_, Handler<Pad>>) {
                     ui.row(Style::default().gap(10.0), |ui| {
                         ui.keyed("nw", |ui| ui.button("NW"));
                         ui.keyed("ne", |ui| ui.button("NE"));
-                    })
+                    });
                 });
                 ui.keyed("bottom", |ui| {
                     ui.row(Style::default().gap(10.0), |ui| {
                         ui.keyed("sw", |ui| ui.button("SW"));
                         ui.keyed("se", |ui| ui.button("SE"));
-                    })
+                    });
                 });
                 ui.keyed("volume", |ui| {
                     ui.slider(
@@ -476,7 +603,7 @@ fn pad(state: &Pad, ui: &mut Ui<'_, Handler<Pad>>) {
                     );
                 });
             },
-        )
+        );
     });
     ui.keyed("outside", |ui| ui.button("Outside"));
 }
@@ -499,7 +626,7 @@ fn arrow_navigation_moves_between_scope_children_by_geometry_but_leaves_arrow_co
     assert!(
         !driven.context.event(Event::KeyDown {
             key: Key::ArrowLeft,
-            shift: false,
+            modifiers: Modifiers::default(),
             repeat: false
         }),
         "nothing to the left"
@@ -520,86 +647,458 @@ fn arrow_navigation_moves_between_scope_children_by_geometry_but_leaves_arrow_co
     assert_eq!(focused_key(&driven.context), "outside");
 }
 
+/// A split between two buttons, in a scope whose arrows move the focus.
+fn divided(_: &(), ui: &mut Ui<'_, Handler<()>>) {
+    ui.keyed("pad", |ui| {
+        ui.focus_scope(
+            FocusScope {
+                arrows: true,
+                ..FocusScope::default()
+            },
+            Style::default(),
+            |ui| {
+                ui.keyed("above", |ui| ui.button("Above"));
+                ui.keyed("split", |ui| {
+                    ui.split(
+                        0.5,
+                        Axis::Horizontal,
+                        SplitOptions {
+                            style: Style::default()
+                                .width(Length::Px(300.0))
+                                .height(Length::Px(100.0)),
+                            ..SplitOptions::default()
+                        },
+                        on(|_: &mut (), _: f32| ()),
+                        |ui| ui.keyed("a", |ui| ui.label("A")),
+                        |ui| ui.keyed("b", |ui| ui.label("B")),
+                    );
+                });
+                ui.keyed("below", |ui| ui.button("Below"));
+            },
+        );
+    });
+}
+
 #[test]
-#[should_panic(expected = "duplicate dialog key")]
+fn an_arrow_a_split_divider_does_not_take_leaves_the_focus_on_it() {
+    let mut driven = Driven::new(ROOT, (), divided);
+    let divider = driven.context.find(&["pad", "split", "$divider"]).unwrap();
+    driven.context.action(divider, Action::Focus);
+    // A horizontal divider moves with Left and Right; Up and Down are no
+    // key of its own, and the scope must not take them to the buttons.
+    for arrow in [Key::ArrowUp, Key::ArrowDown] {
+        key(&mut driven.context, arrow);
+        assert_eq!(focused_key(&driven.context), "$divider", "{arrow:?}");
+    }
+}
+
+#[test]
+#[cfg_attr(debug_assertions, should_panic(expected = "duplicate dialog key"))]
 fn duplicate_dialog_keys_are_rejected() {
     let mut context = Context::new();
     frame(&mut context, |ui| {
         ui.dialog("same", true, DialogOptions::new("A"), |_: bool| (), |_| {});
         ui.dialog("same", true, DialogOptions::new("B"), |_: bool| (), |_| {});
     });
+    assert!(misuse_reported(&context, "duplicate dialog key"));
+}
+
+/// What the scene draws in the theme's focus colour: bars and stroked paths.
+fn rings(context: &Context) -> Vec<Primitive> {
+    let focus = context.theme().focus;
+    ring_primitives(context, focus)
+}
+
+fn ring_primitives(context: &Context, focus: Color) -> Vec<Primitive> {
+    context
+        .scene()
+        .primitives
+        .iter()
+        .filter(|primitive| match primitive {
+            Primitive::Quad { color, .. } => *color == focus,
+            Primitive::Path {
+                stroke: Some(stroke),
+                ..
+            } => stroke.color == focus,
+            _ => false,
+        })
+        .cloned()
+        .collect()
+}
+
+fn page_and_button(ui: &mut Ui<'_>) {
+    let page = Style {
+        width: Length::Percent(1.0),
+        height: Length::Percent(1.0),
+        padding: 40.0,
+        ..Style::default()
+    };
+    ui.keyed("page", |ui| {
+        ui.scroll(page, |ui| {
+            ui.keyed("save", |ui| ui.button("Save"));
+            // Taller than the window, so the page scrolls and can be focused.
+            ui.keyed("tall", |ui| {
+                ui.container(Style::default().height(Length::Px(900.0)), |_| {});
+            });
+        });
+    });
 }
 
 #[test]
 fn a_focus_ring_never_floods_a_node_that_has_no_opaque_background() {
     let mut context = Context::new();
-    let view = |ui: &mut Ui<'_>| {
-        let page = Style {
-            width: Length::Percent(1.0),
-            height: Length::Percent(1.0),
-            padding: 40.0,
-            ..Style::default()
+    frame(&mut context, page_and_button);
+    let page = context.find(&["page"]).unwrap();
+    context.action(page, Action::Focus);
+    frame(&mut context, page_and_button);
+    assert_eq!(focused_key(&context), "page");
+    let ring = rings(&context);
+    assert_eq!(ring.len(), 4, "four edges");
+    let middle = Point { x: 300.0, y: 300.0 };
+    for edge in &ring {
+        let Primitive::Quad { rect, .. } = edge else {
+            panic!("a square node is ringed by bars, got {edge:?}");
         };
-        ui.keyed("page", |ui| {
-            ui.scroll(page, |ui| {
-                ui.keyed("save", |ui| ui.button("Save"));
-            })
-        });
+        assert!(!rect.contains(middle), "the ring must not cover the page");
+        assert!(rect.width.min(rect.height) <= 2.0);
+    }
+}
+
+#[test]
+fn a_rounded_node_is_ringed_by_a_stroked_path_over_its_own_fill() {
+    let mut context = Context::new();
+    frame(&mut context, page_and_button);
+    let save = context.find(&["page", "save"]).unwrap();
+    context.action(save, Action::Focus);
+    frame(&mut context, page_and_button);
+    assert_eq!(focused_key(&context), "save");
+    let ring = rings(&context);
+    let [Primitive::Path { fill, stroke, path }] = ring.as_slice() else {
+        panic!("one stroked path, got {ring:?}");
     };
+    assert_eq!(*fill, None);
+    assert_eq!(stroke.as_ref().unwrap().width, 2.0);
+    // The stroke lies inside the node's box, which is what is repainted.
+    let bounds = context.node(save).unwrap().bounds;
+    let outline = path.bounds();
+    assert!(outline.x >= bounds.x && outline.y >= bounds.y);
+    assert!(outline.x + outline.width <= bounds.x + bounds.width);
+    assert!(outline.y + outline.height <= bounds.y + bounds.height);
+}
+
+#[test]
+fn a_click_shows_no_ring_on_a_button_and_the_keyboard_does() {
+    let mut context = Context::new();
+    frame(&mut context, page_and_button);
+    frame(&mut context, page_and_button);
+    let save = center(&context, &["page", "save"]);
+    click(&mut context, save);
+    frame(&mut context, page_and_button);
+    assert_eq!(focused_key(&context), "save");
+    assert!(rings(&context).is_empty(), "focused by the mouse");
+
+    // The next key that could move focus brings the ring, on the same node.
+    key(&mut context, Key::Tab);
+    frame(&mut context, page_and_button);
+    assert!(!rings(&context).is_empty(), "the keyboard took over");
+
+    // And a press takes it away again.
+    let save = center(&context, &["page", "save"]);
+    click(&mut context, save);
+    frame(&mut context, page_and_button);
+    assert!(rings(&context).is_empty());
+}
+
+#[derive(Default)]
+struct Field {
+    text: String,
+}
+
+#[test]
+fn a_text_input_keeps_its_ring_after_a_click() {
+    let mut driven = Driven::new(ROOT, Field::default(), |state, ui| {
+        ui.keyed("name", |ui| {
+            ui.text_input(
+                "Name",
+                &state.text,
+                on(|s: &mut Field, text: String| s.text = text),
+            );
+        });
+    });
+    let name = center(&driven.context, &["name"]);
+    click(&mut driven.context, name);
+    driven.frame();
+    assert_eq!(focused_key(&driven.context), "name");
+    assert!(
+        !rings(&driven.context).is_empty(),
+        "typing shows where it will go, however focus got there"
+    );
+}
+
+#[test]
+fn a_node_can_set_its_ring_or_have_none() {
+    let view = |ring: Option<FocusRing>| {
+        move |ui: &mut Ui<'_>| {
+            let style = Style {
+                focus_ring: ring,
+                radius: 8.0,
+                ..Style::default()
+            };
+            ui.keyed("save", |ui| ui.button(Button::new("Save").style(style)));
+        }
+    };
+    let pink = Color::rgb(255, 0, 128);
+    let mut context = Context::new();
+    frame(
+        &mut context,
+        view(Some(FocusRing::new(3.0).color(pink).inset(1.0))),
+    );
+    let save = context.find(&["save"]).unwrap();
+    context.action(save, Action::Focus);
+    frame(
+        &mut context,
+        view(Some(FocusRing::new(3.0).color(pink).inset(1.0))),
+    );
+    let own = ring_primitives(&context, pink);
+    let [Primitive::Path { stroke, path, .. }] = own.as_slice() else {
+        panic!("one ring in the node's own colour, got {own:?}");
+    };
+    assert_eq!(stroke.as_ref().unwrap().width, 3.0);
+    let bounds = context.node(save).unwrap().bounds;
+    assert!(path.bounds().x >= bounds.x + 1.0, "inset from the edge");
+    assert!(rings(&context).is_empty(), "the theme's colour is not used");
+
+    frame(&mut context, view(Some(FocusRing::NONE)));
+    assert!(ring_primitives(&context, pink).is_empty());
+    assert!(rings(&context).is_empty());
+    assert_eq!(focused_key(&context), "save", "it still has focus");
+}
+
+#[test]
+fn a_focused_node_keeps_its_gradient() {
+    let view = |ui: &mut Ui<'_>| {
+        let style = Style::default()
+            .background(Color::rgb(30, 30, 30))
+            .gradient(glassmere_core::Gradient::linear(
+                (0.0, 0.0),
+                (0.0, 40.0),
+                Color::rgb(255, 0, 0),
+                Color::rgb(0, 0, 255),
+            ));
+        ui.keyed("save", |ui| ui.button(Button::new("Save").style(style)));
+    };
+    let mut context = Context::new();
     frame(&mut context, view);
-    let focus = context.theme().focus;
-    let focus_quads = |context: &Context| -> Vec<Rect> {
+    let save = context.find(&["save"]).unwrap();
+    context.action(save, Action::Focus);
+    frame(&mut context, view);
+    let primitives = &context.scene().primitives;
+    assert!(
+        primitives
+            .iter()
+            .any(|primitive| matches!(primitive, Primitive::Gradient { .. })),
+        "the ring is drawn over the gradient, not instead of it"
+    );
+    assert!(!rings(&context).is_empty());
+}
+
+/// A scroll container with a spacer and a button, and a plain pane beside it.
+fn layout(tall: bool) -> impl Fn(&mut Ui<'_>) {
+    move |ui| {
+        ui.row(Style::default().gap(0.0), |ui| {
+            ui.keyed("left", |ui| {
+                let style = Style {
+                    width: Length::Px(300.0),
+                    height: Length::Px(300.0),
+                    ..Style::default()
+                };
+                ui.scroll(style, |ui| {
+                    ui.keyed("spacer", |ui| {
+                        ui.container(Style::default().height(Length::Px(40.0)), |_| {});
+                    });
+                    ui.keyed("go", |ui| ui.button("Go"));
+                    if tall {
+                        ui.keyed("tall", |ui| {
+                            ui.container(Style::default().height(Length::Px(900.0)), |_| {});
+                        });
+                    }
+                });
+            });
+            ui.keyed("right", |ui| {
+                let style = Style {
+                    width: Length::Px(200.0),
+                    height: Length::Px(300.0),
+                    ..Style::default()
+                };
+                ui.container(style, |ui| ui.label("pane"));
+            });
+        });
+    }
+}
+
+#[test]
+fn layout_that_scrolls_nothing_takes_no_focus_from_a_click_or_from_tab() {
+    let mut context = Context::new();
+    let view = layout(false);
+    frame(&mut context, &view);
+    frame(&mut context, &view);
+    // The empty part of the scroll container, its spacer and the pane.
+    for at in [
+        Point { x: 100.0, y: 250.0 },
+        Point { x: 100.0, y: 10.0 },
+        Point { x: 400.0, y: 100.0 },
+    ] {
+        click(&mut context, at);
+        frame(&mut context, &view);
+        assert_eq!(focused_key(&context), "none", "a click at {at:?}");
+    }
+    // Tab goes to the one thing there that is for the keyboard.
+    key(&mut context, Key::Tab);
+    frame(&mut context, &view);
+    assert_eq!(focused_key(&context), "go");
+    key(&mut context, Key::Tab);
+    frame(&mut context, &view);
+    assert_ne!(focused_key(&context), "left", "Tab does not stop on layout");
+}
+
+#[test]
+fn a_container_that_scrolls_still_takes_focus_for_the_keyboard() {
+    let mut context = Context::new();
+    let view = layout(true);
+    frame(&mut context, &view);
+    frame(&mut context, &view);
+    click(&mut context, Point { x: 100.0, y: 250.0 });
+    frame(&mut context, &view);
+    assert_eq!(focused_key(&context), "left", "arrow keys now scroll it");
+    assert!(rings(&context).is_empty(), "and a click shows no ring");
+}
+
+#[derive(Default)]
+struct Clicks {
+    count: u32,
+}
+
+#[test]
+fn a_node_that_opts_out_of_focus_still_reacts_to_the_pointer() {
+    let mut driven = Driven::new(ROOT, Clicks::default(), |_, ui| {
+        ui.keyed("before", |ui| ui.button("Before"));
+        ui.keyed("quiet", |ui| {
+            ui.button(
+                Button::new("Quiet")
+                    .style(Style::button().focusable(false))
+                    .on_click(act(|s: &mut Clicks| s.count += 1)),
+            )
+        });
+        ui.keyed("after", |ui| ui.button("After"));
+    });
+    let quiet = center(&driven.context, &["quiet"]);
+    click(&mut driven.context, quiet);
+    driven.frame();
+    assert_eq!(driven.state().count, 1, "it was clicked");
+    assert_eq!(focused_key(&driven.context), "none", "and took no focus");
+
+    let before = driven.context.find(&["before"]).unwrap();
+    driven.context.action(before, Action::Focus);
+    driven.frame();
+    key(&mut driven.context, Key::Tab);
+    driven.frame();
+    assert_eq!(focused_key(&driven.context), "after", "Tab skips it");
+}
+
+/// What covers a whole custom widget, to find it in the scene.
+const PAINTED: Color = Color::rgb(1, 2, 3);
+
+fn covered_widget_and_list(ui: &mut Ui<'_>) {
+    ui.keyed("custom", |ui| {
+        ui.widget(
+            Style::default(),
+            WidgetBuilder::new(|_: &WidgetInput| CustomWidget {
+                size: Size::new(200.0, 40.0),
+                semantics: Semantics {
+                    role: Role::Button,
+                    label: "covered".into(),
+                    focusable: true,
+                    ..Semantics::default()
+                },
+                primitives: vec![Primitive::Quad {
+                    rect: Rect {
+                        x: 0.0,
+                        y: 0.0,
+                        width: 200.0,
+                        height: 40.0,
+                    },
+                    color: PAINTED,
+                    radius: 8.0,
+                }],
+                ..CustomWidget::default()
+            }),
+        );
+    });
+    ui.keyed("list", |ui| {
+        ui.virtual_list(
+            &Five,
+            &ListState::default(),
+            VirtualListOptions {
+                height: 150.0,
+                row_height: 30.0,
+                ..VirtualListOptions::default()
+            },
+            |_| (),
+        );
+    });
+}
+
+struct Five;
+impl ListModel for Five {
+    fn len(&self) -> usize {
+        5
+    }
+    fn item_id(&self, index: usize) -> ItemId {
+        ItemId(index as u64)
+    }
+    fn index_of(&self, id: ItemId) -> Option<usize> {
+        Some(id.0 as usize)
+    }
+    fn label(&self, index: usize) -> String {
+        format!("Row {index}")
+    }
+}
+
+/// Where in the scene the last quad of one of `colors` is.
+fn last_quad(context: &Context, colors: &[Color]) -> usize {
+    context
+        .scene()
+        .primitives
+        .iter()
+        .rposition(|primitive| {
+            matches!(primitive, Primitive::Quad { color, .. } if colors.contains(color))
+        })
+        .expect("a quad of the colour")
+}
+
+#[test]
+fn a_focus_ring_is_drawn_over_what_a_custom_widget_paints_and_over_rows() {
+    let mut context = Context::new();
+    frame(&mut context, covered_widget_and_list);
+    let theme = context.theme().clone();
+    let first_ring = |context: &Context| {
         context
             .scene()
             .primitives
             .iter()
-            .filter_map(|primitive| match primitive {
-                Primitive::Quad { rect, color, .. } if *color == focus => Some(*rect),
-                _ => None,
-            })
-            .collect()
+            .position(|primitive| rings(context).contains(primitive))
+            .expect("a ring")
     };
 
-    // Clicking the empty page focuses the scroll view, which has no background.
-    click(&mut context, Point { x: 300.0, y: 300.0 });
-    frame(&mut context, view);
-    assert_eq!(focused_key(&context), "page");
-    let ring = focus_quads(&context);
-    assert_eq!(ring.len(), 4, "four edges");
-    let middle = Point { x: 300.0, y: 300.0 };
-    assert!(
-        ring.iter().all(|edge| !edge.contains(middle)),
-        "the focus colour must not cover the page: {ring:?}"
-    );
-    assert!(ring.iter().all(|edge| edge.width.min(edge.height) <= 2.0));
+    context.action(context.find(&["custom"]).unwrap(), Action::Focus);
+    frame(&mut context, covered_widget_and_list);
+    assert!(first_ring(&context) > last_quad(&context, &[PAINTED]));
+    // The widget may paint the focus colour: a line of the window's colour
+    // inside the ring sets the two apart.
+    assert!(last_quad(&context, &[theme.window]) > last_quad(&context, &[PAINTED]));
 
-    // An opaque control keeps the rounded ring: focus colour, background inside.
-    let save = center(&context, &["page", "save"]);
-    click(&mut context, save);
-    frame(&mut context, view);
-    assert_eq!(focused_key(&context), "save");
-    let primitives = &context.scene().primitives;
-    let outer = primitives
-        .iter()
-        .position(|primitive| matches!(primitive, Primitive::Quad { color, .. } if *color == focus))
-        .unwrap();
-    let Primitive::Quad { rect: ring, .. } = primitives[outer] else {
-        unreachable!()
-    };
-    let Primitive::Quad {
-        rect: inside,
-        color,
-        ..
-    } = primitives[outer + 1]
-    else {
-        panic!("the background follows the ring");
-    };
-    assert_eq!(color.3, 255);
-    assert_ne!(color, Color::TRANSPARENT);
-    assert_eq!(
-        (inside.x, inside.width),
-        (ring.x + 2.0, ring.width - 4.0),
-        "inset by the ring's width"
-    );
-    assert_eq!(focus_quads(&context).len(), 1);
+    context.action(context.find(&["list"]).unwrap(), Action::Focus);
+    frame(&mut context, covered_widget_and_list);
+    assert_eq!(focused_key(&context), "list");
+    assert!(first_ring(&context) > last_quad(&context, &[theme.row, theme.row_alternate]));
 }

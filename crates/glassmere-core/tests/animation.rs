@@ -8,7 +8,7 @@ use glassmere_core::{
 use glassmere_core::{Button, Label};
 use glassmere_scene::{Affine, Color, Point, Primitive, Rect, Size};
 use std::time::Duration;
-use support::{Driven, act};
+use support::{Driven, act, bounds};
 
 const ROOT: Size = Size::new(500.0, 400.0);
 const RED: Color = Color(200, 0, 0, 255);
@@ -17,10 +17,6 @@ const BLUE: Color = Color(0, 0, 200, 255);
 fn frame_at(context: &mut Context, milliseconds: u64, view: impl FnOnce(&mut Ui<'_>)) {
     context.set_now(Duration::from_millis(milliseconds));
     context.run(ROOT, &mut MonospaceMeasurer, view);
-}
-
-fn bounds(context: &Context, path: &[&str]) -> Rect {
-    context.node(context.find(path).unwrap()).unwrap().bounds
 }
 
 /// The layer whose bounds equal `rect`, as (opacity, transform).
@@ -99,7 +95,7 @@ fn transitions_interpolate_state_changes_retarget_from_the_current_value_and_set
                             .background(color)
                             .transition(Transition::new(100).easing(Easing::Linear)),
                     ),
-                )
+                );
             });
         }
     };
@@ -150,7 +146,7 @@ fn hover_state_can_animate_opacity_and_transform_through_a_layer() {
     frame_at(&mut context, 0, view);
     let rect = bounds(&context, &["lift"]);
     assert!(layer(&context, rect).is_none());
-    context.event(Event::PointerMoved(Point {
+    context.event(Event::pointer_moved(Point {
         x: rect.x + 5.0,
         y: rect.y + 5.0,
     }));
@@ -191,7 +187,7 @@ fn enter_effects_play_once_and_exit_effects_leave_a_fading_ghost() {
                                     ..Effect::fade(200)
                                 }),
                         ),
-                    )
+                    );
                 });
             }
         }
@@ -237,14 +233,16 @@ fn an_exiting_node_damages_where_its_ghost_is_and_not_the_window() {
                         ui.label("always");
                         if shown {
                             ui.keyed("toast", |ui| {
-                                ui.label(Label::new("Saved").style(Style::default().exit(Effect {
-                                    transition: Transition::new(200).easing(Easing::Linear),
-                                    ..Effect::slide(0.0, 20.0, 200)
-                                })))
+                                ui.label(Label::new("Saved").style(Style::default().exit(
+                                    Effect {
+                                        transition: Transition::new(200).easing(Easing::Linear),
+                                        ..Effect::slide(0.0, 20.0, 200)
+                                    },
+                                )));
                             });
                         }
                     },
-                )
+                );
             });
             ui.label("elsewhere");
         }
@@ -284,13 +282,13 @@ fn layout_transitions_draw_from_the_old_rectangle_toward_the_new_one() {
         move |ui: &mut Ui<'_>| {
             if spacer {
                 ui.keyed("spacer", |ui| {
-                    ui.label(Label::new("").style(Style::default().height(Length::Px(100.0))))
+                    ui.label(Label::new("").style(Style::default().height(Length::Px(100.0))));
                 });
             }
             ui.keyed("card", |ui| {
                 ui.label(Label::new("card").style(
                     Style::default().layout_transition(Transition::new(100).easing(Easing::Linear)),
-                ))
+                ));
             });
         }
     };
@@ -331,7 +329,7 @@ fn keyframes_loop_alternate_finish_and_freeze_under_reduced_motion() {
                             .alternate(true),
                         ),
                     ),
-                )
+                );
             });
         }
     };
@@ -364,6 +362,36 @@ fn keyframes_loop_alternate_finish_and_freeze_under_reduced_motion() {
 }
 
 #[test]
+fn a_looping_animation_keeps_its_phase_after_days() {
+    let mut context = Context::new();
+    let view = |ui: &mut Ui<'_>| {
+        ui.keyed("fade", |ui| {
+            ui.label(
+                Label::new("x").style(
+                    Style::default().animation(
+                        Animation::new(
+                            vec![
+                                Keyframe::at(0.0).opacity(1.0),
+                                Keyframe::at(1.0).opacity(0.0),
+                            ],
+                            100,
+                        )
+                        .repeat(Repeat::Forever),
+                    ),
+                ),
+            );
+        });
+    };
+    frame_at(&mut context, 0, view);
+    // Three days and 30 ms: 30% into a cycle, where an f32 count of cycles
+    // lands on a quarter.
+    frame_at(&mut context, 3 * 24 * 3_600_000 + 30, view);
+    let rect = bounds(&context, &["fade"]);
+    let (opacity, _) = layer(&context, rect).unwrap();
+    assert!(close(opacity, 0.7), "{opacity}");
+}
+
+#[test]
 fn reduced_motion_jumps_transitions_and_skips_enter_and_exit() {
     let mut context = Context::new();
     context.set_reduced_motion(true);
@@ -379,7 +407,7 @@ fn reduced_motion_jumps_transitions_and_skips_enter_and_exit() {
                                 .enter(Effect::fade(100))
                                 .exit(Effect::fade(100)),
                         ),
-                    )
+                    );
                 });
             }
         }
@@ -417,21 +445,21 @@ fn stylesheets_declare_transitions_transforms_and_effects() {
     assert_eq!(style.transform.scale, (1.5, 2.0));
     assert_eq!(style.transform.rotate, 45.0);
     assert_eq!(
-        style.transition,
-        Some(Transition::new(150).easing(Easing::EaseInOut).delay(20))
+        style.transition.as_deref(),
+        Some(&Transition::new(150).easing(Easing::EaseInOut).delay(20))
     );
     assert_eq!(
-        style.layout_transition,
-        Some(Transition::new(200).easing(Easing::CubicBezier(0.2, 0.0, 0.0, 1.0)))
+        style.layout_transition.as_deref(),
+        Some(&Transition::new(200).easing(Easing::CubicBezier(0.2, 0.0, 0.0, 1.0)))
     );
-    let enter = style.enter.unwrap();
+    let enter = style.enter.as_deref().unwrap();
     assert_eq!(enter.opacity, 0.0);
     assert_eq!(enter.transform.translate, (0.0, 12.0));
     assert_eq!(
         enter.transition,
         Transition::new(120).easing(Easing::Linear)
     );
-    let exit = style.exit.unwrap();
+    let exit = style.exit.as_deref().unwrap();
     assert_eq!((exit.opacity, exit.transform.scale), (1.0, (0.8, 0.8)));
     let hover = style.states.as_ref().unwrap().hover;
     assert_eq!(hover.opacity, Some(0.5));
@@ -514,7 +542,7 @@ fn fades(boxes: &[&Fade], times: &[u64]) -> (Vec<Vec<Color>>, bool) {
                                 .background(color)
                                 .transition(fade.transition),
                         ),
-                    )
+                    );
                 });
             }
         });
@@ -654,7 +682,7 @@ fn boxes_started_less_than_a_millisecond_apart_keep_their_own_progress() {
                         ui.label(
                             Label::new("x")
                                 .style(Style::default().background(color).transition(transition)),
-                        )
+                        );
                     });
                 }
             });

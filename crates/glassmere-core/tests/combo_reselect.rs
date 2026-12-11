@@ -1,7 +1,7 @@
 //! Choosing the item that is already chosen in a drop-down sends nothing.
 mod support;
 
-use glassmere_core::{ComboBox, Event, Key};
+use glassmere_core::{ComboBox, Event, Key, Modifiers};
 use glassmere_scene::Size;
 use support::{Driven, act, center, click};
 
@@ -32,7 +32,7 @@ fn drop_down() -> Driven<Choice> {
 fn press(driven: &mut Driven<Choice>, key: Key) {
     driven.context.event(Event::KeyDown {
         key,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     driven.context.event(Event::KeyUp(key));

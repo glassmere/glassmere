@@ -1,13 +1,41 @@
+//! Dialogs: a layer over the whole window, declared after the normal
+//! content as a child of the root.
+
 use super::*;
 use alloc::format;
 use alloc::string::String;
 
-impl<'a, M: 'static> Ui<'a, M> {
+impl<M: 'static> Ui<'_, M> {
     /// A dialog layer over the whole window while `open`. Modal dialogs paint
-    /// a scrim, block pointer and wheel input behind them and trap Tab; focus
+    /// a scrim, block pointer and wheel input behind them, trap Tab and keep
+    /// the commands declared outside them from running (see
+    /// [`DialogOptions::modal`](crate::DialogOptions::modal)); focus
     /// moves inside on open and returns to the previously focused node on
     /// close. Escape or a scrim click sends `on_open(false)`. Dialog keys are
     /// unique across the whole view, and later dialogs stack on top.
+    ///
+    /// # Panics
+    ///
+    /// In a debug build, if another dialog of the view has the same `key`. A
+    /// release build leaves the later one out and reports a
+    /// [`DiagnosticKind::Misuse`](crate::DiagnosticKind::Misuse)
+    /// diagnostic.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glassmere_core::DialogOptions;
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # #[derive(Clone)]
+    /// # enum Msg { Confirm(bool) }
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| ui.map(|_: Msg| (), |ui| {
+    /// let open = true;
+    /// ui.dialog("confirm", open, DialogOptions::new("Discard changes?"), Msg::Confirm, |ui| {
+    ///     ui.label("Unsaved edits are lost.");
+    /// });
+    /// # }));
+    /// ```
     #[track_caller]
     pub fn dialog(
         &mut self,
@@ -54,6 +82,14 @@ impl<'a, M: 'static> Ui<'a, M> {
         }
         if panel.padding == 0.0 {
             panel.padding = 20.0;
+        }
+        // It floats over the window: a shadow and an edge set it apart.
+        if panel.shadow.is_none() {
+            panel.shadow = Some(alloc::boxed::Box::new(self.context.theme().dialog_shadow()));
+        }
+        if panel.border == 0.0 && panel.border_color.is_none() {
+            panel.border = 1.0;
+            panel.border_color = Some(self.context.theme().popup_border);
         }
         let index = self.layers.len();
         let enabled = self.enabled;

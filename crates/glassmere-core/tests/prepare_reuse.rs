@@ -8,9 +8,10 @@ use glassmere_core::{
     Action, Align, CodeEditorOptions, Command, Context, Direction, Event, Label, Length, Menu,
     MenuEntry, RichText, Shortcut, Style, TextDocument, TextInput, TextOp, TouchPhase, Ui,
 };
-use glassmere_scene::{Point, Rect, Size};
+use glassmere_scene::{Point, Size};
+use glassmere_widgets::UiWidgets;
 use std::time::Duration;
-use support::{Driven, act, on};
+use support::{Driven, act, bounds, on};
 
 const ROOT: Size = Size::new(500.0, 400.0);
 
@@ -42,18 +43,18 @@ fn baseline_row(ui: &mut Ui<'_, Message<Page>>) {
             Style::default().align_items(Align::Baseline).gap(4.0),
             |ui| {
                 ui.keyed("small", |ui| {
-                    ui.label(Label::new("small").style(Style::default().font_size(12.0)))
+                    ui.label(Label::new("small").style(Style::default().font_size(12.0)));
                 });
                 ui.keyed("large", |ui| {
-                    ui.label(Label::new("large").style(Style::default().font_size(32.0)))
+                    ui.label(Label::new("large").style(Style::default().font_size(32.0)));
                 });
                 ui.keyed("padded", |ui| {
                     ui.label(
                         Label::new("pad").style(Style::default().font_size(16.0).padding(10.0)),
-                    )
+                    );
                 });
             },
-        )
+        );
     });
 }
 
@@ -129,10 +130,6 @@ fn settle(driven: &mut Driven<Page>, count: usize) {
     }
 }
 
-fn bounds(context: &Context, path: &[&str]) -> Rect {
-    context.node(context.find(path).unwrap()).unwrap().bounds
-}
-
 #[test]
 fn the_baseline_row_stays_lined_up_on_frames_that_scroll_without_declaring() {
     // A fling scrolls the view in frames of its own, which lays every box out
@@ -155,10 +152,10 @@ fn the_baseline_row_stays_lined_up_on_frames_that_scroll_without_declaring() {
                                         .height(Length::Px(600.0))
                                         .width(Length::Px(100.0)),
                                 ),
-                            )
+                            );
                         });
                     },
-                )
+                );
             });
         },
     );
@@ -189,7 +186,7 @@ fn the_baseline_row_stays_lined_up_on_frames_that_scroll_without_declaring() {
     let tail = bounds(&driven.context, &["view", "tail"]);
     let start = Point {
         x: tail.x + 20.0,
-        y: tail.y + 90.0,
+        y: tail.y + 60.0,
     };
     driven.context.set_now(Duration::ZERO);
     touch(&mut driven, TouchPhase::Started, start);

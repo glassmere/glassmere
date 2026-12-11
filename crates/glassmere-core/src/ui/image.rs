@@ -1,10 +1,13 @@
+//! Image widgets: one over an image already decoded, and one over a file
+//! the host decodes and reloads.
+
 use super::*;
 use crate::{ImageOptions, Length};
 #[cfg(feature = "std")]
 use alloc::borrow::ToOwned;
 use glassmere_scene::Image;
 
-impl<'a, M: 'static> Ui<'a, M> {
+impl<M: 'static> Ui<'_, M> {
     /// A decoded image. It takes its natural size unless the style gives one;
     /// `ImageOptions::fit` decides how it fills a box of another shape.
     ///

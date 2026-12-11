@@ -1,6 +1,7 @@
 //! A form whose fields are bound to the state: no message variant per
 //! field and no arm in `update` for it. Only what has consequences beyond
 //! the field, here Submit, is a message with a name.
+use glassmere::UiWidgets;
 use glassmere::app::{Action, bind, change};
 use glassmere::{App, AppOptions, Button, Effects, Label, NumberOptions, Style, Ui, run};
 
@@ -90,7 +91,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let smoke = std::env::args().any(|arg| arg == "--smoke");
     run(
         AppOptions {
-            title: "Bindings".into(),
+            title: "Glassmere / Bindings".into(),
             frame_limit: smoke.then_some(2),
             ..AppOptions::default()
         },

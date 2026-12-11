@@ -1,9 +1,12 @@
+mod support;
+
 use glassmere_core::Label;
 use glassmere_core::{
     Align, AutoFlow, Context, GridArea, Justify, Length, MonospaceMeasurer, NodeId, Style,
     StyleSheet, Track, TrackSize, Ui,
 };
 use glassmere_scene::{Primitive, Rect, Size};
+use support::misuse_reported;
 
 const ROOT: Size = Size::new(500.0, 400.0);
 
@@ -72,10 +75,10 @@ fn grid_auto_places_children_and_honors_explicit_areas_and_implicit_rows() {
                                     .height(Length::Px(20.0))
                                     .area(GridArea::span(1, 3, 3, 1)),
                             ),
-                        )
+                        );
                     });
                 },
-            )
+            );
         });
     };
     frame(&mut context, view);
@@ -113,11 +116,11 @@ fn repeat_minmax_and_percent_tracks_size_as_specified() {
                         ui.keyed(key, |ui| {
                             ui.label(
                                 Label::new(key).style(Style::default().height(Length::Px(10.0))),
-                            )
+                            );
                         });
                     }
                 },
-            )
+            );
         });
     });
     // CSS track sizing: 25% = 100, minmax(50, 80) grows to its 80 maximum while
@@ -132,7 +135,7 @@ fn repeat_minmax_and_percent_tracks_size_as_specified() {
 fn cells(ui: &mut Ui<'_>, keys: &[&str]) {
     for key in keys {
         ui.keyed(*key, |ui| {
-            ui.label(Label::new(*key).style(Style::default().height(Length::Px(10.0))))
+            ui.label(Label::new(*key).style(Style::default().height(Length::Px(10.0))));
         });
     }
 }
@@ -150,7 +153,7 @@ fn row_and_column_gaps_are_separate_and_gap_sets_both() {
                     .row_gap(5.0)
                     .column_gap(20.0),
                 |ui| cells(ui, &["a", "b", "c", "d"]),
-            )
+            );
         });
         ui.keyed("both", |ui| {
             ui.grid(
@@ -160,7 +163,7 @@ fn row_and_column_gaps_are_separate_and_gap_sets_both() {
                     .row_gap(5.0)
                     .gap(8.0),
                 |ui| cells(ui, &["a", "b", "c"]),
-            )
+            );
         });
     });
     assert_rect(bounds(&context, &["grid", "b"]), 120.0, 0.0, 100.0, 10.0);
@@ -184,18 +187,18 @@ fn auto_fill_keeps_empty_tracks_and_auto_fit_collapses_them() {
     frame(&mut context, |ui| {
         ui.keyed("fill", |ui| {
             ui.grid(grid(vec![Track::auto_fill(fluid())]), |ui| {
-                cells(ui, &["a", "b", "c", "d", "e"])
-            })
+                cells(ui, &["a", "b", "c", "d", "e"]);
+            });
         });
         ui.keyed("fit", |ui| {
             ui.grid(grid(vec![Track::auto_fit(fluid())]), |ui| {
-                cells(ui, &["a", "b"])
-            })
+                cells(ui, &["a", "b"]);
+            });
         });
         ui.keyed("fill-two", |ui| {
             ui.grid(grid(vec![Track::auto_fill(fluid())]), |ui| {
-                cells(ui, &["a", "b"])
-            })
+                cells(ui, &["a", "b"]);
+            });
         });
     });
     // 400 wide holds four 100 tracks; the fifth child wraps to a second row.
@@ -231,7 +234,7 @@ fn counted_repeat_takes_minmax_tracks() {
                         ),
                     ]),
                 |ui| cells(ui, &["a", "b", "c"]),
-            )
+            );
         });
     });
     assert_rect(bounds(&context, &["grid", "b"]), 100.0, 0.0, 150.0, 10.0);
@@ -260,7 +263,7 @@ fn dense_flow_fills_holes_that_sparse_flow_leaves() {
                             ui.keyed(key, |ui| ui.label(Label::new(key).style(span(columns))));
                         }
                     },
-                )
+                );
             });
         }
     };
@@ -287,7 +290,7 @@ fn column_flow_fills_columns_before_rows() {
                     .auto_columns(vec![Track::Px(100.0)])
                     .auto_flow(AutoFlow::ColumnDense),
                 |ui| cells(ui, &["a", "b", "c", "d"]),
-            )
+            );
         });
     });
     assert_rect(bounds(&context, &["grid", "b"]), 0.0, 10.0, 100.0, 10.0);
@@ -314,11 +317,11 @@ fn children_are_placed_in_the_named_areas_of_the_template() {
                         ui.keyed(name, |ui| {
                             ui.label(
                                 Label::new(name).style(Style::default().area_name(name.to_owned())),
-                            )
+                            );
                         });
                     }
                 },
-            )
+            );
         });
     });
     assert_rect(bounds(&context, &["page", "head"]), 0.0, 0.0, 400.0, 30.0);
@@ -334,21 +337,23 @@ fn children_are_placed_in_the_named_areas_of_the_template() {
 }
 
 #[test]
-#[should_panic(expected = "same number of cells")]
+#[cfg_attr(debug_assertions, should_panic(expected = "same number of cells"))]
 fn a_ragged_area_template_is_misuse() {
     let mut context = Context::new();
     frame(&mut context, |ui| {
         ui.grid(Style::default().areas(["a a", "b"]), |_| {});
     });
+    assert!(misuse_reported(&context, "same number of cells"));
 }
 
 #[test]
-#[should_panic(expected = "not a rectangle")]
+#[cfg_attr(debug_assertions, should_panic(expected = "not a rectangle"))]
 fn an_l_shaped_area_is_misuse() {
     let mut context = Context::new();
     frame(&mut context, |ui| {
         ui.grid(Style::default().areas(["a a", "a b"]), |_| {});
     });
+    assert!(misuse_reported(&context, "not a rectangle"));
 }
 
 #[test]
@@ -364,7 +369,7 @@ fn min_max_and_aspect_ratio_constrain_sizes() {
                             .min_width(Length::Px(300.0))
                             .height(Length::Px(10.0)),
                         |_| {},
-                    )
+                    );
                 });
                 ui.keyed("max", |ui| {
                     ui.container(
@@ -373,13 +378,13 @@ fn min_max_and_aspect_ratio_constrain_sizes() {
                             .max_width(Length::Px(100.0))
                             .height(Length::Px(10.0)),
                         |_| {},
-                    )
+                    );
                 });
                 ui.keyed("aspect", |ui| {
                     ui.container(
                         Style::default().width(Length::Px(200.0)).aspect_ratio(2.0),
                         |_| {},
-                    )
+                    );
                 });
                 ui.keyed("tall", |ui| {
                     ui.container(
@@ -388,9 +393,9 @@ fn min_max_and_aspect_ratio_constrain_sizes() {
                             .aspect_ratio(0.5)
                             .max_height(Length::Px(40.0)),
                         |_| {},
-                    )
+                    );
                 });
-            })
+            });
         });
     });
     assert_rect(bounds(&context, &["page", "min"]), 0.0, 0.0, 300.0, 10.0);
@@ -408,75 +413,78 @@ fn min_max_and_aspect_ratio_constrain_sizes() {
     assert_eq!(tall.width, 20.0);
 }
 
+/// A row that spreads its children, a row that stretches one and a column
+/// that puts one at the bottom.
+fn alignment_page(ui: &mut Ui<'_>) {
+    ui.keyed("page", |ui| {
+        ui.column(
+            Style::default().width(Length::Percent(1.0)).gap(0.0),
+            |ui| {
+                ui.keyed("centered", |ui| {
+                    ui.row(
+                        Style::default()
+                            .width(Length::Percent(1.0))
+                            .height(Length::Px(100.0))
+                            .align_items(Align::Center)
+                            .justify_content(Justify::SpaceBetween)
+                            .gap(0.0),
+                        |ui| {
+                            ui.keyed("short", |ui| {
+                                ui.label(Label::new("s").style(fixed(50.0, 20.0)));
+                            });
+                            ui.keyed("tall", |ui| {
+                                ui.label(Label::new("t").style(fixed(50.0, 40.0)));
+                            });
+                            ui.keyed("end", |ui| {
+                                ui.label(
+                                    Label::new("e").style(fixed(50.0, 20.0).align_self(Align::End)),
+                                );
+                            });
+                        },
+                    );
+                });
+                ui.keyed("stretched", |ui| {
+                    ui.row(
+                        Style::default()
+                            .width(Length::Percent(1.0))
+                            .height(Length::Px(60.0))
+                            .align_items(Align::Stretch)
+                            .justify_content(Justify::Center)
+                            .gap(0.0),
+                        |ui| {
+                            ui.keyed("fill", |ui| {
+                                ui.label(
+                                    Label::new("f")
+                                        .style(Style::default().width(Length::Px(100.0))),
+                                );
+                            });
+                        },
+                    );
+                });
+                ui.keyed("vertical", |ui| {
+                    ui.column(
+                        Style::default()
+                            .width(Length::Px(100.0))
+                            .height(Length::Px(90.0))
+                            .justify_content(Justify::End)
+                            .align_items(Align::Center)
+                            .gap(0.0),
+                        |ui| {
+                            ui.keyed("bottom", |ui| {
+                                ui.label(Label::new("b").style(fixed(20.0, 30.0)));
+                            });
+                        },
+                    );
+                });
+            },
+        );
+    });
+}
+
 #[test]
 fn alignment_and_distribution_apply_to_rows_columns_and_children() {
     let mut context = Context::new();
-    frame(&mut context, |ui| {
-        ui.keyed("page", |ui| {
-            ui.column(
-                Style::default().width(Length::Percent(1.0)).gap(0.0),
-                |ui| {
-                    ui.keyed("centered", |ui| {
-                        ui.row(
-                            Style::default()
-                                .width(Length::Percent(1.0))
-                                .height(Length::Px(100.0))
-                                .align_items(Align::Center)
-                                .justify_content(Justify::SpaceBetween)
-                                .gap(0.0),
-                            |ui| {
-                                ui.keyed("short", |ui| {
-                                    ui.label(Label::new("s").style(fixed(50.0, 20.0)))
-                                });
-                                ui.keyed("tall", |ui| {
-                                    ui.label(Label::new("t").style(fixed(50.0, 40.0)))
-                                });
-                                ui.keyed("end", |ui| {
-                                    ui.label(
-                                        Label::new("e")
-                                            .style(fixed(50.0, 20.0).align_self(Align::End)),
-                                    )
-                                });
-                            },
-                        )
-                    });
-                    ui.keyed("stretched", |ui| {
-                        ui.row(
-                            Style::default()
-                                .width(Length::Percent(1.0))
-                                .height(Length::Px(60.0))
-                                .align_items(Align::Stretch)
-                                .justify_content(Justify::Center)
-                                .gap(0.0),
-                            |ui| {
-                                ui.keyed("fill", |ui| {
-                                    ui.label(
-                                        Label::new("f")
-                                            .style(Style::default().width(Length::Px(100.0))),
-                                    )
-                                });
-                            },
-                        )
-                    });
-                    ui.keyed("vertical", |ui| {
-                        ui.column(
-                            Style::default()
-                                .width(Length::Px(100.0))
-                                .height(Length::Px(90.0))
-                                .justify_content(Justify::End)
-                                .align_items(Align::Center)
-                                .gap(0.0),
-                            |ui| {
-                                ui.keyed("bottom", |ui| {
-                                    ui.label(Label::new("b").style(fixed(20.0, 30.0)))
-                                });
-                            },
-                        )
-                    });
-                },
-            )
-        });
-    });
+    frame(&mut context, alignment_page);
     assert_rect(
         bounds(&context, &["page", "centered", "short"]),
         0.0,
@@ -527,13 +535,13 @@ fn children_shrink_only_when_asked_and_respect_minimums() {
                             ui.label(
                                 Label::new("1")
                                     .style(fixed(400.0, 10.0).shrink(shrink).min_width(minimum)),
-                            )
+                            );
                         });
                         ui.keyed("second", |ui| {
-                            ui.label(Label::new("2").style(fixed(400.0, 10.0).shrink(shrink)))
+                            ui.label(Label::new("2").style(fixed(400.0, 10.0).shrink(shrink)));
                         });
                     },
-                )
+                );
             });
         }
     };
@@ -575,18 +583,18 @@ fn baseline_alignment_lines_up_the_text_of_different_sizes() {
                 Style::default().align_items(Align::Baseline).gap(4.0),
                 |ui| {
                     ui.keyed("small", |ui| {
-                        ui.label(Label::new("small").style(Style::default().font_size(12.0)))
+                        ui.label(Label::new("small").style(Style::default().font_size(12.0)));
                     });
                     ui.keyed("large", |ui| {
-                        ui.label(Label::new("large").style(Style::default().font_size(32.0)))
+                        ui.label(Label::new("large").style(Style::default().font_size(32.0)));
                     });
                     ui.keyed("padded", |ui| {
                         ui.label(
                             Label::new("pad").style(Style::default().font_size(16.0).padding(10.0)),
-                        )
+                        );
                     });
                 },
-            )
+            );
         });
     });
     let small = bounds(&context, &["row", "small"]);
@@ -730,13 +738,13 @@ fn a_container_tells_its_content_how_much_room_it_had() {
                                 ui.row(Style::default(), |ui| {
                                     ui.keyed("a", |ui| ui.label("a"));
                                     ui.keyed("b", |ui| ui.label("b"));
-                                })
+                                });
                             });
                         } else {
                             ui.keyed("narrow", |ui| {
                                 ui.column(Style::default(), |ui| {
                                     ui.keyed("a", |ui| ui.label("a"));
-                                })
+                                });
                             });
                         }
                     },
@@ -790,7 +798,7 @@ fn a_text_leaf_is_placed_in_its_box_by_the_same_properties_a_container_uses() {
 
     frame(&mut context, |ui| {
         ui.keyed("one", |ui| {
-            ui.label(Label::new("x").style(boxed(Justify::Start, Align::Start)))
+            ui.label(Label::new("x").style(boxed(Justify::Start, Align::Start)));
         });
     });
     let start = text(&context);
@@ -798,7 +806,7 @@ fn a_text_leaf_is_placed_in_its_box_by_the_same_properties_a_container_uses() {
 
     frame(&mut context, |ui| {
         ui.keyed("one", |ui| {
-            ui.label(Label::new("x").style(boxed(Justify::Center, Align::Center)))
+            ui.label(Label::new("x").style(boxed(Justify::Center, Align::Center)));
         });
     });
     let centre = text(&context);
@@ -807,7 +815,7 @@ fn a_text_leaf_is_placed_in_its_box_by_the_same_properties_a_container_uses() {
 
     frame(&mut context, |ui| {
         ui.keyed("one", |ui| {
-            ui.label(Label::new("x").style(boxed(Justify::End, Align::End)))
+            ui.label(Label::new("x").style(boxed(Justify::End, Align::End)));
         });
     });
     // At the end the text is moved by all the room the box has spare, which
@@ -822,7 +830,7 @@ fn a_text_leaf_is_placed_in_its_box_by_the_same_properties_a_container_uses() {
             ui.label(Label::new("x").style(Style {
                 padding: 10.0,
                 ..boxed(Justify::Center, Align::Center)
-            }))
+            }));
         });
     });
     let padded = text(&context);
@@ -901,10 +909,10 @@ fn a_line_as_tall_as_its_box_is_painted_at_its_top_where_rounding_leaves_no_room
                             height: Length::Px(40.0),
                             padding: 1.0,
                             ..Style::default()
-                        }))
+                        }));
                     });
                 },
-            )
+            );
         });
     });
     let cell = bounds(&context, &["page", "box"]);

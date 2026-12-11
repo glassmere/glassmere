@@ -22,17 +22,18 @@ fn kinds(context: &Context) -> Vec<DiagnosticKind> {
 #[test]
 fn keys_that_change_every_frame_are_reported_once_with_their_container() {
     let mut context = Context::new();
-    assert!(context.diagnostics_enabled());
+    assert_eq!(context.diagnostics_enabled(), cfg!(debug_assertions));
+    context.set_diagnostics(true);
     for round in 0..u32::from(UNSTABLE_ID_FRAMES) + 5 {
         frame(&mut context, |ui| {
             ui.keyed("stable", |ui| {
                 ui.column(Style::default(), |ui| {
                     for item in 0..4 {
                         ui.keyed(format!("row-{item}"), |ui| {
-                            ui.label(format!("stable {item} at {round}"))
+                            ui.label(format!("stable {item} at {round}"));
                         });
                     }
-                })
+                });
             });
             ui.keyed("churning", |ui| {
                 ui.column(Style::default(), |ui| {
@@ -40,7 +41,7 @@ fn keys_that_change_every_frame_are_reported_once_with_their_container() {
                         // The frame number in the key makes every row a new widget.
                         ui.keyed(format!("row-{item}-{round}"), |ui| ui.label("unstable"));
                     }
-                })
+                });
             });
         });
     }
@@ -52,6 +53,7 @@ fn keys_that_change_every_frame_are_reported_once_with_their_container() {
 
     // A list that really changes (one row added per frame) is not churn.
     let mut context = Context::new();
+    context.set_diagnostics(true);
     for round in 0..30 {
         frame(&mut context, |ui| {
             for item in 0..=round {
@@ -65,6 +67,7 @@ fn keys_that_change_every_frame_are_reported_once_with_their_container() {
 #[test]
 fn layout_that_never_moves_anything_and_wholesale_repaints_are_reported() {
     let mut context = Context::new();
+    context.set_diagnostics(true);
     for round in 0..RELAYOUT_FRAMES + 5 {
         frame(&mut context, |ui| {
             // A wrapped label re-measures whenever its text changes, even
@@ -76,7 +79,7 @@ fn layout_that_never_moves_anything_and_wholesale_repaints_are_reported() {
                             .width(Length::Px(200.0))
                             .wrap(TextWrap::Word),
                     ),
-                )
+                );
             });
         });
     }
@@ -85,6 +88,7 @@ fn layout_that_never_moves_anything_and_wholesale_repaints_are_reported() {
     assert_eq!(entries[0].path, "ticker");
 
     let mut context = Context::new();
+    context.set_diagnostics(true);
     for round in 0..REPAINT_FRAMES + 5 {
         frame(&mut context, |ui| {
             for item in 0..30 {
@@ -94,7 +98,7 @@ fn layout_that_never_moves_anything_and_wholesale_repaints_are_reported() {
                         (round % 200) as u8,
                         0,
                         255,
-                    ))))
+                    ))));
                 });
             }
         });
@@ -104,6 +108,7 @@ fn layout_that_never_moves_anything_and_wholesale_repaints_are_reported() {
 
     // A tree that settles is quiet.
     let mut context = Context::new();
+    context.set_diagnostics(true);
     for _ in 0..REPAINT_FRAMES + 5 {
         frame(&mut context, |ui| {
             for item in 0..30 {
@@ -117,8 +122,10 @@ fn layout_that_never_moves_anything_and_wholesale_repaints_are_reported() {
 #[test]
 fn controls_without_a_name_are_reported_and_tooltips_or_labels_fix_them() {
     let mut context = Context::new();
+    context.set_diagnostics(true);
     frame(&mut context, |ui| {
         ui.keyed("empty", |ui| ui.button(""));
+        ui.keyed("link", |ui| ui.link(""));
         ui.keyed("symbol", |ui| ui.button("→"));
         ui.keyed("described", |ui| ui.button("→"));
         ui.tooltip("Next page");
@@ -133,7 +140,7 @@ fn controls_without_a_name_are_reported_and_tooltips_or_labels_fix_them() {
                 |ui, _| {
                     ui.label("panel");
                 },
-            )
+            );
         });
     });
     let mut reported: Vec<(String, bool)> = context
@@ -150,6 +157,7 @@ fn controls_without_a_name_are_reported_and_tooltips_or_labels_fix_them() {
         [
             ("empty".to_owned(), false),
             ("field".to_owned(), false),
+            ("link".to_owned(), false),
             ("symbol".to_owned(), true),
         ]
     );
@@ -176,7 +184,7 @@ fn oversized_layers_and_huge_containers_are_reported_and_checks_can_be_turned_of
                     .height(Length::Px(2000.0))
                     .opacity(0.5),
                 |ui| ui.label("content"),
-            )
+            );
         });
         ui.keyed("small", |ui| {
             ui.container(
@@ -185,17 +193,18 @@ fn oversized_layers_and_huge_containers_are_reported_and_checks_can_be_turned_of
                     .height(Length::Px(200.0))
                     .opacity(0.5),
                 |ui| ui.label("content"),
-            )
+            );
         });
         ui.keyed("everything", |ui| {
             ui.column(Style::default(), |ui| {
                 for item in 0..=HUGE_CHILDREN {
                     ui.keyed(format!("row-{item}"), |ui| ui.label("row"));
                 }
-            })
+            });
         });
     };
     let mut context = Context::new();
+    context.set_diagnostics(true);
     frame(&mut context, view);
     let mut found: Vec<(DiagnosticKind, String)> = context
         .diagnostics()
@@ -235,7 +244,7 @@ fn resources_that_fail_and_fonts_that_are_missing_are_reported() {
             ui.label(Label::new("Title").style(Style {
                 font_family: Some(FontFamily::Named("Nonesuch".into())),
                 ..Style::default()
-            }))
+            }));
         });
     });
     // The host tells the framework what it could not decode.

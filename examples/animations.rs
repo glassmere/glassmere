@@ -1,6 +1,11 @@
+//! Motion: enter, exit and layout animations on a list of toasts and a dialog,
+//! state transitions, and keyframes with static layers. `--reduced-motion`
+//! turns them down.
+//! Run it with `cargo run -p glassmere-examples --example animations`.
 use glassmere::{
     Align, Animation, App, AppOptions, Button, Color, DialogOptions, Easing, Effect, Effects,
-    Keyframe, Label, Length, Paint, Repeat, Size, Style, TextWrap, Transform, Transition, Ui, run,
+    Keyframe, Label, Length, Paint, Repeat, Size, Style, TextWrap, Theme, Transform, Transition,
+    Ui, run,
 };
 
 #[derive(Clone)]
@@ -61,165 +66,74 @@ impl App for Animations {
             .padding(24.0)
             .gap(14.0);
         ui.column(page, |ui| {
-            ui.label(Label::new("State transitions").style(heading.clone()));
+            state_transitions(ui, &theme, &heading, &muted);
+
+            keyframes_and_static_layers(ui, &theme, &heading);
+
+            self.enter_exit_and_layout(ui, &theme, &heading, &muted);
+        });
+        self.animated_dialog(ui);
+    }
+}
+
+impl Animations {
+    fn enter_exit_and_layout(
+        &self,
+        ui: &mut Ui<'_, Msg>,
+        theme: &Theme,
+        heading: &Style,
+        muted: &Style,
+    ) {
+        ui.label(Label::new("Enter, exit and layout").style(heading.clone()));
+        ui.row(Style::default().gap(8.0), |ui| {
+            ui.button(Button::new("Add toast").on_click(Msg::AddToast));
+            ui.button(Button::new("Remove first").on_click(Msg::RemoveFirst));
+            ui.button(Button::new("Rotate order").on_click(Msg::RotateOrder));
+            ui.button(
+                Button::new(if self.expanded { "Collapse" } else { "Expand" })
+                    .on_click(Msg::ToggleExpanded),
+            );
+            ui.button(Button::new("Open dialog").on_click(Msg::OpenDialog));
+        });
+        if self.expanded {
             ui.label(
                 Label::new(
-                    "Hover and press: colours, opacity and transforms ease between states. \
-                 Transforms are visual only, so hit testing keeps the layout bounds.",
-                )
-                .style(muted.clone()),
-            );
-            // Ancestors clip to their bounds, so rows leave room for transformed pixels.
-            ui.row(Style::default().gap(12.0).padding(8.0), |ui| {
-                let ease = Transition::new(160);
-                ui.button(
-                    Button::new("Colour").style(
-                        Style::button()
-                            .background(theme.accent)
-                            .foreground(Color(255, 255, 255, 255))
-                            .transition(ease)
-                            .on_hover(Paint::background(Color(232, 93, 117, 255))),
-                    ),
-                );
-                ui.button(
-                    Button::new("Lift").style(
-                        Style::button()
-                            .transition(ease)
-                            .on_hover(Paint::transform(Transform {
-                                translate: (0.0, -3.0),
-                                scale: (1.06, 1.06),
-                                rotate: 0.0,
-                            }))
-                            .on_pressed(Paint::transform(Transform::scale(0.94))),
-                    ),
-                );
-                ui.button(
-                    Button::new("Fade").style(
-                        Style::button()
-                            .transition(Transition::new(300).easing(Easing::EaseInOut))
-                            .on_hover(Paint::opacity(0.35)),
-                    ),
-                );
-                ui.button(
-                    Button::new("Tilt").style(
-                        Style::button()
-                            .transition(
-                                Transition::new(260)
-                                    .easing(Easing::CubicBezier(0.3, 1.8, 0.6, 1.0)),
-                            )
-                            .on_hover(Paint::transform(Transform::rotate(-6.0))),
-                    ),
-                );
-            });
-
-            ui.label(Label::new("Keyframes and static layers").style(heading.clone()));
-            ui.row(
-                Style::default()
-                    .gap(24.0)
-                    .padding(16.0)
-                    .align_items(Align::Center),
-                |ui| {
-                    let tile = Style::default()
-                        .width(Length::Px(44.0))
-                        .height(Length::Px(44.0))
-                        .radius(8.0);
-                    ui.label(
-                        Label::new("").style(
-                            tile.clone()
-                                .background(theme.accent)
-                                .animation(Animation::spin(1600)),
-                        ),
-                    );
-                    ui.label(
-                        Label::new("").style(
-                            tile.clone()
-                                .radius(22.0)
-                                .background(Color(232, 93, 117, 255))
-                                .animation(Animation::pulse(0.25, 900)),
-                        ),
-                    );
-                    ui.label(
-                        Label::new("").style(
-                            tile.clone().background(Color(240, 180, 40, 255)).animation(
-                                Animation::new(
-                                    vec![
-                                        Keyframe::at(0.0).transform(Transform::translate(0.0, 0.0)),
-                                        Keyframe::at(0.5)
-                                            .transform(Transform::translate(0.0, -14.0))
-                                            .background(Color(250, 120, 40, 255)),
-                                        Keyframe::at(1.0).transform(Transform::translate(0.0, 0.0)),
-                                    ],
-                                    700,
-                                )
-                                .easing(Easing::EaseInOut)
-                                .repeat(Repeat::Forever),
-                            ),
-                        ),
-                    );
-                    // A resting layer: group opacity and rotation, text included.
-                    ui.container(
-                        Style::default()
-                            .padding(12.0)
-                            .radius(8.0)
-                            .background(theme.surface)
-                            .opacity(0.8)
-                            .transform(Transform::rotate(-4.0)),
-                        |ui| {
-                            ui.label("Rotated group at 80% opacity");
-                        },
-                    );
-                },
-            );
-
-            ui.label(Label::new("Enter, exit and layout").style(heading.clone()));
-            ui.row(Style::default().gap(8.0), |ui| {
-                ui.button(Button::new("Add toast").on_click(Msg::AddToast));
-                ui.button(Button::new("Remove first").on_click(Msg::RemoveFirst));
-                ui.button(Button::new("Rotate order").on_click(Msg::RotateOrder));
-                ui.button(
-                    Button::new(if self.expanded { "Collapse" } else { "Expand" })
-                        .on_click(Msg::ToggleExpanded),
-                );
-                ui.button(Button::new("Open dialog").on_click(Msg::OpenDialog));
-            });
-            if self.expanded {
-                ui.label(
-                    Label::new(
-                        "This block enters with a slide and pushes the toasts down; they follow \
+                    "This block enters with a slide and pushes the toasts down; they follow \
                      with a layout transition instead of jumping.",
-                    )
-                    .style(
-                        muted
-                            .clone()
-                            .enter(Effect::slide(0.0, -8.0, 180))
-                            .exit(Effect::fade(120)),
-                    ),
+                )
+                .style(
+                    muted
+                        .clone()
+                        .enter(Effect::slide(0.0, -8.0, 180))
+                        .exit(Effect::fade(120)),
+                ),
+            );
+        }
+        for toast in &self.toasts {
+            ui.keyed(format!("toast-{toast}"), |ui| {
+                ui.row(
+                    Style::default()
+                        .padding(10.0)
+                        .gap(12.0)
+                        .radius(8.0)
+                        .width(Length::Px(360.0))
+                        .background(theme.surface)
+                        .align_items(Align::Center)
+                        .layout_transition(Transition::new(220).easing(Easing::EaseInOut))
+                        .enter(Effect::slide(-24.0, 0.0, 220))
+                        .exit(Effect::slide(40.0, 0.0, 200)),
+                    |ui| {
+                        ui.label(
+                            Label::new(format!("Toast #{toast}")).style(Style::default().grow(1.0)),
+                        );
+                        ui.button(Button::new("Dismiss").on_click(Msg::Dismiss(*toast)));
+                    },
                 );
-            }
-            for toast in &self.toasts {
-                ui.keyed(format!("toast-{toast}"), |ui| {
-                    ui.row(
-                        Style::default()
-                            .padding(10.0)
-                            .gap(12.0)
-                            .radius(8.0)
-                            .width(Length::Px(360.0))
-                            .background(theme.surface)
-                            .align_items(Align::Center)
-                            .layout_transition(Transition::new(220).easing(Easing::EaseInOut))
-                            .enter(Effect::slide(-24.0, 0.0, 220))
-                            .exit(Effect::slide(40.0, 0.0, 200)),
-                        |ui| {
-                            ui.label(
-                                Label::new(format!("Toast #{toast}"))
-                                    .style(Style::default().grow(1.0)),
-                            );
-                            ui.button(Button::new("Dismiss").on_click(Msg::Dismiss(*toast)));
-                        },
-                    )
-                });
-            }
-        });
+            });
+        }
+    }
+
+    fn animated_dialog(&self, ui: &mut Ui<'_, Msg>) {
         ui.dialog(
             "animated",
             self.dialog,
@@ -237,12 +151,133 @@ impl App for Animations {
     }
 }
 
+fn state_transitions(ui: &mut Ui<'_, Msg>, theme: &Theme, heading: &Style, muted: &Style) {
+    ui.label(Label::new("State transitions").style(heading.clone()));
+    ui.label(
+        Label::new(
+            "Hover and press: colours, opacity and transforms ease between states. \
+                 Transforms are visual only, so hit testing keeps the layout bounds.",
+        )
+        .style(muted.clone()),
+    );
+    // Ancestors clip to their bounds, so rows leave room for transformed pixels.
+    ui.row(Style::default().gap(12.0).padding(8.0), |ui| {
+        let ease = Transition::new(160);
+        ui.button(
+            Button::new("Colour").style(
+                // The window colour is the one that reads on the accent in
+                // both themes; the rose of the hover needs dark text in both.
+                Style::button()
+                    .background(theme.accent)
+                    .foreground(theme.window)
+                    .transition(ease)
+                    .on_hover(Paint {
+                        background: Some(Color(232, 93, 117, 255)),
+                        foreground: Some(Color(15, 23, 34, 255)),
+                        ..Paint::default()
+                    }),
+            ),
+        );
+        ui.button(
+            Button::new("Lift").style(
+                Style::button()
+                    .transition(ease)
+                    .on_hover(Paint::transform(Transform {
+                        translate: (0.0, -3.0),
+                        scale: (1.06, 1.06),
+                        rotate: 0.0,
+                    }))
+                    .on_pressed(Paint::transform(Transform::scale(0.94))),
+            ),
+        );
+        ui.button(
+            Button::new("Fade").style(
+                Style::button()
+                    .transition(Transition::new(300).easing(Easing::EaseInOut))
+                    .on_hover(Paint::opacity(0.35)),
+            ),
+        );
+        ui.button(
+            Button::new("Tilt").style(
+                Style::button()
+                    .transition(
+                        Transition::new(260).easing(Easing::CubicBezier(0.3, 1.8, 0.6, 1.0)),
+                    )
+                    .on_hover(Paint::transform(Transform::rotate(-6.0))),
+            ),
+        );
+    });
+}
+
+fn keyframes_and_static_layers(ui: &mut Ui<'_, Msg>, theme: &Theme, heading: &Style) {
+    ui.label(Label::new("Keyframes and static layers").style(heading.clone()));
+    ui.row(
+        Style::default()
+            .gap(24.0)
+            .padding(16.0)
+            .align_items(Align::Center),
+        |ui| {
+            let tile = Style::default()
+                .width(Length::Px(44.0))
+                .height(Length::Px(44.0))
+                .radius(8.0);
+            ui.label(
+                Label::new("").style(
+                    tile.clone()
+                        .background(theme.accent)
+                        .animation(Animation::spin(1600)),
+                ),
+            );
+            ui.label(
+                Label::new("").style(
+                    tile.clone()
+                        .radius(22.0)
+                        .background(Color(232, 93, 117, 255))
+                        .animation(Animation::pulse(0.25, 900)),
+                ),
+            );
+            ui.label(
+                Label::new("").style(
+                    tile.clone().background(Color(240, 180, 40, 255)).animation(
+                        Animation::new(
+                            vec![
+                                Keyframe::at(0.0).transform(Transform::translate(0.0, 0.0)),
+                                Keyframe::at(0.5)
+                                    .transform(Transform::translate(0.0, -14.0))
+                                    .background(Color(250, 120, 40, 255)),
+                                Keyframe::at(1.0).transform(Transform::translate(0.0, 0.0)),
+                            ],
+                            700,
+                        )
+                        .easing(Easing::EaseInOut)
+                        .repeat(Repeat::Forever),
+                    ),
+                ),
+            );
+            // A resting layer: group opacity and rotation, text included.
+            ui.container(
+                Style::default()
+                    .padding(12.0)
+                    .radius(8.0)
+                    .background(theme.surface)
+                    .opacity(0.8)
+                    .transform(Transform::rotate(-4.0)),
+                |ui| {
+                    ui.label("Rotated group at 80% opacity");
+                },
+            );
+        },
+    );
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let smoke = std::env::args().any(|arg| arg == "--smoke");
     let open = std::env::args().any(|arg| arg == "--open");
     // Without the flag the application follows the system, where the host reads
     // it (Windows, and GNOME through gsettings).
     let reduced_motion = std::env::args().any(|arg| arg == "--reduced-motion");
+    let toasts = if open { vec![1, 2, 3] } else { vec![1] };
+    let next_toast = toasts.len() as u32 + 1;
     run(
         AppOptions {
             title: "Glassmere / Animations".into(),
@@ -252,8 +287,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..AppOptions::default()
         },
         Animations {
-            toasts: if open { vec![1, 2, 3] } else { vec![1] },
-            next_toast: 4,
+            toasts,
+            next_toast,
             dialog: false,
             expanded: open,
         },

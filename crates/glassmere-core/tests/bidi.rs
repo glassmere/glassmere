@@ -3,11 +3,12 @@ mod support;
 use glassmere_core::app::Action;
 use glassmere_core::{
     Block, BlockKind, CaretMovement, CodeEditorOptions, Context, Direction, Event, Key, Length,
-    MonospaceMeasurer, RichDocument, RichEditorOptions, RichOp, RichPosition, Role, Style,
-    TextDocument, TextEdit, TextMove, TextOp, Ui,
+    Modifiers, MonospaceMeasurer, RichDocument, RichEditorOptions, RichOp, RichPosition, Role,
+    Style, TextDocument, TextEdit, TextMove, TextOp, Ui,
 };
 
 use glassmere_scene::{Affinity, Point, Size, TextMeasurer, TextStyle};
+use std::time::Duration;
 use support::{Driven, click, labelled, on};
 
 const ROOT: Size = Size::new(640.0, 400.0);
@@ -17,7 +18,10 @@ const MIXED: &str = "abc \u{5d0}\u{5d1}\u{5d2} def";
 fn key(context: &mut Context, key: Key, shift: bool) {
     context.event(Event::KeyDown {
         key,
-        shift,
+        modifiers: Modifiers {
+            shift,
+            ..Modifiers::default()
+        },
         repeat: false,
     });
     context.event(Event::KeyUp(key));
@@ -592,10 +596,18 @@ fn a_text_input_takes_a_forced_base_direction_and_aligns_to_it() {
         // leaves the caret where it is.
         let mut carets = Vec::new();
         let mut x = field.x + 4.0;
+        // Each press comes long after the last: two in a row take a word.
+        let mut now = Duration::ZERO;
+        let mut wait = |context: &mut Context| {
+            now += Duration::from_secs(1);
+            context.set_now(now);
+        };
         while x < field.x + field.width - 4.0 {
+            wait(&mut app.context);
             click(&mut app.context, Point { x, y });
             app.frame();
             let caret = caret_x(&app.context);
+            wait(&mut app.context);
             click(&mut app.context, Point { x: caret + 0.5, y });
             app.frame();
             assert!((caret_x(&app.context) - caret).abs() < 0.01, "{x}");

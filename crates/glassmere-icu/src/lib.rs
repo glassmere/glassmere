@@ -1,14 +1,24 @@
 //! CLDR formatting through ICU4X as a `glassmere_core::LocaleFormat`.
 //!
-//! ```ignore
-//! effects.set_format(glassmere::icu::IcuFormat::new("cs-CZ").ok().map(|format| Box::new(format) as _));
-//! ui.label(ui.format_number(1234567.5, 2));                 // 1 234 567,50
-//! ui.label(ui.format_date(Date { year: 2026, month: 9, day: 21 }, DateStyle::Long));
+//! ```
+//! use glassmere_core::{Context, Date, DateStyle, MonospaceMeasurer};
+//! use glassmere_icu::IcuFormat;
+//! use glassmere_scene::Size;
+//!
+//! let mut context = Context::new();
+//! // An application does this with `effects.set_format(..)` in `update`.
+//! context.set_format(IcuFormat::new("cs-CZ").ok().map(|format| Box::new(format) as _));
+//! context.run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+//!     ui.label(ui.format_number(1234567.5, 2));                 // 1 234 567,50
+//!     ui.label(ui.format_date(Date { year: 2026, month: 9, day: 21 }, DateStyle::Long));
+//! });
 //! ```
 //!
-//! CLDR data for every locale is compiled in. Only the number, date and time
-//! patterns used here are linked, which came to about one megabyte in the
-//! localization example; it is an opt-in feature all the same.
+//! The CLDR data is compiled in, through the `icu` crate's `compiled_data`
+//! feature, so no data file is read at run time. It came to about one megabyte
+//! in the localization example; `glassmere`'s `icu` feature is off by default.
+#![warn(missing_docs)]
+
 use glassmere_core::{Date, DateStyle, LocaleFormat, Time};
 use icu::datetime::fieldsets::{T, YMD};
 use icu::datetime::input::{Date as IcuDate, Time as IcuTime};
@@ -16,7 +26,53 @@ use icu::datetime::{DateTimeFormatter, NoCalendarFormatter};
 use icu::decimal::DecimalFormatter;
 use icu::decimal::input::Decimal;
 use icu::locale::Locale;
+use std::error::Error;
+use std::fmt;
 
+/// Why [`IcuFormat::new`] could not make a format.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum IcuError {
+    /// The text is not a locale tag.
+    Locale {
+        /// The text as it was given.
+        locale: String,
+        /// Why it does not parse.
+        source: Box<dyn Error + Send + Sync>,
+    },
+    /// The data cannot build a formatter for the locale.
+    Format {
+        /// Which formatter: "no number format", "no date format" or "no time
+        /// format".
+        what: &'static str,
+        /// The locale tag, with `-` for `_`.
+        locale: String,
+        /// Why it cannot be built.
+        source: Box<dyn Error + Send + Sync>,
+    },
+}
+
+impl fmt::Display for IcuError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Locale { locale, source } => write!(f, "`{locale}` is not a locale: {source}"),
+            Self::Format {
+                what,
+                locale,
+                source,
+            } => write!(f, "{what} for {locale}: {source}"),
+        }
+    }
+}
+
+impl Error for IcuError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        let (Self::Locale { source, .. } | Self::Format { source, .. }) = self;
+        Some(source.as_ref())
+    }
+}
+
+/// Number, date and time formatting for one locale, from CLDR data compiled in. Install it with `Effects::set_format`.
 pub struct IcuFormat {
     locale: String,
     decimal: DecimalFormatter,
@@ -30,23 +86,37 @@ pub struct IcuFormat {
 
 impl IcuFormat {
     /// `locale` is a BCP 47 tag such as `cs-CZ`, also with extensions such as
-    /// `th-u-nu-thai`. A language without data falls back as CLDR says.
-    pub fn new(locale: &str) -> Result<Self, String> {
+    /// `th-u-nu-thai`; `_` is accepted for `-`. Text that is not a locale tag
+    /// is an error. A language the data does not have is not: its formats are
+    /// those of the root locale.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IcuError::Locale`] when `locale` is not a locale tag, and
+    /// [`IcuError::Format`] when a formatter cannot be built for it.
+    pub fn new(locale: &str) -> Result<Self, IcuError> {
         let tag = locale.replace('_', "-");
-        let parsed: Locale = tag
-            .parse()
-            .map_err(|error| format!("`{locale}` is not a locale: {error}"))?;
-        let failed =
-            |what: &str, error: &dyn std::fmt::Display| format!("{what} for {tag}: {error}");
-        let decimal = DecimalFormatter::try_new(parsed.clone().into(), Default::default())
-            .map_err(|error| failed("no number format", &error))?;
+        let parsed: Locale = tag.parse().map_err(|error| IcuError::Locale {
+            locale: locale.to_owned(),
+            source: Box::new(error),
+        })?;
+        let failed = |what: &'static str, error: Box<dyn Error + Send + Sync>| IcuError::Format {
+            what,
+            locale: tag.clone(),
+            source: error,
+        };
+        let decimal = DecimalFormatter::try_new(
+            parsed.clone().into(),
+            icu::decimal::options::DecimalFormatterOptions::default(),
+        )
+        .map_err(|error| failed("no number format", Box::new(error)))?;
         let date = |set: YMD| {
             DateTimeFormatter::try_new(parsed.clone().into(), set)
-                .map_err(|error| failed("no date format", &error))
+                .map_err(|error| failed("no date format", Box::new(error)))
         };
         let time = |set: T| {
             NoCalendarFormatter::try_new(parsed.clone().into(), set)
-                .map_err(|error| failed("no time format", &error))
+                .map_err(|error| failed("no time format", Box::new(error)))
         };
         let mut format = Self {
             locale: tag.clone(),
@@ -72,6 +142,9 @@ impl IcuFormat {
         Ok(format)
     }
 
+    /// The locale tag this format was made for: the text given to
+    /// [`IcuFormat::new`] with each `_` replaced by `-`.
+    #[must_use]
     pub fn locale(&self) -> &str {
         &self.locale
     }
@@ -164,6 +237,7 @@ impl LocaleFormat for IcuFormat {
             DateStyle::Short => 0,
             DateStyle::Medium => 1,
             DateStyle::Long => 2,
+            _ => 1,
         }];
         formatter.format(&date).to_string()
     }

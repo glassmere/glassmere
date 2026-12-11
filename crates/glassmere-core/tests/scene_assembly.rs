@@ -4,12 +4,13 @@
 
 use glassmere_core::{
     Action, Button, Context, CustomWidget, Effect, Event, FrameStats, Key, Label, Length,
-    MonospaceMeasurer, NodeId, Style, TOOLTIP_DELAY, Transform, Transition, Ui, WidgetBuilder,
-    WidgetInput,
+    Modifiers, MonospaceMeasurer, NodeId, Style, TOOLTIP_DELAY, Transform, Transition, Ui,
+    WidgetBuilder, WidgetInput,
 };
 use glassmere_scene::{
     Color, Point, Primitive, Rect, Scene, Size, TextGeometry, TextMeasurer, TextStyle,
 };
+use glassmere_widgets::UiWidgets;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::time::Duration;
 
@@ -22,7 +23,7 @@ fn frame(context: &mut Context, view: impl FnOnce(&mut Ui<'_>)) -> FrameStats {
 fn key(context: &mut Context, key: Key) {
     context.event(Event::KeyDown {
         key,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     context.event(Event::KeyUp(key));
@@ -89,7 +90,7 @@ fn page(ui: &mut Ui<'_>, page: Page) {
                         style = style.foreground(Color(page.tint, 100, 100, 255));
                     }
                     ui.keyed("label", |ui| {
-                        ui.label(Label::new(format!("{} {row}", page.text)).style(style))
+                        ui.label(Label::new(format!("{} {row}", page.text)).style(style));
                     });
                     ui.keyed("check", |ui| {
                         ui.checkbox("Tick", page.ticked && row % 2 == 0, |_| ());
@@ -276,7 +277,7 @@ fn tipped(ui: &mut Ui<'_>, rows: usize) {
     ui.tooltip("Saves the document");
     for row in 1..rows {
         ui.keyed(format!("row{row}"), |ui| {
-            ui.label(format!("a row of text, number {row}"))
+            ui.label(format!("a row of text, number {row}"));
         });
     }
 }
@@ -287,14 +288,14 @@ fn a_tooltip_stays_the_end_of_a_scene_that_shrinks_and_grows() {
     let mut context = Context::new();
     context.set_now(Duration::ZERO);
     frame(&mut context, |ui| tipped(ui, 12));
-    context.event(Event::PointerMoved(middle(&context, &["first"])));
+    context.event(Event::pointer_moved(middle(&context, &["first"])));
     context.set_now(due);
     for rows in [3, 9, 9, 2, 14, 14] {
         frame(&mut context, |ui| tipped(ui, rows));
         let mut reference = Context::new();
         reference.set_now(Duration::ZERO);
         frame(&mut reference, |ui| tipped(ui, rows));
-        reference.event(Event::PointerMoved(middle(&reference, &["first"])));
+        reference.event(Event::pointer_moved(middle(&reference, &["first"])));
         reference.set_now(due);
         frame(&mut reference, |ui| tipped(ui, rows));
         let step = format!("{rows} rows");
@@ -345,7 +346,7 @@ fn a_frame_that_unwinds_in_the_measurer_leaves_the_scene_there_was() {
     let mut context = Context::new();
     context.set_now(Duration::ZERO);
     context.run(WINDOW, &mut measurer, |ui| tipped(ui, 8));
-    context.event(Event::PointerMoved(middle(&context, &["first"])));
+    context.event(Event::pointer_moved(middle(&context, &["first"])));
     context.set_now(due);
     let before = context.scene().clone();
     // The frame that shows the tooltip measures its text, and fails.
@@ -369,7 +370,7 @@ fn a_frame_that_unwinds_in_the_measurer_leaves_the_scene_there_was() {
     let mut reference = Context::new();
     reference.set_now(Duration::ZERO);
     frame(&mut reference, |ui| tipped(ui, 5));
-    reference.event(Event::PointerMoved(middle(&reference, &["first"])));
+    reference.event(Event::pointer_moved(middle(&reference, &["first"])));
     reference.set_now(due);
     frame(&mut reference, |ui| tipped(ui, 5));
     assert_ne!(*reference.scene(), before);
@@ -461,7 +462,7 @@ fn a_scene_that_shrank_does_not_keep_the_room_of_the_big_one() {
                 text: "other",
                 ..PLAIN
             },
-        )
+        );
     });
     assert_eq!(context.scene().primitives.len(), big);
 
@@ -478,8 +479,8 @@ fn a_scene_that_shrank_does_not_keep_the_room_of_the_big_one() {
 }
 
 /// A label over a node that is scaled about its middle, so that it is drawn
-/// past its own box, or not scaled at all. The node has a transition, which is
-/// what makes a transformed node the scene is damaged whole for.
+/// past its own box, or not scaled at all. The node has a transition, so it
+/// is drawn through the animation path.
 fn scaled(ui: &mut Ui<'_>, label: &str, scale: f32) {
     ui.label("above");
     ui.keyed("moved", |ui| {
@@ -490,12 +491,12 @@ fn scaled(ui: &mut Ui<'_>, label: &str, scale: f32) {
                 .transform(Transform::scale(scale))
                 .transition(Transition::new(100)),
             |ui| ui.label(label.to_owned()),
-        )
+        );
     });
 }
 
 #[test]
-fn a_transformed_node_painted_again_damages_the_whole_scene() {
+fn a_transformed_node_painted_again_damages_where_it_is_drawn_and_not_the_scene() {
     let whole = Rect {
         x: 0.0,
         y: 0.0,
@@ -508,14 +509,25 @@ fn a_transformed_node_painted_again_damages_the_whole_scene() {
         context.damage_regions().to_vec()
     };
     painted(&mut context, "one", 1.1);
-    // Only the label of a scaled node changes, and the scaled pixels land
-    // anywhere, so the scene is damaged whole, as big as the last one was.
-    assert_eq!(painted(&mut context, "two", 1.1), [whole]);
-    // A node that is not scaled damages its own place.
-    let mut plain = Context::new();
-    painted(&mut plain, "one", 1.0);
-    let own = painted(&mut plain, "two", 1.0);
-    assert!(own.iter().all(|rect| *rect != whole), "{own:?}");
+    // Only the label of a scaled node changes: the scaled box is damaged,
+    // past the node's own box, and the rest of the scene is not.
+    let bounds = context
+        .node(context.find(&["moved"]).unwrap())
+        .unwrap()
+        .bounds;
+    let drawn = Rect {
+        x: bounds.x - bounds.width * 0.05,
+        y: bounds.y - bounds.height * 0.05,
+        width: bounds.width * 1.1,
+        height: bounds.height * 1.1,
+    }
+    .intersect(whole);
+    let damage = painted(&mut context, "two", 1.1);
+    assert!(
+        damage.iter().any(|rect| rect.intersect(drawn) == drawn),
+        "{damage:?} misses {drawn:?}"
+    );
+    assert!(damage.iter().all(|rect| *rect != whole), "{damage:?}");
 }
 
 /// A custom widget that draws a rectangle with NaN in it, under a label.
@@ -583,7 +595,7 @@ fn toast(ui: &mut Ui<'_>, shown: bool) {
         ui.keyed("toast", |ui| {
             ui.label(
                 Label::new("Saved").style(Style::default().exit(Effect::slide(0.0, 20.0, 200))),
-            )
+            );
         });
     }
     ui.keyed("below", |ui| {
@@ -662,7 +674,7 @@ fn a_frame_paints_the_nodes_that_changed_and_reuses_the_chunks_of_the_rest() {
                     text,
                     ..PLAIN
                 },
-            )
+            );
         });
         asked.push((
             stats.paint_nodes,
@@ -673,7 +685,7 @@ fn a_frame_paints_the_nodes_that_changed_and_reuses_the_chunks_of_the_rest() {
     run(&mut context, 4, "one");
     run(&mut context, 4, "one");
     run(&mut context, 4, "two");
-    context.event(Event::PointerMoved(middle(&context, &["row1", "button"])));
+    context.event(Event::pointer_moved(middle(&context, &["row1", "button"])));
     run(&mut context, 4, "two");
     key(&mut context, Key::Tab);
     run(&mut context, 4, "two");

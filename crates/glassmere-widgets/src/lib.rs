@@ -1,0 +1,685 @@
+//! The built-in widgets of glassmere, declared as methods on [`Ui`].
+//!
+//! The methods come from the [`UiWidgets`] trait, which `glassmere`
+//! re-exports: `use glassmere::UiWidgets;` (or `use glassmere::*;`) brings
+//! them into scope. Each widget keeps its builder, its declaration and how it
+//! paints in one module, and talks to the kernel only through
+//! `glassmere_core::kernel`.
+#![no_std]
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
+extern crate alloc;
+
+/// `impl From<&str>`, `From<String>`, `From<&String>` and `From<Cow<str>>`
+/// for a builder whose first field is its text, so `ui.switch("Wi-Fi", ..)`
+/// and `ui.switch(Switch::new("Wi-Fi"), ..)` are the same call.
+macro_rules! from_text {
+    ($type:ident) => {
+        impl From<&str> for $type {
+            fn from(text: &str) -> Self {
+                Self::new(text)
+            }
+        }
+
+        impl From<alloc::string::String> for $type {
+            fn from(text: alloc::string::String) -> Self {
+                Self::new(text)
+            }
+        }
+
+        impl From<&alloc::string::String> for $type {
+            fn from(text: &alloc::string::String) -> Self {
+                Self::new(text.as_str())
+            }
+        }
+
+        impl From<alloc::borrow::Cow<'_, str>> for $type {
+            fn from(text: alloc::borrow::Cow<'_, str>) -> Self {
+                Self::new(text.into_owned())
+            }
+        }
+    };
+}
+
+#[cfg(not(feature = "std"))]
+mod float;
+
+mod calendar;
+mod checkbox;
+mod collapsible;
+mod color;
+mod progress;
+mod radio;
+mod slider;
+mod spinner;
+mod switch;
+mod time;
+
+pub use calendar::{Calendar, DatePicker};
+pub use checkbox::Checkbox;
+pub use collapsible::Collapsible;
+pub use color::{ColorPicker, DEFAULT_SWATCHES};
+pub use progress::Progress;
+pub use radio::Radio;
+pub use slider::{RangeSlider, Slider};
+pub use spinner::Spinner;
+pub use switch::Switch;
+pub use time::TimeInput;
+
+use alloc::string::String;
+use core::ops::RangeInclusive;
+use glassmere_core::{Date, Response, Time, Ui};
+use glassmere_scene::Color;
+
+/// The built-in widgets, as methods on [`Ui`]. Bring it into scope with
+/// `use glassmere::UiWidgets;` to call `ui.switch(..)`, `ui.progress(..)`
+/// and the rest.
+pub trait UiWidgets<'a, M> {
+    /// A month to pick a day from, with the days of the months beside it
+    /// dimmed. `selected` is marked, and a pick sends `on_pick(day)`.
+    /// [`Calendar::new`] carries the label, a style and the days that can be
+    /// picked.
+    ///
+    /// The month on show is the calendar's own to keep: it starts at the
+    /// selection, or at today when there is none, or else at the earliest day
+    /// that can be picked, and moves with the buttons beside its name and
+    /// with the keys. The keys are the arrows by day and week, Page Up and
+    /// Page Down by month, Home and End to the ends of the week, and Enter or
+    /// Space to pick. Today is marked only when [`Calendar::today`] tells
+    /// it, because the framework has no clock.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glassmere_core::Date;
+    /// use glassmere_widgets::{Calendar, UiWidgets};
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+    /// let today = Date::new(2026, 9, 21).unwrap();
+    /// ui.calendar(Calendar::new("Departure").today(today), Some(today), |_day| ());
+    /// # });
+    /// ```
+    #[track_caller]
+    fn calendar(
+        &mut self,
+        calendar: impl Into<Calendar>,
+        selected: Option<Date>,
+        on_pick: impl Fn(Date) -> M + 'static,
+    ) -> Response<'a>;
+
+    /// A checkbox showing `checked`; a click sends `on_toggle(!checked)`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glassmere_widgets::UiWidgets;
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+    /// ui.checkbox("Notify me", true, |_on| ());
+    /// # });
+    /// ```
+    #[track_caller]
+    fn checkbox(
+        &mut self,
+        label: impl Into<String>,
+        checked: bool,
+        on_toggle: impl Fn(bool) -> M,
+    ) -> Response<'a>;
+
+    /// [`checkbox`](Self::checkbox) with a style of its own, for a box that
+    /// is not as tall as the default: `Checkbox::new("Notify").style(..)`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glassmere_core::Style;
+    /// use glassmere_widgets::{Checkbox, UiWidgets};
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+    /// let checkbox = Checkbox::new("Notify me").style(Style::default().padding(4.0));
+    /// ui.checkbox_with(checkbox, false, |_on| ());
+    /// # });
+    /// ```
+    #[track_caller]
+    fn checkbox_with(
+        &mut self,
+        checkbox: impl Into<crate::Checkbox>,
+        checked: bool,
+        on_toggle: impl Fn(bool) -> M,
+    ) -> Response<'a>;
+
+    /// A section whose header, a chevron and the label, opens and closes it:
+    /// a click, Enter, Space, or Right to open and Left to close, send
+    /// `on_toggle` of the state they ask for. `content` is declared only
+    /// while `open`, so the application owns the state as it does for
+    /// [`Ui::tabs`]. The header is a button that reports whether it is
+    /// expanded.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glassmere_widgets::UiWidgets;
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+    /// ui.collapsible("Advanced", true, |_open| (), |ui| {
+    ///     ui.label("Shown while the section is open");
+    /// });
+    /// # });
+    /// ```
+    #[track_caller]
+    fn collapsible(
+        &mut self,
+        section: impl Into<Collapsible>,
+        open: bool,
+        on_toggle: impl Fn(bool) -> M + 'static,
+        content: impl FnOnce(&mut Ui<'_, M>),
+    );
+
+    /// A swatch of `color` that opens a [`color_picker`](Self::color_picker)
+    /// in a popover below it while `open`. A click on the swatch sends
+    /// `on_open(!open)`, and Escape or a press outside sends
+    /// `on_open(false)`, as [`popover`](Ui::popover) does. Its accessible
+    /// name is the picker's label and the colour's hex code, which is also
+    /// its tooltip.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glassmere_scene::Color;
+    /// use glassmere_widgets::UiWidgets;
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+    /// ui.color_button("Accent", Color::rgb(37, 99, 235), false, |_open| (), |_color| ());
+    /// # });
+    /// ```
+    #[track_caller]
+    fn color_button(
+        &mut self,
+        picker: impl Into<ColorPicker>,
+        color: Color,
+        open: bool,
+        on_open: impl Fn(bool) -> M + 'static,
+        on_change: impl Fn(Color) -> M + 'static,
+    ) -> Response<'a>;
+
+    /// A colour chooser showing `color`: a row of swatches, sliders for hue,
+    /// saturation and brightness (and opacity, with
+    /// [`ColorPicker::alpha`]), and a hex field beside a preview. Every
+    /// change sends `on_change` with the new colour; the hex field sends
+    /// only text that reads as a colour, and keeps what is typed as typed
+    /// while it has focus. Each part is a control of its own, reached with Tab and named
+    /// for assistive technology.
+    ///
+    /// The hue and saturation a grey or black colour has no trace of are
+    /// kept by the picker, so dragging brightness to 0 and back returns to
+    /// the colour it left.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glassmere_scene::Color;
+    /// use glassmere_widgets::{ColorPicker, UiWidgets};
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+    /// ui.color_picker(ColorPicker::new("Accent").alpha(true), Color::rgb(37, 99, 235), |_color| ());
+    /// # });
+    /// ```
+    #[track_caller]
+    fn color_picker(
+        &mut self,
+        picker: impl Into<ColorPicker>,
+        color: Color,
+        on_change: impl Fn(Color) -> M + 'static,
+    );
+
+    /// A field for a date that is typed or picked: a text field showing
+    /// `value` in the locale's short form, beside a button that opens the
+    /// calendar of [`date_picker`](Self::date_picker) with the same
+    /// `DatePicker` settings. Typing sends `on_change(Some(date))` as soon
+    /// as the text reads as a date that can be picked: three numbers in the
+    /// order the locale writes its short dates (`9/21/2026` in en-US,
+    /// `21. 9. 2026` in cs-CZ), or year, month and day when the first has
+    /// four digits (`2026-09-21`). A year has four digits, or two where the
+    /// locale writes two, which is then the one nearest
+    /// [`DatePicker::today`]. Clearing the field sends
+    /// `on_change(None)`, and a pick from the calendar sends the day picked.
+    /// What was typed stays while the field has focus, unless the
+    /// application answers with another date; leaving the field shows the
+    /// date again.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glassmere_core::Date;
+    /// use glassmere_widgets::UiWidgets;
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+    /// ui.date_input("Departure", Date::new(2026, 9, 21), |_date| ());
+    /// # });
+    /// ```
+    #[track_caller]
+    fn date_input(
+        &mut self,
+        picker: impl Into<DatePicker>,
+        value: Option<Date>,
+        on_change: impl Fn(Option<Date>) -> M + 'static,
+    ) -> Response<'a>;
+
+    /// A field showing `value`, which opens a calendar in a popup on a click,
+    /// Enter, Space or Alt+Down. Picking a day sends `on_change(day)` and
+    /// closes the popup, and Escape closes it without. [`DatePicker::new`]
+    /// carries the label, a style, the days that can be picked, how the date
+    /// is written and what shows while there is none.
+    ///
+    /// The date is not typed. The calendar in the popup starts at `value`, or
+    /// at [`DatePicker::today`] when there is none, and its keys are those of
+    /// [`calendar`](Self::calendar), which the field forwards while the popup is open, so
+    /// the keyboard stays with the field.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glassmere_core::Date;
+    /// use glassmere_widgets::UiWidgets;
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+    /// ui.date_picker("Departure", Date::new(2026, 9, 21), |_date| ());
+    /// # });
+    /// ```
+    #[track_caller]
+    fn date_picker(
+        &mut self,
+        picker: impl Into<DatePicker>,
+        value: Option<Date>,
+        on_change: impl Fn(Date) -> M + 'static,
+    ) -> Response<'a>;
+
+    /// A progress bar: `Some(fraction)` fills that share of it, clamped to
+    /// `0.0..=1.0`, and `None` shows a segment that keeps moving, for work
+    /// that cannot say how far it is. It is read as a progress bar with a
+    /// percentage in the first case and without a value in the second.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glassmere_widgets::UiWidgets;
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+    /// ui.progress("Upload", Some(0.4));
+    /// ui.progress("Indexing", None);
+    /// # });
+    /// ```
+    #[track_caller]
+    fn progress(&mut self, progress: impl Into<Progress>, value: Option<f64>);
+
+    /// One of a set of choices, selected while `selected == option`; a click
+    /// sends `on_select(option)`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glassmere_widgets::UiWidgets;
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+    /// for (option, label) in ["Quiet", "Loud"].into_iter().enumerate() {
+    ///     ui.radio(label, 0, option, |_selected| ());
+    /// }
+    /// # });
+    /// ```
+    #[track_caller]
+    fn radio(
+        &mut self,
+        label: impl Into<String>,
+        selected: usize,
+        option: usize,
+        on_select: impl Fn(usize) -> M,
+    ) -> Response<'a>;
+
+    /// [`radio`](Self::radio) with a style of its own: `Radio::new("Quiet").style(..)`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glassmere_core::Style;
+    /// use glassmere_widgets::{Radio, UiWidgets};
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+    /// let quiet = Radio::new("Quiet").style(Style::default().padding(4.0));
+    /// ui.radio_with(quiet, 0, 0, |_selected| ());
+    /// # });
+    /// ```
+    #[track_caller]
+    fn radio_with(
+        &mut self,
+        radio: impl Into<crate::Radio>,
+        selected: usize,
+        option: usize,
+        on_select: impl Fn(usize) -> M,
+    ) -> Response<'a>;
+
+    /// A slider with two thumbs for the ends of `value` over `range`: a drag
+    /// or a key on either sends `on_change` of the whole range it reaches,
+    /// snapped to `step`. The thumbs never cross, and each is read as a
+    /// slider of its own, named "minimum" or "maximum" after the label. A
+    /// `value` outside `range` or in the wrong order is shown clamped and
+    /// ordered.
+    ///
+    /// # Panics
+    ///
+    /// In a debug build, if `range` is empty, reversed or not finite, or
+    /// `step` is not finite and above zero. A release build leaves the slider
+    /// out and reports a [`DiagnosticKind::Misuse`](glassmere_core::DiagnosticKind::Misuse)
+    /// diagnostic.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glassmere_widgets::UiWidgets;
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+    /// ui.range_slider("Price", 20.0..=60.0, 0.0..=100.0, 5.0, |_range| ());
+    /// # });
+    /// ```
+    #[track_caller]
+    fn range_slider(
+        &mut self,
+        slider: impl Into<RangeSlider>,
+        value: RangeInclusive<f64>,
+        range: RangeInclusive<f64>,
+        step: f64,
+        on_change: impl Fn(RangeInclusive<f64>) -> M + 'static,
+    ) -> Response<'a>;
+
+    /// A slider showing `value` over `range`: a drag sends `on_change` of
+    /// the value it reaches, snapped to `step`.
+    ///
+    /// # Panics
+    ///
+    /// In a debug build, if `range` is empty, reversed or not finite, or
+    /// `step` is not finite and above zero. A release build leaves the slider
+    /// out and reports a [`DiagnosticKind::Misuse`](glassmere_core::DiagnosticKind::Misuse)
+    /// diagnostic.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glassmere_widgets::UiWidgets;
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+    /// ui.slider("Volume", 40.0, 0.0..=100.0, 1.0, |_value| ());
+    /// # });
+    /// ```
+    #[track_caller]
+    fn slider(
+        &mut self,
+        label: impl Into<String>,
+        value: f64,
+        range: RangeInclusive<f64>,
+        step: f64,
+        on_change: impl Fn(f64) -> M + 'static,
+    ) -> Response<'a>;
+
+    /// [`slider`](Self::slider) with a style of your own, for a track that is
+    /// not 280 by 64 pixels: `Slider::new("Volume").style(..)`.
+    #[track_caller]
+    fn slider_with(
+        &mut self,
+        slider: impl Into<Slider>,
+        value: f64,
+        range: RangeInclusive<f64>,
+        step: f64,
+        on_change: impl Fn(f64) -> M + 'static,
+    ) -> Response<'a>;
+
+    /// A busy indicator: dots that turn while the work goes on, still when
+    /// motion is reduced. It is read as a progress bar without a value.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glassmere_widgets::UiWidgets;
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+    /// ui.spinner("Loading");
+    /// # });
+    /// ```
+    #[track_caller]
+    fn spinner(&mut self, spinner: impl Into<Spinner>);
+
+    /// An on/off switch showing `on`: a click, Space or Enter sends
+    /// `on_toggle(!on)`. The label is written beside it and names it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glassmere_widgets::UiWidgets;
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+    /// ui.switch("Wi-Fi", true, |_on| ());
+    /// # });
+    /// ```
+    #[track_caller]
+    fn switch(
+        &mut self,
+        switch: impl Into<Switch>,
+        on: bool,
+        on_toggle: impl Fn(bool) -> M,
+    ) -> Response<'a>;
+
+    /// A field for a time of day showing `value`, written as the context's
+    /// locale writes times. While it has focus it lists the times of the day
+    /// a [`TimeInput::step`] apart, those that start with what is typed once
+    /// something is; a click or Enter on one takes it. Typing sends
+    /// `on_change(Some(time))` as soon as the text reads as a time
+    /// (`14:05`, `1405`, `2pm`, `2:05 pm`), and clearing the field sends
+    /// `on_change(None)`. What was typed stays while the field has focus;
+    /// leaving the field shows the time again, so text that never read as a
+    /// time reverts.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use glassmere_core::Time;
+    /// use glassmere_widgets::UiWidgets;
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+    /// ui.time_input("Alarm", Time::new(7, 30, 0), |_time| ());
+    /// # });
+    /// ```
+    #[track_caller]
+    fn time_input(
+        &mut self,
+        input: impl Into<TimeInput>,
+        value: Option<Time>,
+        on_change: impl Fn(Option<Time>) -> M + 'static,
+    ) -> Response<'a>;
+}
+
+impl<'a, M: 'static> UiWidgets<'a, M> for Ui<'a, M> {
+    #[track_caller]
+    fn calendar(
+        &mut self,
+        calendar: impl Into<Calendar>,
+        selected: Option<Date>,
+        on_pick: impl Fn(Date) -> M + 'static,
+    ) -> Response<'a> {
+        calendar::calendar(self, calendar, selected, on_pick)
+    }
+
+    #[track_caller]
+    fn checkbox(
+        &mut self,
+        label: impl Into<String>,
+        checked: bool,
+        on_toggle: impl Fn(bool) -> M,
+    ) -> Response<'a> {
+        checkbox::checkbox(self, label, checked, on_toggle)
+    }
+
+    #[track_caller]
+    fn checkbox_with(
+        &mut self,
+        checkbox: impl Into<crate::Checkbox>,
+        checked: bool,
+        on_toggle: impl Fn(bool) -> M,
+    ) -> Response<'a> {
+        checkbox::checkbox_with(self, checkbox, checked, on_toggle)
+    }
+
+    #[track_caller]
+    fn collapsible(
+        &mut self,
+        section: impl Into<Collapsible>,
+        open: bool,
+        on_toggle: impl Fn(bool) -> M + 'static,
+        content: impl FnOnce(&mut Ui<'_, M>),
+    ) {
+        collapsible::collapsible(self, section, open, on_toggle, content);
+    }
+
+    #[track_caller]
+    fn color_button(
+        &mut self,
+        picker: impl Into<ColorPicker>,
+        color: Color,
+        open: bool,
+        on_open: impl Fn(bool) -> M + 'static,
+        on_change: impl Fn(Color) -> M + 'static,
+    ) -> Response<'a> {
+        color::color_button(self, picker, color, open, on_open, on_change)
+    }
+
+    #[track_caller]
+    fn color_picker(
+        &mut self,
+        picker: impl Into<ColorPicker>,
+        color: Color,
+        on_change: impl Fn(Color) -> M + 'static,
+    ) {
+        color::color_picker(self, picker, color, on_change);
+    }
+
+    #[track_caller]
+    fn date_input(
+        &mut self,
+        picker: impl Into<DatePicker>,
+        value: Option<Date>,
+        on_change: impl Fn(Option<Date>) -> M + 'static,
+    ) -> Response<'a> {
+        time::date_input(self, picker, value, on_change)
+    }
+
+    #[track_caller]
+    fn date_picker(
+        &mut self,
+        picker: impl Into<DatePicker>,
+        value: Option<Date>,
+        on_change: impl Fn(Date) -> M + 'static,
+    ) -> Response<'a> {
+        calendar::date_picker(self, picker, value, on_change)
+    }
+
+    #[track_caller]
+    fn progress(&mut self, progress: impl Into<Progress>, value: Option<f64>) {
+        progress::progress(self, progress, value);
+    }
+
+    #[track_caller]
+    fn radio(
+        &mut self,
+        label: impl Into<String>,
+        selected: usize,
+        option: usize,
+        on_select: impl Fn(usize) -> M,
+    ) -> Response<'a> {
+        radio::radio(self, label, selected, option, on_select)
+    }
+
+    #[track_caller]
+    fn radio_with(
+        &mut self,
+        radio: impl Into<crate::Radio>,
+        selected: usize,
+        option: usize,
+        on_select: impl Fn(usize) -> M,
+    ) -> Response<'a> {
+        radio::radio_with(self, radio, selected, option, on_select)
+    }
+
+    #[track_caller]
+    fn range_slider(
+        &mut self,
+        slider: impl Into<RangeSlider>,
+        value: RangeInclusive<f64>,
+        range: RangeInclusive<f64>,
+        step: f64,
+        on_change: impl Fn(RangeInclusive<f64>) -> M + 'static,
+    ) -> Response<'a> {
+        slider::range_slider(self, slider, value, range, step, on_change)
+    }
+
+    #[track_caller]
+    fn slider(
+        &mut self,
+        label: impl Into<String>,
+        value: f64,
+        range: RangeInclusive<f64>,
+        step: f64,
+        on_change: impl Fn(f64) -> M + 'static,
+    ) -> Response<'a> {
+        slider::slider(self, label, value, range, step, on_change)
+    }
+
+    #[track_caller]
+    fn slider_with(
+        &mut self,
+        slider: impl Into<Slider>,
+        value: f64,
+        range: RangeInclusive<f64>,
+        step: f64,
+        on_change: impl Fn(f64) -> M + 'static,
+    ) -> Response<'a> {
+        slider::slider_with(self, slider, value, range, step, on_change)
+    }
+
+    #[track_caller]
+    fn spinner(&mut self, spinner: impl Into<Spinner>) {
+        spinner::spinner(self, spinner);
+    }
+
+    #[track_caller]
+    fn switch(
+        &mut self,
+        switch: impl Into<Switch>,
+        on: bool,
+        on_toggle: impl Fn(bool) -> M,
+    ) -> Response<'a> {
+        switch::switch(self, switch, on, on_toggle)
+    }
+
+    #[track_caller]
+    fn time_input(
+        &mut self,
+        input: impl Into<TimeInput>,
+        value: Option<Time>,
+        on_change: impl Fn(Option<Time>) -> M + 'static,
+    ) -> Response<'a> {
+        time::time_input(self, input, value, on_change)
+    }
+}

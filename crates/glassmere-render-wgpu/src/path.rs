@@ -3,12 +3,12 @@
 //! falls from 1 to 0, half inside the outline and half outside it, as the
 //! CPU renderer's coverage does. Strokes become outlines filled the same way.
 
-use glassmere_scene::{LineCap, LineJoin, Path, Point, Segment};
+use glassmere_scene::{Cap, Dash, FillRule, Join, Path, Point, Rect, Segment, Stroke};
 use lyon_tessellation::path::Path as LyonPath;
 use lyon_tessellation::path::PathEvent;
 use lyon_tessellation::path::iterator::PathIterator;
 use lyon_tessellation::{
-    BuffersBuilder, FillOptions, FillRule, FillTessellator, FillVertex, VertexBuffers, math,
+    BuffersBuilder, FillOptions, FillTessellator, FillVertex, VertexBuffers, math,
 };
 
 /// A corner of a triangle in logical coordinates, and how much of a pixel
@@ -17,72 +17,214 @@ pub(crate) type Corner = (Point, f32);
 
 /// How far a flattened curve may stray from the real one, in device pixels.
 const TOLERANCE: f32 = 0.2;
-/// The longest a mitred corner may be, in stroke widths, as the CPU
-/// renderer's default; past it the corner is bevelled.
-pub(crate) const MITER_LIMIT: f32 = 4.0;
+/// The most arc pieces one round join or cap is cut into.
+const MAX_ARC_PIECES: usize = 1024;
 
-/// Triangles covering `path` filled, where a device pixel is `pixel` logical
-/// units wide.
-pub(crate) fn fill(path: &Path, pixel: f32, out: &mut Vec<Corner>) {
+/// Triangles covering `path` filled by `rule`, where a device pixel is
+/// `pixel` logical units wide.
+pub(crate) fn fill(path: &Path, rule: FillRule, pixel: f32, out: &mut Vec<Corner>) {
     let rings: Vec<Vec<Point>> = polylines(path, pixel)
         .into_iter()
         .map(|(points, _)| points)
         .filter(|points| points.len() >= 3)
         .collect();
-    fill_rings(&rings, pixel, out);
+    fill_rings(&rings, rule, pixel, out);
 }
 
-/// Triangles covering the outline `width` wide drawn along `path`. Below a
-/// pixel the line is drawn a pixel wide and fainter, the result returned as
-/// the factor to scale its alpha by.
-pub(crate) fn stroke(path: &Path, width: f32, pixel: f32, out: &mut Vec<Corner>) -> f32 {
-    let faint = (width / pixel).min(1.0);
-    let half = width.max(pixel) / 2.0;
-    let (cap, join) = (path.cap(), path.join());
-    let step = arc_step(half, pixel);
+/// How far a stroke reaches from its path, in the stroke's own units: a mitre
+/// at most the limit's worth of widths, the other joins and the caps one.
+pub(crate) fn reach(stroke: &Stroke) -> f32 {
+    let widths = if stroke.join == Join::Miter && stroke.miter_limit.is_finite() {
+        stroke.miter_limit.max(1.0)
+    } else {
+        1.0
+    };
+    stroke.width * widths
+}
+
+/// Triangles covering the outline `stroke.width` wide drawn along `path`,
+/// where `visible` is the part of the plane that is drawn: dashes that cannot
+/// reach it are left out. Below a pixel the line is drawn a pixel wide and
+/// fainter, the result returned as the factor to scale its alpha by.
+pub(crate) fn stroke(
+    path: &Path,
+    stroke: &Stroke,
+    visible: Rect,
+    pixel: f32,
+    out: &mut Vec<Corner>,
+) -> f32 {
+    let faint = (stroke.width / pixel).min(1.0);
+    let half = stroke.width.max(pixel) / 2.0;
+    let mut lines = polylines(path, pixel);
+    if let Some(dash) = &stroke.dash
+        && let Some(pattern) = dash.pattern()
+    {
+        lines = dashed(lines, &pattern, dash.offset, stroke.cap, pixel);
+        let margin = reach(stroke) + pixel;
+        lines.retain(|(points, _)| near(points, margin, visible));
+    }
+    // A limit that is not a number bevels every corner.
+    let joining = Joining {
+        join: stroke.join,
+        limit: if stroke.miter_limit.is_finite() {
+            stroke.miter_limit
+        } else {
+            0.0
+        },
+        pixel,
+    };
+    let open_ring = |points: &[Point]| {
+        let mut ring = offset(points, false, half, &joining);
+        let end = points.len() - 1;
+        cap(
+            &mut ring,
+            points[end],
+            points[end - 1],
+            half,
+            stroke.cap,
+            pixel,
+        );
+        let mut back = points.to_vec();
+        back.reverse();
+        ring.extend(offset(&back, false, half, &joining));
+        cap(
+            &mut ring,
+            back[back.len() - 1],
+            back[back.len() - 2],
+            half,
+            stroke.cap,
+            pixel,
+        );
+        ring
+    };
     let mut rings = Vec::new();
-    for (points, closed) in polylines(path, pixel) {
+    for (points, closed) in lines {
         if points.len() < 2 {
             continue;
         }
-        if closed && points.len() >= 3 {
-            rings.push(offset(&points, true, half, join, step));
+        if points.iter().all(|point| *point == points[0]) {
+            if let Some(dot) = dot(points[0], half, stroke.cap, pixel) {
+                rings.push(dot);
+            }
+        } else if closed && points.len() >= 3 {
+            rings.push(offset(&points, true, half, &joining));
             let mut back = points;
             back.reverse();
-            rings.push(offset(&back, true, half, join, step));
+            rings.push(offset(&back, true, half, &joining));
+        } else if closed {
+            // Two points, joined at both ends: one outline round the line.
+            rings.push(offset(&points, true, half, &joining));
         } else {
-            let mut ring = offset(&points, false, half, join, step);
-            let last = points.len() - 1;
-            // Along the way out, then the cap at the far end, then back
-            // along the other side and the cap at the start.
-            end_cap(
-                &mut ring,
-                points[last],
-                left(points[last - 1], points[last]),
-                half,
-                cap,
-                step,
-            );
-            let mut back = points;
-            back.reverse();
-            ring.extend(offset(&back, false, half, join, step));
-            end_cap(
-                &mut ring,
-                back[last],
-                left(back[last - 1], back[last]),
-                half,
-                cap,
-                step,
-            );
-            rings.push(ring);
+            let length: f32 = points
+                .windows(2)
+                .map(|pair| sub(pair[1], pair[0]).x.hypot(sub(pair[1], pair[0]).y))
+                .sum();
+            let reached = if stroke.cap == Cap::Butt {
+                length
+            } else {
+                length + 2.0 * half
+            };
+            if reached >= pixel {
+                rings.push(open_ring(&points));
+                continue;
+            }
+            // Shorter than the pixel it is drawn in, which a half-pixel
+            // inset at each end would turn inside out: stretch it to one
+            // pixel and take the difference from its coverage instead.
+            let (first, last) = (points[0], points[points.len() - 1]);
+            let middle = Point {
+                x: (first.x + last.x) / 2.0,
+                y: (first.y + last.y) / 2.0,
+            };
+            let direction = left(first, last);
+            let along_line = Point {
+                x: direction.y,
+                y: -direction.x,
+            };
+            let stretch = (pixel - (reached - length)) / 2.0;
+            let ring = open_ring(&[
+                along(middle, along_line, -stretch),
+                along(middle, along_line, stretch),
+            ]);
+            let from = out.len();
+            fill_rings(&[ring], FillRule::NonZero, pixel, out);
+            for corner in &mut out[from..] {
+                corner.1 *= reached / pixel;
+            }
         }
     }
-    fill_rings(&rings, pixel, out);
+    fill_rings(&rings, FillRule::NonZero, pixel, out);
     faint
 }
 
+/// Whether the points come within `margin` of `visible`.
+fn near(points: &[Point], margin: f32, visible: Rect) -> bool {
+    let (mut low, mut high) = (points[0], points[0]);
+    for point in points {
+        low = Point {
+            x: low.x.min(point.x),
+            y: low.y.min(point.y),
+        };
+        high = Point {
+            x: high.x.max(point.x),
+            y: high.y.max(point.y),
+        };
+    }
+    // Written so that points that are not numbers are kept.
+    !(high.x + margin < visible.x
+        || low.x - margin > visible.x + visible.width
+        || high.y + margin < visible.y
+        || low.y - margin > visible.y + visible.height)
+}
+
+/// The outline of what a cap draws at a stroke of no length, if it draws
+/// anything: a circle, or a square with its sides along the axes.
+fn dot(at: Point, half: f32, cap: Cap, pixel: f32) -> Option<Vec<Point>> {
+    match cap {
+        Cap::Round => {
+            let pieces = arc_pieces(half, 2.0 * std::f32::consts::PI, pixel).max(8);
+            Some(
+                (0..pieces)
+                    .map(|piece| {
+                        let angle = 2.0 * std::f32::consts::PI * piece as f32 / pieces as f32;
+                        along(
+                            at,
+                            Point {
+                                x: angle.cos(),
+                                y: angle.sin(),
+                            },
+                            half,
+                        )
+                    })
+                    .collect(),
+            )
+        }
+        Cap::Square => Some(
+            [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
+                .map(|(x, y)| Point {
+                    x: at.x + x * half,
+                    y: at.y + y * half,
+                })
+                .to_vec(),
+        ),
+        _ => None,
+    }
+}
+
 /// Each subpath flattened, without repeated points, and whether it was closed.
+/// One that was drawn but never left its point has that point twice.
 fn polylines(path: &Path, pixel: f32) -> Vec<(Vec<Point>, bool)> {
+    // A shape with a point that is not a number has nowhere to be drawn.
+    let finite = |point: &Point| point.x.is_finite() && point.y.is_finite();
+    let drawable = path.segments().iter().all(|segment| match *segment {
+        Segment::Move(a) | Segment::Line(a) => finite(&a),
+        Segment::Quad(a, b) => finite(&a) && finite(&b),
+        Segment::Cubic(a, b, c) => finite(&a) && finite(&b) && finite(&c),
+        _ => true,
+    });
+    if !drawable {
+        return Vec::new();
+    }
     let point = |point: Point| math::point(point.x, point.y);
     let mut builder = LyonPath::builder();
     let mut open = false;
@@ -108,6 +250,10 @@ fn polylines(path: &Path, pixel: f32) -> Vec<(Vec<Point>, bool)> {
                 continue;
             }
             Segment::Line(to) | Segment::Quad(_, to) | Segment::Cubic(_, _, to) => to,
+            _ => {
+                debug_assert!(false, "unhandled path segment {segment:?}");
+                continue;
+            }
         };
         // A segment with nothing before it starts where the last one ended.
         if !open {
@@ -120,7 +266,7 @@ fn polylines(path: &Path, pixel: f32) -> Vec<(Vec<Point>, bool)> {
             Segment::Cubic(first, second, to) => {
                 builder.cubic_bezier_to(point(first), point(second), point(to))
             }
-            Segment::Move(_) | Segment::Close => unreachable!(),
+            _ => unreachable!(),
         };
         last = to;
     }
@@ -129,6 +275,7 @@ fn polylines(path: &Path, pixel: f32) -> Vec<(Vec<Point>, bool)> {
     }
     let mut lines = Vec::new();
     let mut current = Vec::new();
+    let mut drawn = false;
     for event in builder.build().iter().flattened(TOLERANCE * pixel) {
         let push = |points: &mut Vec<Point>, at: math::Point| {
             let at = Point { x: at.x, y: at.y };
@@ -139,12 +286,21 @@ fn polylines(path: &Path, pixel: f32) -> Vec<(Vec<Point>, bool)> {
         match event {
             PathEvent::Begin { at } => {
                 current.clear();
+                drawn = false;
                 push(&mut current, at);
             }
-            PathEvent::Line { to, .. } => push(&mut current, to),
+            PathEvent::Line { to, .. } => {
+                drawn = true;
+                push(&mut current, to);
+            }
             PathEvent::End { close, .. } => {
                 if current.len() > 1 && current.first() == current.last() {
                     current.pop();
+                }
+                // A subpath that went nowhere is a point twice over, which
+                // strokes draw as a dot where the caps make one.
+                if current.len() == 1 && (drawn || close) {
+                    current.push(current[0]);
                 }
                 lines.push((std::mem::take(&mut current), close));
             }
@@ -152,6 +308,135 @@ fn polylines(path: &Path, pixel: f32) -> Vec<(Vec<Point>, bool)> {
         }
     }
     lines
+}
+
+/// The length of all the polylines, a closed one with the side that closes it.
+fn total_length(lines: &[(Vec<Point>, bool)]) -> f32 {
+    lines
+        .iter()
+        .map(|(points, closed)| {
+            let ring = if *closed {
+                length(points[points.len() - 1], points[0])
+            } else {
+                0.0
+            };
+            points
+                .windows(2)
+                .map(|pair| length(pair[0], pair[1]))
+                .sum::<f32>()
+                + ring
+        })
+        .sum()
+}
+
+/// Cuts each polyline into the dashes of `pattern`, pairs of drawn and
+/// skipped lengths, starting `offset` into it for every polyline. A closed
+/// polyline whose first and last dash meet at its start gets them joined. A
+/// dash of no length is a dot for caps that draw one, and nothing for a butt
+/// cap. A stroke that would be cut into more than `Dash::MAX_COUNT` dashes, or
+/// whose length is not a number, is left whole.
+fn dashed(
+    lines: Vec<(Vec<Point>, bool)>,
+    pattern: &[f32],
+    offset: f32,
+    cap: Cap,
+    pixel: f32,
+) -> Vec<(Vec<Point>, bool)> {
+    let total = total_length(&lines);
+    let cycle: f32 = pattern.iter().sum();
+    let count = total / cycle * pattern.len() as f32 / 2.0;
+    if !(total.is_finite() && cycle.is_finite() && offset.is_finite())
+        || count > Dash::MAX_COUNT as f32
+    {
+        return lines;
+    }
+    let mut out = Vec::new();
+    for (points, closed) in lines {
+        if points.iter().all(|point| *point == points[0]) {
+            out.push((points, closed));
+            continue;
+        }
+        let mut stops = points.clone();
+        if closed {
+            stops.push(points[0]);
+        }
+        let mut index = 0;
+        let mut into = offset.rem_euclid(cycle);
+        while into > 0.0 && into >= pattern[index] {
+            into -= pattern[index];
+            index = (index + 1) % pattern.len();
+        }
+        let mut remaining = pattern[index] - into;
+        let started_on = index % 2 == 0;
+        let first = out.len();
+        let mut current = started_on.then(|| vec![stops[0]]);
+        let mut toggled = false;
+        for (number, pair) in stops.windows(2).enumerate() {
+            let last = number + 2 == stops.len();
+            let (a, b) = (pair[0], pair[1]);
+            let span = length(a, b);
+            if span == 0.0 {
+                continue;
+            }
+            let direction = Point {
+                x: (b.x - a.x) / span,
+                y: (b.y - a.y) / span,
+            };
+            let mut at = 0.0;
+            loop {
+                let step = remaining.min(span - at);
+                at += step;
+                remaining -= step;
+                let here = if at >= span {
+                    b
+                } else {
+                    along(a, direction, at)
+                };
+                if remaining > 0.0 {
+                    // The segment ends inside this stretch of the pattern.
+                    if let Some(dash) = current.as_mut()
+                        && dash.last() != Some(&here)
+                    {
+                        dash.push(here);
+                    }
+                    break;
+                }
+                toggled = true;
+                if index % 2 == 0 {
+                    if let Some(mut dash) = current.take() {
+                        let nothing = dash.len() == 1 && dash.last() == Some(&here);
+                        if dash.last() != Some(&here) {
+                            dash.push(here);
+                        } else if nothing && cap != Cap::Butt {
+                            // A dash of no length is a dot where the caps say.
+                            dash.push(along(here, direction, pixel * 0.01));
+                        }
+                        if !nothing || cap != Cap::Butt {
+                            out.push((dash, false));
+                        }
+                    }
+                } else if at < span || !last {
+                    current = Some(vec![here]);
+                }
+                index = (index + 1) % pattern.len();
+                remaining = pattern[index];
+            }
+        }
+        match current {
+            Some(_) if closed && !toggled => out.push((points, true)),
+            Some(mut dash) if closed && started_on && out.len() > first => {
+                dash.extend_from_slice(&out[first].0[1..]);
+                out[first].0 = dash;
+            }
+            Some(dash) if dash.len() >= 2 => out.push((dash, false)),
+            _ => {}
+        }
+    }
+    out
+}
+
+fn length(a: Point, b: Point) -> f32 {
+    sub(b, a).x.hypot(sub(b, a).y)
 }
 
 fn sub(a: Point, b: Point) -> Point {
@@ -182,10 +467,62 @@ fn left(a: Point, b: Point) -> Point {
     }
 }
 
-/// The line `half` to the left of a polyline, joined as the CPU renderer
-/// joins: mitred within the limit, bevelled past it, and through the corner
-/// itself on the inside of a turn.
-fn offset(points: &[Point], closed: bool, half: f32, join: LineJoin, step: f32) -> Vec<Point> {
+/// How the corners of a stroke are turned.
+struct Joining {
+    join: Join,
+    limit: f32,
+    pixel: f32,
+}
+
+/// The vector `v` turned by `angle` radians.
+fn turned(v: Point, angle: f32) -> Point {
+    let (sin, cos) = angle.sin_cos();
+    Point {
+        x: v.x * cos - v.y * sin,
+        y: v.x * sin + v.y * cos,
+    }
+}
+
+/// How many straight pieces keep an arc of `angle` radians, `radius` from its
+/// centre, within the flattening tolerance.
+fn arc_pieces(radius: f32, angle: f32, pixel: f32) -> usize {
+    let tolerance = TOLERANCE * pixel;
+    let step = if radius > tolerance {
+        2.0 * (1.0 - tolerance / radius).acos()
+    } else {
+        std::f32::consts::PI
+    };
+    ((angle.abs() / step).ceil() as usize).clamp(1, MAX_ARC_PIECES)
+}
+
+/// The end of a polyline at `at`, reached from `prev`, whose ring has just run
+/// along its left side and is about to run back along its right.
+fn cap(ring: &mut Vec<Point>, at: Point, prev: Point, half: f32, cap: Cap, pixel: f32) {
+    let normal = left(prev, at);
+    let ahead = Point {
+        x: normal.y,
+        y: -normal.x,
+    };
+    match cap {
+        Cap::Square => {
+            for side in [half, -half] {
+                ring.push(along(along(at, normal, side), ahead, half));
+            }
+        }
+        Cap::Round => {
+            let pieces = arc_pieces(half, std::f32::consts::PI, pixel);
+            for piece in 1..pieces {
+                let angle = std::f32::consts::PI * piece as f32 / pieces as f32;
+                ring.push(along(at, turned(normal, -angle), half));
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The line `half` to the left of a polyline, joined as `joining` says, and
+/// through the corner itself on the inside of a turn.
+fn offset(points: &[Point], closed: bool, half: f32, joining: &Joining) -> Vec<Point> {
     let count = points.len();
     let mut out = Vec::with_capacity(count * 2);
     for index in 0..count {
@@ -235,17 +572,17 @@ fn offset(points: &[Point], closed: bool, half: f32, join: LineJoin, step: f32) 
                 y: incoming.y + outgoing.y,
             };
             let squared = (1.0 + cosine) / 2.0;
-            if join == LineJoin::Miter && squared > 0.0 && 1.0 / squared.sqrt() <= MITER_LIMIT {
+            if joining.join == Join::Miter && squared > 0.0 && 1.0 / squared.sqrt() <= joining.limit
+            {
                 out.push(along(at, sum, half / (1.0 + cosine)));
             } else {
                 out.push(along(at, incoming, half));
-                if join == LineJoin::Round {
-                    // The arc between the two offset points, round the corner.
-                    let turned = (incoming.x * outgoing.y - incoming.y * outgoing.x).atan2(cosine);
-                    let pieces = (turned.abs() / step).ceil().max(1.0) as usize;
+                if joining.join == Join::Round {
+                    let angle = -cosine.clamp(-1.0, 1.0).acos();
+                    let pieces = arc_pieces(half, angle, joining.pixel);
                     for piece in 1..pieces {
-                        let angle = turned * piece as f32 / pieces as f32;
-                        out.push(along(at, rotated(incoming, angle), half));
+                        let by = angle * piece as f32 / pieces as f32;
+                        out.push(along(at, turned(incoming, by), half));
                     }
                 }
                 out.push(along(at, outgoing, half));
@@ -253,58 +590,6 @@ fn offset(points: &[Point], closed: bool, half: f32, join: LineJoin, step: f32) 
         }
     }
     out
-}
-
-/// `direction` turned by `angle` radians.
-fn rotated(direction: Point, angle: f32) -> Point {
-    let (sin, cos) = angle.sin_cos();
-    Point {
-        x: direction.x * cos - direction.y * sin,
-        y: direction.x * sin + direction.y * cos,
-    }
-}
-
-/// The angle between the points of an arc of radius `half`, small enough that
-/// the chord strays from the circle by no more than the tolerance.
-fn arc_step(half: f32, pixel: f32) -> f32 {
-    let tolerance = TOLERANCE * pixel;
-    // At most an eighth of a half turn apart: the chords of a cap or a join
-    // that small are well inside the tolerance and close to a true curve.
-    let widest = std::f32::consts::FRAC_PI_8;
-    if half <= tolerance {
-        return widest;
-    }
-    (2.0 * (1.0 - tolerance / half).acos()).clamp(0.05, widest)
-}
-
-/// The points that finish the end of an open line, from the offset point on
-/// the left of `end` to the one on its right. `normal` is the unit normal on
-/// the left of the last segment. A butt cap adds nothing: the ring goes
-/// straight across.
-fn end_cap(ring: &mut Vec<Point>, end: Point, normal: Point, half: f32, cap: LineCap, step: f32) {
-    // Straight on, the way the line was going.
-    let ahead = Point {
-        x: normal.y,
-        y: -normal.x,
-    };
-    match cap {
-        LineCap::Butt => {}
-        LineCap::Square => {
-            ring.push(along(along(end, normal, half), ahead, half));
-            ring.push(along(along(end, normal, -half), ahead, half));
-        }
-        LineCap::Round => {
-            let pieces = (std::f32::consts::PI / step).ceil().max(2.0) as usize;
-            for piece in 1..pieces {
-                let angle = std::f32::consts::PI * piece as f32 / pieces as f32;
-                let (sin, cos) = angle.sin_cos();
-                ring.push(Point {
-                    x: end.x + half * (normal.x * cos + ahead.x * sin),
-                    y: end.y + half * (normal.y * cos + ahead.y * sin),
-                });
-            }
-        }
-    }
 }
 
 /// The edges of rings by the rows of the shape they cross, so that how many
@@ -346,6 +631,15 @@ impl Edges {
         (((y - self.top) / self.row).max(0.0) as usize).min(self.rows.len() - 1)
     }
 
+    /// Whether `rule` takes the point as inside.
+    fn covers(&self, point: Point, rule: FillRule) -> bool {
+        let winding = self.winding(point);
+        match rule {
+            FillRule::EvenOdd => winding % 2 != 0,
+            _ => winding != 0,
+        }
+    }
+
     /// Counter-clockwise positive, in the sense `left` points inward.
     fn winding(&self, point: Point) -> i32 {
         let mut winding = 0;
@@ -363,9 +657,9 @@ impl Edges {
     }
 }
 
-/// Fills closed rings by the non-zero rule. Each edge with the shape on one
+/// Fills closed rings by `rule`. Each edge with the shape on one
 /// side only gets the fringe on the other.
-fn fill_rings(rings: &[Vec<Point>], pixel: f32, out: &mut Vec<Corner>) {
+fn fill_rings(rings: &[Vec<Point>], rule: FillRule, pixel: f32, out: &mut Vec<Corner>) {
     let half = pixel / 2.0;
     let edges = Edges::new(rings);
     let mut inner_path = LyonPath::builder();
@@ -385,7 +679,7 @@ fn fill_rings(rings: &[Vec<Point>], pixel: f32, out: &mut Vec<Corner>) {
                 y: (a.y + b.y) / 2.0,
             };
             let normal = left(a, b);
-            let filled = |by: f32| edges.winding(along(middle, normal, by)) != 0;
+            let filled = |by: f32| edges.covers(along(middle, normal, by), rule);
             match (filled(half / 2.0), filled(-half / 2.0)) {
                 (false, true) => 1.0,
                 (true, false) => -1.0,
@@ -438,7 +732,10 @@ fn fill_rings(rings: &[Vec<Point>], pixel: f32, out: &mut Vec<Corner>) {
     let mut buffers: VertexBuffers<Point, u32> = VertexBuffers::new();
     let filled = FillTessellator::new().tessellate_path(
         &inner_path.build(),
-        &FillOptions::default().with_fill_rule(FillRule::NonZero),
+        &FillOptions::default().with_fill_rule(match rule {
+            FillRule::EvenOdd => lyon_tessellation::FillRule::EvenOdd,
+            _ => lyon_tessellation::FillRule::NonZero,
+        }),
         &mut BuffersBuilder::new(&mut buffers, |vertex: FillVertex| {
             let at = vertex.position();
             Point { x: at.x, y: at.y }
@@ -456,161 +753,4 @@ fn fill_rings(rings: &[Vec<Point>], pixel: f32, out: &mut Vec<Corner>) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn square(size: f32) -> Path {
-        let mut path = Path::new();
-        path.move_to(Point { x: 0.0, y: 0.0 })
-            .line_to(Point { x: size, y: 0.0 })
-            .line_to(Point { x: size, y: size })
-            .line_to(Point { x: 0.0, y: size })
-            .close();
-        path
-    }
-
-    /// The area the triangles cover, each weighed by its mean coverage.
-    fn covered(corners: &[Corner]) -> f32 {
-        corners
-            .as_chunks::<3>()
-            .0
-            .iter()
-            .map(|&[(a, ca), (b, cb), (c, cc)]| {
-                let area = ((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)).abs() / 2.0;
-                area * (ca + cb + cc) / 3.0
-            })
-            .sum()
-    }
-
-    #[test]
-    fn a_filled_square_covers_its_area_either_way_round() {
-        for path in [square(10.0), {
-            let mut back = Path::new();
-            back.move_to(Point { x: 0.0, y: 0.0 })
-                .line_to(Point { x: 0.0, y: 10.0 })
-                .line_to(Point { x: 10.0, y: 10.0 })
-                .line_to(Point { x: 10.0, y: 0.0 })
-                .close();
-            back
-        }] {
-            let mut corners = Vec::new();
-            fill(&path, 1.0, &mut corners);
-            // The fringe's corners overlap a little, outside the square.
-            let area = covered(&corners);
-            assert!((area - 100.0).abs() < 0.5, "{area}");
-        }
-    }
-
-    #[test]
-    fn a_ring_wound_the_other_way_inside_cuts_a_hole() {
-        let mut path = square(10.0);
-        path.move_to(Point { x: 3.0, y: 3.0 })
-            .line_to(Point { x: 3.0, y: 7.0 })
-            .line_to(Point { x: 7.0, y: 7.0 })
-            .line_to(Point { x: 7.0, y: 3.0 })
-            .close();
-        let mut corners = Vec::new();
-        fill(&path, 1.0, &mut corners);
-        let area = covered(&corners);
-        assert!((area - 84.0).abs() < 0.5, "{area}");
-    }
-
-    #[test]
-    fn a_stroke_covers_its_width_along_its_length() {
-        let mut line = Path::new();
-        line.move_to(Point { x: 0.0, y: 0.0 })
-            .line_to(Point { x: 20.0, y: 0.0 });
-        let mut corners = Vec::new();
-        assert_eq!(stroke(&line, 4.0, 1.0, &mut corners), 1.0);
-        let area = covered(&corners);
-        assert!((area - 80.0).abs() < 0.5, "{area}");
-
-        // A closed square's outline is a band, with mitred corners.
-        let mut corners = Vec::new();
-        stroke(&square(10.0), 2.0, 1.0, &mut corners);
-        let area = covered(&corners);
-        assert!((area - (144.0 - 64.0)).abs() < 1.0, "{area}");
-
-        // Thinner than a pixel: a pixel wide and fainter.
-        let mut corners = Vec::new();
-        assert_eq!(stroke(&line, 0.5, 1.0, &mut corners), 0.5);
-    }
-
-    #[test]
-    fn caps_finish_an_open_line_by_their_shape() {
-        let line = || {
-            let mut line = Path::new();
-            line.move_to(Point { x: 0.0, y: 0.0 })
-                .line_to(Point { x: 20.0, y: 0.0 });
-            line
-        };
-        let area = |cap| {
-            let mut corners = Vec::new();
-            stroke(&line().with_cap(cap), 4.0, 1.0, &mut corners);
-            covered(&corners)
-        };
-        // 20 by 4; half the width longer at both ends; a half circle at each.
-        assert!((area(LineCap::Butt) - 80.0).abs() < 0.5);
-        assert!(
-            (area(LineCap::Square) - 96.0).abs() < 0.8,
-            "{}",
-            area(LineCap::Square)
-        );
-        let round = 80.0 + std::f32::consts::PI * 4.0;
-        assert!(
-            (area(LineCap::Round) - round).abs() < 0.8,
-            "{}",
-            area(LineCap::Round)
-        );
-    }
-
-    #[test]
-    fn joins_finish_a_corner_by_their_shape() {
-        let area = |join| {
-            let mut corners = Vec::new();
-            stroke(&square(10.0).with_join(join), 2.0, 1.0, &mut corners);
-            covered(&corners)
-        };
-        // The band between 12 by 12 and 8 by 8; a bevel takes half a square
-        // off each corner and a round join the part of it outside a quarter circle.
-        assert!(
-            (area(LineJoin::Miter) - 80.0).abs() < 1.0,
-            "{}",
-            area(LineJoin::Miter)
-        );
-        assert!(
-            (area(LineJoin::Bevel) - 78.0).abs() < 1.0,
-            "{}",
-            area(LineJoin::Bevel)
-        );
-        let round = 80.0 - 4.0 * (1.0 - std::f32::consts::FRAC_PI_4);
-        assert!(
-            (area(LineJoin::Round) - round).abs() < 1.0,
-            "{}",
-            area(LineJoin::Round)
-        );
-        assert!(area(LineJoin::Bevel) < area(LineJoin::Round));
-        assert!(area(LineJoin::Round) < area(LineJoin::Miter));
-    }
-
-    #[test]
-    fn a_round_join_turns_the_way_the_line_turns() {
-        // The same corner turning left and right is the same shape mirrored.
-        let corner = |up: bool| {
-            let mut path = Path::new();
-            path.move_to(Point { x: 0.0, y: 0.0 })
-                .line_to(Point { x: 20.0, y: 0.0 })
-                .line_to(Point {
-                    x: 20.0,
-                    y: if up { -20.0 } else { 20.0 },
-                });
-            let mut corners = Vec::new();
-            stroke(&path.with_join(LineJoin::Round), 4.0, 1.0, &mut corners);
-            covered(&corners)
-        };
-        assert!((corner(true) - corner(false)).abs() < 0.5);
-        // Two 20 by 4 arms, the corner square once, and a quarter disc past it.
-        let expected = 2.0 * 20.0 * 4.0 - 4.0 + 4.0 * 4.0 / 4.0 * 0.0 + std::f32::consts::PI;
-        assert!((corner(true) - expected).abs() < 1.5, "{}", corner(true));
-    }
-}
+mod tests;

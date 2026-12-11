@@ -1,3 +1,6 @@
+//! Rich text: a WYSIWYG `RichDocument` beside the read-only, highlighted
+//! Markdown it converts to, which follows every edit. `--rtl` mirrors the window.
+//! Run it with `cargo run -p glassmere-examples --example richtext`.
 use glassmere::syntax::SyntectHighlighter;
 use glassmere::{
     App, AppOptions, Axis, CodeEditorOptions, DirectionChoice, Effects, Label, Length,
@@ -68,8 +71,7 @@ impl App for RichTextApp {
 
     fn view(&self, ui: &mut Ui<'_, Msg>) {
         let theme = ui.theme().clone();
-        let window = theme.window;
-        let dark = u32::from(window.0) + u32::from(window.1) + u32::from(window.2) < 384;
+        let dark = theme.is_dark();
         let page = Style::default()
             .width(Length::Percent(1.0))
             .height(Length::Percent(1.0))

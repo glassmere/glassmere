@@ -2,21 +2,21 @@
 //! real input, painted once with damage and once in full, must agree pixel for
 //! pixel. A rectangle the core forgets shows up here as a stale pixel.
 use glassmere_core::{
-    App, AppDriver, Button, Context, Easing, Effect, Effects, Event, Key, Label, Length,
-    MonospaceMeasurer, Style, TextEdit, Transition, Ui,
+    App, AppDriver, Button, Context, DialogOptions, Easing, Effect, Effects, Event, Key, Label,
+    Length, MenuItem, Modifiers, MonospaceMeasurer, PopoverOptions, Style, StyleSheet,
+    TOOLTIP_DELAY, TextEdit, Theme, Toast, Transition, Ui,
 };
 use glassmere_render_cpu::CpuRenderer;
 use glassmere_scene::{Color, Point, Primitive, Rect, Scene, Size};
 use glassmere_text::TextSystem;
+use glassmere_widgets::{Progress, Switch, UiWidgets};
+use std::time::Duration;
 
 const SIZE: Size = Size::new(320.0, 360.0);
 const CLEAR: Color = Color::rgb(16, 23, 34);
 
 fn fonts() -> TextSystem {
-    TextSystem::with_fonts([include_bytes!(
-        "../../glassmere-render-wgpu/fonts/FiraMono-Regular.ttf"
-    )
-    .to_vec()])
+    TextSystem::with_fonts([include_bytes!("../fonts/FiraMono-Regular.ttf").to_vec()])
 }
 
 #[derive(Default)]
@@ -53,7 +53,9 @@ impl App for Form {
     fn view(&self, ui: &mut Ui<'_, Msg>) {
         ui.keyed("page", |ui| {
             ui.column(Style::default().padding(8.0).gap(6.0), |ui| {
-                ui.keyed("title", |ui| ui.label("Damage"));
+                // Follows the accent, so a new one damages something.
+                let accent = Style::default().foreground(ui.theme().accent);
+                ui.keyed("title", |ui| ui.label(Label::new("Damage").style(accent)));
                 ui.keyed("field", |ui| ui.text_input("Name", &self.typed, Msg::Typed));
                 ui.keyed("check", |ui| {
                     ui.checkbox("Ready", self.checked, Msg::Checked)
@@ -75,9 +77,9 @@ impl App for Form {
                                 ui.keyed(format!("row{index}"), |ui| ui.label(row.clone()));
                             }
                         },
-                    )
+                    );
                 });
-            })
+            });
         });
     }
 }
@@ -144,22 +146,22 @@ fn a_frame_painted_from_damage_is_the_frame_painted_in_full() {
     };
     // Hovering repaints one control.
     let check = at(&context, &["page", "check"]);
-    context.event(Event::PointerMoved(check));
+    context.event(Event::pointer_moved(check));
     let hover = frame(&mut context, &mut app, "hovering the checkbox");
     assert!(hover < area / 4, "hovering repainted {hover} of {area}");
 
     // Pressing, releasing and so toggling it.
-    context.event(Event::PointerDown);
+    context.event(Event::pointer_down());
     frame(&mut context, &mut app, "pressing the checkbox");
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_up());
     frame(&mut context, &mut app, "releasing on the checkbox");
     assert!(app.checked);
 
     // Focus and a caret, then typing into the field.
     let field = at(&context, &["page", "field"]);
-    context.event(Event::PointerMoved(field));
-    context.event(Event::PointerDown);
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_moved(field));
+    context.event(Event::pointer_down());
+    context.event(Event::pointer_up());
     frame(&mut context, &mut app, "clicking the field");
     for letter in ["a", "b", "c"] {
         context.event(Event::Text(TextEdit::Insert(letter.into())));
@@ -170,34 +172,34 @@ fn a_frame_painted_from_damage_is_the_frame_painted_in_full() {
 
     // Dragging the slider, which moves a thumb across the window.
     let volume = at(&context, &["page", "volume"]);
-    context.event(Event::PointerMoved(volume));
-    context.event(Event::PointerDown);
+    context.event(Event::pointer_moved(volume));
+    context.event(Event::pointer_down());
     for step in 1..4 {
-        context.event(Event::PointerMoved(Point {
+        context.event(Event::pointer_moved(Point {
             x: volume.x + 20.0 * step as f32,
             y: volume.y,
         }));
         frame(&mut context, &mut app, "dragging the slider");
     }
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_up());
     frame(&mut context, &mut app, "letting the slider go");
     assert!(app.volume > 50.0);
 
     // A popup that appears over the page and then closes.
     let combo = at(&context, &["page", "combo"]);
-    context.event(Event::PointerMoved(combo));
-    context.event(Event::PointerDown);
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_moved(combo));
+    context.event(Event::pointer_down());
+    context.event(Event::pointer_up());
     frame(&mut context, &mut app, "opening the combo");
     context.event(Event::KeyDown {
         key: Key::ArrowDown,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     frame(&mut context, &mut app, "moving in the combo");
     context.event(Event::KeyDown {
         key: Key::Enter,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     frame(&mut context, &mut app, "choosing in the combo");
@@ -205,25 +207,56 @@ fn a_frame_painted_from_damage_is_the_frame_painted_in_full() {
 
     // Scrolling the list, which moves its content under a clip.
     let list = at(&context, &["page", "list"]);
-    context.event(Event::PointerMoved(list));
-    context.event(Event::Scroll {
-        delta_x: 0.0,
-        delta_y: 30.0,
-    });
+    context.event(Event::pointer_moved(list));
+    context.event(Event::scroll(0.0, 30.0));
     let scrolled = frame(&mut context, &mut app, "scrolling the list");
     assert!(scrolled < area, "scrolling repainted the window");
 
     // Adding a row, which moves everything below it.
     let add = at(&context, &["page", "add"]);
-    context.event(Event::PointerMoved(add));
-    context.event(Event::PointerDown);
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_moved(add));
+    context.event(Event::pointer_down());
+    context.event(Event::pointer_up());
     frame(&mut context, &mut app, "adding a row");
     assert_eq!(app.rows.len(), 9);
 
     // And the window losing focus, which drops hover and the caret.
     context.event(Event::FocusLost);
     frame(&mut context, &mut app, "losing focus");
+}
+
+/// A new theme, or a style sheet reloaded with another token, changes colours
+/// that no node's own state shows: the controls drawn from tokens, and the
+/// window around them, which only the clear colour paints.
+#[test]
+fn a_new_theme_or_token_repaints_the_whole_window() {
+    let mut context = Context::new();
+    let mut app = Form {
+        checked: true,
+        volume: 60.0,
+        ..Form::default()
+    };
+    let mut incremental = CpuRenderer::with_text_system(fonts());
+    let mut whole = CpuRenderer::with_text_system(fonts());
+    let physical = [SIZE.width as u32, SIZE.height as u32];
+    let mut driver = AppDriver::new(|| true);
+    let mut frame = |context: &mut Context, step: &str| {
+        driver.frame(&mut app, context, SIZE, &mut MonospaceMeasurer);
+        let damage: Vec<_> = context.damage_regions().to_vec();
+        let (scene, clear) = (context.scene(), context.theme().window);
+        let partial = incremental
+            .render_damaged(physical, 1.0, scene, clear, &damage)
+            .to_vec();
+        let full = whole.render(physical, 1.0, scene, clear).to_vec();
+        assert_frames_match(&partial, &full, physical[0] as usize, step);
+    };
+    frame(&mut context, "the first frame");
+    context.set_stylesheet(StyleSheet::parse("token accent #ff0000").unwrap());
+    frame(&mut context, "reloading the accent");
+    context.set_theme(Theme::light());
+    frame(&mut context, "switching the theme");
+    context.set_direction(glassmere_core::Direction::Rtl);
+    frame(&mut context, "turning right to left");
 }
 
 /// A menu in a title bar: opened by a click, closed by another on the same
@@ -251,16 +284,16 @@ fn closing_a_menu_by_its_own_button_leaves_nothing_of_it_behind() {
                 ui.title_bar(Style::default().padding(6.0).gap(8.0), |ui| {
                     ui.keyed("name", |ui| ui.label("Title bar"));
                     ui.keyed("menu", |ui| ui.menu_bar(&menu));
-                })
+                });
             });
             ui.keyed("page", |ui| {
                 ui.column(Style::default().padding(8.0).gap(6.0), |ui| {
                     for row in 0..6 {
                         ui.keyed(format!("row{row}"), |ui| {
-                            ui.label(format!("A line of text {row}"))
+                            ui.label(format!("A line of text {row}"));
                         });
                     }
-                })
+                });
             });
         });
         let damage: Vec<_> = context.damage_regions().to_vec();
@@ -282,9 +315,9 @@ fn closing_a_menu_by_its_own_button_leaves_nothing_of_it_behind() {
         y: button.y + button.height / 2.0,
     };
     let click = |context: &mut Context| {
-        context.event(Event::PointerMoved(at));
-        context.event(Event::PointerDown);
-        context.event(Event::PointerUp);
+        context.event(Event::pointer_moved(at));
+        context.event(Event::pointer_down());
+        context.event(Event::pointer_up());
     };
     click(&mut context);
     frame(&mut context, "opening the menu");
@@ -300,87 +333,87 @@ fn closing_a_menu_by_its_own_button_leaves_nothing_of_it_behind() {
     );
 }
 
+/// The overlays the test opens and closes, and the toast it raises once.
+#[derive(Default)]
+struct Over {
+    dialog: bool,
+    popover: bool,
+}
+
+#[derive(Clone)]
+enum OverMsg {
+    Dialog(bool),
+    Popover(bool),
+    Pick,
+}
+
+impl App for Over {
+    type Message = OverMsg;
+
+    fn init(&mut self, effects: &mut Effects<'_, OverMsg>) {
+        effects.toast(Toast::new("Saved").duration(Duration::from_millis(600)));
+    }
+
+    fn update(&mut self, message: OverMsg, _effects: &mut Effects<'_, OverMsg>) {
+        match message {
+            OverMsg::Dialog(open) => self.dialog = open,
+            OverMsg::Popover(open) => self.popover = open,
+            OverMsg::Pick => {}
+        }
+    }
+
+    fn view(&self, ui: &mut Ui<'_, OverMsg>) {
+        ui.keyed("page", |ui| {
+            ui.column(Style::default().padding(8.0).gap(6.0), |ui| {
+                ui.keyed("title", |ui| ui.label("Overlays"));
+                ui.keyed("hover", |ui| ui.button("Hover me"));
+                ui.tooltip("What this button does");
+                ui.keyed("area", |ui| {
+                    ui.context_menu(
+                        &[MenuItem::new("Cut"), MenuItem::new("Copy")],
+                        Style::default()
+                            .width(Length::Percent(1.0))
+                            .height(Length::Px(60.0)),
+                        |_| OverMsg::Pick,
+                        |ui| ui.keyed("inside", |ui| ui.label("Right click here")),
+                    );
+                });
+                ui.keyed("popover", |ui| {
+                    ui.popover(
+                        self.popover,
+                        PopoverOptions::default(),
+                        OverMsg::Popover,
+                        |ui| {
+                            ui.keyed("note", |ui| ui.label("A popover over the page"));
+                        },
+                    );
+                });
+                for row in 0..4 {
+                    ui.keyed(format!("row{row}"), |ui| {
+                        ui.label(format!("A line of text {row}"));
+                    });
+                }
+                ui.dialog(
+                    "dialog",
+                    self.dialog,
+                    DialogOptions::new("A dialog"),
+                    OverMsg::Dialog,
+                    |ui| ui.keyed("body", |ui| ui.label("Over everything")),
+                );
+            });
+        });
+    }
+}
+
+/// Runs a frame after a tick and checks it painted from damage against whole.
+type Frame<'a> = dyn FnMut(&mut Context, &mut AppDriver<OverMsg>, &mut Over, Duration, &str) + 'a;
+
 /// Everything the examples draw over their content: a tooltip on a dwell, a
 /// context menu, a popover, a modal dialog with its scrim, and a toast that
 /// expires on its own. Each covers part of the window and then goes, which
 /// is where stale pixels come from.
 #[test]
 fn every_overlay_leaves_the_window_as_it_found_it() {
-    use glassmere_core::{DialogOptions, MenuItem, PopoverOptions, TOOLTIP_DELAY, Toast};
-    use std::time::Duration;
-
-    /// The overlays the test opens and closes, and the toast it raises once.
-    #[derive(Default)]
-    struct Over {
-        dialog: bool,
-        popover: bool,
-    }
-
-    #[derive(Clone)]
-    enum OverMsg {
-        Dialog(bool),
-        Popover(bool),
-        Pick,
-    }
-
-    impl App for Over {
-        type Message = OverMsg;
-
-        fn init(&mut self, effects: &mut Effects<'_, OverMsg>) {
-            effects.toast(Toast::new("Saved").duration(Duration::from_millis(600)));
-        }
-
-        fn update(&mut self, message: OverMsg, _effects: &mut Effects<'_, OverMsg>) {
-            match message {
-                OverMsg::Dialog(open) => self.dialog = open,
-                OverMsg::Popover(open) => self.popover = open,
-                OverMsg::Pick => {}
-            }
-        }
-
-        fn view(&self, ui: &mut Ui<'_, OverMsg>) {
-            ui.keyed("page", |ui| {
-                ui.column(Style::default().padding(8.0).gap(6.0), |ui| {
-                    ui.keyed("title", |ui| ui.label("Overlays"));
-                    ui.keyed("hover", |ui| ui.button("Hover me"));
-                    ui.tooltip("What this button does");
-                    ui.keyed("area", |ui| {
-                        ui.context_menu(
-                            &[MenuItem::new("Cut"), MenuItem::new("Copy")],
-                            Style::default()
-                                .width(Length::Percent(1.0))
-                                .height(Length::Px(60.0)),
-                            |_| OverMsg::Pick,
-                            |ui| ui.keyed("inside", |ui| ui.label("Right click here")),
-                        )
-                    });
-                    ui.keyed("popover", |ui| {
-                        ui.popover(
-                            self.popover,
-                            PopoverOptions::default(),
-                            OverMsg::Popover,
-                            |ui| {
-                                ui.keyed("note", |ui| ui.label("A popover over the page"));
-                            },
-                        )
-                    });
-                    for row in 0..4 {
-                        ui.keyed(format!("row{row}"), |ui| {
-                            ui.label(format!("A line of text {row}"))
-                        });
-                    }
-                    ui.dialog(
-                        "dialog",
-                        self.dialog,
-                        DialogOptions::new("A dialog"),
-                        OverMsg::Dialog,
-                        |ui| ui.keyed("body", |ui| ui.label("Over everything")),
-                    );
-                })
-            });
-        }
-    }
-
     let mut context = Context::new();
     let mut app = Over::default();
     let mut incremental = CpuRenderer::with_text_system(fonts());
@@ -416,7 +449,18 @@ fn every_overlay_leaves_the_window_as_it_found_it() {
             &format!("toast frame {step}"),
         );
     }
+    tooltip_and_context_menu(&mut context, &mut driver, &mut app, tick, &mut frame);
+    popover_and_dialog(&mut context, &mut driver, &mut app, tick, &mut frame);
+}
 
+/// A tooltip after the dwell and a context menu, each gone again.
+fn tooltip_and_context_menu(
+    context: &mut Context,
+    driver: &mut AppDriver<OverMsg>,
+    app: &mut Over,
+    tick: Duration,
+    frame: &mut Frame<'_>,
+) {
     let at = |context: &Context, path: &[&str]| {
         let bounds = context.node(context.find(path).unwrap()).unwrap().bounds;
         Point {
@@ -425,92 +469,47 @@ fn every_overlay_leaves_the_window_as_it_found_it() {
         }
     };
     // A tooltip appears after the dwell and goes when the pointer leaves.
-    let hover = at(&context, &["page", "hover"]);
-    context.event(Event::PointerMoved(hover));
-    frame(&mut context, &mut driver, &mut app, tick, "hovering");
-    frame(
-        &mut context,
-        &mut driver,
-        &mut app,
-        TOOLTIP_DELAY,
-        "the tooltip appearing",
-    );
-    frame(
-        &mut context,
-        &mut driver,
-        &mut app,
-        tick,
-        "the tooltip settling",
-    );
-    context.event(Event::PointerMoved(Point { x: 4.0, y: 4.0 }));
-    frame(
-        &mut context,
-        &mut driver,
-        &mut app,
-        tick,
-        "the tooltip going",
-    );
+    let hover = at(context, &["page", "hover"]);
+    context.event(Event::pointer_moved(hover));
+    frame(context, driver, app, tick, "hovering");
+    frame(context, driver, app, TOOLTIP_DELAY, "the tooltip appearing");
+    frame(context, driver, app, tick, "the tooltip settling");
+    context.event(Event::pointer_moved(Point { x: 4.0, y: 4.0 }));
+    frame(context, driver, app, tick, "the tooltip going");
 
     // A context menu over the page, then dismissed with Escape.
-    let area = at(&context, &["page", "area"]);
+    let area = at(context, &["page", "area"]);
     context.event(Event::ContextMenu(area));
-    frame(
-        &mut context,
-        &mut driver,
-        &mut app,
-        tick,
-        "the context menu",
-    );
+    frame(context, driver, app, tick, "the context menu");
     context.event(Event::KeyDown {
         key: Key::Escape,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
-    frame(
-        &mut context,
-        &mut driver,
-        &mut app,
-        tick,
-        "dismissing the context menu",
-    );
+    frame(context, driver, app, tick, "dismissing the context menu");
+}
 
+/// A popover and a modal dialog, opened and closed by the application.
+fn popover_and_dialog(
+    context: &mut Context,
+    driver: &mut AppDriver<OverMsg>,
+    app: &mut Over,
+    tick: Duration,
+    frame: &mut Frame<'_>,
+) {
     // A popover, opened and closed by the application.
     driver.send(OverMsg::Popover(true));
-    frame(&mut context, &mut driver, &mut app, tick, "the popover");
+    frame(context, driver, app, tick, "the popover");
     driver.send(OverMsg::Popover(false));
-    frame(
-        &mut context,
-        &mut driver,
-        &mut app,
-        tick,
-        "closing the popover",
-    );
+    frame(context, driver, app, tick, "closing the popover");
 
     // A modal dialog, with the scrim over everything.
     driver.send(OverMsg::Dialog(true));
-    frame(&mut context, &mut driver, &mut app, tick, "the dialog");
-    frame(
-        &mut context,
-        &mut driver,
-        &mut app,
-        tick,
-        "the dialog settling",
-    );
+    frame(context, driver, app, tick, "the dialog");
+    frame(context, driver, app, tick, "the dialog settling");
     driver.send(OverMsg::Dialog(false));
-    frame(
-        &mut context,
-        &mut driver,
-        &mut app,
-        tick,
-        "closing the dialog",
-    );
-    frame(
-        &mut context,
-        &mut driver,
-        &mut app,
-        tick,
-        "after the dialog",
-    );
+    frame(context, driver, app, tick, "closing the dialog");
+    frame(context, driver, app, tick, "after the dialog");
 }
 
 /// A change at the top of the window and one at the bottom: two rectangles
@@ -530,10 +529,10 @@ fn changes_far_apart_repaint_two_regions_and_not_the_page_between_them() {
                             foreground: color,
                             height: Length::Px(height),
                             ..Style::default()
-                        }))
+                        }));
                     });
                 }
-            })
+            });
         });
     };
     let mut context = Context::new();
@@ -685,16 +684,16 @@ fn an_exiting_node_repaints_its_ghost_and_not_the_window() {
                     ui.keyed("toast", |ui| {
                         ui.label(Label::new("Saved").style(Style {
                             background: Some(Color::rgb(40, 120, 60)),
-                            exit: Some(Effect {
+                            exit: Some(Box::new(Effect {
                                 transition: Transition::new(200).easing(Easing::Linear),
                                 ..Effect::slide(0.0, 12.0, 200)
-                            }),
+                            })),
                             ..Style::default()
-                        }))
+                        }));
                     });
                 }
                 ui.keyed("rest", |ui| ui.label(Label::new("The rest of the page")));
-            })
+            });
         });
     };
     let mut context = Context::new();
@@ -728,7 +727,6 @@ fn an_exiting_node_repaints_its_ghost_and_not_the_window() {
 /// what they need from the window is their own boxes and nothing around them.
 #[test]
 fn busy_indicators_repaint_their_own_boxes_and_not_the_window() {
-    use glassmere_core::Progress;
     use std::time::Duration;
 
     let view = |ui: &mut Ui<'_>| {
@@ -738,7 +736,7 @@ fn busy_indicators_repaint_their_own_boxes_and_not_the_window() {
                 ui.keyed("bar", |ui| ui.progress(Progress::new("Sync"), None));
                 ui.keyed("spinner", |ui| ui.spinner("Loading"));
                 ui.keyed("rest", |ui| ui.label(Label::new("The rest of the page")));
-            })
+            });
         });
     };
     let mut context = Context::new();
@@ -772,7 +770,6 @@ fn busy_indicators_repaint_their_own_boxes_and_not_the_window() {
 /// repaints much of the window.
 #[test]
 fn a_switch_easing_repaints_its_own_box_and_not_the_window() {
-    use glassmere_core::Switch;
     use std::time::Duration;
 
     let view = |ui: &mut Ui<'_>, on: bool| {
@@ -781,7 +778,7 @@ fn a_switch_easing_repaints_its_own_box_and_not_the_window() {
                 ui.keyed("title", |ui| ui.label("Switch"));
                 ui.keyed("wifi", |ui| ui.switch(Switch::new("Wi-Fi"), on, |_| ()));
                 ui.keyed("rest", |ui| ui.label(Label::new("The rest of the page")));
-            })
+            });
         });
     };
     let mut context = Context::new();
@@ -841,7 +838,7 @@ fn dragging_a_range_slider_thumb_repaints_the_slider_and_not_the_window() {
                     ui.range_slider("Price", low..=high, 0.0..=100.0, 10.0, |_| ())
                 });
                 ui.keyed("rest", |ui| ui.label(Label::new("The rest of the page")));
-            })
+            });
         });
     };
     let mut context = Context::new();
@@ -877,26 +874,26 @@ fn dragging_a_range_slider_thumb_repaints_the_slider_and_not_the_window() {
         x: bounds.x + 12.0 + (bounds.width - 24.0) * fraction,
         y: bounds.y + bounds.height - 15.0,
     };
-    context.event(Event::PointerMoved(at(0.2)));
-    context.event(Event::PointerDown);
+    context.event(Event::pointer_moved(at(0.2)));
+    context.event(Event::pointer_down());
     for step in [0.3, 0.4, 0.55, 0.9] {
-        context.event(Event::PointerMoved(at(step)));
+        context.event(Event::pointer_moved(at(step)));
         (low, high) = values(&context);
         let redrawn = frame(&mut context, low, high);
         assert!(redrawn < area / 4, "repainted {redrawn} of {area}");
     }
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_up());
     assert_eq!((low, high), (80.0, 80.0), "stopped at the other thumb");
     // The other thumb, and the ring that follows the keyboard.
-    context.event(Event::PointerMoved(at(0.8)));
-    context.event(Event::PointerDown);
-    context.event(Event::PointerMoved(at(0.4)));
+    context.event(Event::pointer_moved(at(0.8)));
+    context.event(Event::pointer_down());
+    context.event(Event::pointer_moved(at(0.4)));
     (low, high) = values(&context);
     frame(&mut context, low, high);
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_up());
     context.event(Event::KeyDown {
         key: Key::Tab,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     context.event(Event::KeyUp(Key::Tab));
@@ -914,10 +911,10 @@ fn selecting_label_text_repaints_the_label_and_not_the_window() {
             ui.column(Style::default().padding(8.0).gap(6.0), |ui| {
                 ui.keyed("title", |ui| ui.label("Selectable"));
                 ui.keyed("note", |ui| {
-                    ui.label(Label::new("Order 4711 shipped on Monday").selectable())
+                    ui.label(Label::new("Order 4711 shipped on Monday").selectable());
                 });
                 ui.keyed("rest", |ui| ui.label(Label::new("The rest of the page")));
-            })
+            });
         });
     };
     let mut context = Context::new();
@@ -945,23 +942,246 @@ fn selecting_label_text_repaints_the_label_and_not_the_window() {
         x: bounds.x + column * 9.6 + 1.0,
         y: bounds.y + bounds.height / 2.0,
     };
-    context.event(Event::PointerMoved(at(0.0)));
-    context.event(Event::PointerDown);
+    context.event(Event::pointer_moved(at(0.0)));
+    context.event(Event::pointer_down());
     for column in [2.0, 6.0, 11.0, 5.0] {
-        context.event(Event::PointerMoved(at(column)));
+        context.event(Event::pointer_moved(at(column)));
         let redrawn = frame(&mut context);
         assert!(redrawn < area / 4, "repainted {redrawn} of {area}");
     }
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_up());
     // Tab moves on, and the selection it leaves is drawn dimmed.
     context.event(Event::KeyDown {
         key: Key::Tab,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     context.event(Event::KeyUp(Key::Tab));
     let redrawn = frame(&mut context);
     assert!(redrawn < area / 4, "repainted {redrawn} of {area}");
+}
+
+/// The box the transformed node in `transformed_view` is drawn in.
+const CANVAS: Rect = Rect {
+    x: 8.0,
+    y: 8.0,
+    width: 240.0,
+    height: 200.0,
+};
+
+/// A photo-like box with `transform` in a canvas that clips it, as the
+/// gestures example draws one, holding a label that says `note`. Without a
+/// transform there is no box.
+fn transformed_view(ui: &mut Ui<'_>, transform: Option<glassmere_core::Transform>, note: &str) {
+    ui.keyed("page", |ui| {
+        ui.column(Style::default().padding(CANVAS.x), |ui| {
+            ui.keyed("canvas", |ui| {
+                let canvas = Style {
+                    width: Length::Px(CANVAS.width),
+                    height: Length::Px(CANVAS.height),
+                    background: Some(Color::rgb(30, 40, 60)),
+                    align_items: glassmere_core::Align::Center,
+                    justify_content: glassmere_core::Justify::Center,
+                    ..Style::default()
+                };
+                ui.column(canvas, |ui| {
+                    let Some(transform) = transform else {
+                        return;
+                    };
+                    let photo = Style {
+                        width: Length::Px(80.0),
+                        height: Length::Px(50.0),
+                        radius: 6.0,
+                        background: Some(Color::rgb(230, 140, 90)),
+                        transform,
+                        ..Style::default()
+                    };
+                    ui.keyed("photo", |ui| {
+                        ui.column(photo, |ui| ui.keyed("note", |ui| ui.label(note)));
+                    });
+                });
+            });
+            ui.keyed("rest", |ui| ui.label("The rest of the page"));
+        });
+    });
+}
+
+/// A transformed node is drawn where its transform puts it, not in its box:
+/// zooming, panning and turning it repaints where it was drawn and where it
+/// is drawn now, cut to the canvas that clips it, and so does a change inside
+/// it and its transform going away.
+#[test]
+fn a_transformed_node_repaints_where_it_was_drawn_and_where_it_is() {
+    use glassmere_core::Transform;
+
+    let mut context = Context::new();
+    let mut incremental = CpuRenderer::with_text_system(fonts());
+    let mut whole = CpuRenderer::with_text_system(fonts());
+    let physical = [SIZE.width as u32, SIZE.height as u32];
+    let mut frame =
+        |context: &mut Context, transform: Option<Transform>, note: &str, step: &str| {
+            context.run(SIZE, &mut MonospaceMeasurer, |ui| {
+                transformed_view(ui, transform, note);
+            });
+            let damage: Vec<_> = context.damage_regions().to_vec();
+            let scene = context.scene();
+            let partial = incremental
+                .render_damaged(physical, 1.0, scene, CLEAR, &damage)
+                .to_vec();
+            let full = whole.render(physical, 1.0, scene, CLEAR).to_vec();
+            assert_frames_match(&partial, &full, physical[0] as usize, step);
+            damage
+        };
+    let at = |zoom: f32, x: f32, y: f32, turn: f32| {
+        Some(Transform {
+            translate: (x, y),
+            scale: (zoom, zoom),
+            rotate: turn,
+        })
+    };
+    frame(
+        &mut context,
+        Some(Transform::IDENTITY),
+        "a",
+        "the first frame",
+    );
+    // A fast zoom in from 1.35, as a wheel's notches give it, then out.
+    let mut zoom = 1.35;
+    frame(&mut context, at(zoom, 0.0, 0.0, 0.0), "a", "zoom 1.35");
+    for notch in 0..15 {
+        zoom *= 1.15;
+        let damage = frame(
+            &mut context,
+            at(zoom, 0.0, 0.0, 0.0),
+            "a",
+            &format!("zooming in, notch {notch}"),
+        );
+        // Nothing past the canvas, which clips the photo, is repainted.
+        for rect in damage {
+            assert_eq!(rect.intersect(CANVAS), rect, "notch {notch}");
+        }
+    }
+    for notch in 0..20 {
+        zoom = (zoom / 1.3).max(0.3);
+        frame(
+            &mut context,
+            at(zoom, 0.0, 0.0, 0.0),
+            "a",
+            &format!("zooming out, notch {notch}"),
+        );
+    }
+    for step in 0..6 {
+        let offset = step as f32 * 17.0;
+        frame(
+            &mut context,
+            at(1.2, offset, -offset / 2.0, 0.0),
+            "a",
+            &format!("panning, step {step}"),
+        );
+    }
+    for step in 0..6 {
+        frame(
+            &mut context,
+            at(1.5, 20.0, 10.0, step as f32 * 25.0),
+            "a",
+            &format!("turning, step {step}"),
+        );
+    }
+    // What is inside the node changes while its transform does not.
+    frame(
+        &mut context,
+        at(1.5, 20.0, 10.0, 125.0),
+        "bbb",
+        "its label changing",
+    );
+    frame(
+        &mut context,
+        Some(Transform::IDENTITY),
+        "bbb",
+        "the transform going",
+    );
+    frame(
+        &mut context,
+        at(3.0, -30.0, 20.0, 10.0),
+        "bbb",
+        "zoomed again",
+    );
+    frame(&mut context, None, "bbb", "the node going");
+}
+
+/// A button that lifts and grows on hover, eased, as the Lift button of the
+/// animations example does: every frame of the lift and of the drop is
+/// painted from damage as in full, and none repaints the whole window.
+#[test]
+fn a_button_lifting_on_hover_repaints_where_it_is_drawn_and_not_the_window() {
+    use glassmere_core::{Paint, Transform};
+
+    let view = |ui: &mut Ui<'_>| {
+        ui.keyed("page", |ui| {
+            ui.column(Style::default().padding(12.0).gap(6.0), |ui| {
+                ui.keyed("title", |ui| ui.label("Lift"));
+                ui.keyed("lift", |ui| {
+                    ui.button(Button::new("Lift").style(
+                        Style::button().transition(Transition::new(160)).on_hover(
+                            Paint::transform(Transform {
+                                translate: (0.0, -3.0),
+                                scale: (1.06, 1.06),
+                                rotate: 0.0,
+                            }),
+                        ),
+                    ))
+                });
+                ui.keyed("rest", |ui| ui.label("The rest of the page"));
+            });
+        });
+    };
+    let mut context = Context::new();
+    let mut incremental = CpuRenderer::with_text_system(fonts());
+    let mut whole = CpuRenderer::with_text_system(fonts());
+    let physical = [SIZE.width as u32, SIZE.height as u32];
+    let area = u64::from(physical[0]) * u64::from(physical[1]);
+    let mut clock = 0;
+    let mut frame = |context: &mut Context, step: &str| {
+        clock += 16;
+        context.set_now(Duration::from_millis(clock));
+        context.run(SIZE, &mut MonospaceMeasurer, view);
+        let damage: Vec<_> = context.damage_regions().to_vec();
+        let scene = context.scene();
+        let partial = incremental
+            .render_damaged(physical, 1.0, scene, CLEAR, &damage)
+            .to_vec();
+        let full = whole.render(physical, 1.0, scene, CLEAR).to_vec();
+        assert_frames_match(&partial, &full, physical[0] as usize, step);
+        incremental.stats().redrawn
+    };
+    frame(&mut context, "the first frame");
+    let bounds = context
+        .node(context.find(&["page", "lift"]).unwrap())
+        .unwrap()
+        .bounds;
+    for (pointer, what) in [
+        (
+            Point {
+                x: bounds.x + bounds.width / 2.0,
+                y: bounds.y + bounds.height / 2.0,
+            },
+            "lifting",
+        ),
+        (Point { x: 300.0, y: 340.0 }, "dropping"),
+    ] {
+        context.event(Event::pointer_moved(pointer));
+        let mut frames = 0;
+        loop {
+            let redrawn = frame(&mut context, &format!("{what}, frame {frames}"));
+            assert!(redrawn < area / 4, "{what} repainted {redrawn} of {area}");
+            frames += 1;
+            if !context.animating() {
+                break;
+            }
+            assert!(frames < 30, "{what} never settled");
+        }
+        assert!(frames > 2, "{what} took several frames");
+    }
 }
 
 /// What a log view shows at `tick`: about `bytes` bytes of lines, the last of

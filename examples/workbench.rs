@@ -1,7 +1,12 @@
+//! The architecture workbench: `Component`s with state of their own, an event
+//! area, a widget the application paints, and a worker thread that sends
+//! messages through a `MessageSender`.
+//! Run it with `cargo run -p glassmere-examples --example workbench`.
+#![expect(clippy::print_stdout, reason = "an example reports on standard output")]
 use glassmere::{
-    App, AppOptions, Button, Color, Component, CustomWidget, Effects, Label, Length, MessageSender,
-    Primitive, Rect, Role, Semantics, Size, Style, Ui, UiEvent, WidgetBuilder, WidgetInput,
-    WindowCommand, run,
+    App, AppOptions, Button, Color, Component, CustomWidget, Effects, EventArea, Label, Length,
+    MessageSender, PointerButton, Primitive, Rect, Role, Semantics, Size, Style, Ui, UiEvent,
+    WidgetBuilder, WidgetInput, WindowCommand, run,
 };
 use std::{sync::mpsc::Sender, time::Duration};
 
@@ -99,7 +104,7 @@ impl App for Workbench {
             height: Length::Px(240.0),
             padding: 8.0,
             gap: 4.0,
-            background: Some(Color::rgb(24, 35, 49)),
+            background: Some(ui.theme().surface),
             ..Style::default()
         };
         let row_button = Style {
@@ -128,7 +133,11 @@ impl App for Workbench {
                     |event| match event {
                         UiEvent::Activate => Some(Message::Custom),
                         // A pointer click arrives as its release over the widget.
-                        UiEvent::PointerUp(at)
+                        UiEvent::PointerUp {
+                            position: at,
+                            button: PointerButton::Primary,
+                            ..
+                        }
                             if (0.0..230.0).contains(&at.x) && (0.0..44.0).contains(&at.y) =>
                         {
                             Some(Message::Custom)
@@ -195,6 +204,7 @@ fn custom_action(count: u32) -> CustomWidget {
                 color: Color::WHITE,
             },
         ],
+        input: EventArea::pointer(),
         ..CustomWidget::default()
     }
 }

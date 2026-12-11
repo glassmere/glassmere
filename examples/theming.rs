@@ -1,6 +1,11 @@
+//! Theming: a stylesheet with classes and inheritance, the dark, light and
+//! high-contrast themes, a font the application ships and window zoom.
+//! Run it with `cargo run -p glassmere-examples --example theming`.
+use glassmere::UiWidgets;
 use glassmere::{
-    App, AppOptions, Button, Color, Effects, FontFamily, Gradient, Label, Length, Paint, Shadow,
-    Size, Style, TextWrap, Theme, Ui, run,
+    Align, App, AppOptions, Button, Color, ColorPicker, Effects, FocusRing, Font, FontFamily,
+    Gradient, Label, Length, Paint, Shadow, Size, Style, TextInput, TextWrap, Theme, Ui, run,
+    zoom_step,
 };
 use std::path::PathBuf;
 
@@ -8,11 +13,16 @@ use std::path::PathBuf;
 enum Msg {
     Dark,
     Light,
+    HighContrast,
+    HighContrastLight,
     Save,
     Delete,
     Name(String),
     Notify(bool),
     Volume(f64),
+    Zoom(f32),
+    Ink(Color),
+    PickInk(bool),
 }
 
 struct Theming {
@@ -22,6 +32,9 @@ struct Theming {
     notify: bool,
     saves: u32,
     deleted: u32,
+    /// The colour of the inherited text, until one is picked the accent.
+    ink: Option<Color>,
+    picking: bool,
 }
 
 impl App for Theming {
@@ -31,11 +44,16 @@ impl App for Theming {
         match message {
             Msg::Dark => effects.set_theme(Theme::dark()),
             Msg::Light => effects.set_theme(Theme::light()),
+            Msg::HighContrast => effects.set_theme(Theme::high_contrast()),
+            Msg::HighContrastLight => effects.set_theme(Theme::high_contrast_light()),
             Msg::Save => self.saves += 1,
             Msg::Delete => self.deleted += 1,
             Msg::Name(name) => self.name = name,
             Msg::Notify(notify) => self.notify = notify,
             Msg::Volume(volume) => self.volume = volume,
+            Msg::Zoom(zoom) => effects.set_zoom(zoom),
+            Msg::Ink(ink) => self.ink = Some(ink),
+            Msg::PickInk(open) => self.picking = open,
         }
     }
 
@@ -67,45 +85,8 @@ impl App for Theming {
             background: Some(theme.surface),
             ..Style::default()
         };
-        let inherited = Style {
-            gap: 8.0,
-            font_family: Some(FontFamily::Serif),
-            foreground: Some(theme.accent),
-            ..panel.clone()
-        };
-        let swatch = Style {
-            padding: 16.0,
-            radius: 12.0,
-            ..Style::default()
-        };
-        let outlined = Style::button()
-            .background(Color::TRANSPARENT)
-            .foreground(theme.accent)
-            .on_hover(Paint::background(theme.control_hover))
-            .on_pressed(Paint {
-                background: Some(theme.accent),
-                foreground: Some(theme.window),
-                ..Paint::default()
-            })
-            .on_focused(Paint {
-                radius: Some(2.0),
-                ..Paint::default()
-            });
         ui.scroll(page, |ui| {
-            ui.label(Label::new(format!("Theming · {} theme", theme.name)).style(title));
-            ui.label(
-                Label::new(format!(
-                    "Edit {} while this window is open: classes and tokens reload within about a \
-                     tenth of a second. The theme follows the OS preference until a button \
-                     below overrides it.",
-                    self.stylesheet.display()
-                ))
-                .style(muted.clone()),
-            );
-            ui.row(Style::default().gap(8.0), |ui| {
-                ui.button(Button::new("Dark theme").on_click(Msg::Dark));
-                ui.button(Button::new("Light theme").on_click(Msg::Light));
-            });
+            self.header(ui, title, &muted, &theme);
             ui.container(panel.clone(), |ui| {
                 ui.label(Label::new("Stylesheet classes").style(bold.clone()));
                 ui.row(Style::default().gap(8.0), |ui| {
@@ -119,7 +100,11 @@ impl App for Theming {
                             .style(danger)
                             .on_click(Msg::Delete),
                     );
-                    ui.button(Button::new("Disabled primary").enabled(false).style(primary));
+                    ui.button(
+                        Button::new("Disabled primary")
+                            .enabled(false)
+                            .style(primary),
+                    );
                     ui.button(
                         Button::new("Large (primary.large)")
                             .style(large)
@@ -130,101 +115,306 @@ impl App for Theming {
                     Label::new(format!("Saved {} · deleted {}", self.saves, self.deleted))
                         .style(muted.clone()),
                 );
-                ui.label(Label::new("class danger extends primary { background: #dc2626 }").style(code));
-            });
-            ui.container(inherited, |ui| {
-                ui.label(Label::new("Inherited text properties").style(bold.clone()));
-                ui.label("This label sets nothing: serif and accent color come from the container.");
-                ui.label(Label::new("This one overrides the size only.").style(Style {
-                    font_size: Some(22.0),
-                    ..Style::default()
-                }));
-                ui.row(Style::default(), |ui| {
-                    ui.label("Nested rows inherit too.");
-                });
-            });
-            // A panel around them, as ancestors clip: its padding is the room
-            // the shadow falls into.
-            let swatches = Style {
-                gap: 16.0,
-                ..panel.clone()
-            };
-            ui.row(swatches, |ui| {
-                // A ramp and a shadow, from the typed API.
-                let lifted = Style {
-                    width: Length::Px(220.0),
-                    height: Length::Px(90.0),
-                    ..swatch.clone()
-                }
-                .gradient(Gradient::linear(
-                    (0.0, 0.0),
-                    (1.0, 1.0),
-                    theme.accent,
-                    theme.control,
-                ))
-                .shadow(Shadow::lift(Color(0, 0, 0, 150), 10.0, 6.0));
-                ui.container(lifted, |ui| {
-                    ui.label(Label::new("Gradient and shadow").style(Style {
-                        font_weight: Some(700),
-                        foreground: Some(theme.text),
-                        ..Style::default()
-                    }));
-                });
-                let disc = Style {
-                    radius: 45.0,
-                    width: Length::Px(90.0),
-                    height: Length::Px(90.0),
-                    ..swatch.clone()
-                }
-                .gradient(Gradient::radial(theme.accent, Color(0, 0, 0, 0)));
-                ui.container(disc, |_| {});
-                let inset = Style {
-                    width: Length::Px(180.0),
-                    height: Length::Px(90.0),
-                    background: Some(theme.window),
-                    ..swatch
-                }
-                .shadow(Shadow::new(Color(0, 0, 0, 170), 8.0).inset());
-                ui.container(inset, |ui| {
-                    ui.label(Label::new("Inset").style(Style {
-                        foreground: Some(theme.text_muted),
-                        ..Style::default()
-                    }));
-                });
-            });
-            ui.container(panel, |ui| {
-                ui.label(Label::new("Typed classes and state overrides in Rust").style(bold));
-                ui.row(Style::default().gap(12.0), |ui| {
-                    ui.button(Button::new("Outlined action").style(outlined));
-                    ui.text_input("Name", &self.name, Msg::Name);
-                });
-                ui.checkbox("Notifications", self.notify, Msg::Notify);
-                ui.slider("Volume", self.volume, 0.0..=100.0, 5.0, Msg::Volume);
                 ui.label(
-                    Label::new(
-                        "Built-in controls paint from theme tokens: control, hover, pressed, focus, \
-                         accent, track and selection.",
-                    )
-                    .style(Style {
-                        wrap: TextWrap::Word,
-                        width: Length::Percent(1.0),
-                        ..muted
-                    }),
+                    Label::new("class danger extends primary { background: #dc2626 }").style(code),
                 );
             });
+            self.inherited(ui, &theme, &panel, &bold);
+            shipped_font(ui, &panel);
+            swatches(ui, &theme, &panel);
+            contrast(ui, &theme, &panel, &bold, &muted);
+            self.typed_overrides(ui, &theme, panel, bold, muted);
         });
     }
 }
 
+impl Theming {
+    fn header(&self, ui: &mut Ui<'_, Msg>, title: Style, muted: &Style, theme: &Theme) {
+        ui.label(Label::new(format!("Theming · {} theme", theme.name)).style(title));
+        ui.label(
+            Label::new(format!(
+                "Edit {} while this window is open: classes and tokens reload within about a \
+                     tenth of a second. The theme follows the OS preference until a button \
+                     below overrides it.",
+                self.stylesheet.display()
+            ))
+            .style(muted.clone()),
+        );
+        let plain = edged(theme, Style::button());
+        ui.row(Style::default().gap(8.0), |ui| {
+            ui.button(
+                Button::new("Dark theme")
+                    .style(plain.clone())
+                    .on_click(Msg::Dark),
+            );
+            ui.button(
+                Button::new("Light theme")
+                    .style(plain.clone())
+                    .on_click(Msg::Light),
+            );
+            // What the system's contrast setting switches to, previewed.
+            ui.button(
+                Button::new("High contrast")
+                    .style(plain.clone())
+                    .on_click(Msg::HighContrast),
+            );
+            ui.button(
+                Button::new("High contrast light")
+                    .style(plain.clone())
+                    .on_click(Msg::HighContrastLight),
+            );
+        });
+        // Ctrl (Command on macOS) with + and - zooms too: `zoom_keys`.
+        let zoom = ui.zoom();
+        ui.row(Style::default().gap(8.0).align_items(Align::Center), |ui| {
+            ui.button(
+                Button::new("Zoom out")
+                    .style(plain.clone())
+                    .on_click(Msg::Zoom(zoom_step(zoom, false))),
+            );
+            ui.button(
+                Button::new("100%")
+                    .style(plain.clone())
+                    .on_click(Msg::Zoom(1.0)),
+            );
+            ui.button(
+                Button::new("Zoom in")
+                    .style(plain)
+                    .on_click(Msg::Zoom(zoom_step(zoom, true))),
+            );
+            ui.label(Label::new(format!("{:.0}%", zoom * 100.0)).style(muted.clone()));
+        });
+    }
+
+    fn inherited(&self, ui: &mut Ui<'_, Msg>, theme: &Theme, panel: &Style, bold: &Style) {
+        let inherited = Style {
+            gap: 8.0,
+            font_family: Some(FontFamily::Serif),
+            foreground: Some(self.ink.unwrap_or(theme.accent)),
+            ..panel.clone()
+        };
+        let ink = self.ink.unwrap_or(theme.accent);
+        ui.container(inherited, |ui| {
+            ui.row(Style::default().gap(12.0), |ui| {
+                ui.label(Label::new("Inherited text properties").style(bold.clone()));
+                // A swatch that opens a colour picker below it, narrower than the default.
+                let picker = ColorPicker::new("Text colour").style(Style {
+                    width: Length::Px(240.0),
+                    gap: 6.0,
+                    ..Style::default()
+                });
+                ui.color_button(picker, ink, self.picking, Msg::PickInk, Msg::Ink);
+            });
+            ui.label("This label sets nothing: serif and accent color come from the container.");
+            ui.label(
+                Label::new("This one overrides the size only.").style(Style {
+                    font_size: Some(22.0),
+                    ..Style::default()
+                }),
+            );
+            ui.row(Style::default(), |ui| {
+                ui.label("Nested rows inherit too.");
+            });
+        });
+    }
+
+    fn typed_overrides(
+        &self,
+        ui: &mut Ui<'_, Msg>,
+        theme: &Theme,
+        panel: Style,
+        bold: Style,
+        muted: Style,
+    ) {
+        let outlined = Style::button()
+            .background(Color::TRANSPARENT)
+            .foreground(theme.accent)
+            .on_hover(Paint::background(theme.control_hover))
+            .on_pressed(Paint {
+                background: Some(theme.accent),
+                foreground: Some(theme.window),
+                ..Paint::default()
+            })
+            .on_focused(Paint {
+                radius: Some(2.0),
+                ..Paint::default()
+            })
+            // Tab to this button: the ring is its own, in the accent colour.
+            .focus_ring(FocusRing::new(3.0).color(theme.accent).inset(1.0));
+        let field = edged(
+            theme,
+            Style {
+                width: Length::Px(280.0),
+                height: Length::Px(44.0),
+                padding: 10.0,
+                ..Style::button()
+            },
+        );
+        ui.container(panel, |ui| {
+            ui.label(Label::new("Typed classes and state overrides in Rust").style(bold));
+            ui.row(Style::default().gap(12.0), |ui| {
+                ui.button(Button::new("Outlined action").style(outlined));
+                ui.text_input(TextInput::new("Name").style(field), &self.name, Msg::Name);
+            });
+            ui.checkbox("Notifications", self.notify, Msg::Notify);
+            ui.slider("Volume", self.volume, 0.0..=100.0, 5.0, Msg::Volume);
+            ui.label(
+                Label::new(
+                    "Built-in controls paint from theme tokens: control, hover, pressed, focus, \
+                         accent, track and selection.",
+                )
+                .style(Style {
+                    wrap: TextWrap::Word,
+                    width: Length::Percent(1.0),
+                    ..muted
+                }),
+            );
+        });
+    }
+}
+
+/// The system's high-contrast setting gives every control an edge; a preview of
+/// the theme has no such setting, so this example's buttons and field take one
+/// of their own.
+fn edged(theme: &Theme, style: Style) -> Style {
+    if theme.name.starts_with("high-contrast") {
+        style.border(2.0).border_color(theme.track)
+    } else {
+        style
+    }
+}
+
+fn shipped_font(ui: &mut Ui<'_, Msg>, panel: &Style) {
+    // A font that is not installed: `main` ships it in
+    // `AppOptions::fonts`, and a style names it like any other.
+    ui.container(
+        Style {
+            font_family: Some(FontFamily::Named("Fira Mono".into())),
+            ..panel.clone()
+        },
+        |ui| {
+            // The file has one weight, regular, so a bold label here
+            // would be drawn from another family.
+            ui.label(Label::new("A font the application ships").style(Style {
+                font_size: Some(18.0),
+                ..Style::default()
+            }));
+            ui.label("Fira Mono, from AppOptions::fonts, whatever this system has installed.");
+        },
+    );
+}
+
+fn swatches(ui: &mut Ui<'_, Msg>, theme: &Theme, panel: &Style) {
+    // A margin keeps the swatches apart without a gap in the row, and the
+    // border takes room inside the box, so the label starts inside it.
+    let swatch = Style {
+        padding: 16.0,
+        radius: 12.0,
+        ..Style::default()
+    }
+    .margin(4.0)
+    .border(2.0)
+    .border_color(theme.accent);
+    // A panel around them, as ancestors clip: its padding is the room
+    // the shadow falls into.
+    let swatches = Style {
+        gap: 16.0,
+        ..panel.clone()
+    };
+    ui.row(swatches, |ui| {
+        // A ramp and a shadow, from the typed API.
+        let lifted = Style {
+            width: Length::Px(220.0),
+            height: Length::Px(90.0),
+            ..swatch.clone()
+        }
+        .gradient(Gradient::linear(
+            (0.0, 0.0),
+            (1.0, 1.0),
+            theme.accent,
+            theme.control,
+        ))
+        .shadow(Shadow::lift(Color(0, 0, 0, 150), 10.0, 6.0));
+        ui.container(lifted, |ui| {
+            ui.label(Label::new("Gradient and shadow").style(Style {
+                font_weight: Some(700),
+                foreground: Some(theme.text),
+                ..Style::default()
+            }));
+        });
+        let disc = Style {
+            radius: 45.0,
+            width: Length::Px(90.0),
+            height: Length::Px(90.0),
+            ..swatch.clone()
+        }
+        .gradient(Gradient::radial(theme.accent, Color(0, 0, 0, 0)));
+        ui.container(disc, |_| {});
+        let inset = Style {
+            width: Length::Px(180.0),
+            height: Length::Px(90.0),
+            background: Some(theme.window),
+            ..swatch
+        }
+        .shadow(Shadow::new(Color(0, 0, 0, 170), 8.0).inset());
+        ui.container(inset, |ui| {
+            ui.label(Label::new("Inset").style(Style {
+                foreground: Some(theme.text_muted),
+                ..Style::default()
+            }));
+        });
+    });
+}
+
+fn contrast(ui: &mut Ui<'_, Msg>, theme: &Theme, panel: &Style, bold: &Style, muted: &Style) {
+    // What the tokens look like to someone who has to read them:
+    // `Theme::contrast_issues` checks the pairs the controls draw one
+    // on the other. Set `token text-muted #3a4250` in the stylesheet
+    // and watch it show up here.
+    ui.container(panel.clone(), |ui| {
+        ui.label(Label::new("Contrast").style(bold.clone()));
+        let issues = theme.contrast_issues();
+        if issues.is_empty() {
+            ui.label(
+                Label::new("Every token pair the controls use meets WCAG AA.").style(muted.clone()),
+            );
+        }
+        for issue in issues {
+            ui.label(format!(
+                "{} on {}: {}:1, needs {:.1}:1",
+                issue.foreground,
+                issue.background,
+                ratio_text(issue.ratio),
+                issue.minimum
+            ));
+        }
+    });
+}
+
+/// A ratio to two decimals, rounded down: a pair that fails by a hair
+/// must not read as equal to the minimum it misses.
+fn ratio_text(ratio: f32) -> String {
+    format!("{:.2}", (f64::from(ratio) * 100.0).floor() / 100.0)
+}
+
+/// Joined, not spelt with a `/`: on Windows a `concat!` path shows both separators.
+fn stylesheet_path() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("theming.style")
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let smoke = std::env::args().any(|arg| arg == "--smoke");
-    let stylesheet = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/theming.style"));
+    let stylesheet = stylesheet_path();
     run(
         AppOptions {
             title: "Glassmere / Theming".into(),
             size: Size::new(860.0, 720.0),
             frame_limit: smoke.then_some(3),
             stylesheet: Some(stylesheet.clone()),
+            fonts: vec![Font::from_static(include_bytes!(
+                "../crates/glassmere-render-wgpu/fonts/FiraMono-Regular.ttf"
+            ))],
+            zoom_keys: true,
             ..AppOptions::default()
         },
         Theming {
@@ -234,6 +424,83 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             notify: true,
             saves: 0,
             deleted: 0,
+            ink: None,
+            picking: false,
         },
-    )
+    )?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glassmere_testing::Harness;
+
+    fn theming() -> Harness<Theming> {
+        Harness::app(
+            Size::new(860.0, 720.0),
+            Theming {
+                stylesheet: stylesheet_path(),
+                name: String::from("Ada"),
+                volume: 40.0,
+                notify: true,
+                saves: 0,
+                deleted: 0,
+                ink: None,
+                picking: false,
+            },
+        )
+    }
+
+    #[test]
+    fn a_failing_ratio_never_reads_as_the_minimum() {
+        assert_eq!(ratio_text(2.996), "2.99");
+        assert_eq!(ratio_text(4.4999), "4.49");
+        assert_eq!(ratio_text(3.0), "3.00");
+    }
+
+    #[test]
+    fn the_stylesheet_path_has_one_kind_of_separator() {
+        let path = stylesheet_path().display().to_string();
+        assert!(
+            !(path.contains('/') && path.contains('\\')),
+            "{path} mixes separators"
+        );
+    }
+
+    #[test]
+    fn the_zoom_buttons_step_as_the_zoom_keys_do() {
+        let mut harness = theming();
+        let mut zoom = 1.0;
+        for _ in 0..4 {
+            let button = harness.by_label("Zoom in");
+            harness.click(button);
+            zoom = zoom_step(zoom, true);
+            assert_eq!(harness.context().zoom(), zoom);
+        }
+        for _ in 0..4 {
+            let button = harness.by_label("Zoom out");
+            harness.click(button);
+            zoom = zoom_step(zoom, false);
+            assert_eq!(harness.context().zoom(), zoom);
+        }
+    }
+
+    #[test]
+    fn the_zoom_label_is_centred_on_the_buttons() {
+        let mut harness = theming();
+        let button = harness.by_label("Zoom in");
+        harness.click(button);
+        let label = harness.by_label("110%");
+        let (button, label) = (
+            harness.center(harness.by_label("Zoom in")),
+            harness.center(label),
+        );
+        assert!(
+            (button.y - label.y).abs() < 0.5,
+            "the buttons are centred on {} and the label on {}",
+            button.y,
+            label.y
+        );
+    }
 }

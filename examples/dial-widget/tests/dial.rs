@@ -1,7 +1,9 @@
 //! Driving a third-party widget headlessly, with the same harness the
 //! framework's own controls are tested with.
 use dial_widget::{Dial, DialMsg};
-use glassmere::{App, Effects, Event, Key, Length, Point, Size, Style, Ui};
+use glassmere::{
+    Action, App, Effects, Event, Key, Length, Modifiers, Point, PointerButton, Size, Style, Ui,
+};
 use glassmere_testing::Harness;
 
 const ROOT: Size = Size::new(320.0, 240.0);
@@ -37,7 +39,7 @@ impl App for Page {
                 self.dial.view(ui, "dial", "Gain", DIAMETER, Msg::Dial);
                 // Somewhere for the focus to go.
                 ui.keyed("after", |ui| ui.button("After"));
-            })
+            });
         });
     }
 }
@@ -54,15 +56,7 @@ fn app(value: f64) -> Harness<Page> {
 
 /// The middle of the dial, in window coordinates.
 fn centre(harness: &Harness<Page>) -> Point {
-    let bounds = harness
-        .context()
-        .node(harness.find(&["page", "dial"]))
-        .expect("the dial")
-        .bounds;
-    Point {
-        x: bounds.x + bounds.width / 2.0,
-        y: bounds.y + bounds.height / 2.0,
-    }
+    harness.center(harness.find(&["page", "dial"]))
 }
 
 #[test]
@@ -96,25 +90,55 @@ fn a_drag_turns_it_from_where_it_was_grabbed() {
     let mut harness = app(0.25);
     harness.run();
     let at = centre(&harness);
-    harness.event(Event::PointerMoved(at));
-    harness.event(Event::PointerDown);
+    harness.event(Event::pointer_moved(at));
+    harness.event(Event::pointer_down());
     harness.run();
     // Ninety pixels up is half of the dial's travel.
-    harness.event(Event::PointerMoved(Point {
+    harness.event(Event::pointer_moved(Point {
         x: at.x + 40.0,
         y: at.y - 90.0,
     }));
     harness.run();
     assert!((harness.state().dial.value() - 0.75).abs() < 1e-9);
-    harness.event(Event::PointerUp);
+    harness.event(Event::pointer_up());
     harness.run();
     // Moving after the release does nothing.
-    harness.event(Event::PointerMoved(Point {
+    harness.event(Event::pointer_moved(Point {
         x: at.x,
         y: at.y - 200.0,
     }));
     harness.run();
     assert!((harness.state().dial.value() - 0.75).abs() < 1e-9);
+}
+
+#[test]
+fn ctrl_and_click_resets_it_and_another_button_does_nothing() {
+    let mut harness = app(0.6);
+    harness.run();
+    let at = centre(&harness);
+    harness.event(Event::pointer_moved(at));
+    // A middle press starts no drag.
+    harness.event(Event::PointerDown {
+        button: PointerButton::Middle,
+        modifiers: Modifiers::default(),
+    });
+    harness.event(Event::pointer_moved(Point {
+        x: at.x,
+        y: at.y - 90.0,
+    }));
+    harness.run();
+    assert!((harness.state().dial.value() - 0.6).abs() < 1e-9);
+
+    let ctrl = Modifiers {
+        control: true,
+        ..Modifiers::default()
+    };
+    harness.click_with(
+        harness.find(&["page", "dial"]),
+        PointerButton::Primary,
+        ctrl,
+    );
+    assert_eq!(harness.state().dial.value(), 0.0);
 }
 
 #[test]
@@ -165,7 +189,7 @@ impl App for Scroller {
                         ui.keyed(format!("filler{line}"), |ui| ui.label("Filler"));
                     }
                 },
-            )
+            );
         });
     }
 }
@@ -200,4 +224,29 @@ fn an_arrow_key_turns_the_dial_without_scrolling_the_page_under_it() {
     harness.press(Key::ArrowUp);
     assert!((harness.state().dial.value() - 0.05).abs() < 1e-9);
     assert_eq!(offset(&harness), before, "and the page stayed where it was");
+}
+
+/// What assistive technology asks of a slider: a number, or a step up or down.
+#[test]
+fn assistive_technology_sets_it_and_steps_it() {
+    let mut harness = app(0.5);
+    harness.run();
+    let dial = harness.find(&["page", "dial"]);
+    let ask = |harness: &mut Harness<Page>, action| {
+        let taken = harness.action(dial, action);
+        harness.run();
+        taken
+    };
+
+    assert!(ask(&mut harness, Action::SetNumber(70.0)));
+    assert!((harness.state().dial.value() - 0.7).abs() < 1e-9);
+    assert!(ask(&mut harness, Action::Increment));
+    assert!((harness.state().dial.value() - 0.75).abs() < 1e-9);
+    assert!(ask(&mut harness, Action::Decrement));
+    assert!(ask(&mut harness, Action::Decrement));
+    assert!((harness.state().dial.value() - 0.65).abs() < 1e-9);
+    // The range ends at the ends of the dial.
+    assert!(ask(&mut harness, Action::SetNumber(500.0)));
+    assert_eq!(harness.state().dial.value(), 1.0);
+    assert_eq!(harness.state().changes, 5);
 }

@@ -3,20 +3,18 @@ mod support;
 use glassmere_core::Label;
 use glassmere_core::app::Action as Msg;
 use glassmere_core::{
-    Align, Axis, CodeEditorOptions, Context, Direction, Event, Key, Length, MonospaceMeasurer,
-    Role, SplitOptions, Style, StyleSheet, Tab, TextDocument, TextOp, TextWrap, Track, Ui,
+    Align, Axis, CodeEditorOptions, Context, Direction, Event, ItemId, Key, Length, ListState,
+    Modifiers, MonospaceMeasurer, Role, SplitOptions, Style, StyleSheet, Tab, TextDocument, TextOp,
+    TextWrap, Track, TreeItem, TreeModel, Ui, VirtualListOptions,
 };
-use glassmere_scene::{Point, Primitive, Rect, Size};
-use support::{Driven, labelled, on};
+use glassmere_scene::{Point, Primitive, Size};
+use glassmere_widgets::UiWidgets;
+use support::{Driven, bounds, labelled, on};
 
 const ROOT: Size = Size::new(600.0, 400.0);
 
 fn frame(context: &mut Context, view: impl FnOnce(&mut Ui<'_>)) {
     context.run(ROOT, &mut MonospaceMeasurer, view);
-}
-
-fn bounds(context: &Context, path: &[&str]) -> Rect {
-    context.node(context.find(path).unwrap()).unwrap().bounds
 }
 
 fn boxed(width: f32) -> Style {
@@ -33,7 +31,7 @@ fn layout(ui: &mut Ui<'_>) {
                 ui.keyed("a", |ui| ui.label(Label::new("a").style(boxed(100.0))));
                 ui.keyed("b", |ui| ui.label(Label::new("b").style(boxed(50.0))));
             },
-        )
+        );
     });
     ui.keyed("column", |ui| {
         ui.column(
@@ -41,7 +39,7 @@ fn layout(ui: &mut Ui<'_>) {
                 .width(Length::Percent(1.0))
                 .align_items(Align::Start),
             |ui| ui.keyed("start", |ui| ui.label(Label::new("s").style(boxed(80.0)))),
-        )
+        );
     });
     ui.keyed("grid", |ui| {
         ui.grid(
@@ -51,13 +49,13 @@ fn layout(ui: &mut Ui<'_>) {
                 .gap(0.0),
             |ui| {
                 ui.keyed("one", |ui| {
-                    ui.label(Label::new("1").style(Style::default().height(Length::Px(20.0))))
+                    ui.label(Label::new("1").style(Style::default().height(Length::Px(20.0))));
                 });
                 ui.keyed("two", |ui| {
-                    ui.label(Label::new("2").style(Style::default().height(Length::Px(20.0))))
+                    ui.label(Label::new("2").style(Style::default().height(Length::Px(20.0))));
                 });
             },
-        )
+        );
     });
     // A subtree keeps its own direction.
     ui.keyed("ltr", |ui| {
@@ -66,7 +64,7 @@ fn layout(ui: &mut Ui<'_>) {
                 .width(Length::Percent(1.0))
                 .direction(Direction::Ltr),
             |ui| ui.keyed("first", |ui| ui.label(Label::new("f").style(boxed(60.0)))),
-        )
+        );
     });
 }
 
@@ -106,7 +104,7 @@ fn text_aligns_to_the_right_in_stretched_and_wrapped_leaves() {
     context.set_direction(Direction::Rtl);
     let view = |ui: &mut Ui<'_>| {
         ui.keyed("single", |ui| {
-            ui.label(Label::new("abc").style(Style::default().width(Length::Px(300.0))))
+            ui.label(Label::new("abc").style(Style::default().width(Length::Px(300.0))));
         });
         ui.keyed("wrapped", |ui| {
             ui.label(
@@ -115,7 +113,7 @@ fn text_aligns_to_the_right_in_stretched_and_wrapped_leaves() {
                         .width(Length::Px(100.0))
                         .wrap(TextWrap::Word),
                 ),
-            )
+            );
         });
     };
     frame(&mut context, view);
@@ -141,6 +139,44 @@ fn text_aligns_to_the_right_in_stretched_and_wrapped_leaves() {
         "{single:?}"
     );
     assert_eq!(wrapped_rtl, Some(true));
+}
+
+#[test]
+fn a_collapsed_tree_row_points_its_mark_toward_its_content_in_both_directions() {
+    let model = TreeModel::new(vec![
+        TreeItem {
+            id: ItemId(1),
+            label: "Folder".into(),
+            ..TreeItem::default()
+        },
+        TreeItem {
+            id: ItemId(2),
+            parent: Some(ItemId(1)),
+            label: "Child".into(),
+            ..TreeItem::default()
+        },
+    ])
+    .unwrap();
+    for (direction, row) in [
+        (Direction::Ltr, "\u{25b8}  Folder"),
+        (Direction::Rtl, "\u{25c2}  Folder"),
+    ] {
+        let mut context = Context::new();
+        context.set_direction(direction);
+        frame(&mut context, |ui| {
+            ui.tree_view(
+                &model,
+                &ListState::default(),
+                VirtualListOptions::default(),
+                |_| (),
+            );
+        });
+        let drawn = context.scene().primitives.iter().any(|primitive| {
+            matches!(primitive,
+                Primitive::Text { text, .. } | Primitive::StyledText { text, .. } if text == row)
+        });
+        assert!(drawn, "{direction:?}: {row}");
+    }
 }
 
 struct Panel {
@@ -220,12 +256,12 @@ fn sliders_splits_tabs_and_popups_mirror_their_behaviour() {
 
     // Slider: the minimum is on the right, and Left increases.
     let slider = labelled(&app.context, Role::Slider, "Volume");
-    app.context.event(Event::PointerMoved(Point {
+    app.context.event(Event::pointer_moved(Point {
         x: slider.x + slider.width - 13.0,
         y: slider.y + slider.height - 15.0,
     }));
-    app.context.event(Event::PointerDown);
-    app.context.event(Event::PointerUp);
+    app.context.event(Event::pointer_down());
+    app.context.event(Event::pointer_up());
     app.frame();
     assert!(app.state().volume < 2.0, "{}", app.state().volume);
     let before = app.state().volume;
@@ -238,16 +274,16 @@ fn sliders_splits_tabs_and_popups_mirror_their_behaviour() {
     let second = bounds(&app.context, &["split", "$second"]);
     assert!(first.x > second.x);
     let divider = bounds(&app.context, &["split", "$divider"]);
-    app.context.event(Event::PointerMoved(Point {
+    app.context.event(Event::pointer_moved(Point {
         x: divider.x + 2.0,
         y: divider.y + 10.0,
     }));
-    app.context.event(Event::PointerDown);
-    app.context.event(Event::PointerMoved(Point {
+    app.context.event(Event::pointer_down());
+    app.context.event(Event::pointer_moved(Point {
         x: divider.x + 42.0,
         y: divider.y + 10.0,
     }));
-    app.context.event(Event::PointerUp);
+    app.context.event(Event::pointer_up());
     app.frame();
     assert!(app.state().fraction < 0.2, "{}", app.state().fraction);
     press(&mut app.context, Key::ArrowLeft);
@@ -259,12 +295,12 @@ fn sliders_splits_tabs_and_popups_mirror_their_behaviour() {
     let one = labelled(&app.context, Role::Tab, "One");
     let two = labelled(&app.context, Role::Tab, "Two");
     assert!(one.x > two.x);
-    app.context.event(Event::PointerMoved(Point {
+    app.context.event(Event::pointer_moved(Point {
         x: one.x + 5.0,
         y: one.y + 5.0,
     }));
-    app.context.event(Event::PointerDown);
-    app.context.event(Event::PointerUp);
+    app.context.event(Event::pointer_down());
+    app.context.event(Event::pointer_up());
     app.frame();
     press(&mut app.context, Key::ArrowLeft);
     app.frame();
@@ -272,12 +308,12 @@ fn sliders_splits_tabs_and_popups_mirror_their_behaviour() {
 
     // A combo popup hangs from the right edge of its owner.
     let combo = labelled(&app.context, Role::ComboBox, "Size");
-    app.context.event(Event::PointerMoved(Point {
+    app.context.event(Event::pointer_moved(Point {
         x: combo.x + 5.0,
         y: combo.y + 5.0,
     }));
-    app.context.event(Event::PointerDown);
-    app.context.event(Event::PointerUp);
+    app.context.event(Event::pointer_down());
+    app.context.event(Event::pointer_up());
     app.frame();
     app.frame();
     let popup = bounds(&app.context, &["combo", "$popup"]);
@@ -287,7 +323,7 @@ fn sliders_splits_tabs_and_popups_mirror_their_behaviour() {
 fn press(context: &mut Context, key: Key) {
     context.event(Event::KeyDown {
         key,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     context.event(Event::KeyUp(key));
@@ -318,7 +354,7 @@ fn form_view(state: &Form, ui: &mut Ui<'_, Msg<Form>>) {
                 ..CodeEditorOptions::default()
             },
             on(|s: &mut Form, op: TextOp| s.document.apply(op)),
-        )
+        );
     });
 }
 
@@ -339,12 +375,12 @@ fn text_fields_align_right_and_the_code_editor_stays_left_to_right() {
     let field = labelled(&app.context, Role::TextInput, "Name");
     // Clicking the right end of the field lands at the text's start or end,
     // inside the right-aligned text rather than in empty space on the left.
-    app.context.event(Event::PointerMoved(Point {
+    app.context.event(Event::pointer_moved(Point {
         x: field.x + field.width - 12.0,
         y: field.y + 20.0,
     }));
-    app.context.event(Event::PointerDown);
-    app.context.event(Event::PointerUp);
+    app.context.event(Event::pointer_down());
+    app.context.event(Event::pointer_up());
     app.frame();
     let caret = app.context.ime_cursor_rect().unwrap();
     assert!(

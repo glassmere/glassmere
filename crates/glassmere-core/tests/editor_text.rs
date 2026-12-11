@@ -270,14 +270,11 @@ fn a_selection_end_outside_the_declared_lines_is_not_reported_or_accepted() {
     assert_eq!(selection_of(&text), (point(0, 0), point(0, 0)));
 
     app.context
-        .event(Event::PointerMoved(glassmere_scene::Point {
+        .event(Event::pointer_moved(glassmere_scene::Point {
             x: 100.0,
             y: 100.0,
         }));
-    app.context.event(Event::Scroll {
-        delta_x: 0.0,
-        delta_y: 20.0 * 100.0,
-    });
+    app.context.event(Event::scroll(0.0, 20.0 * 100.0));
     app.frame();
     let text = app.context.editor_text(editor).unwrap();
     let first = text.lines[0].paragraph;
@@ -513,14 +510,11 @@ fn change(app: &mut Driven<Pages>, step: usize) {
         }
         4 => {
             app.context
-                .event(Event::PointerMoved(glassmere_scene::Point {
+                .event(Event::pointer_moved(glassmere_scene::Point {
                     x: 100.0,
                     y: 100.0,
                 }));
-            app.context.event(Event::Scroll {
-                delta_x: 0.0,
-                delta_y: 140.0,
-            });
+            app.context.event(Event::scroll(0.0, 140.0));
         }
         5 => {
             app.size = Size::new(300.0, 480.0);
@@ -583,4 +577,77 @@ fn a_rich_editor_read_after_every_change_equals_a_fresh_read() {
         assert_ne!(read, last, "change {step} changed nothing that is read");
         last = read;
     }
+}
+
+/// It grows into the room around it; where there is none it is still there
+/// to be seen and pressed.
+#[test]
+fn a_text_area_with_nothing_to_grow_into_has_two_lines() {
+    let app = Driven::new(
+        ROOT,
+        Notes {
+            document: TextDocument::from_text(""),
+        },
+        |state: &Notes, ui| {
+            ui.column(Style::default(), |ui| {
+                ui.column(Style::default(), |ui| notes(state, ui));
+            });
+        },
+    );
+    let id = editor_named(&app.context, "Notes");
+    // Two 14 px lines at 1.4 and the default padding of 8 above and below.
+    let height = app.context.node(id).unwrap().bounds.height;
+    assert!(height >= 2.0 * 14.0 * 1.4, "{height}");
+}
+
+#[test]
+fn a_code_editor_with_no_height_has_two_lines() {
+    let app = Driven::new(
+        ROOT,
+        Notes {
+            document: TextDocument::from_text(""),
+        },
+        |state: &Notes, ui| {
+            ui.keyed("editor", |ui| {
+                ui.code_editor(
+                    &state.document,
+                    CodeEditorOptions {
+                        label: "Source".into(),
+                        style: Style::default(),
+                        ..CodeEditorOptions::default()
+                    },
+                    on(|s: &mut Notes, op: TextOp| s.document.apply(op)),
+                );
+            });
+        },
+    );
+    let id = editor_named(&app.context, "Source");
+    let height = app.context.node(id).unwrap().bounds.height;
+    assert!(height >= 2.0 * 14.0 * 1.4, "{height}");
+}
+
+#[test]
+fn a_rich_editor_with_no_height_has_two_lines() {
+    let app = Driven::new(
+        ROOT,
+        Notes {
+            document: TextDocument::from_text(""),
+        },
+        |_: &Notes, ui| {
+            ui.keyed("editor", |ui| {
+                ui.rich_editor(
+                    &RichDocument::new(),
+                    RichEditorOptions {
+                        label: "Rich".into(),
+                        style: Style::default(),
+                        ..RichEditorOptions::default()
+                    },
+                    on(|_: &mut Notes, _: RichOp| {}),
+                );
+            });
+        },
+    );
+    let id = editor_named(&app.context, "Rich");
+    let height = app.context.node(id).unwrap().bounds.height;
+    assert!(height >= 2.0 * 16.0 * 1.4, "{height}");
 }

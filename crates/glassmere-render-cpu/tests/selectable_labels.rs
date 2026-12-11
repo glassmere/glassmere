@@ -1,7 +1,7 @@
 //! Selecting in a label that the real text shaper lays out, which reports
 //! lines the test measurer never does: one with no characters in it, and line
 //! endings other than a line feed.
-use glassmere_core::{Context, Event, Key, Label, Length, Style, TextWrap, Ui};
+use glassmere_core::{Context, Event, Key, Label, Length, Modifiers, Style, TextWrap, Ui};
 use glassmere_scene::{Point, Rect, Size, TextGeometry, TextMeasurer, TextSpan, TextStyle};
 use glassmere_text::TextSystem;
 use std::time::Duration;
@@ -49,10 +49,9 @@ struct Shown {
 impl Shown {
     fn new(text: &'static str) -> Self {
         let mut measurer = Recording {
-            text: TextSystem::with_fonts([include_bytes!(
-                "../../glassmere-render-wgpu/fonts/FiraMono-Regular.ttf"
-            )
-            .to_vec()]),
+            text: TextSystem::with_fonts(
+                [include_bytes!("../fonts/FiraMono-Regular.ttf").to_vec()],
+            ),
             last: None,
         };
         let mut context = Context::new();
@@ -67,7 +66,7 @@ impl Shown {
                                 .width(Length::Px(100.0))
                                 .wrap(TextWrap::Word),
                         ),
-                    )
+                    );
                 });
             },
         );
@@ -116,9 +115,9 @@ impl Shown {
         for press in 0..times {
             self.context
                 .set_now(Duration::from_millis(self.clock + press * 100));
-            self.context.event(Event::PointerMoved(at));
-            self.context.event(Event::PointerDown);
-            self.context.event(Event::PointerUp);
+            self.context.event(Event::pointer_moved(at));
+            self.context.event(Event::pointer_down());
+            self.context.event(Event::pointer_up());
         }
         self.clock += 1000;
     }
@@ -127,7 +126,10 @@ impl Shown {
     fn left_to_scroll(&mut self, key: Key, shift: bool) -> bool {
         !self.context.event(Event::KeyDown {
             key,
-            shift,
+            modifiers: Modifiers {
+                shift,
+                ..Modifiers::default()
+            },
             repeat: false,
         })
     }
@@ -236,16 +238,16 @@ fn a_double_click_with_a_pixel_of_movement_keeps_the_word() {
         y: shown.bounds.y + rect.y + rect.height / 2.0,
     };
     shown.context.set_now(Duration::from_millis(1000));
-    shown.context.event(Event::PointerMoved(at));
-    shown.context.event(Event::PointerDown);
-    shown.context.event(Event::PointerUp);
+    shown.context.event(Event::pointer_moved(at));
+    shown.context.event(Event::pointer_down());
+    shown.context.event(Event::pointer_up());
     shown.context.set_now(Duration::from_millis(1100));
-    shown.context.event(Event::PointerDown);
-    shown.context.event(Event::PointerMoved(Point {
+    shown.context.event(Event::pointer_down());
+    shown.context.event(Event::pointer_moved(Point {
         x: at.x + 1.0,
         ..at
     }));
     assert_eq!(shown.selected(), Some("4711"));
-    shown.context.event(Event::PointerUp);
+    shown.context.event(Event::pointer_up());
     assert_eq!(shown.selected(), Some("4711"));
 }

@@ -9,10 +9,13 @@
 //! current one.
 
 use crate::mailbox::{Mailbox, MessageSender, message_channel};
+use alloc::borrow::ToOwned;
+use alloc::string::String;
 use alloc::vec::Vec;
 use std::{
     collections::HashMap,
     hash::Hash,
+    panic::{AssertUnwindSafe, catch_unwind},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -26,14 +29,20 @@ use std::{
 pub struct Cancel(Arc<AtomicBool>);
 
 impl Cancel {
+    /// A flag that has not been set.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// Sets the flag. Nothing stops the job by force: it has to look at the
+    /// flag, with [`Cancel::cancelled`], and return of its own accord.
     pub fn cancel(&self) {
         self.0.store(true, Ordering::Release);
     }
 
+    /// Whether [`Cancel::cancel`] was called.
+    #[must_use]
     pub fn cancelled(&self) -> bool {
         self.0.load(Ordering::Acquire)
     }
@@ -57,9 +66,19 @@ pub struct TaskSender<K, T> {
 }
 
 impl<K: Clone, T> TaskSender<K, T> {
-    /// Sends a result without waiting. A full mailbox hands the value back;
-    /// the job decides whether to drop it, keep it or wait.
+    /// Sends a result without waiting.
+    ///
+    /// # Errors
+    ///
+    /// A full mailbox hands the value back as [`TrySendError::Full`]; the job
+    /// decides whether to drop it, keep it or wait. A mailbox whose receiving
+    /// end is gone hands it back as [`TrySendError::Disconnected`], and so
+    /// does a job that was cancelled or superseded, whose results nobody
+    /// listens to: it does not take room from the job that replaced it.
     pub fn send(&self, value: T) -> Result<(), TrySendError<T>> {
+        if self.cancelled() {
+            return Err(TrySendError::Disconnected(value));
+        }
         self.sender
             .try_send(self.wrap(value))
             .map_err(|error| match error {
@@ -71,7 +90,15 @@ impl<K: Clone, T> TaskSender<K, T> {
     /// Waits for room, which is what a job producing a long stream wants.
     /// Look at [`TaskSender::cancelled`] between sends: a cancelled job that
     /// blocks here waits for a view that has stopped caring.
+    ///
+    /// # Errors
+    ///
+    /// Hands the value back when the receiving end is gone, or the job was
+    /// cancelled or superseded.
     pub fn send_blocking(&self, value: T) -> Result<(), SendError<T>> {
+        if self.cancelled() {
+            return Err(SendError(value));
+        }
         self.sender
             .send_blocking(self.wrap(value))
             .map_err(|SendError(message)| SendError(message.value))
@@ -137,6 +164,9 @@ pub struct Tasks<K, T> {
     mailbox: Mailbox<Message<K, T>>,
     live: HashMap<K, Live>,
     next: u64,
+    /// The generations cancelled or superseded since the last drain, whose
+    /// results that drain may already have handed over.
+    dropped: Vec<u64>,
 }
 
 impl<K: Clone + Eq + Hash, T> Tasks<K, T> {
@@ -150,6 +180,7 @@ impl<K: Clone + Eq + Hash, T> Tasks<K, T> {
             mailbox,
             live: HashMap::new(),
             next: 0,
+            dropped: Vec::new(),
         }
     }
 
@@ -178,14 +209,52 @@ impl<K: Clone + Eq + Hash, T> Tasks<K, T> {
     /// Starts a job on a thread of its own, for work that blocks rather than
     /// awaits. Returns its cancellation handle, which [`Tasks::cancel`] also
     /// reaches by key.
+    ///
+    /// The thread is named `glassmere-task`. A job that panics ends like one
+    /// that returned, and the panic is logged as an error on the
+    /// `glassmere::diagnostics` target; one the OS cannot make a thread for
+    /// is logged the same way and ends without running.
     pub fn spawn(&mut self, key: K, job: impl FnOnce(TaskSender<K, T>) + Send + 'static) -> Cancel
+    where
+        K: Send + 'static,
+        T: Send + 'static,
+    {
+        self.spawn_named("glassmere-task".to_owned(), key, job)
+    }
+
+    /// [`Tasks::spawn`] with the thread named `name`, which also names the
+    /// job in the log.
+    pub(crate) fn spawn_named(
+        &mut self,
+        name: String,
+        key: K,
+        job: impl FnOnce(TaskSender<K, T>) + Send + 'static,
+    ) -> Cancel
     where
         K: Send + 'static,
         T: Send + 'static,
     {
         let sender = self.start(key);
         let cancel = sender.cancel.clone();
-        std::thread::spawn(move || job(sender));
+        // A thread that is not made drops the closure and with it the sender,
+        // which ends the job as a return does.
+        let started = std::thread::Builder::new()
+            .name(name.clone())
+            .spawn(move || {
+                if let Err(panic) = catch_unwind(AssertUnwindSafe(|| job(sender))) {
+                    let message = panic
+                        .downcast_ref::<&str>()
+                        .copied()
+                        .or_else(|| panic.downcast_ref::<String>().map(String::as_str))
+                        .unwrap_or("no message");
+                    let thread = std::thread::current();
+                    let name = thread.name().unwrap_or_default();
+                    tracing::error!(target: "glassmere::diagnostics", "`{name}` panicked: {message}");
+                }
+            });
+        if let Err(error) = started {
+            tracing::error!(target: "glassmere::diagnostics", "`{name}` not started: {error}");
+        }
         cancel
     }
 
@@ -194,8 +263,21 @@ impl<K: Clone + Eq + Hash, T> Tasks<K, T> {
     /// dropped here rather than handed over. A partial drain asks for
     /// another UI turn, so a long stream does not stall the view.
     pub fn drain(&mut self, limit: usize) -> Vec<(K, T)> {
+        self.drain_as(limit, |message| (message.key, message.value))
+    }
+
+    /// [`Tasks::drain`] with the generation of the job each result came
+    /// from, which [`Tasks::dropped`] asks about.
+    pub(crate) fn drain_generations(&mut self, limit: usize) -> Vec<(K, u64, T)> {
+        self.drain_as(limit, |message| {
+            (message.key, message.generation, message.value)
+        })
+    }
+
+    fn drain_as<R>(&mut self, limit: usize, f: impl FnMut(Message<K, T>) -> R) -> Vec<R> {
+        self.dropped.clear();
         let live = &self.live;
-        let results: Vec<(K, T)> = self
+        let results: Vec<R> = self
             .mailbox
             .drain(limit)
             .into_iter()
@@ -203,7 +285,7 @@ impl<K: Clone + Eq + Hash, T> Tasks<K, T> {
                 live.get(&message.key)
                     .is_some_and(|live| live.generation == message.generation)
             })
-            .map(|message| (message.key, message.value))
+            .map(f)
             .collect();
         // A finished job is forgotten once nothing from it is still waiting,
         // because forgetting it earlier would drop those results as stale.
@@ -230,12 +312,21 @@ impl<K: Clone + Eq + Hash, T> Tasks<K, T> {
     pub fn cancel(&mut self, key: &K) {
         if let Some(live) = self.live.remove(key) {
             live.cancel.cancel();
+            self.dropped.push(live.generation);
         }
     }
 
+    /// Whether the job of this generation was cancelled or superseded after
+    /// the last drain handed its result over, so the result must not be used.
+    pub(crate) fn dropped(&self, generation: u64) -> bool {
+        self.dropped.contains(&generation)
+    }
+
+    /// Asks every job to stop, as [`Tasks::cancel`] does for one.
     pub fn cancel_all(&mut self) {
         for (_, live) in self.live.drain() {
             live.cancel.cancel();
+            self.dropped.push(live.generation);
         }
     }
 
@@ -252,6 +343,15 @@ impl<K: Clone + Eq + Hash, T> Tasks<K, T> {
         self.live.contains_key(key)
     }
 
+    /// How many jobs are still known: running, or ended with results not yet
+    /// drained.
+    pub(crate) fn pending(&self) -> usize {
+        self.live.len()
+    }
+
+    /// The keys of the jobs that have not ended. Cancelling a job, or starting
+    /// another under its key, takes it out of this list at once, whether or
+    /// not its thread has stopped.
     pub fn running_keys(&self) -> impl Iterator<Item = &K> {
         self.live
             .iter()
@@ -285,9 +385,21 @@ mod tests {
         // answer to the query before last cannot overtake this one.
         assert!(old.cancelled());
         assert!(!new.cancelled());
-        old.send(2).unwrap();
+        assert!(matches!(old.send(2), Err(TrySendError::Disconnected(2))));
         new.send(3).unwrap();
         assert_eq!(tasks.drain(10), [("search", 3)]);
+    }
+
+    #[test]
+    fn a_superseded_job_does_not_take_room_from_the_current_one() {
+        let (mut tasks, _) = counted::<&str, u32>(2);
+        let old = tasks.start("search");
+        let new = tasks.start("search");
+        assert!(old.send(1).is_err() && old.send(2).is_err());
+        assert!(old.send_blocking(3).is_err());
+        new.send(4).unwrap();
+        new.send(5).unwrap();
+        assert_eq!(tasks.drain(10), [("search", 4), ("search", 5)]);
     }
 
     #[test]

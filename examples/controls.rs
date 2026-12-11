@@ -1,6 +1,17 @@
+//! Text and controls: text and password fields, choices, a number field, a
+//! suggesting field, menus, toasts and a toggle the application paints itself.
+//! `--rtl` mirrors the window.
+//! Run it with `cargo run -p glassmere-examples --example controls`.
+#![expect(
+    clippy::let_underscore_must_use,
+    reason = "a send fails only when the receiver is gone, and the sender has nothing left to do then"
+)]
+use glassmere::UiWidgets;
 use glassmere::{
-    Align, App, AppOptions, Button, Color, DirectionChoice, Effects, FontFamily, Label, Length,
-    Link, MenuItem, NumberOptions, Size, Style, TextInput, TextWrap, Toast, Ui, run, suggest,
+    Align, App, AppOptions, Button, Color, Cursor, CustomWidget, DirectionChoice, Effects,
+    FontFamily, FormField, Label, Length, Link, MenuItem, NumberOptions, Primitive, Rect, Role,
+    Semantics, Size, Slider, Style, TextInput, TextWrap, Theme, ThemeChoice, Toast, Ui,
+    WidgetBuilder, WidgetInput, run, suggest,
 };
 use std::time::Duration;
 
@@ -16,6 +27,132 @@ const CITIES: [&str; 10] = [
     "Prague",
     "Paris",
 ];
+
+/// A toggle the application paints. It is a checkbox for the keyboard and a
+/// screen reader (Enter and Space click it, and `checked` is read out), a click
+/// is a press and release on it, and the pointer over it is a hand.
+fn pill(ui: &mut Ui<'_, Msg>, label: &str, on: bool, send: fn(bool) -> Msg) {
+    // Coloured as the built-in switch is, so that both themes show the knob.
+    let theme = ui.theme();
+    let (track, accent, ink) = (theme.control, theme.accent, theme.text);
+    let knob = if on { theme.window } else { theme.thumb };
+    // The label is painted after the track, as a switch's is, and the widget is
+    // as wide as the two together.
+    let style = ui.text_style();
+    let shown = ui.measure_text(label, &style);
+    let label = label.to_owned();
+    let widget = WidgetBuilder::new(move |input: &WidgetInput| {
+        let fill = if on { accent } else { track };
+        let fill = if input.hovered && input.enabled {
+            Color(
+                fill.0.saturating_add(16),
+                fill.1.saturating_add(16),
+                fill.2.saturating_add(16),
+                fill.3,
+            )
+        } else {
+            fill
+        };
+        let edge = if on { 22.0 } else { 2.0 };
+        CustomWidget {
+            // The pill is 44 by 24, with the room the built-in switch has around
+            // it, which keeps the focus ring clear of the knob.
+            size: Size::new(68.0 + shown.width + 8.0, 48.0),
+            semantics: Semantics {
+                role: Role::Checkbox,
+                label: label.clone(),
+                focusable: true,
+                checked: Some(on),
+                ..Semantics::default()
+            },
+            primitives: vec![
+                Primitive::Quad {
+                    rect: Rect {
+                        x: 12.0,
+                        y: 12.0,
+                        width: 44.0,
+                        height: 24.0,
+                    },
+                    color: fill,
+                    radius: 12.0,
+                },
+                Primitive::Quad {
+                    rect: Rect {
+                        x: 12.0 + edge,
+                        y: 14.0,
+                        width: 20.0,
+                        height: 20.0,
+                    },
+                    color: knob,
+                    radius: 10.0,
+                },
+                Primitive::Text {
+                    rect: Rect {
+                        x: 68.0,
+                        y: (48.0 - shown.height) / 2.0,
+                        width: shown.width,
+                        height: shown.height,
+                    },
+                    text: label,
+                    font_size: style.font_size,
+                    color: ink,
+                },
+            ],
+            ..CustomWidget::default()
+        }
+    })
+    .on_click(send(!on));
+    // The radius is the focus ring's.
+    let style = Style::default().radius(8.0).cursor(Cursor::Pointer);
+    ui.widget(style, widget);
+}
+
+/// A link the application paints. `Role::Link` makes it a link to a screen
+/// reader and a pressed widget: Enter and Space click it, as they do the
+/// built-in link.
+fn painted_link(ui: &mut Ui<'_, Msg>, label: &str, on_click: Msg) {
+    let accent = ui.theme().accent;
+    let mut style = ui.text_style();
+    style.font_size = 14.0;
+    // The width of the text, so that the underline ends with it.
+    let width = ui.measure_text(label, &style).width;
+    let label = label.to_owned();
+    let widget = WidgetBuilder::new(move |_: &WidgetInput| CustomWidget {
+        size: Size::new(width, 24.0),
+        semantics: Semantics {
+            role: Role::Link,
+            label: label.clone(),
+            focusable: true,
+            ..Semantics::default()
+        },
+        primitives: vec![
+            Primitive::Text {
+                rect: Rect {
+                    x: 0.0,
+                    y: 2.0,
+                    width,
+                    height: 20.0,
+                },
+                text: label.clone(),
+                font_size: 14.0,
+                color: accent,
+            },
+            Primitive::Quad {
+                rect: Rect {
+                    x: 0.0,
+                    y: 21.0,
+                    width,
+                    height: 1.0,
+                },
+                color: accent,
+                radius: 0.0,
+            },
+        ],
+        ..CustomWidget::default()
+    })
+    .on_click(on_click);
+    ui.widget(Style::default().cursor(Cursor::Pointer), widget);
+}
 
 #[derive(Clone)]
 enum Msg {
@@ -81,7 +218,14 @@ impl App for Controls {
             Msg::Documentation => self.opened += 1,
             Msg::Mode(mode) => self.mode = mode,
             Msg::Volume(volume) => self.volume = volume,
-            Msg::Theme(theme) => self.theme = theme,
+            Msg::Theme(theme) => {
+                self.theme = theme;
+                effects.set_theme(if theme == 1 {
+                    Theme::light()
+                } else {
+                    Theme::dark()
+                });
+            }
             Msg::Quantity(quantity) => self.quantity = quantity,
             Msg::City(city) => self.city = city,
             Msg::Action(index) => {
@@ -121,7 +265,7 @@ impl App for Controls {
     }
 
     fn view(&self, ui: &mut Ui<'_, Msg>) {
-        let muted = Color::rgb(162, 180, 198);
+        let (muted, accent) = (ui.theme().text_muted, ui.theme().accent);
         let bold = Style {
             font_weight: Some(700),
             ..Style::default()
@@ -149,16 +293,63 @@ impl App for Controls {
             gap: 12.0,
             ..Style::default()
         };
+        let wrapped = Style {
+            width: Length::Px(340.0),
+            wrap: TextWrap::Word,
+            ..Style::default()
+        };
+        let choice_column = Style {
+            width: Length::Px(340.0),
+            gap: 12.0,
+            ..Style::default()
+        };
+        let footer = Style {
+            font_size: Some(13.0),
+            foreground: Some(muted),
+            ..Style::default()
+        };
+        ui.scroll(page, |ui| {
+            ui.label(Label::new("Text & controls").style(Style {
+                font_size: Some(30.0),
+                ..bold.clone()
+            }));
+            ui.label(
+                Label::new(
+                    "Native text editing and standard controls. Tab moves focus; arrow keys adjust \
+                 values and navigate choices. Resize the window to see this paragraph wrap.",
+                )
+                .style(intro),
+            );
+            ui.row(columns, |ui| {
+                ui.column(text_column, |ui| {
+                    self.text_editing(ui, &bold, &wrapped, muted, accent);
+                });
+                ui.column(choice_column, |ui| {
+                    self.choices_and_actions(ui, bold, muted, &wrapped);
+                });
+            });
+            ui.label(
+                Label::new("Event-driven rendering · system fonts · native accessibility")
+                    .style(footer),
+            );
+        });
+    }
+}
+
+impl Controls {
+    fn text_editing(
+        &self,
+        ui: &mut Ui<'_, Msg>,
+        bold: &Style,
+        wrapped: &Style,
+        muted: Color,
+        accent: Color,
+    ) {
         let name_field = Style {
             width: Length::Px(340.0),
             height: Length::Px(46.0),
             padding: 10.0,
             ..Style::button()
-        };
-        let wrapped = Style {
-            width: Length::Px(340.0),
-            wrap: TextWrap::Word,
-            ..Style::default()
         };
         let hint = Style {
             font_size: Some(14.0),
@@ -174,150 +365,146 @@ impl App for Controls {
         };
         let mono = Style {
             font_family: Some(FontFamily::Monospace),
-            foreground: Some(Color::rgb(103, 232, 206)),
+            foreground: Some(accent),
             ..Style::default()
         };
-        let choice_column = Style {
-            width: Length::Px(340.0),
+        ui.label(Label::new("01 / Text editing").style(bold.clone()));
+        // A required field: its error shows once a submit found it empty.
+        let missing = (self.submissions > 0 && self.name.trim().is_empty())
+            .then(|| "Enter a name".to_owned());
+        let name = FormField::new("Name")
+            .required(true)
+            .help("Enter submits it")
+            .error(missing);
+        ui.form_field(name, |ui| {
+            ui.text_input(
+                TextInput::new("")
+                    .placeholder("Type a name")
+                    .style(name_field)
+                    .on_submit(Msg::Submitted),
+                &self.name,
+                Msg::Name,
+            );
+        });
+        ui.label(Label::new(format!("Text: {}", self.name)).style(wrapped.clone()));
+        ui.label(format!("Submissions: {}", self.submissions));
+        ui.label("Password");
+        ui.text_input(
+            TextInput::new("Password")
+                .password_with_reveal()
+                .placeholder("Hidden until you show it"),
+            &self.password,
+            Msg::Password,
+        );
+        ui.label(
+            Label::new(
+                "Select with Shift + arrows or drag. Ctrl/Cmd + A, C, X, V and Z \
+                             handle selection, clipboard and undo. Enter submits.",
+            )
+            .style(hint),
+        );
+        // A drag, a double click (a word), a triple click (a paragraph) or Shift + arrows select it,
+        // and Ctrl/Cmd + C copies it; nothing edits it.
+        ui.label(
+            Label::new(
+                "Order 4711 shipped on Monday. Drag across this text, double click a word \
+                             or triple click the paragraph, then copy it.",
+            )
+            .selectable()
+            .style(wrapped.clone()),
+        );
+        ui.label(Label::new("Shaped serif · bold italic").style(serif));
+        ui.label(Label::new("let native = true;").style(mono));
+        // Disabled, so it never sends: the name's message is only a placeholder here.
+        ui.enabled(false, |ui| {
+            ui.text_input("Unavailable field", "Unavailable field", Msg::Name);
+        });
+        // Busy indicators only while the export runs, so the window is idle after.
+        let centered = Style {
             gap: 12.0,
+            align_items: Align::Center,
             ..Style::default()
         };
-        let footer = Style {
-            font_size: Some(13.0),
-            foreground: Some(muted),
-            ..Style::default()
-        };
+        ui.row(centered, |ui| {
+            ui.button(Button::new("Export in the background").on_click(Msg::Export));
+            if self.exporting {
+                ui.spinner("Exporting");
+            }
+        });
+        if self.exporting {
+            ui.progress("Export progress", None);
+        }
+        // Enter activates a focused link; opening the page is the application's to do.
+        ui.link(Link::new("Read the documentation").on_click(Msg::Documentation));
+        painted_link(ui, "Painted link", Msg::Documentation);
+        if self.opened > 0 {
+            ui.label(format!("Documentation opened: {}", self.opened));
+        }
+    }
+
+    fn choices_and_actions(
+        &self,
+        ui: &mut Ui<'_, Msg>,
+        bold: Style,
+        muted: Color,
+        wrapped: &Style,
+    ) {
         let quantity = NumberOptions::default()
             .range(0.0, 20.0)
             .step(0.5)
             .suffix(" kg");
-        ui.scroll(page, |ui| {
-            ui.label(Label::new("Text & controls").style(Style {
-                font_size: Some(30.0),
-                ..bold.clone()
-            }));
+        ui.label(Label::new("02 / Choices & actions").style(bold));
+        // The readout sits above the controls so it stays in view, and in the
+        // accessibility tree, on a short screen: the desktop scripts read it.
+        ui.label(format!(
+            "State: {} / {} / {:.0} / {}",
+            self.notifications, self.mode, self.volume, self.theme
+        ));
+        ui.label(format!("Fields: {} kg / {}", self.quantity, self.city));
+        ui.checkbox("Notifications", self.notifications, Msg::Notify);
+        ui.switch("Airplane mode", self.airplane, Msg::Airplane);
+        pill(ui, "Notify on mention", self.notifications, Msg::Notify);
+        ui.row(Style::default().gap(8.0), |ui| {
+            ui.radio("Quiet", self.mode, 0, Msg::Mode);
+            ui.radio("Balanced", self.mode, 1, Msg::Mode);
+        });
+        // A style replaces the default 280 by 64 pixels of a slider.
+        ui.slider_with(
+            Slider::new("Volume").style(Style {
+                width: Length::Px(220.0),
+                max_width: Length::Percent(1.0),
+                height: Length::Px(64.0),
+                padding: 10.0,
+                ..Style::button()
+            }),
+            self.volume,
+            0.0..=100.0,
+            5.0,
+            Msg::Volume,
+        );
+        ui.progress("Volume level", Some(self.volume / 100.0));
+        // Two thumbs that never cross; each is a slider of its own for the keyboard.
+        ui.range_slider("Budget", self.budget.clone(), 0.0..=100.0, 5.0, Msg::Budget);
+        // The application owns whether it is open; Right opens it and Left closes it.
+        ui.collapsible("Advanced", self.advanced, Msg::Advanced, |ui| {
             ui.label(
-                Label::new(
-                    "Native text editing and standard controls. Tab moves focus; arrow keys adjust \
-                 values and navigate choices. Resize the window to see this paragraph wrap.",
-                )
-                .style(intro),
-            );
-            ui.row(columns, |ui| {
-                ui.column(text_column, |ui| {
-                    ui.label(Label::new("01 / Text editing").style(bold.clone()));
-                    ui.label("Name");
-                    ui.text_input(
-                        TextInput::new("Name")
-                            .placeholder("Type a name")
-                            .style(name_field)
-                            .on_submit(Msg::Submitted),
-                        &self.name,
-                        Msg::Name,
-                    );
-                    ui.label(Label::new(format!("Text: {}", self.name)).style(wrapped.clone()));
-                    ui.label(format!("Submissions: {}", self.submissions));
-                    ui.label("Password");
-                    ui.text_input(
-                        TextInput::new("Password")
-                            .password_with_reveal()
-                            .placeholder("Hidden until you show it"),
-                        &self.password,
-                        Msg::Password,
-                    );
-                    ui.label(
-                        Label::new(
-                            "Select with Shift + arrows or drag. Ctrl/Cmd + A, C, X, V and Z \
-                             handle selection, clipboard and undo. Enter submits.",
-                        )
-                        .style(hint),
-                    );
-                    // A drag, a double click (a word), a triple click (a paragraph) or Shift + arrows select it,
-                    // and Ctrl/Cmd + C copies it; nothing edits it.
-                    ui.label(
-                        Label::new(
-                            "Order 4711 shipped on Monday. Drag across this text, double click a word \
-                             or triple click the paragraph, then copy it.",
-                        )
-                        .selectable()
-                        .style(wrapped.clone()),
-                    );
-                    ui.label(Label::new("Shaped serif · bold italic").style(serif));
-                    ui.label(Label::new("let native = true;").style(mono));
-                    // Disabled, so it never sends: the name's message is only a placeholder here.
-                    ui.enabled(false, |ui| {
-                        ui.text_input("Unavailable field", "Unavailable field", Msg::Name);
-                    });
-                    // Busy indicators only while the export runs, so the window is idle after.
-                    let centered = Style {
-                        gap: 12.0,
-                        align_items: Align::Center,
-                        ..Style::default()
-                    };
-                    ui.row(centered, |ui| {
-                        ui.button(Button::new("Export in the background").on_click(Msg::Export));
-                        if self.exporting {
-                            ui.spinner("Exporting");
-                        }
-                    });
-                    if self.exporting {
-                        ui.progress("Export progress", None);
-                    }
-                    // Enter activates a focused link; opening the page is the application's to do.
-                    ui.link(Link::new("Read the documentation").on_click(Msg::Documentation));
-                    if self.opened > 0 {
-                        ui.label(format!("Documentation opened: {}", self.opened));
-                    }
-                });
-                ui.column(choice_column, |ui| {
-                    ui.label(Label::new("02 / Choices & actions").style(bold));
-                    ui.checkbox("Notifications", self.notifications, Msg::Notify);
-                    ui.switch("Airplane mode", self.airplane, Msg::Airplane);
-                    ui.row(Style::default().gap(8.0), |ui| {
-                        ui.radio("Quiet", self.mode, 0, Msg::Mode);
-                        ui.radio("Balanced", self.mode, 1, Msg::Mode);
-                    });
-                    ui.slider("Volume", self.volume, 0.0..=100.0, 5.0, Msg::Volume);
-                    ui.progress("Volume level", Some(self.volume / 100.0));
-                    // Two thumbs that never cross; each is a slider of its own for the keyboard.
-                    ui.range_slider("Budget", self.budget.clone(), 0.0..=100.0, 5.0, Msg::Budget);
-                    // The application owns whether it is open; Right opens it and Left closes it.
-                    ui.collapsible("Advanced", self.advanced, Msg::Advanced, |ui| {
-                        ui.label(
-                            Label::new("Only declared while the section is open.").style(Style {
-                                foreground: Some(muted),
-                                ..wrapped.clone()
-                            }),
-                        );
-                    });
-                    ui.label("Theme");
-                    ui.combo_box(
-                        "Theme",
-                        self.theme,
-                        &["Dark", "Light", "System"],
-                        Msg::Theme,
-                    );
-                    // Type, then Enter or Tab commits; arrows, PageUp/PageDown and the buttons step.
-                    ui.label("Quantity");
-                    ui.number_input("Quantity", self.quantity, quantity, Msg::Quantity);
-                    // The app decides what matches; `suggest` is the simple substring source.
-                    let matches = suggest(&self.city, &CITIES, 6);
-                    ui.label("City");
-                    ui.autocomplete("City", &self.city, &matches, Msg::City);
-                    ui.menu("Actions", &actions(), Msg::Action);
-                    ui.label(format!("Last action: {}", self.action));
-                    ui.label(format!(
-                        "State: {} / {} / {:.0} / {}",
-                        self.notifications, self.mode, self.volume, self.theme
-                    ));
-                    ui.label(format!("Fields: {} kg / {}", self.quantity, self.city));
-                });
-            });
-            ui.label(
-                Label::new("Event-driven rendering · system fonts · native accessibility")
-                    .style(footer),
+                Label::new("Only declared while the section is open.").style(Style {
+                    foreground: Some(muted),
+                    ..wrapped.clone()
+                }),
             );
         });
+        ui.label("Theme");
+        ui.combo_box("Theme", self.theme, &["Dark", "Light"], Msg::Theme);
+        // Type, then Enter or Tab commits; arrows, PageUp/PageDown and the buttons step.
+        ui.label("Quantity");
+        ui.number_input("Quantity", self.quantity, quantity, Msg::Quantity);
+        // The app decides what matches; `suggest` is the simple substring source.
+        let matches = suggest(&self.city, &CITIES, 6);
+        ui.label("City");
+        ui.autocomplete("City", &self.city, &matches, Msg::City);
+        ui.menu("Actions", &actions(), Msg::Action);
+        ui.label(format!("Last action: {}", self.action));
     }
 }
 
@@ -335,6 +522,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             size: Size::new(880.0, 960.0),
             frame_limit: smoke.then_some(3),
             direction,
+            // Fixed, so the Theme box and the window agree from the start.
+            theme: ThemeChoice::Fixed(Theme::dark()),
             ..AppOptions::default()
         },
         Controls {
@@ -354,5 +543,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             submissions: 0,
             exporting: false,
         },
-    )
+    )?;
+    Ok(())
 }

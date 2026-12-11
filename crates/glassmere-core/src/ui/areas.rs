@@ -1,3 +1,7 @@
+//! Widgets the application supplies the behaviour of: custom widgets and
+//! GPU views, drag sources and drop targets, gesture areas and event
+//! areas, with the builders that carry the messages they send.
+
 use super::*;
 use alloc::boxed::Box;
 use alloc::string::String;
@@ -15,12 +19,25 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// struct of its own, passed in. Styling is `ui.theme()` and
     /// `ui.class(..)` like anywhere else, and the `style` here is the node's,
     /// so padding, size and background work as they do on a container.
+    ///
+    /// # Panics
+    ///
+    /// In a debug build, if the widget's size is not finite and nonnegative,
+    /// its clips or layers are not balanced, or it has `on_click` and a role
+    /// that is not pressed. A release build leaves out a widget of the first
+    /// two kinds, drops the `on_click` of the third, and reports a
+    /// [`DiagnosticKind::Misuse`](crate::DiagnosticKind::Misuse)
+    /// diagnostic.
     #[track_caller]
     pub fn widget<F>(&mut self, style: Style, widget: crate::WidgetBuilder<F, M>) -> Response<'a>
     where
         F: FnOnce(&crate::WidgetInput) -> CustomWidget,
     {
-        let crate::WidgetBuilder { build, on_event } = widget;
+        let crate::WidgetBuilder {
+            build,
+            on_event,
+            on_click,
+        } = widget;
         let key = self.next_key();
         let mut input = crate::WidgetInput {
             enabled: self.enabled,
@@ -32,6 +49,7 @@ impl<'a, M: 'static> Ui<'a, M> {
                 .node(id)
                 .map_or_else(glassmere_scene::Rect::default, |node| node.bounds);
             input.size = glassmere_scene::Size::new(bounds.width, bounds.height);
+            input.known = true;
             input.hovered = self.context.hovered() == Some(id);
             input.focused = self.context.focused() == Some(id);
             input.pressed = self.context.pressed(id);
@@ -53,10 +71,26 @@ impl<'a, M: 'static> Ui<'a, M> {
             .declared()
             .and_then(|element| element.custom.as_ref())
             .is_some_and(|widget| widget.input != crate::EventArea::default());
-        match on_event {
-            Some(on_event) => self.set_handler(crate::app::Handler::Event(on_event)),
-            None if listens => self.set_handler(crate::app::Handler::Event(Box::new(|_| None))),
-            None => {}
+        let pressed = self
+            .declared()
+            .and_then(|element| element.custom.as_ref())
+            .is_some_and(|widget| widget.semantics.role.is_pressed());
+        match (on_click, on_event) {
+            (Some(click), event) => {
+                if !pressed {
+                    self.misuse(
+                        "a widget with `on_click` needs a role that is pressed: Button, Checkbox, \
+                         Radio, Tab, MenuButton, MenuItem or Option"
+                            .into(),
+                    );
+                }
+                self.set_handler(crate::app::Handler::Widget { click, event });
+            }
+            (None, Some(on_event)) => self.set_handler(crate::app::Handler::Event(on_event)),
+            (None, None) if listens => {
+                self.set_handler(crate::app::Handler::Event(Box::new(|_| None)));
+            }
+            (None, None) => {}
         }
         // `build` was handed the hover, focus and press, so a change in them
         // declares again.
@@ -64,9 +98,52 @@ impl<'a, M: 'static> Ui<'a, M> {
         response
     }
 
+    /// A rectangle the application fills with its own GPU drawing. See
+    /// [`GpuView`](crate::GpuView): `style` sizes it like any other leaf, and
+    /// what the GPU renderer draws into it is what was registered for the
+    /// view's id with `Renderer::set_custom_draw`. The hole follows the
+    /// view's bounds as the layout has them when the scene is built. The
+    /// underlay is made for the size of the last layout, which a view that
+    /// has just appeared does not have yet, so the first declaration of a
+    /// view asks the host for one more frame with [`Ui::request_redraw`].
+    #[track_caller]
+    pub fn gpu_view(&mut self, style: Style, view: crate::GpuView<M>) -> Response<'a> {
+        let (mut style, mut view) = (style, view);
+        let on_event = view.on_event.take();
+        let listens = on_event.is_some();
+        // The backdrop is the node's own background, which a style of the
+        // caller's takes precedence over.
+        if style.background.is_none() {
+            style.background = view.backdrop;
+        }
+        // A view that is new has no layout to read a size from. Another
+        // frame, which the host is asked for below, declares it again at
+        // the size it got, so that its underlay is made for it.
+        let appeared = core::cell::Cell::new(false);
+        let widget = crate::WidgetBuilder::new(|input: &crate::WidgetInput| {
+            appeared.set(!input.known);
+            view.paint(input.size, listens)
+        });
+        let response = match on_event {
+            Some(on_event) => self.widget(style, widget.on_event(on_event)),
+            None => self.widget(style, widget),
+        };
+        if appeared.get() {
+            self.request_redraw();
+        }
+        response
+    }
+
     /// A leaf the application paints, which sends `on_click` when it is
     /// activated: a click, or Enter or Space on it, or an accessibility
     /// Activate. A leaf that only paints is a [`Ui::widget`].
+    ///
+    /// # Panics
+    ///
+    /// In a debug build, if the widget's size is not finite and nonnegative
+    /// or its clips or layers are not balanced. A release build leaves the
+    /// widget out and reports a [`DiagnosticKind::Misuse`](crate::DiagnosticKind::Misuse)
+    /// diagnostic.
     #[track_caller]
     pub fn custom(&mut self, style: Style, widget: CustomWidget, on_click: M) -> Response<'a> {
         if let Err(message) = widget.validate() {
@@ -87,6 +164,7 @@ impl<'a, M: 'static> Ui<'a, M> {
 
 /// A drag source as [`Ui::drag_source`] declares it: what it drags, and
 /// the message sent when a drag it started ends outside the window.
+#[must_use]
 pub struct DragSourceBuilder<M = ()> {
     label: String,
     payload: crate::DragPayload,
@@ -100,6 +178,9 @@ impl<M> core::fmt::Debug for DragSourceBuilder<M> {
 }
 
 impl<M> DragSourceBuilder<M> {
+    /// A drag source that carries `payload`. The label is its accessible name.
+    /// It sends nothing until [`DragSourceBuilder::on_drag_end`] gives it a
+    /// message.
     pub fn new(label: impl Into<String>, payload: crate::DragPayload) -> Self {
         Self {
             label: label.into(),
@@ -117,6 +198,7 @@ impl<M> DragSourceBuilder<M> {
 }
 
 /// A drop target as [`Ui::drop_target`] declares it.
+#[must_use]
 pub struct DropTargetBuilder<M = ()> {
     label: String,
     accepts: crate::DropKind,
@@ -130,6 +212,9 @@ impl<M> core::fmt::Debug for DropTargetBuilder<M> {
 }
 
 impl<M> DropTargetBuilder<M> {
+    /// A drop target that takes payloads of the `accepts` kind. The label is
+    /// its accessible name. It sends nothing until
+    /// [`DropTargetBuilder::on_drop`] gives it a message.
     pub fn new(label: impl Into<String>, accepts: crate::DropKind) -> Self {
         Self {
             label: label.into(),
@@ -147,6 +232,7 @@ impl<M> DropTargetBuilder<M> {
 }
 
 /// A gesture area as [`Ui::gesture_area`] declares it.
+#[must_use]
 pub struct GestureBuilder<M = ()> {
     on_gesture: Option<Box<dyn Fn(crate::GestureResponse) -> M>>,
 }
@@ -164,6 +250,8 @@ impl<M> Default for GestureBuilder<M> {
 }
 
 impl<M> GestureBuilder<M> {
+    /// A gesture area with no message: it sends nothing until
+    /// [`GestureBuilder::on_gesture`] gives it one.
     pub fn new() -> Self {
         Self::default()
     }
@@ -178,6 +266,7 @@ impl<M> GestureBuilder<M> {
 
 /// An event area as [`Ui::event_area`] declares it: what it watches, and
 /// the message its events send.
+#[must_use]
 pub struct AreaBuilder<M = ()> {
     area: crate::EventArea,
     on_event: Option<Box<dyn Fn(crate::UiEvent) -> Option<M>>>,
@@ -190,6 +279,8 @@ impl<M> core::fmt::Debug for AreaBuilder<M> {
 }
 
 impl<M> AreaBuilder<M> {
+    /// An event area that watches what `area` says it does. It sends nothing
+    /// until [`AreaBuilder::on_event`] gives it a message.
     pub fn new(area: crate::EventArea) -> Self {
         Self {
             area,
@@ -205,7 +296,7 @@ impl<M> AreaBuilder<M> {
     }
 }
 
-impl<'a, M: 'static> Ui<'a, M> {
+impl<M: 'static> Ui<'_, M> {
     /// Content that drags `source`'s payload. Drags inside the window are
     /// delivered to a `drop_target`. A host that can hands a drag that leaves
     /// the window to the operating system (files only); how that ended

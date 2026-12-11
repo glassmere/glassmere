@@ -9,14 +9,14 @@
 //! a theme, a window) is made with [`act_fx`], or sent with
 //! [`Driven::effects`]. The windows the app opens are kept like a host keeps
 //! them, each with a context of its own: see [`Driven::window`].
-#![allow(dead_code)]
+#![allow(dead_code, reason = "each test binary uses some of these helpers")]
 
 use glassmere_core::app::Action;
 use glassmere_core::{
-    App, AppDriver, Context, Effects, FrameStats, MonospaceMeasurer, Pacing, Ui, WindowId,
-    WindowRequest,
+    App, AppDriver, Context, DiagnosticKind, Effects, FrameStats, MonospaceMeasurer, Pacing, Ui,
+    WindowId, WindowRequest,
 };
-use glassmere_core::{Event, Role};
+use glassmere_core::{Event, Key, Modifiers, PointerButton, Role, UiEvent};
 use glassmere_scene::{
     Point, Primitive, Rect, Size, TextGeometry, TextMeasurer, TextSpan, TextStyle,
 };
@@ -360,9 +360,9 @@ impl<A: App> Host<A> {
 
 /// Moves the pointer to `point` and presses and releases.
 pub fn click(context: &mut Context, point: Point) {
-    context.event(Event::PointerMoved(point));
-    context.event(Event::PointerDown);
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_moved(point));
+    context.event(Event::pointer_down());
+    context.event(Event::pointer_up());
 }
 
 /// Bounds of the first node with this role and label.
@@ -385,11 +385,70 @@ pub fn shows(context: &Context, needle: &str) -> bool {
     })
 }
 
+/// Whether the context reported a misuse that mentions `text`: what a release
+/// build does where a debug build panics.
+pub fn misuse_reported(context: &Context, text: &str) -> bool {
+    context
+        .diagnostics()
+        .iter()
+        .any(|entry| entry.kind == DiagnosticKind::Misuse && entry.message.contains(text))
+}
+
+/// The bounds of the node at `path`.
+pub fn bounds(context: &Context, path: &[&str]) -> Rect {
+    context.node(context.find(path).unwrap()).unwrap().bounds
+}
+
+/// A press and release of `key`, with no modifier held.
+pub fn key(context: &mut Context, key: Key) {
+    context.event(Event::KeyDown {
+        key,
+        modifiers: Modifiers::default(),
+        repeat: false,
+    });
+    context.event(Event::KeyUp(key));
+}
+
+/// Without `std` the flag that says a view is declaring is one for the whole
+/// program, so tests that declare or write state take turns: hold this while
+/// one does.
+pub fn turn() -> std::sync::MutexGuard<'static, ()> {
+    static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    TURN.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// The middle of the node at `path`.
 pub fn center(context: &Context, path: &[&str]) -> Point {
     let bounds = context.node(context.find(path).unwrap()).unwrap().bounds;
     Point {
         x: bounds.x + bounds.width / 2.0,
         y: bounds.y + bounds.height / 2.0,
+    }
+}
+
+/// What an area hears of a press of the primary button with no modifier held.
+pub fn heard_down(position: Point) -> UiEvent {
+    UiEvent::PointerDown {
+        position,
+        button: PointerButton::Primary,
+        modifiers: Modifiers::default(),
+    }
+}
+
+/// What an area hears of the release of the primary button.
+pub fn heard_up(position: Point) -> UiEvent {
+    UiEvent::PointerUp {
+        position,
+        button: PointerButton::Primary,
+        modifiers: Modifiers::default(),
+    }
+}
+
+/// What an area hears of the pointer moving, with no modifier held.
+pub fn heard_moved(position: Point) -> UiEvent {
+    UiEvent::PointerMoved {
+        position,
+        modifiers: Modifiers::default(),
     }
 }

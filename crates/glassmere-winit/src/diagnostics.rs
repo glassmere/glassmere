@@ -1,5 +1,14 @@
 //! Explicitly enabled profiling hooks; absent from ordinary builds.
 
+#[cfg_attr(
+    feature = "diagnostics",
+    expect(
+        clippy::let_underscore_must_use,
+        clippy::print_stderr,
+        clippy::print_stdout,
+        reason = "the memory trace is best effort, and scripts/measure-window-memory.ps1 reads it"
+    )
+)]
 pub(crate) fn checkpoint(stage: &str, device: Option<&wgpu::Device>) {
     #[cfg(feature = "diagnostics")]
     {
@@ -26,43 +35,13 @@ pub(crate) fn checkpoint(stage: &str, device: Option<&wgpu::Device>) {
     let _ = (stage, device);
 }
 
-pub(crate) fn memory_hints(default: wgpu::MemoryHints) -> wgpu::MemoryHints {
-    #[cfg(feature = "diagnostics")]
-    if std::env::var("GLASSMERE_MEMORY_PROFILE").as_deref() == Ok("compact") {
-        return wgpu::MemoryHints::Manual {
-            suballocated_device_memory_block_size: 4 * 1024 * 1024..16 * 1024 * 1024,
-        };
-    }
-    #[cfg(feature = "diagnostics")]
-    if std::env::var("GLASSMERE_MEMORY_PROFILE").as_deref() == Ok("memory") {
-        return wgpu::MemoryHints::MemoryUsage;
-    }
-    default
-}
-
-pub(crate) fn frame_latency(default: u32) -> u32 {
-    #[cfg(feature = "diagnostics")]
-    if let Ok(value) = std::env::var("GLASSMERE_FRAME_LATENCY")
-        && let Ok(value) = value.parse::<u32>()
-    {
-        return value.max(1);
-    }
-    default
-}
-
-pub(crate) fn device_limits(default: wgpu::Limits) -> wgpu::Limits {
-    #[cfg(feature = "diagnostics")]
-    if let Ok(limit) = std::env::var("GLASSMERE_BINDING_LIMIT")
-        && let Ok(limit) = limit.parse()
-    {
-        return wgpu::Limits {
-            max_non_sampler_bindings: limit,
-            ..default
-        };
-    }
-    default
-}
-
+#[cfg_attr(
+    feature = "diagnostics",
+    expect(
+        clippy::print_stderr,
+        reason = "diagnostics output, read by hand when measuring"
+    )
+)]
 pub(crate) fn render_statistics(stage: &str, stats: glassmere_render_wgpu::RenderStats) {
     #[cfg(feature = "diagnostics")]
     if std::env::var_os("GLASSMERE_MEMORY_TRACE").is_some() {

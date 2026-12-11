@@ -5,7 +5,9 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-readme.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/glassmere-image"
+readme = "README.md"
 description = "PNG, JPEG, WebP, GIF and SVG decoding with a background loader, for glassmere."
 keywords = ["gui", "image", "svg", "decoding"]
 categories = ["multimedia::images", "gui"]
@@ -15,8 +17,8 @@ glassmere-scene = { workspace = true, features = ["std"] }
 # Only the decoders the framework promises; no encoders, no parallel decoding.
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
 # Converts embedded ICC profiles to sRGB. `lut` is for profiles built from lookup tables; the SIMD paths are left out.
-moxcms = { version = "0.8.1", default-features = false, features = ["lut"] }
-resvg = { version = "0.48.1", default-features = false, features = ["text", "system-fonts", "raster-images"] }
+moxcms = { version = "0.9.2", default-features = false, features = ["lut"] }
+resvg = { version = "0.50.0", default-features = false, features = ["text", "system-fonts", "raster-images"] }
 
 [lints]
 workspace = true

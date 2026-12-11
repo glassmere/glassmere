@@ -1,6 +1,7 @@
+//! A markup file shown from disk and read again when it is saved, for
+//! editing a view while the app runs.
 use crate::{Markup, MarkupError, MarkupEvent, ShowOptions, Values};
 use glassmere_core::{Label, Style, Ui};
-use glassmere_scene::Color;
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -8,8 +9,9 @@ use std::sync::Arc;
 /// A markup file that is read again whenever it changes, through
 /// [`Ui::watched_text`]: save the file and the running app shows it.
 ///
-/// A file that no longer parses keeps showing its last good version, under
-/// a line that says what is wrong.
+/// A file that no longer parses, that is not UTF-8 text, or that cannot be
+/// read, keeps showing its last good version, under a line that says what is
+/// wrong.
 #[derive(Debug)]
 pub struct LiveMarkup {
     path: PathBuf,
@@ -25,6 +27,8 @@ struct State {
 }
 
 impl LiveMarkup {
+    /// A markup file at `path`. Nothing is read until the view is first shown or
+    /// [`LiveMarkup::refresh`] is called.
     pub fn new(path: impl Into<PathBuf>) -> Self {
         Self {
             path: path.into(),
@@ -32,6 +36,7 @@ impl LiveMarkup {
         }
     }
 
+    /// The file this reads.
     pub fn path(&self) -> &Path {
         &self.path
     }
@@ -50,7 +55,26 @@ impl LiveMarkup {
     /// Reads the file if it changed, without showing it.
     #[track_caller]
     pub fn refresh<M: 'static>(&self, ui: &mut Ui<'_, M>) {
-        let Some(text) = ui.watched_text(&self.path) else {
+        let text = ui.watched_text(&self.path);
+        let unreadable = |message: String| MarkupError {
+            line: 1,
+            column: 1,
+            message,
+        };
+        // A file that cannot be read, as a missing path or a locked file: the
+        // last good version stays, with the reason over it.
+        if let Some(reason) = ui.context().watch_error(&self.path) {
+            self.state.borrow_mut().error =
+                Some(unreadable(format!("the file cannot be read: {reason}")));
+            return;
+        }
+        let Some(text) = text else {
+            // A file that is there but is not UTF-8 text, as a UTF-16 save is.
+            if ui.watched_bytes(&self.path).is_some() {
+                self.state.borrow_mut().error = Some(unreadable(
+                    "the file is not UTF-8 text; save it as UTF-8".to_owned(),
+                ));
+            }
             return;
         };
         let mut state = self.state.borrow_mut();
@@ -86,6 +110,9 @@ impl LiveMarkup {
         self.show_with(ui, values, &options, on);
     }
 
+    /// Declares the view as [`Markup::show_with`] does, with `options` used as
+    /// given: unlike [`LiveMarkup::show`], it does not make `base_dir` the file's
+    /// folder. If the file does not parse, a line saying what is wrong comes first.
     #[track_caller]
     pub fn show_with<M: 'static>(
         &self,
@@ -97,12 +124,16 @@ impl LiveMarkup {
         self.refresh(ui);
         if let Some(error) = self.error() {
             let name = self.path.file_name().unwrap_or_default().to_string_lossy();
+            // The text of a grid cell whose edit was refused is `window` on `danger`,
+            // a pair every theme keeps readable.
+            let theme = ui.theme();
+            let (background, foreground) = (theme.danger, theme.window);
             ui.label(
                 Label::new(format!("{name}: {error}")).style(
                     Style::default()
                         .padding(8.0)
-                        .background(Color::rgb(127, 29, 29))
-                        .foreground(Color::WHITE),
+                        .background(background)
+                        .foreground(foreground),
                 ),
             );
         }

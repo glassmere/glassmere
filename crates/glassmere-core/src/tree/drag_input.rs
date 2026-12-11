@@ -1,11 +1,15 @@
+//! Drag and drop between drag sources and drop targets: starting a drag
+//! from a press, tracking the target under the pointer, and delivering the
+//! payload on release. Also what a host calls to hand a drag to the
+//! operating system or carry it between windows.
+
 use super::*;
 use crate::{DragPayload, DropKind, drag::DragState};
 use alloc::boxed::Box;
-use alloc::vec::Vec;
 
 impl Context {
     pub(super) fn cancel_drag(&mut self) -> bool {
-        let Some(drag) = self.drag.take() else {
+        let Some(drag) = self.pointer.drag.take() else {
             return false;
         };
         self.invalidate_paint(drag.source);
@@ -18,7 +22,8 @@ impl Context {
     /// The payload of the drag in progress, for a host that can hand it to the
     /// operating system once the pointer leaves the window.
     pub fn dragging(&self) -> Option<&DragPayload> {
-        self.drag
+        self.pointer
+            .drag
             .as_ref()
             .filter(|drag| drag.active)
             .map(|drag| &drag.payload)
@@ -27,23 +32,23 @@ impl Context {
     /// in-app drag, and the pointer is free again because the system swallows
     /// the button release. Follow with `finish_exported_drag`.
     pub fn export_drag(&mut self) -> Option<DragPayload> {
-        let drag = self.drag.as_ref().filter(|drag| drag.active)?;
+        let drag = self.pointer.drag.as_ref().filter(|drag| drag.active)?;
         let (source, payload) = (drag.source, drag.payload.clone());
         self.cancel_drag();
-        self.captured = None;
-        self.exported_drag = Some(source);
+        self.pointer.captured = None;
+        self.input.exported_drag = Some(source);
         Some(payload)
     }
     /// Takes over a drag that started in another window of the same
     /// application. Nothing here is its source, so no node shows as the one
     /// being dragged, but drop targets light up and a release drops it.
     pub fn adopt_drag(&mut self, payload: DragPayload, at: Point) -> bool {
-        if self.drag.is_some() {
+        if self.pointer.drag.is_some() {
             return false;
         }
-        self.pointer = Some(at);
+        self.pointer.position = Some(at);
         let over = self.drop_at(at, payload.kind());
-        self.drag = Some(Box::new(DragState {
+        self.pointer.drag = Some(Box::new(DragState {
             source: self.root,
             payload,
             start: at,
@@ -63,6 +68,7 @@ impl Context {
     /// window it started in still owns its source.
     pub fn withdraw_drag(&mut self) -> Option<DragPayload> {
         let payload = self
+            .pointer
             .drag
             .as_ref()
             .filter(|drag| drag.active)?
@@ -81,7 +87,7 @@ impl Context {
 
     /// Tells the source of an exported drag how it ended.
     pub fn finish_exported_drag(&mut self, outcome: crate::DragOutcome) {
-        if let Some(source) = self.exported_drag.take()
+        if let Some(source) = self.input.exported_drag.take()
             && self.nodes.contains_key(&source)
         {
             self.queue_update(source, ControlUpdate::DragEnded(outcome));
@@ -89,12 +95,8 @@ impl Context {
         }
     }
     fn drop_at(&self, point: Point, kind: DropKind) -> Option<NodeId> {
-        let mut order = Vec::new();
-        self.order(self.root, &mut order);
-        order.into_iter().rev().find(|id| {
-            let node = &self.nodes[id];
+        self.node_at(point, |node| {
             node.enabled
-                && node.clip.contains(point)
                 && matches!(node.control, Control::DropTarget { accepts, .. } if accepts == kind)
         })
     }
@@ -107,8 +109,14 @@ impl Context {
             return false;
         }
         // Hosts report one file per drop event; merge them into one delivery.
-        #[cfg_attr(not(feature = "std"), allow(clippy::match_single_binding))]
-        match (self.updates.get_mut(&target), payload) {
+        #[cfg_attr(
+            not(feature = "std"),
+            allow(
+                clippy::match_single_binding,
+                reason = "the file-merging arm needs the `std` feature"
+            )
+        )]
+        match (self.dispatch.updates.get_mut(&target), payload) {
             #[cfg(feature = "std")]
             (
                 Some(ControlUpdate::Drop(DragPayload::Files(existing))),
@@ -130,10 +138,10 @@ impl Context {
         };
         let payload = payload.clone();
         self.cancel_drag();
-        self.drag = Some(Box::new(DragState {
+        self.pointer.drag = Some(Box::new(DragState {
             source: target,
             payload,
-            start: self.pointer.unwrap_or_default(),
+            start: self.pointer.position.unwrap_or_default(),
             active,
             over: None,
         }));
@@ -146,6 +154,7 @@ impl Context {
             Action::StartDrag => Some(self.begin_drag(target, true)),
             Action::Drop => {
                 let payload = self
+                    .pointer
                     .drag
                     .as_ref()
                     .filter(|drag| drag.active)
@@ -166,54 +175,52 @@ impl Context {
             }
             Event::KeyDown {
                 key: Key::Escape, ..
-            } if self.drag.is_some() => {
-                self.captured = None;
-                self.keyboard_pressed = None;
+            } if self.pointer.drag.is_some() => {
+                self.pointer.captured = None;
+                self.input.keyboard_pressed = None;
                 return Some(self.cancel_drag());
             }
-            Event::PointerDown | Event::PointerDownWithShift => {
-                let point = self.pointer?;
-                let mut order = Vec::new();
-                self.order(self.root, &mut order);
-                if let Some(id) = order.into_iter().rev().find(|id| {
-                    self.nodes[id].kind == Kind::DragSource
-                        && self.nodes[id].enabled
-                        && self.nodes[id].clip.contains(point)
-                }) {
+            Event::PointerDown { .. } => {
+                let point = self.pointer.position?;
+                if let Some(id) =
+                    self.node_at(point, |node| node.kind == Kind::DragSource && node.enabled)
+                {
                     self.begin_drag(id, false);
                 }
             }
-            Event::PointerMoved(point) => {
-                let drag = self.drag.as_ref()?;
+            Event::PointerMoved {
+                position: point, ..
+            } => {
+                let drag = self.pointer.drag.as_ref()?;
                 let dx = point.x - drag.start.x;
                 let dy = point.y - drag.start.y;
-                if !drag.active && dx * dx + dy * dy < 36.0 {
+                if !drag.active && dx * dx + dy * dy < DRAG_SLOP * DRAG_SLOP {
                     return None;
                 }
                 let target = self.drop_at(*point, drag.payload.kind());
                 let source = drag.source;
                 let old = drag.over;
-                let drag = self.drag.as_mut().unwrap();
+                let drag = self.pointer.drag.as_mut().unwrap();
                 drag.active = true;
                 drag.over = target;
-                self.pointer = Some(*point);
-                self.captured = None;
-                self.keyboard_pressed = None;
+                self.pointer.position = Some(*point);
+                self.pointer.captured = None;
+                self.input.keyboard_pressed = None;
                 for id in [Some(source), old, target].into_iter().flatten() {
                     self.invalidate_paint(id);
                 }
                 self.pending |= Dirty::ACCESSIBILITY;
                 return Some(true);
             }
-            Event::PointerUp => {
-                let drag = self.drag.take()?;
+            Event::PointerUp { .. } => {
+                let drag = self.pointer.drag.take()?;
                 self.invalidate_paint(drag.source);
                 self.pending |= Dirty::ACCESSIBILITY;
                 if let Some(target) = drag.over {
                     self.invalidate_paint(target);
                 }
                 if drag.active {
-                    self.captured = None;
+                    self.pointer.captured = None;
                     if let Some(target) = drag.over {
                         self.deliver_drop(target, drag.payload);
                     }
@@ -224,8 +231,8 @@ impl Context {
                 key: Key::Space,
                 repeat: false,
                 ..
-            } if self.drag.is_none() => {
-                let id = self.focused?;
+            } if self.pointer.drag.is_none() => {
+                let id = self.focus.current?;
                 if self.nodes[&id].kind == Kind::DragSource {
                     return Some(self.begin_drag(id, true));
                 }
@@ -234,8 +241,8 @@ impl Context {
                 key: Key::Enter,
                 repeat: false,
                 ..
-            } if self.drag.as_ref().is_some_and(|drag| drag.active) => {
-                return self.drag_action(self.focused?, &Action::Drop);
+            } if self.pointer.drag.as_ref().is_some_and(|drag| drag.active) => {
+                return self.drag_action(self.focus.current?, &Action::Drop);
             }
             Event::DropAt { position, payload } => {
                 return Some(

@@ -1,0 +1,24 @@
+[package]
+name = "glassmere-book"
+description = "The programs the Glassmere guide is made of, built and tested with the workspace so that the book cannot drift from the API."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+license.workspace = true
+
+[dependencies]
+# `fluent` for the localization chapter; the others use the default features.
+glassmere = { path = "../../crates/glassmere", features = ["fluent"] }
+
+[dev-dependencies]
+glassmere-testing.workspace = true
+
+# `examples/localization.rs` of the workspace's examples has the same file
+# name, and two examples of one name are written to one executable.
+[[example]]
+name = "book_localization"
+path = "examples/localization.rs"
+
+[lints]
+workspace = true

@@ -2,6 +2,12 @@
 //! application; a store earns its place when a value is derived from
 //! several others and read in several places. Press F12 and open the State
 //! tab to see what each derived value read and which one moved last.
+#![expect(clippy::print_stdout, reason = "an example reports on standard output")]
+#![expect(
+    clippy::let_underscore_must_use,
+    reason = "a send fails only when the receiver is gone, and the sender has nothing left to do then"
+)]
+use glassmere::UiWidgets;
 use glassmere::{
     App, AppOptions, Color, Effects, Label, Length, Memo, Signal, Size, Store, Style, TextWrap, Ui,
     run,
@@ -126,7 +132,7 @@ impl App for Pricing {
                         foreground: Some(Color::rgb(103, 232, 206)),
                         font_size: Some(if key == "total" { 20.0 } else { 15.0 }),
                         ..Style::default()
-                    }))
+                    }));
                 });
             }
         });
@@ -140,8 +146,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             title: "Glassmere / Reactive state".into(),
             size: Size::new(620.0, 460.0),
             frame_limit: smoke.then_some(20),
+            // The window says to press F12 for the State tab, so the inspector
+            // is there in a release build too. By default only a debug build
+            // has it.
+            devtools: true,
             ..AppOptions::default()
         },
         Pricing::new(smoke),
-    )
+    )?;
+    Ok(())
 }

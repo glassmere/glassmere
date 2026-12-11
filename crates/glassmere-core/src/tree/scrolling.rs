@@ -80,34 +80,80 @@ impl Context {
         self.set_scroll_x(id, node.scroll.offset_x + delta)
     }
 
+    /// Whether everything scrolled since the last call was plain scroll areas
+    /// whose offsets the view does not read.
+    pub(super) fn take_plain_scroll(&mut self) -> bool {
+        let plain = core::mem::take(&mut self.redeclare.wheel_moved_plain);
+        let other = core::mem::take(&mut self.redeclare.wheel_moved_other);
+        plain && !other && !self.redeclare.view_reads_scroll
+    }
+
     /// After an offset changed: children move, and the pointer may be over
     /// something else now.
     pub(super) fn scrolled(&mut self, id: NodeId) {
         // A scroll area's offset is the kernel's alone; a list, an editor or a
         // text area gives it back to the view.
         if self.nodes[&id].kind == Kind::Scroll {
-            self.wheel_moved_plain = true;
+            self.redeclare.wheel_moved_plain = true;
         } else {
-            self.wheel_moved_other = true;
+            self.redeclare.wheel_moved_other = true;
         }
         self.invalidate_paint(id);
-        self.geometry_dirty = true;
+        self.paint.geometry_dirty = true;
         self.pending |= Dirty::PAINT | Dirty::ACCESSIBILITY;
-        self.refresh_bounds(self.size);
-        let hovered = self.pointer.and_then(|position| self.hit_test(position));
-        for id in [self.hovered, hovered].into_iter().flatten() {
+        self.refresh_bounds(self.window.size);
+        let hovered = self
+            .pointer
+            .position
+            .and_then(|position| self.hit_test(position));
+        for id in [self.pointer.hovered, hovered].into_iter().flatten() {
             self.invalidate_paint(id);
         }
-        self.hovered = hovered;
+        self.pointer.hovered = hovered;
+    }
+
+    /// The topmost layer at `point` that [`covers`](Self::covers) what lies
+    /// under it, or the root. A wheel turned there scrolls inside it or
+    /// nothing.
+    pub(super) fn layer_at(&self, point: Point) -> NodeId {
+        // Without a node that covers there is nothing to find over the root.
+        if self.census.popup_count + self.census.popover_count + self.census.layer_count == 0 {
+            return self.root;
+        }
+        let popovers = self.popovers();
+        let panels = self.popup_panels();
+        let prune = self.can_prune_at();
+        panels
+            .iter()
+            .rev()
+            .chain(popovers.iter().rev())
+            .chain(core::iter::once(&self.root))
+            .find_map(|top| self.last_at(*top, point, prune, &mut |_, node| self.covers(node)))
+            .unwrap_or(self.root)
+    }
+
+    /// The node on top at `point` that `wanted` accepts: one in the layer
+    /// there, or else one around that layer. Nothing under a layer is found.
+    pub(super) fn node_at(&self, point: Point, wanted: impl Fn(&Node) -> bool) -> Option<NodeId> {
+        let layer = self.layer_at(point);
+        self.last_at(layer, point, self.can_prune_at(), &mut |_, node| {
+            wanted(node)
+        })
+        .or_else(|| {
+            self.path_to(layer).into_iter().rev().find(|id| {
+                let node = &self.nodes[id];
+                node.clip.contains(point) && wanted(node)
+            })
+        })
     }
 
     /// The innermost container under the pointer that can still move sideways.
     pub(super) fn scroll_x_at_pointer(&mut self, delta: f32) -> bool {
-        let Some(pointer) = self.pointer else {
+        let Some(pointer) = self.pointer.position else {
             return false;
         };
         let mut order = Vec::new();
-        self.order(self.root, &mut order);
+        self.order(self.layer_at(pointer), &mut order);
         order.into_iter().rev().any(|id| {
             let node = &self.nodes[&id];
             matches!(
@@ -119,21 +165,14 @@ impl Context {
     }
 
     pub(super) fn scroll_at_pointer(&mut self, delta: f32) -> bool {
-        let Some(pointer) = self.pointer else {
+        let Some(pointer) = self.pointer.position else {
             return false;
         };
-        if let Some(panel) = self
-            .popup_panels()
-            .into_iter()
-            .rev()
-            .find(|panel| self.nodes[panel].clip.contains(pointer))
-        {
-            return self.set_scroll(panel, self.nodes[&panel].scroll.offset + delta);
-        }
         // Innermost first. Trying one changes nothing unless it moves, so
         // the candidates can be found before any is tried.
         let mut candidates = Vec::new();
-        self.last_at(self.root, pointer, self.can_prune_at(), &mut |id, node| {
+        let layer = self.layer_at(pointer);
+        self.last_at(layer, pointer, self.can_prune_at(), &mut |id, node| {
             if matches!(
                 node.kind,
                 Kind::Scroll | Kind::Popup | Kind::Collection | Kind::TextArea | Kind::RichEditor
@@ -161,8 +200,8 @@ impl Context {
             let node = &self.nodes[&id];
             if matches!(node.kind, Kind::Scroll | Kind::Popup | Kind::Collection) {
                 let bounds = self.nodes[&target].bounds;
-                let top = node.bounds.y + node.style.padding.max(0.0);
-                let bottom = node.bounds.y + node.bounds.height - node.style.padding.max(0.0);
+                let top = node.bounds.y + node.style.inset();
+                let bottom = node.bounds.y + node.bounds.height - node.style.inset();
                 let delta = if bounds.y < top {
                     bounds.y - top
                 } else if bounds.y + bounds.height > bottom {
@@ -175,7 +214,7 @@ impl Context {
                 // target is wider than the view.
                 let node = &self.nodes[&id];
                 let bounds = self.nodes[&target].bounds;
-                let padding = node.style.padding.max(0.0);
+                let padding = node.style.inset();
                 let (left, right) = (
                     node.bounds.x + padding,
                     node.bounds.x + node.bounds.width - padding,
@@ -189,9 +228,11 @@ impl Context {
                     after.max(0.0)
                 };
                 changed |= self.scroll_x_by(id, sideways);
-                if self.nodes[&id].kind == Kind::Popup {
-                    break;
-                }
+            }
+            // A layer floats over what is around it: scrolling that does not
+            // bring the target any closer.
+            if self.covers(&self.nodes[&id]) {
+                break;
             }
             parent = self.nodes[&id].parent;
         }
@@ -202,10 +243,15 @@ impl Context {
     /// still move by `delta`: a wheel turned up or down over it moves it
     /// sideways.
     pub(super) fn scroll_strip_at_pointer(&mut self, delta: f32) -> bool {
-        let Some(pointer) = self.pointer else {
+        // With no tab strip in the tree there is none to find.
+        if self.census.tab_list_count == 0 {
+            return false;
+        }
+        let Some(pointer) = self.pointer.position else {
             return false;
         };
-        let strip = self.last_at(self.root, pointer, self.can_prune_at(), &mut |_, node| {
+        let layer = self.layer_at(pointer);
+        let strip = self.last_at(layer, pointer, self.can_prune_at(), &mut |_, node| {
             node.kind == Kind::TabList && node.scroll.maximum_x > 0.0
         });
         strip.is_some_and(|strip| {
@@ -233,7 +279,7 @@ impl Context {
     /// A child of the tab strip `strip`; a tab comes with its close button.
     fn strip_extent(&self, strip: NodeId, target: NodeId) -> Rect {
         let mut shown = self.nodes[&target].bounds;
-        if let Control::Tab { index, .. } = self.nodes[&target].control
+        if let Some((index, _)) = self.nodes[&target].control.tab()
             && let Some(close) = self.nodes[&strip]
                 .children_by_key
                 .get(&WidgetKey::named(format!("$close-{index}")))
@@ -245,7 +291,8 @@ impl Context {
 
     /// Scrolls the tab strip `strip` by about a tab, toward its end or its
     /// start: the nearest tab that is not whole between the scroll buttons on
-    /// that side is brought in.
+    /// that side is brought in, or a strip's width more of it when it is
+    /// wider than that.
     pub(super) fn scroll_strip_step(&mut self, strip: NodeId, toward_end: bool) -> bool {
         let node = &self.nodes[&strip];
         let (left, right) = self.strip_area(strip);
@@ -270,7 +317,19 @@ impl Context {
         } else {
             tabs.filter(cut).last()
         };
-        target.is_some_and(|tab| self.reveal_in_strip(strip, tab))
+        // Its hidden edge is brought to the button, at most a strip's width
+        // on: a tab wider than the strip is shown a part at a time, and a
+        // step always moves toward the side pressed.
+        let page = (right - left).max(STRIP_BUTTON);
+        target.is_some_and(|tab| {
+            let shown = self.strip_extent(strip, tab);
+            let sideways = if past_right {
+                (shown.x + shown.width - right).min(page)
+            } else {
+                -(left - shown.x).min(page)
+            };
+            self.scroll_x_by(strip, sideways)
+        })
     }
 
     /// Scrolls the tab strip `strip` until `target`, one of its children, is
@@ -294,9 +353,12 @@ impl Context {
         let (left, right) = self.strip_area(strip);
         let (left, right) = (left + STRIP_BUTTON, right - STRIP_BUTTON);
         let shown = self.strip_extent(strip, target);
-        // The start edge wins when the tab is wider than the strip.
+        // The start edge wins when the tab is wider than the strip: its label
+        // shows from the first character, cut at the end.
         let (before, after) = (shown.x - left, shown.x + shown.width - right);
-        let sideways = if rtl {
+        let sideways = if shown.width > right - left {
+            if rtl { after } else { before }
+        } else if rtl {
             if after > 0.0 { after } else { before.min(0.0) }
         } else if before < 0.0 {
             before

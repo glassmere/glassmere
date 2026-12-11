@@ -1,6 +1,6 @@
 //! Image files for `Ui::image_file`: decoded on a background thread, watched
 //! for changes by modification time, delivered to the context on the UI thread.
-use crate::{WakeHandle, hot::Poller};
+use crate::{hot::Poller, wakeup::WakeHandle};
 use glassmere_core::Context;
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -8,7 +8,10 @@ use std::path::PathBuf;
 pub(crate) struct ImageFiles {
     poller: Poller,
     pending: HashSet<PathBuf>,
-    #[cfg_attr(not(feature = "images"), allow(dead_code))]
+    #[cfg_attr(
+        not(feature = "images"),
+        allow(dead_code, reason = "used only with the `images` feature")
+    )]
     wake: WakeHandle,
     /// Started by the first image file.
     #[cfg(feature = "images")]
@@ -32,10 +35,10 @@ impl ImageFiles {
         if let Some(loader) = &self.loader {
             for (path, image) in loader.finished() {
                 if let Err(error) = &image {
-                    eprintln!("image not loaded: {error}");
+                    crate::report(format_args!("image not loaded: {error}"));
                 }
                 self.pending.remove(&path);
-                context.set_image_file(&path, image);
+                context.set_image_file(&path, image.map_err(|error| error.to_string()));
             }
         }
         #[cfg(not(feature = "images"))]
@@ -60,7 +63,7 @@ impl ImageFiles {
                 self.loader
                     .get_or_insert_with(|| {
                         glassmere_image::Loader::new(move || {
-                            wake.request_redraw();
+                            wake.wake();
                         })
                     })
                     .request(path.clone());

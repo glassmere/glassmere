@@ -1,31 +1,57 @@
-use super::*;
+//! The rich editor widget and its optional toolbar, over a document the
+//! application owns: the view declares what the document shows, and every
+//! edit is sent to the application as a `RichOp`.
+
 use crate::app::Handler;
+use crate::controls::{Control, ControlUpdate};
 use crate::rich_editor::{RichOp, views};
+use crate::ui::*;
 use crate::{
-    Align, BlockKind, Length, Mark, RichDocument, RichEditorOptions, RichEditorResponse, Theme,
+    Align, BlockKind, Length, Mark, RichDocument, RichEditorOptions, RichEditorResponse, Shortcut,
+    Theme,
 };
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::rc::Rc;
 
-/// The mark buttons of the toolbar.
-const MARKS: [(&str, &str, Mark); 5] = [
-    ("B", "Bold (Ctrl+B)", Mark::Bold),
-    ("I", "Italic (Ctrl+I)", Mark::Italic),
-    ("U", "Underline (Ctrl+U)", Mark::Underline),
-    ("S", "Strikethrough (Ctrl+Shift+X)", Mark::Strikethrough),
-    ("<>", "Inline code (Ctrl+E)", Mark::Code),
+/// The outer style of a code or rich editor: it fills and grows, with the
+/// padding, radius and background of `style`.
+pub(super) fn editor_node_style(style: &Style) -> Style {
+    let mut node = Style::default()
+        .width(Length::Percent(1.0))
+        .grow(1.0)
+        .shrink(1.0)
+        .padding(style.padding)
+        .radius(style.radius);
+    node.background = style.background;
+    node
+}
+
+/// The mark buttons of the toolbar: the text, the message key of the tooltip,
+/// the mark, and the key of its shortcut and whether Shift is held with it.
+const MARKS: [(&str, &str, Mark, char, bool); 5] = [
+    ("B", "glassmere-rich-bold", Mark::Bold, 'b', false),
+    ("I", "glassmere-rich-italic", Mark::Italic, 'i', false),
+    ("U", "glassmere-rich-underline", Mark::Underline, 'u', false),
+    (
+        "S",
+        "glassmere-rich-strikethrough",
+        Mark::Strikethrough,
+        'x',
+        true,
+    ),
+    ("<>", "glassmere-rich-code", Mark::Code, 'e', false),
 ];
 
-/// The block-kind buttons of the toolbar.
+/// The block-kind buttons of the toolbar, as `MARKS`.
 const BLOCKS: [(&str, &str, BlockKind); 7] = [
-    ("H1", "Heading 1", BlockKind::Heading(1)),
-    ("H2", "Heading 2", BlockKind::Heading(2)),
-    ("H3", "Heading 3", BlockKind::Heading(3)),
-    ("•", "Bulleted list", BlockKind::Bullet),
-    ("1.", "Numbered list", BlockKind::Numbered),
-    ("”", "Quote", BlockKind::Quote),
-    ("{ }", "Code block", BlockKind::Code),
+    ("H1", "glassmere-rich-heading-1", BlockKind::Heading(1)),
+    ("H2", "glassmere-rich-heading-2", BlockKind::Heading(2)),
+    ("H3", "glassmere-rich-heading-3", BlockKind::Heading(3)),
+    ("•", "glassmere-rich-bulleted-list", BlockKind::Bullet),
+    ("1.", "glassmere-rich-numbered-list", BlockKind::Numbered),
+    ("”", "glassmere-rich-quote", BlockKind::Quote),
+    ("{ }", "glassmere-rich-code-block", BlockKind::Code),
 ];
 
 fn toolbar_row() -> Style {
@@ -48,7 +74,7 @@ fn toolbar_style(theme: &Theme, active: bool) -> Style {
     style
 }
 
-impl<'a, M: 'static> Ui<'a, M> {
+impl<M: 'static> Ui<'_, M> {
     /// A WYSIWYG editor over an app-owned `RichDocument`: wrapped paragraphs,
     /// headings, lists, quotes and code blocks with bold, italic, underline,
     /// strikethrough, inline code and links. Each edit, mark or block change
@@ -99,18 +125,16 @@ impl<'a, M: 'static> Ui<'a, M> {
             16.0
         };
         let accent = self.theme().accent;
-        let mut style = Style::default()
-            .width(Length::Percent(1.0))
-            .grow(1.0)
-            .shrink(1.0)
-            .padding(options.style.padding)
-            .radius(options.style.radius);
-        style.background = options.style.background;
+        let mut style = editor_node_style(&options.style);
+        // As the text area's: two lines tall rather than none.
+        if options.style.height == Length::Auto {
+            style.min_height = Length::Px(2.0 * (font_size * 1.4 + options.style.padding));
+        }
         self.push(Element {
             style,
             enabled: self.enabled,
             control: Control::RichEditor {
-                label: options.label,
+                label: self.name_or(options.label, "glassmere-rich-editor"),
                 blocks: views(document, accent),
                 anchor: document.anchor(),
                 cursor: document.cursor(),
@@ -127,30 +151,35 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// The toolbar of [`Ui::rich_editor`]: each button sends its op.
     #[track_caller]
     fn rich_toolbar(&mut self, document: &RichDocument, on: &dyn Fn(RichOp) -> M) {
-        let theme = self.theme().clone();
+        let theme = self.context.theme();
         let marks = document.marks();
         let kind = document.block_kind();
         self.row_at("$toolbar", toolbar_row(), |ui| {
-            for (label, tip, mark) in MARKS {
+            for (label, tip, mark, key, shift) in MARKS {
+                // The primary modifier is Cmd on macOS, as the host binds it.
+                let shortcut = Shortcut {
+                    shift,
+                    ..Shortcut::primary(key)
+                };
                 ui.button_at(
                     format!("$mark-{label}"),
                     label,
                     true,
-                    toolbar_style(&theme, marks.has(mark)),
+                    toolbar_style(theme, marks.has(mark)),
                 );
                 ui.set_handler(Handler::Refocus(on(RichOp::Toggle(mark))));
-                ui.tooltip(tip);
+                ui.tooltip(ui.tr_args(tip, &[("shortcut", shortcut.describe().into())]));
             }
-            ui.label_at("$gap", "", Style::default().width(Length::Px(8.0)));
+            ui.spacer_at("$gap", Style::default().width(Length::Px(8.0)));
             for (label, tip, block) in BLOCKS {
                 ui.button_at(
                     format!("$block-{tip}"),
                     label,
                     true,
-                    toolbar_style(&theme, kind == block),
+                    toolbar_style(theme, kind == block),
                 );
                 ui.set_handler(Handler::Refocus(on(RichOp::SetBlock(block))));
-                ui.tooltip(tip);
+                ui.tooltip(ui.tr(tip));
             }
         });
     }

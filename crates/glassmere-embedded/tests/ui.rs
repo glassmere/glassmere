@@ -5,11 +5,12 @@
 //! writes the frame as `<dir>/ui.ppm`.
 mod support;
 
-use glassmere_core::{Context, Progress, Style, Ui};
+use glassmere_core::{Context, Style, Ui};
 use glassmere_embedded::{
     EmbeddedMeasurer, EmbeddedRenderer, Framebuffer, Gray8, Mono, Pixel, Rgb565, Rgb888, Xrgb8888,
 };
 use glassmere_scene::{Color, Primitive, Rect, Scene, Size};
+use glassmere_widgets::{Progress, UiWidgets};
 
 const SIZE: Size = Size::new(320.0, 240.0);
 const WIDTH: usize = 320;

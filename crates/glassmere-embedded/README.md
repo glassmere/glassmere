@@ -1,5 +1,7 @@
 # glassmere-embedded
 
+[![crates.io](https://img.shields.io/crates/v/glassmere-embedded)](https://crates.io/crates/glassmere-embedded) [![docs.rs](https://img.shields.io/docsrs/glassmere-embedded)](https://docs.rs/glassmere-embedded) ![License](https://img.shields.io/badge/license-Apache--2.0-blue)
+
 A software renderer for microcontroller displays. It paints a
 [`glassmere_scene::Scene`](https://docs.rs/glassmere-scene) into a plain pixel
 buffer (a framebuffer, a band of one, or just the part that changed) and comes
@@ -9,7 +11,7 @@ grid the renderer draws it on.
 `#![no_std]` with `alloc`; the only dependencies are `glassmere-scene` and
 `libm`, plus `glassmere-core` for `EmbeddedUi` (the default `ui` feature),
 which runs an application on the display: input in, damaged pixels out. Unsafe
-code is forbidden. CI checks the crate for `thumbv7em-none-eabihf`.
+code is forbidden. CI checks the crate for `thumbv7em-none-eabihf`. The target needs atomics with compare-and-swap, because `glassmere-scene` holds its images in an `Arc`.
 
 ```rust
 use glassmere_embedded::{EmbeddedMeasurer, EmbeddedRenderer, Framebuffer, Rgb565};
@@ -49,11 +51,11 @@ shows.
 | `Gradient` | Linear and radial, up to eight stops, interpolated in sRGB |
 | `Shadow` | Approximated from the distance to the edge, exact on straight edges; much smaller shapes than the blur come out too dark. `RenderOptions::shadows` turns them off |
 | `PushClip`, `PopClip` | Rectangles, rounded outward to whole pixels |
-| `PushLayer`, `PopLayer` | No offscreen buffer: opacity multiplies into everything inside (so overlapping parts of a faded group show through each other), a move is applied, and scale, rotation and skew are ignored |
-| `Path` | Fill (non-zero) and stroke; mitre joins up to four widths, bevel beyond, square ends |
+| `PushLayer`, `PopLayer` | No offscreen buffer: opacity multiplies into everything inside (so overlapping parts of a faded group show through each other), and a transform that is only a move is applied; one with any scale, rotation or skew is ignored whole, its move included |
+| `Path` | Fill by the fill's rule, non-zero or even-odd, and stroke, each in one flat colour: a gradient fill paints its first stop's colour. A stroke has its width, caps (butt, square, round) and joins (mitre up to its miter limit, round, bevel); dashes are not applied |
 | `Custom` | Skipped: draw into the buffer yourself afterwards |
 
-Text is left to right whatever the style says. Each character takes one cell
+Text is left to right whatever the style says, and its `align`, `line_height` and `letter_spacing` are ignored. Each character takes one cell
 of the face whose height is nearest the style's `font_size`; a weight of 600 or
 more selects the bold glyphs, and the family and italic are ignored. Lines break
 at `\n` and, for `TextWrap::Word`, at spaces. A character the font lacks is
@@ -112,8 +114,9 @@ and `EmbeddedMeasurer::new`.
 
 ## Looking at frames
 
-The integration tests paint a real UI at 320x240 in RGB565. With
-`EMBEDDED_DUMP=<dir>` set they also write each frame as a PPM file there:
+`tests/ui.rs` paints a real UI at 320x240 in RGB565, and `tests/render.rs`
+paints each primitive at 128x96 in RGB888. With `EMBEDDED_DUMP=<dir>` set they
+also write each frame as a PPM file there (`ui.ppm`, `render_<name>.ppm`):
 
 ```sh
 EMBEDDED_DUMP=/tmp/frames cargo test -p glassmere-embedded --tests

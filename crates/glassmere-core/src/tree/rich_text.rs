@@ -1,8 +1,17 @@
+//! Read-only rich text: shaping a block of styled runs, painting it, and
+//! following its links with the pointer or the keyboard. The helpers that
+//! turn a byte range of shaped text into rectangles are shared with the
+//! editors.
+
 use super::*;
 use crate::RichRun;
 use alloc::vec::Vec;
 use core::ops::Range;
 use glassmere_scene::{FontFamily, TextGeometry, TextSpan};
+
+/// Where a strikethrough runs, as a fraction of the line box's height from
+/// its top, in rich text and in the rich editor.
+pub(super) const STRIKETHROUGH_AT: f32 = 0.55;
 
 /// Retained shaping of a rich text block and its keyboard-active link.
 #[derive(Default)]
@@ -46,6 +55,23 @@ fn aligned(node: &Node, state: &RichState) -> Rect {
     content
 }
 
+/// The rectangles that fill a selection of a byte range: one for each stretch
+/// of clusters that touch. Painted one a cluster they show seams where their
+/// edges fall between pixels. Unlike `line_boxes` this keeps apart what is
+/// apart, as a selection across a change of direction is.
+pub(super) fn selection_boxes(geometry: &TextGeometry, range: Range<usize>) -> Vec<Rect> {
+    let mut rects = geometry.selection(range);
+    rects.sort_by(|a, b| a.y.total_cmp(&b.y).then(a.x.total_cmp(&b.x)));
+    rects.dedup_by(|next, joined| {
+        let touches = next.y == joined.y && next.x <= joined.x + joined.width + 0.5;
+        if touches {
+            *joined = joined.union(*next);
+        }
+        touches
+    });
+    rects
+}
+
 /// One rectangle per visual line for the clusters of a byte range.
 pub(super) fn line_boxes(geometry: &TextGeometry, range: Range<usize>) -> Vec<Rect> {
     let mut lines: Vec<Rect> = Vec::new();
@@ -61,9 +87,9 @@ pub(super) fn line_boxes(geometry: &TextGeometry, range: Range<usize>) -> Vec<Re
 impl Context {
     pub(super) fn prepare_rich_text(&mut self, ids: &[NodeId], measurer: &mut impl TextMeasurer) {
         let frame = self.frame;
-        let accent = self.theme.accent;
+        let accent = self.config.theme.accent;
         for id in ids.iter().copied() {
-            let node = self.nodes.get_mut(&id).unwrap();
+            let node = live_mut(&mut self.nodes, id);
             let Control::RichText { runs, links } = &node.control else {
                 continue;
             };
@@ -92,7 +118,7 @@ impl Context {
         else {
             return;
         };
-        let theme = &self.theme;
+        let theme = &self.config.theme;
         let content = aligned(node, state);
         let origin = Point {
             x: content.x,
@@ -119,7 +145,7 @@ impl Context {
         let mut link = 0;
         for (run, range) in ranges(runs) {
             let is_link = run.link.is_some();
-            let active = is_link && self.focused == Some(id) && link == state.active;
+            let active = is_link && self.focus.current == Some(id) && link == state.active;
             link += usize::from(is_link);
             if !(run.underline || run.strikethrough || is_link) {
                 continue;
@@ -140,7 +166,7 @@ impl Context {
                     rule(rect.y + rect.height - 3.0, if active { 2.5 } else { 1.0 });
                 }
                 if run.strikethrough {
-                    rule(rect.y + rect.height * 0.55, 1.0);
+                    rule(rect.y + rect.height * STRIKETHROUGH_AT, 1.0);
                 }
             }
         }
@@ -186,16 +212,16 @@ impl Context {
 
     pub(super) fn rich_text_event(&mut self, event: &Event) -> Option<bool> {
         match event {
-            Event::PointerUp => {
-                let id = self.captured?;
-                let point = self.pointer?;
+            Event::PointerUp { .. } => {
+                let id = self.pointer.captured?;
+                let point = self.pointer.position?;
                 let link = self.link_at(id, point)?;
                 self.follow_link(id, link);
                 // The generic release still runs and asks for the declaration.
                 None
             }
             Event::KeyDown { key, .. } => {
-                let id = self.focused?;
+                let id = self.focus.current?;
                 let node = self.nodes.get(&id)?;
                 let Control::RichText { links, .. } = node.control else {
                     return None;
@@ -226,5 +252,46 @@ impl Context {
             }
             _ => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alloc::vec;
+    use glassmere_scene::TextCluster;
+
+    /// A selection across a change of direction covers stretches that do not
+    /// touch, and they stay apart.
+    #[test]
+    fn selection_boxes_join_what_touches_and_nothing_else() {
+        let cluster = |byte: usize, x: f32| TextCluster {
+            bytes: byte..byte + 1,
+            rect: Rect {
+                x,
+                y: 0.0,
+                width: 8.0,
+                height: 10.0,
+            },
+            rtl: byte > 1,
+        };
+        // Bytes 2 and 3 run right to left: the later one is to the left.
+        let geometry = TextGeometry {
+            clusters: vec![
+                cluster(0, 0.0),
+                cluster(1, 8.0),
+                cluster(2, 24.0),
+                cluster(3, 16.0),
+            ],
+            ..TextGeometry::default()
+        };
+        let stretches = |range| -> Vec<(f32, f32)> {
+            selection_boxes(&geometry, range)
+                .iter()
+                .map(|rect| (rect.x, rect.width))
+                .collect()
+        };
+        assert_eq!(stretches(0..3), [(0.0, 16.0), (24.0, 8.0)]);
+        assert_eq!(stretches(0..4), [(0.0, 32.0)]);
     }
 }

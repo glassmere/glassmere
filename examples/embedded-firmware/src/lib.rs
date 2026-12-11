@@ -8,8 +8,9 @@ extern crate alloc;
 
 use alloc::format;
 use core::time::Duration;
-use glassmere_core::{Align, App, Button, Effects, Label, Length, Progress, Style, Ui};
+use glassmere_core::{Align, App, Button, Effects, Label, Length, Style, Ui};
 use glassmere_embedded::{EmbeddedUi, Framebuffer, Rgb565};
+use glassmere_widgets::{Progress, UiWidgets};
 
 pub const WIDTH: u32 = 320;
 pub const HEIGHT: u32 = 240;
@@ -56,7 +57,11 @@ impl App for Thermostat {
     }
 
     fn view(&self, ui: &mut Ui<'_, Message>) {
-        let degrees = |tenths: i32| format!("{}.{} °C", tenths / 10, tenths % 10);
+        let degrees = |tenths: i32| {
+            let sign = if tenths < 0 { "-" } else { "" };
+            let magnitude = tenths.unsigned_abs();
+            format!("{sign}{}.{} °C", magnitude / 10, magnitude % 10)
+        };
         let fill = Style::default().width(Length::Percent(1.0));
         ui.column(fill.clone().padding(12.0).gap(10.0), |ui| {
             ui.label(Label::new("Living room").style(Style::default().font_size(13.0)));
@@ -87,7 +92,9 @@ pub trait Board {
     /// Sends `pixels`, rows of `width`, to the panel with their first one at
     /// `x`, `y`.
     fn flush(&mut self, x: u16, y: u16, width: u16, pixels: &[Rgb565]);
-    /// Sleeps until an interrupt or until `until`, whichever is first.
+    /// Sleeps until an interrupt or until `until`, whichever is first. An
+    /// interrupt that fired since the last poll must make it return at once,
+    /// not wait for the next one.
     fn sleep(&mut self, until: Option<Duration>);
 }
 
@@ -96,13 +103,15 @@ pub fn run(mut board: impl Board) -> ! {
     let mut band = [Rgb565::default(); (WIDTH * BAND) as usize];
     let mut pressed = false;
     loop {
-        match (board.touch(), pressed) {
+        // Read once: the finger can lift or land between two reads.
+        let touched = board.touch();
+        match (touched, pressed) {
             (Some((x, y)), false) => ui.press(f32::from(x), f32::from(y)),
             (Some((x, y)), true) => ui.drag(f32::from(x), f32::from(y)),
             (None, true) => ui.release(),
             (None, false) => {}
         }
-        pressed = board.touch().is_some();
+        pressed = touched.is_some();
         if let Some(tenths) = board.temperature() {
             ui.send(Message::Measured(tenths));
         }

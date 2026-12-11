@@ -8,8 +8,11 @@ use core::fmt;
 /// Why a string of SVG path data was not read: where the trouble starts, as a
 /// byte offset into the string, and what it is.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct SvgPathError {
+    /// Where the trouble starts, as a byte offset into the path data.
     pub offset: usize,
+    /// What is wrong, in words.
     pub message: String,
 }
 
@@ -19,12 +22,13 @@ impl fmt::Display for SvgPathError {
     }
 }
 
-#[cfg(feature = "std")]
-impl std::error::Error for SvgPathError {}
+impl core::error::Error for SvgPathError {}
 
 impl Path {
     /// The point the next segment starts from: where the last one ended, or
-    /// the start of the subpath after a `close`. `None` for an empty path.
+    /// the start of the subpath after a `close`. `None` while the path has no
+    /// point, such as an empty one.
+    #[must_use]
     pub fn current_point(&self) -> Option<Point> {
         let mut start = None;
         let mut current = None;
@@ -48,8 +52,9 @@ impl Path {
     /// many degrees, `large` picks the longer of the two arcs that fit, and
     /// `sweep` the one that runs clockwise on screen (y down). Radii too small
     /// to reach `to` are scaled up until they do, and a zero radius is a
-    /// straight line. The arc is stored as cubic curves, at most a quarter
-    /// turn each. On a path with no current point it starts one at `to`.
+    /// straight line. An arc to the current point adds nothing. The arc is
+    /// stored as cubic curves, at most a quarter turn each. On a path with no
+    /// current point it starts one at `to`.
     pub fn arc_to(
         &mut self,
         radii: (f32, f32),
@@ -61,6 +66,20 @@ impl Path {
         let Some(from) = self.current_point() else {
             return self.move_to(to);
         };
+        self.arc_from(from, radii, rotation, large, sweep, to)
+    }
+
+    /// [`arc_to`](Self::arc_to) from a current point the caller already has,
+    /// which saves the walk over every segment that `current_point` makes.
+    fn arc_from(
+        &mut self,
+        from: Point,
+        radii: (f32, f32),
+        rotation: f32,
+        large: bool,
+        sweep: bool,
+        to: Point,
+    ) -> &mut Self {
         let (mut rx, mut ry) = (f64::from(radii.0.abs()), f64::from(radii.1.abs()));
         if from == to {
             return self;
@@ -141,9 +160,10 @@ impl Path {
     /// A path from SVG path data, the string of an icon's `d` attribute:
     /// `M`, `L`, `H`, `V`, `C`, `S`, `Q`, `T`, `A` and `Z`, each in capitals
     /// for absolute and in lower case for relative coordinates, with
-    /// repeated coordinates read as repeated commands and the arc flags
-    /// allowed to touch the numbers after them (`a1 1 0 011 1`). Nothing is
-    /// drawn or fetched, and no dependency is needed.
+    /// repeated coordinates read as repeated commands (after `M` and `m`, as
+    /// lines) and the arc flags allowed to touch the numbers after them
+    /// (`a1 1 0 011 1`). Data that is not path data gives an [`SvgPathError`]
+    /// that says where.
     ///
     /// ```
     /// use glassmere_scene::Path;
@@ -151,6 +171,10 @@ impl Path {
     /// let check = Path::from_svg_data("M4 12l5 5L20 6").unwrap();
     /// assert_eq!(check.bounds().width, 16.0);
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`SvgPathError`] saying where `data` stops being path data.
     pub fn from_svg_data(data: &str) -> Result<Self, SvgPathError> {
         Parser::new(data).run()
     }
@@ -409,7 +433,8 @@ impl<'a> Parser<'a> {
                 let (rx, ry, rotation) = (self.number()?, self.number()?, self.number()?);
                 let (large, sweep) = (self.flag()?, self.flag()?);
                 let to = self.point(relative)?;
-                self.path.arc_to((rx, ry), rotation, large, sweep, to);
+                self.path
+                    .arc_from(self.current, (rx, ry), rotation, large, sweep, to);
                 self.current = to;
             }
             _ => return self.error("an unknown command"),
@@ -562,5 +587,11 @@ mod tests {
         assert_eq!(bad("M0 0 z 1 1").offset, 7);
         assert!(bad("M1 1 $").to_string().contains("byte"));
         assert_eq!(Path::from_svg_data("").unwrap(), Path::new());
+    }
+
+    #[test]
+    fn the_error_is_a_core_error_without_std() {
+        let error = Path::from_svg_data("L1 1").unwrap_err();
+        assert!((&error as &dyn core::error::Error).source().is_none());
     }
 }

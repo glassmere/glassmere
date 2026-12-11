@@ -5,7 +5,9 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-readme.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/glassmere-devtools"
+readme = "README.md"
 description = "Frame and event recorder, inspector model and views for glassmere hosts; no platform dependencies."
 keywords = ["gui", "inspector", "profiling", "devtools"]
 categories = ["development-tools::debugging", "gui"]
@@ -13,6 +15,7 @@ categories = ["development-tools::debugging", "gui"]
 [dependencies]
 glassmere-core = { workspace = true, features = ["std"] }
 glassmere-scene = { workspace = true, features = ["std"] }
+glassmere-widgets = { workspace = true, features = ["std"] }
 
 [lints]
 workspace = true

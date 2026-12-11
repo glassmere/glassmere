@@ -1,12 +1,20 @@
+//! The text area's side of the tree: shaping the lines the application
+//! declares, turning pointer, key and text input into `TextOp`s for the
+//! application's document, painting the text, gutter and carets, and the
+//! text assistive technology reads. The tree keeps only view state; the
+//! document stays with the application.
+
+use super::rich_text::selection_boxes;
 use super::*;
 use crate::text_area::{AreaLine, Granularity, MarkKind, TextOp};
-use crate::{EditorCommand, Motion, TextEdit, TextMove};
+use crate::{EditorCommand, Modifiers, Motion, TextEdit, TextMove};
 use alloc::string::String;
 use alloc::string::ToString;
 use alloc::vec;
 use alloc::vec::Vec;
 use glassmere_scene::{Affinity, FontFamily, TextGeometry, TextSpan};
 
+/// One declared line as it was shaped.
 struct LineLayout {
     line: AreaLine,
     /// Byte offset where preedit text was spliced in, and its length.
@@ -33,7 +41,7 @@ pub(super) struct AreaState {
     primary: Option<(usize, usize)>,
     preedit: Option<String>,
     caret: Option<Rect>,
-    last_click: Option<(Duration, Point, u8)>,
+    last_click: Option<press_count::Press>,
     /// Escape was pressed: the next Tab moves focus instead of indenting.
     tab_escape: bool,
     /// Which neighbour the primary caret belongs to. The document only knows
@@ -47,9 +55,59 @@ pub(super) struct AreaState {
     pending: Option<(usize, usize)>,
 }
 
+impl AreaState {
+    /// Forgets the text being composed; whether there was any.
+    pub(super) fn drop_preedit(&mut self) -> bool {
+        self.preedit.take().is_some()
+    }
+
+    /// The caret of the primary cursor, in its line's own coordinates, when that
+    /// line is among the shaped ones.
+    fn primary_caret(&self, first_line: usize, primary: (usize, usize)) -> Option<Rect> {
+        let affinity = self.affinity;
+        primary
+            .0
+            .checked_sub(first_line)
+            .and_then(|index| self.layouts.get(index))
+            .map(|layout| match layout.preedit {
+                Some((_, len)) => layout.geometry.caret(primary.1 + len),
+                None => layout.geometry.caret_at(primary.1, affinity),
+            })
+    }
+
+    /// The width of the widest line, shaped or kept from the document.
+    fn widest_line_width(
+        &mut self,
+        widest: &String,
+        font_size: f32,
+        style: &TextStyle,
+        measurer: &mut impl TextMeasurer,
+    ) -> f32 {
+        // Lines are not wrapped; the widest one sets the range, with room
+        // for the caret after its last character. The widest of the whole
+        // document is shaped too, so that the range does not depend on
+        // which lines are declared; a declared line wider still counts.
+        let document_widest = match &self.widest {
+            Some((text, size, width)) if text == widest && *size == font_size => *width,
+            _ => {
+                let width = measurer.measure_styled(widest, style, None).width;
+                self.widest = Some((widest.clone(), font_size, width));
+                width
+            }
+        };
+        self.layouts
+            .iter()
+            .map(|layout| layout.geometry.size.width)
+            .fold(document_widest, f32::max)
+    }
+}
+
 /// What a declaration needs to know about the previous frame.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(feature = "std"), allow(dead_code))]
+#[cfg_attr(
+    not(feature = "std"),
+    allow(dead_code, reason = "used only with the `std` feature")
+)]
 pub(crate) struct AreaView {
     pub scroll_y: f32,
     pub viewport: f32,
@@ -66,8 +124,56 @@ fn text_style(font_size: f32, base: Option<bool>) -> TextStyle {
     }
 }
 
+/// The shaped line for `line`, with the text being composed spliced in at byte
+/// `cursor_byte` when `preedit` is given.
+fn shape_line(
+    measurer: &mut impl TextMeasurer,
+    line: &AreaLine,
+    style: &TextStyle,
+    preedit: Option<&String>,
+    cursor_byte: usize,
+) -> LineLayout {
+    let mut spans = line.spans.clone();
+    let splice = preedit.map(|text| {
+        let at = cursor_byte.min(line.text.len());
+        insert_span(&mut spans, at, text);
+        (at, text.len())
+    });
+    LineLayout {
+        geometry: measurer.geometry_rich(&spans, style, None),
+        line: AreaLine {
+            text: line.text.clone(),
+            spans,
+        },
+        preedit: splice,
+    }
+}
+
+/// Takes the layout the last frame shaped for line `number` out of `old`, which
+/// starts at line `old_first`, when `line` is the same and nothing is composed.
+fn reusable_layout(
+    old: &mut [Option<LineLayout>],
+    number: usize,
+    old_first: usize,
+    line: &AreaLine,
+    same_base: bool,
+    preedit: Option<&String>,
+) -> Option<LineLayout> {
+    number
+        .checked_sub(old_first)
+        .and_then(|slot| old.get_mut(slot))
+        .and_then(|slot| {
+            slot.take_if(|layout| {
+                same_base && layout.line == *line && layout.preedit.is_none() && preedit.is_none()
+            })
+        })
+}
+
 impl Context {
-    #[cfg_attr(not(feature = "std"), allow(dead_code))]
+    #[cfg_attr(
+        not(feature = "std"),
+        allow(dead_code, reason = "used only with the `std` feature")
+    )]
     pub(crate) fn area_view(&self, id: NodeId) -> Option<AreaView> {
         let node = self.nodes.get(&id)?;
         Some(AreaView {
@@ -94,7 +200,7 @@ impl Context {
     }
 
     pub(super) fn focused_area(&self) -> Option<NodeId> {
-        self.focused.filter(|id| {
+        self.focus.current.filter(|id| {
             self.nodes
                 .get(id)
                 .is_some_and(|node| node.kind == Kind::TextArea && node.enabled)
@@ -107,7 +213,7 @@ impl Context {
         if let Some(id) = self.focused_area().or_else(|| self.focused_rich()) {
             return Some(id);
         }
-        let mut next = self.focused;
+        let mut next = self.focus.current;
         while let Some(id) = next {
             let node = self.nodes.get(&id)?;
             if node.kind == Kind::CodeEditor {
@@ -132,7 +238,7 @@ impl Context {
         let Control::TextArea { marks, .. } = &node.control else {
             return None;
         };
-        let (line, byte) = self.area_position(id, self.pointer?)?;
+        let (line, byte) = self.area_position(id, self.pointer.position?)?;
         marks.iter().find_map(|mark| match &mark.kind {
             MarkKind::Diagnostic(_, message)
                 if mark.line == line && mark.from <= byte && byte < mark.to.max(mark.from + 1) =>
@@ -166,11 +272,13 @@ impl Context {
         Some(node.area.as_ref()?.caret?.intersect(node.clip))
     }
 
+    /// Queues an operation for the application's document, and updates the
+    /// pending affinity and cursor that depend on what was queued.
     pub(super) fn area_op(&mut self, id: NodeId, op: TextOp) {
         if let Some(area) = self.nodes.get_mut(&id).and_then(|node| node.area.as_mut()) {
             area.pending_affinity = match op {
                 // Typed text keeps the caret with the character just entered.
-                TextOp::Insert(_) => Some(Affinity::Upstream),
+                TextOp::Insert(_) | TextOp::Paste(_) => Some(Affinity::Upstream),
                 // Set by whoever resolved the position from the shaped line.
                 TextOp::Pointer { .. } => area.pending_affinity,
                 _ => None,
@@ -187,7 +295,7 @@ impl Context {
                 _ => None,
             };
         }
-        match self.updates.get_mut(&id) {
+        match self.dispatch.updates.get_mut(&id) {
             Some(ControlUpdate::TextOps(ops)) => ops.push(op),
             _ => {
                 self.queue_update(id, ControlUpdate::TextOps(vec![op]));
@@ -262,7 +370,7 @@ impl Context {
     /// right-to-left text. Other lines, several cursors and logical movement
     /// use the document's own motions.
     fn area_visual(&mut self, id: NodeId, right: bool, select: bool, word: bool) -> Option<TextOp> {
-        if self.caret_movement != crate::CaretMovement::Visual {
+        if self.config.caret_movement != crate::CaretMovement::Visual {
             return None;
         }
         let node = self.nodes.get(&id)?;
@@ -291,10 +399,10 @@ impl Context {
         let Some((byte, affinity)) = step else {
             // Leaving the line: its right end is the logical end only when LTR.
             return Some(TextOp::Move {
-                motion: if right != rtl_line {
-                    Motion::Right
-                } else {
+                motion: if right == rtl_line {
                     Motion::Left
+                } else {
+                    Motion::Right
                 },
                 select,
             });
@@ -323,117 +431,150 @@ impl Context {
 
     pub(super) fn text_area_event(&mut self, event: &Event) -> Option<bool> {
         match event {
-            Event::PointerDown | Event::PointerDownWithShift => {
-                if self.text_area_count == 0 {
-                    return None;
-                }
-                let point = self.pointer?;
-                let id = self.hit_test(point)?;
-                let node = self.nodes.get(&id)?;
-                if node.kind != Kind::TextArea || !node.enabled {
-                    return None;
-                }
-                let (line, byte, affinity) = self.area_hit(id, point)?;
-                self.set_pending_affinity(id, affinity);
-                let now = self.now;
-                let area = self.nodes.get_mut(&id)?.area.as_mut()?;
-                let count = match area.last_click {
-                    Some((at, last, count))
-                        if now.saturating_sub(at) < Duration::from_millis(400)
-                            && (last.x - point.x).abs() < 4.0
-                            && (last.y - point.y).abs() < 4.0 =>
-                    {
-                        count % 3 + 1
-                    }
-                    _ => 1,
-                };
-                area.last_click = Some((now, point, count));
-                area.tab_escape = false;
-                self.focus_control(id);
-                self.captured = Some(id);
-                self.area_op(
-                    id,
-                    TextOp::Pointer {
-                        line,
-                        byte,
-                        select: matches!(event, Event::PointerDownWithShift),
-                        granularity: match count {
-                            2 => Granularity::Word,
-                            3 => Granularity::Line,
-                            _ => Granularity::Char,
-                        },
-                        add: false,
-                    },
-                );
-                Some(true)
-            }
-            Event::PointerMoved(point) => {
-                let id = self.captured?;
+            // A caret is added where Alt and a press land on a text area; on
+            // anything else the press goes on as any other.
+            Event::PointerDown {
+                modifiers: Modifiers { alt: true, .. },
+                ..
+            } => self.area_add_cursor(self.pointer.position?),
+            Event::PointerDown { .. } => self.area_pointer_down(event.extends_selection()),
+            Event::PointerMoved {
+                position: point, ..
+            } => {
+                let id = self.pointer.captured?;
                 if self.nodes.get(&id)?.kind != Kind::TextArea {
                     return None;
                 }
-                self.pointer = Some(*point);
+                self.pointer.position = Some(*point);
                 self.area_drag(id, *point)
             }
             Event::Text(edit) => {
                 let id = self.focused_area()?;
                 Some(self.area_text(id, edit))
             }
-            Event::Editor(EditorCommand::AddCursorAt(point)) => {
-                if self.text_area_count == 0 {
-                    return None;
-                }
-                let id = self.hit_test(*point)?;
-                if self.nodes.get(&id)?.kind != Kind::TextArea {
-                    return None;
-                }
-                let (line, byte) = self.area_position(id, *point)?;
-                self.focus_control(id);
-                self.area_op(
-                    id,
-                    TextOp::Pointer {
-                        line,
-                        byte,
-                        select: false,
-                        granularity: Granularity::Char,
-                        add: true,
-                    },
-                );
-                Some(true)
-            }
+            Event::Editor(EditorCommand::AddCursorAt(point)) => self.area_add_cursor(*point),
             Event::Editor(command) => {
                 let id = self.editor_area()?;
                 if self.nodes.get(&id)?.kind != Kind::TextArea {
                     return None;
                 }
                 self.area_op(id, TextOp::Command(*command));
+                // A bar already showing does not autofocus again. Its query
+                // waits for the declaration, which may change what it holds.
+                if matches!(command, EditorCommand::Find | EditorCommand::Replace) {
+                    self.input.find_query_wanted = self.find_query(id);
+                }
                 Some(true)
             }
             // Escape in the find bar closes it; focus returns to the text.
             Event::KeyDown {
                 key: Key::Escape, ..
-            } if self.focused_area().is_none() && self.popup.is_none() => {
+            } if self.focused_area().is_none() && self.overlays.popup.is_none() => {
                 let id = self
                     .editor_area()
                     .filter(|id| self.nodes[id].kind == Kind::TextArea)?;
                 self.area_op(id, TextOp::Command(EditorCommand::CloseFind));
                 Some(true)
             }
-            Event::KeyDown { key, shift, .. } => {
+            Event::KeyDown { key, modifiers, .. } => {
                 let id = self.focused_area()?;
-                self.area_key(id, *key, *shift)
-            }
-            Event::FocusLost => {
-                if let Some(area) = self
-                    .focused_area()
-                    .and_then(|id| self.nodes.get_mut(&id))
-                    .and_then(|node| node.area.as_mut())
-                {
-                    area.preedit = None;
-                }
-                None
+                self.area_key(id, *key, modifiers.shift)
             }
             _ => None,
+        }
+    }
+
+    /// Adds a caret under `point` in the text area there, and focuses it.
+    fn area_add_cursor(&mut self, point: Point) -> Option<bool> {
+        if self.census.text_area_count == 0 {
+            return None;
+        }
+        let id = self.hit_test(point)?;
+        if self.nodes.get(&id)?.kind != Kind::TextArea {
+            return None;
+        }
+        let (line, byte) = self.area_position(id, point)?;
+        self.focus_in_place(id);
+        self.area_op(
+            id,
+            TextOp::Pointer {
+                line,
+                byte,
+                select: false,
+                granularity: Granularity::Char,
+                add: true,
+            },
+        );
+        Some(true)
+    }
+
+    /// A press in a text area: it takes focus and the pointer, and a second or
+    /// third click in the same place selects the word or the line.
+    fn area_pointer_down(&mut self, select: bool) -> Option<bool> {
+        if self.census.text_area_count == 0 {
+            return None;
+        }
+        let point = self.pointer.position?;
+        let id = self.hit_test(point)?;
+        let node = self.nodes.get(&id)?;
+        if node.kind != Kind::TextArea || !node.enabled {
+            return None;
+        }
+        let (line, byte, affinity) = self.area_hit(id, point)?;
+        self.set_pending_affinity(id, affinity);
+        let now = self.now;
+        let area = self.nodes.get_mut(&id)?.area.as_mut()?;
+        let count = press_count::next(area.last_click, now, point, Some(id));
+        area.last_click = Some(press_count::Press {
+            when: now,
+            point,
+            node: Some(id),
+            count,
+        });
+        area.tab_escape = false;
+        self.focus_in_place(id);
+        self.pointer.captured = Some(id);
+        self.area_op(
+            id,
+            TextOp::Pointer {
+                line,
+                byte,
+                select,
+                granularity: match count {
+                    2 => Granularity::Word,
+                    3 => Granularity::Line,
+                    _ => Granularity::Char,
+                },
+                add: false,
+            },
+        );
+        Some(true)
+    }
+
+    /// The query field of the find bar over `area`, while the bar shows.
+    fn find_query(&self, area: NodeId) -> Option<NodeId> {
+        ["$find", "$search", "$fields", "$query"]
+            .into_iter()
+            .try_fold(self.nodes.get(&area)?.parent?, |id, key| {
+                let key = WidgetKey::Named(key.into());
+                self.nodes.get(&id)?.children_by_key.get(&key).copied()
+            })
+    }
+
+    pub(super) fn focus_find_query(&mut self) {
+        let Some(id) = self.input.find_query_wanted.take() else {
+            return;
+        };
+        if !self.nodes.get(&id).is_some_and(Node::focusable) {
+            return;
+        }
+        self.focus_control(id);
+        if let Some(editor) = self
+            .nodes
+            .get_mut(&id)
+            .and_then(|node| node.editor.as_mut())
+        {
+            editor.apply(TextEdit::SelectAll);
         }
     }
 
@@ -450,6 +591,7 @@ impl Context {
         }
         let op = match edit {
             TextEdit::Insert(text) => TextOp::Insert(text.clone()),
+            TextEdit::Paste(text) => TextOp::Paste(text.clone()),
             TextEdit::Backspace { word } => TextOp::Backspace { word: *word },
             TextEdit::Delete { word } => TextOp::Delete { word: *word },
             TextEdit::Move {
@@ -568,8 +710,8 @@ impl Context {
     pub(super) fn prepare_text_areas(&mut self, ids: &[NodeId], measurer: &mut impl TextMeasurer) {
         for id in ids.iter().copied() {
             // Operations still queued have not reached the document.
-            let queued = self.updates.contains_key(&id);
-            let node = self.nodes.get_mut(&id).unwrap();
+            let queued = self.dispatch.updates.contains_key(&id);
+            let node = live_mut(&mut self.nodes, id);
             let Control::TextArea {
                 lines,
                 first_line,
@@ -609,33 +751,10 @@ impl Context {
                 let preedit = (number == primary.0)
                     .then_some(area.preedit.as_ref())
                     .flatten();
-                let reused = number
-                    .checked_sub(old_first)
-                    .and_then(|slot| old.get_mut(slot))
-                    .and_then(|slot| {
-                        slot.take_if(|layout| {
-                            same_base
-                                && layout.line == *line
-                                && layout.preedit.is_none()
-                                && preedit.is_none()
-                        })
-                    });
+                let reused = reusable_layout(&mut old, number, old_first, line, same_base, preedit);
                 area.layouts.push(reused.unwrap_or_else(|| {
                     changed = true;
-                    let mut spans = line.spans.clone();
-                    let splice = preedit.map(|text| {
-                        let at = primary.1.min(line.text.len());
-                        insert_span(&mut spans, at, text);
-                        (at, text.len())
-                    });
-                    LineLayout {
-                        geometry: measurer.geometry_rich(&spans, &style, None),
-                        line: AreaLine {
-                            text: line.text.clone(),
-                            spans,
-                        },
-                        preedit: splice,
-                    }
+                    shape_line(measurer, line, &style, preedit, primary.1)
                 }));
             }
             area.first_line = *first_line;
@@ -647,18 +766,10 @@ impl Context {
             if area.primary != Some(*primary) {
                 area.affinity = area.pending_affinity.take().unwrap_or_default();
             }
-            let affinity = area.affinity;
             let content = node.content_box();
             let text_width = (content.width - gutter).max(1.0);
             let mut offset_x = node.scroll.offset_x;
-            let caret = primary
-                .0
-                .checked_sub(*first_line)
-                .and_then(|index| area.layouts.get(index))
-                .map(|layout| match layout.preedit {
-                    Some((_, len)) => layout.geometry.caret(primary.1 + len),
-                    None => layout.geometry.caret_at(primary.1, affinity),
-                });
+            let caret = area.primary_caret(*first_line, *primary);
             if let Some(caret) = caret
                 && (area.primary != Some(*primary) || area.preedit.is_some())
             {
@@ -667,23 +778,7 @@ impl Context {
                     .max(caret.x - text_width + digit * 2.0)
                     .max(0.0);
             }
-            // Lines are not wrapped; the widest one sets the range, with room
-            // for the caret after its last character. The widest of the whole
-            // document is shaped too, so that the range does not depend on
-            // which lines are declared; a declared line wider still counts.
-            let document_widest = match &area.widest {
-                Some((text, size, width)) if text == widest && size == font_size => *width,
-                _ => {
-                    let width = measurer.measure_styled(widest, &style, None).width;
-                    area.widest = Some((widest.clone(), *font_size, width));
-                    width
-                }
-            };
-            let widest = area
-                .layouts
-                .iter()
-                .map(|layout| layout.geometry.size.width)
-                .fold(document_widest, f32::max);
+            let widest = area.widest_line_width(widest, *font_size, &style, measurer);
             let maximum_x = if widest > text_width {
                 widest + digit * 2.0 - text_width
             } else {
@@ -705,13 +800,14 @@ impl Context {
             node.scroll.maximum = maximum;
             node.scroll.offset = node.scroll.offset.clamp(0.0, maximum);
             node.area = Some(area);
+            self.census.editable.insert(id);
             if changed {
                 self.invalidate_paint(id);
             }
         }
     }
 
-    pub(super) fn paint_text_area(&self, id: NodeId, scene: &mut Scene) {
+    pub(super) fn paint_text_area(&self, id: NodeId, ink: Color, scene: &mut Scene) {
         let node = &self.nodes[&id];
         let (
             Control::TextArea {
@@ -729,63 +825,151 @@ impl Context {
         else {
             return;
         };
-        let theme = &self.theme;
-        let focused = self.focused == Some(id);
+        let theme = &self.config.theme;
+        // A disabled editor shows no caret, line or selection of a live one.
+        let focused = self.focus.current == Some(id) && node.enabled;
         let content = node.content_box();
-        let line_height = area.line_height;
         let text_x = content.x + area.gutter;
-        let origin_y = content.y - node.scroll.offset;
-        let row = |line: usize| origin_y + line as f32 * line_height;
-        let visible = |y: f32| y + line_height > content.y && y < content.y + content.height;
+        let view = AreaPainter {
+            area,
+            content,
+            first_line: *first_line,
+            line_height: area.line_height,
+            origin_x: text_x - node.scroll.offset_x,
+            origin_y: content.y - node.scroll.offset,
+            font_size: *font_size,
+        };
         let style = text_style(*font_size, node.text_style().base);
         scene.primitives.push(Primitive::PushClip(content));
         let caret_only = selections
             .iter()
             .all(|selection| selection.start == selection.end);
-        if focused && caret_only && visible(row(primary.0)) {
+        if focused && caret_only && view.visible(primary.0) {
             let text = theme.text;
             scene.primitives.push(Primitive::Quad {
-                rect: Rect {
-                    x: content.x,
-                    y: row(primary.0),
-                    width: content.width,
-                    height: line_height,
-                },
+                rect: view.line_rect(primary.0, content.x, content.width),
                 color: Color(text.0, text.1, text.2, 16),
                 radius: 0.0,
             });
         }
         if *line_numbers {
-            for index in 0..area.layouts.len() {
-                let line = first_line + index;
-                if !visible(row(line)) {
-                    continue;
-                }
-                let label = (line + 1).to_string();
-                let width = area.digit * label.len() as f32;
-                scene.primitives.push(Primitive::StyledText {
-                    rect: Rect {
-                        x: content.x + (area.gutter - 12.0 - width).max(0.0),
-                        y: row(line),
-                        width: width + 4.0,
-                        height: line_height,
-                    },
-                    text: label,
-                    style: style.clone(),
-                    color: if line == primary.0 && focused {
-                        theme.text
-                    } else {
-                        theme.text_muted
-                    },
-                });
-            }
+            let current = focused.then_some(primary.0);
+            let muted = if node.enabled { theme.text_muted } else { ink };
+            view.paint_line_numbers(scene, &style, theme, muted, current);
         }
-        for (line, severity) in gutter_marks {
-            if visible(row(*line)) {
+        view.paint_gutter_marks(scene, gutter_marks);
+        scene.primitives.push(Primitive::PushClip(Rect {
+            x: text_x,
+            width: (content.width - area.gutter).max(0.0),
+            ..content
+        }));
+        // Search matches and bracket marks sit under the selection and the text;
+        // they are interaction state, so a disabled editor has none. Its
+        // diagnostics describe the content and stay.
+        if node.enabled {
+            view.paint_marks(scene, marks, theme);
+            view.paint_selections(scene, selections, theme, focused);
+        }
+        view.paint_lines(scene, &style, ink, theme.text);
+        view.paint_diagnostics(scene, marks);
+        if focused {
+            view.paint_carets(scene, selections, theme.text);
+        }
+        scene.primitives.push(Primitive::PopClip);
+        scene.primitives.push(Primitive::PopClip);
+    }
+}
+
+/// Where the lines of one text area are on screen while it paints: the
+/// geometry the parts of `Context::paint_text_area` share.
+struct AreaPainter<'a> {
+    area: &'a AreaState,
+    content: Rect,
+    /// The document line of `area.layouts[0]`.
+    first_line: usize,
+    line_height: f32,
+    /// Where x = 0 of a line's text is, after the sideways scroll.
+    origin_x: f32,
+    /// Where the top of line 0 is, after the scroll.
+    origin_y: f32,
+    font_size: f32,
+}
+
+impl AreaPainter<'_> {
+    /// The top of a document line.
+    fn row(&self, line: usize) -> f32 {
+        self.origin_y + line as f32 * self.line_height
+    }
+
+    /// Whether any of a document line is inside the content box.
+    fn visible(&self, line: usize) -> bool {
+        let y = self.row(line);
+        y + self.line_height > self.content.y && y < self.content.y + self.content.height
+    }
+
+    /// The shaped layout of a document line, if it is one of those declared.
+    fn layout_of(&self, line: usize) -> Option<&LineLayout> {
+        line.checked_sub(self.first_line)
+            .and_then(|index| self.area.layouts.get(index))
+    }
+
+    /// The layout of a line that is declared and on screen.
+    fn shown(&self, line: usize) -> Option<&LineLayout> {
+        self.layout_of(line).filter(|_| self.visible(line))
+    }
+
+    /// A rectangle as tall as a line, at that line's row.
+    fn line_rect(&self, line: usize, x: f32, width: f32) -> Rect {
+        Rect {
+            x,
+            y: self.row(line),
+            width,
+            height: self.line_height,
+        }
+    }
+
+    /// Right-aligned line numbers in the gutter; `current` is drawn brighter.
+    fn paint_line_numbers(
+        &self,
+        scene: &mut Scene,
+        style: &TextStyle,
+        theme: &crate::Theme,
+        muted: Color,
+        current: Option<usize>,
+    ) {
+        let area = self.area;
+        for index in 0..area.layouts.len() {
+            let line = self.first_line + index;
+            if !self.visible(line) {
+                continue;
+            }
+            let label = (line + 1).to_string();
+            let width = area.digit * label.len() as f32;
+            scene.primitives.push(Primitive::StyledText {
+                rect: self.line_rect(
+                    line,
+                    self.content.x + (area.gutter - 12.0 - width).max(0.0),
+                    width + 4.0,
+                ),
+                text: label,
+                style: style.clone(),
+                color: if current == Some(line) {
+                    theme.text
+                } else {
+                    muted
+                },
+            });
+        }
+    }
+
+    /// A dot in the gutter for each line with a diagnostic.
+    fn paint_gutter_marks(&self, scene: &mut Scene, marks: &[(usize, crate::Severity)]) {
+        for (line, severity) in marks {
+            if self.visible(*line) {
                 scene.primitives.push(Primitive::Quad {
                     rect: Rect {
-                        x: content.x + 2.0,
-                        y: row(*line) + line_height / 2.0 - 3.0,
+                        x: self.content.x + 2.0,
+                        y: self.row(*line) + self.line_height / 2.0 - 3.0,
                         width: 6.0,
                         height: 6.0,
                     },
@@ -794,17 +978,15 @@ impl Context {
                 });
             }
         }
-        scene.primitives.push(Primitive::PushClip(Rect {
-            x: text_x,
-            width: (content.width - area.gutter).max(0.0),
-            ..content
-        }));
-        let origin_x = text_x - node.scroll.offset_x;
-        let layout_of = |line: usize| {
-            line.checked_sub(*first_line)
-                .and_then(|index| area.layouts.get(index))
-        };
-        // Search matches and bracket marks sit under the selection and the text.
+    }
+
+    /// Search matches and bracket marks, under the selection and the text.
+    fn paint_marks(
+        &self,
+        scene: &mut Scene,
+        marks: &[crate::text_area::AreaMark],
+        theme: &crate::Theme,
+    ) {
         let accent = theme.accent;
         for mark in marks {
             let color = match mark.kind {
@@ -813,28 +995,38 @@ impl Context {
                 MarkKind::Bracket => Color(theme.text.0, theme.text.1, theme.text.2, 56),
                 MarkKind::Diagnostic(..) => continue,
             };
-            let Some(layout) = layout_of(mark.line).filter(|_| visible(row(mark.line))) else {
+            let Some(layout) = self.shown(mark.line) else {
                 continue;
             };
-            for rect in layout.geometry.selection(mark.from..mark.to) {
+            for rect in selection_boxes(&layout.geometry, mark.from..mark.to) {
                 scene.primitives.push(Primitive::Quad {
-                    rect: Rect {
-                        x: origin_x + rect.x,
-                        y: row(mark.line),
-                        width: rect.width,
-                        height: line_height,
-                    },
+                    rect: self.line_rect(mark.line, self.origin_x + rect.x, rect.width),
                     color,
                     radius: 2.0,
                 });
             }
         }
+    }
+
+    /// The selected ranges, dimmed when the area does not have the focus.
+    fn paint_selections(
+        &self,
+        scene: &mut Scene,
+        selections: &[crate::text_area::AreaSelection],
+        theme: &crate::Theme,
+        focused: bool,
+    ) {
+        let color = if focused {
+            theme.highlight
+        } else {
+            theme.selection_inactive
+        };
         for selection in selections {
             if selection.start == selection.end {
                 continue;
             }
             for line in selection.start.0..=selection.end.0 {
-                let Some(layout) = layout_of(line).filter(|_| visible(row(line))) else {
+                let Some(layout) = self.shown(line) else {
                     continue;
                 };
                 let from = if line == selection.start.0 {
@@ -847,73 +1039,77 @@ impl Context {
                 } else {
                     layout.line.text.len()
                 };
-                let color = if focused {
-                    theme.highlight
-                } else {
-                    theme.selection_inactive
-                };
-                for rect in layout.geometry.selection(from..to) {
-                    scene.primitives.push(Primitive::Quad {
-                        rect: Rect {
-                            x: origin_x + rect.x,
-                            y: row(line),
-                            width: rect.width,
-                            height: line_height,
-                        },
-                        color,
-                        radius: 0.0,
-                    });
-                }
-                // A selected line break shows as a short tail after the text.
+                let mut rects = selection_boxes(&layout.geometry, from..to);
+                // A selected line break shows as a short tail after the text,
+                // part of the rectangle that reaches it.
                 if line < selection.end.0 {
+                    let end = layout.geometry.size.width;
+                    let past = end + self.font_size * 0.5;
+                    match rects.last_mut() {
+                        Some(last) if last.x + last.width >= end - 0.5 => {
+                            last.width = past - last.x;
+                        }
+                        _ => rects.push(Rect {
+                            x: end,
+                            width: past - end,
+                            ..Rect::default()
+                        }),
+                    }
+                }
+                for rect in rects {
                     scene.primitives.push(Primitive::Quad {
-                        rect: Rect {
-                            x: origin_x + layout.geometry.size.width,
-                            y: row(line),
-                            width: font_size * 0.5,
-                            height: line_height,
-                        },
+                        rect: self.line_rect(line, self.origin_x + rect.x, rect.width),
                         color,
                         radius: 0.0,
                     });
                 }
             }
         }
-        for (index, layout) in area.layouts.iter().enumerate() {
-            let line = first_line + index;
-            if !visible(row(line)) || layout.line.text.is_empty() && layout.preedit.is_none() {
+    }
+
+    /// The text of each line on screen, with the underline of text being
+    /// composed by an input method.
+    fn paint_lines(
+        &self,
+        scene: &mut Scene,
+        style: &TextStyle,
+        foreground: Color,
+        underline: Color,
+    ) {
+        for (index, layout) in self.area.layouts.iter().enumerate() {
+            let line = self.first_line + index;
+            if !self.visible(line) || layout.line.text.is_empty() && layout.preedit.is_none() {
                 continue;
             }
             scene.primitives.push(Primitive::RichText {
-                rect: Rect {
-                    x: origin_x,
-                    y: row(line),
-                    width: layout.geometry.size.width + 2.0,
-                    height: line_height,
-                },
+                rect: self.line_rect(line, self.origin_x, layout.geometry.size.width + 2.0),
                 spans: layout.line.spans.clone(),
                 style: style.clone(),
-                color: node.resolved.foreground,
+                color: foreground,
             });
             if let Some((at, len)) = layout.preedit {
                 let (from, to) = (layout.geometry.caret(at), layout.geometry.caret(at + len));
                 scene.primitives.push(Primitive::Quad {
                     rect: Rect {
-                        x: origin_x + from.x,
-                        y: row(line) + line_height - 2.0,
+                        x: self.origin_x + from.x,
+                        y: self.row(line) + self.line_height - 2.0,
                         width: (to.x - from.x).max(1.0),
                         height: 1.0,
                     },
-                    color: theme.text,
+                    color: underline,
                     radius: 0.0,
                 });
             }
         }
+    }
+
+    /// The underline of each diagnostic's range, over the text.
+    fn paint_diagnostics(&self, scene: &mut Scene, marks: &[crate::text_area::AreaMark]) {
         for mark in marks {
             let MarkKind::Diagnostic(severity, _) = &mark.kind else {
                 continue;
             };
-            let Some(layout) = layout_of(mark.line).filter(|_| visible(row(mark.line))) else {
+            let Some(layout) = self.shown(mark.line) else {
                 continue;
             };
             let (from, to) = (
@@ -922,55 +1118,56 @@ impl Context {
             );
             scene.primitives.push(Primitive::Quad {
                 rect: Rect {
-                    x: origin_x + from.x.min(to.x),
-                    y: row(mark.line) + line_height - 3.0,
-                    width: (to.x - from.x).abs().max(font_size * 0.5),
+                    x: self.origin_x + from.x.min(to.x),
+                    y: self.row(mark.line) + self.line_height - 3.0,
+                    width: (to.x - from.x).abs().max(self.font_size * 0.5),
                     height: 2.0,
                 },
                 color: severity.color(),
                 radius: 1.0,
             });
         }
-        if focused {
-            for selection in selections {
-                let Some(layout) = layout_of(selection.cursor.0) else {
-                    continue;
-                };
-                let shift = layout
-                    .preedit
-                    .filter(|_| selection.primary)
-                    .map_or(0, |(_, len)| len);
-                let affinity = if selection.primary && shift == 0 {
-                    area.affinity
-                } else {
-                    Affinity::Downstream
-                };
-                let caret = layout
+    }
+
+    /// A caret for each cursor, with the flag that shows which way text runs
+    /// where directions mix.
+    fn paint_carets(
+        &self,
+        scene: &mut Scene,
+        selections: &[crate::text_area::AreaSelection],
+        color: Color,
+    ) {
+        for selection in selections {
+            let Some(layout) = self.layout_of(selection.cursor.0) else {
+                continue;
+            };
+            let shift = layout
+                .preedit
+                .filter(|_| selection.primary)
+                .map_or(0, |(_, len)| len);
+            let affinity = if selection.primary && shift == 0 {
+                self.area.affinity
+            } else {
+                Affinity::Downstream
+            };
+            let caret = layout
+                .geometry
+                .caret_at(selection.cursor.1 + shift, affinity);
+            let rect = self.line_rect(selection.cursor.0, self.origin_x + caret.x, 2.0);
+            scene.primitives.push(Primitive::Quad {
+                rect,
+                color,
+                radius: 0.0,
+            });
+            super::control_paint::caret_flag(
+                scene,
+                rect,
+                layout
                     .geometry
-                    .caret_at(selection.cursor.1 + shift, affinity);
-                let rect = Rect {
-                    x: origin_x + caret.x,
-                    y: row(selection.cursor.0),
-                    width: 2.0,
-                    height: line_height,
-                };
-                scene.primitives.push(Primitive::Quad {
-                    rect,
-                    color: theme.text,
-                    radius: 0.0,
-                });
-                super::control_paint::caret_flag(
-                    scene,
-                    rect,
-                    layout
-                        .geometry
-                        .mixed_direction(selection.cursor.1 + shift, affinity),
-                    theme.text,
-                );
-            }
+                    .mixed_direction(selection.cursor.1 + shift, affinity),
+                color,
+            );
         }
-        scene.primitives.push(Primitive::PopClip);
-        scene.primitives.push(Primitive::PopClip);
     }
 }
 

@@ -1,10 +1,14 @@
 //! Grids, lists and trees send `GridMsg`s through `Harness::app`, and the
 //! application applies them in `update`.
+#![expect(
+    clippy::let_underscore_must_use,
+    reason = "a rejected edit leaves the model as it was, which is what the test app wants"
+)]
 
 use glassmere_core::{
-    Action, App, CellEditor, CellValue, Effects, Event, FILTER_DELAY, GridColumn, GridModel,
-    GridMsg, GridState, ItemId, Key, ListModel, ListState, SortDirection, TreeItem, TreeModel, Ui,
-    VirtualListOptions,
+    Action, App, CellEditor, CellValue, CoreError, Effects, Event, FILTER_DELAY, GridColumn,
+    GridModel, GridMsg, GridState, ItemId, Key, ListModel, ListState, Modifiers, SortDirection,
+    TreeItem, TreeModel, Ui, VirtualListOptions,
 };
 use glassmere_scene::{Point, Size};
 use glassmere_testing::Harness;
@@ -97,14 +101,16 @@ impl GridModel for Rows {
     fn value(&self, row: usize, column: usize) -> CellValue {
         CellValue::Text(self.cell(row, column))
     }
-    fn set_cell(&mut self, row: usize, column: usize, value: CellValue) -> Result<(), String> {
+    fn set_cell(&mut self, row: usize, column: usize, value: CellValue) -> Result<(), CoreError> {
         match (column, value) {
-            (1, CellValue::Text(text)) if text == "bad" => Err("not a quantity".into()),
+            (1, CellValue::Text(text)) if text == "bad" => {
+                Err(CoreError::Cell("not a quantity".into()))
+            }
             (1, CellValue::Text(text)) => {
                 self.data[self.shown[row]].1 = text;
                 Ok(())
             }
-            _ => Err("read-only".into()),
+            _ => Err(CoreError::Cell("read-only".into())),
         }
     }
     fn filter(&mut self, filters: &[(usize, &str)]) -> bool {
@@ -178,7 +184,7 @@ impl App for Table {
                 &self.state,
                 VirtualListOptions::default(),
                 Msg::Grid,
-            )
+            );
         });
     }
 }
@@ -335,7 +341,7 @@ fn selected(harness: &Harness<Table>) -> Option<ItemId> {
 fn key(harness: &mut Harness<Table>, key: Key) {
     harness.event(Event::KeyDown {
         key,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
 }
@@ -598,7 +604,7 @@ impl App for Outline {
                 &self.state,
                 VirtualListOptions::default(),
                 Msg::Grid,
-            )
+            );
         });
     }
 }
@@ -608,6 +614,7 @@ fn outline() -> Harness<Outline> {
         id: ItemId(id),
         parent: parent.map(ItemId),
         label: label.into(),
+        ..TreeItem::default()
     };
     Harness::app(
         Size::new(640.0, 480.0),
@@ -635,9 +642,9 @@ fn clicking_a_disclosure_sends_select_and_expand() {
         x: bounds.x + 4.0,
         y: bounds.y + bounds.height / 2.0,
     };
-    harness.event(Event::PointerMoved(at));
-    harness.event(Event::PointerDown);
-    harness.event(Event::PointerUp);
+    harness.event(Event::pointer_moved(at));
+    harness.event(Event::pointer_down());
+    harness.event(Event::pointer_up());
     harness.run();
 
     assert_eq!(

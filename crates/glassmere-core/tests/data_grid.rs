@@ -3,7 +3,7 @@ mod support;
 use glassmere_core::app::Action as Message;
 use glassmere_core::{
     Action, Event, GridColumn, GridColumns, GridModel, GridMsg, GridState, ItemId, Key, ListModel,
-    NodeId, Role, SortDirection, Ui, VirtualListOptions,
+    Modifiers, NodeId, Role, SortDirection, Ui, VirtualListOptions,
 };
 use glassmere_scene::{Point, Size};
 use support::{Driven, act};
@@ -95,7 +95,7 @@ fn grid_view(state: &Grid, ui: &mut Ui<'_, Message<Grid>>) {
             &state.grid,
             VirtualListOptions::default(),
             grid_msg,
-        )
+        );
     });
     ui.button("after");
 }
@@ -189,18 +189,18 @@ impl App {
     }
 
     fn drag(&mut self, from: Point, to: Point) {
-        self.driven.context.event(Event::PointerMoved(from));
-        self.driven.context.event(Event::PointerDown);
+        self.driven.context.event(Event::pointer_moved(from));
+        self.driven.context.event(Event::pointer_down());
         // In steps, as a hand would: drags start after a threshold.
         for step in 1..=4 {
             let t = step as f32 / 4.0;
-            self.driven.context.event(Event::PointerMoved(Point {
+            self.driven.context.event(Event::pointer_moved(Point {
                 x: from.x + (to.x - from.x) * t,
                 y: from.y + (to.y - from.y) * t,
             }));
             self.frame();
         }
-        self.driven.context.event(Event::PointerUp);
+        self.driven.context.event(Event::pointer_up());
         self.frame();
         self.frame();
     }
@@ -211,7 +211,7 @@ impl App {
         self.driven.context.action(button, Action::Focus);
         self.driven.context.event(Event::KeyDown {
             key: Key::ContextMenu,
-            shift: false,
+            modifiers: Modifiers::default(),
             repeat: false,
         });
         self.frame();
@@ -347,9 +347,9 @@ fn dragging_a_header_onto_another_moves_the_column_and_a_click_still_sorts() {
     // A press and release without movement is still a click on the sort button.
     let button = app.sort_button(1);
     let at = app.centre(button);
-    app.driven.context.event(Event::PointerMoved(at));
-    app.driven.context.event(Event::PointerDown);
-    app.driven.context.event(Event::PointerUp);
+    app.driven.context.event(Event::pointer_moved(at));
+    app.driven.context.event(Event::pointer_down());
+    app.driven.context.event(Event::pointer_up());
     assert!(app.driven.context.node(button).is_some());
     app.frame();
     assert_eq!(
@@ -388,7 +388,7 @@ fn every_column_operation_is_in_the_header_menu_for_the_keyboard() {
     app.driven.context.action(button, Action::Focus);
     app.driven.context.event(Event::KeyDown {
         key: Key::ContextMenu,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     app.frame();
@@ -421,7 +421,7 @@ fn the_header_stays_one_tab_stop_per_column() {
     for _ in 0..6 {
         app.driven.context.event(Event::KeyDown {
             key: Key::Tab,
-            shift: false,
+            modifiers: Modifiers::default(),
             repeat: false,
         });
         app.frame();

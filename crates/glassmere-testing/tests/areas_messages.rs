@@ -3,7 +3,7 @@
 use glassmere_core::{
     App, AppDriver, Context, CustomWidget, DragOutcome, DragPayload, DragSourceBuilder, DropKind,
     DropTargetBuilder, Effects, Event, EventArea, GestureBuilder, GestureResponse, Length,
-    MonospaceMeasurer, Style, TouchPhase, Ui, UiEvent, WidgetBuilder,
+    Modifiers, MonospaceMeasurer, PointerButton, Style, TouchPhase, Ui, UiEvent, WidgetBuilder,
 };
 use glassmere_scene::{Point, Size};
 use glassmere_testing::Harness;
@@ -69,14 +69,14 @@ impl App for Areas {
                 sized(200.0, 200.0),
                 GestureBuilder::new().on_gesture(Msg::Gesture),
                 |_| {},
-            )
+            );
         });
         ui.keyed("bin", |ui| {
             ui.drop_target(
                 sized(120.0, 40.0),
                 DropTargetBuilder::new("Bin", DropKind::Text).on_drop(Msg::Dropped),
                 |_| {},
-            )
+            );
         });
         ui.keyed("source", |ui| {
             ui.drag_source(
@@ -84,7 +84,7 @@ impl App for Areas {
                 DragSourceBuilder::new("Card", DragPayload::Text("card".into()))
                     .on_drag_end(Msg::Ended),
                 |ui| ui.label("Card"),
-            )
+            );
         });
     }
 }
@@ -99,27 +99,15 @@ fn harness() -> Harness<Areas> {
     )
 }
 
-fn centre(harness: &Harness<Areas>, path: &[&str]) -> Point {
-    let bounds = harness
-        .context()
-        .node(harness.find(path))
-        .expect("a declared node")
-        .bounds;
-    Point {
-        x: bounds.x + bounds.width / 2.0,
-        y: bounds.y + bounds.height / 2.0,
-    }
-}
-
 #[test]
 fn a_custom_widgets_pointer_events_arrive_as_messages_in_its_own_coordinates() {
     let mut harness = harness();
     harness.run();
     let pad = harness.find(&["pad"]);
-    let bounds = harness.context().node(pad).unwrap().bounds;
+    let bounds = harness.bounds(pad);
     let stats = harness.click(pad);
     assert!(stats.declared, "a message declares the view");
-    let at = centre(&harness, &["pad"]);
+    let at = harness.center(harness.find(&["pad"]));
     let local = Point {
         x: at.x - bounds.x,
         y: at.y - bounds.y,
@@ -129,13 +117,13 @@ fn a_custom_widgets_pointer_events_arrive_as_messages_in_its_own_coordinates() {
     assert!(
         pointer
             .iter()
-            .any(|event| matches!(event, UiEvent::PointerDown(p) if *p == local)),
+            .any(|event| matches!(event, UiEvent::PointerDown { position: p, .. } if *p == local)),
         "a press at the centre, in the widget's own coordinates: {pointer:?}"
     );
     assert!(
         pointer
             .iter()
-            .any(|event| matches!(event, UiEvent::PointerUp(p) if *p == local)),
+            .any(|event| matches!(event, UiEvent::PointerUp { position: p, .. } if *p == local)),
         "{pointer:?}"
     );
 }
@@ -155,7 +143,7 @@ fn a_disabled_custom_widget_sends_nothing() {
 fn a_gesture_area_sends_its_gesture_as_a_message() {
     let mut harness = harness();
     harness.run();
-    let start = centre(&harness, &["canvas"]);
+    let start = harness.center(harness.find(&["canvas"]));
     let touch = |harness: &mut Harness<Areas>, phase, position| {
         harness.event(Event::Touch {
             id: 1,
@@ -197,7 +185,7 @@ fn a_gesture_area_sends_its_gesture_as_a_message() {
 fn a_drop_on_a_target_sends_the_payload() {
     let mut harness = harness();
     harness.run();
-    let position = centre(&harness, &["bin"]);
+    let position = harness.center(harness.find(&["bin"]));
     let accepted = harness.event(Event::DropAt {
         position,
         payload: DragPayload::Text("hello".into()),
@@ -221,10 +209,10 @@ fn a_drag_that_leaves_the_window_sends_how_it_ended() {
     let size = ROOT;
     driver.frame(&mut app, &mut context, size, &mut MonospaceMeasurer);
     let start = centre_of(&context, &["source"]);
-    context.event(Event::PointerMoved(start));
-    context.event(Event::PointerDown);
+    context.event(Event::pointer_moved(start));
+    context.event(Event::pointer_down());
     // The pointer leaves the window; the host takes the drag over.
-    context.event(Event::PointerMoved(Point { x: -40.0, y: 20.0 }));
+    context.event(Event::pointer_moved(Point { x: -40.0, y: 20.0 }));
     assert!(context.export_drag().is_some());
     driver.frame(&mut app, &mut context, size, &mut MonospaceMeasurer);
     context.finish_exported_drag(DragOutcome::Dropped);
@@ -254,7 +242,7 @@ fn a_batch_of_many_events_declares_the_view_once() {
     };
     // Three moves and nothing else, one batch: the widget hears all three.
     for step in 0..3 {
-        harness.event(Event::PointerMoved(Point {
+        harness.event(Event::pointer_moved(Point {
             x: inside.x + step as f32,
             y: inside.y,
         }));
@@ -270,4 +258,39 @@ fn a_batch_of_many_events_declares_the_view_once() {
     assert_eq!(stats.messages, 0);
     assert!(!stats.declared);
     assert_eq!(harness.state().views.get(), views + 1);
+}
+
+#[test]
+fn a_click_with_a_button_and_modifiers_arrives_as_a_message_with_both() {
+    let mut harness = harness();
+    harness.run();
+    let pad = harness.find(&["pad"]);
+    let shift = Modifiers {
+        shift: true,
+        ..Modifiers::default()
+    };
+    harness.click_with(pad, PointerButton::Middle, shift);
+    let pointer = &harness.state().pointer;
+    assert!(
+        pointer.iter().any(|event| matches!(
+            event,
+            UiEvent::PointerDown {
+                button: PointerButton::Middle,
+                modifiers: Modifiers { shift: true, .. },
+                ..
+            }
+        )),
+        "{pointer:?}"
+    );
+    // The move before the click carries them too.
+    assert!(
+        pointer.iter().any(|event| matches!(
+            event,
+            UiEvent::PointerMoved {
+                modifiers: Modifiers { shift: true, .. },
+                ..
+            }
+        )),
+        "{pointer:?}"
+    );
 }

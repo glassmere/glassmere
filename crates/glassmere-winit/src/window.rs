@@ -1,0 +1,537 @@
+//! One window's surface and the renderer the windows share: making them for
+//! a graphics backend or for the CPU renderer, resizing, and presenting a
+//! frame. `Application` decides what a frame holds; this puts it on screen.
+
+use crate::{
+    Result, RunError, diagnostics,
+    graphics::{self, GraphicsOptions, LossLadder, Recovery},
+    startup::startup_stage,
+    wakeup::WakeHandle,
+};
+use glassmere_render_cpu::CpuRenderer;
+use glassmere_render_wgpu::{RenderFrame, Renderer};
+use glassmere_scene::{Color, Scene};
+use std::{
+    cell::RefCell,
+    num::NonZeroU32,
+    rc::Rc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant},
+};
+use winit::{
+    event_loop::ActiveEventLoop,
+    window::{Window, WindowId},
+};
+
+pub(crate) struct WindowState {
+    pub(crate) surfaces: Surfaces,
+    pub(crate) renderer: Rc<RefCell<SharedRenderer>>,
+    pub(crate) pending_scene: bool,
+    pub(crate) accessibility: Option<accesskit_winit::Adapter>,
+    pub(crate) window: Arc<Window>,
+    pub(crate) ime_target: Option<glassmere_core::NodeId>,
+    pub(crate) ime_enabled: bool,
+    /// `Context::zoom`, as the host last applied it.
+    pub(crate) zoom: f64,
+    /// The system's text size the host last applied, 1.0 when it is not
+    /// followed.
+    pub(crate) text_scale: f64,
+    /// How far this window has got in recovering from a lost GPU.
+    pub(crate) gpu_loss: LossLadder,
+}
+
+impl WindowState {
+    /// Physical pixels per logical pixel of the view: the system's scale for
+    /// the screen the window is on, times the zoom and the system's text
+    /// size. Everything the view lays
+    /// out, and every position it is given, goes through this; the window's
+    /// own size and place as the system keeps them do not.
+    pub(crate) fn scale(&self) -> f64 {
+        self.window.scale_factor() * self.zoom * self.text_scale
+    }
+}
+
+/// The display's software presentation, shared by its windows.
+type CpuContext = Rc<softbuffer::Context<winit::event_loop::OwnedDisplayHandle>>;
+type CpuSurface = softbuffer::Surface<winit::event_loop::OwnedDisplayHandle, Arc<Window>>;
+
+/// How a window's pixels reach the screen.
+pub(crate) enum Surfaces {
+    Gpu {
+        instance: wgpu::Instance,
+        adapter: wgpu::Adapter,
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        surface: wgpu::Surface<'static>,
+        config: wgpu::SurfaceConfiguration,
+        /// Raised by the device when it is lost; shared by the windows that
+        /// share the device.
+        lost: Arc<AtomicBool>,
+    },
+    Cpu {
+        context: CpuContext,
+        surface: CpuSurface,
+        /// What the surface was last sized to; zero asks for a resize.
+        size: [u32; 2],
+    },
+}
+
+pub(crate) struct SharedRenderer {
+    pub(crate) renderer: Painter,
+    pub(crate) window: Option<WindowId>,
+    pub(crate) gpu: GpuRouting,
+}
+
+/// The renderer the windows of one display share.
+/// Boxed: both are a few kilobytes, and this lives behind an `Rc` anyway.
+pub(crate) enum Painter {
+    Gpu(Box<Renderer>),
+    Cpu(Box<CpuRenderer>),
+}
+
+impl Painter {
+    /// Both renderers lay text out with the system they will draw it with.
+    pub(crate) fn text_system(&mut self) -> &mut glassmere_render_wgpu::TextSystem {
+        match self {
+            Self::Gpu(renderer) => renderer.text_system(),
+            Self::Cpu(renderer) => renderer.text_system(),
+        }
+    }
+}
+
+/// What a presentation leaves for the caller to do.
+pub(crate) enum Presented {
+    Drawn(Duration),
+    /// Nothing was shown; a redraw was asked for where one is needed.
+    Skipped,
+    /// The surface was busy: come back shortly.
+    Retry,
+    /// The device or the surface is gone: the window's graphics are to be made
+    /// again.
+    GpuLost,
+}
+
+/// What to paint, and what the renderer needs to know about it.
+pub(crate) struct Frame<'a> {
+    pub(crate) scene: &'a Scene,
+    pub(crate) clear: Color,
+    /// The scene differs from the one the renderer prepared.
+    pub(crate) changed: bool,
+    /// What changed since this renderer's last frame, in logical pixels.
+    /// Empty means everything, which is what a renderer that has nothing to
+    /// keep needs anyway.
+    pub(crate) damage: &'a [glassmere_scene::Rect],
+    /// The window's first frame, for the startup diagnostics.
+    pub(crate) first: bool,
+}
+
+/// GPU times come back a few frames late and the renderer is shared, so the
+/// time of a frame may complete while another window is drawing. This
+/// remembers who drew which frame and holds a result until its window asks.
+#[derive(Default)]
+pub(crate) struct GpuRouting {
+    /// Renderer frame, the window that drew it and that window's frame number.
+    pub(crate) drawn: std::collections::VecDeque<(u64, WindowId, u64)>,
+    /// The renderer frame whose profile was routed last.
+    pub(crate) routed: Option<u64>,
+    pub(crate) arrived: std::collections::HashMap<WindowId, GpuTimes>,
+}
+
+/// A window's frame number, its GPU time and the passes it was made of.
+type GpuTimes = (u64, Duration, Vec<(String, Duration)>);
+
+impl WindowState {
+    pub(crate) async fn new(
+        window: Arc<Window>,
+        event_loop: &ActiveEventLoop,
+        options: &GraphicsOptions,
+        wake: &WakeHandle,
+    ) -> Result<Self> {
+        let renderer = std::env::var("GLASSMERE_RENDERER").ok();
+        if options.wants_cpu(renderer.as_deref()) {
+            return Self::cpu(window, Self::display(event_loop)?, None);
+        }
+        // Initializing every compiled backend loads unused driver stacks and
+        // enumerates their adapters. Try one backend, dropping failed attempts
+        // before opening the next. WGPU_BACKEND restricts the candidate set.
+        let environment = std::env::var("WGPU_BACKEND").ok();
+        let candidates = options.candidates(
+            wgpu::Instance::enabled_backend_features(),
+            environment.as_deref(),
+        );
+        match graphics::first_available(candidates, |backend| {
+            Self::with_backend(window.clone(), event_loop, backend, options, wake)
+        })
+        .await
+        {
+            Ok(state) => Ok(state),
+            // Painting without an adapter is slower, and it is how the
+            // application runs at all on a machine whose drivers cannot.
+            Err(error) => {
+                crate::report(format_args!(
+                    "glassmere: {error}. Falling back to the CPU renderer."
+                ));
+                Self::cpu(window, Self::display(event_loop)?, None)
+            }
+        }
+    }
+
+    fn display(event_loop: &ActiveEventLoop) -> Result<CpuContext> {
+        softbuffer::Context::new(event_loop.owned_display_handle())
+            .map(Rc::new)
+            .map_err(|error| RunError::Graphics(format!("no software presentation: {error}")))
+    }
+
+    /// A window painted by `CpuRenderer`, sharing the renderer of the windows
+    /// that are already open when there are any.
+    pub(crate) fn cpu(
+        window: Arc<Window>,
+        context: CpuContext,
+        renderer: Option<Rc<RefCell<SharedRenderer>>>,
+    ) -> Result<Self> {
+        let surface = softbuffer::Surface::new(&context, window.clone())
+            .map_err(|error| RunError::Graphics(format!("no software presentation: {error}")))?;
+        Ok(Self {
+            surfaces: Surfaces::Cpu {
+                context,
+                surface,
+                size: [0; 2],
+            },
+            renderer: renderer.unwrap_or_else(|| {
+                Rc::new(RefCell::new(SharedRenderer {
+                    renderer: Painter::Cpu(Box::new(CpuRenderer::new())),
+                    window: None,
+                    gpu: GpuRouting::default(),
+                }))
+            }),
+            pending_scene: true,
+            accessibility: None,
+            window,
+            ime_target: None,
+            ime_enabled: false,
+            zoom: 1.0,
+            text_scale: 1.0,
+            gpu_loss: LossLadder::default(),
+        })
+    }
+
+    async fn with_backend(
+        window: Arc<Window>,
+        event_loop: &ActiveEventLoop,
+        backend: wgpu::Backends,
+        options: &GraphicsOptions,
+        wake: &WakeHandle,
+    ) -> Result<Self> {
+        let mut descriptor = wgpu::InstanceDescriptor::new_with_display_handle(Box::new(
+            event_loop.owned_display_handle(),
+        ));
+        descriptor.backends = backend;
+        let instance = wgpu::Instance::new(descriptor);
+        startup_stage("gpu_instance");
+        diagnostics::checkpoint("gpu_instance", None);
+        let surface = instance
+            .create_surface(window.clone())
+            .map_err(RunError::gpu)?;
+        startup_stage("surface_created");
+        diagnostics::checkpoint("surface_created", None);
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions {
+                compatible_surface: Some(&surface),
+                power_preference: options.power_preference.preference(),
+                ..Default::default()
+            })
+            .await
+            .map_err(RunError::gpu)?;
+        #[cfg(feature = "diagnostics")]
+        #[expect(
+            clippy::print_stderr,
+            reason = "diagnostics output, read by hand when measuring"
+        )]
+        {
+            eprintln!("GPU_ADAPTER {:?}", adapter.get_info());
+        }
+        startup_stage("adapter_detected");
+        diagnostics::checkpoint("adapter_detected", None);
+        let (device, queue) = adapter
+            .request_device(&wgpu::DeviceDescriptor {
+                label: Some("glassmere device"),
+                // Lets the inspector time render passes on the GPU's own
+                // clock where the adapter can; nothing is measured until an
+                // inspector is open.
+                required_features: adapter.features() & wgpu::Features::TIMESTAMP_QUERY,
+                memory_hints: options.memory_policy.hints(),
+                required_limits: options.limits(&adapter.limits()),
+                ..Default::default()
+            })
+            .await
+            .map_err(RunError::gpu)?;
+        startup_stage("gpu_device");
+        diagnostics::checkpoint("gpu_device", Some(&device));
+        // Every window is woken: those that share this device are lost with
+        // it, and an idle one would show a dead frame until its next event.
+        let lost = graphics::watch(&device, {
+            let wake = wake.clone();
+            move || {
+                wake.wake();
+            }
+        });
+        let size = window.inner_size();
+        let [width, height] = graphics::surface_extent(
+            [size.width, size.height],
+            device.limits().max_texture_dimension_2d,
+        );
+        let mut config = surface
+            .get_default_config(&adapter, width, height)
+            .ok_or_else(|| RunError::Graphics("No compatible surface configuration".into()))?;
+        let capabilities = surface.get_capabilities(&adapter);
+        config.format = capabilities
+            .formats
+            .into_iter()
+            .find(wgpu::TextureFormat::is_srgb)
+            .ok_or_else(|| RunError::Graphics("No sRGB surface format".into()))?;
+        config.present_mode = options.present_mode.among(&capabilities.present_modes);
+        config.desired_maximum_frame_latency = options.maximum_frame_latency.max(1);
+        surface.configure(&device, &config);
+        startup_stage("presentation_buffers");
+        diagnostics::checkpoint("presentation_buffers", Some(&device));
+        let renderer = Renderer::new(&device, &queue, config.format);
+        startup_stage("renderer_and_fonts");
+        diagnostics::checkpoint("renderer_and_fonts", Some(&device));
+        Ok(Self {
+            surfaces: Surfaces::Gpu {
+                instance,
+                adapter,
+                device,
+                queue,
+                surface,
+                config,
+                lost,
+            },
+            renderer: Rc::new(RefCell::new(SharedRenderer {
+                renderer: Painter::Gpu(Box::new(renderer)),
+                window: None,
+                gpu: GpuRouting::default(),
+            })),
+            pending_scene: true,
+            accessibility: None,
+            window,
+            ime_target: None,
+            ime_enabled: false,
+            zoom: 1.0,
+            text_scale: 1.0,
+            gpu_loss: LossLadder::default(),
+        })
+    }
+
+    pub(crate) fn resize(&mut self) {
+        let size = self.window.inner_size();
+        if size.width == 0 || size.height == 0 {
+            return;
+        }
+        match &mut self.surfaces {
+            Surfaces::Gpu {
+                device,
+                surface,
+                config,
+                ..
+            } => {
+                [config.width, config.height] = graphics::surface_extent(
+                    [size.width, size.height],
+                    device.limits().max_texture_dimension_2d,
+                );
+                surface.configure(device, config);
+            }
+            // A software surface is sized by the frame that is about to use it.
+            Surfaces::Cpu { size, .. } => *size = [0; 2],
+        }
+    }
+
+    /// The graphics device, for the startup and memory diagnostics.
+    pub(crate) fn device(&self) -> Option<&wgpu::Device> {
+        match &self.surfaces {
+            Surfaces::Gpu { device, .. } => Some(device),
+            Surfaces::Cpu { .. } => None,
+        }
+    }
+
+    pub(crate) fn adapter_name(&self) -> String {
+        match &self.surfaces {
+            Surfaces::Gpu { adapter, .. } => {
+                let info = adapter.get_info();
+                format!("{} ({:?})", info.name, info.backend)
+            }
+            Surfaces::Cpu { .. } => "CPU renderer, no graphics adapter".to_owned(),
+        }
+    }
+
+    /// Whether the device has been lost, or has run out of memory.
+    pub(crate) fn gpu_lost(&self) -> bool {
+        matches!(&self.surfaces, Surfaces::Gpu { lost, .. } if lost.load(Ordering::Acquire))
+    }
+
+    /// Makes this window's graphics again after `present_gpu` found them lost:
+    /// a new instance, device, surface and renderer for this window alone,
+    /// since the others that shared the old device find out for themselves.
+    /// Where that fails, or this is the second loss since a frame was shown,
+    /// the window gets the CPU renderer, as at start. The caller gives the new
+    /// renderer what the application registered with the old.
+    pub(crate) fn recover(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        options: &GraphicsOptions,
+        wake: &WakeHandle,
+    ) -> Result<()> {
+        // A window takes one swapchain at a time: let the lost surface go, for
+        // one that was never configured, before a new one is made.
+        if let Surfaces::Gpu {
+            instance, surface, ..
+        } = &mut self.surfaces
+            && let Ok(blank) = instance.create_surface(self.window.clone())
+        {
+            *surface = blank;
+        }
+        let fresh = match self.gpu_loss.lost() {
+            Recovery::Recreate => {
+                crate::report(format_args!(
+                    "glassmere: the graphics were lost. Making new ones for the window."
+                ));
+                pollster::block_on(Self::new(self.window.clone(), event_loop, options, wake))?
+            }
+            Recovery::Cpu => {
+                crate::report(format_args!(
+                    "glassmere: the graphics were lost again. Falling back to the CPU renderer."
+                ));
+                Self::cpu(self.window.clone(), Self::display(event_loop)?, None)?
+            }
+        };
+        self.surfaces = fresh.surfaces;
+        self.renderer = fresh.renderer;
+        Ok(())
+    }
+
+    pub(crate) fn present_gpu(
+        &mut self,
+        renderer: &mut Renderer,
+        frame: Frame<'_>,
+    ) -> Result<Presented> {
+        if self.gpu_lost() {
+            return Ok(Presented::GpuLost);
+        }
+        let Surfaces::Gpu {
+            device,
+            queue,
+            surface,
+            ..
+        } = &self.surfaces
+        else {
+            return Ok(Presented::Skipped);
+        };
+        // Cheap handle clones, so that a lost surface can be replaced below.
+        let (device, queue) = (device.clone(), queue.clone());
+        let (texture, suboptimal) = match surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(texture) => (texture, false),
+            wgpu::CurrentSurfaceTexture::Suboptimal(texture) => (texture, true),
+            wgpu::CurrentSurfaceTexture::Occluded => return Ok(Presented::Skipped),
+            wgpu::CurrentSurfaceTexture::Timeout => return Ok(Presented::Retry),
+            wgpu::CurrentSurfaceTexture::Outdated => {
+                // Reconfiguring answers it, unless it keeps coming back.
+                if self.gpu_loss.outdated() {
+                    return Ok(Presented::GpuLost);
+                }
+                self.resize();
+                self.window.request_redraw();
+                return Ok(Presented::Skipped);
+            }
+            // The surface or the device is gone, or the configuration was
+            // refused: only new graphics help.
+            wgpu::CurrentSurfaceTexture::Lost | wgpu::CurrentSurfaceTexture::Validation => {
+                return Ok(Presented::GpuLost);
+            }
+        };
+        let target = texture
+            .texture
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        // What the surface holds, which is the window's size unless that is
+        // past what the device can make.
+        let size = [texture.texture.width(), texture.texture.height()];
+        let scale = self.scale() as f32;
+        let started = Instant::now();
+        {
+            let _render_span = tracing::trace_span!("glassmere.render").entered();
+            let mut input = RenderFrame::new(
+                &device,
+                &queue,
+                &target,
+                size,
+                scale,
+                frame.scene,
+                frame.clear,
+            );
+            input.scene_changed = frame.changed;
+            input.damage = frame.damage;
+            renderer.render_cached(input)?;
+        }
+        if frame.first {
+            diagnostics::checkpoint("first_render", Some(&device));
+        }
+        self.window.pre_present_notify();
+        queue.present(texture);
+        let render = started.elapsed();
+        if frame.first {
+            diagnostics::checkpoint("first_present", Some(&device));
+        }
+        if suboptimal {
+            self.resize();
+        }
+        if !self.gpu_lost() {
+            self.gpu_loss.presented();
+        }
+        Ok(Presented::Drawn(render))
+    }
+
+    pub(crate) fn present_cpu(
+        &mut self,
+        renderer: &mut CpuRenderer,
+        frame: Frame<'_>,
+    ) -> Result<Presented> {
+        let physical = self.window.inner_size();
+        let scale = self.scale() as f32;
+        let (Some(width), Some(height)) = (
+            NonZeroU32::new(physical.width),
+            NonZeroU32::new(physical.height),
+        ) else {
+            return Ok(Presented::Skipped);
+        };
+        let Surfaces::Cpu { surface, size, .. } = &mut self.surfaces else {
+            return Ok(Presented::Skipped);
+        };
+        let started = Instant::now();
+        if *size != [physical.width, physical.height] {
+            surface.resize(width, height).map_err(|error| {
+                RunError::Graphics(format!("software surface not resized: {error}"))
+            })?;
+            *size = [physical.width, physical.height];
+        }
+        let pixels = renderer.render_damaged(
+            [physical.width, physical.height],
+            scale,
+            frame.scene,
+            frame.clear,
+            frame.damage,
+        );
+        let mut buffer = surface
+            .buffer_mut()
+            .map_err(|error| RunError::Graphics(format!("no software buffer: {error}")))?;
+        for (out, pixel) in buffer.iter_mut().zip(pixels.as_chunks::<4>().0) {
+            *out = u32::from(pixel[0]) << 16 | u32::from(pixel[1]) << 8 | u32::from(pixel[2]);
+        }
+        self.window.pre_present_notify();
+        buffer.present().map_err(|error| {
+            RunError::Graphics(format!("software frame not presented: {error}"))
+        })?;
+        Ok(Presented::Drawn(started.elapsed()))
+    }
+}

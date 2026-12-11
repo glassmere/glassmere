@@ -1,48 +1,63 @@
 //! What a batch allocates, counted per thread by a global allocator of its
 //! own, so the tests of this binary do not count each other.
-#![allow(unsafe_code)]
 use glassmere_core::app::{Action as Change, bind};
 use glassmere_core::{
-    Action, App, AppDriver, Block, BlockKind, Button, Context, Effects, Event, FrameStats, Label,
-    Length, MonospaceMeasurer, NodeId, RichDocument, RichEditorOptions, RichOp, RichPosition, Role,
-    Shadow, Style, TextEdit, Transition, Ui,
+    Action, App, AppDriver, Block, BlockKind, Button, Context, Effects, Event, FontFamily,
+    FrameStats, Label, Length, MonospaceMeasurer, NodeId, RichDocument, RichEditorOptions, RichOp,
+    RichPosition, Role, Shadow, Style, TextEdit, Theme, Transition, Ui,
 };
 use glassmere_scene::{Color, Point, Size};
-use std::alloc::{GlobalAlloc, Layout, System};
-use std::cell::Cell;
+use glassmere_widgets::UiWidgets;
 use std::time::Duration;
 
-struct Counting;
+/// The only unsafe code of the crate, which denies it everywhere else.
+mod counting {
+    #![allow(unsafe_code, reason = "a counting global allocator is an unsafe impl")]
+    use std::alloc::{GlobalAlloc, Layout, System};
+    use std::cell::Cell;
 
-thread_local! {
-    static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
+    pub struct Counting;
+
+    thread_local! {
+        static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    // SAFETY: every call is forwarded to `System`; counting touches only a
+    // thread-local `Cell`, which does not allocate.
+    unsafe impl GlobalAlloc for Counting {
+        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the counter may be gone while a thread ends"
+            )]
+            let _ = ALLOCATIONS.try_with(|count| count.set(count.get() + 1));
+            // SAFETY: the caller's contract is the one `System` needs.
+            unsafe { System.alloc(layout) }
+        }
+        unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+            // SAFETY: as above.
+            unsafe { System.dealloc(ptr, layout) }
+        }
+        unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the counter may be gone while a thread ends"
+            )]
+            let _ = ALLOCATIONS.try_with(|count| count.set(count.get() + 1));
+            // SAFETY: as above.
+            unsafe { System.realloc(ptr, layout, new_size) }
+        }
+    }
+
+    pub fn allocations() -> usize {
+        ALLOCATIONS.with(Cell::get)
+    }
 }
 
-// SAFETY: every call is forwarded to `System`; counting touches only a
-// thread-local `Cell`, which does not allocate.
-unsafe impl GlobalAlloc for Counting {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        let _ = ALLOCATIONS.try_with(|count| count.set(count.get() + 1));
-        // SAFETY: the caller's contract is the one `System` needs.
-        unsafe { System.alloc(layout) }
-    }
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        // SAFETY: as above.
-        unsafe { System.dealloc(ptr, layout) }
-    }
-    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        let _ = ALLOCATIONS.try_with(|count| count.set(count.get() + 1));
-        // SAFETY: as above.
-        unsafe { System.realloc(ptr, layout, new_size) }
-    }
-}
+use counting::allocations;
 
 #[global_allocator]
-static GLOBAL: Counting = Counting;
-
-fn allocations() -> usize {
-    ALLOCATIONS.with(Cell::get)
-}
+static GLOBAL: counting::Counting = counting::Counting;
 
 #[derive(Clone)]
 enum Msg {
@@ -357,6 +372,28 @@ impl App for Leaves {
     }
 }
 
+/// `count` keyed labels, each styled with `family`.
+struct Typeset {
+    count: usize,
+    family: FontFamily,
+}
+
+impl App for Typeset {
+    type Message = Msg;
+
+    fn update(&mut self, _: Msg, _: &mut Effects<'_, Msg>) {}
+
+    fn view(&self, ui: &mut Ui<'_, Msg>) {
+        for index in 0..self.count {
+            ui.keyed(format!("leaf{index}"), |ui| {
+                ui.label(
+                    Label::new("leaf").style(Style::default().font_family(self.family.clone())),
+                );
+            });
+        }
+    }
+}
+
 /// A scroll container, keyed "list", of `count` keyed rows, each a label and a
 /// button, so that every row has children.
 struct Scrolling {
@@ -512,10 +549,10 @@ fn hover_cost<A: App>(app: A) -> usize {
     let first = middle(&running, "0");
     let second = middle(&running, "1");
     running.allocated_by(|running| {
-        running.context.event(Event::PointerMoved(first));
+        running.context.event(Event::pointer_moved(first));
     });
     running.allocated_by(|running| {
-        running.context.event(Event::PointerMoved(second));
+        running.context.event(Event::pointer_moved(second));
     })
 }
 
@@ -531,7 +568,7 @@ fn repaint_of(key: &str, focus: bool) -> usize {
     }
     let bounds = running.context.node(button).unwrap().bounds;
     running.allocated_by(|running| {
-        running.context.event(Event::PointerMoved(Point {
+        running.context.event(Event::pointer_moved(Point {
             x: bounds.x + bounds.width / 2.0,
             y: bounds.y + bounds.height / 2.0,
         }));
@@ -577,11 +614,31 @@ fn an_idle_batch_with_a_text_input_allocates_nothing() {
     assert_eq!(allocated, 0, "an idle batch allocated");
 }
 
+fn idle_rich_editor_cost(blocks: usize) -> usize {
+    let blocks = (0..blocks)
+        .map(|n| Block::new(BlockKind::Paragraph, &format!("paragraph {n}")))
+        .collect();
+    let mut running = Running::new(Notes {
+        document: RichDocument::from_blocks(blocks),
+    });
+    running.allocated_by(|_| {})
+}
+
+// A frame that changed nothing does not copy the blocks of a rich editor.
+#[test]
+fn an_idle_batch_with_a_rich_editor_allocates_the_same_at_20_and_200_blocks() {
+    let (small, large) = (idle_rich_editor_cost(20), idle_rich_editor_cost(200));
+    assert!(
+        large <= small + 8,
+        "an idle batch over 20 blocks allocated {small} times and over 200 blocks {large}"
+    );
+}
+
 #[test]
 fn a_pointer_over_an_unobserved_button_does_not_declare() {
     let mut running = Running::new(Counter::new(20, true));
     let bounds = running.context.node(running.button()).unwrap().bounds;
-    running.context.event(Event::PointerMoved(Point {
+    running.context.event(Event::pointer_moved(Point {
         x: bounds.x + bounds.width / 2.0,
         y: bounds.y + bounds.height / 2.0,
     }));
@@ -673,14 +730,17 @@ fn a_repaint_leaves_the_check_boxes_alone_and_allocates_the_same_at_20_and_200_o
 
 // A node's primitives are held in one vector with room for eight. A plain
 // button draws four: a clip, its fill, its text and the pop. One with a shadow
-// and the focus draws six: the shadow too, and two quads for its ring and fill.
-// None of those allocates, so painting either button again costs the same as
-// long as the vector holds what is drawn.
+// and the focus draws six: the shadow too, and the ring, a stroked path. The
+// primitives themselves do not allocate, so painting either button again costs
+// the same as long as the vector holds what is drawn, except for the ring: a
+// path owns its segments, and painting a focused node again measures two
+// allocations for it.
 #[test]
 fn a_repaint_allocates_the_same_for_a_node_of_four_primitives_and_one_of_six() {
     let (plain, raised) = (repaint_of("0", false), repaint_of("1", true));
     assert_eq!(
-        raised, plain,
+        raised,
+        plain + 2,
         "painting a button of six primitives allocated {raised} times, one of four {plain}"
     );
 }
@@ -793,6 +853,38 @@ fn a_sweep_that_cancels_compositions_does_not_copy_field_texts() {
     }
 }
 
+/// What a declaration of `count` labels allocates when the theme's font and
+/// the style of each label name `family`.
+fn typeset_cost(count: usize, family: FontFamily) -> usize {
+    let mut running = Running::new(Typeset {
+        count,
+        family: family.clone(),
+    });
+    running.context.set_theme(Theme {
+        font_family: family,
+        ..running.context.theme().clone()
+    });
+    running.frame();
+    running.allocated_by(|running| running.driver.invalidate())
+}
+
+// A named family is shared, not copied: the theme's and a style's are
+// inherited and resolved for every element, which costs a reference count. The
+// declaration keeps the name of each family it met once, whatever the count.
+#[test]
+fn a_named_font_family_costs_no_allocation_per_declared_element() {
+    let extra = |count| {
+        typeset_cost(count, FontFamily::Named("Inter".into())) as isize
+            - typeset_cost(count, FontFamily::Serif) as isize
+    };
+    let (small, large) = (extra(20), extra(200));
+    assert_eq!(
+        large, small,
+        "a named family allocated {small} times more than a generic one in a declaration of 20 \
+         labels and {large} in one of 200"
+    );
+}
+
 /// What a declaration of `count` rows allocates.
 fn rows_cost(count: usize, wide: bool) -> usize {
     Running::new(Rows { count, wide }).allocated_by(|running| running.driver.invalidate())
@@ -863,14 +955,11 @@ fn notch_cost(count: usize) -> usize {
         .node(running.context.find(&["list"]).unwrap())
         .unwrap()
         .bounds;
-    running.context.event(Event::PointerMoved(Point {
+    running.context.event(Event::pointer_moved(Point {
         x: bounds.x + bounds.width / 2.0,
         y: bounds.y + bounds.height / 2.0,
     }));
-    let notch = Event::Scroll {
-        delta_x: 0.0,
-        delta_y: 120.0,
-    };
+    let notch = Event::scroll(0.0, 120.0);
     running.context.event(notch.clone());
     running.frame();
     let before = allocations();

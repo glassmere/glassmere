@@ -1,24 +1,45 @@
 //! Animation vocabulary: easing, transitions, visual transforms, enter/exit
 //! effects and keyframes. The retained engine lives in `tree::animation_state`.
+// Needed where `core` lacks the method (the MSRV); unused where `core` has it.
 #[cfg(not(feature = "std"))]
+#[allow(
+    unused_imports,
+    reason = "newer compilers have these float methods in `core`; older ones, down to the MSRV, need the trait"
+)]
 use crate::float::FloatExt as _;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::time::Duration;
 use glassmere_scene::{Affine, Color, Point, Rect};
 
+/// A timing curve that turns linear progress through a duration into eased
+/// progress. [`Easing::apply`] evaluates it.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub enum Easing {
+    /// Constant speed: eased progress equals linear progress.
     Linear,
+    /// Starts slowly and speeds up. The same curve as
+    /// `CubicBezier(0.42, 0.0, 1.0, 1.0)`.
     EaseIn,
+    /// Starts quickly and slows down towards the end. The same curve as
+    /// `CubicBezier(0.0, 0.0, 0.58, 1.0)`. This is the default of
+    /// [`Transition::new`].
     EaseOut,
+    /// Slow at both ends, fast in the middle. The same curve as
+    /// `CubicBezier(0.42, 0.0, 0.58, 1.0)`.
     EaseInOut,
-    /// CSS `cubic-bezier(x1, y1, x2, y2)`; x values are clamped to 0..=1.
+    /// A cubic Bezier curve from (0, 0) to (1, 1) with the control points
+    /// `(x1, y1)` and `(x2, y2)`, given in the order `x1, y1, x2, y2`. The x
+    /// values are clamped to 0..=1; the y values are not, so a curve can go
+    /// outside 0..=1.
     CubicBezier(f32, f32, f32, f32),
 }
 
 impl Easing {
-    /// Maps linear progress in 0..=1 to eased progress.
+    /// Maps linear progress in 0..=1 to eased progress. A `t` outside 0..=1 is
+    /// clamped to it first.
+    #[must_use]
     pub fn apply(self, t: f32) -> f32 {
         let t = t.clamp(0.0, 1.0);
         let (x1, y1, x2, y2) = match self {
@@ -48,9 +69,17 @@ impl Easing {
 
 /// How a property change is animated.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[must_use]
 pub struct Transition {
+    /// How long the change takes once it starts, not counting `delay`. With a
+    /// zero duration the new value appears all at once, when the delay has
+    /// passed.
     pub duration: Duration,
+    /// The timing curve applied to the progress through `duration`.
     pub easing: Easing,
+    /// How long to wait after the change before the animation starts, showing
+    /// the old value meanwhile; this holds for a zero `duration` too, which
+    /// then switches to the new value when the delay has passed.
     pub delay: Duration,
 }
 
@@ -63,10 +92,13 @@ impl Transition {
             delay: Duration::ZERO,
         }
     }
+    /// Replaces the timing curve (the default from [`Transition::new`] is
+    /// [`Easing::EaseOut`]).
     pub fn easing(mut self, easing: Easing) -> Self {
         self.easing = easing;
         self
     }
+    /// Sets the delay before the transition starts, in milliseconds.
     pub fn delay(mut self, milliseconds: u64) -> Self {
         self.delay = Duration::from_millis(milliseconds);
         self
@@ -74,9 +106,12 @@ impl Transition {
 
     /// Eased progress at `elapsed` since the start, and whether it finished.
     pub(crate) fn progress(&self, elapsed: Duration) -> (f32, bool) {
-        let active = elapsed.saturating_sub(self.delay);
-        if self.duration.is_zero() || active >= self.duration {
-            return (1.0, elapsed >= self.delay);
+        if elapsed < self.delay {
+            return (0.0, false);
+        }
+        let active = elapsed - self.delay;
+        if active >= self.duration {
+            return (1.0, true);
         }
         let linear = active.as_secs_f32() / self.duration.as_secs_f32();
         (self.easing.apply(linear), false)
@@ -87,7 +122,11 @@ impl Transition {
 /// accessibility keep using layout bounds.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Transform {
+    /// Offset `(x, y)` added to the node's painted position, in logical pixels.
+    /// Positive `x` moves right and positive `y` moves down.
     pub translate: (f32, f32),
+    /// Scale factors `(x, y)` about the node's center. `(1.0, 1.0)` leaves the
+    /// size unchanged.
     pub scale: (f32, f32),
     /// Clockwise degrees.
     pub rotate: f32,
@@ -100,24 +139,34 @@ impl Default for Transform {
 }
 
 impl Transform {
+    /// No translation, a scale of 1 and no rotation. This is the [`Default`]
+    /// value.
     pub const IDENTITY: Self = Self {
         translate: (0.0, 0.0),
         scale: (1.0, 1.0),
         rotate: 0.0,
     };
 
+    /// A transform that only moves the node by `x` and `y` logical pixels.
+    #[must_use]
     pub fn translate(x: f32, y: f32) -> Self {
         Self {
             translate: (x, y),
             ..Self::IDENTITY
         }
     }
+    /// A transform that scales the node by `factor` on both axes about its
+    /// center.
+    #[must_use]
     pub fn scale(factor: f32) -> Self {
         Self {
             scale: (factor, factor),
             ..Self::IDENTITY
         }
     }
+    /// A transform that rotates the node by `degrees` clockwise about its
+    /// center.
+    #[must_use]
     pub fn rotate(degrees: f32) -> Self {
         Self {
             rotate: degrees,
@@ -125,6 +174,8 @@ impl Transform {
         }
     }
 
+    /// Whether this equals [`Transform::IDENTITY`].
+    #[must_use]
     pub fn is_identity(&self) -> bool {
         *self == Self::IDENTITY
     }
@@ -172,12 +223,24 @@ impl Transform {
 /// it disappears (`Style::exit`), relative to its resting look.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Effect {
+    /// Opacity factor the node has at the start of an enter effect or at the
+    /// end of an exit effect. It multiplies the node's resting opacity, so
+    /// `0.0` is fully transparent.
     pub opacity: f32,
+    /// Transform the node has at the start of an enter effect or at the end of
+    /// an exit effect, applied on top of its resting transform. For an enter
+    /// effect the two combine field by field: offsets and rotations add,
+    /// scales multiply.
     pub transform: Transform,
+    /// Duration, easing and delay of the move between this state and the
+    /// resting look.
     pub transition: Transition,
 }
 
 impl Effect {
+    /// Fades from or to fully transparent over `milliseconds`, with no
+    /// movement.
+    #[must_use]
     pub fn fade(milliseconds: u64) -> Self {
         Self {
             opacity: 0.0,
@@ -186,6 +249,7 @@ impl Effect {
         }
     }
     /// Fades while moving from (or to) an offset.
+    #[must_use]
     pub fn slide(x: f32, y: f32, milliseconds: u64) -> Self {
         Self {
             transform: Transform::translate(x, y),
@@ -193,6 +257,7 @@ impl Effect {
         }
     }
     /// Fades while scaling from (or to) `factor`.
+    #[must_use]
     pub fn zoom(factor: f32, milliseconds: u64) -> Self {
         Self {
             transform: Transform::scale(factor),
@@ -201,63 +266,104 @@ impl Effect {
     }
 }
 
-/// One stop of a keyframe animation. Unset properties are not overridden.
+/// One stop of a keyframe animation. A property that no stop sets is not
+/// overridden. A stop that leaves a property `None` does not pull it back to
+/// the node's own value: between that stop and a neighbouring stop that sets it,
+/// the neighbour's value is held.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[must_use]
 pub struct Keyframe {
-    /// Position in 0..=1.
+    /// Position in 0..=1 within an iteration, after the animation's easing.
     pub at: f32,
+    /// Opacity factor at this stop; it multiplies the node's own opacity.
     pub opacity: Option<f32>,
+    /// Transform at this stop, combined with the node's own transform: offsets
+    /// and rotations add, scales multiply.
     pub transform: Option<Transform>,
+    /// Background color at this stop. It replaces the node's own background,
+    /// and is blended channel by channel with the colors of the neighbouring
+    /// stops.
     pub background: Option<Color>,
+    /// Foreground (text and icon) color at this stop. It replaces the node's
+    /// own foreground, and is blended like the background.
     pub foreground: Option<Color>,
 }
 
 impl Keyframe {
+    /// A stop at position `at` (the `at` field) that sets nothing yet; set
+    /// properties with the other builder methods.
     pub fn at(at: f32) -> Self {
         Self {
             at,
             ..Self::default()
         }
     }
+    /// Sets the opacity at this stop.
     pub fn opacity(mut self, opacity: f32) -> Self {
         self.opacity = Some(opacity);
         self
     }
+    /// Sets the transform at this stop.
     pub fn transform(mut self, transform: Transform) -> Self {
         self.transform = Some(transform);
         self
     }
+    /// Sets the background color at this stop.
     pub fn background(mut self, color: Color) -> Self {
         self.background = Some(color);
         self
     }
+    /// Sets the foreground color at this stop.
     pub fn foreground(mut self, color: Color) -> Self {
         self.foreground = Some(color);
         self
     }
 }
 
+/// How many times a keyframe [`Animation`] plays.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Repeat {
+    /// Plays one iteration, then holds the last keyframe.
     Once,
+    /// Plays the given number of iterations, then holds where the last one
+    /// ended: the last keyframe, or the first one when
+    /// [`Animation::alternate`] is set and the count is even. A count of zero
+    /// plays once.
     Count(u32),
+    /// Plays without end. While the node is painted the window keeps
+    /// redrawing, unless reduced motion is set.
     Forever,
 }
 
 /// A keyframe animation that starts when the node appears (or when the
-/// animation value changes) and holds its last keyframe when it ends.
-/// `Repeat::Forever` keeps the window redrawing while the node is painted.
+/// animation value changes) and, when it ends, holds where its last iteration
+/// ended (see [`Repeat`]). `Repeat::Forever` keeps the window redrawing while
+/// the node is painted, unless reduced motion is set.
 #[derive(Clone, Debug, PartialEq)]
+#[must_use]
 pub struct Animation {
+    /// The stops of the animation, sorted by position. [`Animation::new`] sorts
+    /// them; a value built by hand must be sorted too.
     pub keyframes: Vec<Keyframe>,
+    /// Length of one iteration. A zero duration shows the last keyframe at
+    /// once.
     pub duration: Duration,
+    /// Timing curve applied to the progress within each iteration, before the
+    /// keyframes are looked up. [`Animation::new`] starts with
+    /// [`Easing::Linear`].
     pub easing: Easing,
+    /// How many iterations to play. [`Animation::new`] starts with
+    /// [`Repeat::Once`].
     pub repeat: Repeat,
     /// Play every second iteration backwards.
     pub alternate: bool,
 }
 
 impl Animation {
+    /// An animation through `keyframes` whose iteration lasts `milliseconds`.
+    /// The keyframes are sorted by position; the easing is linear and it plays
+    /// once, without alternating.
     pub fn new(keyframes: Vec<Keyframe>, milliseconds: u64) -> Self {
         let mut keyframes = keyframes;
         keyframes.sort_by(|a, b| a.at.total_cmp(&b.at));
@@ -269,14 +375,17 @@ impl Animation {
             alternate: false,
         }
     }
+    /// Sets the timing curve applied within each iteration.
     pub fn easing(mut self, easing: Easing) -> Self {
         self.easing = easing;
         self
     }
+    /// Sets how many iterations are played.
     pub fn repeat(mut self, repeat: Repeat) -> Self {
         self.repeat = repeat;
         self
     }
+    /// Sets whether every second iteration plays backwards.
     pub fn alternate(mut self, alternate: bool) -> Self {
         self.alternate = alternate;
         self
@@ -314,22 +423,24 @@ impl Animation {
         if self.duration.is_zero() {
             return (*last, false);
         }
-        let cycles = elapsed.as_secs_f32() / self.duration.as_secs_f32();
+        // In f64: an f32 holds no fraction of a cycle after a few days of a
+        // short one, and the animation would step instead of move.
+        let cycles = elapsed.as_secs_f64() / self.duration.as_secs_f64();
         let limit = match self.repeat {
             Repeat::Once => Some(1.0),
-            Repeat::Count(count) => Some(count.max(1) as f32),
+            Repeat::Count(count) => Some(f64::from(count.max(1))),
             Repeat::Forever => None,
         };
         let running = limit.is_none_or(|limit| cycles < limit);
         let cycles = limit.map_or(cycles, |limit| cycles.min(limit));
-        let mut iteration = cycles.floor();
-        let mut local = cycles - iteration;
+        let mut iteration = cycles as u64;
+        let mut local = (cycles - iteration as f64) as f32;
         if !running {
             // Hold the end of the final iteration.
-            iteration = (cycles - 1.0).max(0.0).floor();
+            iteration = (cycles - 1.0).max(0.0) as u64;
             local = 1.0;
         }
-        if self.alternate && (iteration as u64) % 2 == 1 {
+        if self.alternate && iteration % 2 == 1 {
             local = 1.0 - local;
         }
         (self.at(self.easing.apply(local)), running)
@@ -370,7 +481,12 @@ pub(crate) fn lerp(from: f32, to: f32, t: f32) -> f32 {
     from + (to - from) * t
 }
 
-pub(crate) fn lerp_color(from: Color, to: Color, t: f32) -> Color {
+#[expect(
+    missing_docs,
+    reason = "named only by the widgets crate, through `kernel`"
+)]
+#[must_use]
+pub fn lerp_color(from: Color, to: Color, t: f32) -> Color {
     let channel = |a: u8, b: u8| {
         lerp(f32::from(a), f32::from(b), t)
             .round()

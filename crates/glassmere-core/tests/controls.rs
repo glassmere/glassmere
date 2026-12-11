@@ -3,10 +3,11 @@ mod support;
 use glassmere_core::Label;
 use glassmere_core::app::Action as Msg;
 use glassmere_core::{
-    Action, Context, Event, FontFamily, Key, Length, MenuItem, MonospaceMeasurer, Style, TextEdit,
-    TextInput, TextMove, TextWrap, Ui,
+    Action, Command, Context, Event, FontFamily, Key, Length, Menu, MenuEntry, MenuItem, Modifiers,
+    MonospaceMeasurer, Style, TextEdit, TextInput, TextMove, TextWrap, Ui,
 };
 use glassmere_scene::{Point, Primitive, Size};
+use glassmere_widgets::UiWidgets;
 use support::{Driven, act, on};
 
 const ROOT: Size = Size::new(500.0, 500.0);
@@ -14,7 +15,7 @@ const ROOT: Size = Size::new(500.0, 500.0);
 fn key(context: &mut Context, key: Key) {
     context.event(Event::KeyDown {
         key,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
 }
@@ -82,6 +83,21 @@ fn input_binding_selection_graphemes_undo_and_submit_are_delivered_once() {
 }
 
 #[test]
+fn pasted_text_replaces_the_selection_of_a_text_input_as_typed_text_does() {
+    let mut app = input("abc");
+    let id = app.context.find(&["input"]).unwrap();
+    app.context.action(id, Action::Focus);
+    app.context.event(Event::Text(TextEdit::SelectAll));
+    let pasted = "one\ntwo".to_owned();
+    app.context.event(Event::Text(TextEdit::Paste(pasted)));
+    app.frame();
+    assert_eq!(app.state().value, "one two");
+    app.context.event(Event::Text(TextEdit::Undo));
+    app.frame();
+    assert_eq!(app.state().value, "abc");
+}
+
+#[test]
 fn ime_preedit_is_uncommitted_cancels_on_disable_and_external_edits_reset_history() {
     let mut app = input("initial");
     let id = app.context.find(&["input"]).unwrap();
@@ -134,11 +150,11 @@ fn ime_preedit_is_uncommitted_cancels_on_disable_and_external_edits_reset_histor
 fn pointer_selection_uses_shaped_grapheme_boundaries_and_horizontal_reveal() {
     let mut app = input("a👩‍💻bc");
     app.context
-        .event(Event::PointerMoved(Point { x: 11.0, y: 18.0 }));
-    app.context.event(Event::PointerDown);
+        .event(Event::pointer_moved(Point { x: 11.0, y: 18.0 }));
+    app.context.event(Event::pointer_down());
     app.context
-        .event(Event::PointerMoved(Point { x: 30.0, y: 18.0 }));
-    app.context.event(Event::PointerUp);
+        .event(Event::pointer_moved(Point { x: 30.0, y: 18.0 }));
+    app.context.event(Event::pointer_up());
     assert_eq!(app.context.selected_text(), Some("a👩‍💻"));
     app.context.event(Event::Text(TextEdit::Move {
         direction: TextMove::End,
@@ -196,7 +212,7 @@ fn choices_view(state: &Choices, ui: &mut Ui<'_, Msg<Choices>>) {
                     on(|s: &mut Choices, i: usize| s.selected = i),
                 )
             });
-        })
+        });
     });
 }
 
@@ -228,6 +244,38 @@ fn checkbox_radio_keyboard_and_disabled_scope_share_one_activation_path() {
     app.context.action(two, Action::Activate);
     app.frame();
     assert_eq!(app.state().selected, 2);
+}
+
+#[test]
+fn a_slider_in_a_narrower_box_is_no_wider_than_it_and_keeps_its_thumb_inside() {
+    let mut context = Context::new();
+    context.run(ROOT, &mut MonospaceMeasurer, |ui| {
+        ui.keyed("narrow", |ui| {
+            ui.column(Style::default().width(Length::Px(220.0)), |ui| {
+                ui.keyed("one", |ui| {
+                    ui.slider("Volume", 100.0, 0.0..=100.0, 1.0, |_| ());
+                });
+                ui.keyed("two", |ui| {
+                    ui.range_slider("Price", 0.0..=100.0, 0.0..=100.0, 1.0, |_| ());
+                });
+            });
+        });
+    });
+    let bounds = |path: &[&str]| context.node(context.find(path).unwrap()).unwrap().bounds;
+    assert_eq!(bounds(&["narrow", "one"]).width, 220.0);
+    assert_eq!(bounds(&["narrow", "two"]).width, 220.0);
+    let edge = bounds(&["narrow"]).x + 220.0;
+    let thumbs: Vec<_> = context
+        .scene()
+        .primitives
+        .iter()
+        .filter_map(|primitive| match primitive {
+            Primitive::Quad { rect, color, .. } if *color == context.theme().thumb => Some(*rect),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(thumbs.len(), 3);
+    assert!(thumbs.iter().all(|thumb| thumb.x + thumb.width <= edge));
 }
 
 struct Volume {
@@ -262,11 +310,11 @@ fn slider_drag_keys_and_accessibility_snap_and_clamp() {
     app.frame();
     assert_eq!(app.state().value, -5.0);
     app.context
-        .event(Event::PointerMoved(Point { x: 140.0, y: 50.0 }));
-    app.context.event(Event::PointerDown);
+        .event(Event::pointer_moved(Point { x: 140.0, y: 50.0 }));
+    app.context.event(Event::pointer_down());
     app.context
-        .event(Event::PointerMoved(Point { x: 600.0, y: 50.0 }));
-    app.context.event(Event::PointerUp);
+        .event(Event::pointer_moved(Point { x: 600.0, y: 50.0 }));
+    app.context.event(Event::pointer_up());
     app.frame();
     assert_eq!(app.state().value, 6.0);
     assert_eq!(app.context.captured(), None);
@@ -313,14 +361,11 @@ fn combo_popup_overlays_later_siblings_scrolls_highlight_and_restores_focus() {
         }),
         Some(first)
     );
-    app.context.event(Event::PointerMoved(Point {
+    app.context.event(Event::pointer_moved(Point {
         x: bounds.x + 10.0,
         y: bounds.y + 10.0,
     }));
-    app.context.event(Event::Scroll {
-        delta_x: 0.0,
-        delta_y: 80.0,
-    });
+    app.context.event(Event::scroll(0.0, 80.0));
     app.frame();
     assert_eq!(
         app.context.node(panel).unwrap().scroll.unwrap().offset,
@@ -382,8 +427,8 @@ fn menus_skip_disabled_items_emit_once_and_close_on_outside_click() {
     app.context.action(owner, Action::Expand);
     app.frame();
     app.context
-        .event(Event::PointerMoved(Point { x: 450.0, y: 450.0 }));
-    app.context.event(Event::PointerDown);
+        .event(Event::pointer_moved(Point { x: 450.0, y: 450.0 }));
+    app.context.event(Event::pointer_down());
     app.frame();
     assert_eq!(app.context.node(owner).unwrap().expanded, Some(false));
 }
@@ -415,7 +460,7 @@ fn wheel_view(state: &Wheel, ui: &mut Ui<'_, Msg<Wheel>>) {
                     ui.keyed(index.to_string(), |ui| ui.button("Background row"));
                 }
             },
-        )
+        );
     });
 }
 
@@ -437,11 +482,8 @@ fn popup_wheel_targets_overlay_and_short_viewports_keep_last_choice_reachable() 
     let bounds = app.context.node(panel).unwrap().bounds;
     assert!(bounds.x >= 0.0 && bounds.y >= 0.0 && bounds.width <= 220.0 && bounds.height <= 180.0);
     app.context
-        .event(Event::PointerMoved(Point { x: 20.0, y: 80.0 }));
-    app.context.event(Event::Scroll {
-        delta_x: 0.0,
-        delta_y: 80.0,
-    });
+        .event(Event::pointer_moved(Point { x: 20.0, y: 80.0 }));
+    app.context.event(Event::scroll(0.0, 80.0));
     app.frame();
     assert_eq!(
         app.context.node(background).unwrap().scroll.unwrap().offset,
@@ -475,8 +517,8 @@ fn wrapped_text_reflows_with_parent_width_and_retains_font_style() {
                     padding: 10.0,
                     ..Style::default()
                 }),
-            )
-        })
+            );
+        });
     };
     context.run(Size::new(140.0, 600.0), &mut MonospaceMeasurer, view);
     let id = context.find(&["text"]).unwrap();
@@ -489,4 +531,79 @@ fn wrapped_text_reflows_with_parent_width_and_retains_font_style() {
         |primitive| matches!(primitive, Primitive::StyledText { style, rect, .. }
         if style.weight == 700 && style.italic && rect.width == 300.0)
     ));
+}
+
+#[test]
+fn characters_typed_one_after_another_undo_as_one_step() {
+    let mut app = input("");
+    let id = app.context.find(&["input"]).unwrap();
+    app.context.action(id, Action::Focus);
+    let insert = |app: &mut Driven<Input>, text: &str| {
+        app.context
+            .event(Event::Text(TextEdit::Insert(text.into())));
+        app.frame();
+    };
+    let undo = |app: &mut Driven<Input>| {
+        app.context.event(Event::Text(TextEdit::Undo));
+        app.frame();
+        app.state().value.clone()
+    };
+    for ch in ["a", "b", "c"] {
+        insert(&mut app, ch);
+    }
+    insert(&mut app, " pasted");
+    insert(&mut app, "d");
+    // Moving the caret ends a run, even when it comes back.
+    key(&mut app.context, Key::ArrowLeft);
+    key(&mut app.context, Key::ArrowRight);
+    insert(&mut app, "e");
+    assert_eq!(app.state().value, "abc pastedde");
+    assert_eq!(undo(&mut app), "abc pastedd");
+    assert_eq!(undo(&mut app), "abc pasted");
+    assert_eq!(undo(&mut app), "abc");
+    assert_eq!(undo(&mut app), "");
+    // Typing over a selection starts the run it replaces it with.
+    insert(&mut app, "old text");
+    app.context.event(Event::Text(TextEdit::SelectAll));
+    for ch in ["n", "e", "w"] {
+        insert(&mut app, ch);
+    }
+    assert_eq!(undo(&mut app), "old text");
+}
+
+fn long_menus_view(_: &(), ui: &mut Ui<'_, Msg<()>>) {
+    let labels: Vec<String> = (0..12).map(|index| format!("Item {index}")).collect();
+    let items: Vec<MenuItem> = labels.iter().map(MenuItem::new).collect();
+    let menu = Menu::new(
+        labels
+            .iter()
+            .map(|label| MenuEntry::Command(Command::with_id(label.clone(), label.clone(), None))),
+    );
+    ui.keyed("bar", |ui| {
+        ui.row(Style::default().gap(8.0), |ui| {
+            ui.keyed("flat", |ui| {
+                ui.menu("Flat", &items, on(|_: &mut (), _: usize| ()))
+            });
+            ui.keyed("tree", |ui| ui.command_menu("Tree", &menu));
+        });
+    });
+}
+
+#[test]
+fn a_menu_shows_every_item_where_the_window_has_room_and_scrolls_where_not() {
+    for (height, scrolls) in [(500.0, false), (200.0, true)] {
+        let mut app = Driven::new(Size::new(500.0, height), (), long_menus_view);
+        for menu in ["flat", "tree"] {
+            let owner = app.context.find(&["bar", menu]).unwrap();
+            assert!(app.context.action(owner, Action::Expand));
+            app.frame();
+            let popup = app.context.find(&["bar", menu, "$popup"]).unwrap();
+            let popup = app.context.node(popup).unwrap();
+            let maximum = popup.scroll.unwrap().maximum;
+            assert_eq!(maximum > 0.0, scrolls, "{menu} at {height}: {maximum}");
+            assert!(popup.bounds.y + popup.bounds.height <= height);
+            assert!(app.context.action(owner, Action::Collapse));
+            app.frame();
+        }
+    }
 }

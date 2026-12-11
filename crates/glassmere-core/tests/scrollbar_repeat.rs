@@ -18,9 +18,9 @@ fn view(_: &(), ui: &mut Ui<'_, glassmere_core::app::Action<()>>) {
     ui.keyed("view", |ui| {
         ui.scroll(sized(300.0, 200.0), |ui| {
             ui.keyed("content", |ui| {
-                ui.label(Label::new("").style(sized(900.0, 1000.0)))
-            })
-        })
+                ui.label(Label::new("").style(sized(900.0, 1000.0)));
+            });
+        });
     });
 }
 
@@ -40,8 +40,8 @@ fn at(driven: &mut Driven<()>, milliseconds: u64) {
 }
 
 fn press(driven: &mut Driven<()>, point: Point) {
-    driven.context.event(Event::PointerMoved(point));
-    driven.context.event(Event::PointerDown);
+    driven.context.event(Event::pointer_moved(point));
+    driven.context.event(Event::pointer_down());
     driven.frame();
 }
 
@@ -93,7 +93,7 @@ fn a_repeating_track_press_stops_on_release_and_when_the_pointer_leaves() {
     let mut driven = driven();
     at(&mut driven, 0);
     press(&mut driven, BELOW);
-    driven.context.event(Event::PointerUp);
+    driven.context.event(Event::pointer_up());
     assert_eq!(driven.context.next_wake(), None);
     at(&mut driven, 5000);
     assert_eq!(offsets(&driven).1, 200.0);
@@ -103,7 +103,7 @@ fn a_repeating_track_press_stops_on_release_and_when_the_pointer_leaves() {
     press(&mut driven, BELOW);
     driven
         .context
-        .event(Event::PointerMoved(Point { x: 100.0, y: 100.0 }));
+        .event(Event::pointer_moved(Point { x: 100.0, y: 100.0 }));
     assert_eq!(driven.context.next_wake(), None);
     at(&mut driven, 5000);
     assert_eq!(offsets(&driven).1, 200.0);
@@ -131,7 +131,7 @@ fn dragging_the_thumb_does_not_repeat() {
     assert_eq!(driven.context.next_wake(), None);
     driven
         .context
-        .event(Event::PointerMoved(Point { x: 297.0, y: 50.0 }));
+        .event(Event::pointer_moved(Point { x: 297.0, y: 50.0 }));
     driven.frame();
     let dragged = offsets(&driven);
     assert!(dragged.1 > 0.0);

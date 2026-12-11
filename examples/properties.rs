@@ -5,6 +5,7 @@
 //! they differ shows "Mixed", and an edit sets it on all of them. An enum
 //! field is a drop-down of its variants, and an `Option` field has a box that
 //! sets it.
+use glassmere::UiWidgets;
 use glassmere::{
     Align, App, AppOptions, Button, Color, Effects, FontFamily, Justify, Length, Properties,
     PropertyChoice, PropertyGridOptions, PropertyGridState, PropertyMsg, Size, Style, Ui, run,
@@ -160,7 +161,7 @@ impl App for Gallery {
 
             let options = PropertyGridOptions::new("Card properties")
                 .height(600.0)
-                .style(Style::default().width(Length::Px(380.0)));
+                .style(Style::default().width(Length::Px(460.0)));
             ui.property_grid(&self.state, options, Msg::Grid, |grid| {
                 Card::properties_many(&chosen, grid, Msg::Card);
                 // Rows the derive cannot know about: a computed value, which
@@ -235,5 +236,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             selected: [true, true, false],
             last: String::from("nothing yet"),
         },
-    )
+    )?;
+    Ok(())
 }

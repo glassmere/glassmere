@@ -1,3 +1,5 @@
+//! Option types for the smaller containers and overlays: tooltips, tab
+//! strips, split panes and popovers.
 use crate::{Length, Style};
 use alloc::borrow::Cow;
 use alloc::boxed::Box;
@@ -31,6 +33,7 @@ pub enum TooltipPlacement {
 /// Hover and focus help for a widget; see [`Ui::tooltip_with`](crate::Ui::tooltip_with).
 /// Text alone converts into one, so `ui.tooltip_with("Save")` works.
 #[derive(Clone, Debug, Default, PartialEq)]
+#[must_use]
 pub struct Tooltip {
     pub(crate) text: String,
     pub(crate) placement: TooltipPlacement,
@@ -98,27 +101,6 @@ impl From<Cow<'_, str>> for Tooltip {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Tab {
-    pub label: String,
-    pub closable: bool,
-}
-
-impl Tab {
-    pub fn new(label: impl Into<String>) -> Self {
-        Self {
-            label: label.into(),
-            closable: false,
-        }
-    }
-    pub fn closable(label: impl Into<String>) -> Self {
-        Self {
-            label: label.into(),
-            closable: true,
-        }
-    }
-}
-
 /// Direction along which split panes are laid out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -129,35 +111,15 @@ pub enum Axis {
     Vertical,
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct SplitOptions {
-    /// Minimum pixel size of the first pane.
-    pub min_first: f32,
-    /// Minimum pixel size of the second pane.
-    pub min_second: f32,
-    /// Divider thickness in logical pixels.
-    pub divider: f32,
-    /// Style of the split container; give it a size.
-    pub style: Style,
-}
-
-impl Default for SplitOptions {
-    fn default() -> Self {
-        Self {
-            min_first: 80.0,
-            min_second: 80.0,
-            divider: 6.0,
-            style: Style::default()
-                .width(Length::Percent(1.0))
-                .height(Length::Percent(1.0)),
-        }
-    }
-}
-
+/// Presentation of a `Ui::popover`. [`Default`] gives a 280 px wide panel with
+/// the default panel style.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PopoverOptions {
+    /// Width of the panel, which replaces the `width` of [`style`](Self::style).
+    /// The default is 280 logical pixels.
     pub width: Length,
-    /// Panel style; unset background, radius and padding take popover defaults.
+    /// Panel style. A background left `None` takes the theme's `popup` colour,
+    /// and a radius or padding left at 0 takes 8 or 12 logical pixels.
     pub style: Style,
 }
 

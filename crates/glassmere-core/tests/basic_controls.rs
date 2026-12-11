@@ -1,14 +1,16 @@
 mod support;
 
 use glassmere_core::app::Action as Msg;
+use glassmere_core::kernel::SLIDER_INSET;
 use glassmere_core::{
-    Action, Button, Collapsible, Context, Direction, Dirty, Event, Key, Label, Length, Link,
-    MonospaceMeasurer, Progress, Role, Spinner, Style, Switch, TextEdit, TextWrap, Transition, Ui,
+    Action, Button, Context, Direction, Dirty, Event, Key, Label, Length, Link, Modifiers,
+    MonospaceMeasurer, PointerButton, Role, Style, TextEdit, TextWrap, Transition, Ui,
 };
 use glassmere_scene::{Color, Point, Primitive, Rect, Segment, Size};
+use glassmere_widgets::{Collapsible, Progress, Slider, Spinner, Switch, UiWidgets};
 use std::ops::RangeInclusive;
 use std::time::Duration;
-use support::{Driven, act, center, click, on};
+use support::{Driven, act, center, click, misuse_reported, on};
 
 const ROOT: Size = Size::new(400.0, 300.0);
 
@@ -59,7 +61,8 @@ fn a_progress_bar_reads_as_a_percentage_clamped_to_its_range() {
             .unwrap()
     };
     let quarter = snapshot("quarter");
-    assert_eq!(quarter.semantics.role, Role::Status);
+    assert_eq!(quarter.semantics.role, Role::ProgressBar);
+    assert!(!quarter.semantics.busy);
     assert_eq!(quarter.semantics.label, "quarter");
     assert_eq!(quarter.value.as_deref(), Some("25%"));
     assert_eq!(
@@ -70,7 +73,8 @@ fn a_progress_bar_reads_as_a_percentage_clamped_to_its_range() {
     assert_eq!(snapshot("over").value.as_deref(), Some("100%"));
     assert_eq!(snapshot("under").value.as_deref(), Some("0%"));
     let unknown = snapshot("unknown");
-    assert_eq!(unknown.semantics.role, Role::Status);
+    assert_eq!(unknown.semantics.role, Role::ProgressBar);
+    assert!(unknown.semantics.busy);
     assert_eq!((unknown.value, unknown.numeric), (None, None));
 }
 
@@ -203,13 +207,14 @@ fn spin(ui: &mut Ui<'_>) {
 }
 
 #[test]
-fn a_spinner_is_a_status_without_a_value_and_cannot_be_focused() {
+fn a_spinner_is_a_busy_progress_bar_without_a_value_and_cannot_be_focused() {
     let mut context = Context::new();
     frame_at(&mut context, 0, spin);
     let node = context
         .node(context.find(&["page", "busy"]).unwrap())
         .unwrap();
-    assert_eq!(node.semantics.role, Role::Status);
+    assert_eq!(node.semantics.role, Role::ProgressBar);
+    assert!(node.semantics.busy);
     assert_eq!(node.semantics.label, "Loading");
     assert!(!node.semantics.focusable);
     assert_eq!((node.value, node.numeric), (None, None));
@@ -301,7 +306,7 @@ fn a_disabled_spinner_is_dimmed_and_a_style_sizes_and_colors_it() {
                 height: Length::Px(48.0),
                 foreground: Some(red),
                 ..Style::default()
-            }))
+            }));
         });
     });
     assert_eq!(bounds(&context, &["big"]).width, 48.0);
@@ -363,7 +368,7 @@ fn click_on(context: &mut Context, path: &[&str]) {
 fn press(context: &mut Context, key: Key) {
     context.event(Event::KeyDown {
         key,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     context.event(Event::KeyUp(key));
@@ -420,11 +425,12 @@ fn a_disabled_switch_cannot_be_focused_or_toggled_and_says_so() {
 }
 
 #[test]
-fn a_switch_is_a_checkbox_with_a_name_and_a_checked_state() {
+fn a_switch_is_a_checkbox_flagged_as_a_switch_with_a_name_and_a_checked_state() {
     let mut app = toggles();
     let wifi = app.context.find(&["page", "wifi"]).unwrap();
     let node = app.context.node(wifi).unwrap();
     assert_eq!(node.semantics.role, Role::Checkbox);
+    assert!(node.semantics.switch, "announced as a switch");
     assert_eq!(node.semantics.label, "Wi-Fi");
     assert!(node.semantics.focusable);
     assert_eq!(node.checked, Some(false));
@@ -435,18 +441,18 @@ fn a_switch_is_a_checkbox_with_a_name_and_a_checked_state() {
 
 /// The track and the thumb of the one switch drawn, in that order.
 fn switch_parts(context: &Context) -> (Rect, Rect) {
-    let thumb = quads(context, context.theme().thumb);
-    let track: Vec<Rect> = context
-        .scene()
-        .primitives
-        .iter()
-        .filter_map(|primitive| match primitive {
-            Primitive::Quad { rect, .. } if (rect.width, rect.height) == (40.0, 22.0) => {
-                Some(*rect)
-            }
-            _ => None,
-        })
-        .collect();
+    let sized = |size: (f32, f32)| -> Vec<Rect> {
+        context
+            .scene()
+            .primitives
+            .iter()
+            .filter_map(|primitive| match primitive {
+                Primitive::Quad { rect, .. } if (rect.width, rect.height) == size => Some(*rect),
+                _ => None,
+            })
+            .collect()
+    };
+    let (track, thumb) = (sized((40.0, 22.0)), sized((16.0, 16.0)));
     assert_eq!((thumb.len(), track.len()), (1, 1), "one switch is drawn");
     (track[0], thumb[0])
 }
@@ -544,7 +550,7 @@ fn a_switch_that_does_not_change_is_idle_whatever_its_transition() {
         ui.keyed("wifi", |ui| {
             ui.switch(
                 Switch::new("Wi-Fi").style(Style {
-                    transition: Some(Transition::new(400)),
+                    transition: Some(Box::new(Transition::new(400))),
                     ..Style::button()
                 }),
                 false,
@@ -568,7 +574,7 @@ fn a_switch_is_mirrored_in_right_to_left_text() {
     let (track, thumb) = switch_parts(&context);
     assert_eq!(
         track.x + track.width,
-        node.x + node.width - 12.0,
+        node.x + node.width - Style::toggle().padding,
         "the pill is at the start edge, the right"
     );
     assert_eq!(thumb.x + thumb.width, track.x + track.width - 3.0);
@@ -589,7 +595,7 @@ fn a_switch_label_is_written_after_the_pill_inside_the_box() {
     frame_at(&mut context, 0, |ui| one_switch(ui, false));
     let node = bounds(&context, &["wifi"]);
     let (track, _) = switch_parts(&context);
-    assert_eq!(track.x, node.x + 12.0);
+    assert_eq!(track.x, node.x + Style::toggle().padding);
     let text = label_rect(&context, "Wi-Fi");
     assert!(text.x >= track.x + track.width, "{text:?} after {track:?}");
     assert!(
@@ -618,7 +624,7 @@ fn sections_view(state: &Sections, ui: &mut Ui<'_, Msg<Sections>>) {
                     ui.button(Button::new("Reset").on_click(act(|s: &mut Sections| s.resets += 1)))
                 });
             },
-        )
+        );
     });
 }
 
@@ -736,6 +742,74 @@ fn the_arrows_are_not_mirrored_in_right_to_left_text() {
     assert_eq!(app.state().toggles, [true, false]);
 }
 
+fn toolbar_sections_view(state: &Sections, ui: &mut Ui<'_, Msg<Sections>>) {
+    ui.keyed("tools", |ui| {
+        ui.toolbar(|ui| {
+            ui.keyed("advanced", |ui| {
+                ui.collapsible(
+                    "Advanced",
+                    state.open,
+                    on(|s: &mut Sections, open: bool| {
+                        s.open = open;
+                        s.toggles.push(open);
+                    }),
+                    |ui| ui.label("Body"),
+                );
+            });
+            ui.keyed("after", |ui| ui.button("After"));
+        });
+    });
+}
+
+#[test]
+fn in_a_toolbar_the_arrow_a_header_takes_does_not_move_the_focus_and_the_others_do() {
+    let mut app = Driven::new(
+        ROOT,
+        Sections {
+            open: false,
+            toggles: Vec::new(),
+            resets: 0,
+        },
+        toolbar_sections_view,
+    );
+    let header = app.context.find(&["tools", "$row", "advanced", "$header"]);
+    let after = app.context.find(&["tools", "$row", "after"]);
+    assert!(app.context.action(header.unwrap(), Action::Focus));
+    press(&mut app.context, Key::ArrowRight);
+    app.frame();
+    assert_eq!(app.state().toggles, [true], "Right on a closed section");
+    assert_eq!(app.context.focused(), header, "the focus stays");
+    press(&mut app.context, Key::ArrowRight);
+    app.frame();
+    assert_eq!(app.state().toggles, [true], "Right on an open section");
+    assert_eq!(app.context.focused(), after, "the focus moves on");
+    press(&mut app.context, Key::ArrowLeft);
+    assert_eq!(app.context.focused(), header, "Left on the next one");
+    press(&mut app.context, Key::ArrowLeft);
+    app.frame();
+    assert_eq!(
+        app.state().toggles,
+        [true, false],
+        "Left on an open section"
+    );
+    assert_eq!(app.context.focused(), header, "the focus stays");
+}
+
+#[test]
+fn a_key_held_down_toggles_a_section_as_often_as_it_repeats() {
+    let mut app = sections(false);
+    press(&mut app.context, Key::Tab);
+    for repeat in [false, true, true] {
+        app.context.event(Event::KeyDown {
+            key: Key::ArrowRight,
+            modifiers: Modifiers::default(),
+            repeat,
+        });
+    }
+    app.frame();
+    assert_eq!(app.state().toggles, [true, true, true]);
+}
+
 #[test]
 fn assistive_technology_expands_and_collapses_only_when_that_changes_something() {
     let mut app = sections(false);
@@ -848,7 +922,7 @@ fn hovering_the_header_paints_a_background_and_a_header_style_replaces_the_defau
     let mut app = sections(false);
     assert!(quads(&app.context, app.context.theme().control_hover).is_empty());
     let at = center(&app.context, &HEADER);
-    app.context.event(Event::PointerMoved(at));
+    app.context.event(Event::pointer_moved(at));
     app.frame();
     let header = bounds(&app.context, &HEADER);
     assert_eq!(
@@ -868,7 +942,7 @@ fn hovering_the_header_paints_a_background_and_a_header_style_replaces_the_defau
                 false,
                 |_| (),
                 |_| (),
-            )
+            );
         });
     });
     let header = bounds(&context, &HEADER);
@@ -958,21 +1032,18 @@ fn a_disabled_link_cannot_be_focused_or_activated_and_says_so() {
 }
 
 #[test]
-fn a_link_is_a_button_with_a_name_and_takes_the_keyboard_and_the_pointing_hand() {
+fn a_link_is_a_link_with_a_name_and_takes_the_keyboard_and_the_pointing_hand() {
     let app = links();
     let docs = app.context.find(&["page", "docs"]).unwrap();
     let node = app.context.node(docs).unwrap();
-    assert_eq!(node.semantics.role, Role::Button);
+    assert_eq!(node.semantics.role, Role::Link);
     assert_eq!(node.semantics.label, "Documentation");
     // The window shows the pointing hand over anything focusable.
     assert!(node.semantics.focusable);
     assert!(!node.semantics.disabled);
     // Without a message it is still a link: the application may only listen.
     let quiet = app.context.find(&["page", "quiet"]).unwrap();
-    assert_eq!(
-        app.context.node(quiet).unwrap().semantics.role,
-        Role::Button
-    );
+    assert_eq!(app.context.node(quiet).unwrap().semantics.role, Role::Link);
 }
 
 /// The color and the font size of the text drawn for `label`.
@@ -1051,7 +1122,7 @@ fn a_link_style_may_choose_the_color_and_never_wraps() {
                 width: Length::Px(60.0),
                 ..Style::default()
             }),
-        )
+        );
     });
     assert_eq!(text_style(&context, "Documentation").0, green);
     let line = rule(&context, green);
@@ -1088,7 +1159,7 @@ fn a_link_in_right_to_left_text_is_underlined_where_its_text_is_at_the_end_edge(
                         ..Style::default()
                     }));
                 });
-            })
+            });
         });
     });
     let (_, font_size) = text_style(&context, "Documentation");
@@ -1103,6 +1174,43 @@ fn a_link_in_right_to_left_text_is_underlined_where_its_text_is_at_the_end_edge(
         node.x + node.width - 3.0,
         "the text ends at the end edge, the right"
     );
+}
+
+#[test]
+fn a_slider_is_280_by_64_unless_its_builder_has_a_style() {
+    let mut context = Context::new();
+    frame_at(&mut context, 0, |ui| {
+        ui.keyed("page", |ui| {
+            ui.column(Style::default(), |ui| {
+                ui.keyed("default", |ui| {
+                    ui.slider("Volume", 5.0, 0.0..=10.0, 1.0, |_| ());
+                });
+                ui.keyed("named", |ui| {
+                    ui.slider_with("Volume", 5.0, 0.0..=10.0, 1.0, |_| ());
+                });
+                ui.keyed("styled", |ui| {
+                    ui.slider_with(
+                        Slider::new("Volume").style(Style {
+                            width: Length::Px(120.0),
+                            height: Length::Px(40.0),
+                            ..Style::button()
+                        }),
+                        5.0,
+                        0.0..=10.0,
+                        1.0,
+                        |_| (),
+                    );
+                });
+            });
+        });
+    });
+    let size = |name| {
+        let slider = bounds(&context, &["page", name]);
+        (slider.width, slider.height)
+    };
+    assert_eq!(size("default"), (280.0, 64.0));
+    assert_eq!(size("named"), (280.0, 64.0));
+    assert_eq!(size("styled"), (120.0, 40.0));
 }
 
 struct Prices {
@@ -1180,7 +1288,7 @@ fn a_range_slider_is_two_sliders_named_after_the_label_with_their_own_values() {
     assert_eq!(group.semantics.role, Role::Group);
     assert_eq!(group.semantics.label, "Price");
     assert!(!group.semantics.focusable);
-    assert!(support::shows(&app.context, "Price: 20.00 \u{2013} 80.00"));
+    assert!(support::shows(&app.context, "Price: 20 \u{2013} 80"));
 }
 
 #[test]
@@ -1286,16 +1394,16 @@ fn halfway_between_the_thumbs_a_press_takes_the_greater_and_on_both_the_one_that
 fn a_drag_follows_the_pointer_and_stops_at_the_other_thumb() {
     let mut app = prices(20.0, 80.0);
     let (from, to) = (along(&app.context, 0.2), along(&app.context, 0.95));
-    app.context.event(Event::PointerMoved(from));
-    app.context.event(Event::PointerDown);
+    app.context.event(Event::pointer_moved(from));
+    app.context.event(Event::pointer_down());
     app.context
-        .event(Event::PointerMoved(along(&app.context, 0.5)));
+        .event(Event::pointer_moved(along(&app.context, 0.5)));
     app.frame();
     assert_eq!(pressed(&app), (50.0, 80.0));
-    app.context.event(Event::PointerMoved(to));
+    app.context.event(Event::pointer_moved(to));
     app.frame();
     assert_eq!(pressed(&app), (80.0, 80.0));
-    app.context.event(Event::PointerUp);
+    app.context.event(Event::pointer_up());
     app.frame();
     assert!(app.state().changes.iter().all(|(low, high)| low <= high));
     assert_eq!(app.state().changes.last(), Some(&(80.0, 80.0)));
@@ -1308,10 +1416,10 @@ fn a_drag_repaints_only_the_slider() {
     let mut app = prices(20.0, 80.0);
     let node = bounds(&app.context, &["price"]);
     let from = along(&app.context, 0.2);
-    app.context.event(Event::PointerMoved(from));
-    app.context.event(Event::PointerDown);
+    app.context.event(Event::pointer_moved(from));
+    app.context.event(Event::pointer_down());
     app.context
-        .event(Event::PointerMoved(along(&app.context, 0.5)));
+        .event(Event::pointer_moved(along(&app.context, 0.5)));
     app.frame();
     let regions = app.context.damage_regions();
     assert!(!regions.is_empty());
@@ -1395,7 +1503,13 @@ fn the_track_is_filled_between_the_thumbs_and_the_focused_thumb_has_a_ring() {
     let mut app = prices(20.0, 80.0);
     let node = bounds(&app.context, &["price"]);
     let centers = thumb_centers(&app.context);
-    assert_eq!(centers, [node.x + 12.0 + 51.2, node.x + 12.0 + 204.8]);
+    // The track is the 280 px of the box less the inset at both ends: 260 px,
+    // and the thumbs are 20% and 80% along it.
+    let (inset, run) = (SLIDER_INSET, node.width - 2.0 * SLIDER_INSET);
+    assert_eq!(
+        centers,
+        [node.x + inset + run * 0.2, node.x + inset + run * 0.8]
+    );
     let fill: Vec<Rect> = quads(&app.context, app.context.theme().accent)
         .into_iter()
         .filter(|rect| rect.height == 4.0)
@@ -1429,7 +1543,11 @@ fn in_right_to_left_text_the_minimum_is_at_the_right_and_the_arrows_follow_the_s
     app.frame();
     let node = bounds(&app.context, &["price"]);
     let centers = thumb_centers(&app.context);
-    assert_eq!(centers, [node.x + 12.0 + 204.8, node.x + 12.0 + 51.2]);
+    let (inset, run) = (SLIDER_INSET, node.width - 2.0 * SLIDER_INSET);
+    assert_eq!(
+        centers,
+        [node.x + inset + run * 0.8, node.x + inset + run * 0.2]
+    );
     let fill: Vec<Rect> = quads(&app.context, app.context.theme().accent)
         .into_iter()
         .filter(|rect| rect.height == 4.0)
@@ -1452,21 +1570,53 @@ fn in_right_to_left_text_the_minimum_is_at_the_right_and_the_arrows_follow_the_s
 }
 
 #[test]
-#[should_panic(expected = "range_slider requires")]
+#[cfg_attr(
+    debug_assertions,
+    should_panic(
+        expected = "range_slider requires finite ordered bounds and a positive step (min 0, max 10, step 0)"
+    )
+)]
 fn a_range_slider_without_a_step_is_misuse() {
     let mut context = Context::new();
     frame_at(&mut context, 0, |ui| {
         ui.range_slider("Price", 1.0..=2.0, 0.0..=10.0, 0.0, |_| ());
     });
+    assert!(misuse_reported(&context, "(min 0, max 10, step 0)"));
 }
 
 #[test]
-#[should_panic(expected = "range_slider requires")]
+#[cfg_attr(debug_assertions, should_panic(expected = "range_slider requires"))]
 fn a_range_slider_over_an_empty_range_is_misuse() {
     let mut context = Context::new();
     frame_at(&mut context, 0, |ui| {
         ui.range_slider("Price", 5.0..=5.0, 5.0..=5.0, 1.0, |_| ());
     });
+    assert!(misuse_reported(&context, "range_slider requires"));
+}
+
+#[test]
+#[cfg_attr(
+    debug_assertions,
+    should_panic(
+        expected = "slider requires finite ordered bounds and a positive step (min 1, max 1, step 0.1)"
+    )
+)]
+fn a_slider_over_an_empty_range_is_misuse() {
+    let mut context = Context::new();
+    frame_at(&mut context, 0, |ui| {
+        ui.slider("Volume", 0.0, 1.0..=1.0, 0.1, |_| ());
+    });
+    assert!(misuse_reported(&context, "(min 1, max 1, step 0.1)"));
+}
+
+#[test]
+#[cfg_attr(debug_assertions, should_panic(expected = "(min NaN, max 10, step 1)"))]
+fn a_slider_with_a_nan_bound_names_it_in_the_misuse() {
+    let mut context = Context::new();
+    frame_at(&mut context, 0, |ui| {
+        ui.slider("Volume", 0.0, f64::NAN..=10.0, 1.0, |_| ());
+    });
+    assert!(misuse_reported(&context, "(min NaN, max 10, step 1)"));
 }
 
 const ORDER: &str = "Order 4711 shipped";
@@ -1484,10 +1634,10 @@ fn notes(ui: &mut Ui<'_>) {
                             .width(Length::Px(120.0))
                             .wrap(TextWrap::Word),
                     ),
-                )
+                );
             });
             ui.enabled(false, |ui| {
-                ui.keyed("off", |ui| ui.label(Label::new("Unavailable").selectable()))
+                ui.keyed("off", |ui| ui.label(Label::new("Unavailable").selectable()));
             });
         });
     });
@@ -1511,10 +1661,10 @@ fn glyph(context: &Context, label: &str, line: usize, column: usize) -> Point {
 }
 
 fn drag(context: &mut Context, from: Point, to: Point) {
-    context.event(Event::PointerMoved(from));
-    context.event(Event::PointerDown);
-    context.event(Event::PointerMoved(to));
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_moved(from));
+    context.event(Event::pointer_down());
+    context.event(Event::pointer_moved(to));
+    context.event(Event::pointer_up());
 }
 
 fn drag_over(context: &mut Context, label: &str, from: (usize, usize), to: (usize, usize)) {
@@ -1569,7 +1719,10 @@ fn double_click_glyph(
 fn press_with_shift(context: &mut Context, key: Key) {
     context.event(Event::KeyDown {
         key,
-        shift: true,
+        modifiers: Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        },
         repeat: false,
     });
     context.event(Event::KeyUp(key));
@@ -1609,11 +1762,11 @@ fn dragging_across_a_selectable_label_selects_that_text_and_it_is_copied() {
     frame_at(&mut context, 1, notes);
     assert_eq!(context.focused(), context.find(&["page", "order"]));
     assert_eq!(selected(&context).as_deref(), Some("4711"));
-    // The selection is drawn behind the text, one cell per character.
+    // The selection is drawn behind the text, as one rectangle.
     let (_, size) = text_style(&context, ORDER);
     let highlight = quads(&context, context.theme().highlight);
     let width: f32 = highlight.iter().map(|rect| rect.width).sum();
-    assert_eq!(highlight.len(), 4);
+    assert_eq!(highlight.len(), 1);
     assert!((width - 4.0 * size * 0.6).abs() < 0.01, "{highlight:?}");
     // Dragging back past the anchor reverses it.
     drag(&mut context, to, from);
@@ -1630,9 +1783,9 @@ fn a_press_selects_nothing_and_a_shifted_press_extends_the_selection() {
     let start = glyph(&context, ORDER, 0, 6);
     click(&mut context, start);
     assert_eq!(selected(&context).as_deref(), Some(""));
-    context.event(Event::PointerMoved(glyph(&context, ORDER, 0, 10)));
-    context.event(Event::PointerDownWithShift);
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_moved(glyph(&context, ORDER, 0, 10)));
+    context.event(shift_down());
+    context.event(Event::pointer_up());
     assert_eq!(selected(&context).as_deref(), Some("4711"));
 }
 
@@ -1706,16 +1859,16 @@ fn a_selection_dims_when_the_focus_leaves_the_label() {
     let (from, to) = (glyph(&context, ORDER, 0, 0), glyph(&context, ORDER, 0, 5));
     drag(&mut context, from, to);
     frame_at(&mut context, 1, notes);
-    assert_eq!(quads(&context, context.theme().highlight).len(), 5);
+    assert_eq!(quads(&context, context.theme().highlight).len(), 1);
     press(&mut context, Key::Tab);
     frame_at(&mut context, 2, notes);
     assert!(quads(&context, context.theme().highlight).is_empty());
-    assert_eq!(quads(&context, context.theme().selection_inactive).len(), 5);
+    assert_eq!(quads(&context, context.theme().selection_inactive).len(), 1);
     // Back at the label, the selection it kept is live again.
     press_with_shift(&mut context, Key::Tab);
     frame_at(&mut context, 3, notes);
     assert_eq!(selected(&context).as_deref(), Some("Order"));
-    assert_eq!(quads(&context, context.theme().highlight).len(), 5);
+    assert_eq!(quads(&context, context.theme().highlight).len(), 1);
 }
 
 #[test]
@@ -1766,8 +1919,8 @@ fn paragraphs(text: &'static str) -> impl Fn(&mut Ui<'_>) {
                             .width(Length::Px(120.0))
                             .wrap(TextWrap::Word),
                     ),
-                )
-            })
+                );
+            });
         });
     }
 }
@@ -1876,6 +2029,7 @@ fn a_press_on_the_label_next_to_the_one_just_pressed_does_not_follow_it_in_a_row
 
 #[test]
 fn a_triple_click_selects_the_paragraph_without_its_line_break_and_a_fourth_starts_again() {
+    const TEXT: &str = "first line\nsecond line is long\nthird";
     let mut context = shown_notes();
     let line = glyph(&context, LONG, 1, 3);
     for milliseconds in [0, 100, 200] {
@@ -1886,7 +2040,6 @@ fn a_triple_click_selects_the_paragraph_without_its_line_break_and_a_fourth_star
     assert_eq!(selected(&context).as_deref(), Some(""));
 
     // A paragraph is the text between line breaks, whatever it wraps to.
-    const TEXT: &str = "first line\nsecond line is long\nthird";
     let mut context = shown_text(TEXT);
     let triple = |context: &mut Context, at: Point, start: u64| {
         for step in 0..3 {
@@ -1929,8 +2082,8 @@ fn hold_second_press(context: &mut Context, at: Point) {
 fn hold_second_press_at(context: &mut Context, at: Point, milliseconds: u64) {
     click_at(context, at, milliseconds);
     context.set_now(Duration::from_millis(milliseconds + 100));
-    context.event(Event::PointerMoved(at));
-    context.event(Event::PointerDown);
+    context.event(Event::pointer_moved(at));
+    context.event(Event::pointer_down());
 }
 
 #[test]
@@ -1940,15 +2093,15 @@ fn a_drag_after_a_double_click_keeps_the_word_and_extends_by_character_either_wa
     hold_second_press(&mut context, word);
     assert_eq!(selected(&context).as_deref(), Some("4711"));
     // After the word: from its start to the character under the pointer.
-    context.event(Event::PointerMoved(glyph(&context, ORDER, 0, 15)));
+    context.event(Event::pointer_moved(glyph(&context, ORDER, 0, 15)));
     assert_eq!(selected(&context).as_deref(), Some("4711 ship"));
     // Before the word: from that character to the end of the word.
-    context.event(Event::PointerMoved(glyph(&context, ORDER, 0, 2)));
+    context.event(Event::pointer_moved(glyph(&context, ORDER, 0, 2)));
     assert_eq!(selected(&context).as_deref(), Some("der 4711"));
     // Back inside it: the word again.
-    context.event(Event::PointerMoved(glyph(&context, ORDER, 0, 7)));
+    context.event(Event::pointer_moved(glyph(&context, ORDER, 0, 7)));
     assert_eq!(selected(&context).as_deref(), Some("4711"));
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_up());
     assert_eq!(selected(&context).as_deref(), Some("4711"));
 }
 
@@ -1961,12 +2114,12 @@ fn a_small_move_while_the_second_press_is_held_keeps_the_whole_word() {
         let mut context = shown_notes();
         let word = glyph(&context, ORDER, 0, 8);
         hold_second_press(&mut context, word);
-        context.event(Event::PointerMoved(Point {
+        context.event(Event::pointer_moved(Point {
             x: word.x + dx,
             y: word.y + dy,
         }));
         assert_eq!(selected(&context).as_deref(), Some("4711"), "case {turn}");
-        context.event(Event::PointerUp);
+        context.event(Event::pointer_up());
         assert_eq!(selected(&context).as_deref(), Some("4711"), "case {turn}");
     }
 }
@@ -1980,15 +2133,15 @@ fn a_small_move_while_the_third_press_is_held_keeps_the_whole_paragraph() {
         click_at(&mut context, at, 0);
         click_at(&mut context, at, 100);
         context.set_now(Duration::from_millis(200));
-        context.event(Event::PointerMoved(at));
-        context.event(Event::PointerDown);
-        context.event(Event::PointerMoved(Point { x: at.x + dx, ..at }));
+        context.event(Event::pointer_moved(at));
+        context.event(Event::pointer_down());
+        context.event(Event::pointer_moved(Point { x: at.x + dx, ..at }));
         assert_eq!(
             selected(&context).as_deref(),
             Some("second line is long"),
             "case {turn}"
         );
-        context.event(Event::PointerUp);
+        context.event(Event::pointer_up());
         assert_eq!(
             selected(&context).as_deref(),
             Some("second line is long"),
@@ -2003,20 +2156,20 @@ fn a_drag_held_past_the_end_of_a_label_keeps_the_word_it_started_in() {
     let rect = label_rect(&context, ORDER);
     let first = glyph(&context, ORDER, 0, 2);
     hold_second_press(&mut context, first);
-    context.event(Event::PointerMoved(Point {
+    context.event(Event::pointer_moved(Point {
         x: rect.x - 60.0,
         y: first.y,
     }));
     assert_eq!(selected(&context).as_deref(), Some("Order"));
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_up());
     let last = glyph(&context, ORDER, 0, 14);
     hold_second_press_at(&mut context, last, 1000);
-    context.event(Event::PointerMoved(Point {
+    context.event(Event::pointer_moved(Point {
         x: rect.x + rect.width + 60.0,
         y: last.y,
     }));
     assert_eq!(selected(&context).as_deref(), Some("shipped"));
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_up());
 }
 
 #[test]
@@ -2024,16 +2177,16 @@ fn a_new_press_and_drag_after_a_double_click_extends_by_character_from_the_press
     let mut context = shown_notes();
     let word = glyph(&context, ORDER, 0, 8);
     hold_second_press(&mut context, word);
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_up());
     // Too late to be part of the row.
     context.set_now(Duration::from_millis(2000));
-    context.event(Event::PointerMoved(glyph(&context, ORDER, 0, 12)));
-    context.event(Event::PointerDown);
-    context.event(Event::PointerMoved(glyph(&context, ORDER, 0, 14)));
+    context.event(Event::pointer_moved(glyph(&context, ORDER, 0, 12)));
+    context.event(Event::pointer_down());
+    context.event(Event::pointer_moved(glyph(&context, ORDER, 0, 14)));
     assert_eq!(selected(&context).as_deref(), Some("hi"));
-    context.event(Event::PointerMoved(glyph(&context, ORDER, 0, 11)));
+    context.event(Event::pointer_moved(glyph(&context, ORDER, 0, 11)));
     assert_eq!(selected(&context).as_deref(), Some("s"));
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_up());
 }
 
 #[test]
@@ -2041,13 +2194,13 @@ fn a_press_on_another_label_does_not_inherit_the_word_of_a_double_click() {
     let mut context = shown_notes();
     let word = glyph(&context, ORDER, 0, 8);
     hold_second_press(&mut context, word);
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_up());
     context.set_now(Duration::from_millis(2000));
-    context.event(Event::PointerMoved(glyph(&context, LONG, 0, 1)));
-    context.event(Event::PointerDown);
-    context.event(Event::PointerMoved(glyph(&context, LONG, 0, 3)));
+    context.event(Event::pointer_moved(glyph(&context, LONG, 0, 1)));
+    context.event(Event::pointer_down());
+    context.event(Event::pointer_moved(glyph(&context, LONG, 0, 3)));
     assert_eq!(selected(&context).as_deref(), Some("lp"));
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_up());
 }
 
 #[test]
@@ -2058,22 +2211,22 @@ fn a_drag_after_a_triple_click_keeps_the_paragraph_and_extends_by_character_eith
     click_at(&mut context, paragraph, 0);
     click_at(&mut context, paragraph, 100);
     context.set_now(Duration::from_millis(200));
-    context.event(Event::PointerMoved(paragraph));
-    context.event(Event::PointerDown);
+    context.event(Event::pointer_moved(paragraph));
+    context.event(Event::pointer_down());
     assert_eq!(selected(&context).as_deref(), Some("second line is long"));
     // Back into the paragraph above, the end of the second is the anchor.
-    context.event(Event::PointerMoved(glyph(&context, TEXT, 0, 3)));
+    context.event(Event::pointer_moved(glyph(&context, TEXT, 0, 3)));
     assert_eq!(
         selected(&context).as_deref(),
         Some("st line\nsecond line is long")
     );
     // And on into the one below.
-    context.event(Event::PointerMoved(glyph(&context, TEXT, 3, 2)));
+    context.event(Event::pointer_moved(glyph(&context, TEXT, 3, 2)));
     assert_eq!(
         selected(&context).as_deref(),
         Some("second line is long\nth")
     );
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_up());
 }
 
 #[test]
@@ -2083,23 +2236,23 @@ fn a_shifted_press_in_a_quick_row_extends_the_selection_like_any_other() {
     click_glyph_at(&mut context, ORDER, 0, 2, 0);
     for (turn, milliseconds) in [1000, 1100, 1200].into_iter().enumerate() {
         context.set_now(Duration::from_millis(milliseconds));
-        context.event(Event::PointerMoved(word));
-        context.event(Event::PointerDownWithShift);
+        context.event(Event::pointer_moved(word));
+        context.event(shift_down());
         assert_eq!(
             selected(&context).as_deref(),
             Some("der 47"),
             "press {turn}"
         );
-        context.event(Event::PointerUp);
+        context.event(Event::pointer_up());
     }
     // A move while a shifted press of the row is held goes on from the
     // anchor by character.
     context.set_now(Duration::from_millis(1300));
-    context.event(Event::PointerMoved(word));
-    context.event(Event::PointerDownWithShift);
-    context.event(Event::PointerMoved(glyph(&context, ORDER, 0, 12)));
+    context.event(Event::pointer_moved(word));
+    context.event(shift_down());
+    context.event(Event::pointer_moved(glyph(&context, ORDER, 0, 12)));
     assert_eq!(selected(&context).as_deref(), Some("der 4711 s"));
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_up());
 }
 
 #[test]
@@ -2110,14 +2263,14 @@ fn a_shifted_press_after_a_double_click_extends_from_the_anchor_of_the_word() {
     assert_eq!(selected(&context).as_deref(), Some("4711"));
     let later = glyph(&context, ORDER, 0, 14);
     context.set_now(Duration::from_millis(200));
-    context.event(Event::PointerMoved(later));
-    context.event(Event::PointerDownWithShift);
+    context.event(Event::pointer_moved(later));
+    context.event(shift_down());
     assert_eq!(selected(&context).as_deref(), Some("4711 shi"));
     // A drag from it extends by character from the same anchor, and nothing
     // of the word that was taken is held.
-    context.event(Event::PointerMoved(glyph(&context, ORDER, 0, 8)));
+    context.event(Event::pointer_moved(glyph(&context, ORDER, 0, 8)));
     assert_eq!(selected(&context).as_deref(), Some("47"));
-    context.event(Event::PointerUp);
+    context.event(Event::pointer_up());
 }
 
 #[test]
@@ -2192,7 +2345,14 @@ fn shift_with_up_and_down_repaints_the_selection_and_the_semantics() {
     press_with_shift(&mut context, Key::ArrowDown);
     frame_at(&mut context, 200, notes);
     // Four cells of the first line and eight of the second.
-    assert_eq!(quads(&context, context.theme().highlight).len(), 12);
+    let (_, size) = text_style(&context, LONG);
+    let cells = quads(&context, context.theme().highlight);
+    let mut widths: Vec<f32> = cells
+        .iter()
+        .map(|cell| (cell.width / (size * 0.6)).round())
+        .collect();
+    widths.sort_by(f32::total_cmp);
+    assert_eq!(widths, [4.0, 8.0]);
     assert!(context.stats().dirty.contains(Dirty::ACCESSIBILITY));
     press_with_shift(&mut context, Key::ArrowUp);
     frame_at(&mut context, 300, notes);
@@ -2233,7 +2393,7 @@ fn scrolled_notes(ui: &mut Ui<'_>) {
                                 .width(Length::Px(120.0))
                                 .wrap(TextWrap::Word),
                         ),
-                    )
+                    );
                 });
                 ui.keyed("tall", |ui| {
                     ui.label(
@@ -2242,7 +2402,7 @@ fn scrolled_notes(ui: &mut Ui<'_>) {
                                 .width(Length::Px(10.0))
                                 .height(Length::Px(600.0)),
                         ),
-                    )
+                    );
                 });
             },
         );
@@ -2337,8 +2497,8 @@ fn a_label_changing_its_text_or_its_selectability_keeps_up() {
                     label.selectable()
                 } else {
                     label
-                })
-            })
+                });
+            });
         }
     };
     frame_at(&mut context, 0, view(ORDER, true));
@@ -2403,11 +2563,11 @@ fn a_disabled_scope_and_a_disabled_widget_disable_every_kind_of_widget() {
                             ui.text_input("Name", "ada", |_| ());
                         });
                         ui.keyed("row", |ui| {
-                            ui.row(Style::default(), |ui| ui.label("in a row"))
+                            ui.row(Style::default(), |ui| ui.label("in a row"));
                         });
                         ui.keyed("box", |ui| ui.container(Style::default(), |_| {}));
                         ui.keyed("scroll", |ui| {
-                            ui.scroll(Style::default().height(Length::Px(40.0)), |_| {})
+                            ui.scroll(Style::default().height(Length::Px(40.0)), |_| {});
                         });
                     });
                 });
@@ -2445,9 +2605,9 @@ fn selectable_text_in_right_to_left_text_selects_from_its_start_edge() {
                         Label::new(hebrew)
                             .selectable()
                             .style(Style::default().wrap(TextWrap::None)),
-                    )
-                })
-            })
+                    );
+                });
+            });
         });
     };
     context.set_direction(Direction::Rtl);
@@ -2472,11 +2632,157 @@ fn selectable_text_in_right_to_left_text_selects_from_its_start_edge() {
     assert_eq!(selected(&context).as_deref(), Some(&hebrew[..4]));
     frame_at(&mut context, 1, view);
     let cells = quads(&context, context.theme().highlight);
-    assert_eq!(cells.len(), 2);
+    assert_eq!(cells.len(), 1);
+    assert!((cells[0].width - 2.0 * advance).abs() < 0.01);
     assert!(
         cells
             .iter()
             .all(|cell| cell.x >= text.x + 2.0 * advance - 0.01),
         "{cells:?} is at the right of the text {text:?}"
     );
+}
+
+/// A fill shorter than its round end is that much of the track's round end: a
+/// squared-off sliver would stick out of the track.
+#[test]
+fn a_fill_narrower_than_its_round_end_is_cut_from_it() {
+    for direction in [Direction::Ltr, Direction::Rtl] {
+        let mut context = Context::new();
+        context.run(ROOT, &mut MonospaceMeasurer, |ui| {
+            ui.keyed("page", |ui| {
+                ui.container(Style::default().direction(direction), |ui| {
+                    ui.keyed("upload", |ui| {
+                        let style = Style::default()
+                            .width(Length::Px(200.0))
+                            .height(Length::Px(8.0))
+                            .radius(4.0);
+                        ui.progress(Progress::new("upload").style(style), Some(0.01));
+                    });
+                });
+            });
+        });
+        let track = bounds(&context, &["page", "upload"]);
+        let accent = context.theme().accent;
+        let primitives = &context.scene().primitives;
+        let at = primitives
+            .iter()
+            .position(|p| matches!(p, Primitive::Quad { color, .. } if *color == accent))
+            .expect("a fill");
+        let Primitive::Quad { rect, radius, .. } = &primitives[at] else {
+            unreachable!()
+        };
+        // The whole round end, cut to the two pixels that are filled.
+        assert_eq!((rect.width, *radius), (8.0, 4.0));
+        let Primitive::PushClip(clip) = &primitives[at - 1] else {
+            panic!("a clip, got {:?}", primitives[at - 1]);
+        };
+        assert_eq!(clip.width, 2.0);
+        let start = |part: &Rect| match direction {
+            Direction::Rtl => part.x + part.width,
+            _ => part.x,
+        };
+        assert_eq!(start(clip), start(&track));
+        assert_eq!(start(rect), start(&track));
+        assert!(matches!(primitives[at + 1], Primitive::PopClip));
+    }
+}
+
+/// The segment of an unknown bar is cut from the track's round ends as it comes
+/// in and goes out, never drawn past them for the node's square clip to cut.
+#[test]
+fn an_unknown_progress_bar_draws_nothing_past_its_track() {
+    let mut context = Context::new();
+    let view = |ui: &mut Ui<'_>| bar(ui, "busy", None);
+    for milliseconds in (0..1400).step_by(25) {
+        frame_at(&mut context, milliseconds, view);
+        let track = bounds(&context, &["busy"]);
+        for fill in quads(&context, context.theme().accent) {
+            assert!(
+                fill.x >= track.x - 0.01 && fill.x + fill.width <= track.x + track.width + 0.01,
+                "at {milliseconds} ms: {fill:?} outside {track:?}"
+            );
+        }
+    }
+}
+
+/// The caption shows as many decimals as the step has.
+#[test]
+fn a_slider_caption_shows_the_steps_decimals() {
+    let mut context = Context::new();
+    frame_at(&mut context, 0, |ui| {
+        ui.slider("Whole", 50.0, 0.0..=100.0, 1.0, |_| ());
+        ui.slider("Half", 2.5, 0.0..=10.0, 0.5, |_| ());
+        ui.slider("Fine", 0.35, 0.0..=1.0, 0.05, |_| ());
+    });
+    assert!(support::shows(&context, "Whole: 50"));
+    assert!(!support::shows(&context, "Whole: 50."));
+    assert!(support::shows(&context, "Half: 2.5"));
+    assert!(support::shows(&context, "Fine: 0.35"));
+}
+
+/// The thumb grows a halo in the accent under the pointer and a stronger one
+/// while dragged; a disabled slider fills its track in the disabled colour.
+#[test]
+fn a_slider_answers_the_pointer_and_mutes_when_disabled() {
+    let mut context = Context::new();
+    let view = |ui: &mut Ui<'_>| {
+        ui.keyed("on", |ui| {
+            ui.slider("On", 50.0, 0.0..=100.0, 1.0, |_| ());
+        });
+        ui.keyed("off", |ui| {
+            ui.enabled(false, |ui| {
+                ui.slider("Off", 50.0, 0.0..=100.0, 1.0, |_| ());
+            });
+        });
+    };
+    frame_at(&mut context, 0, view);
+    let accent = context.theme().accent;
+    let halo =
+        |context: &Context, alpha| quads(context, Color(accent.0, accent.1, accent.2, alpha)).len();
+    assert_eq!(halo(&context, 0x33), 0);
+    let disabled = context.theme().text_disabled;
+    assert_eq!(quads(&context, disabled).len(), 1, "the disabled fill");
+    // The accent fills only the enabled slider's track.
+    assert_eq!(quads(&context, accent).len(), 1);
+    let slider = support::labelled(&context, Role::Slider, "On");
+    let thumb = Point {
+        x: slider.x + slider.width / 2.0,
+        y: slider.y + slider.height - 15.0,
+    };
+    context.event(Event::pointer_moved(thumb));
+    frame_at(&mut context, 16, view);
+    assert_eq!(halo(&context, 0x33), 1, "hovered");
+    context.event(Event::pointer_down());
+    frame_at(&mut context, 32, view);
+    assert_eq!(halo(&context, 0x59), 1, "dragged");
+    context.event(Event::pointer_up());
+    context.event(Event::PointerLeft);
+    frame_at(&mut context, 48, view);
+    assert_eq!(halo(&context, 0x33) + halo(&context, 0x59), 0);
+}
+
+/// In the light theme `thumb` is the accent, so an off switch's knob takes
+/// the window's colour rather than reading as on.
+#[test]
+fn a_light_switch_that_is_off_has_no_accent_knob() {
+    let mut context = Context::new();
+    context.set_theme(glassmere_core::Theme::light());
+    frame_at(&mut context, 0, |ui| {
+        ui.switch("Wi-Fi", false, |_| ());
+    });
+    let theme = context.theme().clone();
+    assert_eq!(theme.thumb, theme.accent);
+    assert!(quads(&context, theme.accent).is_empty());
+    assert_eq!(quads(&context, theme.window).len(), 1);
+}
+
+/// A press of the primary button with Shift held.
+fn shift_down() -> Event {
+    Event::PointerDown {
+        button: PointerButton::Primary,
+        modifiers: Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        },
+    }
 }

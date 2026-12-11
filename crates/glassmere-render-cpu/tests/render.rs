@@ -1,7 +1,8 @@
 use glassmere_render_cpu::CpuRenderer;
 use glassmere_scene::{
-    Affine, Color, FontFamily, Image, Path, Point, Primitive, Rect, Scene, Size, Stroke,
-    TextMeasurer, TextSpan, TextStyle, TextWrap, VectorImage,
+    Affine, Brush, Cap, Color, Dash, Fill, FillRule, FontFamily, GradientStop, Image, Join, Path,
+    Point, Primitive, Rect, Scene, Size, Stroke, TextMeasurer, TextSpan, TextStyle, TextWrap,
+    VectorImage,
 };
 use glassmere_text::{TextKey, TextSystem};
 use std::collections::HashSet;
@@ -15,7 +16,7 @@ const BLUE: Color = Color(0, 0, 255, 255);
 fn renderer() -> CpuRenderer {
     // Only the bundled font, so that the pixels are the same on every machine.
     CpuRenderer::with_text_system(TextSystem::with_fonts([include_bytes!(
-        "../../glassmere-render-wgpu/fonts/FiraMono-Regular.ttf"
+        "../fonts/FiraMono-Regular.ttf"
     )
     .to_vec()]))
 }
@@ -221,6 +222,15 @@ impl PerPixel {
         let past = |edge: f32| (edge * scale).ceil().max(0.0).min(SIDE as f32) as usize;
         let (left, top) = (quad.x * scale, quad.y * scale);
         let (right, bottom) = (left + quad.width * scale, top + quad.height * scale);
+        // A side of a pixel or more takes the pixels whose centre it holds.
+        let tile = |from: f32, to: f32| {
+            if to - from < 1.0 {
+                (from, to)
+            } else {
+                ((from - 0.5).ceil(), (to - 0.5).ceil())
+            }
+        };
+        let ((left, right), (top, bottom)) = (tile(left, right), tile(top, bottom));
         // How much of pixel `at` lies between two edges, 0..=255.
         let cover = |at: usize, from: f32, to: f32| {
             ((to.min(at as f32 + 1.0) - from.max(at as f32)).clamp(0.0, 1.0) * 255.0).round() as u32
@@ -275,8 +285,7 @@ fn assert_per_pixel(
 fn square_quads_match_the_per_pixel_formula() {
     let per_pixel = PerPixel::new();
     let mut renderer = renderer();
-    // Every edge between pixels: columns and rows covered in part around a
-    // middle that is covered whole.
+    // Every edge between pixels.
     let between = rect(8.25, 8.5, 20.5, 10.25);
     // Two colours side by side, for a translucent quad to lie across.
     let ground = || {
@@ -305,11 +314,10 @@ fn square_quads_match_the_per_pixel_formula() {
             );
         }
     }
-    // What the formula comes to: the middle is the colour itself, and three
-    // quarters of a column of red lie over white in linear light.
+    // What the formula comes to: each pixel is the colour itself or untouched.
     let pixels = render(&mut renderer, 1.0, vec![quad(between, RED, 0.0)]);
     assert_eq!(pixel(&pixels, 9, 9), [255, 0, 0, 255]);
-    assert_near(pixel(&pixels, 8, 12), [255, 137, 137, 255]);
+    assert_eq!(pixel(&pixels, 8, 12), [255, 0, 0, 255]);
     assert_eq!(pixel(&pixels, 7, 12), WHITE);
 }
 
@@ -420,31 +428,28 @@ fn a_wide_square_quad_then_a_narrow_one_and_back() {
 }
 
 /// A column covered 254 steps of 255 is not covered whole: opaque red is mixed
-/// into it, not stored in its place. Each edge of this quad is 0.004 of a
-/// pixel in from a pixel boundary, so the columns and rows along them are
-/// covered 254 of 255 and the pixels at the corners come to 253.
+/// into it, not stored in its place. Only a quad thinner than a pixel is
+/// covered in part: one of these is as a column, the other as a row.
 #[test]
 fn an_edge_one_step_short_of_whole_is_mixed_and_not_stored() {
     let per_pixel = PerPixel::new();
     let mut renderer = renderer();
-    let short = rect(10.004, 4.004, 10.992, 7.992);
-    assert_per_pixel(
-        &mut renderer,
-        &per_pixel,
-        1.0,
-        vec![quad(short, RED, 0.0)],
-        "one step short",
-    );
+    let short = || {
+        vec![
+            quad(rect(10.0, 4.0, 0.996, 8.0), RED, 0.0),
+            quad(rect(20.0, 4.0, 8.0, 0.996), RED, 0.0),
+        ]
+    };
+    assert_per_pixel(&mut renderer, &per_pixel, 1.0, short(), "one step short");
     // A step of 255 of the white under the red is left, and shows as 13 in the
-    // green and the blue, the mix being in linear light. Two of these pixels
-    // are in the columns along the edges, two in the rows.
-    let pixels = render(&mut renderer, 1.0, vec![quad(short, RED, 0.0)]);
-    for (x, y) in [(10, 8), (20, 8), (15, 4), (15, 11)] {
+    // green and the blue, the mix being in linear light.
+    let pixels = render(&mut renderer, 1.0, short());
+    for (x, y) in [(10, 8), (24, 4)] {
         assert_near(pixel(&pixels, x, y), [255, 13, 13, 255]);
     }
-    assert_eq!(pixel(&pixels, 15, 8), [255, 0, 0, 255]);
     assert_eq!(pixel(&pixels, 9, 8), WHITE);
-    assert_eq!(pixel(&pixels, 21, 8), WHITE);
+    assert_eq!(pixel(&pixels, 11, 8), WHITE);
+    assert_eq!(pixel(&pixels, 24, 5), WHITE);
 }
 
 /// A sliver 0.0019607842 of a pixel across is 0.49999997 of one step of 255
@@ -1020,6 +1025,61 @@ fn a_shadow_falls_around_its_rectangle_and_an_inset_one_stays_inside() {
 }
 
 #[test]
+fn an_image_source_or_a_shadow_that_is_not_a_number_draws_nothing() {
+    let mut renderer = renderer();
+    let blank = render(&mut renderer, 1.0, vec![]);
+    let (nan, inf) = (f32::NAN, f32::INFINITY);
+    let image = |image: Image, source: Rect| Primitive::Image {
+        rect: rect(8.0, 8.0, 32.0, 32.0),
+        image,
+        source,
+        tint: None,
+        radius: 0.0,
+    };
+    let shadow = |rect: Rect, blur: f32, offset: Point, inset: bool| Primitive::Shadow {
+        rect,
+        radius: 4.0,
+        color: Color(0, 0, 0, 255),
+        blur,
+        spread: 0.0,
+        offset,
+        inset,
+    };
+    let at = |x, y| Point { x, y };
+    let card = rect(8.0, 8.0, 48.0, 48.0);
+    let rounded = |radius, spread, inset| Primitive::Shadow {
+        rect: card,
+        radius,
+        color: Color(0, 0, 0, 255),
+        blur: 3.0,
+        spread,
+        offset: at(0.0, 0.0),
+        inset,
+    };
+    let primitives = [
+        image(four(), rect(nan, 0.0, 1.0, 1.0)),
+        image(four(), rect(0.0, nan, 1.0, 1.0)),
+        image(four(), rect(0.0, 0.0, nan, 1.0)),
+        image(four(), rect(inf, 0.0, 1.0, 1.0)),
+        image(Image::from_vector(Probe), rect(nan, 0.0, 5.0, 5.0)),
+        shadow(card, 3.0, at(0.0, nan), false),
+        shadow(card, 3.0, at(0.0, nan), true),
+        shadow(card, 3.0, at(nan, 0.0), false),
+        shadow(card, 0.0, at(0.0, nan), false),
+        shadow(card, 3.0, at(0.0, inf), false),
+        shadow(rect(8.0, nan, 48.0, 48.0), 3.0, at(0.0, 0.0), false),
+        rounded(nan, 0.0, false),
+        rounded(nan, 0.0, true),
+        rounded(4.0, nan, false),
+        rounded(4.0, nan, true),
+    ];
+    for primitive in primitives {
+        let scene = vec![primitive.clone()];
+        assert_eq!(render(&mut renderer, 1.0, scene), blank, "{primitive:?}");
+    }
+}
+
+#[test]
 fn paths_fill_by_the_non_zero_rule_and_stroke_over_the_fill() {
     let at = |x: f32, y: f32| Point { x, y };
     let mut square = Path::new();
@@ -1041,10 +1101,11 @@ fn paths_fill_by_the_non_zero_rule_and_stroke_over_the_fill() {
         1.0,
         vec![Primitive::Path {
             path: square,
-            fill: Some(RED),
+            fill: Some(RED.into()),
             stroke: Some(Stroke {
                 width: 4.0,
                 color: BLUE,
+                ..Stroke::default()
             }),
         }],
     );
@@ -1059,6 +1120,329 @@ fn paths_fill_by_the_non_zero_rule_and_stroke_over_the_fill() {
     assert_near(pixel(&pixels, 6, 6), [0, 0, 255, 255]);
 }
 
+fn polyline(points: &[(f32, f32)]) -> Path {
+    let mut path = Path::new();
+    for (index, (x, y)) in points.iter().enumerate() {
+        let at = Point { x: *x, y: *y };
+        if index == 0 {
+            path.move_to(at);
+        } else {
+            path.line_to(at);
+        }
+    }
+    path
+}
+
+fn stroked(path: Path, stroke: Stroke) -> Vec<u8> {
+    render(
+        &mut renderer(),
+        1.0,
+        vec![Primitive::Path {
+            path,
+            fill: None,
+            stroke: Some(stroke),
+        }],
+    )
+}
+
+#[test]
+fn even_odd_cuts_a_hole_where_the_non_zero_rule_fills_it() {
+    let mut path = polyline(&[(8.0, 8.0), (56.0, 8.0), (56.0, 56.0), (8.0, 56.0)]);
+    path.close();
+    // Wound the same way as the outer one.
+    path.move_to(Point { x: 24.0, y: 24.0 })
+        .line_to(Point { x: 40.0, y: 24.0 })
+        .line_to(Point { x: 40.0, y: 40.0 })
+        .line_to(Point { x: 24.0, y: 40.0 })
+        .close();
+    for (rule, middle) in [
+        (FillRule::NonZero, [255, 0, 0, 255]),
+        (FillRule::EvenOdd, WHITE),
+    ] {
+        let pixels = render(
+            &mut renderer(),
+            1.0,
+            vec![Primitive::Path {
+                path: path.clone(),
+                fill: Some(Fill { rule, ..RED.into() }),
+                stroke: None,
+            }],
+        );
+        assert_near(pixel(&pixels, 16, 16), [255, 0, 0, 255]);
+        assert_near(pixel(&pixels, 32, 32), middle);
+    }
+}
+
+#[test]
+fn caps_end_a_stroke_square_round_or_not_at_all() {
+    let line = || polyline(&[(16.0, 32.0), (48.0, 32.0)]);
+    let ink = [0, 0, 255, 255];
+    let with = |cap| {
+        stroked(
+            line(),
+            Stroke {
+                width: 8.0,
+                color: BLUE,
+                cap,
+                ..Stroke::default()
+            },
+        )
+    };
+    let butt = with(Cap::Butt);
+    assert_near(pixel(&butt, 46, 32), ink);
+    assert_near(pixel(&butt, 50, 32), WHITE);
+    let square = with(Cap::Square);
+    assert_near(pixel(&square, 50, 32), ink);
+    assert_near(pixel(&square, 50, 29), ink);
+    let round = with(Cap::Round);
+    assert_near(pixel(&round, 50, 32), ink);
+    // The corner of the square cap is not in the round one.
+    assert_near(pixel(&round, 51, 28), WHITE);
+}
+
+#[test]
+fn joins_turn_the_corner_mitred_bevelled_or_round() {
+    let corner = || polyline(&[(8.0, 56.0), (8.0, 8.0), (56.0, 8.0)]);
+    let ink = [0, 0, 255, 255];
+    let with = |join| {
+        stroked(
+            corner(),
+            Stroke {
+                width: 8.0,
+                color: BLUE,
+                join,
+                ..Stroke::default()
+            },
+        )
+    };
+    // 4 out each way from the corner point is the outer edge of the mitre.
+    assert_near(pixel(&with(Join::Miter), 5, 5), ink);
+    assert_near(pixel(&with(Join::Bevel), 4, 4), WHITE);
+    assert_near(pixel(&with(Join::Round), 4, 4), WHITE);
+    // Round reaches 4 from the point along the diagonal, bevel 2.8.
+    let r = pixel(&with(Join::Round), 5, 5);
+    assert!(r[0] < 120, "{r:?}");
+    assert!(pixel(&with(Join::Bevel), 5, 5)[0] > 150);
+}
+
+#[test]
+fn a_dash_alternates_ink_and_gap_and_starts_where_the_offset_says() {
+    let line = || polyline(&[(4.0, 32.0), (60.0, 32.0)]);
+    let ink = [0, 0, 255, 255];
+    let with = |offset| {
+        stroked(
+            line(),
+            Stroke {
+                width: 4.0,
+                color: BLUE,
+                dash: Some(Dash {
+                    lengths: vec![8.0, 8.0],
+                    offset,
+                }),
+                ..Stroke::default()
+            },
+        )
+    };
+    let pixels = with(0.0);
+    assert_near(pixel(&pixels, 8, 32), ink);
+    assert_near(pixel(&pixels, 16, 32), WHITE);
+    assert_near(pixel(&pixels, 24, 32), ink);
+    assert_near(pixel(&pixels, 32, 32), WHITE);
+    // Eight in, the pattern starts with its gap.
+    let shifted = with(8.0);
+    assert_near(pixel(&shifted, 8, 32), WHITE);
+    assert_near(pixel(&shifted, 16, 32), ink);
+}
+
+#[test]
+fn a_gradient_fill_ramps_across_the_bounds_of_the_path() {
+    let mut square = polyline(&[(8.0, 8.0), (56.0, 8.0), (56.0, 56.0), (8.0, 56.0)]);
+    square.close();
+    let stops = vec![
+        GradientStop {
+            at: 0.0,
+            color: RED,
+        },
+        GradientStop {
+            at: 1.0,
+            color: BLUE,
+        },
+    ];
+    let pixels = render(
+        &mut renderer(),
+        1.0,
+        vec![Primitive::Path {
+            path: square,
+            fill: Some(Fill {
+                brush: Brush::Linear {
+                    from: Point { x: 0.0, y: 0.0 },
+                    to: Point { x: 1.0, y: 0.0 },
+                    stops,
+                },
+                rule: FillRule::NonZero,
+            }),
+            stroke: None,
+        }],
+    );
+    let left = pixel(&pixels, 10, 32);
+    let right = pixel(&pixels, 53, 32);
+    assert!(left[0] > 200 && left[2] < 100, "{left:?}");
+    assert!(right[2] > 200 && right[0] < 100, "{right:?}");
+    // The ramp runs along x alone.
+    assert_eq!(pixel(&pixels, 32, 12), pixel(&pixels, 32, 52));
+    assert_near(pixel(&pixels, 4, 32), WHITE);
+}
+
+fn dotted(path: Path, cap: Cap) -> Vec<u8> {
+    stroked(
+        path,
+        Stroke {
+            width: 8.0,
+            color: BLUE,
+            cap,
+            ..Stroke::default()
+        },
+    )
+}
+
+#[test]
+fn a_stroke_that_goes_nowhere_is_a_dot_where_the_caps_draw_one() {
+    let ink = [0, 0, 255, 255];
+    let point = || polyline(&[(32.0, 32.0), (32.0, 32.0)]);
+    assert_near(pixel(&dotted(point(), Cap::Butt), 32, 32), WHITE);
+    let round = dotted(point(), Cap::Round);
+    assert_near(pixel(&round, 32, 32), ink);
+    assert_near(pixel(&round, 28, 28), WHITE);
+    let square = dotted(point(), Cap::Square);
+    assert_near(pixel(&square, 29, 29), ink);
+    let mut closed = Path::new();
+    closed.move_to(Point { x: 32.0, y: 32.0 }).close();
+    assert_near(pixel(&dotted(closed, Cap::Round), 32, 32), ink);
+    // A move that never draws is nothing.
+    let mut lone = Path::new();
+    lone.move_to(Point { x: 32.0, y: 32.0 });
+    assert_near(pixel(&dotted(lone, Cap::Round), 32, 32), WHITE);
+}
+
+#[test]
+fn a_closed_line_is_joined_at_its_ends_not_capped() {
+    let mut line = polyline(&[(16.0, 32.0), (48.0, 32.0)]);
+    line.close();
+    let pixels = stroked(
+        line,
+        Stroke {
+            width: 8.0,
+            color: BLUE,
+            join: Join::Bevel,
+            cap: Cap::Square,
+            ..Stroke::default()
+        },
+    );
+    // A square cap would reach 4 past the end; a bevel does not.
+    assert_near(pixel(&pixels, 50, 32), WHITE);
+}
+
+#[test]
+fn a_dash_of_no_length_is_a_dot_for_round_caps_and_nothing_for_butt() {
+    let line = || polyline(&[(8.0, 32.0), (56.0, 32.0)]);
+    let with = |cap| {
+        stroked(
+            line(),
+            Stroke {
+                width: 6.0,
+                color: BLUE,
+                cap,
+                dash: Some(Dash::new([0.0, 16.0])),
+                ..Stroke::default()
+            },
+        )
+    };
+    assert_near(pixel(&with(Cap::Round), 24, 32), [0, 0, 255, 255]);
+    assert_near(pixel(&with(Cap::Round), 16, 32), WHITE);
+    assert_near(pixel(&with(Cap::Butt), 24, 32), WHITE);
+}
+
+#[test]
+fn dash_offsets_wrap_the_pattern_either_way_and_too_many_dashes_draw_solid() {
+    let line = || polyline(&[(4.0, 32.0), (60.0, 32.0)]);
+    let with = |lengths: Vec<f32>, offset| {
+        stroked(
+            line(),
+            Stroke {
+                width: 4.0,
+                color: BLUE,
+                dash: Some(Dash { lengths, offset }),
+                ..Stroke::default()
+            },
+        )
+    };
+    let base = with(vec![8.0, 8.0], 8.0);
+    for offset in [-8.0, 24.0, -40.0] {
+        assert_eq!(with(vec![8.0, 8.0], offset), base, "{offset}");
+    }
+    assert_ne!(with(vec![8.0, 8.0], 0.0), base);
+    // 56 long in pieces of 0.01 is far past the most dashes: solid.
+    let fine = with(vec![0.01, 0.01], 0.0);
+    assert_near(pixel(&fine, 32, 32), [0, 0, 255, 255]);
+}
+
+#[test]
+fn a_ramp_with_no_length_is_its_last_colour() {
+    let stops = vec![
+        GradientStop {
+            at: 0.0,
+            color: RED,
+        },
+        GradientStop {
+            at: 1.0,
+            color: BLUE,
+        },
+    ];
+    let same = Point { x: 0.5, y: 0.5 };
+    let mut square = polyline(&[(8.0, 8.0), (56.0, 8.0), (56.0, 56.0), (8.0, 56.0)]);
+    square.close();
+    for brush in [
+        Brush::Linear {
+            from: same,
+            to: same,
+            stops: stops.clone(),
+        },
+        Brush::Radial {
+            from: same,
+            to: same,
+            stops: stops.clone(),
+        },
+    ] {
+        let pixels = render(
+            &mut renderer(),
+            1.0,
+            vec![Primitive::Path {
+                path: square.clone(),
+                fill: Some(Fill {
+                    brush,
+                    rule: FillRule::NonZero,
+                }),
+                stroke: None,
+            }],
+        );
+        assert_near(pixel(&pixels, 32, 32), [0, 0, 255, 255]);
+        assert_near(pixel(&pixels, 12, 12), [0, 0, 255, 255]);
+    }
+    let pixels = render(
+        &mut renderer(),
+        1.0,
+        vec![Primitive::Gradient {
+            rect: rect(8.0, 8.0, 48.0, 48.0),
+            radius: 0.0,
+            from: same,
+            to: same,
+            stops,
+            radial: false,
+        }],
+    );
+    assert_near(pixel(&pixels, 12, 12), [0, 0, 255, 255]);
+}
+
 #[test]
 fn frames_painted_in_part_draw_what_a_whole_frame_would_and_do_not_hoard_text() {
     // A line of text and a stroked path inside the damage, and one of each
@@ -1071,6 +1455,7 @@ fn frames_painted_in_part_draw_what_a_whole_frame_would_and_do_not_hoard_text() 
         let stroke = Stroke {
             width: 2.0,
             color: BLUE,
+            ..Stroke::default()
         };
         Scene {
             size: Size::new(SIDE as f32, SIDE as f32),
@@ -1084,7 +1469,7 @@ fn frames_painted_in_part_draw_what_a_whole_frame_would_and_do_not_hoard_text() 
                 Primitive::Path {
                     path: tick.clone(),
                     fill: None,
-                    stroke: Some(stroke),
+                    stroke: Some(stroke.clone()),
                 },
                 Primitive::Text {
                     rect: rect(2.0, 48.0, 60.0, 12.0),
@@ -1248,18 +1633,9 @@ fn identical_whole_frames_repeat_exactly() {
     assert!(kept.stats().glyphs > 0);
 }
 
-#[test]
-fn a_changed_input_gets_its_own_buffer() {
-    let spans = |edit: fn(&mut [TextSpan])| {
-        let mut spans = vec![TextSpan::new("ab"), TextSpan::new("c")];
-        edit(&mut spans);
-        spans
-    };
-    let rich = |spans: &[TextSpan]| rich_at(2.0, spans, &wrapped(|_| {}), 40.0);
-    let styled = |style: &TextStyle, width: f32| styled_at(2.0, "ab ab ab", style, width);
-    let base_style = wrapped(|_| {});
-    // Each case is a text, then the same with one input changed.
-    let cases: Vec<(&str, Primitive, Primitive)> = vec![
+/// Each case is a text, then the same with one input changed.
+fn plain_cases() -> Vec<(&'static str, Primitive, Primitive)> {
+    vec![
         (
             "plain text",
             text_at(2.0, "ab", 14.0),
@@ -1275,6 +1651,14 @@ fn a_changed_input_gets_its_own_buffer() {
             text_at(2.0, "ab", 1.0),
             text_at(2.0, "ab", 0.5),
         ),
+    ]
+}
+
+/// The same for styled text.
+fn styled_cases() -> Vec<(&'static str, Primitive, Primitive)> {
+    let styled = |style: &TextStyle, width: f32| styled_at(2.0, "ab ab ab", style, width);
+    let base_style = wrapped(|_| {});
+    vec![
         (
             "styled text",
             styled(&base_style, 40.0),
@@ -1350,6 +1734,19 @@ fn a_changed_input_gets_its_own_buffer() {
             styled(&base_style, 1.0),
             styled(&base_style, 0.25),
         ),
+    ]
+}
+
+/// The same for rich text, and for a text that changes its kind.
+fn rich_cases() -> Vec<(&'static str, Primitive, Primitive)> {
+    let spans = |edit: fn(&mut [TextSpan])| {
+        let mut spans = vec![TextSpan::new("ab"), TextSpan::new("c")];
+        edit(&mut spans);
+        spans
+    };
+    let rich = |spans: &[TextSpan]| rich_at(2.0, spans, &wrapped(|_| {}), 40.0);
+    let base_style = wrapped(|_| {});
+    vec![
         (
             "rich text, text of a span",
             rich(&spans(|_| {})),
@@ -1405,7 +1802,14 @@ fn a_changed_input_gets_its_own_buffer() {
             styled_at(2.0, "abc", &base_style, 40.0),
             rich(&spans(|_| {})),
         ),
-    ];
+    ]
+}
+
+#[test]
+fn a_changed_input_gets_its_own_buffer() {
+    let mut cases = plain_cases();
+    cases.extend(styled_cases());
+    cases.extend(rich_cases());
     for (name, base, changed) in cases {
         let mut kept = renderer();
         for primitive in [&base, &changed, &base, &base, &changed, &changed] {
@@ -1666,6 +2070,7 @@ fn a_partial_frame_that_adds_text_is_cleaned_by_the_next_whole_frame() {
 
 #[test]
 fn the_text_cache_may_be_edited_between_whole_frames() {
+    type Edit = fn(&mut CpuRenderer, &[Primitive]);
     let scene = vec![
         text_at(0.0, "first", 8.0),
         styled_at(10.0, "second words", &wrapped(|_| {}), 40.0),
@@ -1677,10 +2082,9 @@ fn the_text_cache_may_be_edited_between_whole_frames() {
         ),
         text_at(30.0, "first", 8.0),
     ];
-    type Edit = fn(&mut CpuRenderer, &[Primitive]);
     let edits: [(&str, Edit); 9] = [
         ("cleared", |renderer, _| {
-            renderer.text_system().buffers.clear()
+            renderer.text_system().buffers.clear();
         }),
         ("one active text removed", |renderer, _| {
             let key = first_key(renderer);
@@ -1692,7 +2096,7 @@ fn the_text_cache_may_be_edited_between_whole_frames() {
             stray(renderer.text_system());
         }),
         ("a stray put in", |renderer, _| {
-            stray(renderer.text_system())
+            stray(renderer.text_system());
         }),
         ("replaced by an empty system", |renderer, _| {
             *renderer.text_system() = fira_system();
@@ -1755,10 +2159,7 @@ fn first_key(renderer: &mut CpuRenderer) -> TextKey {
 }
 
 fn fira_system() -> TextSystem {
-    TextSystem::with_fonts([include_bytes!(
-        "../../glassmere-render-wgpu/fonts/FiraMono-Regular.ttf"
-    )
-    .to_vec()])
+    TextSystem::with_fonts([include_bytes!("../fonts/FiraMono-Regular.ttf").to_vec()])
 }
 
 #[test]
@@ -1913,5 +2314,34 @@ fn frames_in_part_may_grow_the_cache_by_what_the_last_whole_frame_kept() {
         kept.render_damaged(size, 1.0, &scene(round), Color::WHITE, &damage);
         assert_eq!(kept.stats().redrawn, SIDE as u64 * 20, "round {round}");
         assert_eq!(kept.text_system().buffers.len(), 301 + round);
+    }
+}
+
+#[test]
+fn square_quads_that_abut_leave_no_seam() {
+    let mut renderer = renderer();
+    // The rows of a selection: 21 logical pixels each, so at 125% they meet
+    // between device pixels. Columns meet the same way.
+    let rows: Vec<Primitive> = (0..3)
+        .map(|n| quad(rect(2.0, 2.0 + n as f32 * 5.0, 5.0, 5.0), RED, 0.0))
+        .chain((0..3).map(|n| quad(rect(10.0 + n as f32 * 5.0, 2.0, 5.0, 5.0), RED, 0.0)))
+        .collect();
+    for scale in [1.0, 1.25, 1.5] {
+        let pixels = render(&mut renderer, scale, rows.clone());
+        let inside = |logical: f32| (logical * scale) as usize;
+        for y in inside(3.0)..inside(16.0) {
+            assert_eq!(
+                pixel(&pixels, inside(4.0), y),
+                [255, 0, 0, 255],
+                "{scale} row {y}"
+            );
+        }
+        for x in inside(11.0)..inside(24.0) {
+            assert_eq!(
+                pixel(&pixels, x, inside(4.0)),
+                [255, 0, 0, 255],
+                "{scale} column {x}"
+            );
+        }
     }
 }

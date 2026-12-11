@@ -1,3 +1,8 @@
+//! What a view declares about its window: the native menu and tray icon,
+//! and the parts of a window that draws its own frame (title bar, caption
+//! buttons, resize grips, menu bar and the ready-made `AppBar`).
+
+use super::controls::{forward_mark, item_style, popup_rows_height, popup_style, separator_row};
 use super::*;
 use alloc::borrow::ToOwned;
 use alloc::format;
@@ -7,14 +12,16 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 /// The size of the caption buttons [`Ui::window_buttons_with`] draws. The
-/// default is the system's: 46 wide and 30 tall.
+/// default is 46 logical pixels wide and 30 tall.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[must_use]
 pub struct WindowButtons {
     pub(crate) width: f32,
     pub(crate) height: crate::Length,
 }
 
 impl WindowButtons {
+    /// Caption buttons 46 logical pixels wide and 30 tall.
     pub fn new() -> Self {
         Self {
             width: caption::WIDTH,
@@ -43,19 +50,25 @@ impl Default for WindowButtons {
 }
 
 impl<'a, M: 'static> Ui<'a, M> {
-    /// The window's native menu bar. Declaring the same menu again changes
+    /// The application's menu: the menu bar on macOS and, on Windows, the
+    /// window's own menu bar when the window has the system's frame and the
+    /// view does not draw this menu itself, in an [`AppBar`] or with
+    /// `Ui::menu_bar`. Declaring the same menu again changes
     /// nothing, so a view may set it every frame. Choosing an item sends
     /// `Event::Command` with that command's id, which activates the command
-    /// the view declared, exactly as its button would.
+    /// the view declared, exactly as its button would. While a modal dialog is
+    /// open an item does nothing unless the dialog declares that command, and
+    /// the native menu still shows it enabled.
     #[track_caller]
     pub fn set_menu(&mut self, menu: crate::Menu) {
         self.host.menu = Some(menu);
     }
 
     /// What the host says about the window: whether it is maximized and
-    /// whether it has the keyboard. Of the last frame, like everything a
-    /// declaration is given.
+    /// whether it has the keyboard focus, as it set them before this
+    /// declaration.
     #[track_caller]
+    #[must_use]
     pub fn window(&self) -> crate::WindowInfo {
         self.context.window_info()
     }
@@ -63,29 +76,39 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// The tree as the previous frame left it: bounds, hit testing and
     /// snapshots of what was declared then. Nothing declared in this view is
     /// in it yet.
-    pub fn context(&self) -> &crate::Context {
+    #[must_use]
+    pub fn context(&self) -> &'a crate::Context {
         self.context
     }
 
     /// The window's logical size, which is what `Ui::resize_frame` places
     /// its grips by.
     #[track_caller]
+    #[must_use]
     pub fn window_size(&self) -> glassmere_scene::Size {
         self.context.size()
     }
 
     /// A strip that moves the window, for a window with the system's title
-    /// bar turned off. Pressing it starts a move; pressing it twice
-    /// maximizes or restores. A [`Ui::menu_bar`] in it is drawn flat, as part
-    /// of the bar. Unless the style gives a height, it is as tall as the
-    /// system's caption. Whatever is declared inside it keeps working,
-    /// because a press that lands on a control there is that control's.
+    /// bar turned off, which placing one does for a window that has it.
+    /// Pressing it starts a move; pressing it twice maximizes or restores.
+    /// A [`Ui::menu_bar`] in it is drawn flat, as part of the bar. Unless
+    /// the style gives a height, it is 30 logical pixels tall.
+    /// Whatever is declared inside it keeps working, because a press that
+    /// lands on a control there is that control's.
     ///
-    /// ```ignore
+    /// ```
+    /// use glassmere_core::{Style, WindowCommand};
+    /// # use glassmere_core::{Context, MonospaceMeasurer};
+    /// # use glassmere_scene::Size;
+    /// # #[derive(Clone)]
+    /// # enum Msg { Window(WindowCommand) }
+    /// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| ui.map(|_: Msg| (), |ui| {
     /// ui.title_bar(Style::default().padding(6.0), |ui| {
     ///     ui.label("My application");
     ///     ui.window_buttons(Msg::Window);
     /// });
+    /// # }));
     /// ```
     #[track_caller]
     pub fn title_bar(&mut self, style: Style, content: impl FnOnce(&mut Ui<'_, M>)) {
@@ -99,6 +122,7 @@ impl<'a, M: 'static> Ui<'a, M> {
         self.row(style, content);
         self.host.in_title_bar = outer;
         self.set_control(Control::TitleBar);
+        self.host.frameless = true;
     }
 
     /// Minimize, maximize or restore, and close, as three buttons. The
@@ -111,7 +135,7 @@ impl<'a, M: 'static> Ui<'a, M> {
     }
 
     /// [`window_buttons`](Self::window_buttons) with a size of its own, for a
-    /// title bar taller or wider than the system's 46 by 30: the buttons are
+    /// title bar taller or wider than the default 46 by 30: the buttons are
     /// `WindowButtons::width` wide and as tall as `WindowButtons::height`, so
     /// `.height(Length::Percent(1.0))` makes each fill the title bar and its
     /// hover reaches the top and the bottom.
@@ -120,6 +144,18 @@ impl<'a, M: 'static> Ui<'a, M> {
         &mut self,
         buttons: WindowButtons,
         on_command: impl Fn(crate::WindowCommand) -> M,
+    ) {
+        self.caption_buttons(buttons, |command| {
+            crate::app::Handler::Message(on_command(command))
+        });
+    }
+
+    /// `window_buttons_with` whose clicks go to the handler `handler` makes.
+    #[track_caller]
+    fn caption_buttons(
+        &mut self,
+        buttons: WindowButtons,
+        handler: impl Fn(crate::WindowCommand) -> crate::app::Handler<M>,
     ) {
         let maximized = self.window().maximized;
         let foreground = self.theme().text;
@@ -180,7 +216,7 @@ impl<'a, M: 'static> Ui<'a, M> {
                     background: Some(Color(0, 0, 0, 0)),
                     foreground: Some(foreground),
                     font_family: caption::FONT
-                        .map(|name| glassmere_scene::FontFamily::Named((*name).to_owned())),
+                        .map(|name| glassmere_scene::FontFamily::Named((*name).into())),
                     font_size: Some(caption::SIZE),
                     ..Style::default()
                 }
@@ -191,7 +227,7 @@ impl<'a, M: 'static> Ui<'a, M> {
                     pressed
                 }));
                 ui.button_at(key, glyph, true, style);
-                ui.set_handler(crate::app::Handler::Message(on_command(command)));
+                ui.set_handler(handler(command));
                 // The glyph is what is drawn; the name is what is announced,
                 // and what the tooltip says where the system does not show
                 // its own.
@@ -265,55 +301,112 @@ impl<'a, M: 'static> Ui<'a, M> {
         });
     }
 
-    /// Draws `menu` as a menu bar, for the platforms where a menu belongs
-    /// to the window rather than to the application. Choosing an item
-    /// activates that command, exactly as the platform's own menu does, so a
-    /// view handles both the same way: through the command it declared.
+    /// Draws `menu` as a menu bar, a row of flat headings each opening its
+    /// items in a dropdown. Placed in the body of the view it is a bar of its
+    /// own, under the system's title bar or under an [`AppBar`]. Choosing an
+    /// item activates that command, exactly as the platform's own menu does,
+    /// so a view handles both the same way: through the command it declared.
+    /// In a modal dialog an item whose command is declared outside it does
+    /// nothing.
     ///
+    /// When `menu` is also the one given to `Ui::set_menu`, the host leaves
+    /// out the window's own menu bar on Windows, so that it is shown once.
     /// A submenu inside a menu is a row that opens it beside the menu, to
     /// any depth: on hover, on a click, on Enter and on the arrow key that
     /// points the reading way. The other arrow key and Escape go back out.
     #[track_caller]
     pub fn menu_bar(&mut self, menu: &crate::Menu) {
-        let (style, heading) = if self.host.in_title_bar {
-            // In a title bar it is part of that bar, its headings flat and
-            // no taller than it.
-            let foreground = self.theme().text;
-            // A wash of the text colour, as the caption buttons use but
-            // fainter, for a heading is no button: light over a dark bar,
-            // dark over a light one.
-            let wash = |alpha: u8| Color(foreground.0, foreground.1, foreground.2, alpha);
-            let heading = Style {
-                padding: 5.0,
-                radius: 4.0,
-                background: Some(Color(0, 0, 0, 0)),
+        // In a title bar it is part of that bar. Anywhere else it is a strip
+        // across its parent in the app bar's colour, so that it reads as a
+        // bar of its own under whatever is above it.
+        let strip = if self.host.in_title_bar {
+            Style::default()
+        } else {
+            Style {
+                align_self: Some(crate::Align::Stretch),
+                padding: 4.0,
+                background: Some(self.theme().surface),
                 ..Style::default()
             }
-            .on_hover(crate::Paint {
-                background: Some(wash(8)),
-                ..crate::Paint::default()
-            })
-            // A heading is pressed while its dropdown is open.
-            .on_pressed(crate::Paint {
-                background: Some(wash(14)),
-                ..crate::Paint::default()
+        };
+        self.draw_menu_bar(menu, strip);
+    }
+
+    /// The title bar of a window that draws its own, ready made: see
+    /// [`AppBar`]. It moves the window when pressed and maximizes it when
+    /// pressed twice, its buttons minimize, maximize and close the window
+    /// without the app handling a message, and the edges of the window
+    /// resize it. It is drawn in the app's theme, with the title dimmed
+    /// while the window has no keyboard focus. Place it before the body.
+    #[track_caller]
+    pub fn app_bar(&mut self, bar: AppBar) {
+        let theme = self.context.theme();
+        let focused = self.window().focused;
+        let title = bar
+            .title
+            .unwrap_or_else(|| self.context.window_title().to_owned());
+        let style = Style {
+            width: crate::Length::Percent(1.0),
+            height: crate::Length::Px(caption::HEIGHT),
+            align_items: crate::Align::Center,
+            background: Some(theme.surface),
+            ..Style::default()
+        };
+        self.group(WidgetKey::named("$title-bar"), Kind::Row, style, |ui| {
+            ui.keyed("$title", |ui| {
+                ui.label(crate::Label::new(title).style(Style {
+                    padding: 10.0,
+                    foreground: Some(if focused {
+                        theme.text
+                    } else {
+                        theme.text_muted
+                    }),
+                    ..Style::default()
+                }));
             });
-            let style = Style {
-                gap: 2.0,
-                align_items: crate::Align::Center,
-                ..Style::default()
-            };
-            (style, heading)
-        } else {
-            let style = Style {
-                gap: 4.0,
-                ..Style::default()
-            };
-            let heading = Style {
-                padding: 8.0,
-                ..Style::button()
-            };
-            (style, heading)
+            if let Some(menu) = &bar.menu {
+                ui.keyed("$menu", |ui| ui.draw_menu_bar(menu, Style::default()));
+            }
+            // Everything after this sits at the far end.
+            ui.spacer_at("$gap", Style::default().grow(1.0));
+            ui.keyed("$buttons", |ui| {
+                ui.caption_buttons(WindowButtons::new(), crate::app::Handler::Window);
+            });
+        });
+        self.set_control(Control::TitleBar);
+        self.host.frameless = true;
+    }
+
+    /// The row of headings behind `menu_bar` and the menu of an `AppBar`:
+    /// one menu button per top-level submenu, in the `strip` style. A pick
+    /// goes to the host as a command, and the menu is noted as drawn.
+    #[track_caller]
+    fn draw_menu_bar(&mut self, menu: &crate::Menu, strip: Style) {
+        self.host.drawn_menus.push(menu.clone());
+        let foreground = self.theme().text;
+        // A wash of the text colour, as the caption buttons use but fainter,
+        // for a heading is no button: light over a dark bar, dark over a
+        // light one.
+        let wash = |alpha: u8| Color(foreground.0, foreground.1, foreground.2, alpha);
+        let heading = Style {
+            padding: 5.0,
+            radius: 4.0,
+            background: Some(Color(0, 0, 0, 0)),
+            ..Style::default()
+        }
+        .on_hover(crate::Paint {
+            background: Some(wash(8)),
+            ..crate::Paint::default()
+        })
+        // A heading is pressed while its dropdown is open.
+        .on_pressed(crate::Paint {
+            background: Some(wash(14)),
+            ..crate::Paint::default()
+        });
+        let style = Style {
+            gap: 2.0,
+            align_items: crate::Align::Center,
+            ..strip
         };
         let mut chosen = None;
         self.row(style, |ui| {
@@ -333,6 +426,7 @@ impl<'a, M: 'static> Ui<'a, M> {
                 }
             }
         });
+        self.set_control(Control::MenuBar);
         if let Some(id) = chosen {
             self.host.commands.push(id);
         }
@@ -398,28 +492,25 @@ impl<'a, M: 'static> Ui<'a, M> {
         else {
             return Vec::new();
         };
-        let selection = self.context.theme().selection;
+        let (selection, text) = {
+            let theme = self.context.theme();
+            (theme.selection, theme.text)
+        };
+        let lead = crate::MenuItem::lead(items);
         let mut child = self.scope(owner);
         child.group(
             WidgetKey::named("$popup"),
             Kind::Popup,
-            Style {
-                width,
-                height: crate::Length::Px((items.len() as f32 * 34.0 + 8.0).min(280.0)),
-                gap: 2.0,
-                padding: 4.0,
-                ..Style::default()
-            },
+            // As tall as its rows: the window is what cuts it short.
+            popup_style(width, popup_rows_height(items)),
             |ui| {
                 for (index, (entry, item)) in entries.iter().zip(items).enumerate() {
                     let key = WidgetKey::Named(index.to_string());
-                    let style = Style {
-                        width: crate::Length::Percent(1.0),
-                        height: crate::Length::Px(32.0),
-                        padding: 5.0,
-                        background: (index == popup.highlighted).then_some(selection),
-                        ..Style::default()
-                    };
+                    if item.is_separator() {
+                        ui.push(separator_row(key, text));
+                        continue;
+                    }
+                    let style = item_style(index == popup.highlighted, selection);
                     let (children, control) = match entry {
                         crate::MenuEntry::Submenu { entries, .. } => {
                             let row = ui.context.child(ui.parent, &key, Kind::Choice);
@@ -427,7 +518,8 @@ impl<'a, M: 'static> Ui<'a, M> {
                             let children = ui.menu_level(row, entries, &inner, width);
                             let control = Control::Submenu {
                                 items: inner,
-                                hint: "\u{25b8}".into(),
+                                hint: forward_mark(ui.context.direction()).into(),
+                                lead,
                             };
                             (children, control)
                         }
@@ -435,6 +527,9 @@ impl<'a, M: 'static> Ui<'a, M> {
                             Vec::new(),
                             Control::Choice {
                                 hint: item.hint.clone(),
+                                icon: item.icon.clone(),
+                                checked: item.checked,
+                                lead,
                                 index,
                                 selected: false,
                                 menu: true,
@@ -456,7 +551,9 @@ impl<'a, M: 'static> Ui<'a, M> {
         child.elements
     }
 
-    /// The application's tray icon, or `None` to take it away.
+    /// The application's tray icon, or `None` to take it away. Choosing a
+    /// command of its menu sends `Event::Command`, which a modal dialog open
+    /// at the time keeps from commands declared outside it, a Quit included.
     #[track_caller]
     pub fn set_tray(&mut self, tray: Option<crate::Tray>) {
         self.host.tray = Some(tray);

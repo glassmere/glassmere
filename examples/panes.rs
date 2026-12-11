@@ -1,6 +1,10 @@
+//! Tabs, panes and overlays: closable tabs with icons, split panes whose
+//! dividers drag, a popover, tooltips and menus. `--rtl` mirrors the window.
+//! Run it with `cargo run -p glassmere-examples --example panes`.
 use glassmere::{
-    Align, App, AppOptions, Axis, Button, Color, DirectionChoice, Effects, Label, Length, MenuItem,
-    PopoverOptions, Size, SplitOptions, Style, Tab, TextWrap, Tooltip, TooltipPlacement, Ui, run,
+    Align, App, AppOptions, Axis, Button, Color, DirectionChoice, Effects, Icon, Label, Length,
+    MenuItem, PopoverOptions, Size, SplitOptions, Style, Tab, TextWrap, Theme, Tooltip,
+    TooltipPlacement, Ui, run,
 };
 use std::time::Duration;
 
@@ -16,9 +20,20 @@ enum Msg {
     Menu(usize),
 }
 
-/// The editor's context menu, shared by the view and the `Menu` message.
-fn editor_menu() -> [MenuItem; 4] {
+/// One of the example's SVG icons, drawn in the text colour.
+fn icon(svg: &[u8]) -> Icon {
+    Icon::new(glassmere::image::decode(svg).expect("the example's icons decode"))
+}
+
+/// The editor's context menu, shared by the view and the `Menu` message: a
+/// row with an icon, a check item, and rows whose labels line up with them.
+/// The icon is decoded once, in `main`: a decode is a new image each time,
+/// and a menu with a new image differs from the one before.
+fn editor_menu(find: &Icon, wrap: bool) -> [MenuItem; 7] {
     [
+        MenuItem::new("Find").icon(find.clone()),
+        MenuItem::new("Word wrap").checked(wrap),
+        MenuItem::separator(),
         MenuItem::new("Copy"),
         MenuItem::new("Paste"),
         MenuItem::disabled("Cut"),
@@ -35,6 +50,8 @@ struct Panes {
     link: String,
     last_menu: String,
     closed: u32,
+    wrap: bool,
+    find_icon: Icon,
 }
 
 impl App for Panes {
@@ -55,7 +72,13 @@ impl App for Panes {
             Msg::ToggleShare => self.share = !self.share,
             Msg::Share(open) => self.share = open,
             Msg::Link(link) => self.link = link,
-            Msg::Menu(choice) => self.last_menu = editor_menu()[choice].label.clone(),
+            Msg::Menu(choice) => {
+                self.last_menu
+                    .clone_from(&editor_menu(&self.find_icon, self.wrap)[choice].label);
+                if self.last_menu == "Word wrap" {
+                    self.wrap = !self.wrap;
+                }
+            }
         }
     }
 
@@ -71,10 +94,6 @@ impl App for Panes {
             .height(Length::Percent(1.0))
             .padding(20.0)
             .gap(12.0);
-        let share_popover = PopoverOptions {
-            width: Length::Px(340.0),
-            ..PopoverOptions::default()
-        };
         let sidebar = SplitOptions {
             min_first: 140.0,
             min_second: 240.0,
@@ -88,50 +107,8 @@ impl App for Panes {
             min_second: 80.0,
             ..SplitOptions::default()
         };
-        let file_list = Style::default()
-            .padding(8.0)
-            .gap(4.0)
-            .width(Length::Percent(1.0));
-        let output_panel = Style::default().padding(12.0).width(Length::Percent(1.0));
-        let wrapped = Style::default()
-            .wrap(TextWrap::Word)
-            .width(Length::Percent(1.0));
-        let file_button = Style::button()
-            .width(Length::Percent(1.0))
-            .padding(8.0)
-            .background(Color::TRANSPARENT);
-        let editor_area = Style::default()
-            .width(Length::Percent(1.0))
-            .height(Length::Percent(1.0))
-            .padding(12.0)
-            .background(theme.surface);
         ui.column(page, |ui| {
-            ui.row(Style::default().gap(8.0).align_items(Align::Center), |ui| {
-                ui.button("New");
-                ui.tooltip("Create a new document (Ctrl+N)");
-                ui.button("Open…");
-                // Shows after 150 ms instead of the usual half second.
-                ui.tooltip_with(
-                    Tooltip::new("Open a document from disk").delay(Duration::from_millis(150)),
-                );
-                ui.button(Button::new("Share ▾").on_click(Msg::ToggleShare));
-                ui.tooltip("Share a link to this document");
-                ui.popover(self.share, share_popover.clone(), Msg::Share, |ui| {
-                    ui.label(Label::new("Share link").style(Style::default().font_weight(700)));
-                    ui.text_input("Link", &self.link, Msg::Link);
-                    ui.row(Style::default().gap(8.0), |ui| {
-                        ui.button("Copy");
-                        ui.button("Email…");
-                    });
-                });
-                ui.label(
-                    Label::new(format!(
-                        "Context menu: {}  ·  closed tabs: {}",
-                        self.last_menu, self.closed
-                    ))
-                    .style(muted.clone()),
-                );
-            });
+            self.toolbar(ui, &muted);
             ui.label(
                 Label::new(
                     "Hover the toolbar, the files and the buttons for tooltips, or Tab to a \
@@ -153,21 +130,7 @@ impl App for Panes {
                         sidebar.clone(),
                         Msg::Sidebar,
                         |ui| {
-                            ui.column(file_list.clone(), |ui| {
-                                ui.label(
-                                    Label::new("Files").style(Style::default().font_weight(700)),
-                                );
-                                for name in ["README.md", "notes.md", "main.rs", "Cargo.toml"] {
-                                    ui.keyed(name, |ui| {
-                                        ui.button(Button::new(name).style(file_button.clone()))
-                                    });
-                                    // Beside the list, where it covers nothing in it.
-                                    ui.tooltip_with(
-                                        Tooltip::new(format!("Open {name} in a new tab"))
-                                            .placement(TooltipPlacement::After),
-                                    );
-                                }
-                            });
+                            files(ui);
                         },
                         |ui| {
                             ui.split(
@@ -176,51 +139,10 @@ impl App for Panes {
                                 editor_split.clone(),
                                 Msg::EditorSplit,
                                 |ui| {
-                                    ui.context_menu(
-                                        &editor_menu(),
-                                        editor_area.clone(),
-                                        Msg::Menu,
-                                        |ui| {
-                                            ui.label(
-                                Label::new(format!(
-                                    "Editor for tab {index}: right-click anywhere in this area."
-                                ))
-                                .style(wrapped.clone()),
-                            );
-                                            ui.button("A focusable control inside the area");
-                                            ui.tooltip_with(
-                                                Tooltip::new(
-                                                    "Above the button, in the accent colour",
-                                                )
-                                                .placement(TooltipPlacement::Above)
-                                                .style(
-                                                    Style::default()
-                                                        .background(theme.accent)
-                                                        .foreground(theme.window)
-                                                        .padding(10.0)
-                                                        .radius(10.0)
-                                                        .font_weight(700),
-                                                ),
-                                            );
-                                        },
-                                    );
+                                    self.editor(ui, index, &theme);
                                 },
                                 |ui| {
-                                    ui.column(output_panel.clone(), |ui| {
-                                        ui.label(
-                                            Label::new("Output panel · drag the divider above")
-                                                .style(
-                                                    Style::default()
-                                                        .font_size(13.0)
-                                                        .foreground(theme.text_muted),
-                                                ),
-                                        );
-                                        ui.button("Clear");
-                                        ui.tooltip_with(
-                                            Tooltip::new("Before the button: on its start side")
-                                                .placement(TooltipPlacement::Before),
-                                        );
-                                    });
+                                    output(ui, &theme);
                                 },
                             );
                         },
@@ -229,6 +151,122 @@ impl App for Panes {
             );
         });
     }
+}
+
+impl Panes {
+    fn toolbar(&self, ui: &mut Ui<'_, Msg>, muted: &Style) {
+        let share_popover = PopoverOptions {
+            width: Length::Px(340.0),
+            ..PopoverOptions::default()
+        };
+        ui.row(Style::default().gap(8.0).align_items(Align::Center), |ui| {
+            // Ctrl+N is its keyboard path, so Tab skips the button; a click
+            // still works and leaves focus where it was.
+            ui.button(Button::new("New").style(Style::button().focusable(false)));
+            ui.tooltip("Create a new document (Ctrl+N)");
+            ui.button("Open…");
+            // Shows after 150 ms instead of the usual half second.
+            ui.tooltip_with(
+                Tooltip::new("Open a document from disk").delay(Duration::from_millis(150)),
+            );
+            ui.button(Button::new("Share ▾").on_click(Msg::ToggleShare));
+            ui.tooltip("Share a link to this document");
+            ui.popover(self.share, share_popover.clone(), Msg::Share, |ui| {
+                ui.label(Label::new("Share link").style(Style::default().font_weight(700)));
+                ui.text_input("Link", &self.link, Msg::Link);
+                ui.row(Style::default().gap(8.0), |ui| {
+                    ui.button("Copy");
+                    ui.button("Email…");
+                });
+            });
+            ui.label(
+                Label::new(format!(
+                    "Context menu: {}  ·  closed tabs: {}",
+                    self.last_menu, self.closed
+                ))
+                .style(muted.clone()),
+            );
+        });
+    }
+
+    fn editor(&self, ui: &mut Ui<'_, Msg>, index: usize, theme: &Theme) {
+        let wrapped = Style::default()
+            .wrap(TextWrap::Word)
+            .width(Length::Percent(1.0));
+        let editor_area = Style::default()
+            .width(Length::Percent(1.0))
+            .height(Length::Percent(1.0))
+            .padding(12.0)
+            .background(theme.surface);
+        ui.context_menu(
+            &editor_menu(&self.find_icon, self.wrap),
+            editor_area.clone(),
+            Msg::Menu,
+            |ui| {
+                ui.label(
+                    Label::new(format!(
+                        "Editor for tab {index}: right-click anywhere in this area."
+                    ))
+                    .style(wrapped.clone()),
+                );
+                ui.button("A focusable control inside the area");
+                ui.tooltip_with(
+                    Tooltip::new("Above the button, in the accent colour")
+                        .placement(TooltipPlacement::Above)
+                        .style(
+                            Style::default()
+                                .background(theme.accent)
+                                .foreground(theme.window)
+                                .padding(10.0)
+                                .radius(10.0)
+                                .font_weight(700),
+                        ),
+                );
+            },
+        );
+    }
+}
+
+fn files(ui: &mut Ui<'_, Msg>) {
+    let file_list = Style::default()
+        .padding(8.0)
+        .gap(4.0)
+        .width(Length::Percent(1.0));
+    let file_button = Style::button()
+        .width(Length::Percent(1.0))
+        .padding(8.0)
+        .background(Color::TRANSPARENT);
+    ui.column(file_list.clone(), |ui| {
+        ui.label(Label::new("Files").style(Style::default().font_weight(700)));
+        for name in ["README.md", "notes.md", "main.rs", "Cargo.toml"] {
+            ui.keyed(name, |ui| {
+                ui.button(Button::new(name).style(file_button.clone()))
+            });
+            // Beside the list, where it covers nothing in it.
+            ui.tooltip_with(
+                Tooltip::new(format!("Open {name} in a new tab"))
+                    .placement(TooltipPlacement::After),
+            );
+        }
+    });
+}
+
+fn output(ui: &mut Ui<'_, Msg>, theme: &Theme) {
+    let output_panel = Style::default().padding(12.0).width(Length::Percent(1.0));
+    ui.column(output_panel.clone(), |ui| {
+        ui.label(
+            Label::new("Output panel · drag the divider above").style(
+                Style::default()
+                    .font_size(13.0)
+                    .foreground(theme.text_muted),
+            ),
+        );
+        ui.button("Clear");
+        ui.tooltip_with(
+            Tooltip::new("Before the button: on its start side")
+                .placement(TooltipPlacement::Before),
+        );
+    });
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -250,7 +288,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Panes {
             tabs: vec![
-                Tab::new("Overview"),
+                Tab::new("Overview").icon(icon(include_bytes!("assets/sliders.svg"))),
                 Tab::closable("notes.md"),
                 Tab::closable("main.rs"),
             ],
@@ -261,6 +299,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             link: String::from("https://example.test/doc/42"),
             last_menu: String::from("none"),
             closed: 0,
+            wrap: true,
+            find_icon: icon(include_bytes!("assets/search.svg")),
         },
-    )
+    )?;
+    Ok(())
 }

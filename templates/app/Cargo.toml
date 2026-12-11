@@ -1,0 +1,13 @@
+[package]
+name = "{{project-name}}"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.92"
+description = "{{description}}"
+publish = false
+
+[dependencies]
+glassmere = "0.2"
+
+[dev-dependencies]
+glassmere-testing = "0.2"

@@ -2,10 +2,11 @@ mod support;
 
 use glassmere_core::app::Action as Message;
 use glassmere_core::{
-    Action, CellEditor, CellValue, Event, GridColumn, GridModel, GridMsg, GridState, ItemId, Key,
-    ListModel, NodeId, NumberOptions, SortDirection, TextEdit, Ui, VirtualListOptions,
+    Action, CellEditor, CellValue, CoreError, Event, GridColumn, GridModel, GridMsg, GridState,
+    ItemId, Key, ListModel, MIN_TEXT_CONTRAST, MenuItem, Modifiers, NodeId, NumberOptions,
+    SortDirection, Style, TextEdit, Theme, Ui, VirtualListOptions,
 };
-use glassmere_scene::{Point, Size};
+use glassmere_scene::{Point, Primitive, Size};
 use support::{Driven, act};
 
 const ROOT: Size = Size::new(900.0, 500.0);
@@ -64,17 +65,21 @@ impl GridModel for People {
             _ => CellValue::Text(self.cell(row, column)),
         }
     }
-    fn set_cell(&mut self, row: usize, column: usize, value: CellValue) -> Result<(), String> {
+    fn set_cell(&mut self, row: usize, column: usize, value: CellValue) -> Result<(), CoreError> {
         let person = &mut self.rows[row];
         match (column, value) {
             (0, CellValue::Text(name)) if name.trim().is_empty() => {
-                return Err("A name is required.".into());
+                return Err(CoreError::Cell("A name is required.".into()));
             }
             (0, CellValue::Text(name)) => person.name = name,
             (1, CellValue::Choice(city)) => person.city = city,
             (2, CellValue::Number(age)) => person.age = age,
             (3, CellValue::Bool(active)) => person.active = active,
-            (column, value) => return Err(format!("column {column} cannot take {value:?}")),
+            (column, value) => {
+                return Err(CoreError::Cell(format!(
+                    "column {column} cannot take {value:?}"
+                )));
+            }
         }
         Ok(())
     }
@@ -100,7 +105,7 @@ fn grid_msg(message: GridMsg) -> Message<Table> {
         {
             match s.model.set_cell(index, *column, value.clone()) {
                 Ok(()) => s.edited.push((*row, *column)),
-                Err(message) => s.grid.refuse_edit(*row, *column, message),
+                Err(error) => s.grid.refuse_edit(*row, *column, error.to_string()),
             }
         }
     })
@@ -113,9 +118,36 @@ fn table_view(state: &Table, ui: &mut Ui<'_, Message<Table>>) {
             &state.grid,
             VirtualListOptions::default(),
             grid_msg,
-        )
+        );
     });
     ui.button("after");
+}
+
+/// Twenty people in a grid whose age column edits with `age`.
+fn table(age: NumberOptions) -> Table {
+    Table {
+        model: People {
+            columns: vec![
+                GridColumn::new("Name", 160.0).editor(CellEditor::Text),
+                GridColumn::new("City", 120.0)
+                    .editor(CellEditor::Choice(CITIES.map(String::from).to_vec())),
+                GridColumn::new("Age", 100.0).editor(CellEditor::number(age)),
+                GridColumn::new("Active", 80.0).editor(CellEditor::Bool),
+                GridColumn::new("Id", 80.0),
+            ],
+            rows: (0..20)
+                .map(|row| Person {
+                    name: format!("Person {row}"),
+                    city: row % 3,
+                    age: 30.0 + row as f64,
+                    active: false,
+                })
+                .collect(),
+        },
+        grid: GridState::default(),
+        edited: Vec::new(),
+        activated: Vec::new(),
+    }
 }
 
 struct App {
@@ -128,33 +160,7 @@ impl App {
     }
 
     fn with_age(age: NumberOptions) -> Self {
-        let mut driven = Driven::new(
-            ROOT,
-            Table {
-                model: People {
-                    columns: vec![
-                        GridColumn::new("Name", 160.0).editor(CellEditor::Text),
-                        GridColumn::new("City", 120.0)
-                            .editor(CellEditor::Choice(CITIES.map(String::from).to_vec())),
-                        GridColumn::new("Age", 100.0).editor(CellEditor::number(age)),
-                        GridColumn::new("Active", 80.0).editor(CellEditor::Bool),
-                        GridColumn::new("Id", 80.0),
-                    ],
-                    rows: (0..20)
-                        .map(|row| Person {
-                            name: format!("Person {row}"),
-                            city: row % 3,
-                            age: 30.0 + row as f64,
-                            active: false,
-                        })
-                        .collect(),
-                },
-                grid: GridState::default(),
-                edited: Vec::new(),
-                activated: Vec::new(),
-            },
-            table_view,
-        );
+        let mut driven = Driven::new(ROOT, table(age), table_view);
         let rows = driven.context.find(&["grid", "$rows"]).unwrap();
         driven.context.action(rows, Action::Focus);
         driven.state_mut().grid.rows.select(Some(ItemId(0)));
@@ -180,7 +186,10 @@ impl App {
     fn key_with(&mut self, key: Key, shift: bool) {
         self.driven.context.event(Event::KeyDown {
             key,
-            shift,
+            modifiers: Modifiers {
+                shift,
+                ..Modifiers::default()
+            },
             repeat: false,
         });
         self.frame();
@@ -189,16 +198,18 @@ impl App {
     }
 
     fn editor(&self, row: usize) -> Option<NodeId> {
+        self.cell(row, "$edit")
+    }
+
+    /// The node keyed `key` in `row`'s cells: in the scrolling strip, or
+    /// among the frozen cells.
+    fn cell(&self, row: usize, key: &str) -> Option<NodeId> {
         let item = format!("item-{row}");
-        self.driven.context.find(&[
-            "grid",
-            "$rows",
-            &item,
-            "$cells",
-            "$scrolling",
-            "$strip",
-            "$edit",
-        ])
+        let cells = ["grid", "$rows", &item, "$cells"];
+        let context = &self.driven.context;
+        context
+            .find(&[&cells[..], &["$scrolling", "$strip", key]].concat())
+            .or_else(|| context.find(&[&cells[..], &[key]].concat()))
     }
 
     /// The column label of the editor open on `row`: the column it edits.
@@ -230,20 +241,7 @@ impl App {
     }
 
     fn cell_centre(&self, row: usize, column: usize) -> Point {
-        let (item, column) = (format!("item-{row}"), column.to_string());
-        let id = self
-            .driven
-            .context
-            .find(&[
-                "grid",
-                "$rows",
-                &item,
-                "$cells",
-                "$scrolling",
-                "$strip",
-                &column,
-            ])
-            .unwrap();
+        let id = self.cell(row, &column.to_string()).unwrap();
         let bounds = self.driven.context.node(id).unwrap().bounds;
         Point {
             x: bounds.x + bounds.width / 2.0,
@@ -252,9 +250,9 @@ impl App {
     }
 
     fn click(&mut self, at: Point) {
-        self.driven.context.event(Event::PointerMoved(at));
-        self.driven.context.event(Event::PointerDown);
-        self.driven.context.event(Event::PointerUp);
+        self.driven.context.event(Event::pointer_moved(at));
+        self.driven.context.event(Event::pointer_down());
+        self.driven.context.event(Event::pointer_up());
         self.frame();
         self.frame();
     }
@@ -348,6 +346,74 @@ fn a_refused_edit_keeps_the_editor_open_shows_why_and_can_be_committed_again() {
 }
 
 #[test]
+fn a_refused_edit_is_painted_in_the_themes_danger_and_can_be_read() {
+    for theme in [Theme::light(), Theme::dark()] {
+        let mut app = App::new();
+        app.driven.context.set_theme(theme.clone());
+        app.frame();
+        app.key(Key::F2);
+        app.retype("   ");
+        app.key(Key::Enter);
+        let editor = app.editor(0).expect("the editor stays");
+        let bounds = app.driven.context.node(editor).unwrap().bounds;
+        let primitives = &app.driven.context.scene().primitives;
+        let fill = primitives
+            .iter()
+            .rev()
+            .find_map(|primitive| match primitive {
+                Primitive::Quad { rect, color, .. } if *rect == bounds => Some(*color),
+                _ => None,
+            })
+            .expect("a fill under the editor");
+        let text = primitives
+            .iter()
+            .find_map(|primitive| match primitive {
+                Primitive::StyledText { rect, color, .. }
+                    if bounds.contains(Point {
+                        x: rect.x,
+                        y: rect.y,
+                    }) =>
+                {
+                    Some(*color)
+                }
+                _ => None,
+            })
+            .expect("the draft is painted");
+        assert_eq!(fill, theme.danger, "{}", theme.name);
+        let ratio = text.contrast_ratio(fill);
+        assert!(ratio >= MIN_TEXT_CONTRAST, "{}: {ratio:.2}", theme.name);
+        // The caret is in the colour of the text, so that it shows on the fill.
+        let caret = primitives
+            .iter()
+            .find_map(|primitive| match primitive {
+                // Not the bars of the field's edge, which are as tall as it is.
+                Primitive::Quad { rect, color, .. }
+                    if rect.width < 4.0
+                        && rect.height < bounds.height
+                        && bounds.contains(Point {
+                            x: rect.x,
+                            y: rect.y,
+                        }) =>
+                {
+                    Some(*color)
+                }
+                _ => None,
+            })
+            .expect("a caret");
+        assert_eq!(caret, text, "{}", theme.name);
+        // Selecting the draft to retype it paints the selection in the
+        // theme's `highlight`. No colour is read on `highlight` and on
+        // `danger`, so the selected text is not at 4.5:1 there.
+        app.driven.context.event(Event::Text(TextEdit::SelectAll));
+        app.frame();
+        let selected = app.driven.context.scene().primitives.iter().any(
+            |primitive| matches!(primitive, Primitive::Quad { rect, color, .. } if *color == theme.highlight && bounds.contains(Point { x: rect.x, y: rect.y })),
+        );
+        assert!(selected, "{}: the selection is painted", theme.name);
+    }
+}
+
+#[test]
 fn arrows_move_the_cell_cursor_typing_replaces_and_tab_moves_sideways() {
     let mut app = App::new();
     app.key(Key::ArrowRight);
@@ -399,6 +465,20 @@ fn arrows_move_the_cell_cursor_typing_replaces_and_tab_moves_sideways() {
 }
 
 #[test]
+fn pasted_text_on_the_grid_opens_the_cell_as_typed_text_does() {
+    let mut app = App::new();
+    app.driven
+        .context
+        .event(Event::Text(TextEdit::Paste("Z".into())));
+    app.frame();
+    let editor = app.editor(0).unwrap();
+    assert_eq!(
+        app.driven.context.node(editor).unwrap().value.as_deref(),
+        Some("Z")
+    );
+}
+
+#[test]
 fn numbers_parse_clamp_and_refuse_what_is_not_a_number() {
     let mut app = App::new();
     app.key(Key::ArrowRight);
@@ -436,6 +516,41 @@ fn numbers_parse_clamp_and_refuse_what_is_not_a_number() {
     app.retype("999");
     app.key(Key::Enter);
     assert_eq!(app.model().rows[0].age, 150.0);
+}
+
+#[test]
+fn a_draft_that_parses_to_the_value_the_cell_holds_ends_the_edit_without_a_message() {
+    let mut app = App::new();
+    app.edit_age();
+    app.retype("30.0");
+    app.key(Key::Enter);
+    assert!(app.editor(0).is_none(), "the editor closes");
+    assert_eq!(app.selected(), Some(ItemId(1)), "and Enter moves on");
+    assert!(app.driven.state().edited.is_empty(), "nothing was sent");
+
+    // A value clamped to the maximum the cell already holds.
+    app.driven.state_mut().model.rows[1].age = 150.0;
+    app.key(Key::F2);
+    app.retype("999");
+    app.key(Key::Enter);
+    assert!(app.editor(1).is_none(), "the editor closes");
+    assert!(app.driven.state().edited.is_empty(), "nothing was sent");
+}
+
+#[test]
+fn typing_on_a_bool_cell_toggles_nothing() {
+    let mut app = App::new();
+    for _ in 0..3 {
+        app.key(Key::ArrowRight);
+    }
+    app.driven
+        .context
+        .event(Event::Text(TextEdit::Insert("yes".into())));
+    app.frame();
+    app.frame();
+    assert!(!app.model().rows[0].active);
+    assert!(app.driven.state().edited.is_empty());
+    assert!(app.editor(0).is_none());
 }
 
 impl App {
@@ -645,6 +760,119 @@ fn a_second_click_on_the_current_cell_opens_it_and_clicking_away_stores_it() {
     assert_eq!(app.editing_label(5).as_deref(), Some("Age"));
 }
 
+impl App {
+    fn offset(&self) -> f32 {
+        let rows = self.driven.context.node(self.rows()).unwrap();
+        rows.scroll.unwrap().offset
+    }
+
+    fn scroll_to(&mut self, offset: f32) {
+        let rows = self.rows();
+        self.driven.context.action(rows, Action::ScrollTo(offset));
+        self.frame();
+        assert_eq!(self.offset(), offset);
+    }
+
+    /// Whether the editor open on `row` lies wholly inside the body's view.
+    fn editor_shows(&self, row: usize) -> bool {
+        let view = self.driven.context.node(self.rows()).unwrap().clip;
+        let editor = self.driven.context.node(self.editor(row).unwrap()).unwrap();
+        let bounds = editor.bounds;
+        bounds.y >= view.y - 0.5 && bounds.y + bounds.height <= view.y + view.height + 0.5
+    }
+}
+
+#[test]
+fn opening_an_editor_on_a_row_in_view_leaves_the_body_where_it_is() {
+    // At 200 px rows 7 to 14 are whole in the view; at the end, 352 px, rows
+    // 11 to 19. Frozen columns put the Name cell outside the scrolling strip.
+    let cases = [(200.0, [7, 10, 14]), (352.0, [11, 15, 19])];
+    for (second_click, frozen, (offset, rows)) in [false, true]
+        .into_iter()
+        .flat_map(|click| [0, 2].map(|frozen| (click, frozen)))
+        .flat_map(|(click, frozen)| cases.map(|case| (click, frozen, case)))
+    {
+        let mut app = App::new();
+        app.driven.state_mut().grid.columns.frozen = frozen;
+        app.frame();
+        app.scroll_to(offset);
+        for row in rows {
+            let name = app.cell_centre(row, 0);
+            app.click(name);
+            assert_eq!(app.selected(), Some(ItemId(row as u64)));
+            assert_eq!(app.offset(), offset, "selecting row {row} scrolls nothing");
+            if second_click {
+                app.click(name);
+            } else {
+                app.key(Key::F2);
+            }
+            assert!(app.editor(row).is_some(), "row {row} is being edited");
+            assert_eq!(app.offset(), offset, "opening row {row} scrolls nothing");
+            assert!(app.editor_shows(row), "row {row}'s editor is in view");
+            assert_eq!(app.driven.context.focused(), app.editor(row));
+            app.key(Key::Escape);
+            assert!(app.editor(row).is_none());
+            assert_eq!(app.offset(), offset, "Escape on row {row} scrolls nothing");
+        }
+    }
+}
+
+#[test]
+fn committing_with_enter_or_tab_keeps_the_body_still_until_the_cursor_leaves_the_view() {
+    let mut app = App::new();
+    app.scroll_to(200.0);
+    app.click(app.cell_centre(9, 0));
+    app.key(Key::F2);
+    app.retype("Ada");
+    app.key(Key::Tab);
+    assert_eq!(app.model().rows[9].name, "Ada");
+    assert_eq!(app.offset(), 200.0, "Tab moves sideways only");
+    app.key(Key::F2);
+    assert_eq!(app.editing_label(9).as_deref(), Some("City"));
+    assert_eq!(app.offset(), 200.0);
+    app.key(Key::Escape);
+    app.key(Key::ArrowLeft);
+    app.key(Key::F2);
+    app.retype("Grace");
+    app.key(Key::Enter);
+    assert_eq!(app.model().rows[9].name, "Grace");
+    assert_eq!(app.selected(), Some(ItemId(10)));
+    assert_eq!(app.offset(), 200.0, "row 10 is in view already");
+    app.key(Key::F2);
+    assert!(app.editor_shows(10));
+    assert_eq!(app.offset(), 200.0);
+}
+
+#[test]
+fn an_editor_on_a_row_cut_by_the_edge_scrolls_just_enough_to_show_it() {
+    let mut app = App::new();
+    // Row 15 starts 280 px into the body, row 6 ends at 224: with the
+    // offset at 210 both are cut.
+    app.scroll_to(210.0);
+    let view = app.driven.context.node(app.rows()).unwrap().clip;
+    let cut = view.y + view.height - 4.0;
+    let last = app.cell_centre(15, 0);
+    app.click(Point { x: last.x, y: cut });
+    assert_eq!(app.selected(), Some(ItemId(15)));
+    app.key(Key::F2);
+    assert!(app.editor(15).is_some());
+    assert!(app.editor_shows(15), "the cut row is brought in");
+    let bottom = app.offset();
+    assert!(bottom > 210.0 && bottom < 250.0, "just enough: {bottom}");
+    app.key(Key::Escape);
+
+    app.scroll_to(210.0);
+    let first = app.cell_centre(6, 0);
+    app.click(Point {
+        x: first.x,
+        y: view.y + 4.0,
+    });
+    assert_eq!(app.selected(), Some(ItemId(6)));
+    app.key(Key::F2);
+    assert!(app.editor_shows(6), "the cut row is brought in");
+    assert_eq!(app.offset(), 192.0, "row 6's top is the view's top");
+}
+
 mod filtering {
     use super::support::{Driven, act};
     use glassmere_core::app::Action as Message;
@@ -733,7 +961,7 @@ mod filtering {
                 &state.grid,
                 VirtualListOptions::default(),
                 fruit_msg,
-            )
+            );
         });
     }
 
@@ -857,7 +1085,7 @@ mod filtering {
                     &state.grid,
                     VirtualListOptions::default(),
                     |_| act(|_: &mut Fruits| {}),
-                )
+                );
             });
         });
         driven.state_mut().grid.filters.insert(1, "red".into());
@@ -868,4 +1096,33 @@ mod filtering {
             "the view declared {declared} times in 6 batches"
         );
     }
+}
+
+#[test]
+fn typing_while_a_context_menu_is_open_over_the_grid_edits_nothing() {
+    let view = |state: &Table, ui: &mut Ui<'_, Message<Table>>| {
+        ui.keyed("area", |ui| {
+            ui.context_menu(
+                &[MenuItem::new("Delete")],
+                Style::default(),
+                |_| act(|_: &mut Table| {}),
+                |ui| table_view(state, ui),
+            );
+        });
+    };
+    let mut driven = Driven::new(ROOT, table(NumberOptions::default()), view);
+    let rows = driven.context.find(&["area", "grid", "$rows"]).unwrap();
+    driven.context.action(rows, Action::Focus);
+    let at = driven.context.node(rows).unwrap().bounds;
+    driven.context.event(Event::ContextMenu(Point {
+        x: at.x + 20.0,
+        y: at.y + 10.0,
+    }));
+    driven.frame();
+    assert!(driven.context.find(&["area", "$popup"]).is_some());
+    assert!(
+        !driven
+            .context
+            .event(Event::Text(TextEdit::Insert("Z".into())))
+    );
 }

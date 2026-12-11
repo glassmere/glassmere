@@ -1,14 +1,19 @@
-use super::*;
+//! The multi-line text area and the code editor with its find bar, over a
+//! document the application owns: the view declares the lines near the
+//! viewport, and every edit is sent to the application as a `TextOp`.
+
+use super::rich_editor::editor_node_style;
 use crate::app::Handler;
+use crate::controls::{Control, ControlUpdate};
 use crate::text_area::{
     AreaLine, AreaMark, AreaSelection, FindEdit, MarkKind, TextOp, line_spans, marks_for,
 };
+use crate::ui::*;
 use crate::{
-    Align, Button, CodeEditorOptions, EditorCommand, FindState, FocusScope, Length, Severity,
-    TextDocument, TextInput,
+    Align, Button, CodeEditorOptions, Edges, EditorCommand, FindState, FocusScope, Length,
+    Severity, TextDocument, TextInput,
 };
 use alloc::boxed::Box;
-use alloc::format;
 use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -27,6 +32,66 @@ fn compact() -> Style {
 
 /// The find bar: query, options, match count and, optionally, replacement.
 /// Every change is sent as a `TextOp` that `FindState::apply` handles.
+/// A check box of the find bar: `on_toggle(!checked)` on a click.
+#[track_caller]
+fn find_option<M: 'static>(
+    ui: &mut Ui<'_, M>,
+    label: &str,
+    checked: bool,
+    on_toggle: impl Fn(bool) -> M,
+) {
+    ui.checkbox_shown(label, label, checked, None);
+    ui.set_handler(Handler::Message(on_toggle(!checked)));
+}
+
+/// The find bar's check boxes: match case, whole word and regular expression.
+fn find_options<M: 'static>(ui: &mut Ui<'_, M>, find: &FindState, on: &Rc<dyn Fn(TextOp) -> M>) {
+    let edit = |edit: FindEdit| on(TextOp::Find(edit));
+    let case = ui.tr("glassmere-find-match-case");
+    find_option(ui.at("$case"), &case, find.case_sensitive, |on| {
+        edit(FindEdit::CaseSensitive(on))
+    });
+    let word = ui.tr("glassmere-find-whole-word");
+    ui.enabled(!find.regex, |ui| {
+        find_option(ui.at("$word"), &word, find.whole_word, |on| {
+            edit(FindEdit::WholeWord(on))
+        });
+    });
+    let regex = ui.tr("glassmere-find-regex");
+    find_option(ui.at("$regex"), &regex, find.regex, |on| {
+        edit(FindEdit::Regex(on))
+    });
+}
+
+/// The count at the end of the find bar's first row, or the reason the pattern
+/// cannot be used.
+fn find_count<M: 'static>(ui: &mut Ui<'_, M>, find: &FindState, document: &TextDocument) {
+    let (matches, error) = find.found(document);
+    let current = document.primary().range();
+    let position = matches.iter().position(|range| *range == current);
+    let muted = ui.theme().text_muted;
+    let count = match (matches.len(), position) {
+        (0, _) if find.query.is_empty() => String::new(),
+        (0, _) => ui.tr("glassmere-find-none"),
+        (total, Some(index)) => ui.tr_args(
+            "glassmere-find-position",
+            &[("index", (index + 1).into()), ("total", total.into())],
+        ),
+        (total, None) => ui.tr_args("glassmere-find-total", &[("total", total.into())]),
+    };
+    // A pattern that cannot be used says so where the count would be.
+    // No token means trouble, so the accent stands in for one.
+    let (text, colour) = match error {
+        Some(error) => (error.into_owned(), ui.theme().accent),
+        None => (count, muted),
+    };
+    ui.label_at(
+        "$count",
+        text,
+        Style::default().font_size(13.0).foreground(colour),
+    );
+}
+
 fn find_bar<M: 'static>(
     ui: &mut Ui<'_, M>,
     find: &FindState,
@@ -39,6 +104,14 @@ fn find_bar<M: 'static>(
         height: Length::Px(32.0),
         ..compact()
     };
+    // The query field and the close button are as tall as a check box's
+    // 44 px target with their margins, so the first line is 44 px whatever
+    // wraps onto it and the close button lines up with it.
+    let first_line = |style: Style| Style {
+        height: Length::Px(32.0),
+        margin: Edges::xy(0.0, 6.0),
+        ..style
+    };
     let row = Style::default().gap(6.0).align_items(Align::Center);
     let command = |command: EditorCommand| on(TextOp::Command(command));
     let edit = |edit: FindEdit| on(TextOp::Find(edit));
@@ -49,88 +122,73 @@ fn find_bar<M: 'static>(
             autofocus: true,
             ..FocusScope::default()
         },
-        Style::default().gap(6.0),
+        Style::default()
+            .gap(6.0)
+            .align_self(Align::Stretch)
+            .align_items(Align::Stretch),
         |ui| {
-            ui.row_at("$search", row.clone(), |ui| {
-                let typed = on.clone();
-                ui.at("$query").text_input(
-                    TextInput::new("Find")
-                        .placeholder("Find")
-                        .style(input(220.0))
-                        .on_submit(command(EditorCommand::FindNext)),
-                    &find.query,
-                    move |query| typed(TextOp::Find(FindEdit::Query(query))),
-                );
-                ui.at("$previous").button(
-                    Button::new("Previous")
-                        .style(compact())
-                        .on_click(command(EditorCommand::FindPrevious)),
-                );
-                ui.at("$next").button(
-                    Button::new("Next")
-                        .style(compact())
-                        .on_click(command(EditorCommand::FindNext)),
-                );
-                ui.at("$case")
-                    .checkbox("Match case", find.case_sensitive, |on| {
-                        edit(FindEdit::CaseSensitive(on))
-                    });
-                ui.enabled(!find.regex, |ui| {
-                    ui.at("$word")
-                        .checkbox("Whole word", find.whole_word, |on| {
-                            edit(FindEdit::WholeWord(on))
-                        });
-                });
-                ui.at("$regex")
-                    .checkbox("Regular expression", find.regex, |on| {
-                        edit(FindEdit::Regex(on))
-                    });
-                let (matches, error) = find.found(document);
-                let current = document.primary().range();
-                let position = matches.iter().position(|range| *range == current);
-                let muted = ui.theme().text_muted;
-                let count = match (matches.len(), position) {
-                    (0, _) if find.query.is_empty() => String::new(),
-                    (0, _) => "No results".into(),
-                    (total, Some(index)) => format!("{} of {total}", index + 1),
-                    (total, None) => format!("{total} results"),
-                };
-                // A pattern that cannot be used says so where the count would be.
-                // No token means trouble, so the accent stands in for one.
-                let (text, colour) = match error {
-                    Some(error) => (error.into_owned(), ui.theme().accent),
-                    None => (count, muted),
-                };
-                ui.label_at(
-                    "$count",
-                    text,
-                    Style::default().font_size(13.0).foreground(colour),
+            // The close button keeps the end of the first line; what does
+            // not fit next to it wraps onto further lines.
+            let search = Style::default().gap(6.0).align_items(Align::Start);
+            ui.row_at("$search", search, |ui| {
+                ui.row_at(
+                    "$fields",
+                    row.clone().wrap_items(true).grow(1.0).shrink(1.0),
+                    |ui| {
+                        let typed = on.clone();
+                        let find_text = ui.tr("glassmere-find");
+                        ui.at("$query").text_input(
+                            TextInput::new(find_text.as_str())
+                                .placeholder(find_text.as_str())
+                                .style(first_line(input(220.0)))
+                                .on_submit(command(EditorCommand::FindNext)),
+                            &find.query,
+                            move |query| typed(TextOp::Find(FindEdit::Query(query))),
+                        );
+                        let previous = ui.tr("glassmere-find-previous");
+                        ui.at("$previous").button(
+                            Button::new(previous)
+                                .style(compact())
+                                .on_click(command(EditorCommand::FindPrevious)),
+                        );
+                        let next = ui.tr("glassmere-find-next");
+                        ui.at("$next").button(
+                            Button::new(next)
+                                .style(compact())
+                                .on_click(command(EditorCommand::FindNext)),
+                        );
+                        find_options(ui, find, on);
+                        find_count(ui, find, document);
+                    },
                 );
                 ui.at("$close").button(
                     Button::new("×")
-                        .style(compact())
+                        .style(first_line(compact()))
                         .on_click(command(EditorCommand::CloseFind)),
                 );
                 ui.tooltip(ui.context.tr("glassmere-find-close", &[]));
             });
             if find.replace {
-                ui.row_at("$replace", row.clone(), |ui| {
+                ui.row_at("$replace", row.wrap_items(true), |ui| {
                     let typed = on.clone();
+                    let replace = ui.tr("glassmere-replace");
+                    let replace_with = ui.tr("glassmere-replace-with");
                     ui.at("$replacement").text_input(
-                        TextInput::new("Replace with")
-                            .placeholder("Replace")
+                        TextInput::new(replace_with)
+                            .placeholder(replace.as_str())
                             .style(input(220.0)),
                         &find.replacement,
                         move |text| typed(TextOp::Find(FindEdit::Replacement(text))),
                     );
                     ui.at("$one").button(
-                        Button::new("Replace")
+                        Button::new(replace)
                             .enabled(!read_only)
                             .style(compact())
                             .on_click(edit(FindEdit::ReplaceOne)),
                     );
+                    let replace_all = ui.tr("glassmere-replace-all");
                     ui.at("$all").button(
-                        Button::new("Replace all")
+                        Button::new(replace_all)
                             .enabled(!read_only)
                             .style(compact())
                             .on_click(edit(FindEdit::ReplaceAll)),
@@ -141,7 +199,7 @@ fn find_bar<M: 'static>(
     );
 }
 
-impl<'a, M: 'static> Ui<'a, M> {
+impl<M: 'static> Ui<'_, M> {
     /// Declares the editor's node with what the document shows now.
     /// `handler` is what the node sends when the user edits it.
     #[track_caller]
@@ -151,9 +209,13 @@ impl<'a, M: 'static> Ui<'a, M> {
         document: &TextDocument,
         options: CodeEditorOptions<'_>,
         handler: Option<Handler<M>>,
+        framed: bool,
     ) {
         let id = self.context.child(self.parent, &key, Kind::TextArea);
         let view = id.and_then(|id| self.context.area_view(id));
+        if let Some(id) = id {
+            self.context.read_viewport(id);
+        }
 
         let font_size = if options.font_size.is_finite() {
             options.font_size.clamp(6.0, 96.0)
@@ -183,114 +245,17 @@ impl<'a, M: 'static> Ui<'a, M> {
 
         let first = ((scroll_y / line_height) as usize).saturating_sub(OVERSCAN);
         let last = (first + (viewport / line_height).ceil() as usize + 2 * OVERSCAN + 1).min(total);
-        let mut highlighter = options.highlighter.map(|cell| cell.borrow_mut());
-        if let Some(highlighter) = highlighter.as_mut() {
-            highlighter.begin(document);
-        }
-        let lines = (first..last)
-            .zip(document.lines_in(first..last))
-            .map(|(line, text)| {
-                let highlights = highlighter.as_mut().map_or_else(Vec::new, |highlighter| {
-                    highlighter.highlight(document, line)
-                });
-                AreaLine {
-                    spans: line_spans(&text, &highlights),
-                    text,
-                }
-            })
-            .collect();
-        if highlighter
-            .as_ref()
-            .is_some_and(|highlighter| highlighter.pending())
-        {
-            self.request_redraw();
-        }
-        drop(highlighter);
+        let lines = self.editor_lines(document, &options, first, last);
 
-        // Decorations inside the declared window of lines.
-        let window = document.line_range(first).start
-            ..document.line_range(last.saturating_sub(1).max(first)).end;
-        let inside = |range: &core::ops::Range<usize>| {
-            range.start <= window.end && range.end >= window.start
-        };
-        let mut marks: Vec<AreaMark> = Vec::new();
-        if let Some(find) = options.find
-            && find.open
-        {
-            let (matches, _) = find.found(document);
-            let current = document.primary().range();
-            let from = matches.partition_point(|range| range.end < window.start);
-            for range in matches[from..]
-                .iter()
-                .take_while(|range| range.start <= window.end)
-            {
-                let kind = if *range == current {
-                    MarkKind::CurrentMatch
-                } else {
-                    MarkKind::Match
-                };
-                marks_for(document, range.clone(), &kind, first..last, &mut marks);
-            }
-        }
-        if options.match_brackets
-            && document.primary().is_caret()
-            && let Some((here, partner)) = {
-                let mut highlighter = options.highlighter.map(|cell| cell.borrow_mut());
-                document.matching_bracket_in(document.primary().cursor, &mut |line| {
-                    highlighter.as_mut().map_or_else(Vec::new, |highlighter| {
-                        highlighter.strings_and_comments(document, line)
-                    })
-                })
-            }
-        {
-            for at in [here, partner] {
-                marks_for(
-                    document,
-                    at..at + 1,
-                    &MarkKind::Bracket,
-                    first..last,
-                    &mut marks,
-                );
-            }
-        }
-        let mut gutter_marks: Vec<(usize, Severity)> = Vec::new();
-        for diagnostic in options.diagnostics.iter().filter(|d| inside(&d.range)) {
-            let len = document.len_chars();
-            let mut range = diagnostic.range.start.min(len)..diagnostic.range.end.min(len);
-            // An empty range still underlines one character.
-            if range.is_empty() {
-                range.end = (range.start + 1).min(len);
-            }
-            let kind = MarkKind::Diagnostic(diagnostic.severity, diagnostic.message.clone());
-            marks_for(document, range.clone(), &kind, first..last, &mut marks);
-            let line = document.position(range.start).0;
-            match gutter_marks.iter_mut().find(|mark| mark.0 == line) {
-                Some(mark) => mark.1 = mark.1.max(diagnostic.severity),
-                None => gutter_marks.push((line, diagnostic.severity)),
-            }
-        }
+        let (marks, gutter_marks) = editor_marks(document, &options, first, last);
 
-        let selections = document
-            .selections()
-            .iter()
-            .filter_map(|selection| {
-                let start = document.position(selection.range().start);
-                let end = document.position(selection.range().end);
-                (end.0 >= first && start.0 < last).then(|| AreaSelection {
-                    start,
-                    end,
-                    cursor: document.position(selection.cursor),
-                    primary: *selection == document.primary(),
-                })
-            })
-            .collect();
-        let mut style = Style::default()
-            .width(Length::Percent(1.0))
-            .grow(1.0)
-            .shrink(1.0)
-            .padding(options.style.padding)
-            .radius(options.style.radius);
-        style.background = options.style.background;
+        let selections = area_selections(document, first, last);
+        let mut style = editor_node_style(&options.style);
+        // With no height of its own and nothing to grow into, it is two
+        // lines tall rather than none.
+        if !framed || options.style.height == Length::Auto {
+            style.min_height = Length::Px(2.0 * (line_height + options.style.padding));
+        }
         // Source code reads left to right whatever the UI direction is.
         style.direction = Some(crate::Direction::Ltr);
         style.base_direction = options.style.base_direction;
@@ -298,7 +263,7 @@ impl<'a, M: 'static> Ui<'a, M> {
             style,
             enabled: self.enabled,
             control: Control::TextArea {
-                label: options.label,
+                label: self.name_or(options.label, "glassmere-editor"),
                 lines,
                 first_line: first,
                 total_lines: total,
@@ -319,13 +284,144 @@ impl<'a, M: 'static> Ui<'a, M> {
             self.set_handler(handler);
         }
     }
+
+    /// The lines first..last of `document` with their highlighting.
+    fn editor_lines(
+        &mut self,
+        document: &TextDocument,
+        options: &CodeEditorOptions<'_>,
+        first: usize,
+        last: usize,
+    ) -> Vec<AreaLine> {
+        let mut highlighter = options.highlighter.map(|cell| cell.borrow_mut());
+        if let Some(highlighter) = highlighter.as_mut() {
+            highlighter.begin(document);
+        }
+        let lines = (first..last)
+            .zip(document.lines_in(first..last))
+            .map(|(line, text)| {
+                let highlights = highlighter.as_mut().map_or_else(Vec::new, |highlighter| {
+                    highlighter.highlight(document, line)
+                });
+                AreaLine {
+                    spans: line_spans(&text, &highlights),
+                    text,
+                }
+            })
+            .collect::<Vec<_>>();
+        if highlighter
+            .as_ref()
+            .is_some_and(|highlighter| highlighter.pending())
+        {
+            self.request_redraw();
+        }
+        drop(highlighter);
+        lines
+    }
 }
 
-impl<'a, M: 'static> Ui<'a, M> {
+/// The marks of the find matches, the matching brackets and the diagnostics
+/// inside the lines `first..last`, and the worst severity of each gutter line.
+fn editor_marks(
+    document: &TextDocument,
+    options: &CodeEditorOptions<'_>,
+    first: usize,
+    last: usize,
+) -> (Vec<AreaMark>, Vec<(usize, Severity)>) {
+    // Decorations inside the declared window of lines.
+    let window = document.line_range(first).start
+        ..document.line_range(last.saturating_sub(1).max(first)).end;
+    let inside =
+        |range: &core::ops::Range<usize>| range.start <= window.end && range.end >= window.start;
+    let mut marks: Vec<AreaMark> = Vec::new();
+    if let Some(find) = options.find
+        && find.open
+    {
+        let (matches, _) = find.found(document);
+        let current = document.primary().range();
+        let from = matches.partition_point(|range| range.end < window.start);
+        for range in matches[from..]
+            .iter()
+            .take_while(|range| range.start <= window.end)
+        {
+            let kind = if *range == current {
+                MarkKind::CurrentMatch
+            } else {
+                MarkKind::Match
+            };
+            marks_for(document, range.clone(), &kind, first..last, &mut marks);
+        }
+    }
+    if options.match_brackets
+        && document.primary().is_caret()
+        && let Some((here, partner)) = {
+            let mut highlighter = options.highlighter.map(|cell| cell.borrow_mut());
+            document.matching_bracket_in(document.primary().cursor, &mut |line| {
+                highlighter.as_mut().map_or_else(Vec::new, |highlighter| {
+                    highlighter.strings_and_comments(document, line)
+                })
+            })
+        }
+    {
+        for at in [here, partner] {
+            marks_for(
+                document,
+                at..at + 1,
+                &MarkKind::Bracket,
+                first..last,
+                &mut marks,
+            );
+        }
+    }
+    let mut gutter_marks: Vec<(usize, Severity)> = Vec::new();
+    for diagnostic in options.diagnostics.iter().filter(|d| inside(&d.range)) {
+        let len = document.len_chars();
+        let mut range = diagnostic.range.start.min(len)..diagnostic.range.end.min(len);
+        // An empty range still underlines one character.
+        if range.is_empty() {
+            range.end = (range.start + 1).min(len);
+        }
+        let kind = MarkKind::Diagnostic(diagnostic.severity, diagnostic.message.clone());
+        marks_for(document, range.clone(), &kind, first..last, &mut marks);
+        let line = document.position(range.start).0;
+        match gutter_marks.iter_mut().find(|mark| mark.0 == line) {
+            Some(mark) => mark.1 = mark.1.max(diagnostic.severity),
+            None => gutter_marks.push((line, diagnostic.severity)),
+        }
+    }
+    (marks, gutter_marks)
+}
+
+/// The selections of `document` that reach the lines `first..last`.
+fn area_selections(document: &TextDocument, first: usize, last: usize) -> Vec<AreaSelection> {
+    document
+        .selections()
+        .iter()
+        .filter_map(|selection| {
+            let start = document.position(selection.range().start);
+            let end = document.position(selection.range().end);
+            (end.0 >= first && start.0 < last).then(|| AreaSelection {
+                start,
+                end,
+                cursor: document.position(selection.cursor),
+                primary: *selection == document.primary(),
+            })
+        })
+        .collect()
+}
+
+impl<M: 'static> Ui<'_, M> {
     /// A multi-line editor over an app-owned document, without the frame of
     /// [`Ui::code_editor`]. Each edit arrives as one `TextOp` through
     /// `on`, in order; `update` applies it with `TextDocument::apply_with`, and
     /// the view declares the document as it is then.
+    ///
+    /// # Panics
+    ///
+    /// In a debug build, if `options.find` is set, since a text area has no
+    /// find bar; [`Ui::code_editor`] has. A release build leaves the text
+    /// area out and reports a [`DiagnosticKind::Misuse`](crate::DiagnosticKind::Misuse)
+    /// diagnostic.
     #[track_caller]
     pub fn text_area(
         &mut self,
@@ -339,7 +435,7 @@ impl<'a, M: 'static> Ui<'a, M> {
         }
         let handler = text_handler(Rc::new(on), options.read_only, options.auto_close);
         let key = self.next_key();
-        self.editor_view(key, document, options, Some(handler));
+        self.editor_view(key, document, options, Some(handler), false);
     }
 
     /// A code editor over a document the view only reads: each edit arrives
@@ -384,6 +480,7 @@ impl<'a, M: 'static> Ui<'a, M> {
                 document,
                 options,
                 handler.take(),
+                true,
             );
         });
     }

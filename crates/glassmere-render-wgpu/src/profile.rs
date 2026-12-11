@@ -16,17 +16,22 @@ const PENDING: u8 = 1;
 const READY: u8 = 2;
 const FAILED: u8 = 3;
 
+/// GPU time of one render pass of a profiled frame.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct GpuPassTime {
     /// `main` for the target, `layer WIDTHxHEIGHT` for an offscreen layer.
     /// Layer composites are draws inside their parent's pass, not passes.
     pub label: String,
+    /// From the pass beginning to it ending on the GPU.
     pub duration: Duration,
 }
 
-/// GPU times of the most recent frame whose timestamps have come back, which
-/// is usually two or three frames behind the one being drawn.
+/// GPU times of the most recent frame whose timestamps have come back. They are
+/// collected without waiting, before a frame is drawn, so they belong to an
+/// earlier frame than the one drawn last; `frame` says which.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct GpuProfile {
     /// `RenderStats::frames` of the frame these times belong to.
     pub frame: u64,
@@ -40,8 +45,9 @@ pub struct GpuProfile {
 /// what is listed; it cannot see driver overhead, alignment or other users of
 /// the device (see `Renderer::driver_memory`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct MemoryStats {
-    /// The retained quad and image vertex buffers.
+    /// The retained vertex buffers: quads, images, gradients, shadows and paths.
     pub buffers: u64,
     /// glyphon does not expose the size of its glyph atlas, its text vertex
     /// buffers or its uniform buffers, so this is `None`: unknown, not zero.
@@ -49,7 +55,8 @@ pub struct MemoryStats {
     pub glyph_atlas: Option<u64>,
     /// Shared image atlas pages.
     pub image_atlas: u64,
-    /// Standalone image textures, vector rasters included.
+    /// Standalone image textures: uploads whose longer side is over 512 pixels,
+    /// which do not go in an atlas page.
     pub image_textures: u64,
     /// Offscreen layer textures, pooled ones included while pooled.
     pub layers: u64,
@@ -81,11 +88,13 @@ impl MemoryStats {
 /// surface and other user of it, not just this renderer. Only some backends
 /// have one (Vulkan and Direct3D 12 through gpu-allocator).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct DriverMemory {
     /// Bytes in live allocations.
     pub allocated: u64,
     /// Bytes reserved in memory blocks, unused regions included.
     pub reserved: u64,
+    /// Number of live allocations.
     pub allocations: usize,
 }
 
@@ -155,6 +164,10 @@ impl Timestamps {
     /// Collects readbacks the GPU has finished, without waiting for any.
     pub fn collect(&mut self, device: &wgpu::Device) {
         // Runs map callbacks of finished submissions; never blocks.
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "a failed poll only finds no readback ready; each slot's own state says so"
+        )]
         let _ = device.poll(wgpu::PollType::Poll);
         for readback in &mut self.ring {
             match readback.state.load(Ordering::Acquire) {
@@ -164,6 +177,7 @@ impl Timestamps {
                         .buffer
                         .slice(..bytes)
                         .get_mapped_range()
+                        .expect("a readback buffer is mapped before it is READY")
                         .as_chunks::<8>()
                         .0
                         .iter()

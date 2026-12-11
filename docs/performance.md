@@ -4,37 +4,34 @@ What makes a frame expensive here, what it costs, and how to see it. [Measuring 
 
 ## The five phases of a frame
 
-A frame runs the view, reconciles what it declared against the retained tree, lays out what moved, paints what changed and hands the scene to a renderer. Each phase can be skipped, and skipping is the whole design.
+A frame runs the view, reconciles what it declared against the retained tree, lays out what moved, paints what changed and hands the scene to a renderer. Each phase can be skipped.
 
 | Phase | Runs when | What makes it expensive | What to do about it |
 | --- | --- | --- | --- |
-| Declare | Every frame the host asks for one: input arrived, a message arrived, an animation is running, or the application asked. A wheel step over a plain scroll area is not one: nothing the view reads has moved. | The view itself, plus one `Element` per widget it declares. | `Ui::memo` skips a subtree whose state has not changed. `App::view_state` skips the whole view after a message that changes nothing it reads, and `Ui::bound_label` keeps a label current without it (see [state](state.md#declaring-nothing)). Virtualized collections declare only what is visible, whatever the model's size. |
-| Reconcile | With the declaration. | Matching keys against the retained children, one map lookup per widget. | Stable keys. A key that changes every frame destroys and recreates the node, and its scroll, focus and animation state with it. |
-| Layout | Only when a declaration changed something layout depends on: size, spacing, text that measures differently. | Taffy over the dirty subtree, plus the text measurer. | Do not change sizes for a cosmetic state. A colour change alone never reaches layout. |
-| Paint | When anything changed that is drawn: layout, colour, text, focus, hover. | One chunk per node; unchanged subtrees reuse the chunk they had. | The inspector's Repaints overlay shows what repainted. |
-| Present | When the scene changed. | Uploading changed buffers and drawing; with damage, only the changed pixels are cleared and drawn. | Nothing usually. Damage is automatic. |
+| Declare | When something the view reads may have changed, for example when a message reached `update` (unless `App::view_state` says it changed nothing the view reads), input arrived that no handler answers, the window changed size, `Ui::request_redraw` was called, or hover, focus or a press moved on or off a widget the view observed. A frame that only runs an animation, moves the pointer between widgets the view did not observe, or takes a wheel step over a plain scroll area does not run the view. | The view itself, plus one `Element` for each widget or container it declares. | `Ui::memo` skips a subtree whose state has not changed. `App::view_state` skips the whole view after a message that changes nothing it reads, and `Ui::bound_label` keeps a label current without it (see [state](state.md#declaring-nothing)). Virtualized collections declare only what is visible, whatever the model's size. |
+| Reconcile | With the declaration. | Matching each declared key with the retained child in the same place, and, once one is not there, with a map of the children not yet matched. | Stable keys. A key that changes every frame destroys and recreates the node, and its scroll offset, focus and animation state with it. |
+| Layout | Only when a declaration changed something layout depends on: size, spacing, text that measures differently. | Taffy, which keeps what it computed for subtrees that did not change, plus the text measurer. | Do not change sizes for a cosmetic state. A colour change alone never reaches layout. |
+| Paint | When anything changed that is drawn: layout, colour, text, focus, hover. | One chunk per node; a node whose paint did not change reuses the chunk it had. | The inspector's Repaints checkbox outlines what repainted. |
+| Present | When the scene changed. | Uploading the buffers of a changed scene and drawing; where the renderer honours damage, only the damaged regions are cleared and drawn. | Nothing. The context reports the damage. |
 
-A node that its ancestors clip away is not painted, nor is what is inside it, so a long list in a scroll area paints what shows. It is still declared, laid out and kept in the tree: a list of thousands of rows is cheap to scroll and costs a declaration of every row each time the view runs. Past a thousand or so rows, use a virtual list, which declares only the rows in view, or put the rows in a `Ui::memo` so that the view does not declare them again while they are unchanged.
+A node that its ancestors clip away is not painted, nor is what is inside it, so a long list in a scroll area paints what shows. The exceptions are a popup or popover, a node that is animating, has a transform, a shadow or less than full opacity, and a node that is `Style::unclipped`. A clipped row is still declared, laid out and kept in the tree: a wheel step over a long list declares nothing, but the view declares every row each time it runs. For a long list, use a virtual list, which declares only the rows in view, or put the rows in a `Ui::memo` so that the view does not declare them again while they are unchanged.
 
 Text shaping happens inside declare, layout and paint rather than beside them, and is timed separately, so a frame that is slow because of text says so.
 
 ## What a frame costs
 
-From `cargo run -p glassmere-core --example bench --release`, which runs the four hardest cases headlessly, without a GPU or a font stack:
+From `cargo run -p glassmere-bench --example bench --release`, which runs a table, a tree, a text file, an animation and an `App`'s idle, hover and click batches headlessly, without a GPU or a font stack, and prints a CSV row for each phase of them (the rows below are its `table,scrolling`, `table,far`, `tree,scrolling`, `tree,collapse`, `text,typing` and `animation,transitions` phases):
 
 | Case | Frame | Declared |
 | --- | --- | --- |
-| A table of 1,000,000 rows, still | 0.53 ms | 353 elements, 2.3 kB |
-| The same table, scrolled a page at a time | 1.15 ms | 373 elements, 2.5 kB |
+| A table of 1,000,000 rows, revealing the row ten further on each frame | 1.15 ms | 373 elements, 2.5 kB |
 | The same table, jumping to a random row each frame | 1.40 ms | 373 elements, 2.6 kB |
-| A tree of 100,000 nodes, all expanded | 0.18 ms | 131 elements, 1.1 kB |
-| The same tree, scrolled | 0.36 ms | 139 elements, 1.3 kB |
+| A tree of 100,000 nodes, all expanded, revealing the row ten further on each frame | 0.36 ms | 139 elements, 1.3 kB |
 | The same tree, collapsing and expanding a branch | 6.0 ms | 131 elements, 1.1 kB |
-| A 3.2 MB text file, opening it | 47 µs | 2 elements |
-| The same file, typing in it | 40 µs | 2 elements |
+| A 3.2 MB text file, typing in it | 40 µs | 2 elements |
 | 400 elements, all animating | 0.9 ms | 401 elements, 3.1 kB |
 
-That table was measured before 0.1.8. The same benchmark on one other machine (four cores at 2.1 GHz, with other builds running beside it), as the mean frame over three runs of each version:
+A frame with no input declares nothing: the example's `still` phases (table, tree and text) and its `app,idle` and `app,hover` phases report 0 elements, and the example stops if one of those frames declares. The `open` phases (table, tree and text) are the opposite: the first frame of the scenario, timed alone as a single sample, so its mean and p95 are the same number; it declares everything for the first time (353 elements for the table, 131 for the tree and 2 for the text file in a run here) and the example stops if it declares nothing. Every other phase times 30 frames (120 for the animation) after one that is thrown away. The Declared column of the first table is the last frame of its phase, beside a mean over all of them: of the animation's 120 frames 6 declare, and the last is one of them, so its p95 is not meaningful; the tree's collapse alternates collapsing and expanding a branch, and the last frame is an expand. The same benchmark on one other machine (four cores at 2.1 GHz, with other builds running beside it), as the mean frame over three runs of each version:
 
 | Case | 0.1.7 | 0.1.8 |
 | --- | --- | --- |
@@ -45,52 +42,66 @@ That table was measured before 0.1.8. The same benchmark on one other machine (f
 | A 3.2 MB text file, typing in it | 8.0 to 9.2 ms | 25 to 28 µs |
 | The tree, collapsing and expanding a branch | 3.7 to 6.0 ms | 3.7 to 4.2 ms (the application's model, unchanged) |
 
-Two things to read out of that table. First, size costs nothing that is not on screen: a million rows and a hundred thousand nodes declare a few hundred elements, because only the viewport is realized. Second, the one slow case is the tree's collapse, and that is the application's model rebuilding its visible order over 100,000 nodes, not the framework.
+Two things to read out of that table. First, size costs nothing that is not on screen: a million rows and a hundred thousand nodes declare a few hundred elements, because only the viewport is realized. Second, the one slow case is the tree's collapse, and the work in it is `TreeModel::set_expanded`, which `update` calls and which rebuilds the visible order over the 100,000 nodes, not the declaration of 131 elements.
+
+### A frame's budget
+
+The time between two frames is 1000 ms divided by the refresh rate: 16.7 ms at 60 Hz, 8.3 ms at 120 Hz and 6.9 ms at 144 Hz. The desktop host presents with `GpuPresentMode::Fifo` by default (`GraphicsOptions::present_mode`), in step with the display, so a frame that takes longer than that interval is shown a refresh late. Everything has to fit in it: `App::update` for the batch (application code, which no phase below includes), then `FrameStats::declare`, `layout` and `paint`, then the renderer. `shaping` is the part of those three spent in the text measurer, so it is not added again. The Frames tab shows the same split per frame, with the render time beside it.
+
+Read against the table above, whose frames are `update` and the kernel's phases with no renderer: the 1.4 ms of the table that jumps to a random row is 8% of a 60 Hz interval and 17% of a 120 Hz one, and the 6.0 ms of the tree's collapse is 36% and 72% of them. The numbers are those of one machine, so take the share from your own run ([profiling](profiling.md)), not from this page. When a frame goes over, the largest of declare, layout, paint and render says which row of the table of phases to read.
 
 ## Startup
 
-`GLASSMERE_STARTUP=1` prints how far into startup each step was reached. A release build of the counter example on that machine:
+`GLASSMERE_STARTUP=1` makes the desktop host print a line `GLASSMERE_STARTUP <step>_ms=<time>` for each step of startup, with the time since `run` was called. A release build of the counter example on that machine:
 
-| Step | Reached at |
-| --- | --- |
-| Window and graphics instance | 23 ms |
-| Adapter chosen | 301 ms |
-| Device created | 353 ms |
-| Surface configured | 356 ms |
-| Renderer, pipelines and fonts | 444 ms |
-| First frame on screen | 491 ms |
+| Step | Printed as | Reached at |
+| --- | --- | --- |
+| Window and graphics instance | `gpu_instance` | 23 ms |
+| Adapter chosen | `adapter_detected` | 301 ms |
+| Device created | `gpu_device` | 353 ms |
+| Surface configured | `presentation_buffers` | 356 ms |
+| Renderer, pipelines and fonts | `renderer_and_fonts` | 444 ms |
+| First frame on screen | `first_frame` | 491 ms |
 
-The framework's own share is small: the same example with `GLASSMERE_RENDERER=cpu`, which skips the graphics stack entirely, shows its first frame at 56 ms. The 278 ms between the instance and the adapter is the driver enumerating adapters, which nothing here can shorten. An application that wants to start faster than its driver allows can paint with the CPU renderer.
+A `surface_created` line is printed between the first two steps and is not in the table.
+
+The framework's own share is small: the same example with `GLASSMERE_RENDERER=cpu`, which skips the graphics stack entirely, shows its first frame at 56 ms. The 278 ms between the instance and the adapter are the host creating the surface and calling wgpu's `request_adapter`. An application that wants to start without a graphics adapter can paint with the CPU renderer.
 
 ## Footprint
 
 Release builds of the counter example, which is a whole application:
 
-| Build | Size |
-| --- | --- |
-| Default features: desktop, syntax, images, derive, fluent, regex | 15.8 MB |
-| `--no-default-features --features desktop` | 12.3 MB |
+| Build | Windows | Linux | Linux, stripped |
+| --- | --- | --- | --- |
+| `desktop`, `derive`, `images`, `syntax`, `fluent` and `regex`, which were the default features of 0.1 | 15.8 MB | 33.8 MB | 25.2 MB |
+| The default features: `desktop`, `derive` and `images` | not measured | 33.7 MB | 25.1 MB |
+| `--no-default-features --features desktop` | 12.3 MB | 27.8 MB | 20.5 MB |
 
-There is nothing to install beside it and no runtime to ship. On Windows the debug information is in a separate `.pdb`, so `-C strip=symbols` changes nothing: both numbers above are what is deployed. The 3.5 MB difference is syntax highlighting, image decoding, translation catalogs and regular expressions, each of which is a feature an application turns off if it does not use it.
+The Linux builds are x86-64 with Cargo's own release profile, and a Linux binary that is not stripped carries the symbols Windows keeps in a separate file.
+
+Nearly all of the difference is `images`: the host decodes the files of `Ui::image_file` itself, so the decoders are in every desktop application built with the feature, whether it shows an image or not. `syntax`, `fluent` and `regex` are code that only the application calls, and the linker leaves out what nothing calls, so the counter is 0.1 MB larger with them than without. They are opt-in for what they cost to build and not for bytes in the binary: 35 crates on Linux, 39 on Windows and 38 on macOS, which were about a tenth of the processor time of a clean debug build of the counter (39 of 414 seconds on four cores). `derive` is macros and adds nothing at run time.
+
+The `examples` crate of this workspace also enables the `embedded`, `fluent`, `markup`, `regex` and `syntax` features of `glassmere`, so building its counter example there does not give these sizes.
 
 ## Memory
 
-The counter example in a release build, Direct3D 12 on the same machine, four seconds after launch: about 67 MiB private resident, 109 MiB total resident and 122 MiB private commit, and no measurable CPU while idle. Most of that is the graphics driver and device, which exist before any widget does; the retained tree and the renderer are a small part. The defaults are chosen for it: one backend is initialised rather than all of them, allocations use compact 4 to 16 MiB blocks, the Direct3D descriptor heap is limited to 4,096 bindings, and the frame queue is one deep. `GraphicsOptions` changes each, and the `diagnostics` feature adds startup checkpoints and the `GLASSMERE_MEMORY_*` variables described in [platform](platform.md). The CPU renderer avoids the graphics stack altogether.
+The counter example in a release build, Direct3D 12 on the same machine, four seconds after launch: about 67 MiB private resident, 109 MiB total resident and 122 MiB private commit, and no measurable CPU while idle. The defaults of `GraphicsOptions` are: backends are tried one at a time and the first that starts is kept, the device is asked for 4 to 16 MiB allocation blocks (`GpuMemoryPolicy::Compact`), the Direct3D 12 descriptor heap is limited to 4,096 bindings (`max_resource_bindings`), and the frame queue is one deep (`maximum_frame_latency`). Each is a field of `GraphicsOptions`, and the `diagnostics` feature adds `GLASSMERE_MEMORY_TRACE`, described in [platform](platform.md). The CPU renderer starts no graphics instance.
 
 ## Allocation
 
-A declaration is thrown away every frame, so what it allocates is what a frame costs in allocation. `FrameStats::elements` and `element_bytes` count it exactly: one element per widget declared, and the bytes of the keys and text they carry. The vectors those elements live in are pooled and reused between frames.
+A declaration is thrown away once the tree has been reconciled with it. `FrameStats::elements` and `element_bytes` count it: one element for each widget or container the view declared, and the bytes of the named keys and text they carry. The vectors those elements live in are pooled and reused between frames.
 
-Everything else is retained: nodes, layout, paint chunks, GPU buffers, decoded images and shaped text all survive frames and are reused by identity. There are no widget trait objects anywhere; a widget is a variant of an enum, and an application's own widget is a leaf of primitives.
+What the declaration produces is retained: nodes, their layout and their paint chunks survive from frame to frame and are updated in place, and so do decoded images and shaped text, and the GPU renderer keeps its buffers while the scene is unchanged. There are no widget trait objects; a widget is a variant of an enum, and an application's own widget is a leaf of primitives.
 
 ## Seeing it on a running window
 
-F12 opens the inspector. Its tabs answer different questions:
+F12 opens the inspector. `AppOptions::devtools` is on by default in a debug build only, so set it to `true` in the release build you measure. It has the tabs Tree, Accessibility, Events, Frames, GPU, Scene, State and Diagnostics; these answer questions about cost:
 
 - **Frames** is the profiler: declare, layout, paint, shaping, render and GPU time per frame, with what was created, reused and repainted. `Export CSV` writes the ring buffer, with the element and byte counts in it.
-- **Scene** is what the window holds: nodes, text, scene primitives, paint caches and decoded images, and the layers of the last frame with their opacities and transforms. Layers cost a texture and a pass each.
+- **Scene** is what the window holds: nodes, text, scene primitives, paint caches and decoded images, and the layers of the last frame with their opacities and whether they are transformed. Layers cost a texture and a pass each.
 - **GPU** is the renderer: pass times from the GPU's own clock where the adapter has timestamp queries, draw calls, and memory by category beside the driver's own report.
 - **State** is the reactive graph, when the window observes a store: what each derived value read and which one moved last.
-- **Damage** and **Repaints** draw the changed regions and the repainted nodes over the window itself.
 
-`tracing` spans cover the same phases for an application that already collects them.
+The **Damage** and **Repaints** checkboxes under the tabs draw the changed regions and outline the repainted nodes over the window itself.
+
+`tracing` spans at trace level cover the same phases for an application that already collects them: `glassmere.declare`, `glassmere.layout` and `glassmere.paint` in the kernel, and, in the desktop host, `glassmere.frame` around a redraw and `glassmere.render` around the GPU renderer's draw.

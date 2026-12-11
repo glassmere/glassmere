@@ -19,9 +19,20 @@
 //!
 //! An element is its kind, an optional `.class` from the stylesheet, optional
 //! text, and optional braces holding `name: value` properties and child
-//! elements. Properties end at the end of the line or at `;`. A property the
-//! element does not know is a style property, in the stylesheet's own
-//! syntax (`padding: 12`, `hover.background: #22b0a0`).
+//! elements. A property ends at the end of its line, at `;`, at a `//`
+//! comment, or at the `}` that closes its element's braces; an open bracket
+//! or brace carries it over lines. A property the element does not know is a
+//! style property, in the stylesheet's own syntax (`padding: 12`,
+//! `hover.background: #22b0a0`). A `checkbox` and a `radio` take the style in
+//! place of their default one, a button's, and style properties written on
+//! the element are laid over a button's style, so `background` alone keeps its
+//! padding; a `spinner` takes it in place of 24 by 24, and a width or height
+//! the style leaves out stays 24. A `slider`, `tabs` and `tab`
+//! have no style of their own: when the element has a class, a style property
+//! or the ring of [`ShowOptions::selected`], it is declared inside a box that
+//! carries the style, around the slider, around the tab strip and page of
+//! `tabs`, and around the content of a `tab`, which is declared only while
+//! that tab is shown. Without any of them no box is added.
 //!
 //! | Element | Text | Properties | Events |
 //! |---|---|---|---|
@@ -41,8 +52,20 @@
 //! | `tabs` holding `tab "Title" { }` | | `selected`, `bind` | `on-select` |
 //! | `collapsible` | heading | `open`, `bind` | `on-toggle` |
 //!
-//! Every element also takes `enabled`, `tooltip` and `key` (a name that
-//! follows the element when a loop reorders its items).
+//! Every element except a `tab` also takes `enabled`, `tooltip` and `key`. A
+//! `tab` shows only its text and what is inside it. A use of a component
+//! takes `key` and the parameters of its component; `enabled` and `tooltip`
+//! have no meaning of their own there.
+//!
+//! `key: value` names the element by the value, scoped to the parent it is
+//! declared in. Without `key`, an element in a loop is named by its position
+//! in the loop, so when the loop reorders, focus, scroll position and a
+//! field's caret stay with the position; with `key: item.id` they stay with
+//! the item. Two elements in one parent may not have the same key, in a loop
+//! or not: a debug build panics with `duplicate widget key`. In nested loops
+//! the key has to differ between all the items of the inner loop over all the
+//! items of the outer one, such as `key: "{a.id}-{b.id}"`. Two loops in one
+//! parent do not share keys.
 //!
 //! Values are expressions over the application's [`Values`]: names and
 //! `a.b` paths, numbers, `"text with {names}"`, `true`, `false`, `none`,
@@ -57,19 +80,31 @@
 //! of its own, used as `Card { title: "Hello"; body: text }` or, for the
 //! first parameter, `Card "Hello"`.
 //!
-//! ```ignore
-//! let view = Markup::parse(include_str!("counter.glass"))?;
-//! // In `App::view`:
-//! view.show(ui, &self.values, Msg::View);
-//! // In `App::update`:
-//! Msg::View(event) => if !self.values.apply(&event) {
-//!     match event.name.as_str() { "increase" => ..., _ => {} }
+//! ```
+//! use glassmere_core::{Context, MonospaceMeasurer};
+//! use glassmere_markup::{Markup, MarkupEvent, Values};
+//! use glassmere_scene::Size;
+//!
+//! #[derive(Clone)]
+//! enum Msg {
+//!     View(MarkupEvent),
 //! }
+//!
+//! // An application reads this from a file: `include_str!("counter.glass")`.
+//! let view = Markup::parse(r#"button "Increase" { on-click: increase }"#).unwrap();
+//! let values = Values::new();
+//! Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+//!     // In `App::view`:
+//!     ui.map(|_: Msg| (), |ui| view.show(ui, &values, Msg::View));
+//! });
+//! // In `App::update`, `Msg::View(event)` is
+//! // `if !values.apply(&event) { match event.name.as_str() { "increase" => .., _ => {} } }`
 //! ```
 //!
 //! [`LiveMarkup`] does the same from a file it reads again whenever the file
 //! changes, and `glassmere-designer` previews and edits one without an
 //! application around it.
+#![warn(missing_docs)]
 mod ast;
 mod eval;
 mod live;
@@ -89,11 +124,13 @@ use std::rc::Rc;
 
 /// Where a markup file went wrong.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct MarkupError {
     /// From 1.
     pub line: usize,
     /// From 1, in characters.
     pub column: usize,
+    /// What is wrong.
     pub message: String,
 }
 
@@ -111,6 +148,7 @@ impl std::error::Error for MarkupError {}
 /// What [`Markup::show_with`] does besides showing.
 #[derive(Clone, Debug, Default)]
 #[non_exhaustive]
+#[must_use]
 pub struct ShowOptions {
     /// The element to draw a ring around, by [`Element::id`].
     pub selected: Option<usize>,
@@ -119,11 +157,18 @@ pub struct ShowOptions {
 }
 
 impl ShowOptions {
+    /// A copy with `selected` set: the element to draw a ring around, by
+    /// [`Element::id`], or `None` for no ring. The ring is part of the
+    /// element's style, so none is drawn around the use of a component. Around
+    /// a `slider`, `tabs` or `tab` it is drawn on the box that carries their
+    /// style, and a `tab` has one only while it is the tab shown.
     pub fn selected(mut self, element: Option<usize>) -> Self {
         self.selected = element;
         self
     }
 
+    /// A copy with `base_dir` set: the folder that the `src` of an `image` is
+    /// relative to.
     pub fn base_dir(mut self, directory: impl Into<PathBuf>) -> Self {
         self.base_dir = Some(directory.into());
         self
@@ -140,6 +185,12 @@ pub struct Markup {
 }
 
 impl Markup {
+    /// Reads a markup file from its text. The first mistake is returned, with its
+    /// line and column.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`MarkupError`] for the first mistake in `source`.
     pub fn parse(source: &str) -> Result<Self, MarkupError> {
         let parsed = parse::parse(source)?;
         Ok(Self {
@@ -151,6 +202,13 @@ impl Markup {
     }
 
     /// Declares the view. Every widget's message is `on` of what it sent.
+    ///
+    /// The keys of the view's top-level elements begin with the file, line and
+    /// column of this call, so views declared by calls at different places do
+    /// not share keys under one parent. Views declared by one call, such as in
+    /// a loop or in a helper that is called twice under the same parent, do:
+    /// a debug build panics with `duplicate widget key`. Each in a container of
+    /// its own (`ui.column(..)`) they do not.
     #[track_caller]
     pub fn show<M: 'static>(
         &self,
@@ -161,6 +219,8 @@ impl Markup {
         self.show_with(ui, values, &ShowOptions::default(), on);
     }
 
+    /// Declares the view as [`Markup::show`] does, with `options` to say which
+    /// element to ring and where images are found.
     #[track_caller]
     pub fn show_with<M: 'static>(
         &self,
@@ -169,30 +229,38 @@ impl Markup {
         options: &ShowOptions,
         on: impl Fn(MarkupEvent) -> M + 'static,
     ) {
+        // Where the view is declared names the keys of its top level, so that
+        // views declared one after another in one parent do not share keys.
+        let site = std::panic::Location::caller();
+        let scope = format!("{}:{}:{}/", site.file(), site.line(), site.column());
         show::Shower {
             markup: self,
             scope: eval::Scope::new(values),
             on: Rc::new(on),
             options,
             depth: 0,
+            budget: show::BUDGET,
         }
-        .nodes(ui, &self.nodes, "");
+        .nodes(ui, &self.nodes, &show::Path::top(scope));
     }
 
     /// The values of the file's `data` block: what it is previewed with, and
     /// a starting point for the application's own.
+    #[must_use]
     pub fn defaults(&self) -> &Values {
         &self.defaults
     }
 
     /// The top-level elements, conditions and loops. Components are not
     /// among them.
+    #[must_use]
     pub fn nodes(&self) -> &[Node] {
         &self.nodes
     }
 
     /// The element with this [`Element::id`], wherever it is, components
     /// included.
+    #[must_use]
     pub fn element(&self, id: usize) -> Option<&Element> {
         fn find(nodes: &[Node], id: usize) -> Option<&Element> {
             nodes.iter().find_map(|node| match node {
@@ -245,6 +313,7 @@ impl Markup {
 
     /// The names the file reads from [`Values`]: the first part of every
     /// path that is not a loop variable or a component's parameter.
+    #[must_use]
     pub fn references(&self) -> BTreeSet<String> {
         let mut names = BTreeSet::new();
         references(&self.nodes, &mut Vec::new(), &mut names);

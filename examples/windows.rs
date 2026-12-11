@@ -3,6 +3,11 @@
 //! one message queue. `--smoke` opens the second window, waits until it has
 //! been declared, sends a message from a worker thread, closes the window and
 //! exits; it fails unless each of those happened.
+#![expect(clippy::print_stdout, reason = "an example reports on standard output")]
+#![expect(
+    clippy::let_underscore_must_use,
+    reason = "a send fails only when the receiver is gone, and the sender has nothing left to do then"
+)]
 
 use glassmere::{App, AppOptions, Button, Effects, Size, Ui, WindowId, WindowRequest, run};
 use std::{
@@ -16,6 +21,7 @@ use std::{
 #[derive(Clone)]
 enum Msg {
     Bump,
+    OpenSecond,
     CloseSecond,
 }
 
@@ -35,6 +41,17 @@ struct Windows {
 }
 
 impl Windows {
+    fn open_second(&mut self, effects: &mut Effects<'_, Msg>) {
+        if self.second.is_some() {
+            return;
+        }
+        self.second = Some(effects.open_window(WindowRequest {
+            title: "Second window".into(),
+            size: Some(Size::new(360.0, 200.0)),
+            modal_owner: None,
+        }));
+    }
+
     fn close_second(&mut self, effects: &mut Effects<'_, Msg>) {
         if let Some(window) = self.second.take() {
             effects.close_window(window);
@@ -50,11 +67,7 @@ impl App for Windows {
         if !self.smoke {
             return;
         }
-        self.second = Some(effects.open_window(WindowRequest {
-            title: "Second window".into(),
-            size: Some(Size::new(360.0, 200.0)),
-            modal_owner: None,
-        }));
+        self.open_second(effects);
         // The worker waits until the second window has been declared, then
         // sends the message the smoke run is about.
         let declared = self.checks.second_views.clone();
@@ -82,13 +95,21 @@ impl App for Windows {
                     self.close_second(effects);
                 }
             }
+            Msg::OpenSecond => self.open_second(effects),
             Msg::CloseSecond => self.close_second(effects),
+        }
+    }
+
+    fn window_closed(&mut self, window: WindowId, _effects: &mut Effects<'_, Msg>) {
+        if self.second == Some(window) {
+            self.second = None;
         }
     }
 
     fn view(&self, ui: &mut Ui<'_, Msg>) {
         ui.label(format!("Main window: count {}", self.count));
         ui.button(Button::new("Count").on_click(Msg::Bump));
+        ui.button(Button::new("Open second window").on_click(Msg::OpenSecond));
         ui.button(Button::new("Close second window").on_click(Msg::CloseSecond));
     }
 

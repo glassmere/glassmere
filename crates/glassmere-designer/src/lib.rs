@@ -5,14 +5,16 @@
 //! window, an element is selected in the outline or by picking it in the
 //! preview; its text, class and properties are edited on the right, and
 //! every change is written back to the file.
+#![warn(missing_docs)]
 pub mod edit;
 
+use glassmere::UiWidgets;
 use glassmere::markup::{
     Element, Markup, MarkupError, MarkupEvent, Node, ShowOptions, Value, Values,
 };
 use glassmere::{
     App, AreaBuilder, Button, Color, ComboBox, Effects, EventArea, Label, Length, NumberOptions,
-    Point, Style, TextInput, Theme, Ui, UiEvent, suggest,
+    Point, PointerButton, Style, TextInput, Theme, Ui, UiEvent, suggest,
 };
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -21,6 +23,9 @@ use std::sync::Arc;
 
 /// What a new file starts as.
 pub const STARTER: &str = "data { name: \"world\" }\n\ncolumn { padding: 24; gap: 12\n    label \"Hello, {name}\" { font-size: 24 }\n    input \"Name\" { bind: name }\n}\n";
+
+/// How many lines of the event log are kept.
+const LOG_LINES: usize = 200;
 
 const SIZES: [(&str, Option<(f32, f32)>); 5] = [
     ("Fill the window", None),
@@ -89,27 +94,72 @@ const PROPERTIES: [&str; 40] = [
     "selectable",
 ];
 
+/// A message of the designer's window.
+///
+/// The edit messages (`Text`, `Class`, `Property`, `RemoveProperty`,
+/// `AddProperty`, `Delete`, `Move` and `Add`) change the selected element. Each
+/// leaves the file as it is when nothing is selected, when the file does not
+/// parse, or when the change would leave a file that does not parse.
 #[derive(Clone, Debug)]
 pub enum Msg {
-    /// From a widget of the previewed view.
+    /// From a widget of the previewed view. A `bind` is stored in the preview's
+    /// values; any other event that has a name is added to the log.
     View(MarkupEvent),
+    /// Pick mode is turned on or off. While it is on, the next press in the
+    /// preview selects the element under the pointer.
     TogglePick,
+    /// A press at this point of the preview, which selects the element under it,
+    /// or clears the selection when none is, and ends pick mode. Ignored unless
+    /// pick mode is on.
     PickAt(Point),
+    /// Select the element with this [`Element::id`].
     Select(usize),
+    /// The selected element's text, written to the file between quotes exactly
+    /// as it is given. It is the text as it stands in the file, which is what
+    /// the window's text field shows and sends: a quote in it is written `\"`, a
+    /// backslash `\\` and a newline `\n`, and `{name}` is a value. A quote with no
+    /// backslash before it is not written: the field keeps the text and says so.
     Text(String),
+    /// The selected element's class, which is written to the file. Empty removes
+    /// it.
     Class(String),
+    /// Set the property of the selected element with this name to this value,
+    /// which is written to the file. The element gets the property if it has none.
     Property(String, String),
+    /// Remove the property with this name from the selected element.
     RemoveProperty(String),
+    /// The text of the name field for a new property.
     NewName(String),
+    /// The text of the value field for a new property.
     NewValue(String),
+    /// Add the property from the name and value fields, trimmed, to the selected
+    /// element; if it has a property of that name already, that one gets the
+    /// value. If either field is empty nothing is added and the window says so.
     AddProperty,
+    /// Delete the selected element from the file.
     Delete,
+    /// Swap the selected element with the element written before it (`true`) or
+    /// after it (`false`) in the same list. Nothing happens at either end, or when
+    /// the neighbour is a condition or a loop, or the element is inside a
+    /// component. The selection stays on the element.
     Move(bool),
+    /// Choose the entry of the palette of new elements, by index, from 0 to 11.
+    /// A larger index chooses the last entry.
     Palette(usize),
+    /// Add the chosen palette element inside the selected element as its last
+    /// child (`true`), or after it as its next sibling (`false`).
     Add(bool),
+    /// Choose the size of the preview, by index, from 0 to 4. Zero fills the
+    /// window. A larger index chooses the last size.
     Size(usize),
+    /// Set the preview's values back to those of the `data` block of the last
+    /// version of the file that parsed.
     ResetData,
+    /// Set the preview value at this path (see [`Values::set`]), as when a field
+    /// of the data panel is edited.
     Data(String, Value),
+    /// Clear the log of the events that the previewed view has sent and no `bind`
+    /// stored.
     ClearLog,
 }
 
@@ -122,22 +172,93 @@ struct Document {
     values: Values,
     /// The text the file watcher last handed over.
     delivered: Option<Arc<str>>,
+    /// Why the file lacks what the window shows: the last write failed. Kept
+    /// until a write succeeds or the file is read again.
+    unsaved: Option<String>,
 }
 
 impl Document {
-    fn load(&mut self, text: &str) {
-        self.source = text.to_owned();
+    /// Takes `text`, which another program saved, as the file's text. Returns
+    /// `selected` if it still names the element it did: a change to the file
+    /// renumbers the elements, so it is kept only where the same element is.
+    fn load(&mut self, text: &str, selected: Option<usize>) -> Option<usize> {
+        #[expect(
+            clippy::assigning_clones,
+            reason = "a new string gives back the room the old text had"
+        )]
+        {
+            self.source = text.to_owned();
+        }
+        self.unsaved = None;
         match Markup::parse(text) {
             Ok(markup) => {
+                let old = self.markup.as_ref();
+                let kept = selected.filter(|&id| {
+                    match (old.and_then(|old| old.element(id)), markup.element(id)) {
+                        (Some(old), Some(new)) => same_element(old, new),
+                        _ => false,
+                    }
+                });
                 self.values.fill_from(markup.defaults());
                 self.markup = Some(markup);
                 self.error = None;
+                kept
             }
-            Err(error) => self.error = Some(error),
+            Err(error) => {
+                self.error = Some(error);
+                selected
+            }
         }
     }
 }
 
+/// Whether two elements are alike in what the outline tells them apart by:
+/// their kind, class and text. Not their line or their number, which an edit
+/// elsewhere in the file changes.
+fn same_element(a: &Element, b: &Element) -> bool {
+    a.kind == b.kind
+        && a.class == b.class
+        && a.text.as_ref().map(|text| &text.raw) == b.text.as_ref().map(|text| &text.raw)
+}
+
+/// Writes `text` to a file beside `path` and renames it over `path`, so that
+/// no reader finds the file empty or half written. A link is written through,
+/// and a read-only file is refused, as writing it in place would be.
+fn write_atomically(path: &Path, text: &str) -> std::io::Result<()> {
+    let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+    let permissions = std::fs::metadata(&path).ok().map(|file| file.permissions());
+    if permissions
+        .as_ref()
+        .is_some_and(std::fs::Permissions::readonly)
+    {
+        return Err(std::io::ErrorKind::PermissionDenied.into());
+    }
+    let mut temporary = path.clone().into_os_string();
+    temporary.push(format!(".{}.tmp", std::process::id()));
+    let temporary = PathBuf::from(temporary);
+    let written = std::fs::write(&temporary, text)
+        .and_then(|()| match permissions {
+            Some(permissions) => std::fs::set_permissions(&temporary, permissions),
+            None => Ok(()),
+        })
+        .and_then(|()| std::fs::rename(&temporary, &path));
+    if written.is_err() {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the save already failed and that error is returned; this is cleanup"
+        )]
+        let _ = std::fs::remove_file(&temporary);
+    }
+    written
+}
+
+/// The designer, an [`App`] that previews one markup file and edits it.
+/// [`Designer::open`] makes it; every accepted change is written to the file
+/// at once, through a temporary file renamed over it, and a change made to the
+/// file elsewhere is read again. When the file cannot be written the window
+/// says so until a write succeeds, and keeps the change. After the file is
+/// read again the selection is kept only if the element with its number is
+/// still the same, as the outline names it.
 pub struct Designer {
     path: PathBuf,
     document: RefCell<Document>,
@@ -157,6 +278,11 @@ pub struct Designer {
 
 impl Designer {
     /// Opens `path`, which must exist.
+    ///
+    /// # Errors
+    ///
+    /// Returns the I/O error, with the file's name in its message, when the
+    /// file cannot be read.
     pub fn open(path: impl Into<PathBuf>) -> std::io::Result<Self> {
         let path = path.into();
         let mut document = Document {
@@ -165,8 +291,12 @@ impl Designer {
             error: None,
             values: Values::new(),
             delivered: None,
+            unsaved: None,
         };
-        document.load(&std::fs::read_to_string(&path)?);
+        let source = std::fs::read_to_string(&path).map_err(|error| {
+            std::io::Error::new(error.kind(), format!("{}: {error}", path.display()))
+        })?;
+        document.load(&source, None);
         Ok(Self {
             path,
             document: RefCell::new(document),
@@ -183,6 +313,7 @@ impl Designer {
         })
     }
 
+    /// The file being edited.
     pub fn path(&self) -> &Path {
         &self.path
     }
@@ -192,6 +323,7 @@ impl Designer {
         self.document.borrow().source.clone()
     }
 
+    /// The [`Element::id`] of the selected element, if any.
     pub fn selected(&self) -> Option<usize> {
         self.selected.get()
     }
@@ -219,7 +351,8 @@ impl Designer {
         };
         match Markup::parse(&text) {
             Ok(markup) => {
-                self.problem = std::fs::write(&self.path, &text)
+                self.problem = None;
+                document.unsaved = write_atomically(&self.path, &text)
                     .err()
                     .map(|error| format!("{}: {error}", self.path.display()));
                 document.values.fill_from(markup.defaults());
@@ -235,6 +368,76 @@ impl Designer {
                 self.problem = Some(error.to_string());
                 false
             }
+        }
+    }
+
+    /// Writes `text` as the text of the selected element, unless it would not
+    /// be read back as it is.
+    fn edit_text(&mut self, text: String) {
+        let mut altered = false;
+        self.edit("text", text.clone(), |source, _, element| {
+            let changed = edit::set_text(source, element, &text);
+            // A quote with no backslash ends the text there, and the
+            // rest is read as what follows it in the file: the file
+            // would parse, and not hold what was typed. A file that
+            // does not parse is refused with its error below.
+            let Ok(markup) = Markup::parse(&changed) else {
+                return Some(changed);
+            };
+            let kept = markup
+                .element(element.id)
+                .and_then(|element| element.text.as_ref())
+                .is_some_and(|written| written.raw == text);
+            altered = !kept;
+            kept.then_some(changed)
+        });
+        if altered {
+            self.drafts.insert("text".to_owned(), text);
+            self.problem =
+                Some("the text would not be read back as it is: write a quote as \\\"".to_owned());
+        }
+    }
+
+    /// Adds the property that was typed in the new-property fields.
+    fn add_property(&mut self) {
+        let (name, value) = (
+            self.new_name.trim().to_owned(),
+            self.new_value.trim().to_owned(),
+        );
+        if name.is_empty() || value.is_empty() {
+            self.problem = Some("a property needs a name and a value".into());
+            return;
+        }
+        if self.edit("", String::new(), |source, _, element| {
+            Some(edit::set_property(source, element, &name, &value))
+        }) {
+            self.new_name.clear();
+            self.new_value.clear();
+        }
+    }
+
+    /// Swaps the selected element with its neighbour above or below it.
+    fn move_selected(&mut self, up: bool) {
+        let mut moved = None;
+        let done = self.edit("", String::new(), |source, markup, element| {
+            let (list, index) = siblings(markup.nodes(), element.id)?;
+            let other = if up { index.checked_sub(1)? } else { index + 1 };
+            let Node::Element(neighbour) = list.get(other)? else {
+                return None;
+            };
+            // Numbers follow the order of writing, so the moved
+            // element takes its neighbour's or passes its subtree.
+            moved = Some(if up {
+                neighbour.id
+            } else {
+                element.id + weight(&list[other])
+            });
+            Some(edit::swap(source, element, neighbour))
+        });
+        if let Some(id) = moved
+            && done
+        {
+            self.selected.set(Some(id));
         }
     }
 }
@@ -281,6 +484,10 @@ impl App for Designer {
                     };
                     self.log
                         .push(format!("{}({}){value}", event.name, args.join(", ")));
+                    // The oldest lines go, so that a view that sends events
+                    // all day does not fill the memory.
+                    let excess = self.log.len().saturating_sub(LOG_LINES);
+                    self.log.drain(..excess);
                 }
             }
             Msg::TogglePick => self.pick = !self.pick,
@@ -297,11 +504,7 @@ impl App for Designer {
                 self.drafts.clear();
                 self.problem = None;
             }
-            Msg::Text(text) => {
-                self.edit("text", text.clone(), |source, _, element| {
-                    Some(edit::set_text(source, element, &text))
-                });
-            }
+            Msg::Text(text) => self.edit_text(text),
             Msg::Class(class) => {
                 self.edit("class", class.clone(), |source, _, element| {
                     Some(edit::set_class(source, element, &class))
@@ -322,22 +525,7 @@ impl App for Designer {
             }
             Msg::NewName(name) => self.new_name = name,
             Msg::NewValue(value) => self.new_value = value,
-            Msg::AddProperty => {
-                let (name, value) = (
-                    self.new_name.trim().to_owned(),
-                    self.new_value.trim().to_owned(),
-                );
-                if name.is_empty() || value.is_empty() {
-                    self.problem = Some("a property needs a name and a value".into());
-                    return;
-                }
-                if self.edit("", String::new(), |source, _, element| {
-                    Some(edit::set_property(source, element, &name, &value))
-                }) {
-                    self.new_name.clear();
-                    self.new_value.clear();
-                }
-            }
+            Msg::AddProperty => self.add_property(),
             Msg::Delete => {
                 if self.edit("", String::new(), |source, _, element| {
                     Some(edit::remove_element(source, element))
@@ -345,28 +533,8 @@ impl App for Designer {
                     self.selected.set(None);
                 }
             }
-            Msg::Move(up) => {
-                let mut moved = None;
-                self.edit("", String::new(), |source, markup, element| {
-                    let (list, index) = siblings(markup.nodes(), element.id)?;
-                    let other = if up { index.checked_sub(1)? } else { index + 1 };
-                    let Node::Element(neighbour) = list.get(other)? else {
-                        return None;
-                    };
-                    // Numbers follow the order of writing, so the moved
-                    // element takes its neighbour's or passes its subtree.
-                    moved = Some(if up {
-                        neighbour.id
-                    } else {
-                        element.id + weight(&list[other])
-                    });
-                    Some(edit::swap(source, element, neighbour))
-                });
-                if let Some(id) = moved {
-                    self.selected.set(Some(id));
-                }
-            }
-            Msg::Palette(index) => self.palette = index,
+            Msg::Move(up) => self.move_selected(up),
+            Msg::Palette(index) => self.palette = index.min(PALETTE.len() - 1),
             Msg::Add(inside) => {
                 let snippet = PALETTE[self.palette].1;
                 self.edit("", String::new(), |source, _, element| {
@@ -377,7 +545,7 @@ impl App for Designer {
                     })
                 });
             }
-            Msg::Size(index) => self.size = index,
+            Msg::Size(index) => self.size = index.min(SIZES.len() - 1),
             Msg::ResetData => {
                 let mut document = self.document.borrow_mut();
                 document.values = document
@@ -403,7 +571,11 @@ impl App for Designer {
                 .is_some_and(|known| Arc::ptr_eq(known, &text))
             {
                 if *text != *document.source {
-                    document.load(&text);
+                    // What was typed for the old element is not shown for
+                    // another: with none selected there is nothing to show it
+                    // in, and selecting one clears the drafts.
+                    let kept = document.load(&text, self.selected.get());
+                    self.selected.set(kept);
                 }
                 document.delivered = Some(text);
             }
@@ -469,7 +641,11 @@ impl Designer {
             })
             .on_click(Msg::TogglePick);
             if self.pick {
-                pick = pick.style(Style::button().background(theme.accent));
+                pick = pick.style(
+                    Style::button()
+                        .background(theme.accent)
+                        .foreground(theme.window),
+                );
             }
             ui.button(pick);
             ui.tooltip("Select an element by clicking it in the preview");
@@ -602,7 +778,11 @@ impl Designer {
             }
             let pick = self.pick;
             let watch = AreaBuilder::new(area).on_event(move |event| match event {
-                UiEvent::PointerDown(point) if pick => Some(Msg::PickAt(point)),
+                UiEvent::PointerDown {
+                    position: point,
+                    button: PointerButton::Primary,
+                    ..
+                } if pick => Some(Msg::PickAt(point)),
                 _ => None,
             });
             ui.event_area(frame, watch, |ui| {
@@ -640,14 +820,16 @@ impl Designer {
                             .style(wide.clone().wrap(glassmere::TextWrap::Word)),
                     ),
                 }
-                if let Some(problem) = &self.problem {
-                    ui.label(
-                        Label::new(problem.as_str()).style(
-                            wide.clone()
-                                .wrap(glassmere::TextWrap::Word)
-                                .foreground(Color::rgb(248, 113, 113)),
-                        ),
-                    );
+                for (index, problem) in self.problem.iter().chain(&document.unsaved).enumerate() {
+                    ui.keyed(format!("problem {index}"), |ui| {
+                        ui.label(
+                            Label::new(problem.as_str()).style(
+                                wide.clone()
+                                    .wrap(glassmere::TextWrap::Word)
+                                    .foreground(Color::rgb(248, 113, 113)),
+                            ),
+                        );
+                    });
                 }
 
                 ui.label(Label::new("DATA").style(heading(theme)));
@@ -810,5 +992,36 @@ impl Designer {
             ui.button(Button::new("Add inside").on_click(Msg::Add(true)));
             ui.button(Button::new("Add after").on_click(Msg::Add(false)));
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Designer, LOG_LINES, Msg, STARTER};
+    use glassmere::Size;
+    use glassmere::markup::MarkupEvent;
+    use glassmere_testing::Harness;
+
+    /// A view that sends events for as long as the designer is open leaves the
+    /// newest lines in the log, not all of them.
+    #[test]
+    fn the_event_log_keeps_the_newest_lines() {
+        let path = std::env::temp_dir().join(format!(
+            "glassmere-designer-log-{}.glass",
+            std::process::id()
+        ));
+        std::fs::write(&path, STARTER).unwrap();
+        let mut harness = Harness::app(Size::new(1280.0, 800.0), Designer::open(&path).unwrap());
+        for index in 0..LOG_LINES + 50 {
+            harness.send(Msg::View(MarkupEvent {
+                name: format!("go{index}"),
+                ..MarkupEvent::default()
+            }));
+        }
+        std::fs::remove_file(&path).unwrap();
+        let log = &harness.state().log;
+        assert_eq!(log.len(), LOG_LINES);
+        assert_eq!(log.last().unwrap(), &format!("go{}()", LOG_LINES + 49));
+        assert_eq!(log[0], "go50()");
     }
 }

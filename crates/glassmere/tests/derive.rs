@@ -61,7 +61,7 @@ struct Card {
     #[property(with = edit_anchor)]
     anchor: Anchor,
     #[property(skip)]
-    #[allow(dead_code)]
+    #[allow(dead_code, reason = "skipped by the derive, and never read")]
     cache: Vec<u8>,
 }
 
@@ -97,7 +97,7 @@ impl glassmere::App for CardApp {
                 PropertyGridOptions::new("Card"),
                 CardEvent::Grid,
                 |grid| self.card.properties(grid, CardEvent::Card),
-            )
+            );
         });
     }
 }
@@ -238,7 +238,7 @@ fn a_derived_struct_declares_grouped_typed_rows_bound_to_its_fields() {
 }
 
 #[derive(Properties)]
-#[allow(dead_code)]
+#[allow(dead_code, reason = "the fields are read through the derive only")]
 struct Lamp {
     #[property(group = "Light", min = 0.0, max = 10.0, step = 0.5)]
     brightness: f32,
@@ -384,7 +384,7 @@ impl glassmere::App for LampsApp {
                 PropertyGridOptions::new("Lamps"),
                 Msg::Grid,
                 |grid| Lamp::properties_many(&lamps, grid, Msg::Lamp),
-            )
+            );
         });
     }
 }
@@ -531,7 +531,7 @@ impl glassmere::App for FrameApp {
                 PropertyGridOptions::new("Frame"),
                 FrameEvent::Grid,
                 |grid| Frame::properties_many(&frames, grid, FrameEvent::Frame),
-            )
+            );
         });
     }
 }
@@ -791,7 +791,7 @@ impl glassmere::App for PanelsApp {
                 PropertyGridOptions::new("Panels"),
                 PanelsMsg::Grid,
                 |grid| Panel::properties_many(&panels, grid, PanelsMsg::Panel),
-            )
+            );
         });
     }
 }

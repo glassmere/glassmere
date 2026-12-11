@@ -1,7 +1,9 @@
 mod support;
 
-use glassmere_core::{Action, Context, Dirty, Event, Key, Length, MonospaceMeasurer, Store, Style};
-use glassmere_devtools::{Inspector, InspectorModel, Recorder, Tab};
+use glassmere_core::{
+    Action, Context, Dirty, Event, Key, Length, Modifiers, MonospaceMeasurer, Store, Style,
+};
+use glassmere_devtools::{ExportStatus, Inspector, InspectorModel, InspectorMsg, Recorder, Tab};
 use glassmere_scene::Size;
 use std::time::Duration;
 use support::Shown;
@@ -14,7 +16,7 @@ fn declare(context: &mut Context, recorder: &mut Recorder, title: &str) {
             ui.column(Style::default(), |ui| {
                 ui.keyed("title", |ui| ui.label(title));
                 ui.keyed("save", |ui| ui.button("Save"));
-            })
+            });
         });
     });
     recorder.frame(
@@ -27,7 +29,7 @@ fn declare(context: &mut Context, recorder: &mut Recorder, title: &str) {
 fn key(context: &mut Context, key: Key) {
     context.event(Event::KeyDown {
         key,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
 }
@@ -40,7 +42,7 @@ fn model_captures_paths_depths_last_changes_and_history() {
     recorder.event(1, "PointerMoved".into(), true);
     declare(&mut context, &mut recorder, "Hello!");
     let model = InspectorModel::capture(&context, "Target", TARGET, &recorder);
-    assert_eq!(model.nodes.len(), 4);
+    assert_eq!(model.nodes().len(), 4);
     let save = context.find(&["page", "save"]).unwrap();
     let title = context.find(&["page", "title"]).unwrap();
     assert_eq!(model.path(save), "page/save");
@@ -107,12 +109,13 @@ fn inspector_rows_follow_collapse_selection_drives_overlay_and_export_is_request
 #[test]
 fn the_diagnostics_tab_lists_entries_and_selecting_one_shows_its_node_in_the_tree() {
     let mut context = Context::new();
+    context.set_diagnostics(true);
     let recorder = Recorder::new(8);
     context.run(TARGET, &mut MonospaceMeasurer, |ui| {
         ui.keyed("page", |ui| {
             ui.column(Style::default(), |ui| {
                 ui.keyed("nameless", |ui| ui.button(""));
-            })
+            });
         });
     });
     let model = InspectorModel::capture(&context, "Target", TARGET, &recorder);
@@ -132,12 +135,54 @@ fn the_diagnostics_tab_lists_entries_and_selecting_one_shows_its_node_in_the_tre
         shown.host.inspector.selected(),
         context.find(&["page", "nameless"])
     );
+    // The node is outlined in the inspected window, where the problem is.
+    let nameless = context.find(&["page", "nameless"]).unwrap();
+    let bounds = shown.host.model.node(nameless).unwrap().snapshot.bounds;
+    let overlay = shown.host.inspector.overlay(&shown.host.model);
+    assert!(
+        overlay.iter().any(|primitive| matches!(
+            primitive,
+            glassmere_scene::Primitive::Quad { rect, .. }
+                if rect.x >= bounds.x - 2.0 && rect.y >= bounds.y - 2.0
+                    && rect.x + rect.width <= bounds.x + bounds.width + 2.0
+                    && rect.y + rect.height <= bounds.y + bounds.height + 2.0
+        )),
+        "no outline of {bounds:?} in {overlay:?}"
+    );
     // The inspector's own UI raises no diagnostics.
     assert!(
         shown.context.diagnostics().is_empty(),
         "{:?}",
         shown.context.diagnostics()
     );
+}
+
+/// A node shown from a diagnostic is in a row that is there: the nodes above it
+/// that were collapsed are opened.
+#[test]
+fn showing_a_node_opens_the_collapsed_nodes_above_it() {
+    let mut context = Context::new();
+    let mut recorder = Recorder::new(8);
+    declare(&mut context, &mut recorder, "Hello");
+    let model = InspectorModel::capture(&context, "Target", TARGET, &recorder);
+    let mut shown = Shown::new(Inspector::default(), model);
+    shown.frame();
+    let tree = shown.context.find(&["inspector", "body", "tree"]).unwrap();
+    let rows = |shown: &Shown| shown.context.node(tree).unwrap().collection.unwrap().total;
+    shown.context.action(tree, Action::Focus);
+    key(&mut shown.context, Key::Home);
+    key(&mut shown.context, Key::ArrowLeft);
+    shown.frame();
+    assert_eq!(rows(&shown), 1, "collapsing the root hides its subtree");
+
+    let save = context.find(&["page", "save"]).unwrap();
+    shown
+        .host
+        .inspector
+        .update(InspectorMsg::ShowNode(save), &shown.host.model);
+    shown.frame();
+    assert_eq!(rows(&shown), 4, "the root is open again");
+    assert_eq!(shown.host.inspector.selected(), Some(save));
 }
 
 #[test]
@@ -196,9 +241,9 @@ fn the_scene_tab_counts_what_is_held_and_lists_the_layers() {
                         |ui| {
                             ui.keyed("inside", |ui| ui.label("Faded"));
                         },
-                    )
+                    );
                 });
-            })
+            });
         });
     });
     let model = InspectorModel::capture(&context, "Target", TARGET, &Recorder::new(1));
@@ -257,4 +302,73 @@ fn the_events_tab_follows_the_newest_event_in_its_own_row_style() {
             .is_none(),
         "the oldest is scrolled away"
     );
+}
+
+/// What the Frames tab says of the last CSV export: where it was written, or
+/// that it failed and why, which `glassmere-winit` reports as `failed: ` and
+/// the error.
+#[test]
+fn the_frames_tab_reports_a_written_export_and_a_failed_one_in_words() {
+    fn shown_with(export: ExportStatus) -> Vec<String> {
+        let mut context = Context::new();
+        let recorder = Recorder::new(8);
+        declare(&mut context, &mut Recorder::new(8), "Hello");
+        let mut model = InspectorModel::capture(&context, "Target", TARGET, &recorder);
+        model.export = Some(export);
+        let mut shown = Shown::new(Inspector::showing(Tab::Frames), model);
+        shown.frame();
+        shown
+            .context
+            .snapshots()
+            .into_iter()
+            .map(|node| node.semantics.label)
+            .collect()
+    }
+
+    let written = shown_with(ExportStatus::Written("/tmp/frames.csv".into()));
+    assert!(written.contains(&"Written to /tmp/frames.csv".to_owned()));
+
+    let failed = shown_with(ExportStatus::Failed("permission denied".into()));
+    assert!(failed.contains(&"Export failed: permission denied".to_owned()));
+    assert!(!failed.iter().any(|label| label.starts_with("Written to")));
+}
+
+#[test]
+fn the_details_panel_lists_the_style_that_places_and_paints_a_box() {
+    let mut context = Context::new();
+    context.run(TARGET, &mut MonospaceMeasurer, |ui| {
+        ui.keyed("page", |ui| {
+            ui.column(Style::default(), |ui| {
+                ui.keyed("box", |ui| {
+                    ui.container(
+                        Style {
+                            border: 2.0,
+                            z_index: 3,
+                            ..Style::default().margin(8.0).opacity(0.5)
+                        },
+                        |_| {},
+                    );
+                });
+            });
+        });
+    });
+    let model = InspectorModel::capture(&context, "Target", TARGET, &Recorder::new(1));
+    let mut shown = Shown::new(Inspector::default(), model);
+    shown.frame();
+    let tree = shown.context.find(&["inspector", "body", "tree"]).unwrap();
+    shown.context.action(tree, Action::Focus);
+    key(&mut shown.context, Key::End);
+    shown.frame();
+    let host = &shown.context;
+    let line = |name: &str| {
+        let id = host
+            .find(&["inspector", "body", "details", name])
+            .unwrap_or_else(|| panic!("no {name} line"));
+        host.node(id).unwrap().semantics.label.clone()
+    };
+    let also = line("also");
+    for wanted in ["margin", "border 2.0", "opacity 0.5", "z_index 3"] {
+        assert!(also.contains(wanted), "{wanted} is not in {also}");
+    }
+    assert!(!also.contains("hidden"), "a default is left out: {also}");
 }

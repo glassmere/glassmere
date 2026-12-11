@@ -1,13 +1,13 @@
 use glassmere_core::{
     Action, App, AppDriver, Component, Context, CustomWidget, Effects, Event, Key, Length,
-    MonospaceMeasurer, Role, Semantics, Style, Ui,
+    Modifiers, MonospaceMeasurer, Role, Semantics, Style, Ui,
 };
 mod support;
 
 use glassmere_core::app::Action as Message;
 use glassmere_core::{Button, Label};
 use glassmere_scene::{Color, Path, Point, Primitive, Rect, Size};
-use support::{Driven, act};
+use support::{Driven, act, misuse_reported};
 
 const ROOT: Size = Size::new(400.0, 400.0);
 
@@ -40,7 +40,7 @@ fn scroll_list(ui: &mut Ui<'_>, count: usize) {
                     });
                 }
             },
-        )
+        );
     });
 }
 
@@ -50,11 +50,8 @@ fn scrolling_moves_paint_and_hit_testing_without_layout_and_clamps_after_removal
     frame(&mut context, |ui| scroll_list(ui, 10));
     let list = context.find(&["list"]).unwrap();
     let item = context.find(&["list", "2"]).unwrap();
-    context.event(Event::PointerMoved(Point { x: 10.0, y: 10.0 }));
-    assert!(context.event(Event::Scroll {
-        delta_x: 0.0,
-        delta_y: 80.0
-    }));
+    context.event(Event::pointer_moved(Point { x: 10.0, y: 10.0 }));
+    assert!(context.event(Event::scroll(0.0, 80.0)));
     let stats = frame(&mut context, |ui| scroll_list(ui, 10));
     assert_eq!(stats.layout_passes, 0);
     assert_eq!(context.node(list).unwrap().scroll.unwrap().offset, 80.0);
@@ -99,30 +96,27 @@ fn wheel_bubbles_from_an_inner_viewport_at_its_limit() {
                                         ui.label(Label::new("line").style(Style {
                                             height: Length::Px(40.0),
                                             ..Style::default()
-                                        }))
+                                        }));
                                     });
                                 }
                             },
-                        )
+                        );
                     });
                     ui.keyed("tail", |ui| {
                         ui.label(Label::new("tail").style(Style {
                             height: Length::Px(200.0),
                             ..Style::default()
-                        }))
+                        }));
                     });
                 },
-            )
+            );
         });
     });
     let inner = context.find(&["outer", "inner"]).unwrap();
     let outer = context.find(&["outer"]).unwrap();
-    context.event(Event::PointerMoved(Point { x: 10.0, y: 10.0 }));
+    context.event(Event::pointer_moved(Point { x: 10.0, y: 10.0 }));
     context.action(inner, Action::ScrollTo(10000.0));
-    assert!(context.event(Event::Scroll {
-        delta_x: 0.0,
-        delta_y: 20.0
-    }));
+    assert!(context.event(Event::scroll(0.0, 20.0)));
     assert_eq!(context.node(inner).unwrap().scroll.unwrap().offset, 120.0);
     assert_eq!(context.node(outer).unwrap().scroll.unwrap().offset, 20.0);
 }
@@ -137,14 +131,17 @@ fn focus_reveals_offscreen_buttons_and_keyboard_scroll_uses_the_ancestor() {
     assert_eq!(context.focused(), Some(last));
     assert!(context.event(Event::KeyDown {
         key: Key::Home,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false
     }));
     let list = context.find(&["list"]).unwrap();
     assert_eq!(context.node(list).unwrap().scroll.unwrap().offset, 0.0);
     assert!(context.event(Event::KeyDown {
         key: Key::Tab,
-        shift: true,
+        modifiers: Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        },
         repeat: false
     }));
     let focused = context.focused().unwrap();
@@ -206,16 +203,16 @@ fn a_local_paint_change_reuses_the_other_subtree_and_reports_local_damage() {
                     ui.label(Label::new("same size").style(Style {
                         foreground: Some(color),
                         ..Style::default()
-                    }))
+                    }));
                 });
-            })
+            });
         });
         ui.keyed("right", |ui| {
             ui.column(Style::default(), |ui| {
                 for index in 0..20 {
                     ui.keyed(index.to_string(), |ui| ui.label("unchanged"));
                 }
-            })
+            });
         });
     };
     frame(&mut context, |ui| view(ui, Color::WHITE));
@@ -256,10 +253,10 @@ fn changes_far_apart_are_separate_regions_near_ones_join_and_there_are_few() {
                             foreground: Some(color),
                             height: Length::Px(10.0),
                             ..Style::default()
-                        }))
+                        }));
                     });
                 }
-            })
+            });
         });
     };
     frame(&mut context, |ui| view(ui, &[]));
@@ -369,12 +366,12 @@ impl App for Pair {
     fn view(&self, ui: &mut Ui<'_, PairMessage>) {
         let a = |ui: &mut Ui<'_, PairMessage>| {
             ui.keyed("a", |ui| {
-                ui.component(Style::default(), &self.a, PairMessage::A)
+                ui.component(Style::default(), &self.a, PairMessage::A);
             });
         };
         let b = |ui: &mut Ui<'_, PairMessage>| {
             ui.keyed("b", |ui| {
-                ui.component(Style::default(), &self.b, PairMessage::B)
+                ui.component(Style::default(), &self.b, PairMessage::B);
             });
         };
         if self.swapped {
@@ -463,7 +460,7 @@ fn custom_leaf_shares_activation_and_updates_paint_without_layout() {
     driven.context.action(target, Action::Focus);
     driven.context.event(Event::KeyDown {
         key: Key::Enter,
-        shift: false,
+        modifiers: Modifiers::default(),
         repeat: false,
     });
     driven.context.event(Event::KeyUp(Key::Enter));
@@ -489,13 +486,21 @@ fn custom_leaf_shares_activation_and_updates_paint_without_layout() {
 }
 
 #[test]
-#[should_panic(expected = "custom widget pops a clip it never pushed")]
+#[cfg_attr(
+    debug_assertions,
+    should_panic(expected = "custom widget pops a clip it never pushed")
+)]
 fn custom_widgets_cannot_pop_the_host_clip() {
     let mut widget = custom_button(Color::WHITE);
     widget.primitives.insert(0, Primitive::PopClip);
-    frame(&mut Context::new(), |ui| {
+    let mut context = Context::new();
+    frame(&mut context, |ui| {
         ui.keyed("invalid", |ui| ui.custom(Style::default(), widget, ()));
     });
+    assert!(misuse_reported(
+        &context,
+        "custom widget pops a clip it never pushed"
+    ));
 }
 
 #[test]
@@ -510,10 +515,10 @@ fn a_nonfocusable_custom_button_remains_pointer_activatable() {
     let mut driven = Driven::new(ROOT, Clicks::default(), view);
     driven
         .context
-        .event(Event::PointerMoved(Point { x: 10.0, y: 10.0 }));
-    driven.context.event(Event::PointerDown);
+        .event(Event::pointer_moved(Point { x: 10.0, y: 10.0 }));
+    driven.context.event(Event::pointer_down());
     assert!(driven.context.focused().is_none());
-    driven.context.event(Event::PointerUp);
+    driven.context.event(Event::pointer_up());
     driven.frame();
     assert_eq!(driven.state().count, 1);
 }
@@ -530,7 +535,7 @@ fn a_custom_widget_draws_paths_where_it_is_laid_out() {
         size: Size::new(40.0, 30.0),
         primitives: vec![Primitive::Path {
             path: triangle,
-            fill: Some(Color::WHITE),
+            fill: Some(Color::WHITE.into()),
             stroke: None,
         }],
         ..CustomWidget::default()
@@ -541,9 +546,9 @@ fn a_custom_widget_draws_paths_where_it_is_laid_out() {
             ui.row(Style::default().padding(10.0), |ui| {
                 ui.keyed("shape", |ui| {
                     ui.custom(Style::default(), widget, ());
-                })
-            })
-        })
+                });
+            });
+        });
     });
     let at = context
         .node(context.find(&["padded", "shape"]).unwrap())

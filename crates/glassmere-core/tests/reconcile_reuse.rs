@@ -70,10 +70,10 @@ fn images(ui: &mut Ui<'_>, log: &Log, frame: u32) {
     ui.keyed("outer", |ui| {
         ui.column(nothing().background_image(BackgroundImage::new(&a)), |ui| {
             ui.keyed("b", |ui| {
-                ui.image(&b, ImageOptions::new("").style(nothing()))
+                ui.image(&b, ImageOptions::new("").style(nothing()));
             });
             ui.keyed("b2", |ui| {
-                ui.image(&b2, ImageOptions::new("").style(nothing()))
+                ui.image(&b2, ImageOptions::new("").style(nothing()));
             });
             ui.keyed("c", |ui| {
                 ui.widget(
@@ -90,10 +90,10 @@ fn images(ui: &mut Ui<'_>, log: &Log, frame: u32) {
                     }),
                 )
             });
-        })
+        });
     });
     ui.keyed("d", |ui| {
-        ui.image(&d, ImageOptions::new("").style(nothing()))
+        ui.image(&d, ImageOptions::new("").style(nothing()));
     });
 }
 
@@ -178,7 +178,7 @@ fn rows(ui: &mut Ui<'_>, count: usize, salt: usize) {
                             ui.keyed("name", |ui| {
                                 ui.label(Label::new(format!("row {index} of {salt}")).style(
                                     Style::default().font_size(12.0 + ((index * salt) % 4) as f32),
-                                ))
+                                ));
                             });
                             ui.keyed("go", |ui| {
                                 ui.button(
@@ -191,10 +191,10 @@ fn rows(ui: &mut Ui<'_>, count: usize, salt: usize) {
                                 ui.tooltip(format!("tip {index} {salt}"));
                             }
                         },
-                    )
+                    );
                 });
             }
-        })
+        });
     });
 }
 
@@ -453,7 +453,7 @@ fn memoized(ui: &mut Ui<'_>, key: u32, step: usize, runs: &Cell<usize>) {
     ui.keyed("memo", |ui| {
         ui.memo(&key, Style::default(), |ui| {
             runs.set(runs.get() + 1);
-            form(ui, step)
+            form(ui, step);
         })
     });
 }
@@ -513,7 +513,7 @@ fn docked(ui: &mut Ui<'_>, layout: &DockLayout, step: usize) {
                     ui.tooltip(format!("tip {step}"));
                 });
             },
-        )
+        );
     });
 }
 

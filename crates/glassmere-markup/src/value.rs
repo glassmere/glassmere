@@ -1,20 +1,31 @@
+//! The data a markup view works with: [`Value`], the dynamically typed value
+//! of a name, [`Values`], the named values an application gives a view, and
+//! [`MarkupEvent`], what a widget of the view sends back.
 use std::collections::BTreeMap;
 use std::fmt;
 
 /// What a name in a markup file stands for.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Value {
+    /// Nothing: a name that is not set, or a field that is missing. It is false,
+    /// and reads as empty text.
     #[default]
     None,
+    /// `true` or `false`.
     Bool(bool),
+    /// A number. Every number is an `f64`; whole ones read without a fraction.
     Number(f64),
+    /// Text.
     Text(String),
+    /// A list of values.
     List(Vec<Value>),
+    /// A record: values by name, in order of name.
     Record(BTreeMap<String, Value>),
 }
 
 impl Value {
     /// `None`, `false`, zero, and empty text and lists are false.
+    #[must_use]
     pub fn truthy(&self) -> bool {
         match self {
             Self::None => false,
@@ -26,7 +37,10 @@ impl Value {
         }
     }
 
-    /// The number this is, or the one its text spells.
+    /// The number this is. A boolean is 1 or 0, and text is read as Rust reads an
+    /// `f64` after trimming white space. Anything else, and text that is not a
+    /// number, has none.
+    #[must_use]
     pub fn number(&self) -> Option<f64> {
         match self {
             Self::Number(value) => Some(*value),
@@ -36,6 +50,8 @@ impl Value {
         }
     }
 
+    /// The items of a list. Any other value has none.
+    #[must_use]
     pub fn list(&self) -> &[Value] {
         match self {
             Self::List(items) => items,
@@ -44,6 +60,7 @@ impl Value {
     }
 
     /// The field of a record, or the item of a list when `name` is an index.
+    #[must_use]
     pub fn field(&self, name: &str) -> Option<&Value> {
         match self {
             Self::Record(fields) => fields.get(name),
@@ -142,6 +159,7 @@ impl<T: Into<Value>> From<Option<T>> for Value {
 macro_rules! number {
     ($($type:ty),*) => {$(
         impl From<$type> for Value {
+            #[allow(clippy::cast_lossless, reason = "not every type here has a `From` for `f64`")]
             fn from(value: $type) -> Self {
                 Self::Number(value as f64)
             }
@@ -158,6 +176,8 @@ pub struct Values {
 }
 
 impl Values {
+    /// No values.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -175,6 +195,10 @@ impl Values {
         self
     }
 
+    /// The value at `path`, written as in [`Values::set`]: `a.b` is the field `b`
+    /// of `a`, `a.0` the first item of the list `a`. `None` when any part of the
+    /// path is missing.
+    #[must_use]
     pub fn get(&self, path: &str) -> Option<&Value> {
         path.split('.')
             .try_fold(&self.root, |value, name| value.field(name))

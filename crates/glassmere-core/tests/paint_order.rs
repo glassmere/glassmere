@@ -3,10 +3,11 @@
 //! close what the node opened.
 
 use glassmere_core::{
-    Action, BackgroundImage, Calendar, Context, Date, Effect, Event, Length, MonospaceMeasurer,
-    NodeSnapshot, Style, Tab, Ui,
+    Action, BackgroundImage, Context, Date, Effect, Event, Length, MonospaceMeasurer, NodeSnapshot,
+    Style, Tab, Ui,
 };
 use glassmere_scene::{Color, Image, Point, Primitive, Scene, Size};
+use glassmere_widgets::{Calendar, UiWidgets};
 use std::time::Duration;
 
 const WINDOW: Size = Size::new(480.0, 360.0);
@@ -115,7 +116,7 @@ fn a_scroll_bar_is_drawn_over_the_rows_and_the_clip_it_is_in_closes_after_it() {
                 for row in 0..4 {
                     ui.keyed(format!("row{row}"), |ui| ui.label(format!("row {row}")));
                 }
-            })
+            });
         });
         ui.keyed("after", |ui| ui.label("after"));
     });
@@ -151,7 +152,7 @@ fn a_layer_opens_before_the_clip_of_its_node_and_closes_after_it() {
                     ui.keyed("a", |ui| ui.label("one"));
                     ui.keyed("b", |ui| ui.label("two"));
                 },
-            )
+            );
         });
         ui.keyed("after", |ui| ui.label("after"));
     });
@@ -197,8 +198,9 @@ fn a_tab_cut_by_its_strip_is_drawn_in_a_clip_of_the_strip_and_the_shade_is_over_
 
     // A tab past the end draws nothing. One cut by it is drawn in a clip of the
     // strip, which opens first and closes last, and a clip of its own inside.
-    // The selected tab has a fill, and the strip ends with the button that
-    // scrolls on and then the shade over the tabs.
+    // The selected tab has a fill and, after its text, an underline, and the
+    // strip ends with the button that scrolls on and then the shade over the
+    // tabs.
     let mut wanted = vec!["push"];
     for (index, tab) in shown.iter().enumerate() {
         wanted.extend(if past(tab) {
@@ -206,7 +208,7 @@ fn a_tab_cut_by_its_strip_is_drawn_in_a_clip_of_the_strip_and_the_shade_is_over_
         } else if cut(tab) {
             vec!["push", "push", "text", "pop", "pop"]
         } else if index == 0 {
-            vec!["push", "quad", "text", "pop"]
+            vec!["push", "quad", "text", "quad", "pop"]
         } else {
             labels(1)
         });
@@ -279,7 +281,7 @@ fn a_node_that_draws_more_than_eight_primitives_before_its_children_draws_them_a
                 sized(100.0, 100.0)
                     .background_image(BackgroundImage::new(&pieces).slice(10.0, 10.0, 10.0, 10.0)),
                 |ui| ui.label("inside"),
-            )
+            );
         });
         ui.keyed("after", |ui| ui.label("after"));
     });
@@ -332,7 +334,7 @@ fn panel(ui: &mut Ui<'_>, shown: bool) {
                         ui.keyed(format!("row{row}"), |ui| ui.label(format!("row {row}")));
                     }
                 },
-            )
+            );
         });
     }
 }
@@ -382,7 +384,7 @@ fn mixed(ui: &mut Ui<'_>) {
                     ui.button(format!("Button {index}"));
                 });
             }
-        })
+        });
     });
     ui.keyed("view", |ui| {
         ui.scroll(sized(200.0, 60.0), |ui| {
@@ -391,7 +393,7 @@ fn mixed(ui: &mut Ui<'_>) {
                     ui.button(format!("Row {row}"));
                 });
             }
-        })
+        });
     });
     ui.keyed("faded", |ui| {
         ui.container(
@@ -403,7 +405,7 @@ fn mixed(ui: &mut Ui<'_>) {
                     ui.button("Faded");
                 });
             },
-        )
+        );
     });
 }
 
@@ -420,14 +422,14 @@ fn a_repaint_that_reuses_chunks_is_the_scene_of_a_context_that_paints_every_node
         ["buttons", "b0"],
     ] {
         let at = middle(&context, &path);
-        context.event(Event::PointerMoved(at));
+        context.event(Event::pointer_moved(at));
         frame(&mut context, mixed);
         assert_ne!(*context.scene(), last, "{path:?} changed nothing");
         last = context.scene().clone();
         // A context with the pointer there from its first frame draws every
         // node once, the hover included.
         let mut fresh = Context::new();
-        fresh.event(Event::PointerMoved(at));
+        fresh.event(Event::pointer_moved(at));
         frame(&mut fresh, mixed);
         assert_eq!(fresh.hovered(), context.hovered(), "{path:?}");
         assert_same(context.scene(), fresh.scene(), &format!("{path:?}"));

@@ -1,3 +1,5 @@
+//! Options for focus scopes and dialogs, and what a scope remembers about
+//! focus between frames.
 use crate::{Length, NodeId, Style};
 use alloc::string::String;
 
@@ -16,20 +18,54 @@ pub struct FocusScope {
 }
 
 /// Presentation of a `Ui::dialog`. Modal dialogs paint a scrim, block pointer
-/// and wheel input to content behind them and trap Tab; non-modal dialogs
-/// float over content without blocking it.
+/// and wheel input to content behind them, trap Tab and keep the commands and
+/// shortcuts declared outside them from firing; non-modal dialogs float over
+/// content, and only their panel takes the pointer.
 #[derive(Clone, Debug, PartialEq)]
+#[must_use]
 pub struct DialogOptions {
+    /// Heading shown at the top of the panel, in bold text with a font size of
+    /// 20 logical pixels. An empty title shows no heading.
     pub title: String,
+    /// Whether the dialog is modal: it paints a scrim, shields the content
+    /// behind it from the pointer and wheel, traps Tab, and keeps the commands
+    /// beneath it from running: while it is the topmost modal dialog, a
+    /// shortcut or a menu pick (`Event::Command`) reaches only a command
+    /// declared inside it or in a layer stacked above it, such as a menu or
+    /// popover opened from it or a dialog declared inside it or after it, so a
+    /// command meant to work in the dialog is declared there. A menu already
+    /// open behind it takes none, and accessibility actions are not held back.
+    /// `false` paints no scrim and leaves the content outside the panel to the
+    /// pointer, the wheel, Tab and the commands; the panel still takes the
+    /// pointer over what it covers.
     pub modal: bool,
-    /// Escape and, for modal dialogs, a click on the scrim close the dialog.
+    /// Whether Escape and, for a modal dialog, a click on the scrim ask for the
+    /// dialog to be closed: `Ui::dialog` sends `on_open(false)`. Escape reaches
+    /// a dialog that is not modal only while focus is inside it.
     pub dismissible: bool,
+    /// Width of the panel, which replaces the `width` of [`style`](Self::style).
+    /// [`DialogOptions::new`] sets 420 logical pixels.
     pub width: Length,
-    /// Panel style; unset background, radius and padding take dialog defaults.
+    /// Panel style. A background left `None` takes the theme's `popup` colour,
+    /// and a radius or padding left at 0 takes 12 or 20 logical pixels, so
+    /// 0 itself cannot be asked for. A shadow left `None` takes the theme's
+    /// dialog shadow, and a `border` of 0 with no `border_color` gets a 1 px
+    /// edge in the theme's `popup_border`; a shadow, a `border` or a
+    /// `border_color` of your own replaces them (a `border_color` with a
+    /// `border` of 0 draws no edge).
     pub style: Style,
 }
 
+/// An untitled modal dialog, as [`DialogOptions::new`] makes it.
+impl Default for DialogOptions {
+    fn default() -> Self {
+        Self::new("")
+    }
+}
+
 impl DialogOptions {
+    /// A modal, dismissible dialog titled `title`, 420 logical pixels wide,
+    /// with the default panel style.
     pub fn new(title: impl Into<String>) -> Self {
         Self {
             title: title.into(),
@@ -39,18 +75,22 @@ impl DialogOptions {
             style: Style::default(),
         }
     }
+    /// Sets [`modal`](Self::modal).
     pub fn modal(mut self, modal: bool) -> Self {
         self.modal = modal;
         self
     }
+    /// Sets [`dismissible`](Self::dismissible).
     pub fn dismissible(mut self, dismissible: bool) -> Self {
         self.dismissible = dismissible;
         self
     }
+    /// Sets the panel [`width`](Self::width).
     pub fn width(mut self, width: Length) -> Self {
         self.width = width;
         self
     }
+    /// Sets the panel [`style`](Self::style).
     pub fn style(mut self, style: Style) -> Self {
         self.style = style;
         self

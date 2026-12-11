@@ -2,7 +2,7 @@
 
 How to find out what a frame costs, whether a change made it cheaper, and where the time goes. [The performance model](performance.md) says what to expect; this is how to check.
 
-Everything here runs headless from `crates/glassmere-bench`, so it needs no window, GPU or display and gives the same answer in CI as on a desk.
+The scenarios run headless from `crates/glassmere-bench`, so they need no window, GPU or display.
 
 ## The scenarios
 
@@ -14,16 +14,19 @@ cargo run -p glassmere-bench --profile profiling --bin profile -- --list
 
 | Scenario | What a step is |
 | --- | --- |
-| `form/idle` | 1,200 widgets and a frame with no input. |
-| `form/redeclare` | The same form declared again and found unchanged: declare and reconcile. |
+| `form/idle` | A form of 300 rows of a label, a field, a checkbox and a button (1,200 widgets) and a frame with no input. |
+| `form/redeclare` | The same form declared again with only the heading's frame count changed: declare and reconcile. |
 | `form/memo` | The same, each row behind `Ui::memo`: what skipping a subtree costs. |
 | `form/repaint` | Every row a new colour: paint as well. |
 | `form/relayout` | Every row a new text: measure and layout as well. |
 | `form/one-row` | The text of one row changes, as most frames of an application go. |
 | `form/resize` | The window a different width every frame. |
-| `form/hover` | The pointer moves to another widget: a hit test and two repaints. |
+| `form/hover` | The pointer moves to another widget: a hit test and the repaint of a few nodes, with no declaration and no layout. |
 | `form/scroll` | The wheel scrolls the form: every box moves, nothing is declared. |
 | `form/interact` | A checkbox clicked, a field focused, typed in and erased, Tab, a button. |
+| `controls/redeclare` | A settings page of 100 rows of a label, a switch, three radio buttons, a progress bar, a spinner and a closed collapsible section, declared again with only the heading changed. |
+| `controls/hover` | The pointer moves to the next part of a row, then of the next row: a hit test and the repaint of a few nodes. |
+| `controls/interact` | A switch clicked, a radio button clicked, ArrowDown in the radio buttons, Enter on a section header, Tab. |
 | `form/relayout-shaped` | `form/relayout` with real text shaping in place of the monospace measurer. |
 | `combo/navigate` | A combo box opened, three arrow keys, Enter, and a frame after. |
 | `animation/transitions` | 400 cells easing to a colour that changes every twentieth frame. |
@@ -31,6 +34,7 @@ cargo run -p glassmere-bench --profile profiling --bin profile -- --list
 | `tree/scroll` | A tree of 100,000 expanded nodes scrolled ten rows. |
 | `editor/type` | A character typed into a 40,000-line document, or erased from it. |
 | `text/wrap-resize` | 40 wrapped paragraphs in a window dragged narrower and wider, with real shaping. |
+| `list/toggle-child-1000`, `list/toggle-child-10000` | One keyed child added to, then removed from, a list of 1,000 or 10,000 labels in columns of a hundred: reconcile of one node. |
 | `render-cpu/full` | The CPU renderer painting the whole form at 1200 by 800. |
 | `render-cpu/damage` | The same scene with one row damaged. |
 | `render-cpu/photo-cold` | A 3 MP photo drawn at thumbnail size by a renderer that has not seen it: the filtering on the render thread. |
@@ -41,7 +45,7 @@ cargo run -p glassmere-bench --profile profiling --bin profile -- --list
 
 Apart from `form/memo`, the form deliberately does not use `Ui::memo`: it is what the tree costs when a view declares all of it. Text shaping uses the one font the workspace carries and no system fonts, so the shaped scenarios do not depend on what is installed.
 
-A new scenario is an entry in `scenarios()` in `crates/glassmere-bench/src/lib.rs`. Add one for anything you are about to optimize, before you optimize it.
+A new scenario is an entry in `scenarios()` in `crates/glassmere-bench/src/scenarios.rs`. Add one for anything you are about to optimize, before you optimize it.
 
 ## Benchmarks: did it get faster
 
@@ -50,7 +54,7 @@ cargo bench -p glassmere-bench                         # every scenario
 cargo bench -p glassmere-bench -- form/                # the ones that match
 ```
 
-Criterion runs each step until the timing is stable and reports the mean with its confidence interval. To compare a change with what was there before it:
+Criterion times each scenario's step in batches over a measurement window (100 samples in five seconds by default) and reports an estimate of the time of one step with its confidence interval. To compare a change with what was there before it:
 
 ```sh
 git switch main
@@ -61,29 +65,21 @@ cargo bench -p glassmere-bench -- --baseline before
 
 It then says for each scenario whether the difference is real or within the noise. A laptop on battery, a busy machine and a CI runner all add noise: compare two runs on the same machine in the same state, and distrust a difference of a few percent.
 
-`cargo test --all-targets`, which CI runs, builds the benchmarks and runs each scenario once, so a change that breaks one fails CI; plain `cargo test` does not test bench targets. CI does not time them: shared runners are too noisy for the numbers to mean anything.
+`cargo test --workspace --all-targets --all-features`, which CI runs, builds the benchmarks and runs each scenario once, so a change that breaks one fails CI; plain `cargo test` does not run the bench targets. CI does not time them: shared runners are too noisy for the numbers to mean anything.
 
 ## Flamegraphs: where the time goes
 
-The `profile` binary runs one scenario for a few seconds. On Linux and macOS it can sample itself and write a flamegraph:
-
-```sh
-cargo run -p glassmere-bench --profile profiling --bin profile -- editor/type --flamegraph type.svg
-```
-
-Open the SVG in a browser. The width of a box is the share of samples with that function on the stack; click one to zoom into it. Read it from the bottom for the wide boxes, then up into whichever is wider than it should be.
-
-The `profiling` profile is the release build with line tables, so that stacks have names. Always profile with it: a debug build spends its time in different places.
-
-On Windows the sampler is not available, because it reads the stack from a signal handler. Run the same binary without `--flamegraph` under a profiler that samples from outside:
+The `profile` binary runs one scenario for five seconds, or for `--seconds N`, to be sampled from outside, for example by `samply`, which runs on Windows, Linux and macOS and shows a flame graph:
 
 ```sh
 cargo install samply
 cargo build -p glassmere-bench --profile profiling --bin profile
-samply record target/profiling/profile.exe editor/type --seconds 10
+samply record target/profiling/profile editor/type --seconds 10
 ```
 
-`samply` opens the Firefox Profiler with a flame graph, a call tree and an inverted view (which functions the time is in, rather than under). It works the same on Linux and macOS, and Visual Studio's profiler, the Windows Performance Recorder, `perf` and Instruments work on the binary as well.
+The width of a box is the share of samples with that function on the stack. Read it from the bottom for the wide boxes, then up into whichever is wider than it should be. On Windows the binary is `target/profiling/profile.exe`.
+
+The `profiling` profile is the release build with line tables, so that stacks have names. Always profile with it: a debug build spends its time in different places.
 
 To profile an application instead of a scenario, add this profile to the application's own `Cargo.toml` (the one in this workspace is not inherited by an application), build with `--profile profiling` and record it the same way:
 
@@ -104,15 +100,13 @@ valgrind --tool=callgrind --toggle-collect='profile::run' --callgrind-out-file=r
 callgrind_annotate relayout.out | head -40
 ```
 
-Callgrind (Linux and macOS, part of Valgrind) reports instructions executed, in total and for each function, and the totals of two runs of the same build agree to a fraction of a percent. `--toggle-collect='profile::run'` counts only the steps: not building the scenario, which for a tree of 100,000 nodes is most of the run, and not the steps that warm it up. Compare the total before and after a change; `callgrind_annotate --inclusive=yes` shows the cost of a function with everything it calls. It runs the program some fifty times slower, so keep `--steps` small.
+Callgrind, part of Valgrind, reports instructions executed, in total and for each function, and the totals of two runs of the same build agree to a fraction of a percent. `--toggle-collect='profile::run'` counts only the steps: not building the scenario, which for a tree of 100,000 nodes is most of the run, and not the steps that warm it up. Compare the total before and after a change; `callgrind_annotate --inclusive=yes` shows the cost of a function with everything it calls. It runs the program many times slower, so keep `--steps` small.
 
-`valgrind --tool=dhat` on the same command counts allocations and says where they are made: a step that allocates less is nearly always a step that costs less.
-
-`--folded FILE` writes the sampled stacks themselves, one a line with its count, outermost frame first and each frame as `function@file:line`. That is the form flamegraph tools and [speedscope](https://www.speedscope.app) read, and a few lines of script over it give the time in each function alone, which a flamegraph only shows as the part of a box with nothing above it.
+`valgrind --tool=dhat` on the same command counts allocations and says where they are made.
 
 ## Checking that nothing else changed
 
-A scenario can describe what a step left: every node with its box, state and semantics, where the focus and the pointer are, the damage and the scene, or the pixels a renderer painted. `--fingerprint` runs a scenario and prints a hash of that after every step:
+A scenario can describe what a step left: every node with its box, state and semantics, which node has the focus and which is hovered, the damage and the scene, or the pixels a renderer painted. `--fingerprint` runs a scenario for 64 steps (`--steps N` changes that) and prints one line with its name, the number of steps and a hash of the description it gave before the first step and after each one:
 
 ```sh
 target/profiling/profile all --fingerprint > before.txt
@@ -122,16 +116,16 @@ target/profiling/profile all --fingerprint > after.txt
 diff before.txt after.txt
 ```
 
-No difference means that over those steps of those scenarios the change altered nothing an application, a renderer or a screen reader could see. A difference names the scenario; `--dump FILE` writes what its last step left in full, to compare, and a smaller `--steps` finds the first step that differs. Identities are written as places in the tree, so a change in how many nodes were made before one does not count.
+No difference means that over those steps of those scenarios the change altered nothing that is described. A difference names the scenario; `--dump FILE`, with one scenario named, writes what its last step left in full, to compare, and a smaller `--steps` finds the first step that differs. Identities are written as places in the tree, so a change in how many nodes were made before one does not count.
 
 It is a second check beside the tests, not in place of them: it covers what the scenarios do, and only that.
 
 ## Inside a running application
 
-- The inspector (F12) shows the time of each phase of each frame and what repainted; [the performance model](performance.md) says what each of its tabs answers.
+- The inspector (F12) shows the time of each phase of each frame and what repainted; [the performance model](performance.md) says what each of its tabs answers. A release build, which is the one whose times mean something, has the inspector only when the application sets `AppOptions::devtools` to `true`.
 - `FrameStats`, returned by every frame, has the same numbers for a test or a log: time declaring, in layout, painting and shaping text, elements declared, nodes painted, cache hits.
 - `GLASSMERE_STARTUP=1` prints how far into startup each step was reached.
-- `tracing` spans named `glassmere.declare`, `glassmere.layout`, `glassmere.paint`, `glassmere.render` and `glassmere.frame` wrap the phases, for any subscriber that records spans.
+- `tracing` spans at trace level named `glassmere.declare`, `glassmere.layout` and `glassmere.paint` wrap the phases in the kernel, and `glassmere.frame` and `glassmere.render` a redraw and the GPU renderer's draw in the desktop host.
 - `crates/glassmere-allocations` counts allocations per batch with an allocator of its own.
 
 ## A way of working

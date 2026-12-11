@@ -111,6 +111,8 @@ mod declaration {
                 REFUSED.store(self.1, Ordering::Relaxed);
             }
         }
+        #[cfg(test)]
+        let _serial = serial::enter();
         let mode = if panics { PANICKING } else { REFUSING };
         let restore = Restore(
             MODE.swap(mode, Ordering::Relaxed),
@@ -130,6 +132,8 @@ mod declaration {
     /// Whether a write may go ahead. Inside a declaration it may not: a debug
     /// build panics with the message, a release build counts the refusal.
     pub(super) fn allows(message: impl FnOnce() -> String) -> bool {
+        #[cfg(test)]
+        let _serial = serial::enter();
         match MODE.load(Ordering::Relaxed) {
             IDLE => true,
             PANICKING => panic!("{}", message()),
@@ -139,10 +143,57 @@ mod declaration {
             }
         }
     }
+
+    /// The flag is one for the whole program, which is right for a UI on one
+    /// thread and wrong for a test harness that runs tests on many. In a test
+    /// build a declaration therefore holds this lock for as long as it runs,
+    /// and a write outside any declaration takes it for the instant it
+    /// checks the flag, so one test's declaration never refuses another
+    /// test's write. The flag and the count are the ones a program uses.
+    #[cfg(test)]
+    mod serial {
+        use core::cell::{Cell, RefCell};
+        use std::sync::{Mutex, MutexGuard};
+
+        static LOCK: Mutex<()> = Mutex::new(());
+
+        std::thread_local! {
+            static DEPTH: Cell<usize> = const { Cell::new(0) };
+            static HELD: RefCell<Option<MutexGuard<'static, ()>>> = const { RefCell::new(None) };
+        }
+
+        /// Holds the lock, once per thread however deeply it is entered.
+        pub(super) struct Entered;
+
+        pub(super) fn enter() -> Entered {
+            DEPTH.with(|depth| {
+                if depth.get() == 0 {
+                    let guard = LOCK
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    HELD.with(|held| *held.borrow_mut() = Some(guard));
+                }
+                depth.set(depth.get() + 1);
+            });
+            Entered
+        }
+
+        impl Drop for Entered {
+            fn drop(&mut self) {
+                DEPTH.with(|depth| {
+                    depth.set(depth.get() - 1);
+                    if depth.get() == 0 {
+                        HELD.with(|held| held.borrow_mut().take());
+                    }
+                });
+            }
+        }
+    }
 }
 
 /// What a value in a [`Store`] is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum StateKind {
     /// Held, and changed from outside.
     Signal,
@@ -152,8 +203,11 @@ pub enum StateKind {
 
 /// One value in the graph, as [`Store::graph`] reports it.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct GraphNode {
+    /// The name the value was created with, which the inspector shows.
     pub name: String,
+    /// Whether the value is a signal or a memo.
     pub kind: StateKind,
     /// Bumps whenever the value changes, which for a memo means whenever it
     /// recomputes.
@@ -322,6 +376,8 @@ impl core::fmt::Debug for Store {
 }
 
 impl Store {
+    /// An empty store.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -356,12 +412,14 @@ impl Store {
     /// Bumps on every change to a signal, so a view can ask in one
     /// comparison whether anything at all has moved. It also passes straight
     /// to `Ui::memo` as the state of a subtree.
+    #[must_use]
     pub fn version(&self) -> u64 {
         self.0.version.get()
     }
 
     /// Every value, in the order they were created, with what each one read
     /// when it last computed.
+    #[must_use]
     pub fn graph(&self) -> Vec<GraphNode> {
         self.0
             .slots
@@ -411,6 +469,8 @@ impl<T> Signal<T> {
         read(&self.value.borrow())
     }
 
+    /// A clone of the value, recording the read for the memo that is
+    /// computing, if one is.
     pub fn get(&self) -> T
     where
         T: Clone,
@@ -442,6 +502,7 @@ impl<T> Signal<T> {
     }
 
     /// Bumps on every change. Hashable state for `Ui::memo`.
+    #[must_use]
     pub fn version(&self) -> u64 {
         self.store.version_of(self.id)
     }
@@ -480,6 +541,11 @@ impl<T> Clone for Memo<T> {
 
 impl<T> Memo<T> {
     /// Reads without cloning, computing first if it is out of date.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the memo holds no value after it has computed, which would be
+    /// a bug in this crate.
     pub fn with<R>(&self, read: impl FnOnce(&T) -> R) -> R {
         self.refresh();
         self.store.record_read(self.id);
@@ -492,6 +558,8 @@ impl<T> Memo<T> {
         )
     }
 
+    /// A clone of the value, computing it first if it has not been computed or
+    /// what it read has changed.
     pub fn get(&self) -> T
     where
         T: Clone,
@@ -501,6 +569,7 @@ impl<T> Memo<T> {
 
     /// Bumps whenever it recomputes, which is what makes it hashable state
     /// for `Ui::memo`. Computes first, so it answers about the value now.
+    #[must_use]
     pub fn version(&self) -> u64 {
         self.refresh();
         self.store.version_of(self.id)
@@ -688,7 +757,10 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "`writer` changed state while it was computing")]
+    #[cfg_attr(
+        debug_assertions,
+        should_panic(expected = "`writer` changed state while it was computing")
+    )]
     fn a_memo_that_writes_says_so() {
         let store = Store::new();
         let signal = store.signal("count", 1u32);
@@ -698,5 +770,7 @@ mod tests {
             0u32
         });
         writer.get();
+        // A release build drops the write.
+        assert_eq!(signal.get(), 1);
     }
 }

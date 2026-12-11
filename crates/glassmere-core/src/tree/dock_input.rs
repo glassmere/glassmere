@@ -1,3 +1,9 @@
+//! Input for a dock: dragging a tab out of a group to another place in the
+//! dock, moving and resizing floating groups by their handles, and the
+//! panel menu of a tab strip. Also paints the drop indicators and preview
+//! while a tab is dragged. The tree only queues `DockAction`s; the layout
+//! itself changes when the dock is next declared.
+
 use super::*;
 use crate::controls::DockAction;
 use crate::{DockArea, DockTarget, DockZone};
@@ -20,17 +26,12 @@ pub(super) struct DockDrag {
     target: Option<(DockTarget, Rect)>,
 }
 
-/// A floating group's grip or resize handle being dragged.
-pub(super) struct DockGrab {
-    handle: NodeId,
-    start: Point,
-    origin: Rect,
-}
-
 const INDICATOR: f32 = 32.0;
 const FLOAT_SIZE: (f32, f32) = (360.0, 260.0);
 const WINDOW_SIZE: (f32, f32) = (640.0, 480.0);
-const MIN_FLOAT: (f32, f32) = (160.0, 100.0);
+/// Where in a float the pointer holds it when a tab released over no
+/// indicator becomes one: near its top left, on its title.
+const FLOAT_GRAB: (f32, f32) = (40.0, 10.0);
 
 fn square(center: Point) -> Rect {
     Rect {
@@ -127,10 +128,43 @@ fn side(bounds: Rect, zone: DockZone, share: f32) -> Rect {
     }
 }
 
+/// Where a tab released over no indicator lands: floating in the main window,
+/// or torn off again from a detached one.
+fn drop_loose(
+    area: DockArea,
+    native: bool,
+    window: &DockTarget,
+    point: Point,
+    bounds: Rect,
+) -> Option<(DockTarget, Rect)> {
+    if area != DockArea::Main {
+        return native.then_some((window.clone(), Rect::default()));
+    }
+    let x = (point.x - bounds.x - FLOAT_GRAB.0).clamp(0.0, (bounds.width - FLOAT_SIZE.0).max(0.0));
+    let y = (point.y - bounds.y - FLOAT_GRAB.1).clamp(0.0, (bounds.height - FLOAT_SIZE.1).max(0.0));
+    Some((
+        DockTarget::Float {
+            x,
+            y,
+            width: FLOAT_SIZE.0,
+            height: FLOAT_SIZE.1,
+        },
+        Rect {
+            x: bounds.x + x,
+            y: bounds.y + y,
+            width: FLOAT_SIZE.0.min(bounds.width),
+            height: FLOAT_SIZE.1.min(bounds.height),
+        },
+    ))
+}
+
 impl Context {
     /// Whether a docking drag is showing its indicators.
     pub fn dock_dragging(&self) -> bool {
-        self.dock_drag.as_ref().is_some_and(|drag| drag.active)
+        self.pointer
+            .dock_drag
+            .as_ref()
+            .is_some_and(|drag| drag.active)
     }
 
     fn ancestor(&self, id: NodeId, kind: Kind) -> Option<NodeId> {
@@ -155,107 +189,30 @@ impl Context {
         };
         self.nodes[&strip]
             .children_by_key
-            .get(&WidgetKey::Named("$menu".into()))
+            .get(&WidgetKey::named(STRIP_MENU))
             .copied()
             .filter(|menu| self.nodes[menu].enabled)
     }
 
     /// Opens the panel menu for a right-click on a dock tab strip.
     pub(super) fn open_strip_menu_at(&mut self, point: Point) -> Option<bool> {
-        let mut order = Vec::new();
-        self.order(self.root, &mut order);
-        let hit = order.into_iter().rev().find(|id| {
-            let node = &self.nodes[id];
-            matches!(node.kind, Kind::Tab | Kind::TabList) && node.clip.contains(point)
-        })?;
+        let hit = self.node_at(point, |node| matches!(node.kind, Kind::Tab | Kind::TabList))?;
         let menu = self.strip_menu(hit)?;
         // The menu acts on the active panel, so a right-clicked tab becomes active.
-        if matches!(
-            self.nodes[&hit].control,
-            Control::Tab {
-                selected: false,
-                ..
-            }
-        ) {
-            self.select_tab(hit);
+        if self.nodes[&hit]
+            .control
+            .tab()
+            .is_some_and(|(_, selected)| !selected)
+        {
+            self.widget_activate(hit);
         }
         Some(self.open_popup_at(menu, Some(point)))
-    }
-
-    fn float_update(&mut self, handle: NodeId, rect: Rect) -> bool {
-        let Some(dock) = self.ancestor(handle, Kind::Dock) else {
-            return false;
-        };
-        let Control::DockHandle { float, .. } = &self.nodes[&handle].control else {
-            return false;
-        };
-        let float = float.clone();
-        let bounds = self.nodes[&dock].bounds;
-        let width = rect.width.clamp(MIN_FLOAT.0, bounds.width.max(MIN_FLOAT.0));
-        let height = rect
-            .height
-            .clamp(MIN_FLOAT.1, bounds.height.max(MIN_FLOAT.1));
-        self.queue_update(
-            dock,
-            ControlUpdate::Dock(DockAction::FloatRect {
-                float,
-                x: rect.x.clamp(0.0, (bounds.width - 60.0).max(0.0)),
-                y: rect.y.clamp(0.0, (bounds.height - 24.0).max(0.0)),
-                width,
-                height,
-            }),
-        );
-        true
-    }
-
-    fn handle_rect(&self, handle: NodeId) -> Option<(Rect, bool)> {
-        let Control::DockHandle {
-            resize,
-            x,
-            y,
-            width,
-            height,
-            ..
-        } = self.nodes.get(&handle)?.control
-        else {
-            return None;
-        };
-        Some((
-            Rect {
-                x,
-                y,
-                width,
-                height,
-            },
-            resize,
-        ))
-    }
-
-    /// Arrow keys move a focused grip or resize from a focused resize handle.
-    pub(super) fn dock_handle_key(&mut self, handle: NodeId, key: Key) -> Option<bool> {
-        let (mut rect, resize) = self.handle_rect(handle)?;
-        let (dx, dy) = match key {
-            Key::ArrowLeft => (-10.0, 0.0),
-            Key::ArrowRight => (10.0, 0.0),
-            Key::ArrowUp => (0.0, -10.0),
-            Key::ArrowDown => (0.0, 10.0),
-            _ => return None,
-        };
-        if resize {
-            rect.width += dx;
-            rect.height += dy;
-        } else {
-            rect.x += dx;
-            rect.y += dy;
-        }
-        Some(self.float_update(handle, rect))
     }
 
     pub(super) fn dock_event(&mut self, event: &Event) -> Option<bool> {
         match event {
             Event::FocusLost => {
-                self.dock_grab = None;
-                if self.dock_drag.take().is_some() {
+                if self.pointer.dock_drag.take().is_some() {
                     self.pending |= Dirty::PAINT;
                 }
                 None
@@ -263,36 +220,25 @@ impl Context {
             Event::KeyDown {
                 key: Key::Escape, ..
             } if self.dock_dragging() => {
-                self.dock_drag = None;
+                self.pointer.dock_drag = None;
                 self.pending |= Dirty::PAINT;
                 Some(true)
             }
-            Event::PointerDown | Event::PointerDownWithShift => {
-                let point = self.pointer?;
+            Event::PointerDown { .. } => {
+                let point = self.pointer.position?;
                 let hit = self.hit_test(point)?;
                 self.raise_float(hit);
                 let node = &self.nodes[&hit];
                 if !node.enabled {
                     return None;
                 }
-                if node.kind == Kind::DockHandle {
-                    let (origin, _) = self.handle_rect(hit)?;
-                    self.focus_control(hit);
-                    self.captured = Some(hit);
-                    self.dock_grab = Some(DockGrab {
-                        handle: hit,
-                        start: point,
-                        origin,
-                    });
-                    return Some(true);
-                }
-                if let Control::Tab { index, .. } = node.control
+                if let Some((index, _)) = node.control.tab()
                     && let Some(group) = self.ancestor(hit, Kind::DockGroup)
                     && let Some(dock) = self.ancestor(group, Kind::Dock)
                     && let Control::DockGroup { panels, .. } = &self.nodes[&group].control
                     && let Some(panel) = panels.get(index)
                 {
-                    self.dock_drag = Some(Box::new(DockDrag {
+                    self.pointer.dock_drag = Some(Box::new(DockDrag {
                         dock,
                         panel: panel.clone(),
                         title: node.text.clone(),
@@ -305,48 +251,31 @@ impl Context {
                 // The press itself still selects or focuses as usual.
                 None
             }
-            Event::PointerMoved(point) => {
-                if let Some(grab) = &self.dock_grab {
-                    let (handle, start, mut rect) = (grab.handle, grab.start, grab.origin);
-                    let (_, resize) = self.handle_rect(handle)?;
-                    let (dx, dy) = (point.x - start.x, point.y - start.y);
-                    if resize {
-                        rect.width += dx;
-                        rect.height += dy;
-                    } else {
-                        rect.x += dx;
-                        rect.y += dy;
-                    }
-                    self.pointer = Some(*point);
-                    self.float_update(handle, rect);
-                    return Some(true);
-                }
-                let drag = self.dock_drag.as_ref()?;
+            Event::PointerMoved {
+                position: point, ..
+            } => {
+                let drag = self.pointer.dock_drag.as_ref()?;
                 let (dx, dy) = (point.x - drag.start.x, point.y - drag.start.y);
-                if !drag.active && dx * dx + dy * dy < 36.0 {
+                if !drag.active && dx * dx + dy * dy < DRAG_SLOP * DRAG_SLOP {
                     return None;
                 }
                 let (group, target) = self.dock_target(drag.dock, *point);
-                let drag = self.dock_drag.as_mut().unwrap();
+                let drag = self.pointer.dock_drag.as_mut().unwrap();
                 drag.active = true;
                 drag.group = group;
                 drag.target = target;
-                self.pointer = Some(*point);
-                self.captured = None;
-                self.keyboard_pressed = None;
+                self.pointer.position = Some(*point);
+                self.pointer.captured = None;
+                self.input.keyboard_pressed = None;
                 self.overlay_damage();
                 Some(true)
             }
-            Event::PointerUp => {
-                if self.dock_grab.take().is_some() {
-                    self.captured = None;
-                    return Some(true);
-                }
-                let drag = self.dock_drag.take()?;
+            Event::PointerUp { .. } => {
+                let drag = self.pointer.dock_drag.take()?;
                 if !drag.active {
                     return None;
                 }
-                self.captured = None;
+                self.pointer.captured = None;
                 self.overlay_damage();
                 if let Some((target, _)) = drag.target {
                     self.queue_update(
@@ -396,6 +325,9 @@ impl Context {
         }
     }
 
+    /// Where a tab dragged to `point` would land if released there: the
+    /// group under the pointer, and the target with the rectangle that
+    /// previews it.
     fn dock_target(
         &self,
         dock: NodeId,
@@ -417,27 +349,7 @@ impl Context {
         }
         // Released over no indicator: float in the main window, or tear off again
         // from a detached one.
-        let loose = || {
-            if area != DockArea::Main {
-                return native.then_some((window.clone(), Rect::default()));
-            }
-            let x = (point.x - bounds.x - 40.0).clamp(0.0, (bounds.width - FLOAT_SIZE.0).max(0.0));
-            let y = (point.y - bounds.y - 10.0).clamp(0.0, (bounds.height - FLOAT_SIZE.1).max(0.0));
-            Some((
-                DockTarget::Float {
-                    x,
-                    y,
-                    width: FLOAT_SIZE.0,
-                    height: FLOAT_SIZE.1,
-                },
-                Rect {
-                    x: bounds.x + x,
-                    y: bounds.y + y,
-                    width: FLOAT_SIZE.0.min(bounds.width),
-                    height: FLOAT_SIZE.1.min(bounds.height),
-                },
-            ))
-        };
+        let loose = || drop_loose(area, native, &window, point, bounds);
         if !bounds.contains(point) {
             return (None, loose());
         }
@@ -451,9 +363,14 @@ impl Context {
             .into_iter()
             .find(|(_, rect)| rect.contains(point))
         {
+            let zone_on_screen = zone;
+            let zone = zone.for_layout(node.resolved.rtl());
             return (
                 group,
-                Some((DockTarget::Edge { area, zone }, side(bounds, zone, 0.25))),
+                Some((
+                    DockTarget::Edge { area, zone },
+                    side(bounds, zone_on_screen, 0.25),
+                )),
             );
         }
         let Some(group) = group else {
@@ -464,7 +381,12 @@ impl Context {
             return (None, Some((inside, bounds)));
         };
         let node = &self.nodes[&group];
-        let Control::DockGroup { panels, float } = &node.control else {
+        let Control::DockGroup {
+            panels,
+            slots,
+            float,
+        } = &node.control
+        else {
             return (None, None);
         };
         let Some(anchor) = panels.first().cloned() else {
@@ -480,49 +402,90 @@ impl Context {
             })
             .map(|strip| &self.nodes[strip]);
         if let Some(strip) = strip.filter(|strip| strip.bounds.contains(point)) {
-            let tabs: Vec<Rect> = strip
-                .children
-                .iter()
-                .filter(|id| self.nodes[*id].kind == Kind::Tab)
-                .map(|id| self.nodes[id].bounds)
-                .collect();
-            let index = tabs
-                .iter()
-                .filter(|tab| tab.x + tab.width / 2.0 < point.x)
-                .count();
-            let x = tabs.get(index).map_or_else(
-                || tabs.last().map_or(strip.bounds.x, |tab| tab.x + tab.width),
-                |tab| tab.x,
-            );
-            let bar = Rect {
-                x: x - 2.0,
-                y: strip.bounds.y,
-                width: 4.0,
-                height: strip.bounds.height,
-            };
+            let (index, bar) = self.tab_drop(strip, slots, panels, point);
             return (Some(group), Some((DockTarget::Tab { anchor, index }, bar)));
         }
         let target = compass(node.bounds, *float)
             .into_iter()
             .find(|(_, rect)| rect.contains(point))
-            .map(|(zone, _)| {
+            .map(|(zone_on_screen, _)| {
+                let zone = zone_on_screen.for_layout(node.resolved.rtl());
                 (
                     DockTarget::Group { anchor, zone },
-                    side(node.bounds, zone, 0.5),
+                    side(node.bounds, zone_on_screen, 0.5),
                 )
             })
             .or_else(loose);
         (Some(group), target)
     }
 
+    /// Where a tab dragged to `point` over a tab strip would be inserted, and
+    /// the bar that marks the place.
+    fn tab_drop(
+        &self,
+        strip: &Node,
+        slots: &[usize],
+        panels: &[String],
+        point: Point,
+    ) -> (usize, Rect) {
+        let rtl = strip.resolved.rtl();
+        let tabs: Vec<Rect> = strip
+            .children
+            .iter()
+            .filter(|id| self.nodes[*id].kind == Kind::Tab)
+            .map(|id| self.nodes[id].bounds)
+            .collect();
+        // The tabs whose middle the pointer has passed, in reading order.
+        let passed = tabs
+            .iter()
+            .filter(|tab| {
+                let middle = tab.x + tab.width / 2.0;
+                if rtl {
+                    middle > point.x
+                } else {
+                    middle < point.x
+                }
+            })
+            .count();
+        // The strip shows the tabs of declared panels; the layout's list
+        // also holds the others. The drop goes right after the tab it
+        // follows, or first when it follows none.
+        let index = match passed {
+            0 => 0,
+            passed => slots.get(passed - 1).map_or(panels.len(), |slot| slot + 1),
+        };
+        let start = |tab: &Rect| if rtl { tab.x + tab.width } else { tab.x };
+        let end = |tab: &Rect| if rtl { tab.x } else { tab.x + tab.width };
+        let x = tabs.get(passed).map_or_else(
+            || {
+                tabs.last().map_or(
+                    if rtl {
+                        strip.bounds.x + strip.bounds.width
+                    } else {
+                        strip.bounds.x
+                    },
+                    end,
+                )
+            },
+            start,
+        );
+        let bar = Rect {
+            x: x - 2.0,
+            y: strip.bounds.y,
+            width: 4.0,
+            height: strip.bounds.height,
+        };
+        (index, bar)
+    }
+
     /// Drop preview, indicators and the dragged tab's label. Painted above content.
     pub(super) fn paint_dock_drag(&mut self, scene: &mut Scene, measurer: &mut impl TextMeasurer) {
-        let Some(drag) = self.dock_drag.as_ref().filter(|drag| drag.active) else {
+        let Some(drag) = self.pointer.dock_drag.as_ref().filter(|drag| drag.active) else {
             return;
         };
         // Nothing here is a node, so every rectangle names itself as damage.
         let mut painted = Vec::new();
-        let theme = &self.theme;
+        let theme = &self.config.theme;
         let accent = theme.accent;
         if let Some((_, preview)) = &drag.target
             && preview.width > 0.0
@@ -542,7 +505,7 @@ impl Context {
             let float = matches!(group.control, Control::DockGroup { float: true, .. });
             indicators.extend(compass(group.bounds, float));
         }
-        let pointer = self.pointer.unwrap_or_default();
+        let pointer = self.pointer.position.unwrap_or_default();
         for (zone, rect) in indicators {
             painted.push(rect);
             scene.primitives.push(Primitive::Quad {
