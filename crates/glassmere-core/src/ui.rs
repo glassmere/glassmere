@@ -28,7 +28,7 @@ pub use crate::widgets::{
     tabs::{Tab, TabStyle},
 };
 pub(crate) use builders::from_text;
-pub use builders::{AppBar, Button, ComboBox, Label, Link, TextInput};
+pub use builders::{AppBar, Button, ComboBox, Label, Link, MenuButton, TextInput};
 mod controls;
 #[doc(hidden)]
 pub use controls::FieldExtra;

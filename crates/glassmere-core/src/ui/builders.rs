@@ -266,6 +266,60 @@ impl ComboBox {
     }
 }
 
+/// A button that drops a menu down. `ui.command_menu("Menu", &menu)` is the
+/// short form of `ui.command_menu_with(MenuButton::new("Menu"), &menu)`, and
+/// `ui.menu` and `ui.menu_with` are the same for a list of items.
+///
+/// ```
+/// use glassmere_core::{Length, Menu, MenuButton, Style};
+/// # use glassmere_core::{Context, MonospaceMeasurer};
+/// # use glassmere_scene::Size;
+/// # let menu = Menu::default();
+/// # Context::new().run(Size::new(320.0, 240.0), &mut MonospaceMeasurer, |ui| {
+/// // As wide as its label, like a button, over a popup 220 px wide.
+/// let button = MenuButton::new("Menu")
+///     .style(Style::button())
+///     .popup_width(Length::Px(220.0));
+/// ui.command_menu_with(button, &menu);
+/// # });
+/// ```
+#[derive(Clone, Debug, Default)]
+#[must_use]
+pub struct MenuButton {
+    pub(crate) label: String,
+    pub(crate) style: Option<Style>,
+    pub(crate) popup_width: Option<crate::Length>,
+}
+
+impl MenuButton {
+    /// A menu button showing `label` and a `▾`. The label is also its
+    /// accessible name.
+    pub fn new(label: impl Into<String>) -> Self {
+        Self {
+            label: label.into(),
+            style: None,
+            popup_width: None,
+        }
+    }
+
+    /// Replaces the default style, which is `Style::button()` with a width of
+    /// 220, a height of 44 and a padding of 10. Nothing is merged:
+    /// `Style::button()` alone makes the button as wide as its label.
+    pub fn style(mut self, style: Style) -> Self {
+        self.style = Some(style);
+        self
+    }
+
+    /// The width of the popup and of the submenus that open beside it. By
+    /// default the popup is as wide as the button, which suits the default
+    /// 220 px; give a button that fits its label a popup width that fits the
+    /// menu's items.
+    pub fn popup_width(mut self, width: crate::Length) -> Self {
+        self.popup_width = Some(width);
+        self
+    }
+}
+
 /// `impl From<&str>` and `impl From<String>` for a builder whose first field
 /// is its text, so `ui.button("Save")` and `ui.button(Button::new("Save"))`
 /// are the same call.
@@ -304,6 +358,7 @@ from_text!(Button<M>);
 from_text!(TextInput<M>);
 from_text!(ComboBox);
 from_text!(Link<M>);
+from_text!(MenuButton);
 
 /// The title bar of a window that draws its own: the window's title, an
 /// optional menu, and the buttons that minimize, maximize and close it.

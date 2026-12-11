@@ -10,6 +10,9 @@ const THIN: f32 = 4.0;
 const WIDE: f32 = 8.0;
 /// How far a bar keeps from the border and from the ends of its track.
 const MARGIN: f32 = 2.0;
+/// How far from its edge a bar reaches at its widest: what a view keeps
+/// free of content that must not run under it.
+pub(super) const BAR_ROOM: f32 = WIDE + MARGIN;
 /// The shortest a thumb gets, however long the content, so that it stays
 /// something a pointer can take.
 const MIN_THUMB: f32 = 24.0;

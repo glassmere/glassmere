@@ -123,15 +123,21 @@ impl<Msg: 'static> Ui<'_, Msg> {
         on: impl Fn(GridMsg) -> Msg + 'static,
     ) {
         self.tree_view_with(model, state, options, on, |ui, model, index, _| {
+            // A file has no mark, so one at the top level starts where a
+            // folder's mark does rather than under a folder's name.
             let prefix = match model.expanded(index) {
-                Some(true) => "▾",
-                Some(false) => super::controls::forward_mark(ui.context.direction()),
-                None => " ",
+                Some(true) => Some("▾"),
+                Some(false) => Some(super::controls::forward_mark(ui.context.direction())),
+                None => None,
             };
             let Some(icon) = model.icon(index) else {
+                let label = model.label(index);
                 ui.label_at(
                     "label",
-                    format!("{prefix}  {}", model.label(index)),
+                    match prefix {
+                        Some(prefix) => format!("{prefix}  {label}"),
+                        None => label,
+                    },
                     Style {
                         width: Length::Percent(1.0),
                         padding: 6.0,
@@ -151,14 +157,26 @@ impl<Msg: 'static> Ui<'_, Msg> {
                     ..Style::default()
                 },
                 |ui| {
-                    ui.label_at(
-                        "mark",
-                        format!("{prefix}  "),
-                        Style {
-                            padding: 6.0,
-                            ..Style::default()
-                        },
-                    );
+                    if let Some(prefix) = prefix {
+                        ui.label_at(
+                            "mark",
+                            format!("{prefix}  "),
+                            Style {
+                                padding: 6.0,
+                                ..Style::default()
+                            },
+                        );
+                    } else {
+                        // The mark's padding: the picture starts where a
+                        // folder's mark is drawn.
+                        ui.spacer_at(
+                            "mark",
+                            Style {
+                                width: Length::Px(6.0),
+                                ..Style::default()
+                            },
+                        );
+                    }
                     ui.image(
                         icon.image(),
                         crate::ImageOptions::default()
