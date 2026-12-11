@@ -178,7 +178,7 @@ Everything under this heading is breaking. [MIGRATION.md](MIGRATION.md), section
 
 ### Fixed
 
-- Opening a data grid cell editor on a row in view no longer scrolls the body: a node focused in the frame that declares it is scrolled into view after layout places it, not from its stale bounds.
+- Closing a dialog after a dialog opened from it has closed returns focus to the button that opened the first one; it went to the window.
 - `Recorder::event` keeps at most 300 characters of an event's description, ending in an ellipsis when it cut some, so that a large paste is not stored whole for every event the inspector records.
 - The harness's text snapshots (`snapshot_tree`, `snapshot_layout`, `snapshot_accessibility`) indent a node by its depth in the tree, not by the number of `/` in its path, so a node whose key contains a `/` (a tab named after a file, `src/main.rs`) and everything below it is no longer indented one level too deep. A stored snapshot of such a tree changes: regenerate it with `UPDATE_SNAPSHOTS=1`.
 - The `counter`, `images`, `workbench`, `gestures`, `application`, `ide` and `dashboard` examples painted their panels, captions and level colours from the dark palette, so under the light theme they were hard to read. They read the theme's tokens now (the dashboard's two series colours are fixed, 3:1 on both surfaces). The IDE example colours only errors as text, because the light theme's `warning` is 3.2:1 on white, short of the 4.5:1 words need. The docking example shows the error when it cannot save its layout instead of dropping it.
@@ -203,6 +203,7 @@ Everything under this heading is breaking. [MIGRATION.md](MIGRATION.md), section
 - `glassmere_testing::assert_snapshot` never returned when the snapshot and the text differed only in how their lines end (a missing final newline, or a `\r` in the text). It fails and says so.
 - `Align::Baseline` in a column moved the children over one another. It lines up the text of a row only, and does nothing in a column.
 - A view covered by `App::view_state` no longer runs on every real click, Enter or Space: pressing a button, checkbox, switch or radio button that has a handler no longer counts as a change on its own.
+- Opening a data grid cell editor on a row in view no longer scrolls the body: a node focused in the frame that declares it is scrolled into view after layout places it, not from its stale bounds.
 - `Action::SetText` on selectable text, which is read only, returned true without changing anything. It is refused.
 - The inspector's Frames tab reads `Export failed: ...` when the CSV export fails, where it read `Written to failed: ...`.
 - The designer's `Msg::Palette` and `Msg::Size` with an index past the end panicked. They choose the last entry.
@@ -319,6 +320,7 @@ Everything under this heading is breaking. [MIGRATION.md](MIGRATION.md), section
 - Pasting a single bracket or quote into a code editor with `auto_close` on inserts just that character, and no longer adds the partner. A host sends a paste as the new `TextEdit::Paste`, and the editor reports it as the new `TextOp::Paste`, which `TextDocument::apply` treats as `Insert`. A paste reaches `update` as `TextOp::Paste`, no longer as `TextOp::Insert` or `TextOp::InsertPaired`; code that matches `Insert` to filter or limit input must match `Paste` too.
 - The tooltips of the rich editor's toolbar write the shortcut the host binds (`Cmd+B` on macOS, `Ctrl+B` elsewhere) instead of a fixed `Ctrl`. The five mark messages (`glassmere-rich-bold`, `-italic`, `-underline`, `-strikethrough`, `-code`) take a `{ $shortcut }` argument, in the shipped Czech and German catalogs too; an application catalog that overrides them should write `{ $shortcut }` where the key goes.
 - A window's toast queue holds at most 256 toasts, showing and waiting, and drops the oldest past that. A program that raised toasts in a loop, from the view or through `Context::push_toast`, grew it without end; only a `ToastSender`'s inbox was capped.
+- A tab strip that scrolls brings its selected tab into view again when it changes width or the tab moves in it (a window or panel resize, a loaded dock layout), and the winit host clips a tab strip's children for accessibility as it does a scroll view's.
 
 ## [0.1.9] - 2026-11-29
 
