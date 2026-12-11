@@ -716,7 +716,7 @@ fn menu<M: 'static>(
         "▾",
         &items,
         style,
-        Length::Px(220.0),
+        Length::Auto,
     );
     let actions: Vec<Option<DockAction>> = entries
         .iter()
