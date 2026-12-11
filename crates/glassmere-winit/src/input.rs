@@ -1020,6 +1020,7 @@ mod tests {
         );
         // Something else copied since: its text is not ours.
         assert_eq!(still_ours(owned.as_ref(), "something else"), None);
+        assert_eq!(still_ours(owned.as_ref(), "Other"), None);
         assert_eq!(still_ours(owned.as_ref(), ""), None);
         // A copy with no private bytes keeps nothing, and replaces what was.
         assert_eq!(owned_by(&Clip::text("Shape")), None);
