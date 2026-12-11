@@ -163,15 +163,10 @@ mod enabled {
     impl NativeTray {
         pub(crate) fn install(tray: &Tray) -> Option<Self> {
             let mut builder = tray_icon::TrayIconBuilder::new().with_tooltip(&tray.tooltip);
-            if !tray.menu.is_empty()
-                && let Some(menu) = build(&tray.menu.entries)
-            {
-                builder = builder.with_menu(Box::new(menu));
+            if let Some(menu) = tray_menu(tray) {
+                builder = builder.with_menu(menu);
             }
-            if let Some((width, height, pixels)) = tray.icon.as_ref().and_then(Image::pixels)
-                && let Ok(icon) =
-                    tray_icon::Icon::from_rgba(crate::input::straight_rgba(pixels), width, height)
-            {
+            if let Some(icon) = tray_icon(tray) {
                 builder = builder.with_icon(icon);
             }
             builder
@@ -180,6 +175,47 @@ mod enabled {
                 .ok()
                 .map(Self)
         }
+
+        /// Changes the icon from showing `shown` to showing `tray` in place:
+        /// the platform keeps the one icon (on Linux the same
+        /// `StatusNotifierItem`), so it does not blink or close its open menu
+        /// for a part that did not change.
+        pub(crate) fn update(&self, shown: &Tray, tray: &Tray) {
+            fn pixels(tray: &Tray) -> Option<(u32, u32, &[u8])> {
+                tray.icon.as_ref().and_then(Image::pixels)
+            }
+            if tray.tooltip != shown.tooltip
+                && let Err(error) = self.0.set_tooltip(Some(&tray.tooltip))
+            {
+                tracing::warn!("tray tooltip not changed: {error}");
+            }
+            if pixels(tray) != pixels(shown)
+                && let Err(error) = self.0.set_icon(tray_icon(tray))
+            {
+                tracing::warn!("tray icon not changed: {error}");
+            }
+            if tray.menu != shown.menu {
+                self.set_menu(tray);
+            }
+        }
+
+        /// Builds the icon's menu again from what `tray` declares.
+        pub(crate) fn set_menu(&self, tray: &Tray) {
+            self.0.set_menu(tray_menu(tray));
+        }
+    }
+
+    fn tray_menu(tray: &Tray) -> Option<Box<dyn tray_icon::menu::ContextMenu>> {
+        if tray.menu.is_empty() {
+            return None;
+        }
+        build(&tray.menu.entries)
+            .map(|menu| Box::new(menu) as Box<dyn tray_icon::menu::ContextMenu>)
+    }
+
+    fn tray_icon(tray: &Tray) -> Option<tray_icon::Icon> {
+        let (width, height, pixels) = tray.icon.as_ref().and_then(Image::pixels)?;
+        tray_icon::Icon::from_rgba(crate::input::straight_rgba(pixels), width, height).ok()
     }
 
     /// Builds a platform menu. Each command keeps its own id, so the event
@@ -335,6 +371,10 @@ mod disabled {
         pub(crate) fn install(_: &Tray) -> Option<Self> {
             None
         }
+
+        pub(crate) fn update(&self, _: &Tray, _: &Tray) {}
+
+        pub(crate) fn set_menu(&self, _: &Tray) {}
     }
 
     pub(crate) fn wake_on_menu_events(_: crate::wakeup::WakeHandle) {}
