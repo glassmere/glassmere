@@ -1,11 +1,12 @@
-//! Typed times and dates: what reads as a time or a date sends it, typing
-//! stays while the field has focus, clearing sends none, the time list
+//! Typed times and dates: what reads as a time or a date is sent when the
+//! field commits it (Enter, leaving the field or a pick from the list),
+//! typing stays while the field has focus, clearing sends none, the time list
 //! follows the typing and the date field's calendar still picks.
 #[path = "../../glassmere-core/tests/support/mod.rs"]
 mod support;
 
 use glassmere_core::app::Action as Msg;
-use glassmere_core::{Date, Event, Modifiers, Role, TextEdit, Time, Ui};
+use glassmere_core::{Action, Date, Event, Key, Modifiers, Role, TextEdit, Time, Ui};
 use glassmere_scene::Size;
 use glassmere_widgets::{DatePicker, TimeInput, UiWidgets};
 use support::{Driven, center, click, on};
@@ -57,6 +58,29 @@ fn type_into(app: &mut Driven<State>, path: &[&str], text: &str) {
     app.frame();
 }
 
+/// Types `text` one character at a time with a frame after each, as a person
+/// does, into the field at `path` after selecting what it holds.
+fn type_slowly(app: &mut Driven<State>, path: &[&str], text: &str) {
+    let point = center(&app.context, path);
+    click(&mut app.context, point);
+    app.frame();
+    app.context.event(Event::Text(TextEdit::SelectAll));
+    for c in text.chars() {
+        app.context
+            .event(Event::Text(TextEdit::Insert(c.to_string())));
+        app.frame();
+    }
+}
+
+fn press(app: &mut Driven<State>, key: Key) {
+    app.context.event(Event::KeyDown {
+        key,
+        modifiers: Modifiers::default(),
+        repeat: false,
+    });
+    app.frame();
+}
+
 fn time(hour: u8, minute: u8) -> Option<Time> {
     Time::new(hour, minute, 0)
 }
@@ -76,6 +100,9 @@ fn typed_times_in_many_forms_read_as_times() {
     ] {
         let mut app = Driven::new(ROOT, State::default(), view);
         type_into(&mut app, &["time"], typed);
+        // Nothing is sent until the typing is committed.
+        assert_eq!(app.state().time, None, "{typed}");
+        press(&mut app, Key::Enter);
         assert_eq!(app.state().time, expected, "{typed}");
     }
     for typed in [
@@ -86,7 +113,154 @@ fn typed_times_in_many_forms_read_as_times() {
         assert_eq!(app.state().time, None, "{typed}");
         // What was typed stays while the field has focus.
         assert_eq!(node(&app, &["time"]).value.as_deref(), Some(typed));
+        // Committing text that is no time sends nothing, and the field
+        // shows the time it had.
+        press(&mut app, Key::Enter);
+        assert_eq!(app.state().time, None, "{typed}");
+        assert_eq!(node(&app, &["time"]).value.as_deref(), Some(""), "{typed}");
     }
+}
+
+#[test]
+fn a_time_typed_key_by_key_that_is_no_time_does_not_leave_a_prefix_behind() {
+    // `25:99` starts with `2`, which is a time, and `13:75` with `13:7`.
+    for typed in ["25:99", "13:75", "2599"] {
+        let mut app = Driven::new(
+            ROOT,
+            State {
+                time: time(9, 5),
+                date: None,
+            },
+            view,
+        );
+        type_slowly(&mut app, &["time"], typed);
+        assert_eq!(app.state().time, time(9, 5), "{typed} while typing");
+        assert_eq!(node(&app, &["time"]).value.as_deref(), Some(typed));
+        press(&mut app, Key::Tab);
+        assert_eq!(app.state().time, time(9, 5), "{typed} after leaving");
+        assert_eq!(
+            node(&app, &["time"]).value.as_deref(),
+            Some("09:05"),
+            "{typed}"
+        );
+    }
+}
+
+#[test]
+fn a_typed_time_is_sent_on_enter_and_written_in_the_locale_form() {
+    let mut app = Driven::new(
+        ROOT,
+        State {
+            time: time(9, 5),
+            date: None,
+        },
+        view,
+    );
+    type_slowly(&mut app, &["time"], "7:30");
+    assert_eq!(app.state().time, time(9, 5));
+    assert_eq!(node(&app, &["time"]).value.as_deref(), Some("7:30"));
+    press(&mut app, Key::Enter);
+    assert_eq!(app.state().time, time(7, 30));
+    assert_eq!(node(&app, &["time"]).value.as_deref(), Some("07:30"));
+    // Still the field with focus.
+    assert!(node(&app, &["time"]).focused);
+}
+
+#[test]
+fn a_typed_time_is_sent_when_the_field_is_left() {
+    let mut app = Driven::new(
+        ROOT,
+        State {
+            time: time(9, 5),
+            date: None,
+        },
+        view,
+    );
+    type_slowly(&mut app, &["time"], "7:30");
+    press(&mut app, Key::Tab);
+    assert_eq!(app.state().time, time(7, 30));
+    assert_eq!(node(&app, &["time"]).value.as_deref(), Some("07:30"));
+    // Leaving a field that was not typed in sends nothing.
+    let mut app = Driven::new(
+        ROOT,
+        State {
+            time: None,
+            date: None,
+        },
+        view,
+    );
+    let point = center(&app.context, &["time"]);
+    click(&mut app.context, point);
+    app.frame();
+    press(&mut app, Key::Tab);
+    assert_eq!(app.state().time, None);
+}
+
+#[test]
+fn assistive_technology_setting_the_text_of_a_time_field_commits_it() {
+    let mut app = Driven::new(
+        ROOT,
+        State {
+            time: time(9, 5),
+            date: None,
+        },
+        view,
+    );
+    let id = app.context.find(&["time"]).unwrap();
+    assert!(app.context.action(id, Action::SetText("7:30".into())));
+    app.frame();
+    assert_eq!(app.state().time, time(7, 30));
+    assert_eq!(node(&app, &["time"]).value.as_deref(), Some("07:30"));
+}
+
+#[test]
+fn clearing_a_time_field_is_sent_when_it_commits() {
+    let mut app = Driven::new(
+        ROOT,
+        State {
+            time: time(9, 5),
+            date: None,
+        },
+        view,
+    );
+    type_into(&mut app, &["time"], "");
+    assert_eq!(app.state().time, time(9, 5));
+    press(&mut app, Key::Enter);
+    assert_eq!(app.state().time, None);
+    assert_eq!(node(&app, &["time"]).value.as_deref(), Some(""));
+}
+
+#[test]
+fn picking_a_time_from_the_list_sends_it_at_once() {
+    let mut app = Driven::new(
+        ROOT,
+        State {
+            time: time(9, 5),
+            date: None,
+        },
+        view,
+    );
+    type_slowly(&mut app, &["time"], "1");
+    let option = app
+        .context
+        .snapshots()
+        .into_iter()
+        .find(|node| node.semantics.role == Role::Option && node.semantics.label == "13:00")
+        .expect("the list offers 13:00");
+    let point = glassmere_scene::Point {
+        x: option.bounds.x + option.bounds.width / 2.0,
+        y: option.bounds.y + option.bounds.height / 2.0,
+    };
+    click(&mut app.context, point);
+    app.frame();
+    assert_eq!(app.state().time, time(13, 0));
+    assert_eq!(node(&app, &["time"]).value.as_deref(), Some("13:00"));
+    // The keyboard picks too: Down highlights the first of the list.
+    type_slowly(&mut app, &["time"], "2");
+    press(&mut app, Key::ArrowDown);
+    press(&mut app, Key::Enter);
+    assert_eq!(app.state().time, time(2, 0));
+    assert_eq!(node(&app, &["time"]).value.as_deref(), Some("02:00"));
 }
 
 #[test]
@@ -132,6 +306,7 @@ fn a_time_field_shows_its_time_lists_the_day_and_clears() {
         ]
     );
     type_into(&mut app, &["time"], "");
+    press(&mut app, Key::Enter);
     assert_eq!(app.state().time, None);
 }
 
@@ -139,6 +314,7 @@ fn a_time_field_shows_its_time_lists_the_day_and_clears() {
 fn typed_dates_read_in_iso_order_without_a_locale_and_respect_min() {
     let mut app = Driven::new(ROOT, State::default(), view);
     type_into(&mut app, &["date", "$field"], "2026-09-21");
+    press(&mut app, Key::Enter);
     assert_eq!(app.state().date, Date::new(2026, 9, 21));
     // Before `min`, impossible, not three numbers, or a year still being
     // typed (ISO years have four digits): nothing is sent, and the typing
@@ -157,9 +333,65 @@ fn typed_dates_read_in_iso_order_without_a_locale_and_respect_min() {
             node(&app, &["date", "$field"]).value.as_deref(),
             Some(typed)
         );
+        // Committing it sends nothing, and the field shows the date again.
+        press(&mut app, Key::Enter);
+        assert_eq!(app.state().date, Date::new(2026, 9, 21), "{typed}");
+        assert_eq!(
+            node(&app, &["date", "$field"]).value.as_deref(),
+            Some("2026-09-21")
+        );
     }
     type_into(&mut app, &["date", "$field"], "");
+    press(&mut app, Key::Enter);
     assert_eq!(app.state().date, None);
+}
+
+#[test]
+fn a_date_typed_key_by_key_that_is_no_date_does_not_leave_a_prefix_behind() {
+    // `2026-02-3` is the third of February and `2026-01-3` the third of
+    // January, until the last digit makes them no date.
+    for typed in ["2026-02-30", "2026-01-35"] {
+        let mut app = Driven::new(
+            ROOT,
+            State {
+                time: None,
+                date: Date::new(2026, 9, 21),
+            },
+            view,
+        );
+        type_slowly(&mut app, &["date", "$field"], typed);
+        assert_eq!(app.state().date, Date::new(2026, 9, 21), "{typed}");
+        press(&mut app, Key::Tab);
+        assert_eq!(app.state().date, Date::new(2026, 9, 21), "{typed}");
+        assert_eq!(
+            node(&app, &["date", "$field"]).value.as_deref(),
+            Some("2026-09-21")
+        );
+    }
+}
+
+#[test]
+fn a_typed_date_is_sent_on_enter_and_when_the_field_is_left() {
+    let mut app = Driven::new(
+        ROOT,
+        State {
+            time: None,
+            date: Date::new(2026, 9, 21),
+        },
+        view,
+    );
+    type_slowly(&mut app, &["date", "$field"], "2026-1-2");
+    assert_eq!(app.state().date, Date::new(2026, 9, 21));
+    press(&mut app, Key::Enter);
+    assert_eq!(app.state().date, Date::new(2026, 1, 2));
+    // Written again the way the field writes dates.
+    assert_eq!(
+        node(&app, &["date", "$field"]).value.as_deref(),
+        Some("2026-01-02")
+    );
+    type_slowly(&mut app, &["date", "$field"], "2026-03-04");
+    press(&mut app, Key::Tab);
+    assert_eq!(app.state().date, Date::new(2026, 3, 4));
 }
 
 #[test]
@@ -247,6 +479,13 @@ fn an_answer_of_another_time_replaces_the_typing() {
     };
     let mut app = Driven::new(ROOT, State::default(), view);
     type_into(&mut app, &["time"], "8pm");
+    press(&mut app, Key::Enter);
+    assert_eq!(app.state().time, time(17, 0));
+    assert_eq!(node(&app, &["time"]).value.as_deref(), Some("17:00"));
+    // A pick from the list is answered the same way.
+    type_slowly(&mut app, &["time"], "20");
+    press(&mut app, Key::ArrowDown);
+    press(&mut app, Key::Enter);
     assert_eq!(app.state().time, time(17, 0));
     assert_eq!(node(&app, &["time"]).value.as_deref(), Some("17:00"));
 }
