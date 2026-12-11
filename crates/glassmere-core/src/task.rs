@@ -164,6 +164,9 @@ pub struct Tasks<K, T> {
     mailbox: Mailbox<Message<K, T>>,
     live: HashMap<K, Live>,
     next: u64,
+    /// The generations cancelled or superseded since the last drain, whose
+    /// results that drain may already have handed over.
+    dropped: Vec<u64>,
 }
 
 impl<K: Clone + Eq + Hash, T> Tasks<K, T> {
@@ -177,6 +180,7 @@ impl<K: Clone + Eq + Hash, T> Tasks<K, T> {
             mailbox,
             live: HashMap::new(),
             next: 0,
+            dropped: Vec::new(),
         }
     }
 
@@ -259,8 +263,21 @@ impl<K: Clone + Eq + Hash, T> Tasks<K, T> {
     /// dropped here rather than handed over. A partial drain asks for
     /// another UI turn, so a long stream does not stall the view.
     pub fn drain(&mut self, limit: usize) -> Vec<(K, T)> {
+        self.drain_as(limit, |message| (message.key, message.value))
+    }
+
+    /// [`Tasks::drain`] with the generation of the job each result came
+    /// from, which [`Tasks::dropped`] asks about.
+    pub(crate) fn drain_generations(&mut self, limit: usize) -> Vec<(K, u64, T)> {
+        self.drain_as(limit, |message| {
+            (message.key, message.generation, message.value)
+        })
+    }
+
+    fn drain_as<R>(&mut self, limit: usize, f: impl FnMut(Message<K, T>) -> R) -> Vec<R> {
+        self.dropped.clear();
         let live = &self.live;
-        let results: Vec<(K, T)> = self
+        let results: Vec<R> = self
             .mailbox
             .drain(limit)
             .into_iter()
@@ -268,7 +285,7 @@ impl<K: Clone + Eq + Hash, T> Tasks<K, T> {
                 live.get(&message.key)
                     .is_some_and(|live| live.generation == message.generation)
             })
-            .map(|message| (message.key, message.value))
+            .map(f)
             .collect();
         // A finished job is forgotten once nothing from it is still waiting,
         // because forgetting it earlier would drop those results as stale.
@@ -295,13 +312,21 @@ impl<K: Clone + Eq + Hash, T> Tasks<K, T> {
     pub fn cancel(&mut self, key: &K) {
         if let Some(live) = self.live.remove(key) {
             live.cancel.cancel();
+            self.dropped.push(live.generation);
         }
+    }
+
+    /// Whether the job of this generation was cancelled or superseded after
+    /// the last drain handed its result over, so the result must not be used.
+    pub(crate) fn dropped(&self, generation: u64) -> bool {
+        self.dropped.contains(&generation)
     }
 
     /// Asks every job to stop, as [`Tasks::cancel`] does for one.
     pub fn cancel_all(&mut self) {
         for (_, live) in self.live.drain() {
             live.cancel.cancel();
+            self.dropped.push(live.generation);
         }
     }
 

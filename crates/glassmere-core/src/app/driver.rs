@@ -66,6 +66,8 @@ impl<M: Clone + 'static> AppDriver<M> {
             },
             sent: Vec::new(),
             batch: Vec::new(),
+            #[cfg(feature = "std")]
+            task_tags: Vec::new(),
             started: false,
             view_state: None,
             own: Pacing::default(),
@@ -265,6 +267,21 @@ impl<M: Clone + 'static> AppDriver<M> {
         let own = self.deliver(window, context, &mut batch);
         let messages = batch.len();
         for (index, message) in batch.drain(..).enumerate() {
+            // An `update` earlier in the batch may have cancelled or
+            // superseded the job this came from after it was delivered.
+            #[cfg(feature = "std")]
+            if let Some((kind, generation)) = index
+                .checked_sub(own)
+                .and_then(|task| self.task_tags.get(task))
+                && self
+                    .effects
+                    .requests
+                    .tasks
+                    .get(kind)
+                    .is_some_and(|tasks| tasks.dropped(*generation))
+            {
+                continue;
+            }
             self.effects.requests.origin = if index < sent || index >= own {
                 WindowId::MAIN
             } else {
@@ -406,11 +423,19 @@ impl<M: Clone + 'static> AppDriver<M> {
         }
         let own_end = out.len();
         #[cfg(feature = "std")]
+        self.task_tags.clear();
+        #[cfg(feature = "std")]
         for (kind, tasks) in &mut effects.requests.tasks {
             let messages = effects.task_messages.get(kind);
-            tasks.deliver(DELIVERED_PER_BATCH, &mut |key, value| {
-                if let Some(lift) = key.and_then(|key| messages?.get(key)) {
-                    out.extend(lift(value));
+            let tags = &mut self.task_tags;
+            tasks.deliver(DELIVERED_PER_BATCH, &mut |from, value| {
+                if let Some((key, generation)) = from
+                    && let Some(message) = messages
+                        .and_then(|m| m.get(key))
+                        .and_then(|lift| lift(value))
+                {
+                    out.push(message);
+                    tags.push((*kind, generation));
                 }
             });
             // A job the table has forgotten ended and had everything

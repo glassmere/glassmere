@@ -272,6 +272,10 @@ pub struct AppDriver<M: 'static> {
     /// of both is kept.
     sent: Vec<M>,
     batch: Vec<M>,
+    /// The result type and job generation of each message of `batch` a task
+    /// delivered, in order from where they begin.
+    #[cfg(feature = "std")]
+    task_tags: Vec<(TypeId, u64)>,
     started: bool,
     /// What `App::view_state` answered when a view last ran.
     view_state: Option<u64>,
