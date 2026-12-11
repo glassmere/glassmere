@@ -128,12 +128,12 @@ fn an_svg_is_rasterized_up_to_16384_pixels_along_a_side() {
     assert!(vector.rasterize(16_384, 16_384).is_empty());
 }
 
-// An SVG filter whose `order` makes usvg multiply two u32s past their range.
-// That panics only where overflow checks are on, as in the test profile.
-#[cfg(debug_assertions)]
-const SVG_THAT_PANICS: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><filter id="f"><feConvolveMatrix order="100000" kernelMatrix="1"/></filter><rect width="10" height="10" filter="url(#f)"/></svg>"##;
+// A filter region so wide that `tiny-skia-path` computes an infinite width for it and then
+// unwraps the `None` it gets back (`NonZeroRect::bbox_transform`). A third-party defect, so
+// a bump of `resvg` may fix it and need another input that still panics. It panics in every
+// profile.
+const SVG_THAT_PANICS: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><filter id="f" width="1e38"/><rect width="10" height="10" filter="url(#f)"/></svg>"##;
 
-#[cfg(debug_assertions)]
 #[test]
 fn a_panic_inside_a_decoder_is_an_error() {
     let error = decode(SVG_THAT_PANICS.as_bytes()).unwrap_err();
@@ -147,7 +147,6 @@ fn scratch_directory(name: &str) -> PathBuf {
     directory
 }
 
-#[cfg(debug_assertions)]
 #[test]
 fn the_loader_answers_the_files_after_one_that_panics_a_decoder() {
     let directory = scratch_directory("panic");
