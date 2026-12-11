@@ -52,6 +52,9 @@ fn a_progress_bar_reads_as_a_percentage_clamped_to_its_range() {
                 bar(ui, "quarter", Some(0.25));
                 bar(ui, "over", Some(3.0));
                 bar(ui, "under", Some(-1.0));
+                bar(ui, "nan", Some(f64::NAN));
+                bar(ui, "infinite", Some(f64::INFINITY));
+                bar(ui, "negative_infinite", Some(f64::NEG_INFINITY));
                 bar(ui, "unknown", None);
             });
         });
@@ -73,6 +76,20 @@ fn a_progress_bar_reads_as_a_percentage_clamped_to_its_range() {
     assert!(!quarter.semantics.focusable);
     assert_eq!(snapshot("over").value.as_deref(), Some("100%"));
     assert_eq!(snapshot("under").value.as_deref(), Some("0%"));
+    // What is no number is no progress yet, and an infinity is a bound.
+    for (name, percent) in [
+        ("nan", 0.0),
+        ("infinite", 100.0),
+        ("negative_infinite", 0.0),
+    ] {
+        let node = snapshot(name);
+        assert_eq!(node.value, Some(format!("{percent}%")), "{name}");
+        assert_eq!(
+            node.numeric.map(|n| (n.value, n.min, n.max)),
+            Some((percent, 0.0, 100.0)),
+            "{name}"
+        );
+    }
     let unknown = snapshot("unknown");
     assert_eq!(unknown.semantics.role, Role::ProgressBar);
     assert!(unknown.semantics.busy);
