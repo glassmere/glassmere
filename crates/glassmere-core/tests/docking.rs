@@ -3,9 +3,10 @@ mod support;
 use glassmere_core::app::Action as Message;
 use glassmere_core::{
     Axis, Context, DockArea, DockLayout, DockNode, DockOptions, DockPanel, DockPlace, DockTarget,
-    DockWindowId, DockZone, Event, Key, Modifiers, Role, Ui,
+    DockWindowId, DockZone, Event, Key, Modifiers, NodeId, Role, TOOLTIP_DELAY, Ui,
 };
 use glassmere_scene::{Point, Primitive, Rect, Size};
+use std::time::Duration;
 use support::{Driven, act, key, labelled, shows};
 
 const ROOT: Size = Size::new(800.0, 600.0);
@@ -761,6 +762,127 @@ fn right_click_on_a_tab_opens_its_menu_and_a_release_outside_the_window_detaches
     drag(app.context(), preview, Point { x: 900.0, y: 300.0 });
     assert!(!app.frame());
     assert_eq!(*app.layout(), workspace());
+}
+
+fn node_labelled(context: &Context, role: Role, label: &str) -> NodeId {
+    let mut stack = vec![context.root()];
+    while let Some(id) = stack.pop() {
+        let node = context.node(id).unwrap();
+        if node.semantics.role == role && node.semantics.label == label {
+            return id;
+        }
+        stack.extend(node.children.iter().rev());
+    }
+    panic!("no {role:?} labelled {label}");
+}
+
+/// The panel menu button in the tab strip of `tab`.
+fn menu_button(context: &Context, tab: NodeId) -> NodeId {
+    let strip = context.node(tab).unwrap().parent.unwrap();
+    *context
+        .node(strip)
+        .unwrap()
+        .children
+        .iter()
+        .find(|id| context.node(**id).unwrap().semantics.label == "Panel options")
+        .expect("the strip has a panel menu button")
+}
+
+/// What the winit host sends for Shift+F10: the menu key, with Shift held.
+fn shift_f10(context: &mut Context) {
+    context.event(Event::KeyDown {
+        key: Key::ContextMenu,
+        modifiers: Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        },
+        repeat: false,
+    });
+}
+
+/// Focuses the tab by a click, so that no tooltip waits for it.
+fn click_tab(app: &mut App, label: &str) -> NodeId {
+    let point = center(labelled(app.context(), Role::Tab, label));
+    press(app.context(), point);
+    app.context().event(Event::pointer_up());
+    app.frame();
+    node_labelled(app.context(), Role::Tab, label)
+}
+
+/// Lets `delay` pass and declares, as the host does when a tooltip falls due.
+fn wait(app: &mut App, delay: Duration) {
+    let now = app.context().now();
+    app.context().set_now(now + delay);
+    app.frame();
+}
+
+#[test]
+fn one_escape_closes_the_panel_menu_shift_f10_opened_on_a_tab_and_focus_stays_on_the_tab() {
+    let mut app = App::start(true);
+    let tab = click_tab(&mut app, "Editor");
+    assert_eq!(app.context().focused(), Some(tab));
+
+    shift_f10(app.context());
+    app.frame();
+    assert!(shows(app.context(), "Move to new window"));
+    // The menu is what the user is looking at: its button's help stays away.
+    wait(&mut app, TOOLTIP_DELAY * 2);
+    assert!(!shows(app.context(), "Panel options"));
+
+    assert!(app.context().event(Event::KeyDown {
+        key: Key::Escape,
+        modifiers: Modifiers::default(),
+        repeat: false,
+    }));
+    app.frame();
+    assert!(!shows(app.context(), "Move to new window"));
+    assert_eq!(app.context().focused(), Some(tab));
+    wait(&mut app, TOOLTIP_DELAY * 2);
+    assert!(!shows(app.context(), "Panel options"));
+}
+
+#[test]
+fn one_escape_closes_the_panel_menu_the_keyboard_opened_from_its_button() {
+    let mut app = App::start(true);
+    let tab = click_tab(&mut app, "Editor");
+    let button = menu_button(app.context(), tab);
+    let mut presses = 0;
+    while app.context().focused() != Some(button) {
+        assert!(presses < 20, "Tab never reaches the panel menu button");
+        key(app.context(), Key::Tab);
+        presses += 1;
+    }
+    app.frame();
+    // Its help comes up after a pause, and Enter takes it away with the menu open.
+    wait(&mut app, TOOLTIP_DELAY * 2);
+    assert!(shows(app.context(), "Panel options"));
+    key(app.context(), Key::Enter);
+    app.frame();
+    assert!(shows(app.context(), "Move to new window"));
+    assert!(!shows(app.context(), "Panel options"));
+
+    key(app.context(), Key::Escape);
+    app.frame();
+    assert!(!shows(app.context(), "Move to new window"));
+    assert_eq!(app.context().focused(), Some(button));
+}
+
+#[test]
+fn one_escape_closes_the_panel_menu_a_right_click_opened_on_a_tab() {
+    let mut app = App::start(true);
+    let tab = node_labelled(app.context(), Role::Tab, "Preview");
+    let point = center(labelled(app.context(), Role::Tab, "Preview"));
+    app.context().event(Event::pointer_moved(point));
+    app.context().event(Event::ContextMenu(point));
+    app.frame();
+    assert!(shows(app.context(), "Move to new window"));
+
+    key(app.context(), Key::Escape);
+    app.frame();
+    assert!(!shows(app.context(), "Move to new window"));
+    assert_eq!(app.context().focused(), Some(tab));
+    wait(&mut app, TOOLTIP_DELAY * 2);
+    assert!(!shows(app.context(), "Panel options"));
 }
 
 mod detached {
