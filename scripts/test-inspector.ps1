@@ -38,6 +38,19 @@ function Send-Key([IntPtr]$Handle, [uint32]$Key) {
     Start-Sleep -Milliseconds 80
     $null = [InspectorNative]::PostMessage($Handle, 0x0101, [IntPtr]$Key, [IntPtr]($flags -bor 3221225472L))
 }
+function Select-Tab($Root, [string]$Name) {
+    # The inspector's tabs are tab items of a tab strip: they select through
+    # SelectionItemPattern, and only fall back to invoking them.
+    $tab = Wait-Element $Root $Name
+    $pattern = $null
+    if (-not $tab.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$pattern)) {
+        Invoke-Element $tab
+        return
+    }
+    $pattern.Select()
+    for ($attempt = 0; $attempt -lt 30 -and -not $pattern.Current.IsSelected; $attempt++) { Start-Sleep -Milliseconds 100 }
+    if (-not $pattern.Current.IsSelected) { throw "The $Name tab did not become selected" }
+}
 function Save-Window($Window, [string]$Name) {
     $rectangle = $Window.Current.BoundingRectangle
     $bitmap = New-Object System.Drawing.Bitmap -ArgumentList @([int]$rectangle.Width, [int]$rectangle.Height)
@@ -89,13 +102,11 @@ try {
     Start-Sleep -Seconds 1
     Save-Window $inspector 'inspector-details'
     Save-Window $target 'inspector-target'
-    $frames = Wait-Element $inspector 'Frames'
-    ([System.Windows.Automation.InvokePattern]$frames.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)).Invoke()
+    Select-Tab $inspector 'Frames'
     $null = Wait-Element $inspector 'Export CSV'
     Start-Sleep -Seconds 1
     Save-Window $inspector 'inspector-frames'
-    $events = Wait-Element $inspector 'Events'
-    ([System.Windows.Automation.InvokePattern]$events.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)).Invoke()
+    Select-Tab $inspector 'Events'
     Start-Sleep -Seconds 1
     Save-Window $inspector 'inspector-events'
     Write-Output 'INSPECTOR_OK'

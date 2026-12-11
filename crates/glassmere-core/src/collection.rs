@@ -65,7 +65,9 @@ pub enum GridMsg {
     HideColumn(usize),
     /// Every hidden column shows again.
     ShowAllColumns,
-    /// Back to the model's column order and widths, everything showing.
+    /// Back to the column layout the application gave the [`GridState`]
+    /// before the user first changed it: the model's order and widths,
+    /// everything showing, unless the application arranged or froze columns.
     ResetColumns,
     /// How many leading visible columns stay in place while the rest scroll
     /// sideways; `0` unfreezes.
@@ -953,6 +955,9 @@ pub struct GridState {
     /// grid answers each once.
     pub(crate) refusal: Option<(ItemId, usize, String)>,
     pub(crate) refusals: u64,
+    /// The columns as the application set them up, before the first message
+    /// that changed them: what `ResetColumns` goes back to.
+    pub(crate) initial_columns: Option<GridColumns>,
 }
 
 /// What the kernel keeps for a grid declared with `data_grid`: the state
@@ -1011,6 +1016,18 @@ impl GridState {
     /// Applies a message the grid sent. The application calls the model's
     /// method for it as well (see [`GridMsg`]).
     pub fn apply(&mut self, message: &GridMsg) {
+        if matches!(
+            message,
+            GridMsg::ResizeColumn(..)
+                | GridMsg::MoveColumn(_)
+                | GridMsg::HideColumn(_)
+                | GridMsg::ShowAllColumns
+                | GridMsg::ResetColumns
+                | GridMsg::FreezeColumns(_)
+        ) && self.initial_columns.is_none()
+        {
+            self.initial_columns = Some(self.columns.clone());
+        }
         match message {
             GridMsg::Sort(column, direction) => self.sort = Some((*column, *direction)),
             GridMsg::ResizeColumn(column, width) => self.columns.set_width(*column, *width),
@@ -1025,7 +1042,11 @@ impl GridState {
                 self.columns.hidden.insert(*column);
             }
             GridMsg::ShowAllColumns => self.columns.show_all(),
-            GridMsg::ResetColumns => self.columns.reset(),
+            GridMsg::ResetColumns => {
+                if let Some(initial) = &self.initial_columns {
+                    self.columns.clone_from(initial);
+                }
+            }
             GridMsg::FreezeColumns(count) => self.columns.frozen = *count,
             // The application's model call is all these change.
             GridMsg::Edit { .. } | GridMsg::Expand { .. } | GridMsg::Activate(_) => {}

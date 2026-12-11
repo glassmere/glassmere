@@ -122,7 +122,7 @@ impl ColumnPlan {
         }
         let frozen: f32 = self.frozen.iter().map(|column| column.2).sum();
         let thumb = (self.view * self.view / self.scrolling)
-            .max(12.0)
+            .max(crate::tree::MIN_THUMB)
             .min(self.view);
         let travelled = (self.view - thumb) * self.scroll_x / (self.scrolling - self.view);
         let x = if rtl {

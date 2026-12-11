@@ -181,6 +181,49 @@ fn arrow_keys_scroll_a_focused_view_and_focus_reveals_sideways() {
 }
 
 #[test]
+fn home_and_end_scroll_a_view_that_only_scrolls_sideways() {
+    let mut context = Context::new();
+    let sideways = |ui: &mut Ui<'_>| {
+        ui.keyed("view", |ui| {
+            ui.scroll(sized(300.0, 200.0), |ui| {
+                ui.keyed("strip", |ui| {
+                    ui.row(Style::default().gap(0.0), |ui| {
+                        for key in ["first", "second", "third"] {
+                            ui.keyed(key, |ui| {
+                                ui.button(Button::new(key).enabled(true).style(sized(300.0, 40.0)))
+                            });
+                        }
+                    });
+                });
+            });
+        });
+    };
+    frame(&mut context, sideways);
+    let view = find(&context, &["view"]);
+    let scroll = |context: &Context| context.node(view).unwrap().scroll.unwrap();
+    assert_eq!(
+        (scroll(&context).maximum, scroll(&context).maximum_x),
+        (0.0, 600.0)
+    );
+    context.action(view, Action::Focus);
+    key(&mut context, Key::End);
+    frame(&mut context, sideways);
+    assert_eq!(scroll(&context).offset_x, 600.0);
+    key(&mut context, Key::Home);
+    frame(&mut context, sideways);
+    assert_eq!(scroll(&context).offset_x, 0.0);
+
+    // A view that scrolls both ways keeps Home and End for the vertical one.
+    frame(&mut context, wide);
+    let view = find(&context, &["view"]);
+    context.action(view, Action::Focus);
+    key(&mut context, Key::End);
+    frame(&mut context, wide);
+    let moved = context.node(view).unwrap().scroll.unwrap();
+    assert_eq!((moved.offset, moved.offset_x), (moved.maximum, 0.0));
+}
+
+#[test]
 fn the_innermost_view_that_can_still_move_takes_the_wheel() {
     let mut context = Context::new();
     let nested = |ui: &mut Ui<'_>| {

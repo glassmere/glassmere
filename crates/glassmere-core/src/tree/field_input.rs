@@ -290,10 +290,11 @@ impl Context {
         true
     }
 
-    /// The password field beside the reveal button `id`.
+    /// The password field beside the reveal button `id`, or the number field
+    /// beside the stepper `id`.
     pub(super) fn reveal_field(&self, id: NodeId) -> Option<NodeId> {
         let node = self.nodes.get(&id)?;
-        if !matches!(node.control, Control::Reveal { .. }) {
+        if !matches!(node.control, Control::Reveal { .. } | Control::Stepper) {
             return None;
         }
         self.nodes

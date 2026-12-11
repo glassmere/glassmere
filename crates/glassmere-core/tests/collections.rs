@@ -131,6 +131,59 @@ fn million_items_realize_only_the_viewport_and_can_jump_to_last_item() {
     assert_eq!(driven.state().activated, [ItemId(999_999)]);
 }
 
+/// The fill drawn over the whole of `row`.
+fn row_fill<S>(driven: &Driven<S>, row: glassmere_core::NodeId) -> glassmere_scene::Color {
+    let bounds = driven.context.node(row).unwrap().bounds;
+    driven
+        .context
+        .scene()
+        .primitives
+        .iter()
+        .find_map(|primitive| match primitive {
+            glassmere_scene::Primitive::Quad { rect, color, .. } if *rect == bounds => Some(*color),
+            _ => None,
+        })
+        .expect("the row's fill")
+}
+
+#[test]
+fn a_row_under_the_pointer_is_lit_until_the_pointer_leaves_and_a_selected_one_stays_selected() {
+    let mut driven = Driven::new(ROOT, lists(20), list_view);
+    let theme = driven.context.theme().clone();
+    let (even, odd) = (
+        driven.context.find(&["list", "item-2"]).unwrap(),
+        driven.context.find(&["list", "item-3"]).unwrap(),
+    );
+    assert_eq!(row_fill(&driven, even), theme.row);
+    for (key, row, rest) in [
+        ("item-2", even, theme.row),
+        ("item-3", odd, theme.row_alternate),
+    ] {
+        driven.context.event(Event::pointer_moved(center(
+            &driven.context,
+            &["list", key],
+        )));
+        driven.frame();
+        let lit = row_fill(&driven, row);
+        assert!(lit != rest && lit != theme.selection, "{lit:?}");
+        assert!(theme.text.contrast_ratio(lit) >= glassmere_core::MIN_TEXT_CONTRAST);
+    }
+    assert_eq!(row_fill(&driven, even), theme.row, "the row left is back");
+    driven.context.event(Event::PointerLeft);
+    driven.frame();
+    assert_eq!(row_fill(&driven, odd), theme.row_alternate);
+
+    // The keyboard's row, selected, keeps the selection's fill under the pointer.
+    driven.state_mut().list.select(Some(ItemId(3)));
+    driven.frame();
+    driven.context.event(Event::pointer_moved(center(
+        &driven.context,
+        &["list", "item-3"],
+    )));
+    driven.frame();
+    assert_eq!(row_fill(&driven, odd), theme.selection);
+}
+
 #[test]
 fn enter_activates_only_a_selected_row() {
     let mut driven = Driven::new(ROOT, lists(10), list_view);

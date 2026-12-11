@@ -667,7 +667,8 @@ impl Context {
             .pointer
             .hovered
             // A press on a reveal button leaves the keyboard with
-            // its password field, so typing goes on; so does one on a rich
+            // its password field, so typing goes on, and one on a stepper
+            // with its number field; so does one on a rich
             // editor's toolbar button with the editor's text.
             .map(|id| {
                 self.reveal_field(id)
@@ -831,6 +832,16 @@ impl Context {
                     -KEY_SCROLL_STEP
                 };
                 if self.scroll_x_by(id, step) {
+                    return true;
+                }
+            } else if node.kind == Kind::Scroll
+                && matches!(key, Key::Home | Key::End)
+                && node.scroll.maximum == 0.0
+                && node.scroll.maximum_x > 0.0
+            {
+                // No vertical range to go to the ends of: take the horizontal one.
+                let end = node.scroll.maximum_x;
+                if self.set_scroll_x(id, if key == Key::Home { 0.0 } else { end }) {
                     return true;
                 }
             } else if node.kind == Kind::Scroll {
