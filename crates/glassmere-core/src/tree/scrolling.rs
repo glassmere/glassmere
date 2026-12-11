@@ -353,9 +353,12 @@ impl Context {
         let (left, right) = self.strip_area(strip);
         let (left, right) = (left + STRIP_BUTTON, right - STRIP_BUTTON);
         let shown = self.strip_extent(strip, target);
-        // The start edge wins when the tab is wider than the strip.
+        // The start edge wins when the tab is wider than the strip: its label
+        // shows from the first character, cut at the end.
         let (before, after) = (shown.x - left, shown.x + shown.width - right);
-        let sideways = if rtl {
+        let sideways = if shown.width > right - left {
+            if rtl { after } else { before }
+        } else if rtl {
             if after > 0.0 { after } else { before.min(0.0) }
         } else if before < 0.0 {
             before
