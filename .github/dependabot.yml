@@ -1,9 +1,8 @@
 version: 2
 updates:
-  # Retarget the entries when a release branch is cut or merged (see CONTRIBUTING.md).
+  # No release branch is open, so these target main. Point them at it when one is cut (see CONTRIBUTING.md).
   - package-ecosystem: cargo
     directory: /
-    target-branch: release/v0.2.0
     schedule:
       interval: weekly
     groups:
@@ -11,7 +10,6 @@ updates:
         patterns: ["*"]
   - package-ecosystem: github-actions
     directory: /
-    target-branch: release/v0.2.0
     schedule:
       interval: monthly
     ignore:
