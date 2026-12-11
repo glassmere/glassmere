@@ -207,7 +207,7 @@ impl Context {
         }
         self.note_layout_change(id, old_layout_rect, layout_rect);
         if strip {
-            self.place_children(id, &children, origin, clip);
+            self.place_children(id, &children, origin, clip, old_bounds.width);
         } else {
             for &child in &children {
                 self.update_bounds(child, origin, clip, hidden);
@@ -218,9 +218,24 @@ impl Context {
 
     /// Places the children of node `id`, which is placed. `origin` is where their
     /// own origin is, and `clip` the clip they are cut by. A tab strip that
-    /// scrolls has its menu and scroll buttons placed too.
+    /// scrolls has its menu and scroll buttons placed too. Its selected tab is
+    /// brought into view again when the strip is no longer `old_width` wide or
+    /// the tab moved in it: on a window or panel resize, or a new set of tabs,
+    /// such as a loaded dock layout.
     #[inline]
-    fn place_children(&mut self, id: NodeId, children: &[NodeId], origin: Point, clip: Rect) {
+    fn place_children(
+        &mut self,
+        id: NodeId,
+        children: &[NodeId],
+        origin: Point,
+        clip: Rect,
+        old_width: f32,
+    ) {
+        let selected = children
+            .iter()
+            .copied()
+            .find(|child| self.nodes[child].control.tab().is_some_and(|(_, on)| on));
+        let before = selected.map(|tab| self.nodes[&tab].layout_rect);
         let node = &self.nodes[&id];
         let bounds = node.bounds;
         let parent_hidden = node.hidden;
@@ -304,6 +319,11 @@ impl Context {
                 }
                 _ => self.update_bounds(child, origin, clip, parent_hidden),
             }
+        }
+        if let Some(tab) = selected
+            && (old_width != bounds.width || before != Some(self.nodes[&tab].layout_rect))
+        {
+            self.census.reveal_tabs.push(tab);
         }
     }
 

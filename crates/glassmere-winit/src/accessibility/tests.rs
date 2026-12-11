@@ -1028,6 +1028,33 @@ fn a_view_that_overflows_sideways_reports_and_takes_horizontal_scrolling() {
 }
 
 #[test]
+fn a_tab_strip_clips_the_tabs_it_has_scrolled_out_of_view() {
+    let mut context = Context::new();
+    context.run(Size::new(200.0, 200.0), &mut MonospaceMeasurer, |ui| {
+        let tabs: Vec<_> = (0..20)
+            .map(|n| glassmere_core::Tab::new(format!("Tab {n}")))
+            .collect();
+        ui.keyed("tabs", |ui| {
+            ui.tabs(0, &tabs, |_| (), |ui, _| ui.label("panel"));
+        });
+    });
+    let strip = context.find(&["tabs", "$strip"]).unwrap();
+    let last = context.find(&["tabs", "$strip", "19"]).unwrap();
+    assert!(context.node(last).unwrap().bounds.x > 200.0);
+    let update = tree(&context, "Test window", 1.0);
+    let node = |id: CoreNodeId| {
+        &update
+            .nodes
+            .iter()
+            .find(|(key, _)| key.0 == id.0)
+            .unwrap()
+            .1
+    };
+    assert_eq!(node(strip).role(), Role::TabList);
+    assert!(node(strip).clips_children());
+}
+
+#[test]
 fn maps_stable_ids_disabled_state_scaled_bounds_and_scroll_actions() {
     let mut context = Context::new();
     context.run(Size::new(200.0, 200.0), &mut MonospaceMeasurer, |ui| {
