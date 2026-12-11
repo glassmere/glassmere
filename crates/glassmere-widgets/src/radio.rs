@@ -45,7 +45,7 @@ impl Radio {
         }
     }
 
-    /// Replaces the default style, `Style::toggle()`: a padding of 4 and a
+    /// Replaces the default style, `Style::toggle()`: a padding of 6 and a
     /// height of at least 44.
     pub fn style(mut self, style: Style) -> Self {
         self.style = Some(style);
