@@ -103,6 +103,8 @@ Input taken between frames is turned into messages through the handlers the last
 
 What `update` wants done that is not a change to its own state goes through `Effects`: the clipboard (`copy`, `paste`), focus requests, a file dialog (`choose_files`), toasts, the theme, notifications, windows. Anything that answers later, such as a paste or a chosen file, answers with a message of the application's choosing.
 
+`request_focus(key)` moves the keyboard focus to what the view declared under `Ui::keyed(key, ..)`, once the view has run. The key does not have to be on the control itself: on a code editor, rich editor or text area it focuses the text, and on a column, a form or a panel it focuses the first widget inside that Tab would reach, past hidden and disabled ones. A focusable widget with the key wins over a container with it, and a key that names nothing focusable leaves the focus where it is. `examples/ide.rs` keys each code editor so that a click on a problem or an outline entry puts the caret, and the keyboard, there.
+
 ## Work on other threads
 
 ```rust

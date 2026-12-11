@@ -893,22 +893,25 @@ impl Ide {
         let dark = ui.theme().is_dark();
         let highlighter: &RefCell<dyn Highlighter> =
             if dark { &buffer.dark } else { &buffer.light };
-        ui.code_editor(
-            &buffer.document,
-            CodeEditorOptions {
-                label: format!("{} editor", self.project[file].path),
-                style: Style::default()
-                    .width(Length::Percent(1.0))
-                    .grow(1.0)
-                    .shrink(1.0)
-                    .padding(4.0),
-                highlighter: Some(highlighter),
-                find: Some(&buffer.find),
-                diagnostics: &buffer.diagnostics,
-                ..CodeEditorOptions::default()
-            },
-            move |op| Msg::Edit(file, op),
-        );
+        // The key lets `Msg::Goto` ask for the focus with `request_focus`.
+        ui.keyed(editor_key(file), |ui| {
+            ui.code_editor(
+                &buffer.document,
+                CodeEditorOptions {
+                    label: format!("{} editor", self.project[file].path),
+                    style: Style::default()
+                        .width(Length::Percent(1.0))
+                        .grow(1.0)
+                        .shrink(1.0)
+                        .padding(4.0),
+                    highlighter: Some(highlighter),
+                    find: Some(&buffer.find),
+                    diagnostics: &buffer.diagnostics,
+                    ..CodeEditorOptions::default()
+                },
+                move |op| Msg::Edit(file, op),
+            );
+        });
     }
 
     fn panel(&self, ui: &mut Ui<'_, Msg>, id: &str) {
@@ -1028,6 +1031,7 @@ impl App for Ide {
                 if let Some(buffer) = self.buffers.get_mut(&file) {
                     buffer.document.set_selection(offset, offset);
                 }
+                effects.request_focus(editor_key(file));
             }
             Msg::Save => {
                 if let Some(file) = self.current {
@@ -1155,6 +1159,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("IDE_SMOKE_OK");
     }
     Ok(())
+}
+
+/// The key of a file's code editor, which `request_focus` takes to it.
+fn editor_key(file: usize) -> String {
+    format!("editor:{file}")
 }
 
 #[cfg(test)]
@@ -1382,6 +1391,12 @@ mod tests {
         assert_eq!(document.primary().cursor, diagnostic.range.start);
         assert_eq!(document.position(document.primary().cursor).0, 39);
         harness.by_label("Ln 40, Col 8");
+
+        let editor = harness.by_label("src/lib.rs editor");
+        assert_eq!(harness.context().focused(), Some(editor));
+        harness.type_text("XYZ");
+        let document = &harness.state().buffers[&lib].document;
+        assert_eq!(&document.text()[diagnostic.range.start..][..3], "XYZ");
     }
 
     #[test]
