@@ -21,7 +21,7 @@ ui.code_editor(&self.document, CodeEditorOptions::default(), Msg::Edit);
 | `TextDocument` | `TextOp` | `Ui::text_area`, `Ui::code_editor` | Rope-backed plain text with multiple cursors, undo, indent and outdent, and bracket matching. `TextDocument::new`, `from_text`, `text`. |
 | `RichDocument` | `RichOp` | `Ui::rich_editor` | Blocks (paragraphs, headings, lists, quotes, code) with bold, italic, underline, strikethrough, inline code and links. Loaded and saved with `from_markdown` and `to_markdown`. |
 
-`apply_with` takes `Effects` because a copy or cut goes to the clipboard in the same batch. `TextDocument::apply` and `RichDocument::apply` do the same without a clipboard.
+`apply_with` takes `Effects` because a copy or cut goes to the clipboard in the same batch. `TextDocument::apply` and `RichDocument::apply` do the same without a clipboard: a cut removes the text and a copy does nothing, so an editor wired to `apply` cannot copy.
 
 `CodeEditorOptions` carries `label`, `style`, `font_size`, `line_numbers`, `read_only`, `auto_close`, `match_brackets`, `highlighter`, `diagnostics` and `find`. `text_area` is the same editor without the frame, and has no find bar. With a highlighter that implements `Highlighter::strings_and_comments`, as `SyntectHighlighter` does, `match_brackets` pairs a bracket in code only with one in code, and one in a string or comment only within it; `TextDocument::matching_bracket_in` is the same search for your own use.
 
