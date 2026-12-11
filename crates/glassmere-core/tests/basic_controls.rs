@@ -4,7 +4,8 @@ use glassmere_core::app::Action as Msg;
 use glassmere_core::kernel::SLIDER_INSET;
 use glassmere_core::{
     Action, Button, Context, Direction, Dirty, Event, Key, Label, Length, Link, Modifiers,
-    MonospaceMeasurer, PointerButton, Role, Style, TextEdit, TextWrap, Transition, Ui,
+    MonospaceMeasurer, PointerButton, Role, Style, TextEdit, TextOverflow, TextWrap, Transition,
+    Ui,
 };
 use glassmere_scene::{Color, Point, Primitive, Rect, Segment, Size};
 use glassmere_widgets::{Collapsible, Progress, Slider, Spinner, Switch, UiWidgets};
@@ -1120,6 +1121,7 @@ fn a_link_style_may_choose_the_color_and_never_wraps() {
             Some(Style {
                 foreground: Some(green),
                 width: Length::Px(60.0),
+                text_overflow: TextOverflow::Clip,
                 ..Style::default()
             }),
         );

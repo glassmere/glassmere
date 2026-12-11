@@ -753,11 +753,7 @@ impl<M: 'static> Ui<'_, M> {
                 Axis::Horizontal,
                 SplitOptions {
                     min_first: NAME_MIN,
-                    // The divider's share is of the header less the divider,
-                    // but the first column takes its width from the whole of
-                    // it, so the second can come up short by up to the
-                    // divider's width.
-                    min_second: VALUE_MIN + COLUMN_GAP,
+                    min_second: VALUE_MIN,
                     divider: COLUMN_GAP,
                     style: Style::default()
                         .width(content_width)
