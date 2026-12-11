@@ -13,7 +13,8 @@ use glassmere_embedded::{
 };
 use glassmere_render_cpu::CpuRenderer;
 use glassmere_scene::{
-    Affine, Color, GradientStop, Image, Path, Point, Primitive, Rect, Scene, Size, Stroke,
+    Affine, Color, Fill, FillRule, GradientStop, Image, Path, Point, Primitive, Rect, Scene, Size,
+    Stroke,
 };
 
 const WIDTH: u32 = 128;
@@ -463,6 +464,42 @@ fn paths_fill_and_stroke_like_the_cpu_renderer() {
         RenderOptions::default(),
         90,
     );
+}
+
+#[test]
+fn the_fill_rule_decides_whether_an_inner_square_is_a_hole() {
+    // Two squares wound the same way: the inner one is a hole only by even-odd.
+    let mut nested = Path::new();
+    for (at, size) in [(8.0, 48.0), (20.0, 24.0)] {
+        nested
+            .move_to(point(at, at))
+            .line_to(point(at + size, at))
+            .line_to(point(at + size, at + size))
+            .line_to(point(at, at + size))
+            .close();
+    }
+    let paint = |rule| Primitive::Path {
+        path: nested.clone(),
+        fill: Some(Fill {
+            rule,
+            ..Color(240, 200, 60, 255).into()
+        }),
+        stroke: None,
+    };
+    for (rule, middle) in [
+        (FillRule::NonZero, [240, 200, 60]),
+        (FillRule::EvenOdd, [30, 40, 70]),
+    ] {
+        // Whole pixels only, so the two renderers are identical.
+        agree("fill_rule", vec![paint(rule)], RenderOptions::default(), 0);
+        let frame = embedded(&scene(vec![paint(rule)]), RenderOptions::default());
+        assert_eq!(frame[(30 * WIDTH + 30) as usize], middle, "{rule:?}");
+        assert_eq!(
+            frame[(12 * WIDTH + 12) as usize],
+            [240, 200, 60],
+            "{rule:?}"
+        );
+    }
 }
 
 #[test]
