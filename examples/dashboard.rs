@@ -1025,7 +1025,7 @@ mod reachable;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use glassmere::{Action, FILTER_DELAY, MIN_NON_TEXT_CONTRAST, NodeSnapshot, Primitive};
+    use glassmere::{Action, FILTER_DELAY, MIN_NON_TEXT_CONTRAST, NodeSnapshot, Primitive, Role};
     use glassmere_testing::{Harness, assert_snapshot};
 
     const SNAPSHOTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/snapshots");
@@ -1072,14 +1072,24 @@ mod tests {
         );
     }
 
-    /// The orders grid or the live list, whichever has `label`.
+    /// The rows of the orders grid or the live list, whichever has `label`.
+    /// A grid carries the name and its rows scroll, so the rows are the
+    /// scrolling node that is the named node or a child of it.
     fn list(harness: &Harness<Dashboard>, label: &str) -> NodeSnapshot {
-        harness
-            .context()
+        let context = harness.context();
+        let named = context
             .snapshots()
             .into_iter()
-            .find(|node| node.semantics.label == label && node.scroll.is_some())
-            .unwrap_or_else(|| panic!("no list labelled {label:?}"))
+            .find(|node| {
+                node.semantics.label == label
+                    && (node.scroll.is_some() || node.semantics.role == Role::Grid)
+            })
+            .unwrap_or_else(|| panic!("no node labelled {label:?}"));
+        std::iter::once(named.id)
+            .chain(named.children.iter().copied())
+            .filter_map(|id| context.node(id))
+            .find(|node| node.scroll.is_some())
+            .unwrap_or_else(|| panic!("{label:?} has no rows that scroll"))
     }
 
     #[test]
