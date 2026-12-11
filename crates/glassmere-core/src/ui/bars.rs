@@ -112,7 +112,8 @@ impl<'a, M: 'static> Ui<'a, M> {
     /// The strip along the bottom of a window: a row in the bar colour, in
     /// muted text, for what the application is doing and where the user is,
     /// such as "Ln 12, Col 4" or "Saved". Declare it last in the window, so
-    /// that it sits under the content. It is reported as a status bar;
+    /// that it sits under the content. Its items wrap onto a second line in a
+    /// window too narrow for them. It is reported as a status bar;
     /// changes to it are not announced, which is what a toast is for.
     #[track_caller]
     pub fn status_bar(&mut self, content: impl FnOnce(&mut Ui<'_, M>)) {
@@ -122,6 +123,8 @@ impl<'a, M: 'static> Ui<'a, M> {
             align_items: crate::Align::Center,
             padding: 4.0,
             gap: 16.0,
+            row_gap: Some(2.0),
+            wrap_items: true,
             font_size: Some(theme.font_size * 0.85),
             foreground: Some(theme.text_muted),
             background: Some(theme.surface),
