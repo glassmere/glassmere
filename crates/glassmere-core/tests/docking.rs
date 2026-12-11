@@ -1377,6 +1377,30 @@ fn the_later_tabs_button_scrolls_a_strip_narrower_than_its_selected_tab() {
     }
 }
 
+#[test]
+fn a_selected_tab_wider_than_its_strip_shows_from_its_start() {
+    for selected in ["outline", "files", "tasks"] {
+        let mut app = example_dock(Size::new(1100.0, 760.0), example_layout(LEFT, selected));
+        app.size = Size::new(600.0, 450.0);
+        app.frame();
+        assert_strips_show_their_selected_tab(&app.context);
+        let tab = app
+            .context
+            .snapshots()
+            .into_iter()
+            .find(|node| node.semantics.role == Role::Tab && node.selected == Some(true))
+            .unwrap();
+        // Its label shows from its first character: nothing of its start is
+        // cut by the strip's edge or a scroll button.
+        assert!(
+            tab.clip.width > 0.5 && (tab.clip.x - tab.bounds.x).abs() < 0.5,
+            "{selected}: {:?} shown of {:?}",
+            tab.clip,
+            tab.bounds
+        );
+    }
+}
+
 mod retained {
     //! What a panel keeps while the dock is rearranged around it, or while its
     //! tab is not the selected one: its content is the same nodes before and
