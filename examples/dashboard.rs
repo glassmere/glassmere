@@ -28,6 +28,14 @@ use std::time::Duration;
 const ORDERS: u64 = 12_000;
 /// The newest events kept; the oldest fall off the far end of the list.
 const KEPT: usize = 5_000;
+/// What a tile needs for its figure; tiles that do not fit a line wrap.
+const TILE_WIDTH: f32 = 200.0;
+/// The room the orders and the live column keep, side by side. A window
+/// narrower than both scrolls across; one shorter than `MIN_BODY` and what is
+/// above it scrolls down.
+const ORDERS_WIDTH: f32 = 460.0;
+const LIVE_WIDTH: f32 = 420.0;
+const MIN_BODY: f32 = 460.0;
 /// Two series colours the theme has no token for. Each is 3 : 1 or better
 /// against the dark and the light surface, which is what a bar needs.
 const BLUE: Color = Color::rgb(60, 140, 210);
@@ -567,7 +575,7 @@ impl Dashboard {
             ui.column(
                 Style::default()
                     .grow(1.0)
-                    .width(Length::Px(120.0))
+                    .width(Length::Px(TILE_WIDTH))
                     .padding(14.0)
                     .gap(6.0)
                     .radius(10.0)
@@ -610,8 +618,12 @@ impl Dashboard {
         let share = |part: f64, whole: f64| if whole > 0.0 { part / whole } else { 0.0 };
         let error_rate = self.stats.error_rate();
         let rate_now = self.stats.recent.len();
+        // Tiles wrap onto another line in a narrow window.
         ui.row(
-            Style::default().width(Length::Percent(1.0)).gap(12.0),
+            Style::default()
+                .width(Length::Percent(1.0))
+                .gap(12.0)
+                .wrap_items(true),
             |ui| {
                 self.tile(
                     ui,
@@ -683,7 +695,8 @@ impl Dashboard {
             Style::default()
                 .width(Length::Percent(1.0))
                 .gap(16.0)
-                .align_items(Align::Center),
+                .align_items(Align::Center)
+                .wrap_items(true),
             |ui| {
                 ui.column(Style::default().grow(1.0).gap(2.0), |ui| {
                     ui.label(Label::new("Operations").style(Style::default().font_size(26.0)));
@@ -818,7 +831,12 @@ impl Dashboard {
                     .height(Length::Percent(1.0))
                     .gap(8.0),
                 |ui| {
-                    ui.row(Style::default().gap(8.0).align_items(Align::Center), |ui| {
+                    let toolbar = Style::default()
+                        .width(Length::Percent(1.0))
+                        .gap(8.0)
+                        .align_items(Align::Center)
+                        .wrap_items(true);
+                    ui.row(toolbar, |ui| {
                         ui.label(Label::new("Orders").style(Style::default().font_weight(700)));
                         ui.label(
                             Label::new("Status:")
@@ -855,7 +873,7 @@ impl Dashboard {
         ui.keyed("live", |ui| {
             ui.column(
                 Style::default()
-                    .width(Length::Px(420.0))
+                    .width(Length::Px(LIVE_WIDTH))
                     .height(Length::Percent(1.0))
                     .gap(8.0),
                 |ui| {
@@ -960,12 +978,17 @@ impl App for Dashboard {
             .height(Length::Percent(1.0))
             .padding(20.0)
             .gap(14.0);
-        ui.column(page, |ui| {
+        // A scroll view, so that a window too small for the dashboard reaches
+        // the rest of it: down for what the page has no room for, and across
+        // for the two columns, which keep the width they need.
+        ui.scroll(page, |ui| {
             self.controls(ui);
             self.tiles(ui);
             ui.row(
                 Style::default()
                     .width(Length::Percent(1.0))
+                    .min_width(Length::Px(ORDERS_WIDTH + 16.0 + LIVE_WIDTH))
+                    .min_height(Length::Px(MIN_BODY))
                     .grow(1.0)
                     .shrink(1.0)
                     .gap(16.0),
@@ -996,15 +1019,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[cfg(test)]
+#[path = "tests/reachable/mod.rs"]
+mod reachable;
+
+#[cfg(test)]
 mod tests {
     use super::*;
-    use glassmere::{FILTER_DELAY, MIN_NON_TEXT_CONTRAST, Primitive};
+    use glassmere::{Action, FILTER_DELAY, MIN_NON_TEXT_CONTRAST, NodeSnapshot, Primitive};
     use glassmere_testing::{Harness, assert_snapshot};
 
     const SNAPSHOTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/snapshots");
 
     fn dashboard(worker: bool) -> Harness<Dashboard> {
-        Harness::app(Size::new(1360.0, 860.0), Dashboard::new(worker))
+        dashboard_in(Size::new(1360.0, 860.0), worker)
+    }
+
+    fn dashboard_in(size: Size, worker: bool) -> Harness<Dashboard> {
+        Harness::app(size, Dashboard::new(worker))
     }
 
     fn event(seq: u64, level: Level) -> Event {
@@ -1028,6 +1059,73 @@ mod tests {
             );
             if descending { a >= b } else { a <= b }
         })
+    }
+
+    #[test]
+    fn the_default_window_shows_the_whole_page() {
+        let harness = dashboard(false);
+        let scroll = reachable::scroll(harness.context());
+        assert_eq!((scroll.maximum, scroll.maximum_x), (0.0, 0.0));
+        assert_eq!(
+            reachable::out_of_reach(harness.context()),
+            Vec::<String>::new()
+        );
+    }
+
+    /// The orders grid or the live list, whichever has `label`.
+    fn list(harness: &Harness<Dashboard>, label: &str) -> NodeSnapshot {
+        harness
+            .context()
+            .snapshots()
+            .into_iter()
+            .find(|node| node.semantics.label == label && node.scroll.is_some())
+            .unwrap_or_else(|| panic!("no list labelled {label:?}"))
+    }
+
+    #[test]
+    fn a_window_of_1100_by_780_shows_the_whole_page() {
+        let harness = dashboard_in(Size::new(1100.0, 780.0), false);
+        let scroll = reachable::scroll(harness.context());
+        assert_eq!((scroll.maximum, scroll.maximum_x), (0.0, 0.0));
+        assert_eq!(
+            reachable::out_of_reach(harness.context()),
+            Vec::<String>::new()
+        );
+        for label in ["Orders", "Events"] {
+            let bounds = list(&harness, label).bounds;
+            assert!(
+                bounds.y + bounds.height <= 780.0,
+                "{label} is at {bounds:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_small_window_scrolls_down_to_the_lists_and_across_to_the_live_column() {
+        let mut harness = dashboard_in(Size::new(700.0, 500.0), false);
+        assert_eq!(
+            reachable::out_of_reach(harness.context()),
+            Vec::<String>::new()
+        );
+        let scroll = reachable::scroll(harness.context());
+        assert!(scroll.maximum > 0.0 && scroll.maximum_x > 0.0, "{scroll:?}");
+        // The lists keep a height to read in, instead of giving way to the
+        // window until nothing is left of them.
+        for label in ["Orders", "Events"] {
+            let height = list(&harness, label).bounds.height;
+            assert!(height >= 200.0, "{label} is {height} tall");
+        }
+        reachable::scroll_to_end(&mut harness);
+        let page = reachable::page(harness.context()).id;
+        harness.action(page, Action::ScrollByX(100_000.0));
+        harness.run();
+        for label in ["Orders", "Events"] {
+            let bounds = list(&harness, label).bounds;
+            assert!(
+                bounds.y + bounds.height <= 500.0 && bounds.x + bounds.width <= 700.0,
+                "{label} is at {bounds:?}"
+            );
+        }
     }
 
     #[test]

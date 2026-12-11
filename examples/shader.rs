@@ -27,8 +27,8 @@ use glassmere::UiWidgets;
 use glassmere::render::wgpu;
 use glassmere::render::{CustomDraw, Renderer};
 use glassmere::{
-    App, AppOptions, Button, Color, Effects, GpuSetup, GpuView, Label, Length, Primitive, Rect,
-    Size, Style, TextWrap, Ui, run,
+    Align, App, AppOptions, Button, Color, Effects, GpuSetup, GpuView, Label, Length, Primitive,
+    Rect, Size, Style, TextWrap, Ui, run,
 };
 use std::cell::Cell;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -271,30 +271,38 @@ fn placeholder(size: Size, time: f32, tick: u32) -> Vec<Primitive> {
             radius: 0.0,
         },
         Primitive::Text {
-            rect: line(-44.0, 30.0),
+            rect: line(-64.0, 30.0),
             text: "Shader viewport".into(),
             font_size: 22.0,
             color: Color::rgb(226, 232, 240),
         },
-        Primitive::Text {
-            rect: line(-6.0, 22.0),
-            text: "The CPU renderer is painting this window, so the".into(),
-            font_size: 14.0,
-            color: Color::rgb(148, 163, 184),
-        },
-        Primitive::Text {
-            rect: line(16.0, 22.0),
-            text: "shader has nothing to draw into. It needs a GPU adapter.".into(),
-            font_size: 14.0,
-            color: Color::rgb(148, 163, 184),
-        },
-        Primitive::Text {
-            rect: line(44.0, 22.0),
-            text: format!("t = {time:.1} s"),
-            font_size: 14.0,
-            color: Color::rgb(100, 116, 139),
-        },
     ]
+    .into_iter()
+    // Short lines, since a text primitive does not wrap and the viewport can
+    // be as narrow as its minimum.
+    .chain(
+        [
+            "The CPU renderer paints",
+            "this window, so the shader",
+            "has nothing to draw into.",
+            "It needs a GPU adapter.",
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(index, text)| Primitive::Text {
+            rect: line(-24.0 + 22.0 * index as f32, 22.0),
+            text: text.into(),
+            font_size: 14.0,
+            color: Color::rgb(148, 163, 184),
+        }),
+    )
+    .chain([Primitive::Text {
+        rect: line(72.0, 22.0),
+        text: format!("t = {time:.1} s"),
+        font_size: 14.0,
+        color: Color::rgb(100, 116, 139),
+    }])
+    .collect()
 }
 
 #[derive(Clone, Debug)]
@@ -350,51 +358,64 @@ impl App for ShaderDemo {
             .height(Length::Percent(1.0))
             .padding(20.0)
             .gap(20.0);
-        ui.row(page, |ui| {
-            ui.column(
-                Style::default()
-                    .width(Length::Px(300.0))
-                    .height(Length::Percent(1.0))
-                    .gap(14.0),
-                |ui| {
-                    ui.label(Label::new("Shader").style(Style::default().font_size(26.0)));
-                    ui.label(
-                        Label::new(
-                            "The picture on the right is drawn by a WGSL fragment shader \
+        // A scroll view, so that a window too small for the controls and the
+        // viewport can reach both: the viewport wraps under the controls, at
+        // a height of its own, and fills the window's when there is room.
+        ui.scroll(page, |ui| {
+            let row = Style::default()
+                .width(Length::Percent(1.0))
+                .min_height(Length::Percent(1.0))
+                .gap(20.0)
+                .wrap_items(true)
+                .align_items(Align::Stretch);
+            ui.row(row, |ui| {
+                ui.column(
+                    Style::default()
+                        .width(Length::Px(300.0))
+                        .max_width(Length::Percent(1.0))
+                        .gap(14.0),
+                    |ui| {
+                        ui.label(Label::new("Shader").style(Style::default().font_size(26.0)));
+                        ui.label(
+                            Label::new(
+                                "The picture on the right is drawn by a WGSL fragment shader \
                              inside the window's own render pass. The controls are \
                              ordinary widgets, and what they set reaches the shader as \
                              a uniform.",
-                        )
-                        .style(muted.clone()),
-                    );
-                    ui.switch("Playing", playing, Msg::Playing);
-                    ui.slider("Zoom", f64::from(look.zoom), 0.5..=4.0, 0.05, Msg::Zoom);
-                    ui.slider("Warp", f64::from(look.warp), 0.0..=2.0, 0.05, Msg::Warp);
-                    ui.slider("Hue", f64::from(look.hue), 0.0..=360.0, 1.0, Msg::Hue);
-                    ui.row(Style::default().gap(10.0), |ui| {
-                        ui.button(Button::new("Restart").on_click(Msg::Restart));
-                    });
-                    ui.label(Label::new(format!("t = {time:.2} s")));
-                    let status = if draws > 0 {
-                        format!("GPU renderer: the shader has drawn {draws} times.")
-                    } else {
-                        String::from(
-                            "The shader has not drawn. Either the GPU renderer is not in \
+                            )
+                            .style(muted.clone()),
+                        );
+                        ui.switch("Playing", playing, Msg::Playing);
+                        ui.slider("Zoom", f64::from(look.zoom), 0.5..=4.0, 0.05, Msg::Zoom);
+                        ui.slider("Warp", f64::from(look.warp), 0.0..=2.0, 0.05, Msg::Warp);
+                        ui.slider("Hue", f64::from(look.hue), 0.0..=360.0, 1.0, Msg::Hue);
+                        ui.row(Style::default().gap(10.0), |ui| {
+                            ui.button(Button::new("Restart").on_click(Msg::Restart));
+                        });
+                        ui.label(Label::new(format!("t = {time:.2} s")));
+                        let status = if draws > 0 {
+                            format!("GPU renderer: the shader has drawn {draws} times.")
+                        } else {
+                            String::from(
+                                "The shader has not drawn. Either the GPU renderer is not in \
                              use, or the window has only just opened.",
-                        )
-                    };
-                    ui.label(Label::new(status).style(muted.clone()));
-                },
-            );
-            ui.gpu_view(
-                Style::default()
-                    .grow(1.0)
-                    .shrink(1.0)
-                    .height(Length::Percent(1.0)),
-                GpuView::new(VIEWPORT)
-                    .label("Animated shader viewport")
-                    .underlay(move |size| placeholder(size, time, tick)),
-            );
+                            )
+                        };
+                        ui.label(Label::new(status).style(muted.clone()));
+                    },
+                );
+                ui.gpu_view(
+                    Style::default()
+                        .grow(1.0)
+                        .shrink(1.0)
+                        .basis(Length::Px(240.0))
+                        .min_width(Length::Px(240.0))
+                        .min_height(Length::Px(240.0)),
+                    GpuView::new(VIEWPORT)
+                        .label("Animated shader viewport")
+                        .underlay(move |size| placeholder(size, time, tick)),
+                );
+            });
         });
     }
 }
@@ -422,13 +443,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[cfg(test)]
+#[path = "tests/reachable/mod.rs"]
+mod reachable;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use glassmere_testing::Harness;
 
     fn demo() -> Harness<ShaderDemo> {
+        demo_in(Size::new(1000.0, 640.0))
+    }
+
+    fn demo_in(size: Size) -> Harness<ShaderDemo> {
         let mut harness = Harness::app(
-            Size::new(1000.0, 640.0),
+            size,
             ShaderDemo {
                 controls: Arc::new(Mutex::new(Shared::new())),
                 declarations: Cell::new(0),
@@ -438,6 +467,49 @@ mod tests {
         harness.run();
         harness.run();
         harness
+    }
+
+    #[test]
+    fn the_default_window_shows_the_whole_page() {
+        let harness = demo();
+        assert_eq!(reachable::scroll(harness.context()).maximum, 0.0);
+        assert_eq!(
+            reachable::out_of_reach(harness.context()),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn a_narrow_window_puts_the_viewport_under_the_controls() {
+        let mut harness = demo_in(Size::new(320.0, 240.0));
+        assert_eq!(
+            reachable::out_of_reach(harness.context()),
+            Vec::<String>::new()
+        );
+        let viewport = harness.bounds(harness.by_label("Animated shader viewport"));
+        assert!(
+            viewport.width >= 240.0 && viewport.height >= 240.0,
+            "{viewport:?}"
+        );
+        assert!(viewport.y > harness.bounds(harness.by_label("Restart")).y);
+        reachable::scroll_to_end(&mut harness);
+        let viewport = harness.bounds(harness.by_label("Animated shader viewport"));
+        assert!(viewport.y + viewport.height <= 240.0, "{viewport:?}");
+    }
+
+    #[test]
+    fn a_window_of_640_by_480_keeps_the_viewport_beside_the_controls() {
+        let harness = demo_in(Size::new(640.0, 480.0));
+        assert_eq!(
+            reachable::out_of_reach(harness.context()),
+            Vec::<String>::new()
+        );
+        let viewport = harness.bounds(harness.by_label("Animated shader viewport"));
+        let controls = harness.bounds(harness.by_label("Restart"));
+        assert!(
+            viewport.x >= controls.x + controls.width,
+            "{viewport:?} and {controls:?}"
+        );
     }
 
     /// The floats a uniform buffer holds.
