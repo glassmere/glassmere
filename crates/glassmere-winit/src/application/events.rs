@@ -22,6 +22,13 @@ impl Application {
         self.offer(event);
     }
 
+    /// The pointer left the window, or a native modal it owns took the
+    /// pointer from it: nothing in it is hovered any more.
+    pub(crate) fn pointer_left(&mut self) {
+        self.pointer_inside = false;
+        self.input(Event::PointerLeft);
+    }
+
     /// A mouse button press or release, for event areas and widgets that hear
     /// it, and for the secondary button a request for a context menu once it
     /// is released.
@@ -278,10 +285,7 @@ impl Application {
                     payload: DragPayload::Files(vec![path]),
                 });
             }
-            WindowEvent::CursorLeft { .. } => {
-                self.pointer_inside = false;
-                self.input(Event::PointerLeft);
-            }
+            WindowEvent::CursorLeft { .. } => self.pointer_left(),
             // Trackpad gestures, which winit reports on macOS only.
             WindowEvent::PinchGesture { delta, .. } => {
                 self.input(Event::Zoom(1.0 + delta as f32));

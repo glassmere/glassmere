@@ -711,13 +711,7 @@ fn menu<M: 'static>(
         line_height: Some(1.4 / MENU_ARROW_SCALE),
         ..Style::default()
     };
-    ui.menu_shown(
-        WidgetKey::named("$menu"),
-        "▾",
-        &items,
-        style,
-        Length::Px(220.0),
-    );
+    ui.menu_shown(WidgetKey::named("$menu"), "▾", &items, style, Length::Auto);
     let actions: Vec<Option<DockAction>> = entries
         .iter()
         .map(|(_, kind, enabled)| {
@@ -856,11 +850,7 @@ impl WidgetKind for Handle {
         hovered: bool,
         pressed: bool,
     ) -> Option<Color> {
-        Some(if hovered || pressed {
-            theme.accent
-        } else {
-            theme.track
-        })
+        Some(crate::widgets::splitter_fill(theme, hovered, pressed))
     }
 
     fn drag(&self, cx: &mut InputCx<'_>, position: Point) -> Option<bool> {

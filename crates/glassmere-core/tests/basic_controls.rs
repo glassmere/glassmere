@@ -4,7 +4,8 @@ use glassmere_core::app::Action as Msg;
 use glassmere_core::kernel::SLIDER_INSET;
 use glassmere_core::{
     Action, Button, Context, Direction, Dirty, Event, Key, Label, Length, Link, Modifiers,
-    MonospaceMeasurer, PointerButton, Role, Style, TextEdit, TextWrap, Transition, Ui,
+    MonospaceMeasurer, PointerButton, Role, Style, TextEdit, TextOverflow, TextWrap, Transition,
+    Ui,
 };
 use glassmere_scene::{Color, Point, Primitive, Rect, Segment, Size};
 use glassmere_widgets::{Collapsible, Progress, Slider, Spinner, Switch, UiWidgets};
@@ -1120,6 +1121,7 @@ fn a_link_style_may_choose_the_color_and_never_wraps() {
             Some(Style {
                 foreground: Some(green),
                 width: Length::Px(60.0),
+                text_overflow: TextOverflow::Clip,
                 ..Style::default()
             }),
         );
@@ -1338,6 +1340,114 @@ fn each_thumb_takes_the_keyboard_in_turn_and_sends_the_whole_range() {
         app.state().changes,
         [(30.0, 80.0), (30.0, 70.0), (30.0, 100.0), (30.0, 30.0)]
     );
+}
+
+struct Level {
+    volume: f64,
+}
+
+/// A slider at the top of a page taller than the window.
+fn level_page(state: &Level, ui: &mut Ui<'_, Msg<Level>>) {
+    let page = Style {
+        width: Length::Percent(1.0),
+        height: Length::Percent(1.0),
+        ..Style::default()
+    };
+    ui.keyed("page", |ui| {
+        ui.scroll(page, |ui| {
+            ui.keyed("volume", |ui| {
+                ui.slider(
+                    "Volume",
+                    state.volume,
+                    0.0..=100.0,
+                    5.0,
+                    on(|s: &mut Level, volume: f64| s.volume = volume),
+                );
+            });
+            ui.container(Style::default().height(Length::Px(900.0)), |_| {});
+        });
+    });
+}
+
+/// What the scene draws in the theme's focus colour.
+fn focus_marks(context: &Context) -> usize {
+    let focus = context.theme().focus;
+    context
+        .scene()
+        .primitives
+        .iter()
+        .filter(|primitive| match primitive {
+            Primitive::Quad { color, .. } => *color == focus,
+            Primitive::Path {
+                stroke: Some(stroke),
+                ..
+            } => stroke.color == focus,
+            _ => false,
+        })
+        .count()
+}
+
+/// The wheel steps a slider as it steps a number field: only while the
+/// slider has the keyboard and the pointer, so scrolling a page never moves
+/// one in passing. Either way the focus ring stays.
+#[test]
+fn the_wheel_steps_a_focused_slider_under_the_pointer_and_keeps_its_ring() {
+    let mut app = Driven::new(ROOT, Level { volume: 50.0 }, level_page);
+    let volume = app.context.find(&["page", "volume"]).unwrap();
+    let over = center(&app.context, &["page", "volume"]);
+    app.context.event(Event::pointer_moved(over));
+    app.context.event(Event::scroll(0.0, 40.0));
+    app.frame();
+    assert_eq!(
+        app.state().volume,
+        50.0,
+        "not focused: the wheel scrolls the page"
+    );
+
+    // Back to the top, and the slider takes the keyboard after the page.
+    app.context.event(Event::scroll(0.0, -400.0));
+    app.frame();
+    press(&mut app.context, Key::Tab);
+    press(&mut app.context, Key::Tab);
+    app.frame();
+    assert_eq!(app.context.focused(), Some(volume));
+    let ringed = focus_marks(&app.context);
+    assert!(ringed > 0, "the ring shows");
+    let over = center(&app.context, &["page", "volume"]);
+    app.context.event(Event::pointer_moved(over));
+    app.context.event(Event::scroll(0.0, -40.0));
+    app.frame();
+    assert_eq!(app.state().volume, 55.0, "up is a step up");
+    app.context.event(Event::scroll(0.0, 40.0));
+    app.context.event(Event::scroll(0.0, 40.0));
+    app.frame();
+    assert_eq!(
+        app.state().volume,
+        45.0,
+        "down is a step down, each notch one"
+    );
+    assert_eq!(focus_marks(&app.context), ringed, "the ring stays");
+    // Off the slider the wheel scrolls the page, and the ring goes with it.
+    app.context
+        .event(Event::pointer_moved(Point { x: 200.0, y: 250.0 }));
+    app.context.event(Event::scroll(0.0, 20.0));
+    app.frame();
+    assert_eq!(app.state().volume, 45.0);
+    assert_eq!(focus_marks(&app.context), ringed, "the ring stays");
+}
+
+#[test]
+fn the_wheel_steps_the_focused_thumb_of_a_range_slider_under_the_pointer() {
+    let mut app = prices(20.0, 80.0);
+    press(&mut app.context, Key::Tab);
+    assert_eq!(app.context.focused(), app.context.find(&MINIMUM));
+    // The other thumb is on top where the pointer is: the wheel is still
+    // the focused one's.
+    let over = along(&app.context, 0.5);
+    app.context.event(Event::pointer_moved(over));
+    app.context.event(Event::scroll(0.0, -40.0));
+    app.frame();
+    assert_eq!(pressed(&app), (30.0, 80.0));
 }
 
 #[test]
@@ -2749,12 +2859,26 @@ fn a_slider_answers_the_pointer_and_mutes_when_disabled() {
         x: slider.x + slider.width / 2.0,
         y: slider.y + slider.height - 15.0,
     };
+    // The enabled thumb is the widest quad in the thumb's colour.
+    let knob = |context: &Context| {
+        quads(context, context.theme().thumb)
+            .iter()
+            .map(|rect| rect.width)
+            .fold(0.0, f32::max)
+    };
+    let resting = knob(&context);
     context.event(Event::pointer_moved(thumb));
     frame_at(&mut context, 16, view);
     assert_eq!(halo(&context, 0x33), 1, "hovered");
+    let hovered = knob(&context);
+    assert!(hovered > resting, "{hovered} over {resting}");
     context.event(Event::pointer_down());
     frame_at(&mut context, 32, view);
     assert_eq!(halo(&context, 0x59), 1, "dragged");
+    // Held down, the thumb is pressed in: smaller than at rest, so the
+    // press never reads as the hover.
+    let pressed = knob(&context);
+    assert!(pressed < resting, "{pressed} under {resting}");
     context.event(Event::pointer_up());
     context.event(Event::PointerLeft);
     frame_at(&mut context, 48, view);
