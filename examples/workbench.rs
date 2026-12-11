@@ -4,9 +4,9 @@
 //! Run it with `cargo run -p glassmere-examples --example workbench`.
 #![expect(clippy::print_stdout, reason = "an example reports on standard output")]
 use glassmere::{
-    App, AppOptions, Button, Color, Component, CustomWidget, Effects, EventArea, Label, Length,
-    MessageSender, PointerButton, Primitive, Rect, Role, Semantics, Size, Style, Ui, UiEvent,
-    WidgetBuilder, WidgetInput, WindowCommand, run,
+    App, AppOptions, Button, Color, Component, CustomWidget, Effects, EventArea, FocusScope, Label,
+    Length, MessageSender, PointerButton, Primitive, Rect, Role, Semantics, Size, Style, TextWrap,
+    Ui, UiEvent, WidgetBuilder, WidgetInput, WindowCommand, run,
 };
 use std::{sync::mpsc::Sender, time::Duration};
 
@@ -97,13 +97,19 @@ impl App for Workbench {
             padding: 28.0,
             gap: 16.0,
             width: Length::Percent(1.0),
+            height: Length::Percent(1.0),
+            ..Style::default()
+        };
+        // Text that wraps in a narrow window instead of running out of it.
+        let wrapped = Style {
+            width: Length::Percent(1.0),
+            wrap: TextWrap::Word,
             ..Style::default()
         };
         let rows = Style {
             width: Length::Percent(1.0),
             height: Length::Px(240.0),
             padding: 8.0,
-            gap: 4.0,
             background: Some(ui.theme().surface),
             ..Style::default()
         };
@@ -113,16 +119,21 @@ impl App for Workbench {
             padding: 7.0,
             ..Style::button()
         };
-        ui.column(page, |ui| {
+        // A scroll view, so that a window shorter than the page can reach its end.
+        ui.scroll(page, |ui| {
             ui.label(Label::new("Architecture workbench").style(Style {
                 font_size: Some(28.0),
-                ..Style::default()
+                ..wrapped.clone()
             }));
             ui.label(format!("Background updates: {tick}"));
             ui.label(
-                "Wheel to scroll. Tab reveals focused rows. Arrow keys, Page Up/Down, Home/End scroll.",
+                Label::new(
+                    "Wheel to scroll. Tab and the Up and Down arrows move between the rows and \
+                     keep the focused one in view. Page Up/Down and Home/End scroll.",
+                )
+                .style(wrapped.clone()),
             );
-            ui.row(Style::default().gap(36.0), |ui| {
+            ui.row(Style::default().gap(36.0).wrap_items(true), |ui| {
                 ui.component(Style::default(), &self.left, Message::Left);
                 ui.component(Style::default(), &self.right, Message::Right);
             });
@@ -149,15 +160,27 @@ impl App for Workbench {
             ui.button(Button::new("Unavailable action").enabled(false));
             ui.label(format!("Selected row: {}", self.selection));
             ui.scroll(rows, |ui| {
-                for index in 0..250 {
-                    ui.keyed(index.to_string(), |ui| {
-                        ui.button(
-                            Button::new(format!("Row {index:03}"))
-                                .style(row_button.clone())
-                                .on_click(Message::Select(index)),
-                        )
-                    });
-                }
+                // The arrows move focus from row to row, and focus brings its
+                // row into view; without the scope they scroll the list away
+                // from the focused row.
+                let arrows = FocusScope {
+                    arrows: true,
+                    ..FocusScope::default()
+                };
+                ui.focus_scope(
+                    arrows,
+                    Style::default().width(Length::Percent(1.0)).gap(4.0),
+                    |ui| {
+                    for index in 0..250 {
+                        ui.keyed(index.to_string(), |ui| {
+                            ui.button(
+                                Button::new(format!("Row {index:03}"))
+                                    .style(row_button.clone())
+                                    .on_click(Message::Select(index)),
+                            )
+                        });
+                    }
+                });
             });
             ui.label(
                 Label::new(
@@ -165,7 +188,7 @@ impl App for Workbench {
                 )
                 .style(Style {
                     font_size: Some(13.0),
-                    ..Style::default()
+                    ..wrapped
                 }),
             );
         });
@@ -240,4 +263,101 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("WAKE_CLOSED_OK");
     }
     Ok(())
+}
+
+#[cfg(test)]
+#[path = "tests/reachable/mod.rs"]
+mod reachable;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glassmere::Key;
+    use glassmere_testing::Harness;
+    use std::sync::mpsc::Receiver;
+
+    /// The workbench in a window of `size`, and the end of the channel that
+    /// `init` hands the worker's sender to, which has to stay open.
+    fn workbench(size: Size) -> (Harness<Workbench>, Receiver<MessageSender<u32>>) {
+        let (closed_probe, probe) = std::sync::mpsc::channel();
+        let mut harness = Harness::app(
+            size,
+            Workbench {
+                smoke: false,
+                closed_probe,
+                left: Counter {
+                    name: "left",
+                    value: 0,
+                },
+                right: Counter {
+                    name: "right",
+                    value: 10,
+                },
+                custom_count: 0,
+                selection: String::from("none"),
+                tick: 0,
+            },
+        );
+        harness.run();
+        (harness, probe)
+    }
+
+    #[test]
+    fn the_default_window_shows_the_whole_page() {
+        let (harness, _probe) = workbench(Size::new(920.0, 820.0));
+        assert_eq!(reachable::scroll(harness.context()).maximum, 0.0);
+        assert_eq!(
+            reachable::out_of_reach(harness.context()),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn a_tiny_window_scrolls_to_the_heading_the_hint_and_the_footer() {
+        let (mut harness, _probe) = workbench(Size::new(320.0, 240.0));
+        assert_eq!(
+            reachable::out_of_reach(harness.context()),
+            Vec::<String>::new()
+        );
+        // The heading and the hint wrap instead of running out of the window.
+        for text in ["Architecture workbench", "Wheel to scroll."] {
+            let label = harness
+                .context()
+                .snapshots()
+                .into_iter()
+                .find(|node| node.semantics.label.starts_with(text))
+                .unwrap_or_else(|| panic!("no label starts with {text:?}"));
+            assert!(
+                label.bounds.width <= 320.0 - 56.0 + 0.5,
+                "{text} is {} wide",
+                label.bounds.width
+            );
+        }
+        reachable::scroll_to_end(&mut harness);
+        let footer = harness.by_label(
+            "Native accessibility shares the same IDs and actions as pointer and keyboard input.",
+        );
+        assert!(harness.bounds(footer).y + harness.bounds(footer).height <= 240.0);
+    }
+
+    #[test]
+    fn the_arrows_move_focus_down_the_rows_and_keep_the_focused_row_in_view() {
+        let (mut harness, _probe) = workbench(Size::new(920.0, 820.0));
+        harness.focus(harness.by_label("Row 000"));
+        for _ in 0..12 {
+            harness.press(Key::ArrowDown);
+        }
+        let row = harness.by_label("Row 012");
+        let node = harness.context().node(row).expect("the row is alive");
+        assert!(node.focused, "the focus is not on Row 012");
+        assert!(
+            node.clip.height >= node.bounds.height,
+            "Row 012 is cut off: {:?} in {:?}",
+            node.bounds,
+            node.clip
+        );
+        // Space acts on the row that is focused, which is the one in view.
+        harness.press(Key::Space);
+        harness.by_label("Selected row: 012");
+    }
 }

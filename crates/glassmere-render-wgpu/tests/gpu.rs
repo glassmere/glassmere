@@ -2186,3 +2186,185 @@ fn what_a_damaged_rectangle_held_is_gone_when_nothing_replaces_it() {
     assert_pixel(&bare, 40, 30, [255; 3]);
     assert_pixel(&bare, 40, 100, [0, 0, 255]);
 }
+
+/// How much of each device pixel `inside` takes as inside, sampled on a
+/// 16 by 16 grid: the exact coverage the CPU renderer draws, near enough.
+fn exact_coverage(scale: f32, inside: &dyn Fn(Point) -> bool) -> Vec<f32> {
+    const GRID: usize = 16;
+    let mut coverage = Vec::with_capacity(SIDE * SIDE);
+    for y in 0..SIDE {
+        for x in 0..SIDE {
+            let mut hits = 0;
+            for sy in 0..GRID {
+                for sx in 0..GRID {
+                    let at = point(
+                        (x as f32 + (sx as f32 + 0.5) / GRID as f32) / scale,
+                        (y as f32 + (sy as f32 + 0.5) / GRID as f32) / scale,
+                    );
+                    hits += usize::from(inside(at));
+                }
+            }
+            coverage.push(hits as f32 / (GRID * GRID) as f32);
+        }
+    }
+    coverage
+}
+
+/// Fills `path` black on white at `scale` and checks it against the exact
+/// coverage of the shape `inside` describes: every pixel the outline
+/// passes through is a shade between, as it is on the CPU, and none is far
+/// from what the CPU draws there.
+#[track_caller]
+fn assert_fill_is_anti_aliased(
+    gpu: &mut Gpu,
+    scale: f32,
+    path: Path,
+    rule: FillRule,
+    inside: &dyn Fn(Point) -> bool,
+) {
+    let pixels = gpu.render(
+        scale,
+        &[Primitive::Path {
+            path,
+            fill: Some(Fill {
+                rule,
+                ..Color::rgb(0, 0, 0).into()
+            }),
+            stroke: None,
+        }],
+        true,
+    );
+    let exact = exact_coverage(scale, inside);
+    let linear = |value: u8| {
+        let value = f32::from(value) / 255.0;
+        if value <= 0.04045 {
+            value / 12.92
+        } else {
+            ((value + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let (mut edge, mut shaded, mut total) = (0, 0, 0.0);
+    for (at, exact) in exact.iter().enumerate() {
+        let drawn = 1.0 - linear(pixels[at * 4]);
+        let off = (drawn - exact).abs();
+        // Where edges cross, their fringes overlap; measured up to 0.57.
+        assert!(
+            off < 0.65,
+            "{rule:?} at {scale}x: pixel ({}, {}) covered {drawn:.2}, exactly {exact:.2}",
+            at % SIDE,
+            at / SIDE
+        );
+        if (0.1..=0.9).contains(exact) {
+            edge += 1;
+            total += off;
+            shaded += usize::from((0.03..=0.97).contains(&drawn));
+        }
+    }
+    assert!(edge > 0, "the shape has no outline in view");
+    let mean = total / edge as f32;
+    assert!(
+        shaded * 100 >= edge * 95,
+        "{rule:?} at {scale}x: {shaded} of {edge} outline pixels are shaded"
+    );
+    // A flattened curve runs a little inside the curve, so a circle's
+    // outline pixels are drawn a shade lighter than exactly; measured on
+    // Direct3D 12: at most 0.11 on a circle, 0.04 on straight edges.
+    assert!(
+        mean < 0.15,
+        "{rule:?} at {scale}x: mean difference {mean:.3}"
+    );
+}
+
+/// The fill of a circle, a rounded rectangle and a pentagram whose edges
+/// cross, by either rule, shades the pixels along its outline as the CPU
+/// renderer does, whatever the adapter's multisampling.
+#[test]
+#[ignore = "requires a graphics adapter"]
+fn filled_paths_are_anti_aliased_like_the_cpu_draws_them() {
+    // How far along the tangent a cubic's handles reach to draw a quarter circle.
+    const HANDLE: f32 = 0.552_284_8;
+    let mut gpu = Gpu::new();
+    for scale in [1.0, 1.5] {
+        let (cx, cy, r) = (40.0, 40.0, 30.3);
+        let mut circle = Path::new();
+        circle.move_to(point(cx + r, cy));
+        for quarter in 0..4 {
+            let angle = |turns: f32| std::f32::consts::FRAC_PI_2 * turns;
+            let (from, to) = (angle(quarter as f32), angle(quarter as f32 + 1.0));
+            let on = |angle: f32| point(cx + r * angle.cos(), cy + r * angle.sin());
+            let (a, b) = (on(from), on(to));
+            circle.cubic_to(
+                point(a.x - HANDLE * r * from.sin(), a.y + HANDLE * r * from.cos()),
+                point(b.x + HANDLE * r * to.sin(), b.y - HANDLE * r * to.cos()),
+                b,
+            );
+        }
+        circle.close();
+        assert_fill_is_anti_aliased(&mut gpu, scale, circle, FillRule::NonZero, &|at| {
+            (at.x - cx).hypot(at.y - cy) < r
+        });
+
+        // A rectangle 8.3 units from each side, its corners rounded 12.
+        let (low, high, radius) = (8.3, 75.7, 12.0);
+        let mut rounded = Path::new();
+        rounded
+            .move_to(point(low + radius, low))
+            .line_to(point(high - radius, low))
+            .cubic_to(
+                point(high - radius * (1.0 - HANDLE), low),
+                point(high, low + radius * (1.0 - HANDLE)),
+                point(high, low + radius),
+            )
+            .line_to(point(high, high - radius))
+            .cubic_to(
+                point(high, high - radius * (1.0 - HANDLE)),
+                point(high - radius * (1.0 - HANDLE), high),
+                point(high - radius, high),
+            )
+            .line_to(point(low + radius, high))
+            .cubic_to(
+                point(low + radius * (1.0 - HANDLE), high),
+                point(low, high - radius * (1.0 - HANDLE)),
+                point(low, high - radius),
+            )
+            .line_to(point(low, low + radius))
+            .cubic_to(
+                point(low, low + radius * (1.0 - HANDLE)),
+                point(low + radius * (1.0 - HANDLE), low),
+                point(low + radius, low),
+            )
+            .close();
+        assert_fill_is_anti_aliased(&mut gpu, scale, rounded, FillRule::NonZero, &|at| {
+            let dx = (low + radius - at.x).max(at.x - (high - radius)).max(0.0);
+            let dy = (low + radius - at.y).max(at.y - (high - radius)).max(0.0);
+            (low..high).contains(&at.x) && (low..high).contains(&at.y) && dx.hypot(dy) < radius
+        });
+
+        let tips: Vec<Point> = (0..5)
+            .map(|index| {
+                let angle = std::f32::consts::PI * 0.8 * index as f32;
+                point(42.0 + 36.0 * angle.sin(), 44.0 - 36.0 * angle.cos())
+            })
+            .collect();
+        let star = polygon(&tips.iter().map(|at| (at.x, at.y)).collect::<Vec<_>>());
+        let winding = |at: Point| {
+            let mut winding = 0;
+            for (index, a) in tips.iter().enumerate() {
+                let b = tips[(index + 1) % tips.len()];
+                let side = (b.x - a.x) * (at.y - a.y) - (at.x - a.x) * (b.y - a.y);
+                if a.y <= at.y && b.y > at.y && side > 0.0 {
+                    winding += 1;
+                } else if a.y > at.y && b.y <= at.y && side < 0.0 {
+                    winding -= 1;
+                }
+            }
+            winding
+        };
+        assert_fill_is_anti_aliased(&mut gpu, scale, star.clone(), FillRule::NonZero, &|at| {
+            winding(at) != 0
+        });
+        assert_fill_is_anti_aliased(&mut gpu, scale, star, FillRule::EvenOdd, &|at| {
+            winding(at) % 2 != 0
+        });
+    }
+}

@@ -658,7 +658,17 @@ fn clicking_a_disclosure_sends_select_and_expand() {
         ]
     );
     assert!(harness.query_label("▾  Folder").is_some());
-    assert!(harness.query_label("   Child").is_some());
+    // The child is shown: its row and the label the row draws.
+    let child = |node: &glassmere_core::NodeSnapshot| node.semantics.label == "Child";
+    assert_eq!(
+        harness
+            .context()
+            .snapshots()
+            .iter()
+            .filter(|n| child(n))
+            .count(),
+        2
+    );
 }
 
 #[test]
