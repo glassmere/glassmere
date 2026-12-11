@@ -479,8 +479,8 @@ fn a_scene_that_shrank_does_not_keep_the_room_of_the_big_one() {
 }
 
 /// A label over a node that is scaled about its middle, so that it is drawn
-/// past its own box, or not scaled at all. The node has a transition, which is
-/// what makes a transformed node the scene is damaged whole for.
+/// past its own box, or not scaled at all. The node has a transition, so it
+/// is drawn through the animation path.
 fn scaled(ui: &mut Ui<'_>, label: &str, scale: f32) {
     ui.label("above");
     ui.keyed("moved", |ui| {
@@ -496,7 +496,7 @@ fn scaled(ui: &mut Ui<'_>, label: &str, scale: f32) {
 }
 
 #[test]
-fn a_transformed_node_painted_again_damages_the_whole_scene() {
+fn a_transformed_node_painted_again_damages_where_it_is_drawn_and_not_the_scene() {
     let whole = Rect {
         x: 0.0,
         y: 0.0,
@@ -509,14 +509,25 @@ fn a_transformed_node_painted_again_damages_the_whole_scene() {
         context.damage_regions().to_vec()
     };
     painted(&mut context, "one", 1.1);
-    // Only the label of a scaled node changes, and the scaled pixels land
-    // anywhere, so the scene is damaged whole, as big as the last one was.
-    assert_eq!(painted(&mut context, "two", 1.1), [whole]);
-    // A node that is not scaled damages its own place.
-    let mut plain = Context::new();
-    painted(&mut plain, "one", 1.0);
-    let own = painted(&mut plain, "two", 1.0);
-    assert!(own.iter().all(|rect| *rect != whole), "{own:?}");
+    // Only the label of a scaled node changes: the scaled box is damaged,
+    // past the node's own box, and the rest of the scene is not.
+    let bounds = context
+        .node(context.find(&["moved"]).unwrap())
+        .unwrap()
+        .bounds;
+    let drawn = Rect {
+        x: bounds.x - bounds.width * 0.05,
+        y: bounds.y - bounds.height * 0.05,
+        width: bounds.width * 1.1,
+        height: bounds.height * 1.1,
+    }
+    .intersect(whole);
+    let damage = painted(&mut context, "two", 1.1);
+    assert!(
+        damage.iter().any(|rect| rect.intersect(drawn) == drawn),
+        "{damage:?} misses {drawn:?}"
+    );
+    assert!(damage.iter().all(|rect| *rect != whole), "{damage:?}");
 }
 
 /// A custom widget that draws a rectangle with NaN in it, under a label.

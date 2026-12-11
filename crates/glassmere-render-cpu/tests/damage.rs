@@ -961,6 +961,229 @@ fn selecting_label_text_repaints_the_label_and_not_the_window() {
     assert!(redrawn < area / 4, "repainted {redrawn} of {area}");
 }
 
+/// The box the transformed node in `transformed_view` is drawn in.
+const CANVAS: Rect = Rect {
+    x: 8.0,
+    y: 8.0,
+    width: 240.0,
+    height: 200.0,
+};
+
+/// A photo-like box with `transform` in a canvas that clips it, as the
+/// gestures example draws one, holding a label that says `note`. Without a
+/// transform there is no box.
+fn transformed_view(ui: &mut Ui<'_>, transform: Option<glassmere_core::Transform>, note: &str) {
+    ui.keyed("page", |ui| {
+        ui.column(Style::default().padding(CANVAS.x), |ui| {
+            ui.keyed("canvas", |ui| {
+                let canvas = Style {
+                    width: Length::Px(CANVAS.width),
+                    height: Length::Px(CANVAS.height),
+                    background: Some(Color::rgb(30, 40, 60)),
+                    align_items: glassmere_core::Align::Center,
+                    justify_content: glassmere_core::Justify::Center,
+                    ..Style::default()
+                };
+                ui.column(canvas, |ui| {
+                    let Some(transform) = transform else {
+                        return;
+                    };
+                    let photo = Style {
+                        width: Length::Px(80.0),
+                        height: Length::Px(50.0),
+                        radius: 6.0,
+                        background: Some(Color::rgb(230, 140, 90)),
+                        transform,
+                        ..Style::default()
+                    };
+                    ui.keyed("photo", |ui| {
+                        ui.column(photo, |ui| ui.keyed("note", |ui| ui.label(note)));
+                    });
+                });
+            });
+            ui.keyed("rest", |ui| ui.label("The rest of the page"));
+        });
+    });
+}
+
+/// A transformed node is drawn where its transform puts it, not in its box:
+/// zooming, panning and turning it repaints where it was drawn and where it
+/// is drawn now, cut to the canvas that clips it, and so does a change inside
+/// it and its transform going away.
+#[test]
+fn a_transformed_node_repaints_where_it_was_drawn_and_where_it_is() {
+    use glassmere_core::Transform;
+
+    let mut context = Context::new();
+    let mut incremental = CpuRenderer::with_text_system(fonts());
+    let mut whole = CpuRenderer::with_text_system(fonts());
+    let physical = [SIZE.width as u32, SIZE.height as u32];
+    let mut frame =
+        |context: &mut Context, transform: Option<Transform>, note: &str, step: &str| {
+            context.run(SIZE, &mut MonospaceMeasurer, |ui| {
+                transformed_view(ui, transform, note);
+            });
+            let damage: Vec<_> = context.damage_regions().to_vec();
+            let scene = context.scene();
+            let partial = incremental
+                .render_damaged(physical, 1.0, scene, CLEAR, &damage)
+                .to_vec();
+            let full = whole.render(physical, 1.0, scene, CLEAR).to_vec();
+            assert_frames_match(&partial, &full, physical[0] as usize, step);
+            damage
+        };
+    let at = |zoom: f32, x: f32, y: f32, turn: f32| {
+        Some(Transform {
+            translate: (x, y),
+            scale: (zoom, zoom),
+            rotate: turn,
+        })
+    };
+    frame(
+        &mut context,
+        Some(Transform::IDENTITY),
+        "a",
+        "the first frame",
+    );
+    // A fast zoom in from 1.35, as a wheel's notches give it, then out.
+    let mut zoom = 1.35;
+    frame(&mut context, at(zoom, 0.0, 0.0, 0.0), "a", "zoom 1.35");
+    for notch in 0..15 {
+        zoom *= 1.15;
+        let damage = frame(
+            &mut context,
+            at(zoom, 0.0, 0.0, 0.0),
+            "a",
+            &format!("zooming in, notch {notch}"),
+        );
+        // Nothing past the canvas, which clips the photo, is repainted.
+        for rect in damage {
+            assert_eq!(rect.intersect(CANVAS), rect, "notch {notch}");
+        }
+    }
+    for notch in 0..20 {
+        zoom = (zoom / 1.3).max(0.3);
+        frame(
+            &mut context,
+            at(zoom, 0.0, 0.0, 0.0),
+            "a",
+            &format!("zooming out, notch {notch}"),
+        );
+    }
+    for step in 0..6 {
+        let offset = step as f32 * 17.0;
+        frame(
+            &mut context,
+            at(1.2, offset, -offset / 2.0, 0.0),
+            "a",
+            &format!("panning, step {step}"),
+        );
+    }
+    for step in 0..6 {
+        frame(
+            &mut context,
+            at(1.5, 20.0, 10.0, step as f32 * 25.0),
+            "a",
+            &format!("turning, step {step}"),
+        );
+    }
+    // What is inside the node changes while its transform does not.
+    frame(
+        &mut context,
+        at(1.5, 20.0, 10.0, 125.0),
+        "bbb",
+        "its label changing",
+    );
+    frame(
+        &mut context,
+        Some(Transform::IDENTITY),
+        "bbb",
+        "the transform going",
+    );
+    frame(
+        &mut context,
+        at(3.0, -30.0, 20.0, 10.0),
+        "bbb",
+        "zoomed again",
+    );
+    frame(&mut context, None, "bbb", "the node going");
+}
+
+/// A button that lifts and grows on hover, eased, as the Lift button of the
+/// animations example does: every frame of the lift and of the drop is
+/// painted from damage as in full, and none repaints the whole window.
+#[test]
+fn a_button_lifting_on_hover_repaints_where_it_is_drawn_and_not_the_window() {
+    use glassmere_core::{Paint, Transform};
+
+    let view = |ui: &mut Ui<'_>| {
+        ui.keyed("page", |ui| {
+            ui.column(Style::default().padding(12.0).gap(6.0), |ui| {
+                ui.keyed("title", |ui| ui.label("Lift"));
+                ui.keyed("lift", |ui| {
+                    ui.button(Button::new("Lift").style(
+                        Style::button().transition(Transition::new(160)).on_hover(
+                            Paint::transform(Transform {
+                                translate: (0.0, -3.0),
+                                scale: (1.06, 1.06),
+                                rotate: 0.0,
+                            }),
+                        ),
+                    ))
+                });
+                ui.keyed("rest", |ui| ui.label("The rest of the page"));
+            });
+        });
+    };
+    let mut context = Context::new();
+    let mut incremental = CpuRenderer::with_text_system(fonts());
+    let mut whole = CpuRenderer::with_text_system(fonts());
+    let physical = [SIZE.width as u32, SIZE.height as u32];
+    let area = u64::from(physical[0]) * u64::from(physical[1]);
+    let mut clock = 0;
+    let mut frame = |context: &mut Context, step: &str| {
+        clock += 16;
+        context.set_now(Duration::from_millis(clock));
+        context.run(SIZE, &mut MonospaceMeasurer, view);
+        let damage: Vec<_> = context.damage_regions().to_vec();
+        let scene = context.scene();
+        let partial = incremental
+            .render_damaged(physical, 1.0, scene, CLEAR, &damage)
+            .to_vec();
+        let full = whole.render(physical, 1.0, scene, CLEAR).to_vec();
+        assert_frames_match(&partial, &full, physical[0] as usize, step);
+        incremental.stats().redrawn
+    };
+    frame(&mut context, "the first frame");
+    let bounds = context
+        .node(context.find(&["page", "lift"]).unwrap())
+        .unwrap()
+        .bounds;
+    for (pointer, what) in [
+        (
+            Point {
+                x: bounds.x + bounds.width / 2.0,
+                y: bounds.y + bounds.height / 2.0,
+            },
+            "lifting",
+        ),
+        (Point { x: 300.0, y: 340.0 }, "dropping"),
+    ] {
+        context.event(Event::pointer_moved(pointer));
+        let mut frames = 0;
+        loop {
+            let redrawn = frame(&mut context, &format!("{what}, frame {frames}"));
+            assert!(redrawn < area / 4, "{what} repainted {redrawn} of {area}");
+            frames += 1;
+            if !context.animating() {
+                break;
+            }
+            assert!(frames < 30, "{what} never settled");
+        }
+        assert!(frames > 2, "{what} took several frames");
+    }
+}
+
 /// What a log view shows at `tick`: about `bytes` bytes of lines, the last of
 /// which no other tick has.
 fn log_tail(tick: usize, bytes: usize) -> String {

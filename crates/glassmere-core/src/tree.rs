@@ -231,6 +231,10 @@ struct PaintState {
     spare_chunks: crate::collections::FastMap<NodeId, Rc<PaintChunk>>,
     pending_damage: Vec<Rect>,
     damage: Vec<Rect>,
+    /// Where each node painted with a transform was drawn: its box moved by
+    /// the transform and cut by the clips around it, which its own clip says
+    /// nothing of. It is damaged when the node is painted again or removed.
+    transformed: crate::collections::FastMap<NodeId, Rect>,
     /// What the overlays painted straight into the last scene. They are not
     /// nodes, so nothing invalidates them: the frame one appears, moves or
     /// goes has to name its rectangle itself.
@@ -258,6 +262,7 @@ impl Default for PaintState {
             spare_chunks: HashMap::default(),
             pending_damage: Vec::new(),
             damage: Vec::new(),
+            transformed: HashMap::default(),
             painted_overlays: Vec::new(),
             geometry_dirty: false,
             hidden_changed: false,
