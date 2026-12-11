@@ -643,8 +643,12 @@ fn grid_header<Msg: 'static>(
                                     ..Style::button()
                                 }
                                 .width(Length::Px(width - SIZER))
-                                .height(Length::Px(parts.row_height));
-                                ui.button_at("$sort", label, descriptor.sortable, sort);
+                                .height(Length::Px(parts.row_height))
+                                // Tab passes a header that does nothing.
+                                .focusable(descriptor.sortable);
+                                // A column that does not sort still moves,
+                                // resizes and has its menu: it is not greyed.
+                                ui.button_at("$sort", label, true, sort);
                                 if descriptor.sortable {
                                     let next = if direction == Some(SortDirection::Ascending) {
                                         SortDirection::Descending

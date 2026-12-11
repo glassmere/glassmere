@@ -144,17 +144,17 @@ fn one_batch_runs_the_view_at_most_once() {
 }
 
 #[test]
-fn leaving_a_number_field_commits_its_draft_before_the_next_click_steps() {
+fn a_stepper_click_steps_from_the_draft_and_leaves_the_field_focused() {
     let mut harness = harness();
-    harness.focus(harness.by_label("Width"));
+    let field = harness.by_label("Width");
+    harness.focus(field);
     harness.type_text("12.5");
-    // The click moves focus away, which commits 12.5 as 15; the stepper then adds 5.
+    // The field keeps the keyboard, so the stepper parses the draft as Up
+    // does: one commit of the stepped number.
     let stats = harness.click(find_keyed(&harness, "$more"));
-    assert_eq!(stats.messages, 2);
-    assert_eq!(
-        harness.state().messages,
-        [Msg::Width(15.0), Msg::Width(20.0)]
-    );
+    assert_eq!(stats.messages, 1);
+    assert_eq!(harness.state().messages, [Msg::Width(20.0)]);
+    assert_eq!(harness.context().focused(), Some(field));
 }
 
 #[test]

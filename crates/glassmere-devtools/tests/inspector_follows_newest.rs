@@ -38,7 +38,10 @@ fn settle(shown: &mut Shown) {
 }
 
 fn scroll_to_the_start(shown: &mut Shown, list: &str) {
-    let list = shown.context.find(&["inspector", list]).unwrap();
+    let list = shown
+        .context
+        .find(&["inspector", "tabs", "$panel", list])
+        .unwrap();
     let bounds = shown.context.node(list).unwrap().bounds;
     shown.context.event(Event::pointer_moved(Point {
         x: bounds.x + 20.0,
@@ -51,7 +54,13 @@ fn scroll_to_the_start(shown: &mut Shown, list: &str) {
 fn shows(shown: &Shown, list: &str, number: u64) -> bool {
     shown
         .context
-        .find(&["inspector", list, &format!("item-{number}")])
+        .find(&[
+            "inspector",
+            "tabs",
+            "$panel",
+            list,
+            &format!("item-{number}"),
+        ])
         .is_some()
 }
 

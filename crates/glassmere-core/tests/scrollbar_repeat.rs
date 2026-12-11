@@ -138,3 +138,39 @@ fn dragging_the_thumb_does_not_repeat() {
     at(&mut driven, 5000);
     assert_eq!(offsets(&driven), dragged);
 }
+
+#[test]
+fn a_thumb_over_long_content_stays_long_enough_to_take_and_drags_end_to_end() {
+    // 200 px of 100 000: in proportion the thumb would be under a pixel.
+    let mut driven = Driven::new(ROOT, (), |_: &(), ui| {
+        ui.keyed("view", |ui| {
+            ui.scroll(sized(300.0, 200.0), |ui| {
+                ui.label(Label::new("").style(sized(280.0, 100_000.0)));
+            });
+        });
+    });
+    at(&mut driven, 0);
+    // 30 px down the track is still on the thumb: a press takes it.
+    press(&mut driven, Point { x: 297.0, y: 30.0 });
+    assert_eq!(offsets(&driven).1, 0.0, "taken, not paged");
+    assert_eq!(driven.context.next_wake(), None);
+    // Half way along the room the thumb has is half way down the content.
+    let id = driven.context.find(&["view"]).unwrap();
+    let maximum = driven.context.node(id).unwrap().scroll.unwrap().maximum;
+    let room = 196.0 - 32.0;
+    driven.context.event(Event::pointer_moved(Point {
+        x: 297.0,
+        y: 30.0 + room / 2.0,
+    }));
+    driven.frame();
+    assert!((offsets(&driven).1 - maximum / 2.0).abs() < 1.0);
+    driven
+        .context
+        .event(Event::pointer_moved(Point { x: 297.0, y: 400.0 }));
+    driven.frame();
+    assert_eq!(
+        offsets(&driven).1,
+        maximum,
+        "the end of the track is the end"
+    );
+}

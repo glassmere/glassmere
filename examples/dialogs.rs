@@ -106,12 +106,19 @@ impl App for Dialogs {
             .width(Length::Percent(1.0));
         let page = Style::default()
             .width(Length::Percent(1.0))
+            .height(Length::Percent(1.0))
             .padding(28.0)
             .gap(16.0);
-        ui.column(page, |ui| {
+        // A scroll view, so that a window smaller than the page can reach all of it.
+        ui.scroll(page, |ui| {
             ui.label(
-                Label::new("Dialogs and focus")
-                    .style(Style::default().font_size(28.0).font_weight(700)),
+                Label::new("Dialogs and focus").style(
+                    Style::default()
+                        .font_size(28.0)
+                        .font_weight(700)
+                        .width(Length::Percent(1.0))
+                        .wrap(TextWrap::Word),
+                ),
             );
             ui.label(
                 Label::new(
@@ -121,15 +128,22 @@ impl App for Dialogs {
                 )
                 .style(muted.clone()),
             );
-            ui.row(Style::default().gap(8.0), |ui| {
+            ui.row(wrapping(), |ui| {
                 ui.button(Button::new("Delete file…").on_click(Msg::Confirm(true)));
                 ui.button(Button::new("Preferences (non-modal)").on_click(Msg::Preferences(true)));
                 ui.button(Button::new("Native modal window…").on_click(Msg::OpenNative));
             });
-            ui.label(format!(
-                "Deleted {}  ·  dismissed {}  ·  native results {}  ·  name \"{}\"",
-                self.deleted, self.dismissed, self.native_results, self.name
-            ));
+            ui.label(
+                Label::new(format!(
+                    "Deleted {}  ·  dismissed {}  ·  native results {}  ·  name \"{}\"",
+                    self.deleted, self.dismissed, self.native_results, self.name
+                ))
+                .style(
+                    Style::default()
+                        .width(Length::Percent(1.0))
+                        .wrap(TextWrap::Word),
+                ),
+            );
 
             focus_scopes(ui);
             ui.label(
@@ -238,20 +252,31 @@ impl Dialogs {
     }
 }
 
+/// A row of buttons that starts a new line when the window is too narrow for one.
+fn wrapping() -> Style {
+    Style::default()
+        .width(Length::Percent(1.0))
+        .gap(8.0)
+        .wrap_items(true)
+}
+
 fn focus_scopes(ui: &mut Ui<'_, Msg>) {
-    let heading = Style::default().font_weight(700);
+    let heading = Style::default()
+        .font_weight(700)
+        .width(Length::Percent(1.0))
+        .wrap(TextWrap::Word);
     let arrows = FocusScope {
         arrows: true,
         ..FocusScope::default()
     };
     ui.label(Label::new("Arrow-key toolbar  ·  focus_scope(arrows: true)").style(heading.clone()));
     ui.focus_scope(arrows, Style::default(), |ui| {
-        ui.row(Style::default().gap(8.0), |ui| {
+        ui.row(wrapping(), |ui| {
             for tool in ["Cut", "Copy", "Paste", "Find"] {
                 ui.keyed(tool.to_lowercase(), |ui| ui.button(tool));
             }
         });
-        ui.row(Style::default().gap(8.0), |ui| {
+        ui.row(wrapping(), |ui| {
             for tool in ["Undo", "Redo", "Format"] {
                 ui.keyed(tool.to_lowercase(), |ui| ui.button(tool));
             }
@@ -262,7 +287,7 @@ fn focus_scopes(ui: &mut Ui<'_, Msg>) {
             .style(heading),
     );
     ui.focus_scope(FocusScope::default(), Style::default(), |ui| {
-        ui.row(Style::default().gap(8.0), |ui| {
+        ui.row(wrapping(), |ui| {
             for choice in ["Alpha", "Beta", "Gamma"] {
                 ui.keyed(choice.to_lowercase(), |ui| ui.button(choice));
             }
@@ -271,13 +296,16 @@ fn focus_scopes(ui: &mut Ui<'_, Msg>) {
     ui.button("A button after the scopes");
 }
 
+/// The window the example opens in.
+const SIZE: Size = Size::new(900.0, 720.0);
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let smoke = std::env::args().any(|arg| arg == "--smoke");
     let open = std::env::args().any(|arg| arg == "--open");
     run(
         AppOptions {
             title: "Glassmere / Dialogs and focus".into(),
-            size: Size::new(900.0, 720.0),
+            size: SIZE,
             frame_limit: smoke.then_some(4),
             ..AppOptions::default()
         },
@@ -298,4 +326,43 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("DIALOGS_SMOKE_OK");
     }
     Ok(())
+}
+
+#[cfg(test)]
+#[path = "support/small_window.rs"]
+mod small_window;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::small_window::{SMALL, assert_page_reachable, page_scroll};
+    use glassmere_testing::Harness;
+
+    fn dialogs(size: Size) -> Harness<Dialogs> {
+        Harness::app(
+            size,
+            Dialogs {
+                smoke: false,
+                confirm: false,
+                nested: false,
+                preferences: false,
+                deleted: 0,
+                dismissed: 0,
+                name: "Untitled".into(),
+                autosave: true,
+                native: None,
+                native_results: 0,
+            },
+        )
+    }
+
+    #[test]
+    fn the_default_window_shows_the_whole_page() {
+        assert_eq!(page_scroll(&dialogs(SIZE)).maximum, 0.0);
+    }
+
+    #[test]
+    fn a_small_window_scrolls_to_the_focus_scopes() {
+        assert_page_reachable(&mut dialogs(SMALL), SMALL);
+    }
 }

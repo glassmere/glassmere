@@ -66,8 +66,11 @@ mod editor_text;
 mod ellipsis;
 mod events;
 mod field_input;
+#[cfg(test)]
+pub(crate) use appearance::row_hover;
 #[doc(hidden)]
 pub use field_input::FieldState;
+pub(crate) use scrollbar_input::MIN_THUMB;
 mod focus_input;
 mod focus_state;
 mod handlers;

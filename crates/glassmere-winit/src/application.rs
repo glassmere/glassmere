@@ -43,6 +43,9 @@ pub(crate) struct Application {
     /// The system's title bar was turned off because the view placed one of
     /// its own.
     frameless: bool,
+    /// The client size a Wayland window kept when its frame went off, until
+    /// the compositor answers that with another size.
+    frame_kept: Option<winit::dpi::LogicalSize<u32>>,
     pub(crate) state: Option<WindowState>,
     /// Wakes the event loop from any thread. A graphics device that is lost
     /// uses it to ask every window for a frame.
@@ -154,6 +157,7 @@ impl Application {
             declared_menu: None,
             menu_attempted: false,
             frameless: false,
+            frame_kept: None,
             state: Some(state),
             wake: wake.clone(),
             modifiers: ModifiersState::empty(),

@@ -33,11 +33,17 @@ pub struct Shown {
     pub host: Host,
     pub context: Context,
     driver: AppDriver<InspectorMsg>,
+    viewport: Size,
 }
 
 impl Shown {
-    pub fn new(inspector: Inspector, mut model: InspectorModel) -> Self {
-        model.viewport = VIEWPORT;
+    pub fn new(inspector: Inspector, model: InspectorModel) -> Self {
+        Self::sized(inspector, model, VIEWPORT)
+    }
+
+    /// The inspector in a window of `viewport`.
+    pub fn sized(inspector: Inspector, mut model: InspectorModel, viewport: Size) -> Self {
+        model.viewport = viewport;
         Self {
             host: Host {
                 inspector,
@@ -46,6 +52,7 @@ impl Shown {
             },
             context: Context::new(),
             driver: AppDriver::new(|| true),
+            viewport,
         }
     }
 
@@ -56,7 +63,7 @@ impl Shown {
         self.driver.frame(
             &mut self.host,
             &mut self.context,
-            VIEWPORT,
+            self.viewport,
             &mut MonospaceMeasurer,
         );
         std::mem::take(&mut self.host.response)

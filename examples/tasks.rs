@@ -9,8 +9,8 @@
     reason = "a send fails only when the receiver is gone, and the sender has nothing left to do then"
 )]
 use glassmere::{
-    App, AppOptions, Button, Color, Effects, FontFamily, Label, Length, Size, Style, TextWrap, Ui,
-    run,
+    App, AppOptions, Button, Color, Effects, FontFamily, Label, Length, Size, Style, TextInput,
+    TextWrap, Ui, run,
 };
 use std::time::Duration;
 
@@ -45,6 +45,8 @@ struct Search {
     hits: Vec<String>,
     scanned: u32,
     running: bool,
+    /// Whether Stop ended the search before it was done.
+    stopped: bool,
     /// The last progress line `--smoke` printed.
     reported: String,
 }
@@ -64,6 +66,7 @@ impl Search {
         self.searched = self.query.clone();
         self.hits.clear();
         self.scanned = 0;
+        self.stopped = false;
         self.running = !self.searched.is_empty();
         if !self.running {
             effects.cancel(SEARCH);
@@ -101,9 +104,10 @@ impl Search {
     fn progress(&self) -> String {
         if self.searched.is_empty() {
             "Nothing to search for".to_owned()
-        } else if self.running {
+        } else if self.running || self.stopped {
             format!(
-                "Searching · {}% · {}",
+                "{} · {}% · {}",
+                if self.running { "Searching" } else { "Stopped" },
                 self.scanned * 100 / RECORDS,
                 hits(self.hits.len())
             )
@@ -148,6 +152,7 @@ impl App for Search {
             Msg::Stop => {
                 effects.cancel(SEARCH);
                 self.running = false;
+                self.stopped = true;
             }
             Msg::Found(Found::Scanned(index)) => {
                 self.scanned = index;
@@ -168,9 +173,11 @@ impl App for Search {
             padding: 24.0,
             gap: 14.0,
             width: Length::Percent(1.0),
+            height: Length::Percent(1.0),
             ..Style::default()
         };
-        ui.column(page, |ui| {
+        // A scroll view, so that a window shorter than the page can reach its end.
+        ui.scroll(page, |ui| {
             ui.label(Label::new("Background work").style(Style {
                 font_size: Some(28.0),
                 font_weight: Some(700),
@@ -187,14 +194,33 @@ impl App for Search {
                     ..Style::default()
                 }),
             );
-            ui.row(Style::default().gap(12.0), |ui| {
-                ui.text_input("Search", &self.query, Msg::Query);
-                ui.button(
-                    Button::new("Stop")
-                        .enabled(self.running)
-                        .on_click(Msg::Stop),
-                );
-            });
+            ui.row(
+                Style::default().width(Length::Percent(1.0)).gap(12.0),
+                |ui| {
+                    // The default field, which gives way in a narrow window and
+                    // leaves Stop its place.
+                    let field = Style {
+                        width: Length::Px(280.0),
+                        min_width: Length::Px(120.0),
+                        height: Length::Px(44.0),
+                        padding: 10.0,
+                        shrink: 1.0,
+                        ..Style::button()
+                    };
+                    ui.text_input(
+                        TextInput::new("Search")
+                            .placeholder("Type to search")
+                            .style(field),
+                        &self.query,
+                        Msg::Query,
+                    );
+                    ui.button(
+                        Button::new("Stop")
+                            .enabled(self.running)
+                            .on_click(Msg::Stop),
+                    );
+                },
+            );
             ui.label(Label::new(self.progress()).style(Style {
                 foreground: Some(Color::rgb(103, 232, 206)),
                 ..Style::default()
@@ -239,8 +265,94 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             hits: Vec::new(),
             scanned: 0,
             running: false,
+            stopped: false,
             reported: String::new(),
         },
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+#[path = "tests/reachable/mod.rs"]
+mod reachable;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glassmere_testing::Harness;
+
+    fn tasks(size: Size) -> Harness<Search> {
+        let mut harness = Harness::app(
+            size,
+            Search {
+                smoke: false,
+                query: String::new(),
+                searched: String::new(),
+                hits: Vec::new(),
+                scanned: 0,
+                running: false,
+                stopped: false,
+                reported: String::new(),
+            },
+        );
+        harness.run();
+        harness
+    }
+
+    #[test]
+    fn the_default_window_shows_the_whole_page() {
+        let harness = tasks(Size::new(720.0, 620.0));
+        assert_eq!(reachable::scroll(harness.context()).maximum, 0.0);
+        assert_eq!(
+            reachable::out_of_reach(harness.context()),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn a_tiny_window_keeps_the_search_field_the_stop_button_and_the_list_in_reach() {
+        let mut harness = tasks(Size::new(320.0, 240.0));
+        assert_eq!(
+            reachable::out_of_reach(harness.context()),
+            Vec::<String>::new()
+        );
+        // The field gives way, so that Stop is in the window and not past it.
+        let stop = harness.bounds(harness.by_label("Stop"));
+        assert!(
+            stop.x + stop.width <= 320.0,
+            "Stop ends at {}",
+            stop.x + stop.width
+        );
+        assert_eq!(
+            Some(reachable::scroll(harness.context()).maximum_x),
+            Some(0.0)
+        );
+        reachable::scroll_to_end(&mut harness);
+        let list = harness
+            .context()
+            .snapshots()
+            .into_iter()
+            .rfind(|node| node.scroll.is_some())
+            .expect("the hit list scrolls");
+        assert!(list.bounds.y + list.bounds.height <= 240.0);
+    }
+
+    #[test]
+    fn the_search_field_says_what_it_is_for() {
+        let harness = tasks(Size::new(720.0, 620.0));
+        assert!(harness.snapshot_scene().contains("Type to search"));
+    }
+
+    #[test]
+    fn stopping_a_search_says_so() {
+        let mut harness = tasks(Size::new(720.0, 620.0));
+        let search = harness.app_mut();
+        search.searched = "0042".into();
+        search.running = true;
+        search.scanned = 50_000;
+        harness.run();
+        harness.by_label("Searching · 25% · 0 hits");
+        harness.send(Msg::Stop);
+        harness.by_label("Stopped · 25% · 0 hits");
+    }
 }

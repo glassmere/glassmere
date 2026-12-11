@@ -36,6 +36,7 @@ workspace = true
 [[example]]
 name = "animations"
 path = "animations.rs"
+test = true
 
 [[example]]
 name = "application"
@@ -44,6 +45,7 @@ path = "application.rs"
 [[example]]
 name = "bindings"
 path = "bindings.rs"
+test = true
 
 [[example]]
 name = "bound"
@@ -56,6 +58,7 @@ path = "controls.rs"
 [[example]]
 name = "counter"
 path = "counter.rs"
+test = true
 
 [[example]]
 name = "dashboard"
@@ -65,10 +68,12 @@ test = true
 [[example]]
 name = "dates"
 path = "dates.rs"
+test = true
 
 [[example]]
 name = "dialogs"
 path = "dialogs.rs"
+test = true
 
 [[example]]
 name = "docking"
@@ -81,10 +86,12 @@ path = "editor.rs"
 [[example]]
 name = "gestures"
 path = "gestures.rs"
+test = true
 
 [[example]]
 name = "grid"
 path = "grid.rs"
+test = true
 
 [[example]]
 name = "ide"
@@ -94,10 +101,12 @@ test = true
 [[example]]
 name = "images"
 path = "images.rs"
+test = true
 
 [[example]]
 name = "layout"
 path = "layout.rs"
+test = true
 
 [[example]]
 name = "localization"
@@ -112,6 +121,7 @@ test = true
 [[example]]
 name = "markup"
 path = "markup.rs"
+test = true
 
 [[example]]
 name = "memo"
@@ -136,10 +146,12 @@ test = true
 [[example]]
 name = "properties"
 path = "properties.rs"
+test = true
 
 [[example]]
 name = "reactive"
 path = "reactive.rs"
+test = true
 
 [[example]]
 name = "richtext"
@@ -154,6 +166,7 @@ test = true
 [[example]]
 name = "tasks"
 path = "tasks.rs"
+test = true
 
 [[example]]
 name = "theming"
@@ -172,3 +185,4 @@ path = "windows.rs"
 [[example]]
 name = "workbench"
 path = "workbench.rs"
+test = true
