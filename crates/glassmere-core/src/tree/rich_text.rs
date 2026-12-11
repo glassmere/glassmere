@@ -125,7 +125,9 @@ impl Context {
             y: content.y,
         };
         for (run, range) in ranges(runs) {
-            let fill = run.background.or(run.code.then_some(theme.track));
+            let fill = run
+                .background
+                .or(run.code.then(|| theme.text_fill(theme.window)));
             if let Some(color) = fill {
                 for rect in line_boxes(&state.geometry, range) {
                     scene.primitives.push(Primitive::Quad {
