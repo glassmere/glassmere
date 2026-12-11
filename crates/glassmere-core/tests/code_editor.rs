@@ -1183,3 +1183,97 @@ fn shift_down() -> Event {
         },
     }
 }
+
+/// German texts for the find bar, longer than the English ones.
+struct German;
+
+impl glassmere_core::Messages for German {
+    fn locale(&self) -> &str {
+        "de"
+    }
+
+    fn text(&self, key: &str, _: &[(&str, glassmere_core::MessageArg)]) -> Option<String> {
+        let text = match key {
+            "glassmere-find" => "Suchen",
+            "glassmere-find-previous" => "Vorheriger",
+            "glassmere-find-next" => "Nächster",
+            "glassmere-find-match-case" => "Groß-/Kleinschreibung",
+            "glassmere-find-whole-word" => "Ganzes Wort",
+            "glassmere-find-regex" => "Regulärer Ausdruck",
+            "glassmere-find-total" => "12 Ergebnisse",
+            "glassmere-replace" => "Ersetzen",
+            "glassmere-replace-all" => "Alle ersetzen",
+            _ => return None,
+        };
+        Some(text.into())
+    }
+}
+
+#[test]
+fn the_find_bar_wraps_to_fit_a_narrow_editor_in_any_language_and_direction() {
+    let document = TextDocument::from_text("ab ab ab");
+    let mut find = FindState::default();
+    find.open = true;
+    find.replace = true;
+    find.query = "ab".into();
+    find.refresh(&document);
+    for german in [false, true] {
+        for direction in [
+            glassmere_core::Direction::Ltr,
+            glassmere_core::Direction::Rtl,
+        ] {
+            for width in [1100.0, 700.0, 480.0, 320.0] {
+                let mut context = Context::new();
+                context.set_direction(direction);
+                if german {
+                    context.set_messages(Some(Box::new(German)));
+                }
+                for _ in 0..2 {
+                    context.run(Size::new(1200.0, 600.0), &mut MonospaceMeasurer, |ui| {
+                        ui.keyed("editor", |ui| {
+                            ui.code_editor(
+                                &document,
+                                CodeEditorOptions {
+                                    label: "Source".into(),
+                                    style: Style::default()
+                                        .width(Length::Px(width))
+                                        .height(Length::Px(400.0)),
+                                    find: Some(&find),
+                                    ..CodeEditorOptions::default()
+                                },
+                                |_| (),
+                            );
+                        });
+                    });
+                }
+                let editor = support::bounds(&context, &["editor"]);
+                let case = format!("{width} px, {direction:?}, German {german}");
+                let mut nodes = vec![context.find(&["editor", "$find"]).unwrap()];
+                let mut controls = 0;
+                while let Some(id) = nodes.pop() {
+                    let node = context.node(id).unwrap();
+                    let b = node.bounds;
+                    assert!(
+                        b.x >= editor.x - 0.5
+                            && b.y >= editor.y - 0.5
+                            && b.x + b.width <= editor.x + editor.width + 0.5
+                            && b.y + b.height <= editor.y + editor.height + 0.5,
+                        "{case}: {:?} at {b:?} is outside the editor at {editor:?}",
+                        node.semantics.label,
+                    );
+                    controls += 1;
+                    nodes.extend(node.children);
+                }
+                assert!(controls >= 12, "{case}: only {controls} nodes in the bar");
+                // The text is still below the bar, with room for two lines.
+                let area = support::bounds(&context, &["editor", "$area"]);
+                let bar = support::bounds(&context, &["editor", "$find"]);
+                assert!(
+                    area.y >= bar.y + bar.height,
+                    "{case}: the text overlaps the bar"
+                );
+                assert!(area.height >= 2.0 * 20.0, "{case}: the text has {area:?}");
+            }
+        }
+    }
+}
