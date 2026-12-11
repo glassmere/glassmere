@@ -1,10 +1,10 @@
 mod support;
 
 use glassmere_core::{
-    Action, Context, Dirty, Event, Key, Length, Modifiers, MonospaceMeasurer, Store, Style,
+    Action, Context, Dirty, Event, Key, Length, Modifiers, MonospaceMeasurer, Role, Store, Style,
 };
 use glassmere_devtools::{ExportStatus, Inspector, InspectorModel, InspectorMsg, Recorder, Tab};
-use glassmere_scene::Size;
+use glassmere_scene::{Primitive, Size, TextMeasurer, TextStyle};
 use std::time::Duration;
 use support::Shown;
 
@@ -371,4 +371,150 @@ fn the_details_panel_lists_the_style_that_places_and_paints_a_box() {
         assert!(also.contains(wanted), "{wanted} is not in {also}");
     }
     assert!(!also.contains("hidden"), "a default is left out: {also}");
+}
+
+const LONG_LABEL: &str =
+    "A subtotal, its tax and the total are derived from the three values below, so press F12";
+
+/// What the inspector's labels draw, in the order drawn.
+fn drawn(context: &Context) -> Vec<String> {
+    context
+        .scene()
+        .primitives
+        .iter()
+        .filter_map(|primitive| match primitive {
+            Primitive::Text { text, .. } | Primitive::StyledText { text, .. } => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn one_line() -> f32 {
+    MonospaceMeasurer
+        .measure_styled("x", &TextStyle::default(), None)
+        .height
+}
+
+#[test]
+fn a_tree_row_wider_than_the_list_ends_with_an_ellipsis_and_has_all_of_it_in_a_tooltip() {
+    let mut context = Context::new();
+    context.run(TARGET, &mut MonospaceMeasurer, |ui| {
+        ui.keyed("a_page_with_a_rather_long_key", |ui| ui.label(LONG_LABEL));
+    });
+    let model = InspectorModel::capture(&context, "Target", TARGET, &Recorder::new(1));
+    let mut shown = Shown::new(Inspector::showing(Tab::Tree), model);
+    shown.frame();
+    let host = &shown.context;
+    let row = host
+        .snapshots()
+        .into_iter()
+        .find(|node| {
+            node.semantics.role == Role::Label && node.semantics.label.contains("A subtotal")
+        })
+        .expect("a row for the label");
+    let text = drawn(host)
+        .into_iter()
+        .find(|text| text.contains("a_page_with_a_rather"))
+        .expect("the row is drawn");
+    assert!(text.ends_with('\u{2026}'), "{text}");
+    assert_eq!(
+        row.description.as_deref(),
+        Some(row.semantics.label.as_str())
+    );
+    // The markers that the cut took off the row are in the tooltip.
+    assert!(
+        row.semantics.label.ends_with('\u{25ae}'),
+        "{}",
+        row.semantics.label
+    );
+}
+
+#[test]
+fn an_event_row_wider_than_the_list_ends_with_an_ellipsis_and_has_all_of_it_in_a_tooltip() {
+    let mut recorder = Recorder::new(8);
+    recorder.event(
+        1,
+        format!("PointerMoved over {LONG_LABEL}, {LONG_LABEL}"),
+        true,
+    );
+    let model = InspectorModel::capture(&Context::new(), "Target", TARGET, &recorder);
+    let mut shown = Shown::new(Inspector::showing(Tab::Events), model);
+    shown.frame();
+    let host = &shown.context;
+    let row = host
+        .snapshots()
+        .into_iter()
+        .find(|node| {
+            node.semantics.role == Role::Label && node.semantics.label.contains("PointerMoved")
+        })
+        .expect("a row for the event");
+    let text = drawn(host)
+        .into_iter()
+        .find(|text| text.contains("PointerMoved"))
+        .expect("the row is drawn");
+    assert!(text.ends_with('\u{2026}'), "{text}");
+    assert_eq!(
+        row.description.as_deref(),
+        Some(row.semantics.label.as_str())
+    );
+}
+
+#[test]
+fn a_state_row_longer_than_the_window_wraps() {
+    let store = Store::new();
+    let first = store.signal("a_signal_with_a_rather_long_name_one", 1i32);
+    let second = store.signal("a_signal_with_a_rather_long_name_two", 2i32);
+    let third = store.signal("a_signal_with_a_rather_long_name_three", 3i32);
+    let reads = (first.clone(), second.clone(), third.clone());
+    let sum = store.memo("sum", move || reads.0.get() + reads.1.get() + reads.2.get());
+    let mut context = Context::new();
+    context.run(TARGET, &mut MonospaceMeasurer, |ui| {
+        ui.observe(&store);
+        ui.keyed("sum", |ui| ui.label(format!("{}", sum.get())));
+    });
+    let model = InspectorModel::capture(&context, "Target", TARGET, &recorderless());
+    let mut shown = Shown::new(Inspector::showing(Tab::State), model);
+    shown.frame();
+    let host = &shown.context;
+    let height = |index: usize| {
+        let id = host
+            .find(&["inspector", "state", &format!("state-{index}")])
+            .expect("a row for every value");
+        host.node(id).unwrap().bounds.height
+    };
+    assert!(height(3) > 1.5 * height(0), "{} {}", height(3), height(0));
+}
+
+#[test]
+fn the_frame_summary_wraps_and_the_export_path_is_cut_instead_of_running_out_of_the_window() {
+    let mut context = Context::new();
+    let mut recorder = Recorder::new(8);
+    declare(&mut context, &mut recorder, "Hello");
+    let mut model = InspectorModel::capture(&context, "Target", TARGET, &recorder);
+    model.export = Some(ExportStatus::Written(
+        "C:/Users/someone/AppData/Local/Temp/glassmere/exports/inspector-frames-2026-12-11/\
+         a-folder-for-this-run/frames-after-the-first-minute-of-the-session.csv"
+            .into(),
+    ));
+    let mut shown = Shown::new(Inspector::showing(Tab::Frames), model);
+    shown.frame();
+    let host = &shown.context;
+    let summary = host.find(&["inspector", "summary"]).expect("the summary");
+    let bounds = host.node(summary).unwrap().bounds;
+    assert!(bounds.height > 1.5 * one_line(), "one line: {bounds:?}");
+    assert!(
+        bounds.x + bounds.width <= support::VIEWPORT.width,
+        "{bounds:?}"
+    );
+    let path = host.find(&["inspector", "path"]).expect("the export path");
+    let bounds = host.node(path).unwrap().bounds;
+    assert!(
+        bounds.x + bounds.width <= support::VIEWPORT.width,
+        "{bounds:?}"
+    );
+    assert!(
+        drawn(host)
+            .iter()
+            .any(|text| text.starts_with("Written to") && text.ends_with('\u{2026}'))
+    );
 }

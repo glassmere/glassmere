@@ -89,6 +89,7 @@ impl Context {
                 apply(&states.disabled);
             }
         }
+        opacity *= self.picked_up_opacity(id);
         crate::animation::Shown {
             background,
             foreground,

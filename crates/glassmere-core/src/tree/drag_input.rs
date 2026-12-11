@@ -3,18 +3,85 @@
 //! payload on release. Also what a host calls to hand a drag to the
 //! operating system or carry it between windows.
 
+use super::paint::stroke_inside;
 use super::*;
 use crate::{DragPayload, DropKind, drag::DragState};
 use alloc::boxed::Box;
 
+/// How wide the outline of the drop target a drag would land on is.
+const DROP_OUTLINE: f32 = 2.0;
+/// The room between that outline and the focus ring of the same node, which
+/// is drawn inside it.
+const DROP_OUTLINE_GAP: f32 = 1.0;
+/// How much of its own a drag source that has been picked up still shows.
+const PICKED_UP_OPACITY: f32 = 0.6;
+
 impl Context {
+    /// Whether a drag in progress marks `id` as where it would land: the drop
+    /// target under the pointer, or the focused one that takes what is dragged.
+    pub(super) fn drop_marked(&self, id: NodeId) -> bool {
+        self.pointer.drag.as_ref().is_some_and(|drag| {
+            drag.active
+                && (drag.over == Some(id)
+                    || (self.focus.current == Some(id)
+                        && self.nodes.get(&id).is_some_and(|node| {
+                            matches!(node.control, Control::DropTarget { accepts, .. } if accepts == drag.payload.kind())
+                        })))
+        })
+    }
+
+    /// The outline of a node that a drag marks, along its corners, on the
+    /// outermost edge of the node: the focus ring is drawn inside it.
+    pub(super) fn paint_drop_outline(
+        &self,
+        id: NodeId,
+        bounds: Rect,
+        radius: f32,
+        scene: &mut Scene,
+    ) {
+        if self.drop_marked(id) {
+            let accent = self.config.theme.accent;
+            stroke_inside(bounds, radius, DROP_OUTLINE, accent, 0.0, scene);
+        }
+    }
+
+    /// How far in from the edge the focus ring of `id` is drawn: clear of the
+    /// outline that a drag puts there.
+    pub(super) fn drop_ring_inset(&self, id: NodeId) -> f32 {
+        if self.drop_marked(id) {
+            DROP_OUTLINE + DROP_OUTLINE_GAP
+        } else {
+            0.0
+        }
+    }
+
+    /// How much of its own a drag source shows: it is dimmed from the moment
+    /// it is picked up, with the pointer or the keyboard, to the drop or the
+    /// cancel. A drag adopted from another window has no source here.
+    pub(super) fn picked_up_opacity(&self, id: NodeId) -> f32 {
+        let picked_up = self
+            .pointer
+            .drag
+            .as_ref()
+            .is_some_and(|drag| drag.active && drag.source == id)
+            && self
+                .nodes
+                .get(&id)
+                .is_some_and(|node| node.kind == Kind::DragSource);
+        if picked_up { PICKED_UP_OPACITY } else { 1.0 }
+    }
+
     pub(super) fn cancel_drag(&mut self) -> bool {
         let Some(drag) = self.pointer.drag.take() else {
             return false;
         };
-        self.invalidate_paint(drag.source);
-        if let Some(over) = drag.over {
-            self.invalidate_paint(over);
+        // The focused drop target was marked, and is not the one under the
+        // pointer.
+        for id in [Some(drag.source), drag.over, self.focus.current]
+            .into_iter()
+            .flatten()
+        {
+            self.invalidate_paint(id);
         }
         self.pending |= Dirty::ACCESSIBILITY;
         true
@@ -146,6 +213,9 @@ impl Context {
             over: None,
         }));
         self.invalidate_paint(target);
+        if let Some(focused) = self.focus.current {
+            self.invalidate_paint(focused);
+        }
         self.pending |= Dirty::ACCESSIBILITY;
         true
     }
@@ -206,7 +276,10 @@ impl Context {
                 self.pointer.position = Some(*point);
                 self.pointer.captured = None;
                 self.input.keyboard_pressed = None;
-                for id in [Some(source), old, target].into_iter().flatten() {
+                for id in [Some(source), old, target, self.focus.current]
+                    .into_iter()
+                    .flatten()
+                {
                     self.invalidate_paint(id);
                 }
                 self.pending |= Dirty::ACCESSIBILITY;
