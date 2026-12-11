@@ -1,6 +1,8 @@
 //! Dates: a calendar and date pickers over a range of days, with the names of
-//! months and weekdays following the language. Run it with `--features icu`
-//! and the dates follow the language as well, and with `--rtl` to mirror it.
+//! months and weekdays following the language. It starts in English; run it
+//! with `--features icu` and the dates follow the language as well, and with
+//! `--rtl` to mirror it. A typed return date that cannot be picked stays in
+//! its field, outlined, until focus leaves it.
 use glassmere::UiWidgets;
 use glassmere::fluent::FluentMessages;
 use glassmere::{
@@ -82,6 +84,13 @@ fn field() -> Style {
 
 impl App for Dates {
     type Message = Msg;
+
+    // Without a locale the messages are the framework's English and dates are
+    // written as `2026-09-21`; starting in English makes the first frame
+    // read as the English button does.
+    fn init(&mut self, effects: &mut Effects<'_, Msg>) {
+        set_locale(effects, "en");
+    }
 
     fn update(&mut self, message: Msg, effects: &mut Effects<'_, Msg>) {
         match message {
@@ -248,6 +257,7 @@ mod small_window;
 mod tests {
     use super::*;
     use crate::small_window::{SMALL, assert_page_reachable, page_scroll};
+    use glassmere::Key;
     use glassmere_testing::Harness;
 
     fn dates(size: Size) -> Harness<Dates> {
@@ -260,6 +270,49 @@ mod tests {
                 leaves: None,
             },
         )
+    }
+
+    fn departure(harness: &Harness<Dates>) -> String {
+        let id = harness.by_label("Departure date");
+        harness
+            .context()
+            .node(id)
+            .and_then(|node| node.value)
+            .unwrap()
+    }
+
+    #[test]
+    fn it_starts_in_english_so_choosing_english_changes_nothing() {
+        let mut harness = dates(SIZE);
+        let at_start = departure(&harness);
+        // The long form of the English locale with `icu`, `2026-09-21` without.
+        let english = if cfg!(feature = "icu") {
+            "September 21, 2026"
+        } else {
+            "2026-09-21"
+        };
+        assert!(at_start.contains(english), "{at_start}");
+        let button = harness.by_label("English");
+        harness.click(button);
+        assert_eq!(departure(&harness), at_start);
+    }
+
+    #[test]
+    fn a_return_date_before_the_departure_stays_flagged_until_focus_leaves() {
+        let mut harness = dates(SIZE);
+        let field = harness.by_label("Return date");
+        harness.focus(field);
+        // Before the departure, which is the 21st.
+        harness.type_text("2026-09-10");
+        harness.press(Key::Enter);
+        let node = harness.context().node(field).unwrap();
+        assert!(node.invalid);
+        assert_eq!(node.value.as_deref(), Some("2026-09-10"));
+        assert_eq!(harness.state().back, None);
+        harness.press(Key::Tab);
+        let node = harness.context().node(field).unwrap();
+        assert!(!node.invalid);
+        assert_eq!(node.value.as_deref(), Some(""));
     }
 
     #[test]

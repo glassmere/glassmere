@@ -85,6 +85,15 @@ struct Order {
     day: u32,
 }
 
+/// `1 order`, `12,000 orders`: the noun agrees with the number.
+fn orders_text(count: usize) -> String {
+    format!(
+        "{} order{}",
+        grouped(count as u64),
+        if count == 1 { "" } else { "s" }
+    )
+}
+
 /// A number with a comma between the thousands.
 fn grouped(number: u64) -> String {
     let digits = number.to_string();
@@ -289,7 +298,7 @@ impl GridModel for Orders {
         let count = self.rows.len();
         vec![vec![
             "Total".into(),
-            format!("{} orders", grouped(count as u64)),
+            orders_text(count),
             String::new(),
             String::new(),
             String::new(),
@@ -1036,6 +1045,13 @@ mod tests {
 
     fn dashboard_in(size: Size, worker: bool) -> Harness<Dashboard> {
         Harness::app(size, Dashboard::new(worker))
+    }
+
+    #[test]
+    fn the_orders_total_agrees_its_noun_with_the_count() {
+        assert_eq!(orders_text(0), "0 orders");
+        assert_eq!(orders_text(1), "1 order");
+        assert_eq!(orders_text(12_000), "12,000 orders");
     }
 
     fn event(seq: u64, level: Level) -> Event {

@@ -394,7 +394,8 @@ impl App for ShaderDemo {
                         });
                         ui.label(Label::new(format!("t = {time:.2} s")));
                         let status = if draws > 0 {
-                            format!("GPU renderer: the shader has drawn {draws} times.")
+                            let times = if draws == 1 { "time" } else { "times" };
+                            format!("GPU renderer: the shader has drawn {draws} {times}.")
                         } else {
                             String::from(
                                 "The shader has not drawn. Either the GPU renderer is not in \

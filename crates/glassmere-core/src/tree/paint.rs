@@ -253,7 +253,8 @@ impl Context {
         self.paint_strip_edges(id, &mut scene);
         self.paint_selected_row_bar(id, node, &mut scene);
         // A form field's control is outlined while its value is invalid,
-        // and the focus ring takes its place while it shows.
+        // and the focus ring, drawn in the same colour, takes its place
+        // while it shows.
         if !self.ring_shown(id)
             && node
                 .field
@@ -365,6 +366,11 @@ impl Context {
             self.paint_rich_text(id, scene, foreground);
         } else if node.kind == Kind::Image {
             self.paint_image(id, scene, foreground, radius, frame);
+        } else if matches!(
+            node.control,
+            Control::MinimizeButton | Control::MaximizeButton | Control::CloseButton
+        ) {
+            crate::window::caption::paint(&node.text, node.bounds, foreground, scene);
         } else if !node.text.is_empty() {
             self.paint_selection(id, node, scene);
             self.paint_text(node, foreground, text.take(), scene);
@@ -482,8 +488,9 @@ impl Context {
     }
 
     /// The node's focus ring: a stroke along its rounded edge, inside its
-    /// box and inside its border, over whatever the node shows. `fill` is
-    /// the background it shows.
+    /// box and inside its border, over whatever the node shows, in the
+    /// danger colour while the node's value is invalid. `fill` is the
+    /// background it shows.
     fn paint_focus_ring(
         &self,
         id: NodeId,
@@ -493,7 +500,15 @@ impl Context {
         scene: &mut Scene,
     ) {
         let ring = node.style.focus_ring.unwrap_or(FocusRing::new(2.0));
-        let color = ring.color.unwrap_or(self.config.theme.focus);
+        let invalid = node
+            .field
+            .as_ref()
+            .is_some_and(|field| field.error.is_some());
+        let color = ring.color.unwrap_or(if invalid {
+            self.config.theme.danger
+        } else {
+            self.config.theme.focus
+        });
         if let Some(around) = self.ring_around(node) {
             // Out of the node's own clip for the ring, and back into it.
             scene.primitives.push(Primitive::PopClip);

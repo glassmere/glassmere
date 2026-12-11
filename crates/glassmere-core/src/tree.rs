@@ -451,6 +451,8 @@ struct TouchState {
     /// When and where the last tap ended, for telling a double tap.
     last_tap: Option<(Duration, Point)>,
     fling: Option<touch_input::Fling>,
+    /// The primary button is down in a gesture area that the mouse pans.
+    mouse_pan: Option<touch_input::MousePan>,
 }
 
 /// What the host has been given and what it has said back, apart from files

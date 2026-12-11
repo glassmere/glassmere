@@ -22,7 +22,7 @@ use glassmere_core::{
 use glassmere_core::{
     CodeEditorOptions, ComboBox, Date, DockLayout, DockNode, DockOptions, DockPanel, FindState,
     FormField, HighlightSpan, Highlighter, NumberOptions, PropertyGridOptions, PropertyGridState,
-    RichDocument, RichEditorOptions, TextDocument, TextInput, Time,
+    RichDocument, RichEditorOptions, TextDocument, TextEdit, TextInput, Time,
 };
 use glassmere_render_cpu::CpuRenderer;
 use glassmere_scene::{Color, Image, Point, Primitive, Rect, Size};
@@ -320,6 +320,17 @@ impl App for Gallery {
             }),
             "drag" => ui.column(page, drag_panels),
             "find" => ui.column(page, find_bar),
+            "caption" => ui.column(page, |ui| {
+                // A bar of the page's own colour, whole pixels from the edge, so
+                // that the glyphs start on a whole pixel.
+                let bar = Style::default()
+                    .width(Length::Percent(1.0))
+                    .background(ui.theme().surface);
+                ui.title_bar(bar, |ui| {
+                    ui.label(Label::new("Title bar").style(Style::default().grow(1.0)));
+                    ui.window_buttons(|_| Msg::Ignored);
+                });
+            }),
             "highlights" | "highlights-current" => ui.column(page, |ui| {
                 highlights(ui, self.page == "highlights-current");
             }),
@@ -435,6 +446,10 @@ impl Rig {
 
     fn pixels(&mut self) -> Vec<u8> {
         self.settle();
+        self.render()
+    }
+
+    fn render(&self) -> Vec<u8> {
         CpuRenderer::with_text_system(fonts())
             .render(
                 [SIZE.width as u32, SIZE.height as u32],
@@ -846,6 +861,147 @@ fn scroll_areas_and_dialogs_look_as_they_did() {
     }
 }
 
+/// Where the 10 by 10 glyph of the caption button labelled `label` is drawn,
+/// and the colour behind it.
+fn caption_glyph(rig: &Rig, pixels: &[u8], label: &str) -> (f32, f32, Color) {
+    let button = rig.bounds(Role::Button, label);
+    (
+        button.x + (button.width - 10.0) / 2.0,
+        button.y + (button.height - 10.0) / 2.0,
+        colour_at(pixels, button.x + 2.0, button.y + 2.0),
+    )
+}
+
+/// Whether the pixel `dx`, `dy` from the glyph's corner is `ink` and not the
+/// ground, whole.
+fn inked(
+    pixels: &[u8],
+    (x, y, ground): (f32, f32, Color),
+    (dx, dy): (f32, f32),
+    ink: Color,
+) -> bool {
+    is(pixels, x + dx, y + dy, ink) && !is(pixels, x + dx, y + dy, ground)
+}
+
+/// Whether any ink is at the pixel, more or less: it differs from the ground.
+fn marked(pixels: &[u8], (x, y, ground): (f32, f32, Color), (dx, dy): (f32, f32)) -> bool {
+    !alike(colour_at(pixels, x + dx, y + dy), ground)
+}
+
+/// A snapshot tolerates more pixels than three small glyphs have, so what is
+/// drawn is also checked pixel by pixel: the minimize line is one whole pixel
+/// row, the square a one pixel outline with an empty inside, the restore
+/// glyph two overlapping outlines, and the cross has its diagonals and
+/// corners.
+#[test]
+fn the_caption_buttons_look_as_they_did() {
+    for (name, theme) in [("dark", Theme::dark()), ("light", Theme::light())] {
+        let ink = theme.text;
+        let mut rig = Rig::new("caption", theme);
+        let pixels = rig.pixels();
+        snapshot(&format!("gallery-caption-{name}"), &pixels);
+        let minimize = caption_glyph(&rig, &pixels, "Minimize");
+        for dx in [0.0, 5.0, 9.0] {
+            assert!(
+                inked(&pixels, minimize, (dx, 5.0), ink),
+                "{name}: line at {dx}"
+            );
+            assert!(!marked(&pixels, minimize, (dx, 4.0)), "{name}: above {dx}");
+            assert!(!marked(&pixels, minimize, (dx, 6.0)), "{name}: below {dx}");
+        }
+        assert!(
+            !marked(&pixels, minimize, (-1.0, 5.0)),
+            "{name}: left of it"
+        );
+        assert!(
+            !marked(&pixels, minimize, (10.0, 5.0)),
+            "{name}: right of it"
+        );
+        let maximize = caption_glyph(&rig, &pixels, "Maximize");
+        for at in [(0.0, 5.0), (9.0, 5.0), (5.0, 0.0), (5.0, 9.0)] {
+            assert!(
+                inked(&pixels, maximize, at, ink),
+                "{name}: square edge {at:?}"
+            );
+        }
+        for at in [(1.0, 5.0), (5.0, 5.0), (8.0, 5.0), (5.0, 1.0), (5.0, 8.0)] {
+            assert!(
+                !marked(&pixels, maximize, at),
+                "{name}: inside the square {at:?}"
+            );
+        }
+        let cross = caption_glyph(&rig, &pixels, "Close");
+        for at in [
+            (2.0, 2.0),
+            (7.0, 2.0),
+            (2.0, 7.0),
+            (7.0, 7.0),
+            (4.0, 4.0),
+            (5.0, 5.0),
+        ] {
+            assert!(marked(&pixels, cross, at), "{name}: cross diagonal {at:?}");
+        }
+        for at in [(5.0, 1.0), (1.0, 5.0), (8.0, 5.0), (5.0, 8.0)] {
+            assert!(!marked(&pixels, cross, at), "{name}: cross gap {at:?}");
+        }
+
+        // Maximized, the middle button is the restore glyph; the pointer on
+        // the close button turns it white on red.
+        rig.context.set_window_info(glassmere_core::WindowInfo {
+            maximized: true,
+            focused: true,
+        });
+        rig.frame();
+        let close = rig.bounds(Role::Button, "Close");
+        rig.event(Event::pointer_moved(Point {
+            x: close.x + close.width / 2.0,
+            y: close.y + close.height / 2.0,
+        }));
+        // Not settled: past the tooltip delay Linux shows one over a caption
+        // button, where Windows shows its own, outside the scene.
+        rig.now += Duration::from_millis(200);
+        rig.frame();
+        let pixels = rig.render();
+        snapshot(&format!("gallery-caption-restore-{name}"), &pixels);
+        let restore = caption_glyph(&rig, &pixels, "Restore");
+        // The front square at the bottom left, the back one's top and right
+        // edges behind it, and the gap between them.
+        for at in [
+            (0.0, 5.0),
+            (4.0, 2.0),
+            (4.0, 9.0),
+            (7.0, 5.0),
+            (4.0, 0.0),
+            (9.0, 4.0),
+        ] {
+            assert!(
+                inked(&pixels, restore, at, ink),
+                "{name}: restore edge {at:?}"
+            );
+        }
+        for at in [(4.0, 5.0), (9.0, 8.0), (1.0, 0.0)] {
+            assert!(!marked(&pixels, restore, at), "{name}: restore gap {at:?}");
+        }
+        let cross = caption_glyph(&rig, &pixels, "Close");
+        assert!(
+            is(
+                &pixels,
+                cross.0 + 5.0,
+                cross.1 - 8.0,
+                Color::rgb(196, 43, 28)
+            ),
+            "{name}: red"
+        );
+        for at in [(2.0, 2.0), (7.0, 7.0)] {
+            assert!(marked(&pixels, cross, at), "{name}: hovered cross {at:?}");
+            assert!(
+                colour_at(&pixels, cross.0 + at.0, cross.1 + at.1).0 > 200,
+                "{name}: white on the red {at:?}"
+            );
+        }
+    }
+}
+
 /// A field as wide as a column of the fields page.
 fn field() -> Style {
     Style {
@@ -985,6 +1141,43 @@ fn fields_look_as_they_did() {
         rig.event(Event::pointer_down());
         rig.event(Event::pointer_up());
         snapshot(&format!("gallery-fields-focus-{name}"), &rig.pixels());
+    }
+}
+
+/// A date typed that cannot be picked stays in its field, which has focus, and
+/// the ring that shows it is in the error colour.
+#[test]
+fn a_typed_date_that_cannot_be_picked_rings_its_field_in_the_error_colour() {
+    for (name, theme) in [("dark", Theme::dark()), ("light", Theme::light())] {
+        let mut rig = Rig::new("fields", theme);
+        let field = rig.at(Role::TextInput, "Typed date", 0.5);
+        rig.event(Event::pointer_moved(field));
+        rig.event(Event::pointer_down());
+        rig.event(Event::pointer_up());
+        rig.event(Event::Text(TextEdit::SelectAll));
+        rig.event(Event::Text(TextEdit::Insert("2026-02-30".into())));
+        rig.event(Event::KeyDown {
+            key: Key::Enter,
+            modifiers: Modifiers::default(),
+            repeat: false,
+        });
+        let node = rig
+            .context
+            .snapshots()
+            .into_iter()
+            .find(|node| node.semantics.label == "Typed date")
+            .unwrap();
+        assert!(node.invalid && node.focused);
+        assert_eq!(node.value.as_deref(), Some("2026-02-30"));
+        let pixels = rig.pixels();
+        let node = rig
+            .context
+            .snapshots()
+            .into_iter()
+            .find(|node| node.semantics.label == "Typed date")
+            .unwrap();
+        assert!(node.invalid && node.focused, "after settle");
+        snapshot(&format!("gallery-fields-refused-{name}"), &pixels);
     }
 }
 

@@ -10,7 +10,7 @@ data { count: 3, name: "Ada" }            // values to preview with
 
 column { padding: 24; gap: 12
     label.title "Hello, {name}"
-    label "Clicked {count} times"
+    label "Clicks: {count}"
     row { gap: 8
         button "Decrease" { on-click: decrease; enabled: count > 0 }
         button "Increase" { on-click: increase; background: #16695f }
