@@ -272,11 +272,7 @@ impl WidgetKind for Divider {
         hovered: bool,
         pressed: bool,
     ) -> Option<Color> {
-        Some(if hovered || pressed {
-            theme.accent
-        } else {
-            theme.track
-        })
+        Some(crate::widgets::splitter_fill(theme, hovered, pressed))
     }
 
     fn drag(&self, cx: &mut InputCx<'_>, position: Point) -> Option<bool> {

@@ -59,7 +59,7 @@ Three things that were on this list are no longer: `Style::align_content` shares
 
 ## Behaviour that differs
 
-- **Focus ring.** It shows after the keyboard and not after a click, as `:focus-visible` does, and always on a field you type in. It is a stroked outline inside the box that follows `radius`. One difference: Chromium keeps the ring on a slider that was already focused with the keyboard when you click it; glassmere hides it on the press.
+- **Focus ring.** It shows after the keyboard and not after a click, as `:focus-visible` does, and always on a field you type in. It is a stroked outline inside the box that follows `radius`, except on a scroll area, where it goes around the box when there is room, as an `outline` does, so that it never covers what is scrolled. One difference: Chromium keeps the ring on a slider that was already focused with the keyboard when you click it; glassmere hides it on the press.
 - **What takes focus.** A container that only lays things out does not, and a click on it, on empty space or on a spacer leaves focus where it was. A scroll area takes focus only when its content overflows, so that the arrow keys scroll the one you clicked. Chromium does not focus a scroller on a click. `Style::focusable(false)` keeps any widget out of the focus order while it still reacts to the pointer.
 - **Tab order.** Tab wraps from the last widget to the first. A browser leaves the page there, to its own chrome.
 - **A click.** A press that began on a widget and is released on it. Drag away and let go and nothing happens, as on the web. For a widget you paint yourself, `WidgetBuilder::on_click(message)` gives you that, with the keyboard activation, and a role such as `Checkbox` tells a screen reader what it is.
