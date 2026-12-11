@@ -3136,10 +3136,12 @@ glassmere-scene   fn Image::from_premultiplied(width: u32, height: u32, rgba: Ve
 glassmere-scene   fn Image::from_rgba8(width: u32, height: u32, mut rgba: Vec<u8>) -> Option<Self> #[must_use]
 glassmere-scene   fn Image::from_vector(vector: impl VectorImage + 'static) -> Self
 glassmere-scene   fn Image::id(&self) -> u64 #[must_use]
+glassmere-scene   fn Image::is_smooth(&self) -> bool #[must_use]
 glassmere-scene   fn Image::is_vector(&self) -> bool #[must_use]
 glassmere-scene   fn Image::loops(&self) -> Option<NonZeroU32> #[must_use]
 glassmere-scene   fn Image::pixels(&self) -> Option<(u32, u32, &[u8])> #[must_use]
 glassmere-scene   fn Image::size(&self) -> Size #[must_use]
+glassmere-scene   fn Image::smooth(mut self, smooth: bool) -> Self #[must_use]
 glassmere-scene   fn Image::vector(&self) -> Option<&dyn VectorImage> #[must_use]
 glassmere-scene   fn Path::arc_to(&mut self, radii: (f32, f32), rotation: f32, large: bool, sweep: bool, to: Point) -> &mut Self
 glassmere-scene   fn Path::bounds(&self) -> Rect #[must_use]

@@ -3,12 +3,12 @@
 //! What each tab shows is in the child modules.
 
 use crate::model::{InspectorModel, Tab};
-use glassmere_core::{Button, Label};
+use glassmere_core::Label;
 use glassmere_core::{FontFamily, GridMsg, ItemId, Length, ListState, NodeId, Style, TextWrap, Ui};
 use glassmere_scene::{Color, Primitive, Rect};
 use glassmere_widgets::UiWidgets;
 use std::collections::HashSet;
-use tabs::{diagnostics_tab, gpu_tab, scene_tab, state_tab};
+use tabs::{counted, diagnostics_tab, gpu_tab, scene_tab, state_tab};
 
 /// Requests the inspector makes of the inspected window.
 #[derive(Clone, Debug, Default)]
@@ -95,6 +95,39 @@ impl Default for Inspector {
 mod details;
 mod rows;
 mod tabs;
+
+/// The tabs in the order of the strip.
+const TABS: [Tab; 8] = [
+    Tab::Tree,
+    Tab::Accessibility,
+    Tab::Events,
+    Tab::Frames,
+    Tab::Gpu,
+    Tab::Scene,
+    Tab::State,
+    Tab::Diagnostics,
+];
+
+/// What the tab panel takes from the width of its content: its padding.
+const PANEL_WIDTH_INSET: f32 = 32.0;
+
+/// What it takes from the height of a list: its padding, and 18 px that the
+/// lists' own 132 px of chrome fell short by.
+const PANEL_HEIGHT_INSET: f32 = 50.0;
+
+/// The text of the strip's tab for `tab`.
+fn tab_label(tab: Tab, model: &InspectorModel) -> String {
+    match tab {
+        Tab::Tree => "Tree".to_owned(),
+        Tab::Accessibility => "Accessibility".to_owned(),
+        Tab::Events => "Events".to_owned(),
+        Tab::Frames => "Frames".to_owned(),
+        Tab::Gpu => "GPU".to_owned(),
+        Tab::Scene => format!("Scene ({})", model.layers.len()),
+        Tab::State => format!("State ({})", model.state.len()),
+        Tab::Diagnostics => format!("Diagnostics ({})", model.diagnostics.len()),
+    }
+}
 
 const MUTED: Color = Color::rgb(162, 180, 198);
 const ACCENT: Color = Color::rgb(103, 232, 206);
@@ -184,8 +217,8 @@ impl Inspector {
     /// Declares the inspector in a window whose message is [`InspectorMsg`].
     #[track_caller]
     pub fn view(&self, ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel) {
-        let list_height = (model.viewport.height - 132.0).max(120.0);
-        let width = (model.viewport.width - 36.0).max(300.0);
+        let list_height = (model.viewport.height - 132.0 - PANEL_HEIGHT_INSET).max(120.0);
+        let width = (model.viewport.width - 36.0 - PANEL_WIDTH_INSET).max(300.0);
         let mono = Style {
             font_size: Some(12.0),
             font_family: Some(FontFamily::Monospace),
@@ -203,11 +236,11 @@ impl Inspector {
         ui.keyed("inspector", |ui| {
             ui.column(page, |ui| {
                 let title = format!(
-                    "{}  ·  {:.0} × {:.0}  ·  {} nodes  ·  frame {}",
+                    "{}  ·  {:.0} × {:.0}  ·  {}  ·  frame {}",
                     model.title,
                     model.size.width,
                     model.size.height,
-                    model.nodes().len(),
+                    counted(model.nodes().len(), "node"),
                     model.frames.last().map_or(0, |frame| frame.stats.frame)
                 );
                 ui.keyed("title", |ui| {
@@ -229,60 +262,47 @@ impl Inspector {
                         }));
                     });
                 }
-                self.tab_strip(ui, model);
-                // Their own row: with eight tabs there is no width left for
-                // them beside the strip.
-                ui.keyed("overlays", |ui| {
-                    ui.row(Style::default().gap(12.0), |ui| {
-                        ui.keyed("damage", |ui| {
-                            ui.checkbox("Damage", self.show_damage, InspectorMsg::Damage)
-                        });
-                        ui.keyed("repaints", |ui| {
-                            ui.checkbox("Repaints", self.show_repaints, InspectorMsg::Repaints)
-                        });
-                    });
+                // The strip scrolls when the tabs do not fit the window.
+                let tabs = TABS.map(|tab| glassmere_core::Tab::new(tab_label(tab, model)));
+                let selected = TABS.iter().position(|tab| *tab == self.tab).unwrap_or(0);
+                ui.keyed("tabs", |ui| {
+                    ui.tabs(
+                        selected,
+                        &tabs,
+                        |index| InspectorMsg::Tab(TABS[index]),
+                        |ui, _| {
+                            ui.keyed("overlays", |ui| {
+                                ui.row(Style::default().gap(12.0), |ui| {
+                                    ui.keyed("damage", |ui| {
+                                        ui.checkbox(
+                                            "Damage",
+                                            self.show_damage,
+                                            InspectorMsg::Damage,
+                                        )
+                                    });
+                                    ui.keyed("repaints", |ui| {
+                                        ui.checkbox(
+                                            "Repaints",
+                                            self.show_repaints,
+                                            InspectorMsg::Repaints,
+                                        )
+                                    });
+                                });
+                            });
+                            match self.tab {
+                                Tab::Tree | Tab::Accessibility => {
+                                    self.nodes_tab(ui, model, width, list_height);
+                                }
+                                Tab::Events => self.events_tab(ui, model, &mono, list_height),
+                                Tab::Diagnostics => diagnostics_tab(ui, model, &mono, list_height),
+                                Tab::Gpu => gpu_tab(ui, model, &mono),
+                                Tab::Scene => scene_tab(ui, model, &mono),
+                                Tab::State => state_tab(ui, model, &mono),
+                                Tab::Frames => self.frames_tab(ui, model, &mono, list_height),
+                            }
+                        },
+                    );
                 });
-                match self.tab {
-                    Tab::Tree | Tab::Accessibility => {
-                        self.nodes_tab(ui, model, width, list_height);
-                    }
-                    Tab::Events => self.events_tab(ui, model, &mono, list_height),
-                    Tab::Diagnostics => diagnostics_tab(ui, model, &mono, list_height),
-                    Tab::Gpu => gpu_tab(ui, model, &mono),
-                    Tab::Scene => scene_tab(ui, model, &mono),
-                    Tab::State => state_tab(ui, model, &mono),
-                    Tab::Frames => self.frames_tab(ui, model, &mono, list_height),
-                }
-            });
-        });
-    }
-
-    fn tab_strip(&self, ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel) {
-        ui.keyed("tabs", |ui| {
-            ui.row(Style::default().gap(6.0), |ui| {
-                for (tab, label) in [
-                    (Tab::Tree, "Tree".to_owned()),
-                    (Tab::Accessibility, "Accessibility".to_owned()),
-                    (Tab::Events, "Events".to_owned()),
-                    (Tab::Frames, "Frames".to_owned()),
-                    (Tab::Gpu, "GPU".to_owned()),
-                    (Tab::Scene, format!("Scene ({})", model.layers.len())),
-                    (Tab::State, format!("State ({})", model.state.len())),
-                    (
-                        Tab::Diagnostics,
-                        format!("Diagnostics ({})", model.diagnostics.len()),
-                    ),
-                ] {
-                    let style = Style {
-                        background: (self.tab == tab).then_some(ui.theme().selection),
-                        ..Style::button()
-                    };
-                    let button = Button::new(label)
-                        .enabled(true)
-                        .style(style)
-                        .on_click(InspectorMsg::Tab(tab));
-                    ui.keyed(format!("{tab:?}"), |ui| ui.button(button));
-                }
             });
         });
     }

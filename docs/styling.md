@@ -47,7 +47,7 @@ A focused widget outlines itself with a ring: a stroke 2 px wide in the theme's 
 
 The ring follows how focus was given, as it does in a browser. A widget that takes no typed text shows it after the keyboard, Tab and the arrow keys, and not after a click or a touch; the next key that does something brings it back, and the next press hides it again. A field you type into always shows it, because it is where the text goes. A window shows it from the start, until the first press.
 
-`Style::focus_ring(FocusRing::new(3.0).color(color).inset(2.0))` sets the width, the colour and how far the ring sits inside the edge, for one widget; `Style::no_focus_ring()` draws none, for a widget that shows focus some other way. The ring stays inside the widget's box: an inset below 0 counts as 0. The colour of the default ring is the theme's `focus` token.
+`Style::focus_ring(FocusRing::new(3.0).color(color).inset(2.0))` sets the width, the colour and how far the ring sits inside the edge, for one widget; `Style::no_focus_ring()` draws none, for a widget that shows focus some other way. The ring stays inside the widget's box: an inset below 0 counts as 0. A scroll area is the exception, as what it scrolls reaches its edge: with no inset of its own, its ring goes around it where its parent has room for that, and inside it where not. The colour of the default ring is the theme's `focus` token.
 
 ### What takes focus
 
@@ -169,6 +169,8 @@ An animated GIF, WebP or APNG decodes to an animated image: `Image::frames` list
 
 There is no mipmap chain, but a photo drawn at half its natural size or less is box-filtered down in halving steps, so it does not alias; shrinking large photos first only saves that work, which runs while the frame is drawn, the first time the photo is drawn at that size. A vector image is rasterised at the size it is drawn, also while the frame is drawn, the first time each size is drawn.
 
+An image is drawn smoothly at other sizes, as a photo wants. `Image::smooth(false)` returns a handle that draws each of its pixels as a sharp block instead, for pixel art or a magnified display (the `embedded` example shows its simulated screen that way); it is neither filtered down nor blended when shrunk. A tint and rounded corners apply as before.
+
 ## Direction
 
 A window runs left to right or right to left according to `AppOptions::direction` (`DirectionChoice::Auto` follows the OS locale). `Style::direction` overrides it for a subtree: layout mirrors, text aligns to the end side, and directional internals follow. Physical values stay physical: `offset`, transforms, slide effects and floating dock rectangles mean the same pixels in both directions. `DockZone::Left` and `Right` do not: they are the first and second side of a split, so `DockLayout::move_panel` with `Left` puts the panel on the right in a right-to-left window. The drop indicators and previews of a dock drag, and the panel menu's "Dock left" and "Dock right", are on the sides of the screen they name in both directions: the drag and the menu send the zone that puts the panel there. The drag follows the direction of the dock, `Style::direction` included; the menu follows the window's. `Style::base_direction` forces the base direction of a text paragraph, in labels and in text fields, text areas, code editors and rich editors (every line or block takes it; a text field and a rich editor align to it, a text area and a code editor only order by it).
@@ -195,7 +197,7 @@ A window runs left to right or right to left according to `AppOptions::direction
 
 ## Overlong text
 
-A line of text that is wider than its box is cut at the edge. `Style::text_overflow(TextOverflow::Ellipsis)` (stylesheet `text-overflow: ellipsis`) ends it with `…` where the next character would not fit, the way a table cell or a file name is usually shown. It is for a label, a button and the like that do not wrap, so give the node a width (a fixed one, a percentage, or a column that stretches it). The text is cut between characters that belong together and measured the way the layout measures it, it follows the box when the window is resized, and the name a screen reader reads, and what a selection copies, is still all of it. Text that wraps is not affected.
+A label, a button, a tab, a menu item and the like that do not wrap end a line that is wider than their box with `…` where the next character would not fit, the way a table cell or a file name is usually shown (`Style::text_overflow`, stylesheet `text-overflow`, is `Ellipsis` by default). Such a node with no `width` or `max_width` of its own is no wider than the box it is in, so in a small window or a narrow pane it shows the `…` instead of running past the edge; where its text fits nothing changes. Give it a width (a fixed one, a percentage, or a column that stretches it) for a box of its own. The text is cut between characters that belong together and measured the way the layout measures it, it follows the box when the window is resized, and the name a screen reader reads, and what a selection copies, is still all of it. `TextOverflow::Clip` keeps the whole line, as wide as its text, cut at the edge of whatever clips it. Text that wraps is not affected.
 
 ## Shielding what is underneath
 

@@ -346,7 +346,11 @@ impl Renderer {
                 local: [x * rect.width, y * rect.height],
                 size: [rect.width, rect.height],
                 tint: tint.map_or([0.0, 0.0, 0.0, 1.0], Color::linear),
-                params: [*radius, f32::from(u8::from(tint.is_some()))],
+                params: [
+                    *radius,
+                    f32::from(u8::from(tint.is_some())),
+                    f32::from(u8::from(!image.is_smooth())),
+                ],
                 bounds: [u[2], v[2], u[3], v[3]],
             });
         }

@@ -2345,3 +2345,31 @@ fn square_quads_that_abut_leave_no_seam() {
         }
     }
 }
+
+#[test]
+fn an_image_drawn_without_smoothing_enlarges_into_blocks() {
+    // Red and blue over blue and red, 25 pixels a texel from 1.25, so
+    // that no pixel centre falls on a texel edge: texel 0 takes 0 to 25.
+    let texels = [[255, 0, 0, 255], [0, 0, 255, 255]];
+    let rgba: Vec<u8> = [0, 1, 1, 0].iter().flat_map(|at| texels[*at]).collect();
+    let image = Image::from_rgba8(2, 2, rgba).unwrap();
+    let draw = |image: Image| Primitive::Image {
+        rect: rect(1.25, 1.25, 50.0, 50.0),
+        image,
+        source: rect(0.0, 0.0, 2.0, 2.0),
+        tint: None,
+        radius: 0.0,
+    };
+    let mut renderer = renderer();
+    let smooth = render(&mut renderer, 1.0, vec![draw(image.clone())]);
+    let blocky = render(&mut renderer, 1.0, vec![draw(image.smooth(false))]);
+    // Smooth sampling blends where the texels meet; nearest does not.
+    let seam = pixel(&smooth, 26, 10);
+    assert!(seam[0] > 20 && seam[2] > 20, "{seam:?}");
+    for y in 2..=50 {
+        for x in 2..=50 {
+            let expected = texels[usize::from((x < 26) != (y < 26))];
+            assert_eq!(pixel(&blocky, x, y), expected, "at {x},{y}");
+        }
+    }
+}

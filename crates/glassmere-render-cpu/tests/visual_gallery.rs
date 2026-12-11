@@ -3,7 +3,7 @@
 //! with a border scrolled part way, an open drop-down list, a tooltip and a
 //! dialog, in the dark and the light theme, and a selected list row, tree row
 //! and tab, which also have the high-contrast themes, a right-to-left variant
-//! and a focused list. They catch a change to how a widget looks that no
+//! and a focused list, and a long grid with a row under the pointer. They catch a change to how a widget looks that no
 //! assertion about the scene names.
 //!
 //! Text is shaped with the bundled Fira Mono, so the pixels do not depend on
@@ -157,6 +157,28 @@ fn selection_grid(ui: &mut Ui<'_, Msg>) {
     ui.data_grid(&sheet, &state, rows_of(4, 300.0), |_| Msg::Ignored);
 }
 
+/// A grid of two thousand rows, wider than its view, sorted by its first
+/// column; the others do not sort.
+fn long_grid(ui: &mut Ui<'_, Msg>) {
+    let sheet = Sheet(
+        TreeModel::new(
+            (0..2000)
+                .map(|id| TreeItem::new(ItemId(id), format!("Item {id}")))
+                .collect(),
+        )
+        .unwrap(),
+        vec![
+            GridColumn::new("From", 140.0).sortable(true),
+            GridColumn::new("Subject", 140.0),
+            GridColumn::new("Size", 100.0),
+        ],
+    );
+    let mut state = GridState::default();
+    state.rows.select(Some(ItemId(1)));
+    state.sort = Some((0, SortDirection::Ascending));
+    ui.data_grid(&sheet, &state, rows_of(6, 300.0), |_| Msg::Ignored);
+}
+
 /// A round dot, drawn in the text colour.
 fn dot() -> Icon {
     let rgba = (0..16 * 16)
@@ -255,6 +277,7 @@ impl App for Gallery {
                 selection_tabs(ui);
             }),
             "editing" => ui.column(page, selection_grid),
+            "grid" => ui.column(page, long_grid),
             "controls" => ui.column(page, |ui| {
                 ui.slider("Volume", 30.0, 0.0..=100.0, 1.0, |_| Msg::Ignored);
                 ui.enabled(false, |ui| {
@@ -800,6 +823,19 @@ fn controls_look_as_they_did() {
             modifiers: Modifiers::default(),
             repeat: false,
         });
+    }
+}
+
+#[test]
+fn a_grid_shows_the_row_under_the_pointer_its_headers_and_its_thumbs() {
+    for (name, theme) in [("dark", Theme::dark()), ("light", Theme::light())] {
+        let mut rig = Rig::new("grid", theme);
+        let row = rig.selectable("Item 3", false);
+        rig.event(Event::pointer_moved(Point {
+            x: row.x + 40.0,
+            y: row.y + row.height / 2.0,
+        }));
+        snapshot(&format!("gallery-grid-{name}"), &rig.pixels());
     }
 }
 

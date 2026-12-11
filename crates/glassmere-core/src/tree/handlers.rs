@@ -695,14 +695,32 @@ impl Context {
         self.files.chosen_files.take()
     }
 
-    /// Focuses the focusable widget declared with this key, wherever it is.
+    /// Focuses the widget declared with this key, wherever it is: the widget
+    /// itself when it takes focus, or else what it holds. That is the text of
+    /// a code or rich editor or a text area, or the first widget inside that
+    /// Tab reaches. A focusable widget with the key wins over a container.
     pub(crate) fn focus_named(&mut self, key: &str) {
-        let target = self.nodes.iter().find_map(|(id, node)| {
-            (matches!(&node.key, WidgetKey::Named(name) if name == key)
-                && node.focusable()
-                && self.attached(*id))
-            .then_some(*id)
-        });
+        let named: Vec<NodeId> = self
+            .nodes
+            .iter()
+            .filter(|(id, node)| {
+                matches!(&node.key, WidgetKey::Named(name) if name == key) && self.attached(**id)
+            })
+            .map(|(id, _)| *id)
+            .collect();
+        let held = |id: &NodeId| {
+            let area = self.nodes[id]
+                .children_by_key
+                .get(&WidgetKey::named("$area"));
+            area.copied()
+                .filter(|area| self.nodes[area].focusable())
+                .or_else(|| self.tab_candidates(*id).first().copied())
+        };
+        let target = named
+            .iter()
+            .copied()
+            .find(|id| self.nodes[id].focusable())
+            .or_else(|| named.iter().find_map(held));
         if let Some(target) = target {
             self.focus_control(target);
             self.note_focus();

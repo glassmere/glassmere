@@ -31,7 +31,7 @@ Coordinates are logical; the renderer multiplies by the scale factor. Nothing in
 
 This is the part that takes a day to find. Surfaces are sRGB, and blending happens in **linear light**: half of red over blue is 188, not 128. A renderer that blends in sRGB space comes out visibly wrong wherever anything is translucent.
 
-Images are premultiplied in **sRGB** space: `Image::from_rgba8` multiplies the sRGB-encoded channels of straight pixels by alpha. Both renderers convert them to the sRGB encoding of their premultiplied *linear* colour before sampling; skipping that makes translucent images dark. An image drawn at under half its pixel size is first box-filtered down, in linear light, to the smallest halving that still covers the pixels it fills; that is once per image and size, so sampling never shrinks it by more than two.
+Images are premultiplied in **sRGB** space: `Image::from_rgba8` multiplies the sRGB-encoded channels of straight pixels by alpha. Both renderers convert them to the sRGB encoding of their premultiplied *linear* colour before sampling; skipping that makes translucent images dark. An image drawn at under half its pixel size is first box-filtered down, in linear light, to the smallest halving that still covers the pixels it fills; that is once per image and size, so sampling never shrinks it by more than two. An image made with `Image::smooth(false)` skips both: each pixel takes the texel its centre falls in, in every renderer, the embedded one included whatever its `image_filter`.
 
 The CPU renderer does it by hand through a twelve-bit gamma table, which round-trips exactly, and uses tiny-skia for the coverage of shapes and for resampling images and transformed layers, not for blending, because tiny-skia filters on sRGB-encoded values.
 
@@ -43,7 +43,7 @@ The way to be sure damage is complete is not to reason about it. `glassmere-rend
 
 ## Two renderers, held to each other
 
-`glassmere-render-cpu/tests/compare_gpu.rs` renders scenes with both renderers at scales of 1, 1.25 and 2 and asserts a bound on the mean difference and on the share of pixels that differ by more than 8, 32 and 96. The main scene holds quads, gradients, shadows, text, images, clips and a layer; paths and shrunken images have scenes of their own, and the scene has no rich text or custom primitive.
+`glassmere-render-cpu/tests/compare_gpu.rs` renders scenes with both renderers at scales of 1, 1.25 and 2 and asserts a bound on the mean difference and on the share of pixels that differ by more than 8, 32 and 96. The main scene holds quads, gradients, shadows, text, images, clips and a layer; paths, shrunken images and images drawn without smoothing have scenes of their own, and the scene has no rich text or custom primitive.
 
 A new renderer should be held to the same scene.
 

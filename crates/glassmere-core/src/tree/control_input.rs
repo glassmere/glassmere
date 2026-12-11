@@ -211,6 +211,8 @@ impl Context {
             if kind == Kind::Divider {
                 // A column sizer is dragged without taking focus.
                 self.pointer.captured = Some(id);
+                // Handled here, so the press repaints it here.
+                self.invalidate_paint(id);
                 return Some(true);
             }
             if matches!(kind, Kind::TextInput | Kind::Slider) || self.nodes[&id].read_only() {

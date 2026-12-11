@@ -67,6 +67,10 @@ name = "code_editor"
 required-features = ["std"]
 
 [[test]]
+name = "focus_request"
+required-features = ["std"]
+
+[[test]]
 name = "diagnostics"
 required-features = ["std"]
 

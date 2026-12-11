@@ -88,7 +88,10 @@ impl Simulator {
                 [r, g, b, 255]
             })
             .collect();
-        self.shown = Image::from_rgba8(WIDTH, HEIGHT, rgba).expect("a full frame");
+        // Magnified as the pixels they are, not blurred between them.
+        self.shown = Image::from_rgba8(WIDTH, HEIGHT, rgba)
+            .expect("a full frame")
+            .smooth(false);
         self.frames += 1;
     }
 }
@@ -234,6 +237,8 @@ mod tests {
         let size = Size::new(640.0, 480.0);
         let mut harness = Harness::app(size, Simulator::new());
         let (first, _) = shown(&harness).expect("the display");
+        // Magnified into sharp pixels, as the device shows them.
+        assert!(!first.is_smooth());
         click(&mut harness, size, 295.0, 84.0);
         assert_eq!(harness.state().device.app().target, 220);
         assert!(shown(&harness).expect("the display").0 != first);

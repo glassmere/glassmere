@@ -39,9 +39,14 @@ impl Context {
     /// What repainting `node` can change: its clip, and as far past it as
     /// its shadow reaches.
     pub(super) fn painted_area(&self, node: &Node) -> Rect {
-        match self.shadow_of(node) {
+        let area = match self.shadow_of(node) {
             Some(shadow) => grown(node.clip, shadow_reach(&shadow)),
             None => node.clip,
+        };
+        // A scroll area's focus ring is drawn around it.
+        match self.ring_around(node) {
+            Some(around) => area.union(around),
+            None => area,
         }
     }
 
@@ -494,6 +499,18 @@ impl Context {
     ) {
         let ring = node.style.focus_ring.unwrap_or(FocusRing::new(2.0));
         let color = ring.color.unwrap_or(self.config.theme.focus);
+        if let Some(around) = self.ring_around(node) {
+            // Out of the node's own clip for the ring, and back into it.
+            scene.primitives.push(Primitive::PopClip);
+            let radius = if radius > 0.0 {
+                radius + ring.width
+            } else {
+                0.0
+            };
+            stroke_inside(around, radius, ring.width, color, 0.0, scene);
+            scene.primitives.push(Primitive::PushClip(node.bounds));
+            return;
+        }
         let inset = ring.inset.max(0.0) + node.style.border.max(0.0) + self.drop_ring_inset(id);
         stroke_inside(node.bounds, radius, ring.width, color, inset, scene);
         // A custom widget may have painted the ring's own colour under it, and
@@ -509,6 +526,27 @@ impl Context {
             let gap = if blends { 2.0 } else { 1.0 };
             stroke_inside(node.bounds, radius, gap, window, inside, scene);
         }
+    }
+
+    /// The box a scroll area's focus ring is drawn inside of, around the
+    /// area: what it scrolls reaches its edge, and a ring inside would cover
+    /// it. `None` where its parent has no room around it (a page as big as
+    /// the window), or while it is drawn in a layer, which clips to its box:
+    /// the ring is then inside, as every other node's is. A ring given an
+    /// inset of its own stays where it was put.
+    pub(super) fn ring_around(&self, node: &Node) -> Option<Rect> {
+        let ring = node.style.focus_ring.unwrap_or(FocusRing::new(2.0));
+        if node.kind != Kind::Scroll
+            || ring.inset != 0.0
+            || node.anim.is_some()
+            || node.style.opacity < 1.0
+            || node.style.transform != crate::animation::Transform::IDENTITY
+        {
+            return None;
+        }
+        let around = grown(node.bounds, ring.width.max(0.0));
+        let room = self.nodes.get(&node.parent?)?.clip;
+        (room.intersect(around) == around).then_some(around)
     }
 
     /// The node's border: a stroke along its rounded edge, inside its box.
