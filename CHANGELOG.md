@@ -204,6 +204,7 @@ Everything under this heading is breaking. [MIGRATION.md](MIGRATION.md), section
 - `glassmere_testing::assert_snapshot` never returned when the snapshot and the text differed only in how their lines end (a missing final newline, or a `\r` in the text). It fails and says so.
 - `Align::Baseline` in a column moved the children over one another. It lines up the text of a row only, and does nothing in a column.
 - A view covered by `App::view_state` no longer runs on every real click, Enter or Space: pressing a button, checkbox, switch or radio button that has a handler no longer counts as a change on its own.
+- Opening a data grid cell editor on a row in view no longer scrolls the body: a node focused in the frame that declares it is scrolled into view after layout places it, not from its stale bounds.
 - `Action::SetText` on selectable text, which is read only, returned true without changing anything. It is refused.
 - The inspector's Frames tab reads `Export failed: ...` when the CSV export fails, where it read `Written to failed: ...`.
 - The designer's `Msg::Palette` and `Msg::Size` with an index past the end panicked. They choose the last entry.

@@ -228,9 +228,11 @@ impl Context {
                     after.max(0.0)
                 };
                 changed |= self.scroll_x_by(id, sideways);
-                if self.nodes[&id].kind == Kind::Popup {
-                    break;
-                }
+            }
+            // A layer floats over what is around it: scrolling that does not
+            // bring the target any closer.
+            if self.covers(&self.nodes[&id]) {
+                break;
             }
             parent = self.nodes[&id].parent;
         }
