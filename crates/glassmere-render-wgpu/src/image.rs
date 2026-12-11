@@ -29,8 +29,9 @@ pub(crate) struct ImageVertex {
     pub local: [f32; 2],
     pub size: [f32; 2],
     pub tint: [f32; 4],
-    /// Corner radius, and 1 when `tint` replaces the colour.
-    pub params: [f32; 2],
+    /// Corner radius, 1 when `tint` replaces the colour, and 1 when the
+    /// image is sampled at the nearest texel rather than smoothly.
+    pub params: [f32; 3],
     /// Texel centres sampling may not leave, as uv: min x, min y, max x, max y.
     pub bounds: [f32; 4],
 }
@@ -38,7 +39,7 @@ pub(crate) struct ImageVertex {
 impl ImageVertex {
     pub const ATTRIBUTES: [wgpu::VertexAttribute; 7] = wgpu::vertex_attr_array![
         0 => Float32x2, 1 => Float32x2, 2 => Float32x2, 3 => Float32x2,
-        4 => Float32x4, 5 => Float32x2, 6 => Float32x4
+        4 => Float32x4, 5 => Float32x3, 6 => Float32x4
     ];
 }
 
@@ -197,11 +198,15 @@ impl ImageCache {
     /// Pixels a vector image is rasterized at so that `source` fills `rect` on a
     /// surface of this scale. A photo drawn at under half its size is filtered
     /// down to the smallest halving that still covers them, so that linear
-    /// sampling never shrinks it by more than two; any other photo is `[0; 2]`
-    /// and keeps its own pixels.
+    /// sampling never shrinks it by more than two; any other photo, and one
+    /// drawn without smoothing, is `[0; 2]` and keeps its own pixels.
     pub fn raster_size(&self, image: &Image, rect: Rect, source: Rect, scale: f32) -> [u32; 2] {
         let natural = image.size();
         let drawn = |natural: f32, rect: f32, source: f32| natural * rect / source.abs() * scale;
+        // An image drawn without smoothing keeps its own pixels at any size.
+        if image.pixels().is_some() && !image.is_smooth() {
+            return [0; 2];
+        }
         if let Some((width, height, _)) = image.pixels() {
             let halved = [
                 halved_side(width, drawn(natural.width, rect.width, source.width)),

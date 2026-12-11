@@ -157,6 +157,9 @@ fn arrows_pages_buttons_the_wheel_and_assistive_technology_step_the_value() {
     assert_eq!(app.state().value, 1.75);
 
     // The wheel steps only with keyboard focus and the pointer on the field.
+    // Tab passes the steppers to the button after them.
+    key(&mut app.context, Key::Tab);
+    app.frame();
     let bounds = app.context.node(field).unwrap().bounds;
     let over = Point {
         x: bounds.x + 10.0,
@@ -190,6 +193,32 @@ fn arrows_pages_buttons_the_wheel_and_assistive_technology_step_the_value() {
     app.context.action(field, Action::SetNumber(0.3));
     app.frame();
     assert_eq!((app.state().value, text(&app).as_str()), (0.25, "0.25 m"));
+}
+
+#[test]
+fn a_click_on_a_stepper_leaves_the_keyboard_in_its_field() {
+    let mut app = numbers(1.0, NumberOptions::default().range(0.0, 10.0));
+    let field = field(&app);
+    let more = app.context.find(&["amount", "$more"]).unwrap();
+    app.context.action(field, Action::Focus);
+    click(&mut app.context, more);
+    app.frame();
+    assert_eq!((app.state().value, text(&app).as_str()), (2.0, "2"));
+    assert_eq!(app.context.focused(), Some(field));
+    // The arrow keys go on stepping from there.
+    key(&mut app.context, Key::ArrowUp);
+    app.frame();
+    assert_eq!((app.state().value, text(&app).as_str()), (3.0, "3"));
+
+    // A stepper of a field without focus gives it the keyboard.
+    // Tab passes the steppers to the button after them.
+    key(&mut app.context, Key::Tab);
+    app.frame();
+    let less = app.context.find(&["amount", "$less"]).unwrap();
+    click(&mut app.context, less);
+    app.frame();
+    assert_eq!(app.state().value, 2.0);
+    assert_eq!(app.context.focused(), Some(field));
 }
 
 #[test]

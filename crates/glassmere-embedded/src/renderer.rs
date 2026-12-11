@@ -649,7 +649,11 @@ impl<P: Pixel> Painter<'_, '_, P> {
             rows: span(source.y, source.height, height),
             start,
             step,
-            filter: self.r.options.image_filter,
+            filter: if image.is_smooth() {
+                self.r.options.image_filter
+            } else {
+                ImageFilter::Nearest
+            },
             tint,
             v: 0.0,
         };
