@@ -4,7 +4,7 @@ mod support;
 
 use glassmere_core::app::Action;
 use glassmere_core::{
-    CustomWidget, Event, EventArea, Key, Modifiers, PointerButton, Role, Semantics, Style, Ui,
+    Context, CustomWidget, Event, EventArea, Key, Modifiers, PointerButton, Role, Semantics, Style, Ui,
     UiEvent, WidgetBuilder, WidgetInput,
 };
 use glassmere_scene::{Point, Size};
@@ -189,12 +189,18 @@ fn a_custom_widget_reports_its_state_to_assistive_technology() {
 }
 
 #[test]
-#[cfg_attr(
-    debug_assertions,
-    should_panic(expected = "needs a role that is pressed")
-)]
+#[should_panic(expected = "needs a role that is pressed")]
+fn a_click_on_a_widget_that_cannot_be_pressed_panics_where_misuse_panics() {
+    let mut context = Context::new();
+    context.set_misuse_panics(true);
+    Driven::in_context(context, ROOT, Pills::default(), view(Role::Group));
+}
+
+#[test]
 fn a_click_on_a_widget_that_cannot_be_pressed_says_so() {
-    let driven = Driven::new(ROOT, Pills::default(), view(Role::Group));
+    let mut context = Context::new();
+    context.set_misuse_panics(false);
+    let driven = Driven::in_context(context, ROOT, Pills::default(), view(Role::Group));
     assert!(misuse_reported(
         &driven.context,
         "needs a role that is pressed"

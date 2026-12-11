@@ -149,8 +149,12 @@ impl Context {
         self.diagnostic.misuse_panics
     }
 
-    #[cfg(test)]
-    pub(crate) fn set_misuse_panics(&mut self, panics: bool) {
+    /// Chooses what a misuse of the API does: panics, as it does by default
+    /// in a debug build, or is reported as a [`DiagnosticKind::Misuse`]
+    /// diagnostic while the view goes on without what it describes, as it
+    /// does by default in a release build. A test sets it to check either
+    /// outcome whichever way it was built.
+    pub fn set_misuse_panics(&mut self, panics: bool) {
         self.diagnostic.misuse_panics = panics;
     }
 
