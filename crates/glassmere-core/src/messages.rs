@@ -172,6 +172,12 @@ pub const BUILTIN_MESSAGES: &[(&str, &str)] = &[
     ("glassmere-color-opacity", "Opacity"),
     ("glassmere-color-hex", "Hex code"),
     ("glassmere-date-calendar", "Calendar"),
+    ("glassmere-date-invalid", "Enter a valid date."),
+    (
+        "glassmere-date-out-of-range",
+        "Enter a date within the allowed range.",
+    ),
+    ("glassmere-time-invalid", "Enter a valid time."),
     ("glassmere-calendar-title", "{ $month } { $year }"),
     ("glassmere-calendar-previous", "Previous month"),
     ("glassmere-calendar-next", "Next month"),

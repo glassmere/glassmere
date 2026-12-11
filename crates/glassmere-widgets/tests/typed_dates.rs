@@ -6,7 +6,9 @@
 mod support;
 
 use glassmere_core::app::Action as Msg;
-use glassmere_core::{Action, Date, Event, Key, Modifiers, Role, TextEdit, Time, Ui};
+use glassmere_core::{
+    Action, Date, DateStyle, Event, Key, LocaleFormat, Modifiers, Role, TextEdit, Time, Ui,
+};
 use glassmere_scene::Size;
 use glassmere_widgets::{DatePicker, TimeInput, UiWidgets};
 use support::{Driven, center, click, on};
@@ -113,11 +115,19 @@ fn typed_times_in_many_forms_read_as_times() {
         assert_eq!(app.state().time, None, "{typed}");
         // What was typed stays while the field has focus.
         assert_eq!(node(&app, &["time"]).value.as_deref(), Some(typed));
-        // Committing text that is no time sends nothing, and the field
-        // shows the time it had.
+        // Committing text that is no time sends nothing. The field keeps it,
+        // flagged, while it has focus and shows the time it had after.
         press(&mut app, Key::Enter);
         assert_eq!(app.state().time, None, "{typed}");
+        assert_eq!(
+            node(&app, &["time"]).value.as_deref(),
+            Some(typed),
+            "{typed}"
+        );
+        assert!(node(&app, &["time"]).invalid, "{typed}");
+        press(&mut app, Key::Tab);
         assert_eq!(node(&app, &["time"]).value.as_deref(), Some(""), "{typed}");
+        assert!(!node(&app, &["time"]).invalid, "{typed}");
     }
 }
 
@@ -194,6 +204,129 @@ fn a_typed_time_is_sent_when_the_field_is_left() {
     app.frame();
     press(&mut app, Key::Tab);
     assert_eq!(app.state().time, None);
+}
+
+/// Writes times on a twelve-hour clock, as en-US does.
+struct Twelve;
+
+impl LocaleFormat for Twelve {
+    fn number(&self, value: f64, decimals: usize) -> String {
+        format!("{value:.decimals$}")
+    }
+
+    fn parse_number(&self, text: &str) -> Option<f64> {
+        text.parse().ok()
+    }
+
+    fn date(&self, date: Date, _style: DateStyle) -> String {
+        format!("{}/{}/{}", date.month, date.day, date.year)
+    }
+
+    fn time(&self, time: Time, _seconds: bool) -> String {
+        let hour = match time.hour % 12 {
+            0 => 12,
+            hour => hour,
+        };
+        let half = if time.hour < 12 { "AM" } else { "PM" };
+        format!("{hour}:{:02} {half}", time.minute)
+    }
+}
+
+#[test]
+fn a_time_typed_as_7_30_is_written_as_7_30_am_after_enter_in_a_twelve_hour_locale() {
+    let mut app = Driven::new(
+        ROOT,
+        State {
+            time: time(9, 5),
+            date: None,
+        },
+        view,
+    );
+    app.context.set_format(Some(Box::new(Twelve)));
+    app.frame();
+    assert_eq!(node(&app, &["time"]).value.as_deref(), Some("9:05 AM"));
+    type_slowly(&mut app, &["time"], "7:30");
+    press(&mut app, Key::Enter);
+    assert_eq!(app.state().time, time(7, 30));
+    assert_eq!(node(&app, &["time"]).value.as_deref(), Some("7:30 AM"));
+    assert!(!node(&app, &["time"]).invalid);
+}
+
+#[test]
+fn a_typed_date_that_cannot_be_picked_is_flagged_invalid_until_the_field_is_left() {
+    let mut app = Driven::new(
+        ROOT,
+        State {
+            time: None,
+            date: Date::new(2026, 9, 21),
+        },
+        view,
+    );
+    let field = ["date", "$field"];
+    assert!(!node(&app, &field).invalid);
+    assert_eq!(node(&app, &field).description, None);
+    // Typing is not an error yet.
+    type_slowly(&mut app, &field, "2025-12-31");
+    assert!(!node(&app, &field).invalid);
+    // Before `min`: a date, but not one that can be picked.
+    press(&mut app, Key::Enter);
+    let flagged = node(&app, &field);
+    assert!(flagged.invalid);
+    assert_eq!(flagged.value.as_deref(), Some("2025-12-31"));
+    assert_eq!(
+        flagged.description.as_deref(),
+        Some("Enter a date within the allowed range.")
+    );
+    assert!(flagged.focused);
+    assert_eq!(app.state().date, Date::new(2026, 9, 21));
+    // Typing on takes the flag away, until the next Enter.
+    type_slowly(&mut app, &field, "no date");
+    assert!(!node(&app, &field).invalid);
+    press(&mut app, Key::Enter);
+    let flagged = node(&app, &field);
+    assert!(flagged.invalid);
+    assert_eq!(flagged.description.as_deref(), Some("Enter a valid date."));
+    // Leaving shows the date again, and the field is no longer flagged.
+    press(&mut app, Key::Tab);
+    let left = node(&app, &field);
+    assert!(!left.invalid);
+    assert_eq!(left.description, None);
+    assert_eq!(left.value.as_deref(), Some("2026-09-21"));
+    // Coming back, the field starts from the date.
+    let point = center(&app.context, &field);
+    click(&mut app.context, point);
+    app.frame();
+    assert_eq!(node(&app, &field).value.as_deref(), Some("2026-09-21"));
+    assert!(!node(&app, &field).invalid);
+    // A date that can be picked is taken and not flagged.
+    type_slowly(&mut app, &field, "2026-12-24");
+    press(&mut app, Key::Enter);
+    assert_eq!(app.state().date, Date::new(2026, 12, 24));
+    assert!(!node(&app, &field).invalid);
+}
+
+#[test]
+fn a_typed_time_that_reads_as_no_time_is_flagged_invalid_until_the_field_is_left() {
+    let mut app = Driven::new(
+        ROOT,
+        State {
+            time: time(9, 5),
+            date: None,
+        },
+        view,
+    );
+    type_slowly(&mut app, &["time"], "25:00");
+    assert!(!node(&app, &["time"]).invalid);
+    press(&mut app, Key::Enter);
+    let flagged = node(&app, &["time"]);
+    assert!(flagged.invalid);
+    assert_eq!(flagged.value.as_deref(), Some("25:00"));
+    assert_eq!(flagged.description.as_deref(), Some("Enter a valid time."));
+    press(&mut app, Key::Tab);
+    let left = node(&app, &["time"]);
+    assert!(!left.invalid);
+    assert_eq!(left.value.as_deref(), Some("09:05"));
+    assert_eq!(app.state().time, time(9, 5));
 }
 
 #[test]
@@ -333,13 +466,21 @@ fn typed_dates_read_in_iso_order_without_a_locale_and_respect_min() {
             node(&app, &["date", "$field"]).value.as_deref(),
             Some(typed)
         );
-        // Committing it sends nothing, and the field shows the date again.
+        // Committing it sends nothing. The field keeps it, flagged, while it
+        // has focus and shows the date again after.
         press(&mut app, Key::Enter);
         assert_eq!(app.state().date, Date::new(2026, 9, 21), "{typed}");
         assert_eq!(
             node(&app, &["date", "$field"]).value.as_deref(),
+            Some(typed)
+        );
+        assert!(node(&app, &["date", "$field"]).invalid, "{typed}");
+        press(&mut app, Key::Tab);
+        assert_eq!(
+            node(&app, &["date", "$field"]).value.as_deref(),
             Some("2026-09-21")
         );
+        assert!(!node(&app, &["date", "$field"]).invalid, "{typed}");
     }
     type_into(&mut app, &["date", "$field"], "");
     press(&mut app, Key::Enter);

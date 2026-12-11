@@ -2,7 +2,10 @@ mod support;
 
 use glassmere_core::app::Action;
 use glassmere_core::{Button, GestureBuilder, Label};
-use glassmere_core::{Context, Event, GestureResponse, Length, MenuItem, Style, TouchPhase, Ui};
+use glassmere_core::{
+    Context, Event, GestureResponse, Length, MenuItem, Modifiers, PointerButton, Style, TouchPhase,
+    Ui,
+};
 use glassmere_scene::{Point, Size};
 use std::f32::consts::FRAC_PI_2;
 use std::time::Duration;
@@ -38,6 +41,7 @@ struct Canvas {
     clicks: usize,
     menu: Option<usize>,
     with_menu: bool,
+    mouse_pans: bool,
 }
 
 /// A 40 px strip, then a 400 by 300 canvas with a button in its corner,
@@ -53,12 +57,12 @@ fn view(state: &Canvas, ui: &mut Ui<'_, Action<Canvas>>) {
                 ui.keyed("canvas", |ui| {
                     ui.gesture_area(
                         sized(400.0, 300.0),
-                        GestureBuilder::new().on_gesture(on(
-                            |s: &mut Canvas, gesture: GestureResponse| {
+                        GestureBuilder::new()
+                            .mouse_pans(state.mouse_pans)
+                            .on_gesture(on(|s: &mut Canvas, gesture: GestureResponse| {
                                 s.gesture = gesture;
                                 s.reports += 1;
-                            },
-                        )),
+                            })),
                         |ui| {
                             ui.keyed("inside", |ui| {
                                 ui.button(
@@ -278,6 +282,99 @@ fn a_trackpad_pinch_or_ctrl_wheel_scales_about_the_pointer_and_falls_through_els
     assert!(!driven.context.event(Event::Zoom(1.1)));
     let gesture = frame(&mut driven);
     assert!(!gesture.changed());
+}
+
+fn mouse() -> Canvas {
+    Canvas {
+        mouse_pans: true,
+        ..Canvas::default()
+    }
+}
+
+/// Presses the primary button at `from` and moves the pointer to `to`.
+fn drag(context: &mut Context, from: Point, to: Point) {
+    context.event(Event::pointer_moved(from));
+    context.event(Event::pointer_down());
+    context.event(Event::pointer_moved(to));
+}
+
+#[test]
+fn a_mouse_drag_pans_a_gesture_area_that_asks_for_it_and_one_that_does_not_ignores_it() {
+    let mut driven = Driven::new(ROOT, Canvas::default(), view);
+    drag(&mut driven.context, at(200.0, 200.0), at(230.0, 240.0));
+    driven.context.event(Event::pointer_up());
+    assert!(!frame(&mut driven).changed());
+
+    let mut driven = Driven::new(ROOT, mouse(), view);
+    drag(&mut driven.context, at(200.0, 200.0), at(230.0, 240.0));
+    let gesture = frame(&mut driven);
+    assert_eq!((gesture.pan_x, gesture.pan_y), (30.0, 40.0));
+    assert!(gesture.active);
+    assert_eq!(gesture.center, local(&driven.context, at(230.0, 240.0)));
+    assert_eq!(offset(&driven.context), 0.0, "the page stays");
+    // The next move goes on from where the last one ended.
+    driven.context.event(Event::pointer_moved(at(220.0, 250.0)));
+    let gesture = frame(&mut driven);
+    assert_eq!((gesture.pan_x, gesture.pan_y), (-10.0, 10.0));
+    // Lifting the button ends it: the area is told, and later moves are only hover.
+    driven.context.event(Event::pointer_up());
+    let gesture = frame(&mut driven);
+    assert!(!gesture.active && !gesture.changed());
+    driven.context.event(Event::pointer_moved(at(260.0, 260.0)));
+    assert!(!frame(&mut driven).changed());
+}
+
+#[test]
+fn a_mouse_pans_only_from_a_press_on_the_area_itself_with_the_primary_button() {
+    let mut driven = Driven::new(ROOT, mouse(), view);
+    // A control inside is pressed as anywhere else, and the drag from it is no pan.
+    let inside = driven.context.find(&["view", "canvas", "inside"]).unwrap();
+    let bounds = driven.context.node(inside).unwrap().bounds;
+    let button = at(bounds.x + 20.0, bounds.y + 20.0);
+    drag(&mut driven.context, button, at(button.x, button.y + 120.0));
+    driven.context.event(Event::pointer_up());
+    assert!(!frame(&mut driven).changed());
+    drag(&mut driven.context, button, button);
+    driven.context.event(Event::pointer_up());
+    frame(&mut driven);
+    assert_eq!(driven.state().clicks, 1);
+
+    // A press outside the area does not pan it when the pointer comes in.
+    drag(&mut driven.context, at(450.0, 20.0), at(200.0, 200.0));
+    driven.context.event(Event::pointer_up());
+    assert!(!frame(&mut driven).changed());
+
+    // Another button leaves the area alone.
+    driven.context.event(Event::pointer_moved(at(200.0, 200.0)));
+    driven.context.event(Event::PointerDown {
+        button: PointerButton::Secondary,
+        modifiers: Modifiers::default(),
+    });
+    driven.context.event(Event::pointer_moved(at(240.0, 200.0)));
+    assert!(!frame(&mut driven).changed());
+}
+
+#[test]
+fn the_wheel_pans_a_gesture_area_that_asks_for_it_and_scrolls_the_page_elsewhere() {
+    let mut driven = Driven::new(ROOT, mouse(), view);
+    driven.context.event(Event::pointer_moved(at(200.0, 200.0)));
+    assert!(driven.context.event(Event::scroll(0.0, 40.0)));
+    assert!(driven.context.event(Event::scroll(25.0, 0.0)));
+    let gesture = frame(&mut driven);
+    // Content follows the wheel as a page does: down moves it up.
+    assert_eq!((gesture.pan_x, gesture.pan_y), (-25.0, -40.0));
+    assert_eq!(offset(&driven.context), 0.0);
+    driven.context.event(Event::pointer_moved(at(450.0, 20.0)));
+    assert!(driven.context.event(Event::scroll(0.0, 30.0)));
+    assert!(!frame(&mut driven).changed());
+    assert_eq!(offset(&driven.context), 30.0);
+
+    // Not asked for: the wheel scrolls the page over the area as well.
+    let mut driven = Driven::new(ROOT, Canvas::default(), view);
+    driven.context.event(Event::pointer_moved(at(200.0, 200.0)));
+    assert!(driven.context.event(Event::scroll(0.0, 30.0)));
+    assert!(!frame(&mut driven).changed());
+    assert_eq!(offset(&driven.context), 30.0);
 }
 
 #[test]

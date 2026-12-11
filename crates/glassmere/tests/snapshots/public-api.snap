@@ -711,6 +711,7 @@ glassmere-core   field kernel::Element::tooltip: Option<Box<crate::Tooltip>>
 glassmere-core   field kernel::FieldExtra::children: Vec<Element>
 glassmere-core   field kernel::FieldExtra::commit: bool
 glassmere-core   field kernel::FieldExtra::draft: bool
+glassmere-core   field kernel::FieldExtra::error: Option<String>
 glassmere-core   field kernel::FieldExtra::number: Option<crate::NumericValue>
 glassmere-core   field kernel::FieldExtra::password: bool
 glassmere-core   field kernel::FieldExtra::suggestions: Option<Vec<MenuItem>>
@@ -1018,6 +1019,7 @@ glassmere-core   fn FormField::error(mut self, error: impl Into<Option<String>>)
 glassmere-core   fn FormField::help(mut self, help: impl Into<String>) -> Self
 glassmere-core   fn FormField::new(label: impl Into<String>) -> Self
 glassmere-core   fn FormField::required(mut self, required: bool) -> Self
+glassmere-core   fn GestureBuilder::mouse_pans(mut self, pans: bool) -> Self [impl<M> GestureBuilder<M>]
 glassmere-core   fn GestureBuilder::new() -> Self [impl<M> GestureBuilder<M>]
 glassmere-core   fn GestureBuilder::on_gesture(mut self, message: impl Fn(crate::GestureResponse) -> M + 'static) -> Self [impl<M> GestureBuilder<M>]
 glassmere-core   fn GestureResponse::changed(&self) -> bool #[must_use]
@@ -2118,6 +2120,7 @@ glassmere-core   variant kernel::Control::DragSource { label: String, payload: c
 glassmere-core   variant kernel::Control::DropTarget { label: String, accepts: crate::DropKind }
 glassmere-core   variant kernel::Control::EventArea(crate::EventArea)
 glassmere-core   variant kernel::Control::FocusScope { scope: crate::FocusScope, toolbar: bool }
+glassmere-core   variant kernel::Control::GestureArea { mouse_pans: bool }
 glassmere-core   variant kernel::Control::GridScrollbar { ratio: f32 }
 glassmere-core   variant kernel::Control::Hint(String)
 glassmere-core   variant kernel::Control::Image { image: Option<glassmere_scene::Image>, failed: bool, fit: crate::ImageFit, tint: crate::ImageTint }

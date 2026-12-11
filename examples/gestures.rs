@@ -1,7 +1,9 @@
 //! Gestures: a photo that fingers move, scale and turn. One finger pans, two
 //! pinch and rotate about the point between them, and a pinch on a trackpad
-//! or Ctrl with the wheel zooms about the pointer. The two sliders above the
-//! photo can be dragged at the same time, one finger each.
+//! or Ctrl with the wheel zooms about the pointer. The mouse pans as well:
+//! drag with the primary button, or turn the wheel (with Shift, sideways).
+//! The two sliders above the photo can be dragged at the same time, one
+//! finger each.
 use glassmere::UiWidgets;
 use glassmere::{
     Align, App, AppOptions, Button, Effects, GestureBuilder, GestureResponse, ImageFit,
@@ -106,10 +108,11 @@ impl App for Gestures {
                 }),
             );
 
+            // Square: an area clips what it holds to its bounds, so a radius
+            // would round the fill only and the photo would poke past it.
             let canvas = Style {
                 width: Length::Px(CANVAS.width),
                 height: Length::Px(CANVAS.height),
-                radius: 12.0,
                 background: Some(ui.theme().surface),
                 align_items: Align::Center,
                 justify_content: Justify::Center,
@@ -117,7 +120,9 @@ impl App for Gestures {
             };
             ui.gesture_area(
                 canvas,
-                GestureBuilder::new().on_gesture(Msg::Gesture),
+                GestureBuilder::new()
+                    .mouse_pans(true)
+                    .on_gesture(Msg::Gesture),
                 |ui| {
                     let photo = Style {
                         width: Length::Px(320.0),
@@ -180,6 +185,7 @@ mod reachable;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use glassmere::{Event, Point};
     use glassmere_testing::Harness;
 
     fn gestures(size: Size) -> Harness<Gestures> {
@@ -231,5 +237,22 @@ mod tests {
             "the photo ends at {}",
             canvas.y + canvas.height
         );
+    }
+
+    #[test]
+    fn a_mouse_drag_moves_the_photo() {
+        let mut harness = gestures(Size::new(780.0, 640.0));
+        let photo = harness.by_label("Hills at dusk");
+        let start = harness.center(photo);
+        harness.event(Event::pointer_moved(start));
+        harness.event(Event::pointer_down());
+        harness.event(Event::pointer_moved(Point {
+            x: start.x + 40.0,
+            y: start.y + 30.0,
+        }));
+        harness.event(Event::pointer_up());
+        harness.run();
+        assert_eq!((harness.state().x, harness.state().y), (40.0, 30.0));
+        assert_eq!(harness.state().taps, 0);
     }
 }

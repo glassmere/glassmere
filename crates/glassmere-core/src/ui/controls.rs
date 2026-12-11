@@ -29,6 +29,9 @@ pub struct FieldExtra {
     /// See `Control::TextInput::commit`.
     pub commit: bool,
     pub password: bool,
+    /// What is wrong with the text: the field is outlined, reported as
+    /// invalid and described by it, as a form field with an error is.
+    pub error: Option<String>,
 }
 
 /// Splits the style of a password field that has a reveal button beside it,
@@ -255,7 +258,12 @@ impl<'a, M: 'static> Ui<'a, M> {
             children: extra.children,
             custom: None,
             tooltip: None,
-            field: None,
+            field: extra.error.map(|error| {
+                Box::new(FieldNote {
+                    error: Some(error),
+                    ..FieldNote::default()
+                })
+            }),
             control: Control::TextInput {
                 label,
                 value: single_line_owned(value),

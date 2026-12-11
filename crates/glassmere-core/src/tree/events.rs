@@ -457,6 +457,11 @@ impl Context {
             Event::Scroll { .. } => self.touch.fling = None,
             _ => {}
         }
+        // A gesture area that the mouse pans takes the wheel from the page.
+        let panned = self.mouse_pan(&event);
+        if panned && matches!(event, Event::Scroll { .. }) {
+            return true;
+        }
         let queued = self.dispatch.queued.len();
         let focus = self.focus.noted;
         let menus = self.popup_levels().count();
@@ -464,7 +469,7 @@ impl Context {
         // close the menu this had just opened.
         let followed =
             matches!(event, Event::PointerMoved { position, .. } if self.follow_menu_bar(position));
-        let mut handled = self.handle_event(event.clone()) || followed;
+        let mut handled = self.handle_event(event.clone()) || followed || panned;
         // Only a press from here is counted: touch calls `handle_event` itself.
         self.input.press_count = 1;
         // The range goes with the press that took it, however that ends.

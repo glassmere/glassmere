@@ -8,7 +8,7 @@ use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
-use glassmere_core::kernel::{ControlUpdate, FieldExtra, Handler, Kind, WidgetKey};
+use glassmere_core::kernel::{ControlUpdate, FieldExtra, FieldState, Handler, Kind, WidgetKey};
 use glassmere_core::{
     Context, Date, DateStyle, Length, MenuItem, Response, Style, TextAlign, Time, Ui,
 };
@@ -271,8 +271,9 @@ pub(crate) fn parse_date(text: &str, order: DateOrder, today: Option<Date>) -> O
 /// Enter or for leaving the field, which send `on_change(Some(time))` when the
 /// text reads as a time (`14:05`, `1405`, `2pm`, `2:05 pm`) and
 /// `on_change(None)` when it is empty; the field then writes the time as the
-/// locale does. Text that reads as no time sends nothing and reverts to the
-/// time shown before.
+/// locale does. Text that reads as no time sends nothing: the field keeps it,
+/// outlined and described as invalid, while it has focus, and shows the time
+/// it had when focus leaves.
 #[track_caller]
 pub(crate) fn time_input<'a, M: 'static>(
     ui: &mut Ui<'a, M>,
@@ -285,15 +286,15 @@ pub(crate) fn time_input<'a, M: 'static>(
     let id = ui.node_under(&[(&key, Kind::TextInput)]);
     let state = id.and_then(|id| ui.field_state(id));
     let written = value.map(|time| ui.format_time(time, input.seconds));
-    // What was typed stays while the field has focus and is not committed.
-    let (text, drafting) = match &state {
-        Some(state) if state.focused && state.draft => (state.text.clone(), true),
-        _ => (written.clone().unwrap_or_default(), false),
-    };
+    let refused = refused(state.as_ref(), written.as_deref(), |text| {
+        parse_time(text, input.seconds).is_some()
+    });
+    let (text, drafting) = shown(state.as_ref(), refused, written.as_deref());
+    let error = refused.map(|_| ui.tr("glassmere-time-invalid"));
     // The times of the day, those that start with what was typed.
     let mut labels = Vec::new();
     if state.as_ref().is_some_and(|state| state.focused) && input.step > 0 {
-        let typed = if drafting {
+        let typed = if drafting || refused.is_some() {
             loose(&text)
         } else {
             String::new()
@@ -351,6 +352,7 @@ pub(crate) fn time_input<'a, M: 'static>(
             children,
             draft: drafting,
             commit: true,
+            error,
             ..FieldExtra::default()
         },
     );
@@ -391,8 +393,10 @@ pub(crate) fn time_input<'a, M: 'static>(
 /// four digits, or two where the locale writes two, which is then the one
 /// nearest [`DatePicker::today`]. Clearing the field sends
 /// `on_change(None)` the same way, and a pick from the calendar sends the day
-/// picked at once. Text that reads as no date sends nothing and reverts to
-/// the date shown before; a date that is sent is written as the locale does.
+/// picked at once. Text that reads as no date sends nothing: the field keeps
+/// it, outlined and described as invalid, while it has focus, and shows the
+/// date it had when focus leaves; a date that is sent is written as the
+/// locale does.
 #[track_caller]
 pub(crate) fn date_input<'a, M: 'static>(
     ui: &mut Ui<'a, M>,
@@ -428,10 +432,19 @@ pub(crate) fn date_input<'a, M: 'static>(
             .node_under(&[(&WidgetKey::named("$field"), Kind::TextInput)])
             .and_then(|id| ui.field_state(id));
         let written = value.map(|date| ui.format_date(date, DateStyle::Short));
-        let (text, drafting) = match state {
-            Some(state) if state.focused && state.draft => (state.text, true),
-            _ => (written.unwrap_or_default(), false),
-        };
+        let refused = refused(state.as_ref(), written.as_deref(), |text| {
+            pick(text, order, today, (min, max)).is_some()
+        });
+        let (text, drafting) = shown(state.as_ref(), refused, written.as_deref());
+        // A date that reads but lies outside `min` and `max` is another
+        // mistake than text that reads as no date.
+        let error = refused.map(|text| {
+            ui.tr(if parse_date(text, order, today).is_some() {
+                "glassmere-date-out-of-range"
+            } else {
+                "glassmere-date-invalid"
+            })
+        });
         response = ui
             .text_field(
                 WidgetKey::named("$field"),
@@ -442,6 +455,7 @@ pub(crate) fn date_input<'a, M: 'static>(
                 FieldExtra {
                     draft: drafting,
                     commit: true,
+                    error,
                     ..FieldExtra::default()
                 },
             )
@@ -497,6 +511,39 @@ fn pick(
 ) -> Option<Date> {
     parse_date(text, order, today)
         .filter(|date| min.is_none_or(|min| *date >= min) && max.is_none_or(|max| *date <= max))
+}
+
+/// The text a field kept after it was committed and `reads` it as nothing: the
+/// field has focus, did not change since, and does not hold what it wrote
+/// itself (`written`) or nothing. A field that is left shows `written` again,
+/// and typing on makes the text a draft, which is not committed yet.
+fn refused<'s>(
+    state: Option<&'s FieldState>,
+    written: Option<&str>,
+    reads: impl Fn(&str) -> bool,
+) -> Option<&'s str> {
+    let state = state?;
+    let text = state.text.as_str();
+    (state.focused
+        && !state.draft
+        && !text.trim().is_empty()
+        && Some(text) != written
+        && !reads(text))
+    .then_some(text)
+}
+
+/// What a typed field shows, and whether that is still being typed: what was
+/// typed while the field has focus and is not committed, and the text it kept
+/// (`refused`), else what the field wrote itself (`written`).
+fn shown(
+    state: Option<&FieldState>,
+    refused: Option<&str>,
+    written: Option<&str>,
+) -> (String, bool) {
+    match state {
+        Some(state) if state.focused && state.draft => (state.text.clone(), true),
+        _ => (String::from(refused.or(written).unwrap_or_default()), false),
+    }
 }
 
 /// Text folded for comparing typing with what a locale writes: lower case,
