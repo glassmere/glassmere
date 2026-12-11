@@ -1,7 +1,9 @@
 //! A slider whose bounds come from data that is not a number is handled by the
 //! slider's own check of its bounds, not by a `clamp` that panics on NaN. A
 //! debug build stops with the slider's message, as for any misuse of a
-//! slider; a release build leaves the slider out and goes on.
+//! slider; a release build leaves the slider out and goes on. A maximum below
+//! the minimum is raised to it first, so the check sees no range at all.
+use glassmere_core::DiagnosticKind;
 use glassmere_core::{App, Effects, Ui};
 use glassmere_markup::{Markup, MarkupEvent, Values};
 use glassmere_scene::Size;
@@ -21,17 +23,18 @@ impl App for View {
     }
 }
 
-/// Shows a slider with `properties` and returns the message it stopped with.
-fn stopped_with(properties: &str, values: Values) -> Option<String> {
+/// Shows a slider with `properties`: the harness when it was shown, or the
+/// message of the slider's check when it refused the bounds, which is the
+/// panic of a debug build and the diagnostic of a release build.
+fn shown(properties: &str, values: Values) -> Result<Harness<View>, String> {
     let markup = Markup::parse(&format!(
         "column {{ slider \"Volume\" {{ {properties} }} }}"
     ))
     .unwrap();
-    let shown = catch_unwind(AssertUnwindSafe(|| {
-        Harness::app(Size::new(300.0, 200.0), View { markup, values });
-    }));
-    let payload = shown.err()?;
-    Some(
+    let harness = catch_unwind(AssertUnwindSafe(|| {
+        Harness::app(Size::new(300.0, 200.0), View { markup, values })
+    }))
+    .map_err(|payload| {
         payload
             .downcast_ref::<String>()
             .cloned()
@@ -40,36 +43,63 @@ fn stopped_with(properties: &str, values: Values) -> Option<String> {
                     .downcast_ref::<&str>()
                     .map(|text| (*text).to_owned())
             })
-            .unwrap_or_default(),
-    )
+            .unwrap_or_default()
+    })?;
+    let refused = harness
+        .context()
+        .diagnostics()
+        .iter()
+        .find(|entry| entry.kind == DiagnosticKind::Misuse)
+        .map(|entry| entry.message.clone());
+    refused.map_or(Ok(harness), Err)
 }
 
-fn only_the_sliders_own_check_may_stop_it(message: Option<String>) {
-    if let Some(message) = message {
-        assert!(
-            message.contains("slider requires finite ordered bounds"),
-            "{message}"
-        );
+const REFUSED: &str = "slider requires finite ordered bounds";
+
+#[test]
+fn a_slider_min_that_is_not_a_number_is_left_to_the_sliders_check() {
+    let mut text = Values::new();
+    text.set("lo", "nan");
+    let mut number = Values::new();
+    number.set("lo", f64::NAN);
+    for (properties, values) in [
+        ("min: 0 / 0", Values::new()),
+        ("min: lo", text),
+        ("min: lo; max: 10; value: 5", number),
+    ] {
+        let message = shown(properties, values).err().expect(properties);
+        assert!(message.contains(REFUSED), "{properties}: {message}");
+        assert!(message.contains("min NaN"), "{properties}: {message}");
     }
 }
 
 #[test]
-fn a_slider_min_that_is_not_a_number_is_left_to_the_sliders_check() {
-    only_the_sliders_own_check_may_stop_it(stopped_with("min: 0 / 0", Values::new()));
-    let mut values = Values::new();
-    values.set("lo", "nan");
-    only_the_sliders_own_check_may_stop_it(stopped_with("min: lo", values));
-    let mut values = Values::new();
-    values.set("lo", f64::NAN);
-    only_the_sliders_own_check_may_stop_it(stopped_with("min: lo; max: 10; value: 5", values));
+fn a_slider_max_that_is_not_a_number_or_below_the_min_is_raised_to_the_min() {
+    // The bounds are then no range, and the slider's check says so.
+    for (properties, bounds) in [
+        ("max: 0 / 0", "min 0, max 0"),
+        ("min: 10; max: 5; value: 7", "min 10, max 10"),
+        ("min: -3; max: -8", "min -3, max -3"),
+    ] {
+        let message = shown(properties, Values::new()).err().expect(properties);
+        assert!(message.contains(REFUSED), "{properties}: {message}");
+        assert!(message.contains(bounds), "{properties}: {message}");
+    }
 }
 
 #[test]
-fn a_slider_max_or_value_that_is_not_a_number_is_left_to_the_sliders_check() {
-    only_the_sliders_own_check_may_stop_it(stopped_with("max: 0 / 0", Values::new()));
-    // The value of a slider with finite bounds is read as its minimum.
-    assert_eq!(
-        stopped_with("min: 0; max: 10; value: 0 / 0", Values::new()),
-        None
-    );
+fn a_slider_value_that_is_not_a_number_is_shown_as_its_minimum() {
+    for (properties, minimum) in [
+        ("min: 0; max: 10; value: 0 / 0", 0.0),
+        ("min: 5; max: 10; value: 0 / 0", 5.0),
+    ] {
+        let harness = shown(properties, Values::new()).ok().expect(properties);
+        let slider = harness.context().node(harness.by_label("Volume")).unwrap();
+        let numeric = slider.numeric.unwrap();
+        assert_eq!(
+            (numeric.value, numeric.min, numeric.max),
+            (minimum, minimum, 10.0),
+            "{properties}"
+        );
+    }
 }
