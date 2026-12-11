@@ -210,10 +210,12 @@ pub trait UiWidgets<'a, M> {
     /// A colour chooser showing `color`: a row of swatches, sliders for hue,
     /// saturation and brightness (and opacity, with
     /// [`ColorPicker::alpha`]), and a hex field beside a preview. Every
-    /// change sends `on_change` with the new colour; the hex field sends
-    /// only text that reads as a colour, and keeps what is typed as typed
-    /// while it has focus. Each part is a control of its own, reached with Tab and named
-    /// for assistive technology.
+    /// change sends `on_change` with the new colour; the hex field keeps
+    /// what is typed as typed while it has focus, and reads it on Enter or
+    /// when the field is left: text that reads as a colour is sent and
+    /// written in full, text that does not sends nothing and reverts to the
+    /// colour shown before. Each part is a control of its own, reached with
+    /// Tab and named for assistive technology.
     ///
     /// The hue and saturation a grey or black colour has no trace of are
     /// kept by the picker, so dragging brightness to 0 and back returns to
