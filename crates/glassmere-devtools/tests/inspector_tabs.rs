@@ -4,7 +4,7 @@
 mod support;
 
 use glassmere_core::{Context, MonospaceMeasurer, NodeSnapshot, Role, Style};
-use glassmere_devtools::{Inspector, InspectorModel, Recorder, Tab};
+use glassmere_devtools::{ExportStatus, Inspector, InspectorModel, Recorder, Tab};
 use glassmere_scene::{Primitive, Size};
 use support::Shown;
 
@@ -131,11 +131,22 @@ fn a_diagnostic_title_wider_than_its_button_ends_with_an_ellipsis_and_is_in_a_to
 
 #[test]
 fn the_tab_panel_ends_inside_the_window_for_every_tab() {
-    for height in [820.0, 600.0] {
+    // 400 px wraps the Frames summary onto more lines than 760 does, and a
+    // written export adds a line of its own to that tab.
+    for (width, height, exported) in [
+        (760.0, 820.0, false),
+        (760.0, 600.0, false),
+        (760.0, 820.0, true),
+        (400.0, 820.0, false),
+        (400.0, 820.0, true),
+    ] {
         for tab in ALL_TABS {
-            let model =
+            let mut model =
                 InspectorModel::capture(&Context::new(), "Target", TARGET, &Recorder::new(1));
-            let mut shown = Shown::sized(Inspector::showing(tab), model, Size::new(760.0, height));
+            if exported {
+                model.export = Some(ExportStatus::Written("exports/frames.csv".into()));
+            }
+            let mut shown = Shown::sized(Inspector::showing(tab), model, Size::new(width, height));
             shown.frame();
             let panel = shown
                 .context
@@ -145,7 +156,7 @@ fn the_tab_panel_ends_inside_the_window_for_every_tab() {
             // The page leaves 12 px under it.
             assert!(
                 bounds.y + bounds.height <= height - 12.0 + 0.5,
-                "{tab:?} at {height}: {bounds:?}"
+                "{tab:?} at {width}x{height}, exported {exported}: {bounds:?}"
             );
         }
     }

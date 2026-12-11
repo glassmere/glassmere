@@ -186,59 +186,74 @@ impl Inspector {
             average(|frame| frame.render),
             average(|frame| frame.total)
         );
-        ui.keyed("summary", |ui| {
-            ui.label(Label::new(summary).style(Style {
-                width: Length::Percent(1.0),
-                wrap: TextWrap::Word,
-                ..Style::default()
-            }));
-        });
-        ui.keyed("actions", |ui| {
-            ui.row(Style::default().gap(8.0), |ui| {
-                ui.keyed("export", |ui| {
-                    ui.button(Button::new("Export CSV").on_click(InspectorMsg::ExportCsv))
-                });
-            });
-        });
-        if let Some(export) = &model.export {
-            let text = match export {
-                ExportStatus::Written(path) => format!("Written to {}", path.display()),
-                ExportStatus::Failed(error) => format!("Export failed: {error}"),
-            };
-            let style = Style {
-                font_size: Some(13.0),
-                foreground: Some(MUTED),
-                width: Length::Percent(1.0),
-                ..Style::default()
-            };
-            row_label(ui, "path", text, style);
-        }
-        ui.keyed("columns", |ui| {
-            ui.label(Label::new(FrameRecord::SUMMARY_HEADER).style(Style {
-                foreground: Some(MUTED),
-                padding: ROW_PADDING,
-                ..mono.clone()
-            }));
-        });
-        let rows = FrameRows(&model.frames);
-        let options = VirtualListOptions {
-            label: "Frames".into(),
-            height: (list_height - 134.0).max(120.0),
-            row_height: 28.0,
-            ..VirtualListOptions::default()
-        };
-        ui.keyed("frames", |ui| {
-            ui.virtual_list_with(
-                &rows,
-                &self.frames,
-                options,
-                InspectorMsg::Frames,
-                |ui, rows, index, _| {
-                    let style = Style {
-                        padding: ROW_PADDING,
-                        ..mono.clone()
-                    };
-                    row_label(ui, "label", rows.0[index].summary(), style);
+        // A body of a height of its own, so that the list fills what the
+        // summary, wrapped as many lines as the width makes it, leaves.
+        ui.keyed("frames-tab", |ui| {
+            ui.column(
+                Style::default()
+                    .width(Length::Percent(1.0))
+                    .height(Length::Px(list_height)),
+                |ui| {
+                    ui.keyed("summary", |ui| {
+                        ui.label(Label::new(summary).style(Style {
+                            width: Length::Percent(1.0),
+                            wrap: TextWrap::Word,
+                            ..Style::default()
+                        }));
+                    });
+                    ui.keyed("actions", |ui| {
+                        ui.row(Style::default().gap(8.0), |ui| {
+                            ui.keyed("export", |ui| {
+                                ui.button(
+                                    Button::new("Export CSV").on_click(InspectorMsg::ExportCsv),
+                                )
+                            });
+                        });
+                    });
+                    if let Some(export) = &model.export {
+                        let text = match export {
+                            ExportStatus::Written(path) => format!("Written to {}", path.display()),
+                            ExportStatus::Failed(error) => format!("Export failed: {error}"),
+                        };
+                        let style = Style {
+                            font_size: Some(13.0),
+                            foreground: Some(MUTED),
+                            width: Length::Percent(1.0),
+                            ..Style::default()
+                        };
+                        row_label(ui, "path", text, style);
+                    }
+                    ui.keyed("columns", |ui| {
+                        ui.label(Label::new(FrameRecord::SUMMARY_HEADER).style(Style {
+                            foreground: Some(MUTED),
+                            padding: ROW_PADDING,
+                            ..mono.clone()
+                        }));
+                    });
+                    let rows = FrameRows(&model.frames);
+                    let options = VirtualListOptions {
+                        label: "Frames".into(),
+                        // What it assumes until it is laid out.
+                        height: (list_height - 134.0).max(120.0),
+                        row_height: 28.0,
+                        ..VirtualListOptions::default()
+                    }
+                    .filling();
+                    ui.keyed("frames", |ui| {
+                        ui.virtual_list_with(
+                            &rows,
+                            &self.frames,
+                            options,
+                            InspectorMsg::Frames,
+                            |ui, rows, index, _| {
+                                let style = Style {
+                                    padding: ROW_PADDING,
+                                    ..mono.clone()
+                                };
+                                row_label(ui, "label", rows.0[index].summary(), style);
+                            },
+                        );
+                    });
                 },
             );
         });
