@@ -9,6 +9,7 @@ use glassmere_core::Event;
 #[cfg(windows)]
 use glassmere_scene::Point;
 use winit::event_loop::ActiveEventLoop;
+use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 impl Application {
     /// Fulfils what the last declaration asked the desktop for. Called
@@ -133,7 +134,9 @@ impl Application {
         }
         self.frameless = true;
         // Without the frame the window would keep its outer size and so gain
-        // the room the frame took; it keeps the client area instead.
+        // the room the frame took; it keeps the client area instead. A Wayland
+        // compositor only answers later, with that outer size, so the size is
+        // asked for once more then.
         let (size, at) = (state.window.inner_size(), state.window.inner_position());
         state.window.set_decorations(false);
         // The shadow and rounded corners the frame gave it stay.
@@ -149,6 +152,11 @@ impl Application {
                 reason = "a resize that is not applied at once arrives as a `Resized` event"
             )]
             let _ = state.window.request_inner_size(size);
+            let wayland = state
+                .window
+                .window_handle()
+                .is_ok_and(|handle| matches!(handle.as_raw(), RawWindowHandle::Wayland(_)));
+            self.frame_kept = wayland.then(|| size.to_logical(state.window.scale_factor()));
             if let Ok(at) = at {
                 state.window.set_outer_position(at);
             }
