@@ -45,7 +45,7 @@ impl Application {
         }
         for notification in self.context.take_notifications() {
             let name = self.options.app_id.as_ref().map(|_| &*self.options.title);
-            platform::notify(&notification, &self.options.resolved_app_id(), name);
+            platform::notify(notification, &self.options.resolved_app_id(), name);
         }
         // Only a menu the view declared differently comes out of the context,
         // so the platform's one is not rebuilt every frame.

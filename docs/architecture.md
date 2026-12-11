@@ -209,7 +209,7 @@ What crosses threads is `Send`, and `crates/glassmere/tests/send_bounds.rs` chec
 | A misuse of the API, such as two siblings with one key | A panic in a debug build; in a release build the misused node is left out and a `DiagnosticKind::Misuse` is recorded ([extending](extending.md#a-misuse-panics-in-debug-and-recovers-in-release)). |
 | A kernel invariant | A panic that names the node and the caller, from `live_mut`. It is a bug in the kernel. |
 
-Failures that are not panics are reported where they are found. `run` returns a `RunError` for the event loop, the window or the graphics stack. A lost graphics device is answered by a new device, and by the CPU renderer when that fails ([limitations](limitations.md#rendering)). A watched file that cannot be read keeps its last good content, and `Context::watch_error` has the reason; a stylesheet edit that does not parse keeps the last good sheet. Clipboard, notification and file dialog calls run on the UI thread and report little back, which [limitations](limitations.md#windows-and-docking) lists.
+Failures that are not panics are reported where they are found. `run` returns a `RunError` for the event loop, the window or the graphics stack. A lost graphics device is answered by a new device, and by the CPU renderer when that fails ([limitations](limitations.md#rendering)). A watched file that cannot be read keeps its last good content, and `Context::watch_error` has the reason; a stylesheet edit that does not parse keeps the last good sheet. Clipboard and file dialog calls run on the UI thread and report little back, and a notification is posted from a thread of its own and reports nothing, which [limitations](limitations.md#windows-and-docking) lists.
 
 ## Kernel invariants
 
