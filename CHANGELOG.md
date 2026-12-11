@@ -178,6 +178,7 @@ Everything under this heading is breaking. [MIGRATION.md](MIGRATION.md), section
 
 ### Fixed
 
+- Closing a dialog after a dialog opened from it has closed returns focus to the button that opened the first one; it went to the window.
 - `Recorder::event` keeps at most 300 characters of an event's description, ending in an ellipsis when it cut some, so that a large paste is not stored whole for every event the inspector records.
 - The harness's text snapshots (`snapshot_tree`, `snapshot_layout`, `snapshot_accessibility`) indent a node by its depth in the tree, not by the number of `/` in its path, so a node whose key contains a `/` (a tab named after a file, `src/main.rs`) and everything below it is no longer indented one level too deep. A stored snapshot of such a tree changes: regenerate it with `UPDATE_SNAPSHOTS=1`.
 - The `counter`, `images`, `workbench`, `gestures`, `application`, `ide` and `dashboard` examples painted their panels, captions and level colours from the dark palette, so under the light theme they were hard to read. They read the theme's tokens now (the dashboard's two series colours are fixed, 3:1 on both surfaces). The IDE example colours only errors as text, because the light theme's `warning` is 3.2:1 on white, short of the 4.5:1 words need. The docking example shows the error when it cannot save its layout instead of dropping it.
