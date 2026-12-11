@@ -7,7 +7,7 @@
 use glassmere::{
     Align, App, AppOptions, BackgroundImage, Button, Color, DragOutcome, DragPayload,
     DragSourceBuilder, Effects, Image, ImageFit, ImageOptions, ImageTint, Justify, Label, Length,
-    Size, Style, Ui, run,
+    Size, Style, TextAlign, Ui, run,
 };
 
 const ASSETS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets");
@@ -304,7 +304,16 @@ fn icons(ui: &mut Ui<'_, Msg>, liked: bool) {
             format!("{ASSETS}/heart.svg"),
             ImageOptions::new(description).tint(heart),
         );
-        ui.button(Button::new(if liked { "Unlike" } else { "Like" }).on_click(Msg::Like));
+        // As wide as the longer label, so that the badges beside it stay put.
+        ui.button(
+            Button::new(if liked { "Unlike" } else { "Like" })
+                .style(
+                    Style::button()
+                        .width(Length::Px(96.0))
+                        .text_align(TextAlign::Center),
+                )
+                .on_click(Msg::Like),
+        );
         for (key, side) in [
             ("badge-small", 24.0),
             ("badge", 64.0),

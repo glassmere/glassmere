@@ -165,11 +165,17 @@ fn state_transitions(ui: &mut Ui<'_, Msg>, theme: &Theme, heading: &Style, muted
         let ease = Transition::new(160);
         ui.button(
             Button::new("Colour").style(
+                // The window colour is the one that reads on the accent in
+                // both themes; the rose of the hover needs dark text in both.
                 Style::button()
                     .background(theme.accent)
-                    .foreground(Color(255, 255, 255, 255))
+                    .foreground(theme.window)
                     .transition(ease)
-                    .on_hover(Paint::background(Color(232, 93, 117, 255))),
+                    .on_hover(Paint {
+                        background: Some(Color(232, 93, 117, 255)),
+                        foreground: Some(Color(15, 23, 34, 255)),
+                        ..Paint::default()
+                    }),
             ),
         );
         ui.button(

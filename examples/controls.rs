@@ -34,8 +34,12 @@ const CITIES: [&str; 10] = [
 fn pill(ui: &mut Ui<'_, Msg>, label: &str, on: bool, send: fn(bool) -> Msg) {
     // Coloured as the built-in switch is, so that both themes show the knob.
     let theme = ui.theme();
-    let (track, accent) = (theme.control, theme.accent);
+    let (track, accent, ink) = (theme.control, theme.accent, theme.text);
     let knob = if on { theme.window } else { theme.thumb };
+    // The label is painted after the track, as a switch's is, and the widget is
+    // as wide as the two together.
+    let style = ui.text_style();
+    let shown = ui.measure_text(label, &style);
     let label = label.to_owned();
     let widget = WidgetBuilder::new(move |input: &WidgetInput| {
         let fill = if on { accent } else { track };
@@ -53,10 +57,10 @@ fn pill(ui: &mut Ui<'_, Msg>, label: &str, on: bool, send: fn(bool) -> Msg) {
         CustomWidget {
             // The pill is 44 by 24, with the room the built-in switch has around
             // it, which keeps the focus ring clear of the knob.
-            size: Size::new(68.0, 48.0),
+            size: Size::new(68.0 + shown.width + 8.0, 48.0),
             semantics: Semantics {
                 role: Role::Checkbox,
-                label,
+                label: label.clone(),
                 focusable: true,
                 checked: Some(on),
                 ..Semantics::default()
@@ -82,6 +86,17 @@ fn pill(ui: &mut Ui<'_, Msg>, label: &str, on: bool, send: fn(bool) -> Msg) {
                     color: knob,
                     radius: 10.0,
                 },
+                Primitive::Text {
+                    rect: Rect {
+                        x: 68.0,
+                        y: (48.0 - shown.height) / 2.0,
+                        width: shown.width,
+                        height: shown.height,
+                    },
+                    text: label,
+                    font_size: style.font_size,
+                    color: ink,
+                },
             ],
             ..CustomWidget::default()
         }
@@ -97,9 +112,13 @@ fn pill(ui: &mut Ui<'_, Msg>, label: &str, on: bool, send: fn(bool) -> Msg) {
 /// built-in link.
 fn painted_link(ui: &mut Ui<'_, Msg>, label: &str, on_click: Msg) {
     let accent = ui.theme().accent;
+    let mut style = ui.text_style();
+    style.font_size = 14.0;
+    // The width of the text, so that the underline ends with it.
+    let width = ui.measure_text(label, &style).width;
     let label = label.to_owned();
     let widget = WidgetBuilder::new(move |_: &WidgetInput| CustomWidget {
-        size: Size::new(160.0, 24.0),
+        size: Size::new(width, 24.0),
         semantics: Semantics {
             role: Role::Link,
             label: label.clone(),
@@ -111,7 +130,7 @@ fn painted_link(ui: &mut Ui<'_, Msg>, label: &str, on_click: Msg) {
                 rect: Rect {
                     x: 0.0,
                     y: 2.0,
-                    width: 160.0,
+                    width,
                     height: 20.0,
                 },
                 text: label.clone(),
@@ -122,7 +141,7 @@ fn painted_link(ui: &mut Ui<'_, Msg>, label: &str, on_click: Msg) {
                 rect: Rect {
                     x: 0.0,
                     y: 21.0,
-                    width: 160.0,
+                    width,
                     height: 1.0,
                 },
                 color: accent,

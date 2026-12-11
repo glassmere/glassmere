@@ -527,6 +527,11 @@ impl Buffer {
     }
 }
 
+/// `1 error`, `2 errors`: the noun agrees with the number.
+fn plural(number: usize, noun: &str) -> String {
+    format!("{number} {noun}{}", if number == 1 { "" } else { "s" })
+}
+
 /// The lines that start something worth jumping to: items of Rust, headings
 /// of Markdown, tables of TOML. A line number and the text to show.
 fn symbols(file_type: FileType, document: &TextDocument) -> Vec<(usize, String)> {
@@ -961,7 +966,14 @@ impl Ide {
                 }),
                 ..small.clone()
             };
-            ui.label(Label::new(format!("{errors} errors, {warnings} warnings")).style(problems));
+            ui.label(
+                Label::new(format!(
+                    "{}, {}",
+                    plural(errors, "error"),
+                    plural(warnings, "warning")
+                ))
+                .style(problems),
+            );
             ui.label(
                 Label::new(if document.is_modified() {
                     "modified"
@@ -1201,6 +1213,13 @@ mod tests {
     }
 
     #[test]
+    fn a_count_agrees_with_its_noun() {
+        assert_eq!(plural(0, "error"), "0 errors");
+        assert_eq!(plural(1, "error"), "1 error");
+        assert_eq!(plural(2, "warning"), "2 warnings");
+    }
+
+    #[test]
     fn typing_edits_the_document_and_the_lint_follows() {
         let mut harness = ide();
         let main = file(&harness, "src/main.rs");
@@ -1224,7 +1243,7 @@ mod tests {
             .map(|panel| panel.title)
             .collect();
         assert!(titles.contains(&"main.rs ●".to_owned()), "{titles:?}");
-        harness.by_label("1 errors, 0 warnings");
+        harness.by_label("1 error, 0 warnings");
         harness.by_label("modified");
     }
 
@@ -1259,7 +1278,7 @@ mod tests {
         for (name, theme) in [("dark", Theme::dark()), ("light", Theme::light())] {
             harness.send(Msg::Dark(name == "dark"));
             for (text, expected) in [
-                ("1 errors, 1 warnings", theme.danger),
+                ("1 error, 1 warning", theme.danger),
                 ("✕", theme.danger),
                 ("▲", theme.text),
             ] {

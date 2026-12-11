@@ -84,13 +84,16 @@ impl PriceList {
         self.declared.set(self.declared.get() + 1);
         for row in 0..ROWS {
             ui.keyed(format!("row-{row}"), |ui| {
-                ui.row(Style::default().gap(12.0), |ui| {
-                    ui.label(Label::new(format!("Item {:03}", row + 1)).style(Style {
-                        grow: 1.0,
-                        ..Style::default()
-                    }));
-                    ui.label(self.currency.format(self.price(row)));
-                });
+                ui.row(
+                    Style::default().width(Length::Percent(1.0)).gap(12.0),
+                    |ui| {
+                        ui.label(Label::new(format!("Item {:03}", row + 1)).style(Style {
+                            grow: 1.0,
+                            ..Style::default()
+                        }));
+                        ui.label(self.currency.format(self.price(row)));
+                    },
+                );
             });
         }
     }
@@ -126,14 +129,17 @@ impl App for PriceList {
                 ui.switch("20% off", self.discount, Msg::Discount);
                 ui.switch("Memo", self.memoize, Msg::Memoize);
             });
-            ui.label(format!("List declared {} time(s)", self.declared.get()));
             let list = Style {
                 gap: 4.0,
+                // Short of the whole width, so that the scrollbar does not
+                // cover the prices.
+                width: Length::Percent(0.97),
                 ..Style::default()
             };
             ui.scroll(
                 Style {
                     grow: 1.0,
+                    shrink: 1.0,
                     width: Length::Percent(1.0),
                     ..Style::default()
                 },
@@ -147,6 +153,9 @@ impl App for PriceList {
                     }
                 },
             );
+            // After the list, so that it has run, or been skipped, when this is
+            // declared.
+            ui.label(format!("List declared {} time(s)", self.declared.get()));
         });
     }
 }
@@ -166,6 +175,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use glassmere::Role;
     use glassmere_testing::Harness;
 
     fn price_list() -> Harness<PriceList> {
@@ -197,6 +207,49 @@ mod tests {
         harness.click(discount);
         assert_eq!(harness.state().declared.get(), 3);
         harness.by_label("$1.72");
+    }
+
+    #[test]
+    fn the_declared_line_counts_the_declaring_it_is_shown_after() {
+        let mut harness = price_list();
+        harness.by_label("List declared 1 time(s)");
+        let ping = harness.by_label("Ping");
+        harness.click(ping);
+        harness.by_label("List declared 1 time(s)");
+        let next = harness.by_label("Next currency");
+        harness.click(next);
+        harness.by_label("List declared 2 time(s)");
+    }
+
+    #[test]
+    fn the_list_scrolls_inside_the_window() {
+        let harness = price_list();
+        let view = harness
+            .context()
+            .snapshots()
+            .into_iter()
+            .find(|node| node.semantics.role == Role::ScrollView)
+            .expect("the list is a scroll view");
+        assert!(
+            view.bounds.y + view.bounds.height <= 640.0,
+            "it ends inside the window: {:?}",
+            view.bounds
+        );
+        assert!(
+            view.scroll.is_some_and(|scroll| scroll.maximum > 0.0),
+            "and the rows run on below it"
+        );
+    }
+
+    #[test]
+    fn prices_end_at_one_right_edge() {
+        let harness = price_list();
+        let right = |label: &str| {
+            let bounds = harness.bounds(harness.by_label(label));
+            bounds.x + bounds.width
+        };
+        let (short, long) = (right("€1.99"), right("€81.18"));
+        assert!((short - long).abs() < 0.5, "{short} and {long}");
     }
 
     #[test]
