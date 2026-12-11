@@ -130,7 +130,8 @@ fn a_field_has_a_one_pixel_edge_that_shows_on_the_window_and_surface() {
             .collect();
         assert_eq!(edges.len(), FIELDS, "{}", theme.name);
         assert!(edges.iter().all(|(width, _)| *width == 1.0), "{edges:?}");
-        for background in [theme.window, theme.surface] {
+        // A field in a dialog or popover sits on the popup.
+        for background in [theme.window, theme.surface, theme.popup] {
             let ratio = theme.track.contrast_ratio(background);
             assert!(
                 ratio >= MIN_NON_TEXT_CONTRAST,
@@ -138,14 +139,6 @@ fn a_field_has_a_one_pixel_edge_that_shows_on_the_window_and_surface() {
                 theme.name
             );
         }
-        // A field in a dialog or popover sits on the popup, where the dark
-        // theme's edge is 2.5:1: documented, so it must not get fainter.
-        let ratio = theme.track.contrast_ratio(theme.popup);
-        assert!(
-            ratio >= 2.4,
-            "{}: the edge is {ratio:.2}:1 on a popup",
-            theme.name
-        );
     }
 }
 
