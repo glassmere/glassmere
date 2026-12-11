@@ -575,7 +575,9 @@ mod report_tests {
         let printed = String::from_utf8_lossy(&output.stderr);
         assert!(output.status.success(), "{printed}");
         assert!(
-            printed.lines().any(|line| line == "glassmere: no collector"),
+            printed
+                .lines()
+                .any(|line| line == "glassmere: no collector"),
             "{printed}"
         );
         assert!(!printed.contains("a collector"), "{printed}");

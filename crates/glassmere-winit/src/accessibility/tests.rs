@@ -71,6 +71,12 @@ fn a_text_input_carries_text_runs_with_caret_and_selection() {
     let bounds = run.bounds().unwrap();
     let end = f64::from(positions[10] + widths[10]);
     assert!((bounds.x1 - bounds.x0 - end).abs() < 0.01);
+    // A line that reads left to right starts at the line's left edge.
+    let line = context.editor_text(field).unwrap().lines[0].bounds;
+    assert!(
+        (bounds.x0 - f64::from(line.x) * 2.0).abs() < 0.01,
+        "{bounds:?}"
+    );
     let selection = editor.text_selection().unwrap();
     assert_eq!(
         selection.anchor,
@@ -195,6 +201,34 @@ fn right_to_left_text_is_positioned_from_the_right_edge() {
     // furthest from the right edge.
     assert!(positions[4] > positions[5] && positions[5] > positions[6]);
     assert!((positions[4] - advance * 6.0).abs() < 0.01, "{positions:?}");
+}
+
+#[test]
+fn the_runs_of_a_long_right_to_left_line_are_placed_back_from_its_right_edge() {
+    let mut context = Context::new();
+    // Alef, 300 times: a run is 255 characters, so the line has two.
+    run_fields(&mut context, &"\u{5d0}".repeat(300));
+    let field = context.find(&["field"]).unwrap();
+    let update = tree(&context, "Fields", 1.0);
+    let runs = runs_in(&update, node_in(&update, NodeId(field.0)));
+    assert_eq!(runs.len(), 2);
+    let line = context.editor_text(field).unwrap().lines[0].bounds;
+    let (right, left) = (f64::from(line.x + line.width), f64::from(line.x));
+    let advance = f64::from(runs[0].1.character_widths().unwrap()[0]);
+    // The first characters are the rightmost: the first run ends at the edge
+    // the line starts from and the second ends where the first begins.
+    let (first, second) = (runs[0].1.bounds().unwrap(), runs[1].1.bounds().unwrap());
+    assert!((first.x1 - right).abs() < 0.1, "{first:?} in {line:?}");
+    assert!(
+        (first.x0 - (right - 255.0 * advance)).abs() < 0.1,
+        "{first:?}"
+    );
+    assert!((second.x1 - first.x0).abs() < 0.1, "{second:?}");
+    assert!(
+        (second.x0 - (first.x0 - 45.0 * advance)).abs() < 0.1,
+        "{second:?}"
+    );
+    assert!((second.x0 - left).abs() < 0.1, "{second:?} in {line:?}");
 }
 
 #[test]
@@ -1091,7 +1125,7 @@ fn a_tab_strip_clips_the_tabs_it_has_scrolled_out_of_view() {
 }
 
 #[test]
-fn maps_stable_ids_disabled_state_scaled_bounds_and_scroll_actions() {
+fn maps_disabled_state_scaled_bounds_scroll_extents_and_scroll_actions() {
     let mut context = Context::new();
     context.run(Size::new(200.0, 200.0), &mut MonospaceMeasurer, |ui| {
         ui.keyed("list", |ui| {
@@ -1133,7 +1167,15 @@ fn maps_stable_ids_disabled_state_scaled_bounds_and_scroll_actions() {
         node(active).bounds().unwrap().y0,
         f64::from(context.node(active).unwrap().bounds.y) * 2.0
     );
-    assert!(node(list).scroll_y_max().unwrap() > 0.0);
+    // The offset and the extent are in physical pixels, like the bounds.
+    let scroll = context.node(list).unwrap().scroll.unwrap();
+    assert!(scroll.maximum > 0.0);
+    assert_eq!(node(list).scroll_y(), Some(f64::from(scroll.offset) * 2.0));
+    assert_eq!(node(list).scroll_y_min(), Some(0.0));
+    assert_eq!(
+        node(list).scroll_y_max(),
+        Some(f64::from(scroll.maximum) * 2.0)
+    );
     assert!(action(
         &mut context,
         ActionRequest {
@@ -1147,6 +1189,36 @@ fn maps_stable_ids_disabled_state_scaled_bounds_and_scroll_actions() {
         2.0
     ));
     assert_eq!(context.node(list).unwrap().scroll.unwrap().offset, 10.0);
+    context.run(Size::new(200.0, 200.0), &mut MonospaceMeasurer, |ui| {
+        ui.keyed("list", |ui| {
+            ui.scroll(
+                Style {
+                    height: Length::Px(60.0),
+                    ..Style::default()
+                },
+                |ui| {
+                    ui.keyed("disabled", |ui| {
+                        ui.button(
+                            Button::new("Disabled")
+                                .enabled(false)
+                                .style(Style::button()),
+                        )
+                    });
+                    ui.keyed("active", |ui| ui.button("Active"));
+                },
+            );
+        });
+    });
+    assert_eq!(
+        tree(&context, "Test window", 2.0)
+            .nodes
+            .iter()
+            .find(|(key, _)| key.0 == list.0)
+            .unwrap()
+            .1
+            .scroll_y(),
+        Some(20.0)
+    );
     assert!(action(
         &mut context,
         ActionRequest {

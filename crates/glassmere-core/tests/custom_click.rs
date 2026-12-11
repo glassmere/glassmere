@@ -4,8 +4,8 @@ mod support;
 
 use glassmere_core::app::Action;
 use glassmere_core::{
-    Context, CustomWidget, Event, EventArea, Key, Modifiers, PointerButton, Role, Semantics, Style, Ui,
-    UiEvent, WidgetBuilder, WidgetInput,
+    Context, CustomWidget, Event, EventArea, Key, Modifiers, PointerButton, Role, Semantics, Style,
+    Ui, UiEvent, WidgetBuilder, WidgetInput,
 };
 use glassmere_scene::{Point, Size};
 use support::{Driven, act, center, misuse_reported};
