@@ -573,9 +573,10 @@ impl<M: 'static> PropertyGrid<'_, '_, M> {
         });
     }
 
-    /// A swatch and a `#rrggbb` or `#rrggbbaa` field. A whole colour sends
-    /// `on` at once. Text that is not a colour sends nothing, and the field
-    /// keeps what was typed until the colour changes.
+    /// A swatch and a `#rrggbb` or `#rrggbbaa` field. What is typed waits
+    /// for Enter or for leaving the field, which send `on` when the text is
+    /// a colour and write it in full. Text that is no colour sends nothing
+    /// and reverts to the colour shown before.
     pub fn color_with(&mut self, name: &str, value: Color, on: impl Fn(Color) -> M + 'static) {
         let on: Rc<dyn Fn(Color) -> M> = Rc::new(on);
         let mixed = core::mem::take(&mut self.mixed);
@@ -617,7 +618,8 @@ impl<M: 'static> PropertyGrid<'_, '_, M> {
                 let hex_field = ui.at("$hex");
                 let key = hex_field.next_key();
                 // What was typed stays while the field has focus, whether or
-                // not it is a colour yet; leaving the field drops it.
+                // not it is a colour yet, and is read on Enter or when the
+                // field is left.
                 let id = hex_field
                     .context
                     .child(hex_field.parent, &key, Kind::TextInput);
@@ -637,6 +639,7 @@ impl<M: 'static> PropertyGrid<'_, '_, M> {
                     field,
                     FieldExtra {
                         draft: drafting,
+                        commit: true,
                         ..FieldExtra::default()
                     },
                 );

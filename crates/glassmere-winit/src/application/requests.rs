@@ -82,10 +82,14 @@ impl Application {
         }
         if let Some(tray) = self.context.take_tray() {
             match (&self.tray, &self.declared_tray, &tray) {
-                (Some(native), Some(shown), Some(tray)) => native.update(shown, tray),
+                (Some(native), Some(shown), Some(tray)) => {
+                    native.update(shown, tray, &self.options.title);
+                }
                 _ => {
                     self.tray = None;
-                    self.tray = tray.as_ref().and_then(platform::NativeTray::install);
+                    self.tray = tray
+                        .as_ref()
+                        .and_then(|tray| platform::NativeTray::install(tray, &self.options.title));
                 }
             }
             self.declared_tray = tray;
