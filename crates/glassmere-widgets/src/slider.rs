@@ -377,7 +377,15 @@ impl WidgetKind for SliderWidget {
                 radius: halo,
             });
         }
-        let size = if dragged || hovered { 8.0 } else { 7.0 };
+        // The thumb grows under the pointer and is pressed in while held,
+        // so a press never looks like a hover.
+        let size = if dragged {
+            6.0
+        } else if hovered {
+            8.0
+        } else {
+            7.0
+        };
         scene.primitives.push(Primitive::Quad {
             rect: Rect {
                 x: centre.0 - size,

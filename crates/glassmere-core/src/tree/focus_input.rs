@@ -115,7 +115,7 @@ impl Context {
 
     /// Focusable nodes in declaration order below `root`, with radio groups
     /// collapsed to their selected (or first enabled) option.
-    fn tab_candidates(&self, root: NodeId) -> Vec<NodeId> {
+    pub(super) fn tab_candidates(&self, root: NodeId) -> Vec<NodeId> {
         let mut order = Vec::new();
         self.order(root, &mut order);
         order.retain(|id| {

@@ -1058,10 +1058,14 @@ fn a_label_painted_again_has_the_room_its_text_had_but_not_much_more_than_it_nee
     let mut context = Context::new();
     let mut paint = |text: &str| {
         frame(&mut context, |ui| {
-            ui.keyed("label", |ui| ui.label(text.to_owned()));
+            // Clipped, so the long text is drawn whole.
+            let clip = Style::default().text_overflow(crate::TextOverflow::Clip);
+            ui.keyed("label", |ui| {
+                ui.label(crate::Label::new(text).style(clip.clone()));
+            });
             // A bold label draws its text as a styled text.
             ui.keyed("bold", |ui| {
-                ui.label(crate::Label::new(text).style(Style::default().font_weight(700)));
+                ui.label(crate::Label::new(text).style(clip.clone().font_weight(700)));
             });
         });
         [text_room(&context, "label"), text_room(&context, "bold")]

@@ -47,7 +47,9 @@ pub struct DialogOptions {
     /// a dialog that is not modal only while focus is inside it.
     pub dismissible: bool,
     /// Width of the panel, which replaces the `width` of [`style`](Self::style).
-    /// [`DialogOptions::new`] sets 420 logical pixels.
+    /// [`DialogOptions::new`] sets 420 logical pixels. Unless the style sets a
+    /// `max_width`, the panel is no wider than the window less 12 logical
+    /// pixels on each side, and what it holds is laid out in that width.
     pub width: Length,
     /// Panel style. A background left `None` takes the theme's `popup` colour,
     /// and a radius or padding left at 0 takes 12 or 20 logical pixels, so

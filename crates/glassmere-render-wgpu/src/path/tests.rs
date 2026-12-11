@@ -472,3 +472,23 @@ fn a_self_crossing_star_is_anti_aliased_along_its_whole_outline() {
         }
     }
 }
+
+#[test]
+fn two_lines_crossing_in_one_path_are_both_drawn_whole() {
+    let at = |x: f32, y: f32| Point { x, y };
+    let mut cross = Path::new();
+    cross
+        .move_to(at(0.0, 0.0))
+        .line_to(at(10.0, 10.0))
+        .move_to(at(10.0, 0.0))
+        .line_to(at(0.0, 10.0));
+    let mut alone = Path::new();
+    alone.move_to(at(0.0, 0.0)).line_to(at(10.0, 10.0));
+    let alone = stroked(&alone, &solid(1.0));
+    let area = stroked(&cross, &solid(1.0));
+    // Each line on its own covers `alone`; they share a square one wide.
+    assert!(
+        (area - (2.0 * alone - 1.0)).abs() < 2.0,
+        "{area} of two lines of {alone}"
+    );
+}

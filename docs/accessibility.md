@@ -34,7 +34,7 @@ An enabled button, text field, check box, radio button, slider, combo box, menu 
 
 ## The keyboard
 
-Tab and Shift+Tab move between focusable nodes in declaration order. A focus scope (`Ui::focus_scope`) can trap Tab inside a panel, restore the focus to what had it when the scope goes away, and turn on arrow-key navigation among its widgets (Page Up and Page Down move about a page of the scroll view around it, Home and End to its first and last widget, so the focus stays on a row in view); a modal dialog traps Tab as well and keeps the commands and shortcuts outside it from firing. Arrow keys move within a group: a radio set, a list, a menu, a tab strip. Escape dismisses a popup, a menu or a dialog.
+Tab and Shift+Tab move between focusable nodes in declaration order. A focus scope (`Ui::focus_scope`) can trap Tab inside a panel, restore the focus to what had it when the scope goes away, and turn on arrow-key navigation among its widgets (Page Up and Page Down move about a page of the scroll view around it, Home and End to its first and last widget, so the focus stays on a row in view); a modal dialog traps Tab as well and keeps the commands and shortcuts outside it from firing. Arrow keys move within a group: a radio set, a list, a menu, a tab strip. Escape dismisses a popup, a menu or a dialog: a modal dialog wherever focus is, and a dialog that is not modal only while focus is inside it, as Escape in a window closes that window and not another.
 
 Tab and Escape are never consumed by an event area or a widget of the application's own, so nothing can trap the keyboard.
 
