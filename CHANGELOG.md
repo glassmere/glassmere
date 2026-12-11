@@ -230,6 +230,7 @@ Everything under this heading is breaking. [MIGRATION.md](MIGRATION.md), section
 - The focus ring of a node with rounded corners and no opaque background was four square bars. It is now a stroked rounded outline for every node with a radius, drawn inside its box over its fill. A node with a gradient or a translucent background no longer loses it while focused: the old ring replaced the fill of an opaque node with the focus colour and drew the background back inside it, and skipped the gradient.
 - Escape in a text field that is not composing reaches the dialog, popover or command palette around it. The field used to swallow it.
 - Ctrl+C and Ctrl+A (Cmd on macOS) copy and select on selectable labels and read-only editors. The winit host sent them only to editable ones.
+- A press on a rich editor's toolbar button leaves the focus with the text, so a press dragged off the button (or cancelled by Escape) no longer strands the focus on the toolbar, where typed text went nowhere.
 - Typing on a data grid starts editing the cell in a window, not only under `glassmere-testing`. Characters typed while the focus is on a widget that takes no text now reach the event areas around it as `UiEvent::Text`.
 - A right click on a list, tree or grid row selects it before the context menu opens.
 - A click on a list, field or editor that was only partly visible scrolled the page under the pointer, and the click was lost. A press no longer scrolls, on those or on a button or anything else.
