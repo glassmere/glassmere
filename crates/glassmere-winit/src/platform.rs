@@ -192,6 +192,16 @@ mod enabled {
             .ok()
     }
 
+    /// Whether anything in these entries can be chosen: a submenu with
+    /// nothing to choose is greyed, as the drawn menu greys it.
+    pub(super) fn any_enabled(entries: &[MenuEntry]) -> bool {
+        entries.iter().any(|entry| match entry {
+            MenuEntry::Command(command) => command.enabled,
+            MenuEntry::Submenu { entries, .. } => any_enabled(entries),
+            _ => false,
+        })
+    }
+
     fn items(entries: &[MenuEntry]) -> Vec<Box<dyn muda::IsMenuItem>> {
         entries
             .iter()
@@ -226,7 +236,8 @@ mod enabled {
                         let inside = items(entries);
                         let borrowed: Vec<&dyn muda::IsMenuItem> =
                             inside.iter().map(AsRef::as_ref).collect();
-                        Box::new(muda::Submenu::with_items(label, true, &borrowed).ok()?)
+                        let enabled = any_enabled(entries);
+                        Box::new(muda::Submenu::with_items(label, enabled, &borrowed).ok()?)
                     }
                     other => {
                         debug_assert!(false, "unhandled menu entry {other:?}");
@@ -363,5 +374,22 @@ mod tests {
         assert!(is_check_item(&entries, "wrap"));
         assert!(!is_check_item(&entries, "open"));
         assert!(!is_check_item(&entries, "missing"));
+    }
+
+    #[cfg(feature = "platform")]
+    #[test]
+    fn a_submenu_with_nothing_to_choose_is_disabled_as_the_drawn_menu_has_it() {
+        let command = |id: &str, enabled: bool| {
+            MenuEntry::Command(Command::with_id(id, id, None).enabled(enabled))
+        };
+        let any = super::enabled::any_enabled;
+        assert!(!any(&[command("save", false), MenuEntry::Separator]));
+        assert!(any(&[command("save", false), command("copy", true)]));
+        let nested = MenuEntry::submenu("More", [command("copy", true)]);
+        assert!(any(&[command("save", false), nested]));
+        assert!(!any(&[MenuEntry::submenu(
+            "More",
+            [command("save", false)]
+        )]));
     }
 }
