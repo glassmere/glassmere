@@ -16,6 +16,8 @@ mod os_drag;
 mod placement;
 mod platform;
 mod reduced_motion;
+#[cfg(unix)]
+mod shutdown;
 mod startup;
 mod system_motion;
 mod wakeup;
