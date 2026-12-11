@@ -1168,7 +1168,7 @@ fn crowded_view(state: &Settings, ui: &mut Ui<'_, Message<Settings>>) {
                 grid.optional(true, |on| act(move |s: &mut Settings| s.shape.visible = on))
                     .default(100.0)
                     .number("Width", state.shape.width, NumberOptions::default());
-                grid.default(1)
+                grid.default(1_usize)
                     .choice("Align", state.shape.align, &["Start", "Center", "End"]);
                 grid.color("Fill", state.shape.fill);
                 grid.custom("Preset", |ui, label| {
