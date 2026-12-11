@@ -197,6 +197,9 @@ impl Context {
         let Some(new) = focused else {
             return;
         };
+        // Focus coming back from a node that is gone, such as a closed nested
+        // dialog, keeps the scope's earlier target instead of the dead node.
+        let previous = previous.filter(|old| self.attached(*old));
         for scope in self.scopes_of(new) {
             let outside = previous.is_none_or(|old| !self.within(old, scope));
             let state = live_mut(&mut self.nodes, scope).scope.as_mut().unwrap();

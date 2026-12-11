@@ -284,8 +284,13 @@ pub(crate) fn tree(context: &Context, title: &str, scale: f64) -> TreeUpdate {
                 y1: f64::from(bounds.y + bounds.height) * scale,
             });
             // Popups escape their owner's bounds and intermediate layout groups.
-            // Only viewport/scroll containers clip the platform subtree.
-            if snapshot.id == root || snapshot.scroll.is_some() || !runs.is_empty() {
+            // Only viewport/scroll containers clip the platform subtree; a tab
+            // strip scrolls its tabs too.
+            if snapshot.id == root
+                || snapshot.scroll.is_some()
+                || snapshot.semantics.role == CoreRole::TabList
+                || !runs.is_empty()
+            {
                 node.set_clips_children();
             }
             node.set_children(

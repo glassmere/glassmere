@@ -440,6 +440,134 @@ fn stacked_modals_keep_the_top_one_in_front_and_escape_closes_only_it() {
 }
 
 #[derive(Default)]
+struct Nested {
+    outer: bool,
+    inner: bool,
+    opener_gone: bool,
+}
+
+/// The shape of the `dialogs` example: a button opens a dialog whose own
+/// button opens a second one over it.
+fn nested(state: &Nested, ui: &mut Ui<'_, Handler<Nested>>) {
+    if !state.opener_gone {
+        ui.keyed("open", |ui| {
+            ui.button(Button::new("Delete file").on_click(act(|s: &mut Nested| s.outer = true)));
+        });
+    }
+    ui.keyed("other", |ui| ui.button("Other"));
+    ui.dialog(
+        "outer",
+        state.outer,
+        DialogOptions::new("Outer"),
+        on(|s: &mut Nested, open: bool| s.outer = open),
+        |ui| {
+            ui.keyed("more", |ui| {
+                ui.button(Button::new("More").on_click(act(|s: &mut Nested| s.inner = true)));
+            });
+            ui.keyed("cancel", |ui| {
+                ui.button(Button::new("Cancel").on_click(act(|s: &mut Nested| s.outer = false)));
+            });
+            ui.dialog(
+                "inner",
+                state.inner,
+                DialogOptions::new("Inner"),
+                on(|s: &mut Nested, open: bool| s.inner = open),
+                |ui| {
+                    ui.keyed("done", |ui| {
+                        ui.button(
+                            Button::new("Done").on_click(act(|s: &mut Nested| s.inner = false)),
+                        );
+                    });
+                    ui.keyed("close-all", |ui| {
+                        ui.button(Button::new("Close all").on_click(act(|s: &mut Nested| {
+                            s.inner = false;
+                            s.outer = false;
+                        })));
+                    });
+                },
+            );
+        },
+    );
+}
+
+/// Presses Enter on the focused control and runs the view it changes.
+fn enter(driven: &mut Driven<Nested>) {
+    key(&mut driven.context, Key::Enter);
+    driven.frame();
+}
+
+#[test]
+fn closing_nested_dialogs_returns_focus_to_each_opener() {
+    let mut driven = Driven::new(ROOT, Nested::default(), nested);
+    let open = driven.context.find(&["open"]).unwrap();
+    driven.context.action(open, Action::Focus);
+    enter(&mut driven);
+    assert_eq!(focused_key(&driven.context), "more");
+    enter(&mut driven);
+    assert_eq!(focused_key(&driven.context), "done");
+    key(&mut driven.context, Key::Escape);
+    driven.frame();
+    assert_eq!(
+        focused_key(&driven.context),
+        "more",
+        "closing the inner dialog returns to its opener"
+    );
+    key(&mut driven.context, Key::Escape);
+    driven.frame();
+    assert!(!driven.state().outer);
+    assert_eq!(
+        focused_key(&driven.context),
+        "open",
+        "closing the outer dialog returns to its opener"
+    );
+
+    // Done and Cancel, by pointer, end in the same place.
+    enter(&mut driven);
+    enter(&mut driven);
+    let done = center(&driven.context, &["$dialog:inner", "$panel", "done"]);
+    click(&mut driven.context, done);
+    driven.frame();
+    assert_eq!(focused_key(&driven.context), "more");
+    let cancel = center(&driven.context, &["$dialog:outer", "$panel", "cancel"]);
+    click(&mut driven.context, cancel);
+    driven.frame();
+    assert_eq!(focused_key(&driven.context), "open");
+
+    // Both closing at once also lands on the first opener.
+    enter(&mut driven);
+    enter(&mut driven);
+    key(&mut driven.context, Key::Tab);
+    assert_eq!(focused_key(&driven.context), "close-all");
+    enter(&mut driven);
+    assert!(!driven.state().outer && !driven.state().inner);
+    assert_eq!(focused_key(&driven.context), "open");
+}
+
+#[test]
+fn a_dialog_whose_opener_is_gone_closes_without_a_stale_focus() {
+    let mut driven = Driven::new(ROOT, Nested::default(), nested);
+    let open = driven.context.find(&["open"]).unwrap();
+    driven.context.action(open, Action::Focus);
+    enter(&mut driven);
+    driven.state_mut().opener_gone = true;
+    driven.frame();
+    enter(&mut driven);
+    key(&mut driven.context, Key::Escape);
+    driven.frame();
+    assert_eq!(focused_key(&driven.context), "more");
+    key(&mut driven.context, Key::Escape);
+    driven.frame();
+    assert!(!driven.state().outer);
+    assert_eq!(
+        focused_key(&driven.context),
+        "none",
+        "no focus on a removed node"
+    );
+    key(&mut driven.context, Key::Tab);
+    assert_eq!(focused_key(&driven.context), "other", "Tab starts over");
+}
+
+#[derive(Default)]
 struct Pad {
     volume: f64,
 }
