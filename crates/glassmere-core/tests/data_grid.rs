@@ -369,17 +369,21 @@ fn dragging_a_header_onto_another_moves_the_column_and_a_click_still_sorts() {
     );
 
     // A press and release without movement is still a click on the sort button.
+    assert_eq!(app.driven.state().grid.sort, None, "a drag does not sort");
     let button = app.sort_button(1);
     let at = app.centre(button);
     app.driven.context.event(Event::pointer_moved(at));
     app.driven.context.event(Event::pointer_down());
     app.driven.context.event(Event::pointer_up());
-    assert!(app.driven.context.node(button).is_some());
     app.frame();
     assert_eq!(
         app.driven.state().grid.columns.order,
         [3, 1, 2, 0],
         "no move happened"
+    );
+    assert_eq!(
+        app.driven.state().grid.sort,
+        Some((1, SortDirection::Ascending))
     );
 }
 
