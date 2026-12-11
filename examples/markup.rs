@@ -55,3 +55,48 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     )?;
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "support/small_window.rs"]
+mod small_window;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::small_window::{SMALL, assert_page_reachable, page_scroll};
+    use glassmere::Size;
+    use glassmere_testing::Harness;
+
+    /// The view the example shows, read from the file directly: the harness
+    /// has no host to deliver a watched file.
+    struct Static(Markup, Values);
+
+    impl App for Static {
+        type Message = MarkupEvent;
+
+        fn update(&mut self, _: MarkupEvent, _: &mut Effects<'_, MarkupEvent>) {}
+
+        fn view(&self, ui: &mut Ui<'_, MarkupEvent>) {
+            self.0.show(ui, &self.1, |event| event);
+        }
+    }
+
+    fn example(size: Size) -> Harness<Static> {
+        let markup = Markup::parse(include_str!("markup.glass")).expect("the view parses");
+        let values = markup.defaults().clone();
+        Harness::app(size, Static(markup, values))
+    }
+
+    #[test]
+    fn the_default_window_shows_the_whole_page() {
+        assert_eq!(
+            page_scroll(&example(AppOptions::default().size)).maximum,
+            0.0
+        );
+    }
+
+    #[test]
+    fn a_small_window_scrolls_to_the_tasks() {
+        assert_page_reachable(&mut example(SMALL), SMALL);
+    }
+}

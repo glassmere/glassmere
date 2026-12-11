@@ -7,7 +7,7 @@
 use glassmere::{
     Align, App, AppOptions, BackgroundImage, Button, Color, DragOutcome, DragPayload,
     DragSourceBuilder, Effects, Image, ImageFit, ImageOptions, ImageTint, Justify, Label, Length,
-    Size, Style, TextAlign, Ui, run,
+    Size, Style, TextAlign, TextWrap, Ui, run,
 };
 
 const ASSETS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets");
@@ -72,10 +72,22 @@ fn skin() -> Image {
     Image::from_rgba8(size as u32, size as u32, rgba).expect("24 by 24 pixels")
 }
 
+/// A row that starts a new line when the window is too narrow for the next child.
+fn wrapping(gap: f32) -> Style {
+    Style {
+        gap,
+        width: Length::Percent(1.0),
+        wrap_items: true,
+        ..Style::default()
+    }
+}
+
 fn caption<M: 'static>(ui: &mut Ui<'_, M>, key: &str, text: &str) {
     let style = Style {
         font_size: Some(12.0),
         foreground: Some(ui.theme().text_muted),
+        width: Length::Percent(1.0),
+        wrap: TextWrap::Word,
         ..Style::default()
     };
     ui.keyed(key, |ui| ui.label(Label::new(text).style(style)));
@@ -121,6 +133,7 @@ impl App for Gallery {
             padding: 28.0,
             gap: 18.0,
             width: Length::Percent(1.0),
+            height: Length::Percent(1.0),
             ..Style::default()
         };
         let panel = Style {
@@ -129,9 +142,12 @@ impl App for Gallery {
             background: Some(ui.theme().surface),
             ..Style::default()
         };
-        ui.column(page, |ui| {
+        // A scroll view, so that a window smaller than the page can reach all of it.
+        ui.scroll(page, |ui| {
             ui.label(Label::new("Images and assets").style(Style {
                 font_size: Some(26.0),
+                width: Length::Percent(1.0),
+                wrap: TextWrap::Word,
                 ..Style::default()
             }));
 
@@ -156,7 +172,7 @@ impl Gallery {
             "Pixels made in code, translucent over a panel; a 512 px checkerboard shown at \
                  64 px; a file that does not exist; an animated GIF, which loops on its own",
         );
-        ui.row(Style::default().gap(16.0), |ui| {
+        ui.row(wrapping(16.0), |ui| {
             let backing = Style {
                 background: Some(Color::rgb(22, 105, 99)),
                 ..panel.clone()
@@ -203,9 +219,8 @@ impl Gallery {
                  24 px skin made in code",
         );
         let backgrounds = Style {
-            gap: 16.0,
             align_items: Align::Start,
-            ..Style::default()
+            ..wrapping(16.0)
         };
         ui.row(backgrounds, |ui| {
             let hero = ui.class("hero");
@@ -252,7 +267,7 @@ fn fits(ui: &mut Ui<'_, Msg>, panel: &Style) {
         "fits-caption",
         "One 320 by 200 file in four 120 by 120 boxes: contain, cover, fill, none",
     );
-    ui.row(Style::default().gap(14.0), |ui| {
+    ui.row(wrapping(14.0), |ui| {
         for (key, fit) in [
             ("contain", ImageFit::Contain),
             ("cover", ImageFit::Cover),
@@ -283,9 +298,8 @@ fn icons(ui: &mut Ui<'_, Msg>, liked: bool) {
         "SVG icons take the text colour; the badge is one SVG at three sizes",
     );
     let icons = Style {
-        gap: 16.0,
         align_items: Align::Center,
-        ..Style::default()
+        ..wrapping(16.0)
     };
     ui.row(icons, |ui| {
         for name in ["search", "sliders"] {
@@ -330,12 +344,15 @@ fn icons(ui: &mut Ui<'_, Msg>, liked: bool) {
     });
 }
 
+/// The window the example opens in.
+const SIZE: Size = Size::new(980.0, 860.0);
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let smoke = std::env::args().any(|arg| arg == "--smoke");
     run(
         AppOptions {
             title: "Glassmere / Images".into(),
-            size: Size::new(980.0, 860.0),
+            size: SIZE,
             stylesheet: Some(format!("{ASSETS}/../images.style").into()),
             // Long enough for the background decodes to land in a smoke run.
             frame_limit: smoke.then_some(30),
@@ -351,4 +368,41 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+#[path = "support/small_window.rs"]
+mod small_window;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::small_window::{SMALL, assert_page_reachable, page_scroll};
+    use glassmere_testing::Harness;
+
+    // The harness has no stylesheet, so the "hero" and "frame" classes add
+    // nothing to the sizes the view gives.
+    fn gallery(size: Size) -> Harness<Gallery> {
+        Harness::app(
+            size,
+            Gallery {
+                smoke: false,
+                made: checker(),
+                fine: fine(),
+                skin: skin(),
+                liked: false,
+                exported: "Drag the card out of the window to copy the file somewhere.",
+            },
+        )
+    }
+
+    #[test]
+    fn the_default_window_shows_the_whole_page() {
+        assert_eq!(page_scroll(&gallery(SIZE)).maximum, 0.0);
+    }
+
+    #[test]
+    fn a_small_window_scrolls_to_the_file_card() {
+        assert_page_reachable(&mut gallery(SMALL), SMALL);
+    }
 }
