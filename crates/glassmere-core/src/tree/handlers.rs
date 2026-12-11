@@ -343,6 +343,23 @@ impl Context {
         }
     }
 
+    /// The text of the rich editor whose toolbar holds the button `id`. A
+    /// press there leaves the keyboard with it, so a press dragged off the
+    /// button does not strand the focus on the toolbar.
+    pub(super) fn toolbar_editor(&self, id: NodeId) -> Option<NodeId> {
+        let node = self
+            .nodes
+            .get(&id)
+            .filter(|node| node.kind == Kind::Button)?;
+        let row = node.parent?;
+        let group = self.nodes.get(&self.nodes.get(&row)?.parent?)?;
+        if group.children_by_key.get(&WidgetKey::named("$toolbar")) != Some(&row) {
+            return None;
+        }
+        let area = *group.children_by_key.get(&WidgetKey::named("$area"))?;
+        matches!(self.nodes[&area].control, Control::RichEditor { .. }).then_some(area)
+    }
+
     /// Commits the number field `id`: `steps` steps from its draft, or from
     /// its declared number when it has none. `on` of the result is sent when
     /// it differs from the declared number. Either way the field then shows

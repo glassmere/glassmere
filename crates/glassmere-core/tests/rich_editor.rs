@@ -322,6 +322,65 @@ fn the_toolbar_formats_shows_state_and_returns_focus_to_the_text() {
     assert_eq!(app.state().document.block_kind(), BlockKind::Paragraph);
 }
 
+#[test]
+fn a_toolbar_press_never_takes_the_focus_from_the_text() {
+    let mut app = started(RichDocument::from_blocks(vec![Block::new(
+        BlockKind::Paragraph,
+        "plain",
+    )]));
+    app.state_mut().toolbar = true;
+    app.frame();
+    let area = labelled(&app.context, Role::MultilineTextInput, "Notes");
+    let text = Point {
+        x: area.x + PADDING + 1.0,
+        y: area.y + PADDING + 4.0,
+    };
+    click(&mut app.context, text);
+    app.frame();
+    let editor = app.context.focused();
+    assert!(editor.is_some());
+    let bold = labelled(&app.context, Role::Button, "B");
+    let on_bold = Point {
+        x: bold.x + bold.width / 2.0,
+        y: bold.y + bold.height / 2.0,
+    };
+
+    // Held down, the button does not take the keyboard from the text.
+    app.context.event(Event::pointer_moved(on_bold));
+    app.context.event(Event::pointer_down());
+    assert_eq!(app.context.focused(), editor);
+    // Dragged off and released: nothing fires and the text keeps the focus.
+    app.context.event(Event::pointer_moved(text));
+    app.context.event(Event::pointer_up());
+    app.frame();
+    assert_eq!(app.context.focused(), editor);
+    assert!(app.context.accepts_text());
+    assert!(!app.state().document.blocks()[0].runs[0].marks.bold);
+
+    // Escape while the button is held cancels the press the same way.
+    app.context.event(Event::pointer_moved(on_bold));
+    app.context.event(Event::pointer_down());
+    key(&mut app.context, Key::Escape, false);
+    app.context.event(Event::pointer_up());
+    app.frame();
+    assert_eq!(app.context.focused(), editor);
+    assert!(!app.state().document.blocks()[0].runs[0].marks.bold);
+
+    // Tab reaches the buttons, and the one it reaches holds the focus.
+    app.context.event(Event::FocusLost);
+    app.frame();
+    key(&mut app.context, Key::Tab, false);
+    app.frame();
+    let focused = app.context.focused().unwrap();
+    assert_eq!(app.context.node(focused).unwrap().semantics.label, "B");
+    // Space on it formats and hands the focus back, as a click does.
+    key(&mut app.context, Key::Space, false);
+    app.frame();
+    app.frame();
+    assert_eq!(app.context.focused(), editor);
+    assert!(app.state().document.marks().bold);
+}
+
 /// A real `App`: `update` applies each op with `RichDocument::apply_with`,
 /// which needs the `Effects` of the batch for the clipboard.
 struct Notes {

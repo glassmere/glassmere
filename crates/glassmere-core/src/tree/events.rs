@@ -667,9 +667,11 @@ impl Context {
             .pointer
             .hovered
             // A press on a reveal button leaves the keyboard with
-            // its password field, so typing goes on.
+            // its password field, so typing goes on; so does one on a rich
+            // editor's toolbar button with the editor's text.
             .map(|id| {
                 self.reveal_field(id)
+                    .or_else(|| self.toolbar_editor(id))
                     .or_else(|| self.widget_keyboard_owner(id))
                     .unwrap_or(id)
             })

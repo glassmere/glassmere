@@ -318,6 +318,7 @@ Everything under this heading is breaking. [MIGRATION.md](MIGRATION.md), section
 - Pasting a single bracket or quote into a code editor with `auto_close` on inserts just that character, and no longer adds the partner. A host sends a paste as the new `TextEdit::Paste`, and the editor reports it as the new `TextOp::Paste`, which `TextDocument::apply` treats as `Insert`. A paste reaches `update` as `TextOp::Paste`, no longer as `TextOp::Insert` or `TextOp::InsertPaired`; code that matches `Insert` to filter or limit input must match `Paste` too.
 - The tooltips of the rich editor's toolbar write the shortcut the host binds (`Cmd+B` on macOS, `Ctrl+B` elsewhere) instead of a fixed `Ctrl`. The five mark messages (`glassmere-rich-bold`, `-italic`, `-underline`, `-strikethrough`, `-code`) take a `{ $shortcut }` argument, in the shipped Czech and German catalogs too; an application catalog that overrides them should write `{ $shortcut }` where the key goes.
 - A window's toast queue holds at most 256 toasts, showing and waiting, and drops the oldest past that. A program that raised toasts in a loop, from the view or through `Context::push_toast`, grew it without end; only a `ToastSender`'s inbox was capped.
+- A press on a rich editor's toolbar button leaves the focus with the text, so a press dragged off the button (or cancelled by Escape) no longer strands the focus on the toolbar, where typed text went nowhere.
 
 ## [0.1.9] - 2026-11-29
 
