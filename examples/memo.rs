@@ -15,6 +15,8 @@ use std::cell::Cell;
 
 /// How many rows the price list has: enough that declaring it shows.
 const ROWS: usize = 500;
+/// The least height the list keeps, however short the window: three rows or so.
+const MIN_LIST: f32 = 80.0;
 
 #[derive(Clone)]
 enum Msg {
@@ -119,12 +121,14 @@ impl App for PriceList {
             height: Length::Percent(1.0),
             ..Style::default()
         };
-        ui.column(page, |ui| {
+        // A scroll view, so that a window too short for the controls and
+        // the list together can reach all of it; the list scrolls on its own.
+        ui.scroll(page, |ui| {
             ui.row(Style::default().gap(8.0).align_items(Align::Center), |ui| {
                 ui.button(Button::new("Ping").on_click(Msg::Ping));
                 ui.label(format!("Pinged {} time(s)", self.pings));
             });
-            ui.row(Style::default().gap(16.0), |ui| {
+            ui.row(Style::default().gap(16.0).wrap_items(true), |ui| {
                 ui.button(Button::new("Next currency").on_click(Msg::NextCurrency));
                 ui.switch("20% off", self.discount, Msg::Discount);
                 ui.switch("Memo", self.memoize, Msg::Memoize);
@@ -141,6 +145,7 @@ impl App for PriceList {
                     grow: 1.0,
                     shrink: 1.0,
                     width: Length::Percent(1.0),
+                    min_height: Length::Px(MIN_LIST),
                     ..Style::default()
                 },
                 |ui| {
@@ -173,8 +178,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[cfg(test)]
+#[path = "support/small_window.rs"]
+mod small_window;
+
+#[cfg(test)]
 mod tests {
     use super::*;
+    use crate::small_window::{SMALL, assert_page_reachable, page_scroll};
     use glassmere::Role;
     use glassmere_testing::Harness;
 
@@ -224,11 +234,12 @@ mod tests {
     #[test]
     fn the_list_scrolls_inside_the_window() {
         let harness = price_list();
+        // The page is the first scroll view and the list the one in it.
         let view = harness
             .context()
             .snapshots()
             .into_iter()
-            .find(|node| node.semantics.role == Role::ScrollView)
+            .rfind(|node| node.semantics.role == Role::ScrollView)
             .expect("the list is a scroll view");
         assert!(
             view.bounds.y + view.bounds.height <= 640.0,
@@ -272,5 +283,18 @@ mod tests {
         let ping = harness.by_label("Ping");
         harness.click(ping);
         assert_eq!(harness.state().declared.get(), before + 1);
+    }
+
+    #[test]
+    fn the_default_window_shows_the_whole_page() {
+        assert_eq!(page_scroll(&price_list()).maximum, 0.0);
+    }
+
+    #[test]
+    fn a_small_window_scrolls_to_the_switches_and_keeps_some_of_the_list() {
+        let mut harness = Harness::app(SMALL, PriceList::new());
+        assert_page_reachable(&mut harness, SMALL);
+        let list = harness.bounds(harness.by_label("Item 001"));
+        assert!(list.height > 0.0, "{list:?}");
     }
 }

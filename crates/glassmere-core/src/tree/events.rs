@@ -833,6 +833,16 @@ impl Context {
                 if self.scroll_x_by(id, step) {
                     return true;
                 }
+            } else if node.kind == Kind::Scroll
+                && matches!(key, Key::Home | Key::End)
+                && node.scroll.maximum == 0.0
+                && node.scroll.maximum_x > 0.0
+            {
+                // No vertical range to go to the ends of: take the horizontal one.
+                let end = node.scroll.maximum_x;
+                if self.set_scroll_x(id, if key == Key::Home { 0.0 } else { end }) {
+                    return true;
+                }
             } else if node.kind == Kind::Scroll {
                 let offset = match key {
                     Key::ArrowUp => node.scroll.offset - KEY_SCROLL_STEP,
