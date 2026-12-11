@@ -37,11 +37,19 @@ fn settle(shown: &mut Shown) {
     shown.frame();
 }
 
+/// The path of a list and of what is in it: the Frames list is in the body of its tab.
+fn path<'a>(list: &'a str, item: Option<&'a str>) -> Vec<&'a str> {
+    let mut path = vec!["inspector", "tabs", "$panel"];
+    if list == "frames" {
+        path.push("frames-tab");
+    }
+    path.push(list);
+    path.extend(item);
+    path
+}
+
 fn scroll_to_the_start(shown: &mut Shown, list: &str) {
-    let list = shown
-        .context
-        .find(&["inspector", "tabs", "$panel", list])
-        .unwrap();
+    let list = shown.context.find(&path(list, None)).unwrap();
     let bounds = shown.context.node(list).unwrap().bounds;
     shown.context.event(Event::pointer_moved(Point {
         x: bounds.x + 20.0,
@@ -52,16 +60,8 @@ fn scroll_to_the_start(shown: &mut Shown, list: &str) {
 }
 
 fn shows(shown: &Shown, list: &str, number: u64) -> bool {
-    shown
-        .context
-        .find(&[
-            "inspector",
-            "tabs",
-            "$panel",
-            list,
-            &format!("item-{number}"),
-        ])
-        .is_some()
+    let item = format!("item-{number}");
+    shown.context.find(&path(list, Some(&item))).is_some()
 }
 
 /// A recorder that holds `CAPACITY` events keeps holding that many while it is given more, and the
