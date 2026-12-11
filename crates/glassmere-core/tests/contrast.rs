@@ -162,8 +162,7 @@ fn a_token_too_close_to_its_background_is_reported() {
 /// text the built-in widgets draw on a fill of their own.
 fn text_on_fills(ui: &mut glassmere_core::Ui<'_>, document: &glassmere_core::RichDocument) {
     use glassmere_core::{
-        ImageOptions, Length, PropertyGridOptions, PropertyGridState, PropertyMsg,
-        RichEditorOptions, RichText, Style,
+        PropertyGridOptions, PropertyGridState, PropertyMsg, RichEditorOptions, RichText, Style,
     };
     ui.rich_text(
         &RichText::new().text("Call ").code("run()"),
@@ -184,12 +183,14 @@ fn text_on_fills(ui: &mut glassmere_core::Ui<'_>, document: &glassmere_core::Ric
         |_: PropertyMsg| (),
         |grid| grid.group("Layout", |grid| grid.text("Name", "Box")),
     );
+    // Files need `std`.
+    #[cfg(feature = "std")]
     ui.image_file(
         "missing.png",
-        ImageOptions::new("Photo").style(
+        glassmere_core::ImageOptions::new("Photo").style(
             Style::default()
-                .width(Length::Px(120.0))
-                .height(Length::Px(40.0)),
+                .width(glassmere_core::Length::Px(120.0))
+                .height(glassmere_core::Length::Px(40.0)),
         ),
     );
 }
@@ -213,14 +214,17 @@ fn text_on_a_fill_of_its_own_meets_the_text_minimum() {
         };
         let mut context = Context::new();
         context.set_theme(theme.clone());
-        let path = std::path::Path::new("missing.png");
         let frame = |context: &mut Context| {
             context.run(Size::new(480.0, 900.0), &mut MonospaceMeasurer, |ui| {
                 text_on_fills(ui, &document);
             });
         };
         frame(&mut context);
-        context.set_image_file(path, Err("missing.png: not found".into()));
+        #[cfg(feature = "std")]
+        context.set_image_file(
+            std::path::Path::new("missing.png"),
+            Err("missing.png: not found".into()),
+        );
         frame(&mut context);
         let primitives = &context.scene().primitives;
         let mut checked = 0;
@@ -255,7 +259,7 @@ fn text_on_a_fill_of_its_own_meets_the_text_minimum() {
         }
         assert!(low.is_empty(), "{}: {low:#?}", theme.name);
         // The two code fills of the rich text and the editor, the code
-        // block, the header and the image at least.
-        assert!(checked >= 5, "{}: {checked} fills checked", theme.name);
+        // block and the header at least, and the image with `std`.
+        assert!(checked >= 4, "{}: {checked} fills checked", theme.name);
     }
 }
