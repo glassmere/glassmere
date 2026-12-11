@@ -37,7 +37,11 @@ impl App for Layout {
 
     fn view(&self, ui: &mut Ui<'_, Msg>) {
         let theme = ui.theme().clone();
-        let heading = Style::default().font_weight(700);
+        // Wrapped, so that a long heading does not make the page scroll sideways.
+        let heading = Style::default()
+            .font_weight(700)
+            .wrap(TextWrap::Word)
+            .width(Length::Percent(1.0));
         let muted = Style::default()
             .font_size(13.0)
             .foreground(theme.text_muted)
