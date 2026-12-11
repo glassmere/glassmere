@@ -1620,3 +1620,47 @@ fn a_request_the_window_does_not_understand_is_refused() {
         1.0
     ));
 }
+
+#[test]
+fn the_platform_can_pick_a_card_up_and_drop_it_where_it_is_accepted() {
+    let mut context = Context::new();
+    context.run(Size::new(600.0, 200.0), &mut MonospaceMeasurer, |ui| {
+        ui.keyed("card", |ui| {
+            ui.drag_source(
+                Style::default(),
+                glassmere_core::DragSourceBuilder::new(
+                    "Card",
+                    glassmere_core::DragPayload::Item {
+                        domain: "card".into(),
+                        id: ItemId(1),
+                    },
+                ),
+                |ui| ui.label("Card"),
+            );
+        });
+        ui.keyed("bin", |ui| {
+            ui.drop_target(
+                Style::default(),
+                glassmere_core::DropTargetBuilder::new("Bin", glassmere_core::DropKind::Item)
+                    .on_drop(|_| ()),
+                |ui| ui.label("Bin"),
+            );
+        });
+    });
+    let card = context.find(&["card"]).unwrap();
+    let bin = context.find(&["bin"]).unwrap();
+    let custom = |target, id| {
+        request_for(
+            target,
+            Action::CustomAction,
+            Some(ActionData::CustomAction(id)),
+        )
+    };
+    // Nothing is held yet, so nothing can be dropped.
+    assert!(!action(&mut context, custom(bin, 2), 1.0));
+    // Action 1 picks the card up, action 2 drops what is held where it is
+    // accepted, and then nothing is held again.
+    assert!(action(&mut context, custom(card, 1), 1.0));
+    assert!(action(&mut context, custom(bin, 2), 1.0));
+    assert!(!action(&mut context, custom(bin, 2), 1.0));
+}
