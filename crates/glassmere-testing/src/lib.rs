@@ -321,7 +321,7 @@ impl<S> Harness<S> {
     /// One line per node, indented as in [`snapshot_tree`](Self::snapshot_tree)
     /// but without the key and kind: `Role "label"`, then `value="…"`,
     /// `checked=`, `selected=`, `expanded=`, `number=` (one decimal), `live=`,
-    /// `description="…"`, `orientation=`, `collection=index/total` (with
+    /// `description="…"`, `shortcut="…"`, `orientation=`, `collection=index/total` (with
     /// `level=` below the top level, `column=`, `columns=` and `sort=`),
     /// `drag=` (`source`, `drop` and `dragging`, joined by `+`) and
     /// `selection=anchor..cursor` for the fields the node has, then
@@ -537,6 +537,9 @@ fn more_fields(node: &NodeSnapshot) -> String {
     }
     if let Some(description) = &node.description {
         out += &format!(" description={description:?}");
+    }
+    if let Some(shortcut) = &node.shortcut {
+        out += &format!(" shortcut={shortcut:?}");
     }
     if let Some(axis) = node.orientation {
         out += &format!(" orientation={axis:?}");

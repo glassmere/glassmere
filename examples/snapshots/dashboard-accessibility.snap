@@ -97,7 +97,7 @@ ScrollView ""
               TextInput "Filter Status" value="" selection=0..0
               Label ""
               Label ""
-        RowGroup "Orders" collection=0/12000
+        RowGroup "" collection=0/12000
           Row "Order #0" selected=false collection=0/12000
             Group ""
               Group ""

@@ -328,8 +328,12 @@ fn the_palette_filters_commands_and_gives_back_the_one_that_was_chosen() {
     );
     let shown = labels(&driven.context);
     // Every command, each with the keys that would run it.
-    let save = format!("Save file, {}", Shortcut::primary('s').describe());
-    assert!(shown.contains(&save));
+    let save = driven
+        .context
+        .node(named(&driven.context, "Save file"))
+        .unwrap();
+    let keys = Some(Shortcut::primary('s').describe());
+    assert_eq!(save.shortcut, keys);
     assert!(shown.iter().any(|label| label == "Close window"));
     // The typing field has the focus the moment it opens.
     let field = named(&driven.context, "Search commands");
@@ -414,9 +418,10 @@ fn a_menu_item_writes_its_shortcut_along_the_far_edge() {
     assert!(hint.x > bounds.x + bounds.width / 2.0, "{hint:?}");
     assert!(hint.x + hint.width <= bounds.x + bounds.width + 0.5);
     assert!(hint.y >= bounds.y && hint.y + hint.height <= bounds.y + bounds.height + 0.5);
-    // The screen reader hears it as part of the item.
-    let save = format!("Save, {}", Shortcut::primary('s').describe());
-    assert!(labels(&context).contains(&save), "{:?}", labels(&context));
+    // The screen reader hears it beside the item's name.
+    let save = context.node(named(&context, "Save")).unwrap();
+    let keys = Some(Shortcut::primary('s').describe());
+    assert_eq!((&save.shortcut, &save.description), (&keys, &keys));
 }
 
 #[derive(Default)]
@@ -1014,7 +1019,7 @@ fn the_shortcut_of_the_palette_row_under_the_pointer_takes_the_text_colour() {
     let mut driven = Driven::new(ROOT, state, palette_page);
     driven.frame();
     let hint = Shortcut::primary('s').describe();
-    let row = named(&driven.context, &format!("Save file, {hint}"));
+    let row = named(&driven.context, "Save file");
     let bounds = driven.context.node(row).unwrap().bounds;
     driven
         .context

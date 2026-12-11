@@ -799,6 +799,42 @@ fn a_switch_is_announced_as_a_switch_that_reports_whether_it_is_on_and_can_be_cl
 }
 
 #[test]
+fn a_disabled_text_field_is_not_editable() {
+    let document = TextDocument::from_text("text");
+    let mut context = Context::new();
+    context.run(Size::new(400.0, 300.0), &mut MonospaceMeasurer, |ui| {
+        ui.keyed("open", |ui| ui.text_input("Name", "", |_| ()));
+        ui.enabled(false, |ui| {
+            ui.keyed("off", |ui| ui.text_input("Unavailable", "", |_| ()));
+            ui.keyed("area", |ui| {
+                ui.text_area(&document, CodeEditorOptions::default(), |_| ());
+            });
+        });
+    });
+    let update = tree(&context, "Fields", 1.0);
+    let node = |key: &str| node_in(&update, NodeId(context.find(&[key]).unwrap().0));
+    assert!(!node("open").is_read_only());
+    assert!(node("off").is_disabled());
+    assert!(node("off").is_read_only());
+    assert!(node("area").is_read_only());
+}
+
+#[test]
+fn a_command_buttons_shortcut_is_its_keyboard_shortcut_and_not_its_name() {
+    let mut context = Context::new();
+    let save = glassmere_core::Command::new("Save", Some(glassmere_core::Shortcut::primary('s')));
+    context.run(Size::new(400.0, 300.0), &mut MonospaceMeasurer, |ui| {
+        ui.keyed("save", |ui| ui.command_button(&save, ()));
+    });
+    let update = tree(&context, "Commands", 1.0);
+    let node = node_in(&update, NodeId(context.find(&["save"]).unwrap().0));
+    let shortcut = glassmere_core::Shortcut::primary('s').describe();
+    assert_eq!(node.label(), Some("Save"));
+    assert_eq!(node.keyboard_shortcut(), Some(shortcut.as_str()));
+    assert_eq!(node.description(), Some(shortcut.as_str()));
+}
+
+#[test]
 fn a_collapsible_header_reports_and_takes_expand_and_collapse() {
     use std::cell::Cell;
     let open = Cell::new(false);

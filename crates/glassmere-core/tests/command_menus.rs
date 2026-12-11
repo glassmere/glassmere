@@ -140,13 +140,12 @@ fn a_command_menu_is_a_menu_button_that_opens_its_menu_with_rules_hints_and_subm
     assert_eq!(panel.semantics.role, Role::Menu);
     assert!(panel.is_popup);
     assert_eq!(panel.bounds.width, 220.0, "as wide as the button");
-    // The shortcut is written beside the item, and read with it.
+    // The shortcut is written beside the item, and reported beside its name.
     let open = node(&driven.context, &at(&BUTTON, &["$popup", "0"]));
     assert_eq!(open.semantics.role, Role::MenuItem);
-    assert_eq!(
-        open.semantics.label,
-        format!("Open..., {}", Shortcut::primary('o').describe())
-    );
+    assert_eq!(open.semantics.label, "Open...");
+    let hint = Some(Shortcut::primary('o').describe());
+    assert_eq!((&open.shortcut, &open.description), (&hint, &hint));
     assert!(shows(&driven.context, &Shortcut::primary('o').describe()));
     // The rule is a row that cannot be chosen.
     let rule = node(&driven.context, &at(&BUTTON, &["$popup", "1"]));
@@ -584,10 +583,9 @@ fn a_command_context_menu_opens_at_the_pointer_with_rules_hints_and_submenus() {
     assert!(panel.is_popup);
     let open = node(&driven.context, &at(&AREA, &["$popup", "0"]));
     assert_eq!(open.semantics.role, Role::MenuItem);
-    assert_eq!(
-        open.semantics.label,
-        format!("Open..., {}", Shortcut::primary('o').describe())
-    );
+    assert_eq!(open.semantics.label, "Open...");
+    let hint = Some(Shortcut::primary('o').describe());
+    assert_eq!((&open.shortcut, &open.description), (&hint, &hint));
     assert!(
         node(&driven.context, &at(&AREA, &["$popup", "1"]))
             .semantics

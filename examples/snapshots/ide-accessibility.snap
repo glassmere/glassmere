@@ -1,7 +1,7 @@
 Group ""
   Group ""
-    Button "Save" [disabled]
-    Button "Save all" [disabled]
+    Button "Save" description="Ctrl+S" shortcut="Ctrl+S" [disabled]
+    Button "Save all" description="Ctrl+Shift+S" shortcut="Ctrl+Shift+S" [disabled]
     Button "Find"
     Button "Replace"
     Button "Reset layout"
