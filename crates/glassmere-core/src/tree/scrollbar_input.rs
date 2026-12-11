@@ -11,8 +11,8 @@ const WIDE: f32 = 8.0;
 /// How far a bar keeps from the border and from the ends of its track.
 const MARGIN: f32 = 2.0;
 /// The shortest a thumb gets, however long the content, so that it stays
-/// something a pointer can take.
-const MIN_THUMB: f32 = 24.0;
+/// something a pointer can take. A grid's sideways bar keeps to it too.
+pub(crate) const MIN_THUMB: f32 = 32.0;
 /// How long a press on the track rests before it pages again, and then how
 /// often it does.
 const REPEAT_DELAY: Duration = Duration::from_millis(400);

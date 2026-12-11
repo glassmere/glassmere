@@ -252,6 +252,36 @@ mod tests {
     }
 
     #[test]
+    fn text_on_a_row_under_the_pointer_is_as_readable_as_on_the_row() {
+        for theme in [
+            Theme::dark(),
+            Theme::light(),
+            Theme::high_contrast(),
+            Theme::high_contrast_light(),
+        ] {
+            let high = theme.name.starts_with("high");
+            for rest in [theme.row, theme.row_alternate] {
+                let hover = crate::tree::row_hover(&theme, rest);
+                assert_ne!(hover, rest, "{}: the hover shows", theme.name);
+                for (ink, minimum) in [
+                    (
+                        theme.text,
+                        if high {
+                            ENHANCED_TEXT_CONTRAST
+                        } else {
+                            MIN_TEXT_CONTRAST
+                        },
+                    ),
+                    (theme.text_muted, MIN_TEXT_CONTRAST),
+                ] {
+                    let ratio = ink.contrast_ratio(hover);
+                    assert!(ratio >= minimum, "{}: {ratio:.2}", theme.name);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn every_colour_token_is_in_a_pair_or_exempt() {
         for token in TOKENS {
             let paired = PAIRS

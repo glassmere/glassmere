@@ -284,6 +284,30 @@ fn column_state_arranges_moves_hides_and_survives_a_changed_model() {
 }
 
 #[test]
+fn reset_columns_goes_back_to_the_layout_the_application_started_with() {
+    let mut state = GridState::default();
+    state.columns.frozen = 2;
+    state.columns.set_width(1, 90.0);
+    let initial = state.columns.clone();
+    state.apply(&GridMsg::FreezeColumns(0));
+    state.apply(&GridMsg::ResizeColumn(1, 300.0));
+    state.apply(&GridMsg::HideColumn(3));
+    state.apply(&GridMsg::MoveColumn(vec![2, 0, 1, 3]));
+    state.apply(&GridMsg::ResetColumns);
+    assert_eq!(state.columns, initial);
+    // A second change and reset come back to the same place.
+    state.apply(&GridMsg::FreezeColumns(1));
+    state.apply(&GridMsg::ResetColumns);
+    assert_eq!(state.columns, initial);
+
+    // Without a layout of the application's own, it is the model's.
+    let mut plain = GridState::default();
+    plain.apply(&GridMsg::FreezeColumns(2));
+    plain.apply(&GridMsg::ResetColumns);
+    assert_eq!(plain.columns, GridColumns::default());
+}
+
+#[test]
 fn dragging_a_header_edge_resizes_its_column_and_the_cells_follow() {
     let mut app = App::new();
     let sizer = app.header(0, &["$size"]);
@@ -412,6 +436,61 @@ fn every_column_operation_is_in_the_header_menu_for_the_keyboard() {
         disabled,
         ["Move left", "Show all columns", "Unfreeze columns"]
     );
+}
+
+#[test]
+fn a_header_that_does_not_sort_is_a_header_like_the_others() {
+    let mut app = App::new();
+    app.driven.state_mut().model.columns[3].sortable = false;
+    app.frame();
+    let notes = app.sort_button(3);
+    let node = app.driven.context.node(notes).unwrap();
+    assert!(!node.semantics.disabled, "not greyed out");
+    assert!(!node.semantics.focusable, "Tab passes it, as before");
+    assert_eq!(node.semantics.role, Role::ColumnHeader);
+    // A click there sorts nothing.
+    let centre = app.centre(notes);
+    app.driven.context.event(Event::pointer_moved(centre));
+    app.driven.context.event(Event::pointer_down());
+    app.driven.context.event(Event::pointer_up());
+    app.frame();
+    assert_eq!(app.driven.state().grid.sort, None);
+    assert_eq!(app.headers()[3], "Notes");
+}
+
+#[test]
+fn a_body_row_under_the_pointer_is_lit() {
+    let mut app = App::new();
+    let theme = app.driven.context.theme().clone();
+    let row = app
+        .driven
+        .context
+        .find(&["grid", "$rows", "item-2"])
+        .unwrap();
+    let fill = |app: &App| {
+        let bounds = app.driven.context.node(row).unwrap().bounds;
+        app.driven
+            .context
+            .scene()
+            .primitives
+            .iter()
+            .find_map(|primitive| match primitive {
+                glassmere_scene::Primitive::Quad { rect, color, .. } if *rect == bounds => {
+                    Some(*color)
+                }
+                _ => None,
+            })
+            .unwrap()
+    };
+    assert_eq!(fill(&app), theme.row);
+    // Over a cell's text, the row is what the pointer is on.
+    let cell = app.centre(row);
+    app.driven.context.event(Event::pointer_moved(cell));
+    app.frame();
+    assert_ne!(fill(&app), theme.row);
+    app.driven.context.event(Event::PointerLeft);
+    app.frame();
+    assert_eq!(fill(&app), theme.row);
 }
 
 #[test]
