@@ -12,6 +12,9 @@ pub(crate) enum UserEvent {
     Accessibility(accesskit_winit::Event),
     /// A later start of the application handed this over.
     Launched(crate::instance::Arrival),
+    /// SIGINT, SIGTERM or SIGHUP: the application ends; see `shutdown`.
+    #[cfg(unix)]
+    Terminate,
 }
 
 impl From<accesskit_winit::Event> for UserEvent {

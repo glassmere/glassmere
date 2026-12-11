@@ -610,6 +610,69 @@ fn dragging_a_tab_onto_indicators_strips_and_empty_space_docks_reorders_and_floa
     assert!((editor.x + editor.width - 800.0).abs() < 0.5 && (editor.width - 200.0).abs() < 8.0);
 }
 
+/// The drop indicators of the group under a tab are above floating groups:
+/// they are drawn with an edge that sets them apart from a float's frame, and
+/// the one under the pointer is the drop, also where a float is beneath it.
+#[test]
+fn a_group_s_drop_indicators_are_above_a_float_that_covers_them() {
+    let mut app = App::start(false);
+    app.driven.state_mut().layout.move_panel(
+        "preview",
+        DockTarget::Float {
+            x: 400.0,
+            y: 470.0,
+            width: 300.0,
+            height: 120.0,
+        },
+    );
+    app.frame();
+    app.frame();
+    let output = group_bounds(app.context(), "output");
+    let float = group_bounds(app.context(), "preview");
+    // The middle of the output group, and its left indicator, are under the float.
+    let left = Point {
+        x: output.x + output.width / 2.0 - 36.0,
+        y: output.y + output.height / 2.0,
+    };
+    assert!(float.contains(left), "{float:?} covers {left:?}");
+
+    let editor = center(labelled(app.context(), Role::Tab, "Editor"));
+    press(app.context(), editor);
+    // Over the part of the output group the float leaves in view...
+    app.context().event(Event::pointer_moved(Point {
+        x: output.x + 20.0,
+        y: left.y,
+    }));
+    // ...then onto its left indicator, over the float.
+    app.context().event(Event::pointer_moved(left));
+    app.frame();
+    let border = app.context().theme().popup_border;
+    let edged = app
+        .context()
+        .scene()
+        .primitives
+        .iter()
+        .filter(|primitive| {
+            matches!(primitive, Primitive::Quad { rect, color, .. }
+                if *color == border && rect.width == 32.0 && rect.height == 32.0)
+        })
+        .count();
+    // Four for the dock's edges, five for the output group's compass.
+    assert_eq!(edged, 9, "each indicator has an edge");
+    app.context().event(Event::pointer_up());
+    app.frame();
+    app.frame();
+    assert_eq!(
+        group(app.layout(), "preview"),
+        ["preview"],
+        "the float is left alone"
+    );
+    assert_eq!(app.layout().place_of("editor"), Some(DockPlace::Main));
+    let editor = group_bounds(app.context(), "editor");
+    let output = group_bounds(app.context(), "output");
+    assert!(editor.x < output.x && (editor.y - output.y).abs() < 0.5);
+}
+
 #[test]
 fn floating_groups_move_resize_by_pointer_and_keys_block_clicks_and_rise_to_the_front() {
     let mut app = App::start(false);
@@ -2013,4 +2076,34 @@ mod retained {
         let empty = Driven::new(TALL, retained(workspace()), |_, _| {});
         assert_eq!(app.context.node_count(), empty.context.node_count());
     }
+}
+
+/// The panel menu's arrow is a small triangle in most fonts: it is drawn
+/// half as large again as the strip's text, and its button is no taller for it.
+#[test]
+fn the_panel_menu_arrow_is_drawn_larger_than_text_on_a_line_as_tall_as_the_tabs() {
+    let app = crowded();
+    let size_of = |needle: &str| {
+        app.context
+            .scene()
+            .primitives
+            .iter()
+            .find_map(|primitive| match primitive {
+                Primitive::StyledText { text, style, .. } if text == needle => {
+                    Some(style.font_size)
+                }
+                Primitive::Text {
+                    text, font_size, ..
+                } if text == needle => Some(*font_size),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("{needle} is drawn"))
+    };
+    assert_eq!(size_of("▾"), size_of("×") * 1.5);
+    let menu = in_strip(&app.context, "$menu");
+    let close = in_strip(&app.context, "$close-0");
+    assert!(
+        (menu.height - close.height).abs() < 0.5,
+        "{menu:?} {close:?}"
+    );
 }
