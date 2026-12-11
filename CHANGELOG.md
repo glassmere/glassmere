@@ -328,6 +328,7 @@ Everything under this heading is breaking. [MIGRATION.md](MIGRATION.md), section
 - The tooltips of the rich editor's toolbar write the shortcut the host binds (`Cmd+B` on macOS, `Ctrl+B` elsewhere) instead of a fixed `Ctrl`. The five mark messages (`glassmere-rich-bold`, `-italic`, `-underline`, `-strikethrough`, `-code`) take a `{ $shortcut }` argument, in the shipped Czech and German catalogs too; an application catalog that overrides them should write `{ $shortcut }` where the key goes.
 - A window's toast queue holds at most 256 toasts, showing and waiting, and drops the oldest past that. A program that raised toasts in a loop, from the view or through `Context::push_toast`, grew it without end; only a `ToastSender`'s inbox was capped.
 - A tab strip that scrolls brings its selected tab into view again when it changes width or the tab moves in it (a window or panel resize, a loaded dock layout), and the winit host clips a tab strip's children for accessibility as it does a scroll view's.
+- A tab strip's scroll buttons move it when the nearest hidden tab is wider than the strip, a strip's width at a time; they did nothing, so a narrow dock group could not reach its later tabs with them.
 
 ## [0.1.9] - 2026-11-29
 
