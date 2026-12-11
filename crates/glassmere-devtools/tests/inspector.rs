@@ -91,7 +91,14 @@ fn inspector_rows_follow_collapse_selection_drives_overlay_and_export_is_request
     shown.frame();
     let export = shown
         .context
-        .find(&["inspector", "tabs", "$panel", "actions", "export"])
+        .find(&[
+            "inspector",
+            "tabs",
+            "$panel",
+            "frames-tab",
+            "actions",
+            "export",
+        ])
         .unwrap();
     assert!(shown.context.action(export, Action::Activate));
     assert!(shown.frame().export_csv);
@@ -329,6 +336,51 @@ fn the_events_tab_follows_the_newest_event_in_its_own_row_style() {
 /// What the Frames tab says of the last CSV export: where it was written, or
 /// that it failed and why, which `glassmere-winit` reports as `failed: ` and
 /// the error.
+/// The labels the inspector shows on `tab` for a target that declared once.
+fn labels_on(tab: Tab, target: impl Fn(&mut glassmere_core::Ui<'_>)) -> Vec<String> {
+    let mut context = Context::new();
+    let mut recorder = Recorder::new(8);
+    let stats = context.run(TARGET, &mut MonospaceMeasurer, |ui| target(ui));
+    recorder.frame(
+        stats,
+        Duration::from_micros(500),
+        Duration::from_micros(900),
+    );
+    let model = InspectorModel::capture(&context, "Target", TARGET, &recorder);
+    let mut shown = Shown::new(Inspector::showing(tab), model);
+    shown.frame();
+    shown
+        .context
+        .snapshots()
+        .into_iter()
+        .map(|node| node.semantics.label)
+        .collect()
+}
+
+#[test]
+fn the_inspector_counts_one_frame_and_one_node_in_the_singular() {
+    // The root alone is one node.
+    let nothing = |_: &mut glassmere_core::Ui<'_>| {};
+    let frames = labels_on(Tab::Frames, nothing);
+    assert!(
+        frames
+            .iter()
+            .any(|label| label.starts_with("1 frame recorded  ·  average declare")),
+        "{frames:?}"
+    );
+    assert!(
+        frames
+            .iter()
+            .any(|label| label.contains("  ·  1 node  ·  frame ")),
+        "{frames:?}"
+    );
+    let scene = labels_on(Tab::Scene, nothing);
+    assert!(
+        scene.iter().any(|label| label.starts_with("1 node  ·  ")),
+        "{scene:?}"
+    );
+}
+
 #[test]
 fn the_frames_tab_reports_a_written_export_and_a_failed_one_in_words() {
     fn shown_with(export: ExportStatus) -> Vec<String> {
@@ -503,7 +555,13 @@ fn a_state_row_longer_than_the_window_wraps() {
     let host = &shown.context;
     let height = |index: usize| {
         let id = host
-            .find(&["inspector", "state", &format!("state-{index}")])
+            .find(&[
+                "inspector",
+                "tabs",
+                "$panel",
+                "state",
+                &format!("state-{index}"),
+            ])
             .expect("a row for every value");
         host.node(id).unwrap().bounds.height
     };
@@ -524,14 +582,18 @@ fn the_frame_summary_wraps_and_the_export_path_is_cut_instead_of_running_out_of_
     let mut shown = Shown::new(Inspector::showing(Tab::Frames), model);
     shown.frame();
     let host = &shown.context;
-    let summary = host.find(&["inspector", "summary"]).expect("the summary");
+    let summary = host
+        .find(&["inspector", "tabs", "$panel", "frames-tab", "summary"])
+        .expect("the summary");
     let bounds = host.node(summary).unwrap().bounds;
     assert!(bounds.height > 1.5 * one_line(), "one line: {bounds:?}");
     assert!(
         bounds.x + bounds.width <= support::VIEWPORT.width,
         "{bounds:?}"
     );
-    let path = host.find(&["inspector", "path"]).expect("the export path");
+    let path = host
+        .find(&["inspector", "tabs", "$panel", "frames-tab", "path"])
+        .expect("the export path");
     let bounds = host.node(path).unwrap().bounds;
     assert!(
         bounds.x + bounds.width <= support::VIEWPORT.width,

@@ -74,7 +74,8 @@ pub trait Messages {
 
 /// The framework's own texts in English, by key. Every key starts with
 /// `glassmere-`; a catalog that defines one overrides it. Arguments are written
-/// `{ $name }`, as in Fluent.
+/// `{ $name }`, as in Fluent, and a count agrees its noun with a plural
+/// selector, `{ $count -> [one] .. *[other] .. }`.
 pub const BUILTIN_MESSAGES: &[(&str, &str)] = &[
     ("glassmere-toast-dismiss", "Dismiss"),
     ("glassmere-palette", "Commands"),
@@ -122,7 +123,10 @@ pub const BUILTIN_MESSAGES: &[(&str, &str)] = &[
     ("glassmere-find-regex", "Regular expression"),
     ("glassmere-find-none", "No results"),
     ("glassmere-find-position", "{ $index } of { $total }"),
-    ("glassmere-find-total", "{ $total } results"),
+    (
+        "glassmere-find-total",
+        "{ $total -> [one] { $total } result *[other] { $total } results }",
+    ),
     ("glassmere-replace-with", "Replace with"),
     ("glassmere-replace", "Replace"),
     ("glassmere-replace-all", "Replace all"),
@@ -199,36 +203,92 @@ pub const BUILTIN_MESSAGES: &[(&str, &str)] = &[
     ("glassmere-weekday-short-7", "Su"),
 ];
 
-/// Substitutes `{ $name }` placeholders, the subset of Fluent the built-in
-/// texts use. Unknown names stay as written, which shows the mistake.
+/// Substitutes `{ $name }` placeholders and plural selectors, the subset of
+/// Fluent the built-in texts use. `{ $count -> [one] a *[other] b }` writes
+/// the variant for the English plural category of a number argument (`one`
+/// for 1, `other` for any other number), else the `*` one; the variants are
+/// on one line and their text has no `[`. Unknown names stay as written,
+/// which shows the mistake.
 pub(crate) fn substitute(pattern: &str, args: &[(&str, MessageArg)]) -> String {
+    let find = |name: &str| {
+        name.trim()
+            .strip_prefix('$')
+            .and_then(|name| args.iter().find(|(known, _)| *known == name.trim()))
+            .map(|(_, value)| value)
+    };
     let mut text = String::with_capacity(pattern.len());
     let mut rest = pattern;
     while let Some(open) = rest.find('{') {
         text.push_str(&rest[..open]);
-        let Some(close) = rest[open..].find('}') else {
+        let Some(close) = closing_brace(&rest[open..]) else {
             rest = &rest[open..];
             break;
         };
         let inside = rest[open + 1..open + close].trim();
-        match inside
-            .strip_prefix('$')
-            .and_then(|name| args.iter().find(|(known, _)| *known == name.trim()))
-        {
-            Some((_, MessageArg::Text(value))) => text.push_str(value),
-            Some((_, MessageArg::Number(value))) => {
+        let variant = inside
+            .split_once("->")
+            .and_then(|(name, variants)| match find(name)? {
+                MessageArg::Number(number) => select(variants, *number),
+                MessageArg::Text(_) => None,
+            });
+        match (variant, find(inside)) {
+            (Some(variant), _) => text.push_str(&substitute(variant, args)),
+            (None, Some(MessageArg::Text(value))) => text.push_str(value),
+            (None, Some(MessageArg::Number(value))) => {
                 #[expect(
                     clippy::let_underscore_must_use,
                     reason = "writing to a String cannot fail"
                 )]
                 let _ = write!(text, "{value}");
             }
-            None => text.push_str(&rest[open..=open + close]),
+            (None, None) => text.push_str(&rest[open..=open + close]),
         }
         rest = &rest[open + close + 1..];
     }
     text.push_str(rest);
     text
+}
+
+/// Index of the `}` that closes the `{` `text` starts with.
+fn closing_brace(text: &str) -> Option<usize> {
+    let mut depth = 0_usize;
+    for (at, byte) in text.bytes().enumerate() {
+        match byte {
+            b'{' => depth += 1,
+            b'}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(at);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The text of the variant of `[one] a *[other] b` that fits `number`.
+fn select(variants: &str, number: f64) -> Option<&str> {
+    let category = if number.to_bits() == 1.0_f64.to_bits() {
+        "one"
+    } else {
+        "other"
+    };
+    let starts: Vec<usize> = variants.match_indices('[').map(|(at, _)| at).collect();
+    let mut default = None;
+    for (index, &start) in starts.iter().enumerate() {
+        let end = starts.get(index + 1).copied().unwrap_or(variants.len());
+        let (key, text) = variants[start + 1..end].split_once(']')?;
+        let text = text.trim_end();
+        let text = text.strip_suffix('*').unwrap_or(text).trim();
+        if key.trim() == category {
+            return Some(text);
+        }
+        if variants[..start].ends_with('*') {
+            default = Some(text);
+        }
+    }
+    default
 }
 
 impl crate::Context {
@@ -343,5 +403,31 @@ mod tests {
         keys.sort_unstable();
         keys.dedup();
         assert_eq!(keys.len(), BUILTIN_MESSAGES.len());
+    }
+
+    #[test]
+    fn a_plural_selector_writes_the_variant_of_the_numbers_category() {
+        let pattern = "{ $count -> [one] { $count } file *[other] { $count } files } in { $place }";
+        let write = |count: usize| {
+            substitute(
+                pattern,
+                &[("count", count.into()), ("place", "/tmp".into())],
+            )
+        };
+        assert_eq!(write(0), "0 files in /tmp");
+        assert_eq!(write(1), "1 file in /tmp");
+        assert_eq!(write(2), "2 files in /tmp");
+        // A selector without a number, or with a name that is not given, stays as written.
+        let selector = "{ $count -> [one] a *[other] b }";
+        assert_eq!(substitute(selector, &[]), selector);
+        assert_eq!(substitute(selector, &[("count", "1".into())]), selector);
+    }
+
+    #[test]
+    fn the_built_in_find_count_agrees_its_noun_with_the_number() {
+        let text = builtin("glassmere-find-total").unwrap();
+        for (total, expected) in [(0, "0 results"), (1, "1 result"), (2, "2 results")] {
+            assert_eq!(substitute(text, &[("total", total.into())]), expected);
+        }
     }
 }

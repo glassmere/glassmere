@@ -12,11 +12,24 @@ use glassmere_core::{
     Length, NodeId, StateKind, Style, TextOverflow, TextWrap, Ui, VirtualListOptions,
 };
 use glassmere_scene::{Affine, Color};
+use std::fmt::Display;
 use std::time::Duration;
 
 /// The padding of a row's text: 6 px or more keeps it clear of the accent bar
 /// of a selected row.
 const ROW_PADDING: f32 = 6.0;
+
+/// "1 frame", "2 frames", "2 passes": the noun agrees with the count.
+pub(super) fn counted<T: Display + PartialEq + From<u8>>(count: T, noun: &str) -> String {
+    let ending = if count == T::from(1) {
+        ""
+    } else if noun.ends_with(['s', 'h']) {
+        "es"
+    } else {
+        "s"
+    };
+    format!("{count} {noun}{ending}")
+}
 
 /// A line of text that is ended with an ellipsis where it does not fit, with
 /// all of it in a tooltip.
@@ -163,9 +176,9 @@ impl Inspector {
                 / count
         };
         let summary = format!(
-            "{} frames recorded  ·  average declare {:.2} ms  ·  layout {:.2}  ·  paint {:.2}  ·  \
+            "{} recorded  ·  average declare {:.2} ms  ·  layout {:.2}  ·  paint {:.2}  ·  \
              shaping {:.2}  ·  render {:.2}  ·  total {:.2}",
-            model.frames.len(),
+            counted(model.frames.len(), "frame"),
             average(|frame| frame.stats.declare),
             average(|frame| frame.stats.layout),
             average(|frame| frame.stats.paint),
@@ -173,59 +186,74 @@ impl Inspector {
             average(|frame| frame.render),
             average(|frame| frame.total)
         );
-        ui.keyed("summary", |ui| {
-            ui.label(Label::new(summary).style(Style {
-                width: Length::Percent(1.0),
-                wrap: TextWrap::Word,
-                ..Style::default()
-            }));
-        });
-        ui.keyed("actions", |ui| {
-            ui.row(Style::default().gap(8.0), |ui| {
-                ui.keyed("export", |ui| {
-                    ui.button(Button::new("Export CSV").on_click(InspectorMsg::ExportCsv))
-                });
-            });
-        });
-        if let Some(export) = &model.export {
-            let text = match export {
-                ExportStatus::Written(path) => format!("Written to {}", path.display()),
-                ExportStatus::Failed(error) => format!("Export failed: {error}"),
-            };
-            let style = Style {
-                font_size: Some(13.0),
-                foreground: Some(MUTED),
-                width: Length::Percent(1.0),
-                ..Style::default()
-            };
-            row_label(ui, "path", text, style);
-        }
-        ui.keyed("columns", |ui| {
-            ui.label(Label::new(FrameRecord::SUMMARY_HEADER).style(Style {
-                foreground: Some(MUTED),
-                padding: ROW_PADDING,
-                ..mono.clone()
-            }));
-        });
-        let rows = FrameRows(&model.frames);
-        let options = VirtualListOptions {
-            label: "Frames".into(),
-            height: (list_height - 134.0).max(120.0),
-            row_height: 28.0,
-            ..VirtualListOptions::default()
-        };
-        ui.keyed("frames", |ui| {
-            ui.virtual_list_with(
-                &rows,
-                &self.frames,
-                options,
-                InspectorMsg::Frames,
-                |ui, rows, index, _| {
-                    let style = Style {
-                        padding: ROW_PADDING,
-                        ..mono.clone()
-                    };
-                    row_label(ui, "label", rows.0[index].summary(), style);
+        // A body of a height of its own, so that the list fills what the
+        // summary, wrapped as many lines as the width makes it, leaves.
+        ui.keyed("frames-tab", |ui| {
+            ui.column(
+                Style::default()
+                    .width(Length::Percent(1.0))
+                    .height(Length::Px(list_height)),
+                |ui| {
+                    ui.keyed("summary", |ui| {
+                        ui.label(Label::new(summary).style(Style {
+                            width: Length::Percent(1.0),
+                            wrap: TextWrap::Word,
+                            ..Style::default()
+                        }));
+                    });
+                    ui.keyed("actions", |ui| {
+                        ui.row(Style::default().gap(8.0), |ui| {
+                            ui.keyed("export", |ui| {
+                                ui.button(
+                                    Button::new("Export CSV").on_click(InspectorMsg::ExportCsv),
+                                )
+                            });
+                        });
+                    });
+                    if let Some(export) = &model.export {
+                        let text = match export {
+                            ExportStatus::Written(path) => format!("Written to {}", path.display()),
+                            ExportStatus::Failed(error) => format!("Export failed: {error}"),
+                        };
+                        let style = Style {
+                            font_size: Some(13.0),
+                            foreground: Some(MUTED),
+                            width: Length::Percent(1.0),
+                            ..Style::default()
+                        };
+                        row_label(ui, "path", text, style);
+                    }
+                    ui.keyed("columns", |ui| {
+                        ui.label(Label::new(FrameRecord::SUMMARY_HEADER).style(Style {
+                            foreground: Some(MUTED),
+                            padding: ROW_PADDING,
+                            ..mono.clone()
+                        }));
+                    });
+                    let rows = FrameRows(&model.frames);
+                    let options = VirtualListOptions {
+                        label: "Frames".into(),
+                        // What it assumes until it is laid out.
+                        height: (list_height - 134.0).max(120.0),
+                        row_height: 28.0,
+                        ..VirtualListOptions::default()
+                    }
+                    .filling();
+                    ui.keyed("frames", |ui| {
+                        ui.virtual_list_with(
+                            &rows,
+                            &self.frames,
+                            options,
+                            InspectorMsg::Frames,
+                            |ui, rows, index, _| {
+                                let style = Style {
+                                    padding: ROW_PADDING,
+                                    ..mono.clone()
+                                };
+                                row_label(ui, "label", rows.0[index].summary(), style);
+                            },
+                        );
+                    });
                 },
             );
         });
@@ -311,23 +339,24 @@ pub(super) fn scene_tab(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, m
     let kb = |bytes: usize| format!("{:.1} kB", bytes as f64 / 1024.0);
     for (index, line) in [
         format!(
-            "{} nodes  ·  {} flat  ·  {} of text and keys",
-            memory.nodes,
+            "{}  ·  {} flat  ·  {} of text and keys",
+            counted(memory.nodes, "node"),
             kb(memory.node_bytes),
             kb(memory.text_bytes)
         ),
         format!(
-            "{} primitives in the scene  ·  {}",
-            memory.scene_primitives,
+            "{} in the scene  ·  {}",
+            counted(memory.scene_primitives, "primitive"),
             kb(memory.scene_bytes)
         ),
         format!(
-            "{} paint caches holding {} primitives",
-            memory.cached_nodes, memory.cached_primitives
+            "{} holding {}",
+            counted(memory.cached_nodes, "paint cache"),
+            counted(memory.cached_primitives, "primitive")
         ),
         format!(
-            "{} images decoded  ·  {}",
-            memory.images,
+            "{} decoded  ·  {}",
+            counted(memory.images, "image"),
             kb(memory.image_bytes)
         ),
         "The layout engine's own arena, the allocator's overhead and the glyph atlas are not \
@@ -552,8 +581,11 @@ pub(super) fn gpu_tab(ui: &mut Ui<'_, InspectorMsg>, model: &InspectorModel, mon
     gpu_time(ui, model, gpu, &muted);
     ui.keyed("counters", |ui| {
         ui.label(format!(
-            "{} draw calls  ·  {} quads  ·  {} text batches  ·  {} render passes",
-            gpu.draw_calls, gpu.quads, gpu.text_batches, gpu.render_passes
+            "{}  ·  {}  ·  {}  ·  {}",
+            counted(gpu.draw_calls, "draw call"),
+            counted(gpu.quads, "quad"),
+            counted(gpu.text_batches, "text batch"),
+            counted(gpu.render_passes, "render pass")
         ));
     });
     gpu_passes(ui, gpu, mono, &muted);
@@ -573,11 +605,11 @@ fn gpu_time(
             timed.iter().sum::<Duration>().as_secs_f64() * 1000.0 / timed.len().max(1) as f64;
         ui.keyed("time", |ui| {
             ui.label(format!(
-                "GPU frame time  ·  last {}  ·  average {average:.2} ms over {} frames",
+                "GPU frame time  ·  last {}  ·  average {average:.2} ms over {}",
                 timed
                     .last()
                     .map_or_else(|| "-".to_owned(), |last| format!("{:.2} ms", millis(*last))),
-                timed.len()
+                counted(timed.len(), "frame")
             ));
         });
     } else {

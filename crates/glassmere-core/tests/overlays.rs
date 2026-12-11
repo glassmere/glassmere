@@ -305,6 +305,8 @@ fn context_menus_open_at_the_pointer_or_focus_navigate_and_choose_once() {
     let rect = driven.context.node(popup).unwrap().bounds;
     assert_eq!((rect.x, rect.y), (100.0, 120.0), "anchored at the pointer");
     assert!(driven.context.node(popup).unwrap().is_popup);
+    // Opened by the pointer, nothing is lit: the first Down lights Copy.
+    key(&mut driven.context, Key::ArrowDown);
     key(&mut driven.context, Key::ArrowDown);
     key(&mut driven.context, Key::Enter);
     driven.frame();
@@ -341,6 +343,38 @@ fn context_menus_open_at_the_pointer_or_focus_navigate_and_choose_once() {
         focused_key(&driven.context),
         "inner",
         "focus returns to where the menu was opened"
+    );
+}
+
+#[test]
+fn a_menu_the_pointer_opens_lights_no_row_and_one_the_keyboard_opens_lights_the_first() {
+    let mut driven = Driven::new(ROOT, Menu::default(), menu_page);
+    let area = driven.context.find(&["area"]).unwrap();
+    let lit = |driven: &Driven<Menu>| driven.context.node(area).unwrap().active_descendant;
+    driven
+        .context
+        .event(Event::ContextMenu(Point { x: 100.0, y: 120.0 }));
+    driven.frame();
+    assert!(driven.context.find(&["area", "$popup"]).is_some());
+    assert_eq!(
+        lit(&driven),
+        None,
+        "the pointer lights a row by going to it"
+    );
+    // Closed by a press, so the key below is the first after the pointer.
+    click(&mut driven.context, Point { x: 480.0, y: 380.0 });
+    driven.frame();
+    assert!(driven.context.find(&["area", "$popup"]).is_none());
+
+    let inner = driven.context.find(&["area", "inner"]).unwrap();
+    driven.context.action(inner, Action::Focus);
+    key(&mut driven.context, Key::ContextMenu);
+    driven.frame();
+    let copy = driven.context.find(&["area", "$popup", "0"]).unwrap();
+    assert_eq!(
+        lit(&driven),
+        Some(copy),
+        "the keyboard starts on the first row"
     );
 }
 

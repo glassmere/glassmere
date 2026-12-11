@@ -368,8 +368,9 @@ mod tests {
     /// Each kind of draw is recorded this many times, which is more than the
     /// buffers hold at `LIMIT`.
     const DRAWS: usize = 20;
-    /// Holds 39 quad vertices of 44 bytes with 6 left for the blit, 27 image and
-    /// 27 shadow vertices of 72, 9 gradient vertices of 216 and 83 path vertices of 24.
+    /// Holds 39 quad vertices of 44 bytes with 6 left for the blit, 26 image
+    /// vertices of 76, 27 shadow vertices of 72, 9 gradient vertices of 216 and
+    /// 83 path vertices of 24.
     const LIMIT: u64 = 2_000;
 
     const RED: Color = Color(255, 0, 0, 255);
@@ -502,7 +503,7 @@ mod tests {
         );
         fit_buffers(&mut rec, LIMIT);
         assert_eq!(rec.vertices.len(), 39);
-        assert_eq!(rec.image_vertices.len(), 27);
+        assert_eq!(rec.image_vertices.len(), 26);
         assert_eq!(rec.gradient_vertices.len(), 9);
         assert_eq!(rec.shadow_vertices.len(), 27);
         assert_eq!(rec.path_vertices.len(), 83);

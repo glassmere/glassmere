@@ -372,6 +372,20 @@ fn non_modal_dialogs_float_without_blocking_and_dialogs_stack_in_order() {
         })
         .collect();
     assert!(keys.contains(&"cancel".to_owned()) && keys.contains(&"behind".to_owned()));
+    // Escape closes the window that has the keyboard: not the dialog while
+    // focus is in the content behind it, the dialog once focus is in it.
+    driven.context.action(behind, Action::Focus);
+    key(&mut driven.context, Key::Escape);
+    driven.frame();
+    assert!(driven.state().open, "Escape in the content leaves it open");
+    let cancel = driven
+        .context
+        .find(&["$dialog:confirm", "$panel", "actions", "cancel"])
+        .unwrap();
+    driven.context.action(cancel, Action::Focus);
+    key(&mut driven.context, Key::Escape);
+    driven.frame();
+    assert!(!driven.state().open, "Escape in the dialog closes it");
 }
 
 #[derive(Default)]
@@ -761,6 +775,50 @@ fn a_focus_ring_never_floods_a_node_that_has_no_opaque_background() {
         };
         assert!(!rect.contains(middle), "the ring must not cover the page");
         assert!(rect.width.min(rect.height) <= 2.0);
+    }
+}
+
+/// A list of labels in a scroll area with room around it, as the memo
+/// example has.
+fn padded_list(ui: &mut Ui<'_>) {
+    ui.keyed("panel", |ui| {
+        ui.column(Style::default().padding(24.0), |ui| {
+            ui.keyed("list", |ui| {
+                ui.scroll(
+                    Style::default()
+                        .width(Length::Px(200.0))
+                        .height(Length::Px(100.0)),
+                    |ui| {
+                        for i in 0..20 {
+                            ui.label(format!("Item {i:03}"));
+                        }
+                    },
+                );
+            });
+        });
+    });
+}
+
+#[test]
+fn a_scroll_areas_ring_goes_around_it_and_never_over_what_it_scrolls() {
+    let mut context = Context::new();
+    frame(&mut context, padded_list);
+    let list = context.find(&["panel", "list"]).unwrap();
+    context.action(list, Action::Focus);
+    frame(&mut context, padded_list);
+    assert_eq!(focused_key(&context), "list");
+    let bounds = context.node(list).unwrap().bounds;
+    let ring = rings(&context);
+    assert_eq!(ring.len(), 4, "four edges");
+    for edge in &ring {
+        let Primitive::Quad { rect, .. } = edge else {
+            panic!("a square node is ringed by bars, got {edge:?}");
+        };
+        let over = rect.intersect(bounds);
+        assert!(
+            over.width * over.height == 0.0,
+            "{rect:?} lies over the list {bounds:?}"
+        );
     }
 }
 

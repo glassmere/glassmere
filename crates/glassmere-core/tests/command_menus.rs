@@ -621,7 +621,9 @@ fn a_command_context_menu_nests_from_the_keyboard_and_a_pick_activates_its_comma
     assert!(driven.context.find(&at(&AREA, &["$popup"])).is_none());
     assert!(node(&driven.context, &at(&AREA, &["inner"])).focused);
 
+    // Opened by the pointer, nothing is lit: Down lights Open, then Recent.
     open_area(&mut driven, Point { x: 100.0, y: 60.0 });
+    press(&mut driven.context, Key::ArrowDown);
     press(&mut driven.context, Key::ArrowDown);
     press(&mut driven.context, Key::ArrowRight);
     driven.frame();
@@ -645,6 +647,7 @@ fn a_command_context_menu_nests_from_the_keyboard_and_a_pick_activates_its_comma
     // Left goes back out a level, and Escape out of the menu, with no pick.
     open_area(&mut driven, Point { x: 100.0, y: 60.0 });
     press(&mut driven.context, Key::ArrowDown);
+    press(&mut driven.context, Key::ArrowDown);
     press(&mut driven.context, Key::ArrowRight);
     driven.frame();
     press(&mut driven.context, Key::ArrowLeft);
@@ -657,6 +660,7 @@ fn a_command_context_menu_nests_from_the_keyboard_and_a_pick_activates_its_comma
 
     // A command on the first level is chosen the same way.
     open_area(&mut driven, Point { x: 100.0, y: 60.0 });
+    press(&mut driven.context, Key::ArrowDown);
     press(&mut driven.context, Key::Enter);
     driven.frame();
     driven.frame();
@@ -776,6 +780,7 @@ fn a_right_to_left_command_context_menu_opens_its_submenus_on_the_left() {
     open_area(&mut driven, Point { x: 500.0, y: 60.0 });
     let row = node(&driven.context, &at(&AREA, &["$popup", "2"]));
     press(&mut driven.context, Key::ArrowDown);
+    press(&mut driven.context, Key::ArrowDown);
     press(&mut driven.context, Key::ArrowRight);
     driven.frame();
     assert!(
@@ -802,6 +807,7 @@ fn a_command_context_menu_opens_a_submenu_on_the_other_side_where_the_window_end
     let mut driven = Driven::new(WIDE, Page::default(), area_page);
     // The menu fits, and a submenu beside it would not.
     open_area(&mut driven, Point { x: 640.0, y: 60.0 });
+    press(&mut driven.context, Key::ArrowDown);
     press(&mut driven.context, Key::ArrowDown);
     press(&mut driven.context, Key::ArrowRight);
     driven.frame();

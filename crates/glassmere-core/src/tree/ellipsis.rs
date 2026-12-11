@@ -17,12 +17,18 @@ pub(super) struct Ellipsis {
 
 const ELLIPSIS: &str = "\u{2026}";
 
+/// Whether `text` is one line: text with a line break is never cut short.
+pub(super) fn one_line(text: &str) -> bool {
+    !text.contains(['\n', '\r', '\u{2028}', '\u{2029}'])
+}
+
 impl Node {
     /// Whether this node ends an overlong line with an ellipsis.
     pub(super) fn ellipsizes(&self) -> bool {
         self.style.text_overflow == crate::TextOverflow::Ellipsis
             && self.style.wrap == TextWrap::None
             && self.kind.text_leaf(&self.control)
+            && one_line(&self.text)
     }
 
     /// The text the node draws: all of it, or the part that fits and `…`. A

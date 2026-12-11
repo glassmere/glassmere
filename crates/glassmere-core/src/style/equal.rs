@@ -207,7 +207,7 @@ mod tests {
             unclipped = true,
             wrap = TextWrap::Word,
             text_decoration = TextDecoration::Underline,
-            text_overflow = TextOverflow::Ellipsis,
+            text_overflow = TextOverflow::Clip,
             states = Some(Box::default()),
             opacity = 0.5,
             transform = Transform::scale(2.0),
