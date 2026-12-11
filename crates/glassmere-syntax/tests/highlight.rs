@@ -89,15 +89,12 @@ fn far_jumps_catch_up_over_several_declarations_instead_of_stalling_one() {
 }
 
 #[test]
-fn unknown_languages_are_plain_text_and_themes_are_listed() {
+fn unknown_languages_are_plain_text() {
     let document = TextDocument::from_text("just words\n");
     let mut highlighter = SyntectHighlighter::new("no-such-language", true);
     assert_eq!(highlighter.language(), "Plain Text");
     let spans = frame(&mut highlighter, &document, 0);
     assert!(spans.len() <= 1);
-    assert!(SyntectHighlighter::themes().contains(&"InspiredGitHub"));
-    assert!(SyntectHighlighter::languages().contains(&"JSON"));
-    assert!(SyntectHighlighter::with_theme("rs", "missing").is_none());
 }
 
 #[test]

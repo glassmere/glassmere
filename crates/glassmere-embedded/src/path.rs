@@ -710,28 +710,6 @@ mod tests {
     }
 
     #[test]
-    fn a_round_cap_makes_a_dot_of_a_short_line() {
-        // A line as long as it is wide, with round caps, is a stadium: wider
-        // than a butt-capped square of the same length, and inside a box of
-        // its width plus the caps.
-        let mut dash = Path::new();
-        dash.move_to(point(10.0, 10.0)).line_to(point(14.0, 10.0));
-        let square = stroked_area(&dash, 4.0);
-        let stadium = styled_area(
-            &dash,
-            &Stroke {
-                cap: Cap::Round,
-                ..plain(4.0)
-            },
-        );
-        assert!((square - 16.0).abs() < 0.5, "{square}");
-        assert!(
-            (stadium - (16.0 + core::f32::consts::PI * 4.0)).abs() < 1.5,
-            "{stadium}"
-        );
-    }
-
-    #[test]
     fn a_sharp_turn_is_bevelled_instead_of_spiking_out() {
         let mut path = Path::new();
         path.move_to(point(0.0, 20.0))

@@ -1,7 +1,7 @@
 //! Pins that a transition with a zero duration and a delay behaves like one
 //! with a duration: the old value is shown during the delay, the node keeps
 //! being redrawn meanwhile, and the new value appears when the delay has
-//! passed.
+//! passed. `docs_animation.rs` pins the same hold for a duration.
 
 use glassmere_core::Label;
 use glassmere_core::{Context, MonospaceMeasurer, Style, Transition, Ui};
@@ -62,16 +62,4 @@ fn a_zero_duration_without_a_delay_shows_the_new_value_at_once() {
     frame_at(&mut context, 1000, BLUE, instant);
     assert_eq!(quad_color(&context), Some(BLUE));
     assert!(!context.animating());
-}
-
-#[test]
-fn a_zero_and_a_nonzero_duration_both_hold_the_old_value_for_the_delay() {
-    for duration in [0, 100] {
-        let transition = Transition::new(duration).delay(50);
-        let mut context = Context::new();
-        frame_at(&mut context, 0, RED, transition);
-        frame_at(&mut context, 1000, BLUE, transition);
-        frame_at(&mut context, 1040, BLUE, transition);
-        assert_eq!(quad_color(&context), Some(RED), "duration {duration}");
-    }
 }

@@ -1,14 +1,14 @@
-//! Pins what `docs/styling.md` says about layout, focus and themes where nothing else in the
-//! test suite does: baseline alignment, percentage widths in a grid, repeated tracks, dense
-//! flow, named areas, wrapping against shrinking, margins that add, what a click on a node
-//! that is not focusable does, which values stay physical in a right-to-left window, and a
-//! sheet whose `theme` line fixes the theme.
+//! Pins what `docs/styling.md` says about layout, focus and themes: baseline alignment,
+//! percentage widths in a grid, a child whose area name matches no area, wrapping against
+//! shrinking, margins that add, what a click on a node that is not focusable does, which values
+//! stay physical in a right-to-left window, and a sheet whose `theme` line fixes the theme.
+//! The grid's repeated tracks, dense flow, named areas and area misuse are pinned in `layout.rs`.
 mod support;
 
 use glassmere_core::{
     Action, Align, AutoFlow, Button, Context, Direction, DockLayout, DockNode, DockOptions,
-    DockPanel, DockTarget, DockZone, Event, GridArea, Label, Length, MonospaceMeasurer, Role,
-    Style, StyleSheet, Theme, Track, TrackSize, Ui,
+    DockPanel, DockTarget, DockZone, Event, Label, Length, MonospaceMeasurer, Role, Style,
+    StyleSheet, Theme, Track, Ui,
 };
 use glassmere_scene::{Point, Size};
 use support::bounds;
@@ -108,43 +108,7 @@ fn a_percentage_width_in_a_grid_is_a_fraction_of_the_cell() {
 }
 
 #[test]
-fn auto_fit_lets_the_columns_that_have_children_grow_and_auto_fill_keeps_the_empty_ones() {
-    let columns = |fit: bool| {
-        let tracks = vec![Track::MinMax(TrackSize::Px(100.0), TrackSize::Fr(1.0))];
-        vec![if fit {
-            Track::auto_fit(tracks)
-        } else {
-            Track::auto_fill(tracks)
-        }]
-    };
-    let items = [("a", item(Length::Auto)), ("b", item(Length::Auto))];
-    // 400 px holds four columns of at least 100.
-    let fill = grid_of(columns(false), AutoFlow::Row, &items);
-    assert_eq!(bounds(&fill, &["g", "a"]).width, 100.0);
-    assert_eq!(bounds(&fill, &["g", "b"]).x, 100.0);
-    let fit = grid_of(columns(true), AutoFlow::Row, &items);
-    assert_eq!(bounds(&fit, &["g", "a"]).width, 200.0);
-    assert_eq!(bounds(&fit, &["g", "b"]).x, 200.0);
-}
-
-#[test]
-fn dense_flow_fills_a_hole_with_a_later_smaller_child() {
-    let columns = || vec![Track::Px(100.0); 3];
-    let wide = || item(Length::Auto).area(GridArea::auto_span(2, 1));
-    let items = [("a", wide()), ("b", wide()), ("c", item(Length::Auto))];
-    let sparse = grid_of(columns(), AutoFlow::Row, &items);
-    assert_eq!(
-        bounds(&sparse, &["g", "c"]).y,
-        10.0,
-        "after b, in the order written"
-    );
-    let dense = grid_of(columns(), AutoFlow::RowDense, &items);
-    let (a, c) = (bounds(&dense, &["g", "a"]), bounds(&dense, &["g", "c"]));
-    assert_eq!((c.x, c.y), (200.0, a.y), "c took the hole a left");
-}
-
-#[test]
-fn a_child_takes_a_named_area_wherever_it_is_declared_and_an_unknown_name_goes_past_the_rows() {
+fn a_child_whose_area_name_matches_no_area_goes_past_the_explicit_rows() {
     let mut context = Context::new();
     run(&mut context, |ui| {
         ui.keyed("g", |ui| {
@@ -156,13 +120,7 @@ fn a_child_takes_a_named_area_wherever_it_is_declared_and_an_unknown_name_goes_p
                     .areas(["head head", "side body", "foot ."])
                     .gap(0.0),
                 |ui| {
-                    for (key, name) in [
-                        ("foot", "foot"),
-                        ("body", "body"),
-                        ("head", "head"),
-                        ("lost", "missing"),
-                        ("side", "side"),
-                    ] {
+                    for (key, name) in [("head", "head"), ("lost", "missing")] {
                         ui.keyed(key, |ui| {
                             ui.container(item(Length::Auto).area_name(name.to_owned()), |_| {});
                         });
@@ -176,29 +134,7 @@ fn a_child_takes_a_named_area_wherever_it_is_declared_and_an_unknown_name_goes_p
         (rect.x, rect.y)
     };
     assert_eq!(at("head"), (0.0, 0.0));
-    assert_eq!(at("side"), (0.0, 20.0));
-    assert_eq!(at("body"), (100.0, 20.0));
-    assert_eq!(at("foot"), (0.0, 40.0));
     assert!(at("lost").1 >= 60.0, "below the three explicit rows");
-}
-
-/// Release builds leave the grid out and report a diagnostic instead; that needs a release test.
-#[cfg(debug_assertions)]
-#[test]
-fn a_ragged_areas_template_panics_in_a_debug_build_with_the_reason() {
-    let result = std::panic::catch_unwind(|| {
-        let mut context = Context::new();
-        run(&mut context, |ui| {
-            ui.grid(Style::default().areas(["a b", "c"]), |ui| {
-                ui.label("x");
-            });
-        });
-    });
-    let message = result.unwrap_err().downcast_ref::<String>().cloned();
-    assert_eq!(
-        message.as_deref(),
-        Some("every row of `areas` needs the same number of cells")
-    );
 }
 
 #[test]

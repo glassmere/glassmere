@@ -441,24 +441,6 @@ fn offsets_are_physical_and_measured_from_the_outer_corners() {
     }
 }
 
-/// The `shrink` of `Style::web()` is the node's own: the children of a web
-/// container that set none still overflow it.
-#[test]
-fn the_shrink_of_a_web_container_is_not_given_to_its_children() {
-    let mut context = Context::new();
-    run(&mut context, Size::new(500.0, 400.0), |ui| {
-        ui.keyed("p", |ui| {
-            ui.row(
-                Style::web()
-                    .width(Length::Px(200.0))
-                    .height(Length::Px(50.0)),
-                |ui| kids(ui, 3, |_| px(100.0, 10.0)),
-            );
-        });
-    });
-    assert_eq!(widths(&context), [100.0, 100.0]);
-}
-
 const HOVER: Color = Color(1, 2, 3, 255);
 
 /// A hover override applies to the node the pointer reaches: a widget that

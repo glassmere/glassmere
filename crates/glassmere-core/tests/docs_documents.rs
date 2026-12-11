@@ -17,8 +17,9 @@ fn carets(document: &TextDocument) -> Vec<(usize, usize)> {
         .collect()
 }
 
-/// A line break is `\n`, which is what `\r\n` and `\r` become; the other
-/// Unicode line breaks are ordinary characters inside a line.
+/// A line break is `\n`, which is what `\r\n` and `\r` become. That the other
+/// Unicode line breaks are ordinary characters inside a line is pinned in
+/// `text_document_line_breaks.rs`.
 #[test]
 fn lines_break_at_line_feeds() {
     for text in ["", "a", "a\n", "a\r\nb", "a\rb"] {
@@ -26,13 +27,6 @@ fn lines_break_at_line_feeds() {
         let breaks =
             text.matches("\r\n").count() + text.replace("\r\n", "").matches(['\n', '\r']).count();
         assert_eq!(document.len_lines(), breaks + 1, "{text:?}");
-    }
-    assert_eq!(TextDocument::from_text("a\r\nb").len_chars(), 3);
-    for other in ['\u{b}', '\u{c}', '\u{85}', '\u{2028}', '\u{2029}'] {
-        let document = TextDocument::from_text(&format!("a{other}b"));
-        assert_eq!(document.len_lines(), 1, "{other:?}");
-        assert_eq!(document.line(0), format!("a{other}b"));
-        assert_eq!(document.len_chars(), 3);
     }
 }
 

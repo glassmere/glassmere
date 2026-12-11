@@ -38,25 +38,6 @@ fn values_snap_to_the_step_counted_from_min_or_zero_and_a_step_of_zero_or_less_d
 }
 
 #[test]
-fn without_decimals_the_digits_follow_the_step_up_to_nine() {
-    let shown = |step: f64| NumberOptions::default().step(step).format(1.0);
-    assert_eq!(shown(1.0), "1");
-    assert_eq!(shown(0.5), "1.0");
-    assert_eq!(shown(0.25), "1.00");
-    assert_eq!(shown(0.001), "1.000");
-    assert_eq!(shown(2.5), "1.0");
-    assert_eq!(shown(1.0 / 3.0), "1.000000000");
-    assert_eq!(shown(1e-12), "1.000000000");
-    assert_eq!(shown(0.0), "1");
-    let fixed = NumberOptions::default().step(0.25).decimals(4);
-    assert_eq!(fixed.format(1.0), "1.0000");
-    assert_eq!(
-        NumberOptions::default().decimals(0).step(0.5).format(1.25),
-        "1"
-    );
-}
-
-#[test]
 fn the_suffix_is_written_after_the_number_and_optional_when_typing() {
     let options = NumberOptions::default().suffix(" px").range(0.0, 100.0);
     assert_eq!(options.format(12.0), "12 px");

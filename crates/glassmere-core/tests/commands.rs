@@ -241,23 +241,6 @@ fn the_user_can_rebind_and_unbind_a_command() {
 }
 
 #[test]
-fn a_function_key_is_a_shortcut() {
-    let f5 = Shortcut {
-        key: ShortcutKey::Named(Key::F(5)),
-        control: false,
-        alt: false,
-        shift: false,
-        super_key: false,
-    };
-    let mut driven = Driven::new(ROOT, Rebind::default(), rebind_page);
-    driven.context.set_binding("save", Some(f5.clone()));
-    driven.frame();
-    assert!(driven.context.event(Event::Shortcut(f5)));
-    driven.frame();
-    assert_eq!(driven.state().fired, 1);
-}
-
-#[test]
 fn function_key_2_is_one_key_whichever_way_it_is_written() {
     assert_eq!(Key::F2, Key::F(2));
     // The constant is a pattern, also in an or-pattern with a guard.

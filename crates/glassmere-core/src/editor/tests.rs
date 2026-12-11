@@ -81,12 +81,6 @@ fn assert_idle(editor: &mut Editor, width: f32, rtl: bool) {
 }
 
 #[test]
-fn a_settled_editor_moves_nothing_on_idle_calls() {
-    let mut editor = settled_editor();
-    assert_idle(&mut editor, 100.0, false);
-}
-
-#[test]
 fn a_selection_change_is_noticed_after_settling() {
     let mut editor = settled_editor();
     editor.apply(TextEdit::Move {

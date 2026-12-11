@@ -184,8 +184,7 @@ try {
     $moved = $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $findCheck)
     if ($null -eq $moved) { throw 'The checkbox left the view; the swipe was meant to be gentle' }
     $travel = $top - $moved.Current.BoundingRectangle.Y
-    if ($travel -lt 38) { throw "The swipe of 40 px scrolled only $travel px" }
-    if ($travel -lt 70) { throw "The swipe of 40 px scrolled $travel px: no inertia" }
+    if ($travel -lt 70) { throw "The swipe of 40 px scrolled only $travel px: no inertia" }
     Write-Output "PASS: a swipe of 40 px scrolled $travel px, the rest by inertia"
     $state = Find-State $window
     if ($state -ne $after) { throw "The swipe pressed something: '$after' became '$state'" }

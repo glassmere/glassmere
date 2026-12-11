@@ -819,9 +819,10 @@ mod tests {
     }
 
     #[test]
-    fn the_premultiply_memo_equals_the_formula_and_works_each_pair_out_once() {
+    fn the_premultiply_memo_equals_the_formula_and_is_what_converts_the_texels() {
+        // That the memo works each pair out once is pinned with the other
+        // tables in glassmere-render-cpu's `photo.rs`.
         let mut memo = Premultiply::new();
-        assert_eq!(memo.evaluated, 0);
         for alpha in 1..=254u8 {
             for channel in 0..=255u8 {
                 let slow = slow_premultiplied(Cow::Owned(vec![channel, 0, 0, alpha]));
@@ -832,14 +833,6 @@ mod tests {
                 );
             }
         }
-        assert_eq!(memo.evaluated, 254 * 256);
-        // Asked again, in the other order: nothing is worked out.
-        for alpha in (1..=254u8).rev() {
-            for channel in (0..=255u8).rev() {
-                memo.convert(channel, alpha, tables());
-            }
-        }
-        assert_eq!(memo.evaluated, 254 * 256);
 
         // Four colours over 360,000 texels are twelve conversions at most.
         let colours = [
