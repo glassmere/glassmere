@@ -1171,6 +1171,162 @@ fn a_tab_brought_into_view_on_the_first_frame_leaves_the_window_drawn() {
     assert_eq!(group.clip, group.bounds);
 }
 
+/// The docking example's panels, in a dock that shows `layout`.
+fn example_dock(size: Size, layout: DockLayout) -> Driven<DockLayout> {
+    Driven::new(size, layout, |layout, ui| {
+        let panels = [
+            DockPanel::pinned("editor", "Editor"),
+            DockPanel::new("files", "Files"),
+            DockPanel::new("search", "Search"),
+            DockPanel::new("outline", "Outline"),
+            DockPanel::new("history", "History"),
+            DockPanel::new("tasks", "Tasks"),
+            DockPanel::new("preview", "Preview"),
+            DockPanel::new("output", "Output"),
+            DockPanel::new("problems", "Problems"),
+            DockPanel::new("inspector", "Inspector"),
+        ];
+        ui.keyed("dock", |ui| {
+            ui.dock(
+                layout,
+                &panels,
+                DockOptions::default(),
+                |action| {
+                    act(move |layout: &mut DockLayout| {
+                        layout.apply(action.clone());
+                    })
+                },
+                |ui, id| ui.label(format!("content:{id}")),
+            );
+        });
+    })
+}
+
+/// The docking example's layout, its left group's tabs in the given order,
+/// with `selected` chosen in it and Problems in the bottom group.
+fn example_layout(left: [&str; 5], selected: &str) -> DockLayout {
+    let mut layout = DockLayout::new(DockNode::row(
+        0.22,
+        DockNode::tabs(left),
+        DockNode::row(
+            0.72,
+            DockNode::column(
+                0.7,
+                DockNode::tabs(["editor", "preview"]),
+                DockNode::tabs(["output", "problems"]),
+            ),
+            DockNode::tabs(["inspector"]),
+        ),
+    ));
+    assert!(layout.activate(selected) && layout.activate("problems"));
+    layout
+}
+
+const LEFT: [&str; 5] = ["files", "search", "outline", "history", "tasks"];
+
+/// In every tab strip, the selected tab shows at least in part, and nothing
+/// of a tab or a close button is drawn under a scroll button.
+fn assert_strips_show_their_selected_tab(context: &Context) {
+    let snapshots = context.snapshots();
+    for strip in snapshots
+        .iter()
+        .filter(|node| node.semantics.role == Role::TabList)
+    {
+        let children: Vec<_> = strip
+            .children
+            .iter()
+            .map(|id| context.node(*id).unwrap())
+            .collect();
+        let drawn =
+            |node: &&glassmere_core::NodeSnapshot| node.clip.width > 0.5 && node.clip.height > 0.5;
+        let selected = children
+            .iter()
+            .find(|node| node.semantics.role == Role::Tab && node.selected == Some(true))
+            .unwrap();
+        assert!(
+            drawn(&selected),
+            "{:?} is out of sight: {:?} in {:?}",
+            selected.semantics.label,
+            selected.bounds,
+            strip.bounds
+        );
+        let arrows = children.iter().filter(|node| {
+            drawn(node)
+                && matches!(
+                    node.semantics.label.as_str(),
+                    "Show earlier tabs" | "Show later tabs"
+                )
+        });
+        for arrow in arrows {
+            for other in children.iter().filter(drawn) {
+                if other.id == arrow.id || other.semantics.label == "Panel options" {
+                    continue;
+                }
+                let (left, right) = (other.clip.x, other.clip.x + other.clip.width);
+                assert!(
+                    right <= arrow.bounds.x + 0.001
+                        || left >= arrow.bounds.x + arrow.bounds.width - 0.001,
+                    "{:?} is drawn under {:?}: {:?} over {:?}",
+                    other.semantics.label,
+                    arrow.semantics.label,
+                    other.clip,
+                    arrow.bounds
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_loaded_layout_shows_the_selected_tab_of_every_strip() {
+    for size in [Size::new(1100.0, 760.0), Size::new(600.0, 450.0)] {
+        let app = example_dock(size, example_layout(LEFT, "tasks"));
+        assert_strips_show_their_selected_tab(&app.context);
+    }
+}
+
+#[test]
+fn a_strip_that_narrows_keeps_its_selected_tab_in_sight() {
+    let mut app = example_dock(Size::new(1600.0, 760.0), example_layout(LEFT, "tasks"));
+    assert_strips_show_their_selected_tab(&app.context);
+    for width in [1100.0, 800.0, 600.0, 450.0, 300.0] {
+        app.size = Size::new(width, 450.0);
+        app.frame();
+        assert_strips_show_their_selected_tab(&app.context);
+    }
+    // And the first tab, once selected, when the window narrows again.
+    app.state_mut().activate("files");
+    app.size = Size::new(1600.0, 760.0);
+    app.frame();
+    app.size = Size::new(600.0, 450.0);
+    app.frame();
+    assert_strips_show_their_selected_tab(&app.context);
+}
+
+#[test]
+fn replacing_the_layout_shows_the_selected_tab_where_it_now_is() {
+    let mut app = example_dock(Size::new(1100.0, 760.0), example_layout(LEFT, "tasks"));
+    assert_strips_show_their_selected_tab(&app.context);
+    // The strip is scrolled back to its start by hand.
+    let path = ["dock", "$split", "$first", "$group", "$tabs", "$strip"];
+    let bounds = app
+        .context
+        .node(app.context.find(&path).unwrap())
+        .unwrap()
+        .bounds;
+    app.context.event(Event::pointer_moved(center(bounds)));
+    app.context.event(Event::scroll(0.0, -10_000.0));
+    app.frame();
+    // A layout comes in whose selected tab is at the same place in the
+    // strip, but is another panel, past the strip's end.
+    *app.state_mut() = example_layout(
+        ["files", "search", "outline", "tasks", "history"],
+        "history",
+    );
+    app.frame();
+    assert_strips_show_their_selected_tab(&app.context);
+}
+
 mod retained {
     //! What a panel keeps while the dock is rearranged around it, or while its
     //! tab is not the selected one: its content is the same nodes before and
