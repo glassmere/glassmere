@@ -95,6 +95,10 @@ name = "effects_supersede_across_types"
 required-features = ["std"]
 
 [[test]]
+name = "effects_superseded_in_batch"
+required-features = ["std"]
+
+[[test]]
 name = "effects_task_scopes"
 required-features = ["std"]
 
