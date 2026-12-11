@@ -230,7 +230,7 @@ fn split_dividers_drag_within_minimums_move_with_keys_and_accept_semantic_values
         .event(Event::pointer_moved(Point { x: 300.0, y: 100.0 }));
     driven.frame();
     let fraction = driven.state().fraction;
-    assert!((fraction - 295.0 / 490.0).abs() < 0.001, "{fraction}");
+    assert!((fraction - 295.0 / 500.0).abs() < 0.001, "{fraction}");
     let first = bounds(&driven.context, &["split", "$first"]);
     assert!((first.width - 500.0 * fraction).abs() < 1.0);
     driven
@@ -239,7 +239,7 @@ fn split_dividers_drag_within_minimums_move_with_keys_and_accept_semantic_values
     driven.frame();
     let fraction = driven.state().fraction;
     assert!(
-        (fraction - (1.0 - 100.0 / 490.0)).abs() < 0.001,
+        (fraction - 390.0 / 500.0).abs() < 0.001,
         "clamped: {fraction}"
     );
     driven.context.event(Event::pointer_up());
@@ -251,7 +251,7 @@ fn split_dividers_drag_within_minimums_move_with_keys_and_accept_semantic_values
     assert!((before - driven.state().fraction - 10.0 / 500.0).abs() < 0.001);
     key(&mut driven.context, Key::Home);
     driven.frame();
-    assert!((driven.state().fraction - 100.0 / 490.0).abs() < 0.001);
+    assert!((driven.state().fraction - 100.0 / 500.0).abs() < 0.001);
     // Accessibility sets a percentage.
     assert!(driven.context.action(divider, Action::SetNumber(50.0)));
     driven.frame();

@@ -867,6 +867,30 @@ fn a_split_divider_is_filled_with_track_half_way_to_accent_under_the_pointer_and
     assert_eq!(fills(&app, &divider), [track]);
 }
 
+/// A divider dragged by a pointer moves as far as the pointer, wherever on
+/// it the press was, and a press that does not move leaves it alone.
+#[test]
+fn a_split_divider_follows_the_pointer_from_where_it_was_taken() {
+    let mut app = Driven::new(ROOT, Shares { share: 0.3 }, split_view);
+    let divider = ["split", "$divider"];
+    let start = support::bounds(&app.context, &divider);
+    for (taken, moved) in [(1.0, 0.0), (2.0, 1.0), (8.0, 1.0), (5.0, -7.0)] {
+        let before = support::bounds(&app.context, &divider).x;
+        let from = at(before + taken, start.y + 20.0);
+        app.context.event(Event::pointer_moved(from));
+        app.context.event(Event::pointer_down());
+        app.context
+            .event(Event::pointer_moved(at(from.x + moved, from.y)));
+        app.context.event(Event::pointer_up());
+        app.frame();
+        let after = support::bounds(&app.context, &divider).x;
+        assert!(
+            (after - (before + moved)).abs() < 0.01,
+            "taken {taken} px in and moved {moved}: {before} to {after}"
+        );
+    }
+}
+
 #[test]
 fn the_handles_of_a_floating_group_are_filled_alike() {
     let mut app = floating();

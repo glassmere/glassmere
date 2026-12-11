@@ -150,6 +150,9 @@ struct Divider {
     min_second: f32,
 }
 
+/// How far into the divider, along the split, the press that drags it was.
+struct Taken(f32);
+
 impl Divider {
     /// Asks the split for a share of `fraction`, held to the panes' minimums.
     fn move_to(&self, cx: &mut InputCx<'_>, fraction: f32) -> bool {
@@ -164,14 +167,16 @@ impl Divider {
         let split = owner.bounds();
         let owner = owner.id();
         let id = this.id();
+        // The share is of the whole split, as the first pane is laid out.
         let extent = match self.axis {
             Axis::Horizontal => split.width,
             Axis::Vertical => split.height,
-        } - own.width.min(own.height);
-        let (low, high) = if extent > 0.0 {
+        };
+        let usable = extent - own.width.min(own.height);
+        let (low, high) = if usable > 0.0 {
             (
                 (self.min_first / extent).min(1.0),
-                (1.0 - self.min_second / extent).max(0.0),
+                ((usable - self.min_second) / extent).max(0.0),
             )
         } else {
             (0.0, 1.0)
@@ -240,7 +245,15 @@ impl WidgetKind for Divider {
         Some(self.move_to(cx, (number / 100.0) as f32))
     }
 
-    fn press(&self, _cx: &mut InputCx<'_>, _position: Point) -> Option<bool> {
+    fn press(&self, cx: &mut InputCx<'_>, position: Point) -> Option<bool> {
+        let this = cx.this();
+        let (own, id) = (this.bounds(), this.id());
+        let taken = match self.axis {
+            Axis::Horizontal if this.rtl() => own.x + own.width - position.x,
+            Axis::Horizontal => position.x - own.x,
+            Axis::Vertical => position.y - own.y,
+        };
+        cx.set_state(id, Taken(taken));
         Some(true)
     }
 
@@ -266,15 +279,17 @@ impl WidgetKind for Divider {
         let this = cx.this();
         let split = this.parent()?.bounds();
         let own = this.bounds();
-        let thickness = own.width.min(own.height);
+        // Where on the divider the press was stays under the pointer.
+        let taken = this
+            .state::<Taken>()
+            .map_or(own.width.min(own.height) / 2.0, |taken| taken.0);
         let (offset, extent) = match self.axis {
             // The first pane of a right-to-left split is on the right.
             Axis::Horizontal if this.rtl() => (split.x + split.width - position.x, split.width),
             Axis::Horizontal => (position.x - split.x, split.width),
             Axis::Vertical => (position.y - split.y, split.height),
         };
-        let usable = (extent - thickness).max(1.0);
-        self.move_to(cx, (offset - thickness / 2.0) / usable);
+        self.move_to(cx, (offset - taken) / extent.max(1.0));
         Some(true)
     }
 
