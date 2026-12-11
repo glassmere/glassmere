@@ -399,3 +399,31 @@ fn a_stroke_past_the_most_dashes_is_drawn_solid() {
     let fine = stroked(&line(100.0), &dashes(vec![0.01, 0.01], 0.0, Cap::Butt));
     assert!((whole - fine).abs() < 0.5);
 }
+
+fn lines(points: &[(f32, f32)]) -> Path {
+    let mut path = Path::new();
+    for (index, &(x, y)) in points.iter().enumerate() {
+        let at = Point { x, y };
+        if index == 0 {
+            path.move_to(at);
+        } else {
+            path.line_to(at);
+        }
+    }
+    path
+}
+
+#[test]
+fn two_lines_crossing_in_one_path_are_both_drawn_whole() {
+    let mut cross = lines(&[(0.0, 0.0), (10.0, 10.0)]);
+    cross
+        .move_to(Point { x: 10.0, y: 0.0 })
+        .line_to(Point { x: 0.0, y: 10.0 });
+    let alone = stroked(&lines(&[(0.0, 0.0), (10.0, 10.0)]), &solid(1.0));
+    let area = stroked(&cross, &solid(1.0));
+    // Each line on its own covers `alone`; they share a square one wide.
+    assert!(
+        (area - (2.0 * alone - 1.0)).abs() < 2.0,
+        "{area} of two lines of {alone}"
+    );
+}
