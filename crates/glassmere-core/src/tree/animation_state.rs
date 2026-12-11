@@ -334,11 +334,6 @@ impl Context {
         if running {
             self.animation.animating_nodes.push(id);
         }
-        if !affine.is_identity() {
-            // Transformed pixels land outside the node's clip, so damage the
-            // whole scene rather than computing the transformed box.
-            self.damage_scene();
-        }
         Displayed {
             shown,
             layer: layer_for(shown.opacity, affine),

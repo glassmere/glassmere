@@ -45,6 +45,92 @@ impl Context {
         }
     }
 
+    /// Damages where a transform drew node `id` last time, which is not where
+    /// its clip says, and forgets it. Nothing is looked up while no node is
+    /// transformed.
+    pub(super) fn forget_transformed(&mut self, id: NodeId) {
+        if !self.paint.transformed.is_empty()
+            && let Some(drawn) = self.paint.transformed.remove(&id)
+        {
+            self.add_damage(drawn);
+        }
+    }
+
+    /// Checks the layer node `id` is drawn in, when it has one, and damages
+    /// where its transform draws it now, kept for the next time the node is
+    /// painted or removed.
+    fn note_layer(&mut self, id: NodeId, layer: Option<(f32, glassmere_scene::Affine)>) {
+        let Some((_, transform)) = layer else {
+            return;
+        };
+        let bounds = self.nodes[&id].bounds;
+        self.diagnose_layer(id, bounds);
+        if !transform.is_identity() {
+            let drawn = self.transformed_area(id, transform);
+            self.add_damage(drawn);
+            self.paint.transformed.insert(id, drawn);
+        }
+    }
+
+    /// What painting node `id` under `transform` can change: the box around
+    /// its painted area moved by the transform, cut by the clip its
+    /// ancestors put around it. An unclipped node's layer is the window.
+    fn transformed_area(&self, id: NodeId, transform: glassmere_scene::Affine) -> Rect {
+        let node = &self.nodes[&id];
+        let window = self.nodes[&self.root].bounds;
+        let area = if node.unclipped() {
+            window
+        } else {
+            match self.shadow_of(node) {
+                Some(shadow) => grown(node.bounds, shadow_reach(&shadow)),
+                None => node.bounds,
+            }
+        };
+        let corners = [
+            (area.x, area.y),
+            (area.x + area.width, area.y),
+            (area.x, area.y + area.height),
+            (area.x + area.width, area.y + area.height),
+        ]
+        .map(|(x, y)| transform.apply(Point { x, y }));
+        let (mut left, mut top) = (f32::INFINITY, f32::INFINITY);
+        let (mut right, mut bottom) = (f32::NEG_INFINITY, f32::NEG_INFINITY);
+        for corner in corners {
+            (left, top) = (left.min(corner.x), top.min(corner.y));
+            (right, bottom) = (right.max(corner.x), bottom.max(corner.y));
+        }
+        // A child is cut by its parent's clip, or by what cuts an unclipped
+        // parent; a popup or popover only by the window.
+        let mut clip = window;
+        let mut parent = node
+            .parent
+            .filter(|_| !matches!(node.kind, Kind::Popup | Kind::Popover));
+        while let Some(id) = parent {
+            let ancestor = &self.nodes[&id];
+            if !ancestor.unclipped() {
+                clip = ancestor.clip;
+                break;
+            }
+            parent = ancestor
+                .parent
+                .filter(|_| !matches!(ancestor.kind, Kind::Popup | Kind::Popover));
+        }
+        // A transform that does not resolve to a box damages the whole clip.
+        if !(left.is_finite() && top.is_finite() && right.is_finite() && bottom.is_finite()) {
+            return clip;
+        }
+        // Edges a transform leaves between pixels are smoothed a pixel out.
+        clip.intersect(grown(
+            Rect {
+                x: left,
+                y: top,
+                width: right - left,
+                height: bottom - top,
+            },
+            1.0,
+        ))
+    }
+
     /// Records `rect` as changed.
     pub(super) fn add_damage(&mut self, rect: Rect) {
         glassmere_scene::add_damage(&mut self.paint.pending_damage, rect);
@@ -102,6 +188,7 @@ impl Context {
         }
         self.stats.paint_nodes += 1;
         live_mut(&mut self.nodes, id).painted_frame = self.frame;
+        self.forget_transformed(id);
         // What the chunk of this node was before its paint was invalidated.
         // The new chunk is written over it when nothing else holds it, which
         // saves the allocations of the chunk, its primitives and its text.
@@ -128,10 +215,7 @@ impl Context {
         self.keep_busy(id);
         let frame = self.image_frame(id);
         let crate::animation::Shown { radius, .. } = shown;
-        if layer.is_some() {
-            let bounds = self.nodes[&id].bounds;
-            self.diagnose_layer(id, bounds);
-        }
+        self.note_layer(id, layer);
         let (mut primitives, text) = match spare.as_mut().and_then(Rc::get_mut) {
             Some(old) => old.take_room(),
             None => {

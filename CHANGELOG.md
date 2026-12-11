@@ -217,6 +217,7 @@ Everything under this heading is breaking. [MIGRATION.md](MIGRATION.md), section
 - A mouse click on a modal dialog's scrim dismisses the dialog again.
 - Ctrl+F or Ctrl+H with the find bar already open focuses the query field and selects its text.
 - Autocomplete suggestions highlight what is typed now.
+- A node whose `Style::transform` changed without a transition (a gesture zooming, panning or turning a photo) repainted only its layout box, leaving stale pixels where the transform had drawn it. Damage now covers where a transformed node was drawn and where it is drawn, cut by its ancestors' clips; an animated transform damages that too instead of the whole window.
 - A double click in a text field selects the word and a triple click all of the text; a password field selects all on either. Tests with a stopped clock that press one spot twice need `Context::set_now` between the presses.
 - With a menu of a menu bar open, hovering another heading switches to it, and Left and Right move to the neighbouring menu.
 - Menus show every item the window has room for instead of scrolling after eight.

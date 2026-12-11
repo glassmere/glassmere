@@ -1255,6 +1255,7 @@ impl Context {
             self.focus.pending_restore = Some(target);
         }
         self.add_damage(self.painted_area(&node));
+        self.forget_transformed(id);
         for child in node.children {
             self.remove(child);
         }
