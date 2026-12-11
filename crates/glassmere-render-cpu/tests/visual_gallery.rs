@@ -19,8 +19,8 @@ use glassmere_core::{
     Modifiers, Role, SortDirection, Style, Tab, Theme, TreeItem, TreeModel, Ui, VirtualListOptions,
 };
 use glassmere_core::{
-    CodeEditorOptions, ComboBox, Date, FindState, FormField, NumberOptions, RichDocument,
-    RichEditorOptions, TextDocument, TextInput, Time,
+    CodeEditorOptions, ComboBox, Date, DockLayout, DockNode, DockOptions, DockPanel, FindState,
+    FormField, NumberOptions, RichDocument, RichEditorOptions, TextDocument, TextInput, Time,
 };
 use glassmere_render_cpu::CpuRenderer;
 use glassmere_scene::{Color, Image, Point, Rect, Size};
@@ -179,6 +179,35 @@ fn selection_tabs(ui: &mut Ui<'_, Msg>) {
     );
 }
 
+/// The docking example's dock, too narrow for its strips: each shows its
+/// selected tab, the last one of the left strip and the second of the bottom.
+fn crowded_dock(ui: &mut Ui<'_, Msg>) {
+    let mut layout = DockLayout::new(DockNode::row(
+        0.3,
+        DockNode::tabs(["files", "search", "outline", "history", "tasks"]),
+        DockNode::column(
+            0.6,
+            DockNode::tabs(["editor", "preview"]),
+            DockNode::tabs(["output", "problems"]),
+        ),
+    ));
+    layout.activate("tasks");
+    layout.activate("problems");
+    let panels: Vec<DockPanel> = [
+        "Files", "Search", "Outline", "History", "Tasks", "Editor", "Preview", "Output", "Problems",
+    ]
+    .into_iter()
+    .map(|name| DockPanel::new(name.to_lowercase(), name))
+    .collect();
+    ui.dock(
+        &layout,
+        &panels,
+        DockOptions::default(),
+        |_| Msg::Ignored,
+        |ui, id| ui.label(format!("The {id} panel.")),
+    );
+}
+
 impl App for Gallery {
     type Message = Msg;
 
@@ -222,6 +251,7 @@ impl App for Gallery {
                 ui.enabled(self.page == "fields", fields);
             }),
             "find" => ui.column(page, find_bar),
+            "dock" => ui.column(page, crowded_dock),
             "colour" => ui.column(page, |ui| {
                 let blue = glassmere_scene::Color::rgb(37, 99, 235);
                 ui.color_picker(ColorPicker::new("Accent"), blue, |_| Msg::Ignored);
@@ -547,6 +577,12 @@ fn controls_look_as_they_did() {
             repeat: false,
         });
     }
+}
+
+#[test]
+fn a_narrow_dock_shows_the_selected_tab_of_each_strip() {
+    let mut rig = Rig::new("dock", Theme::dark());
+    snapshot("gallery-dock-dark", &rig.pixels());
 }
 
 #[test]
