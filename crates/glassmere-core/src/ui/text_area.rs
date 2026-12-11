@@ -130,7 +130,7 @@ fn find_bar<M: 'static>(
     // A field starts at this width and takes what is left of its line, so a
     // line that wraps shorter does not leave a gap at its end.
     let input = Style {
-        width: Length::Px(160.0),
+        width: Length::Px(140.0),
         height: Length::Px(32.0),
         grow: 1.0,
         shrink: 1.0,
