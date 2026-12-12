@@ -202,6 +202,22 @@ mod tests {
         std::fs::remove_dir_all(&directory).unwrap();
     }
 
+    /// A write that fails midway leaves the last file whole: here it fails to
+    /// make its temporary file, so the file itself is never opened for writing.
+    #[test]
+    fn a_write_that_cannot_make_its_temporary_file_leaves_the_last_file_whole() {
+        let directory =
+            std::env::temp_dir().join(format!("glassmere-atomic-fail-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("state");
+        write_atomically(&path, "last").unwrap();
+        let temporary = directory.join(format!("state.{}.tmp", std::process::id()));
+        std::fs::create_dir(&temporary).unwrap();
+        assert!(write_atomically(&path, "next").is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "last");
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
+
     #[test]
     fn a_window_off_every_screen_is_left_to_the_system() {
         let screens = [

@@ -421,6 +421,13 @@ impl AppOptions {
     }
 }
 
+/// Whether the inspector is on in a build whose debug assertions are
+/// `debug_assertions`: in a debug build, which is what `cargo run` makes, and
+/// not in a release build.
+const fn inspector_by_default(debug_assertions: bool) -> bool {
+    debug_assertions
+}
+
 impl Default for AppOptions {
     fn default() -> Self {
         Self {
@@ -431,7 +438,7 @@ impl Default for AppOptions {
             graphics: GraphicsOptions::default(),
             gpu: None,
             placement: Placement::default(),
-            devtools: cfg!(debug_assertions),
+            devtools: inspector_by_default(cfg!(debug_assertions)),
             theme: ThemeChoice::System,
             stylesheet: None,
             stylesheet_text: None,
@@ -456,19 +463,26 @@ impl Default for AppOptions {
 
 #[cfg(test)]
 mod devtools_tests {
-    use super::AppOptions;
+    use super::{AppOptions, inspector_by_default};
 
     /// The inspector is the developer's. A debug build, which is what
     /// `cargo run` makes, has it unless the application turns it off, and a
     /// release build has it only where the application turns it on.
     #[test]
     fn the_inspector_is_on_by_default_in_a_debug_build_and_off_in_a_release_build() {
-        let on = AppOptions::default().devtools;
-        if cfg!(debug_assertions) {
-            assert!(on, "F12 opens the inspector in a debug build");
-        } else {
-            assert!(!on, "a release build has no inspector it was not asked for");
-        }
+        // Both builds, whichever this test is built as.
+        assert!(
+            inspector_by_default(true),
+            "F12 opens the inspector in a debug build"
+        );
+        assert!(
+            !inspector_by_default(false),
+            "a release build has no inspector it was not asked for"
+        );
+        assert_eq!(
+            AppOptions::default().devtools,
+            inspector_by_default(cfg!(debug_assertions))
+        );
     }
 }
 
@@ -523,12 +537,13 @@ mod collected {
 mod report_tests {
     use super::{collected, report, traced};
 
+    /// Set in the child process of
+    /// `a_report_without_a_collector_is_printed_on_standard_error`.
+    const REPORTING: &str = "GLASSMERE_TEST_REPORT_TO_STDERR";
+
     #[test]
-    fn a_report_is_a_tracing_warning_where_one_is_collected_and_standard_error_where_not() {
-        assert!(
-            !traced(),
-            "no subscriber: the report goes to standard error"
-        );
+    fn a_report_is_a_tracing_warning_where_one_is_collected() {
+        assert!(!traced(), "no subscriber: the report is not an event");
         let events = collected::events(|| {
             assert!(traced());
             report(format_args!("glassmere: {} not loaded", "a file"));
@@ -537,6 +552,35 @@ mod report_tests {
             events,
             [("WARN".to_owned(), "glassmere: a file not loaded".to_owned())]
         );
+    }
+
+    #[test]
+    fn a_report_without_a_collector_is_printed_on_standard_error() {
+        // The harness captures what a test prints, so what reaches standard
+        // error shows only in a process of its own, run with `--nocapture`.
+        if std::env::var_os(REPORTING).is_some() {
+            report(format_args!("glassmere: no collector"));
+            collected::events(|| report(format_args!("glassmere: a collector")));
+            return;
+        }
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "a_report_without_a_collector",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env(REPORTING, "1")
+            .output()
+            .unwrap();
+        let printed = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{printed}");
+        assert!(
+            printed
+                .lines()
+                .any(|line| line == "glassmere: no collector"),
+            "{printed}"
+        );
+        assert!(!printed.contains("a collector"), "{printed}");
     }
 }
 

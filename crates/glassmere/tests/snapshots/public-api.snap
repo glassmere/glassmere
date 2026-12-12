@@ -873,6 +873,7 @@ glassmere-core   fn Context::set_format(&mut self, format: Option<Box<dyn Locale
 glassmere-core   fn Context::set_high_contrast(&mut self, on: bool)
 glassmere-core   fn Context::set_image_file(&mut self, path: &Path, image: core::result::Result<Image, String>) -> bool #[cfg(feature = "std")]
 glassmere-core   fn Context::set_messages(&mut self, messages: Option<Box<dyn Messages>>)
+glassmere-core   fn Context::set_misuse_panics(&mut self, panics: bool)
 glassmere-core   fn Context::set_now(&mut self, now: Duration)
 glassmere-core   fn Context::set_opened_files(&mut self, paths: Vec<std::path::PathBuf>) #[cfg(feature = "std")]
 glassmere-core   fn Context::set_pressable_cursor(&mut self, cursor: crate::Cursor)

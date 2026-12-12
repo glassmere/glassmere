@@ -682,8 +682,9 @@ fn a_declared_handler_costs_the_same_at_20_and_200_buttons() {
 }
 
 // A `text_input` whose message constructor is the zero-sized `Msg::Name`
-// function item: the boxed wrapper around it allocates nothing, so typing
-// costs the same at 20 and 200 buttons.
+// function item, so that the wrapper around it holds nothing: what typing a
+// character costs does not grow with the view, whatever it is (the edit, its
+// undo entry and the message's text). The cost itself is not pinned here.
 #[test]
 fn a_text_input_message_allocates_the_same_at_20_and_200_buttons() {
     let (small, large) = (typing_cost(20), typing_cost(200));
@@ -730,18 +731,30 @@ fn a_repaint_leaves_the_check_boxes_alone_and_allocates_the_same_at_20_and_200_o
 
 // A node's primitives are held in one vector with room for eight. A plain
 // button draws four: a clip, its fill, its text and the pop. One with a shadow
-// and the focus draws six: the shadow too, and the ring, a stroked path. The
-// primitives themselves do not allocate, so painting either button again costs
+// draws five, and a focused one six: the ring is a stroked path. The
+// primitives themselves do not allocate, so painting any of them again costs
 // the same as long as the vector holds what is drawn, except for the ring: a
-// path owns its segments, and painting a focused node again measures two
-// allocations for it.
+// path owns its segments.
 #[test]
-fn a_repaint_allocates_the_same_for_a_node_of_four_primitives_and_one_of_six() {
-    let (plain, raised) = (repaint_of("0", false), repaint_of("1", true));
+fn a_repaint_allocates_the_same_for_a_node_of_four_primitives_and_one_of_five() {
+    let (plain, shadowed) = (repaint_of("0", false), repaint_of("1", false));
     assert_eq!(
-        raised,
-        plain + 2,
-        "painting a button of six primitives allocated {raised} times, one of four {plain}"
+        shadowed, plain,
+        "painting a button of five primitives allocated {shadowed} times, one of four {plain}"
+    );
+}
+
+// The sixth primitive is the focus ring, which is a path, and a path owns its
+// segments: painting it again measures two allocations. The number is the
+// path's and not the primitive vector's, so it changes with how a path is
+// built, and this is the one test to change then.
+#[test]
+fn a_focus_ring_costs_the_two_allocations_of_its_path_and_the_vector_none() {
+    let (without, with) = (repaint_of("1", false), repaint_of("1", true));
+    assert_eq!(
+        with,
+        without + 2,
+        "painting a button with its ring allocated {with} times, without it {without}"
     );
 }
 

@@ -1392,15 +1392,33 @@ mod tests {
         assert!(harness.state().stats.events > 0);
 
         harness.send(Msg::Live(false));
-        // Whatever was in flight arrives; then nothing more does.
-        std::thread::sleep(Duration::from_millis(400));
-        harness.run();
-        let stopped = harness.state().events.len();
-        std::thread::sleep(Duration::from_millis(400));
-        harness.run();
-        assert_eq!(harness.state().events.len(), stopped);
+        assert!(
+            !harness.state().control.running.load(Ordering::Relaxed),
+            "the switch tells the worker to stop"
+        );
+        // Whatever was in flight arrives, however late a busy machine
+        // schedules the worker; then nothing more does, for three quiet
+        // stretches of a quarter second in a row (the worker ticks every
+        // tenth of a second).
+        let (mut stopped, mut quiet) = (harness.state().events.len(), 0);
+        let begin = std::time::Instant::now();
+        while quiet < 3 && begin.elapsed() < Duration::from_secs(10) {
+            std::thread::sleep(Duration::from_millis(250));
+            harness.run();
+            let now = harness.state().events.len();
+            quiet = if now == stopped { quiet + 1 } else { 0 };
+            stopped = now;
+        }
+        assert_eq!(
+            quiet, 3,
+            "events kept arriving after the switch stopped them"
+        );
 
         harness.send(Msg::Live(true));
+        assert!(
+            harness.state().control.running.load(Ordering::Relaxed),
+            "and it tells the worker to start"
+        );
         let started = std::time::Instant::now();
         while harness.state().events.len() == stopped && started.elapsed() < Duration::from_secs(5)
         {
