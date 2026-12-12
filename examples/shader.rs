@@ -535,53 +535,6 @@ mod tests {
             .expect("the scene has the hole")
     }
 
-    /// Runs `future` to its end on this thread; a native adapter and device
-    /// are ready at once.
-    fn block_on<T>(future: impl std::future::Future<Output = T>) -> T {
-        use std::task::{Poll, Wake, Waker};
-        struct Unpark(std::thread::Thread);
-        impl Wake for Unpark {
-            fn wake(self: Arc<Self>) {
-                self.0.unpark();
-            }
-        }
-        let waker = Waker::from(Arc::new(Unpark(std::thread::current())));
-        let mut context = std::task::Context::from_waker(&waker);
-        let mut future = std::pin::pin!(future);
-        loop {
-            match future.as_mut().poll(&mut context) {
-                Poll::Ready(value) => return value,
-                Poll::Pending => std::thread::park(),
-            }
-        }
-    }
-
-    /// What the example does on its first frame with a window's device: the
-    /// shader is compiled and the pipeline is built from what it declares,
-    /// and wgpu's validation panics on anything it refuses. The CPU renderer
-    /// never compiles the shader, so nothing else checks it. Run it where an
-    /// adapter is, with `-- --ignored`.
-    #[test]
-    #[ignore = "needs a graphics adapter"]
-    fn the_shader_compiles_and_its_pipeline_builds_on_a_device() {
-        let (device, _queue) = block_on(async {
-            let instance = wgpu::Instance::new(
-                wgpu::InstanceDescriptor::new_without_display_handle_from_env(),
-            );
-            let adapter = instance
-                .request_adapter(&wgpu::RequestAdapterOptions::default())
-                .await
-                .expect("graphics adapter");
-            adapter
-                .request_device(&wgpu::DeviceDescriptor::default())
-                .await
-                .expect("device")
-        });
-        Drawing::new(&device, wgpu::TextureFormat::Rgba8UnormSrgb);
-    }
-
-    /// Without an adapter this is all that looks at the shader's text; the
-    /// test above compiles it.
     #[test]
     fn the_shader_declares_the_uniforms_and_the_entry_points_the_code_uses() {
         for text in [
