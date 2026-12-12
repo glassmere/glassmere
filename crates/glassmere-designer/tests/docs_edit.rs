@@ -38,6 +38,25 @@ fn remove_property_takes_its_line_when_alone() {
     );
 }
 
+/// A property goes before what stands on the line the body opens on, and on a line of its
+/// own when that line is empty.
+#[test]
+fn set_property_does_not_run_into_what_the_body_opens_with() {
+    let source = "column { padding: 12\n    label \"a\"\n}\n";
+    let text = edit::set_property(source, &first(source), "gap", "4");
+    assert_eq!(text, "column { gap: 4; padding: 12\n    label \"a\"\n}\n");
+
+    let source = "column { label \"a\"\n    label \"b\"\n}\n";
+    let text = edit::set_property(source, &first(source), "gap", "4");
+    let properties = first(&text).properties;
+    assert_eq!(properties.len(), 1, "{text}");
+    assert_eq!(first(&text).children.len(), 2, "{text}");
+
+    let source = "column {\n    padding: 12\n}\n";
+    let text = edit::set_property(source, &first(source), "gap", "4");
+    assert_eq!(text, "column {\n    gap: 4\n    padding: 12\n}\n");
+}
+
 /// An element that is alone on its line takes the line with it.
 #[test]
 fn remove_element_takes_its_line_when_alone() {

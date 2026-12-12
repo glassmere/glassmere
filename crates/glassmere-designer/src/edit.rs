@@ -56,7 +56,10 @@ pub fn set_property(source: &str, element: &Element, name: &str, value: &str) ->
             &format!(" {{ {name}: {value} }}"),
         );
     };
-    if source[body.clone()].contains('\n') {
+    // A body whose opening line holds something is not given a line before it:
+    // the new property would run into what stands there.
+    let opening = source[body.clone()].split('\n').next().unwrap_or_default();
+    if source[body.clone()].contains('\n') && opening.trim().is_empty() {
         let inner = format!("\n{}    {name}: {value}", indent(source, element));
         replace(source, body.start..body.start, &inner)
     } else {

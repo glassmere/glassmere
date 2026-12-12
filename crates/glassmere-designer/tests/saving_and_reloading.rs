@@ -260,3 +260,37 @@ fn a_move_the_file_cannot_take_leaves_the_selection_where_it_was() {
     assert_eq!(host.disk(), text, "the probe is meant to be refused");
     assert_eq!(host.app.selected(), Some(label));
 }
+
+#[test]
+fn a_file_another_program_broke_is_not_edited_by_the_numbers_of_the_version_that_parsed() {
+    // The broken label is the one selected: with its old numbers and spans an edit
+    // would take out what it covers in the new text, and leave a file that parses.
+    let mut host = Host::open("broken", VIEW);
+    let label = host.id_of("label");
+    host.send(Msg::Select(label));
+    let broken = VIEW.replace("Hello\"", "Hello");
+    std::fs::write(&host.path, &broken).unwrap();
+    host.deliver();
+    assert_eq!(host.app.source(), broken, "the designer did not reload");
+    assert_eq!(
+        host.app.selected(),
+        Some(label),
+        "the selection waits for a fix"
+    );
+    host.send_all([Msg::NewName("gap".into()), Msg::NewValue("4".into())]);
+    for message in [
+        Msg::Text("y".into()),
+        Msg::Class("c".into()),
+        Msg::Property("gap".into(), "4".into()),
+        Msg::RemoveProperty("on-click".into()),
+        Msg::AddProperty,
+        Msg::Move(true),
+        Msg::Move(false),
+        Msg::Add(true),
+        Msg::Add(false),
+        Msg::Delete,
+    ] {
+        host.send(message);
+        assert_eq!(host.disk(), broken);
+    }
+}
