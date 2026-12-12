@@ -7,7 +7,7 @@ use alloc::string::String;
 use glassmere_core::Ui;
 use glassmere_core::kernel::Control;
 use glassmere_core::kernel::Handler;
-use glassmere_core::kernel::{Element, Kind};
+use glassmere_core::kernel::{Element, Kind, WidgetKey};
 use glassmere_core::kernel::{InputCx, PaintCx, WidgetFlags, WidgetKind};
 use glassmere_core::{Key, Role, Style, TextWrap, Theme};
 use glassmere_scene::{Color, Primitive, Scene};
@@ -72,37 +72,75 @@ pub(crate) fn collapsible<M: 'static>(
     on_toggle: impl Fn(bool) -> M + 'static,
     content: impl FnOnce(&mut Ui<'_, M>),
 ) {
-    let section = section.into();
+    let section = boxed(section);
     let key = ui.next_key();
     let message = on_toggle(!open);
-    ui.group(key, Kind::Column, Style::default().gap(4.0), |ui| {
-        ui.keyed("$header", |ui| {
-            let key = ui.next_key();
-            ui.push(Element {
-                text: section.label.clone(),
-                style: Style {
-                    wrap: TextWrap::None,
-                    ..section.style.unwrap_or(Style {
-                        padding: 8.0,
-                        radius: 6.0,
-                        ..Style::default()
-                    })
-                },
-                enabled: ui.enabled,
-                control: Control::Widget(Box::new(DisclosureWidget {
-                    label: section.label,
-                    open,
-                })),
-                ..Element::new(key, Kind::Widget)
-            });
-            ui.set_handler(Handler::Message(message));
-        });
+    ui.group(key, Kind::Column, section_look(), |ui| {
+        declare_header(ui, section, open, message);
         if open {
-            ui.keyed("$content", |ui| {
-                ui.column(Style::default().padding(8.0).gap(8.0), content);
-            });
+            ui.group(
+                WidgetKey::named("$content"),
+                Kind::Column,
+                content_look(),
+                content,
+            );
         }
     });
+}
+
+/// The header: a button that reports whether the section is open.
+#[inline(never)]
+fn declare_header<M: 'static>(
+    ui: &mut Ui<'_, M>,
+    section: Box<Collapsible>,
+    open: bool,
+    message: M,
+) {
+    ui.keyed("$header", |ui| {
+        let key = ui.next_key();
+        ui.push(Element {
+            text: section.label.clone(),
+            style: Style {
+                wrap: TextWrap::None,
+                ..section.style.unwrap_or(Style {
+                    padding: 8.0,
+                    radius: 6.0,
+                    ..Style::default()
+                })
+            },
+            enabled: ui.enabled,
+            control: Control::Widget(Box::new(DisclosureWidget {
+                label: section.label,
+                open,
+            })),
+            ..Element::new(key, Kind::Widget)
+        });
+        ui.set_handler(Handler::Message(message));
+    });
+}
+
+/// `section` on the heap: it is in the closure that declares the content, and
+/// the frames of that closure and of the functions around it hold it once
+/// each, 576 bytes, for every level of nested sections.
+#[inline(never)]
+fn boxed(section: impl Into<Collapsible>) -> Box<Collapsible> {
+    Box::new(section.into())
+}
+
+// Built in functions of their own, so that the temporaries of the builder
+// chains are not in the frames that are on the stack once for each level of
+// nested sections: an unoptimised build keeps each for over half a kilobyte.
+
+/// The section: its header over its content.
+#[inline(never)]
+fn section_look() -> Style {
+    Style::default().gap(4.0)
+}
+
+/// The column that holds the content.
+#[inline(never)]
+fn content_look() -> Style {
+    Style::default().padding(8.0).gap(8.0)
 }
 
 /// What a declared section header holds between declarations.

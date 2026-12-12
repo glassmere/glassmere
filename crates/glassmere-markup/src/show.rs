@@ -1,5 +1,5 @@
 //! Declares the widgets of a parsed file.
-use crate::ast::{Component, Element, Node, PropertyKind};
+use crate::ast::{Component, Element, For, If, Node, PropertyKind};
 use crate::eval::Scope;
 use crate::{Markup, MarkupEvent, ShowOptions, Value};
 use glassmere_core::{
@@ -114,28 +114,31 @@ impl<M: 'static> Shower<'_, M> {
             self.budget -= 1;
             match node {
                 Node::Element(element) => self.element(ui, element, path),
-                Node::If(node) => {
-                    if self.scope.eval(&node.test).truthy() {
-                        self.nodes(ui, &node.then, &path.both(&format!("{}t/", node.id)));
-                    } else {
-                        self.nodes(ui, &node.otherwise, &path.both(&format!("{}e/", node.id)));
-                    }
-                }
-                Node::For(node) => {
-                    let items = self.scope.eval(&node.items);
-                    for (index, item) in items.list().iter().enumerate() {
-                        let locals = self.scope.locals.len();
-                        self.scope.locals.push((node.item.clone(), item.clone()));
-                        if let Some(name) = &node.index {
-                            self.scope.locals.push((name.clone(), index.into()));
-                        }
-                        let inner =
-                            path.within(format!("{}[{index}]/", node.id), format!("{}/", node.id));
-                        self.nodes(ui, &node.body, &inner);
-                        self.scope.locals.truncate(locals);
-                    }
-                }
+                Node::If(node) => self.condition(ui, node, path),
+                Node::For(node) => self.repeat(ui, node, path),
             }
+        }
+    }
+
+    fn condition(&mut self, ui: &mut Ui<'_, M>, node: &If, path: &Path) {
+        if self.scope.eval(&node.test).truthy() {
+            self.nodes(ui, &node.then, &path.both(&format!("{}t/", node.id)));
+        } else {
+            self.nodes(ui, &node.otherwise, &path.both(&format!("{}e/", node.id)));
+        }
+    }
+
+    fn repeat(&mut self, ui: &mut Ui<'_, M>, node: &For, path: &Path) {
+        let items = self.scope.eval(&node.items);
+        for (index, item) in items.list().iter().enumerate() {
+            let locals = self.scope.locals.len();
+            self.scope.locals.push((node.item.clone(), item.clone()));
+            if let Some(name) = &node.index {
+                self.scope.locals.push((name.clone(), index.into()));
+            }
+            let inner = path.within(format!("{}[{index}]/", node.id), format!("{}/", node.id));
+            self.nodes(ui, &node.body, &inner);
+            self.scope.locals.truncate(locals);
         }
     }
 
@@ -306,24 +309,45 @@ impl<M: 'static> Shower<'_, M> {
     }
 
     fn widget(&mut self, ui: &mut Ui<'_, M>, element: &Element) {
+        match element.kind.as_str() {
+            "column" | "row" | "box" | "grid" | "scroll" => self.container(ui, element),
+            "tabs" => self.declare_tabs(ui, element),
+            "collapsible" => self.declare_collapsible(ui, element),
+            _ => self.leaf(ui, element),
+        }
+    }
+
+    /// Declares an element that holds others. The `Ui` method is picked first
+    /// and called once: a call for each kind would keep a copy of the style
+    /// for each in this frame, which is on the stack once for every level of
+    /// nesting.
+    fn container(&mut self, ui: &mut Ui<'_, M>, element: &Element) {
+        let style = self.style(ui, element).unwrap_or_default();
+        let children = |ui: &mut Ui<'_, M>| {
+            self.nodes(ui, &element.children, &Path::top(String::new()));
+        };
+        let declare = match element.kind.as_str() {
+            "column" => Ui::column,
+            "row" => Ui::row,
+            "box" => Ui::container,
+            "grid" => Ui::grid,
+            // `scroll`: `widget` sends no other kind here.
+            _ => Ui::scroll,
+        };
+        declare(ui, style, children);
+    }
+
+    /// The elements that hold no others of the file's. `widget` is on the
+    /// stack once for every level of nesting, and what these need is a frame
+    /// that is gone by the time the next level is reached: an unoptimised
+    /// build gives every local of every arm a slot of its own, which for a
+    /// `Style` is over half a kilobyte, and the arms together make a frame of
+    /// tens of kilobytes.
+    #[inline(never)]
+    fn leaf(&mut self, ui: &mut Ui<'_, M>, element: &Element) {
         let style = self.style(ui, element);
         let text = self.text(element);
         match element.kind.as_str() {
-            "column" => ui.column(style.unwrap_or_default(), |ui| {
-                self.nodes(ui, &element.children, &Path::top(String::new()));
-            }),
-            "row" => ui.row(style.unwrap_or_default(), |ui| {
-                self.nodes(ui, &element.children, &Path::top(String::new()));
-            }),
-            "box" => ui.container(style.unwrap_or_default(), |ui| {
-                self.nodes(ui, &element.children, &Path::top(String::new()));
-            }),
-            "grid" => ui.grid(style.unwrap_or_default(), |ui| {
-                self.nodes(ui, &element.children, &Path::top(String::new()));
-            }),
-            "scroll" => ui.scroll(style.unwrap_or_default(), |ui| {
-                self.nodes(ui, &element.children, &Path::top(String::new()));
-            }),
             "spacer" => {
                 let mut style = style.unwrap_or_default();
                 if style.grow == 0.0 {
@@ -392,8 +416,6 @@ impl<M: 'static> Shower<'_, M> {
             "spinner" => declare_spinner(ui, style, text),
             "combo" => self.declare_combo(ui, element, style, text),
             "image" => self.declare_image(ui, element, style, text),
-            "tabs" => self.declare_tabs(ui, element, style),
-            "collapsible" => self.declare_collapsible(ui, element, style, text),
             // The parser reads the names in `KINDS`, and a `tab` is shown by its `tabs`;
             // a test shows every kind, so a kind without an arm is found there.
             kind => ui.style_warning(format!(
@@ -566,7 +588,8 @@ impl<M: 'static> Shower<'_, M> {
     }
 
     /// Declares tabs and their pages.
-    fn declare_tabs(&mut self, ui: &mut Ui<'_, M>, element: &Element, style: Option<Style>) {
+    fn declare_tabs(&mut self, ui: &mut Ui<'_, M>, element: &Element) {
+        let style = self.style(ui, element);
         let send = self.handler(element, "on-select", true);
         let pages: Vec<&Element> = element
             .children
@@ -607,18 +630,9 @@ impl<M: 'static> Shower<'_, M> {
     }
 
     /// Declares a collapsible section.
-    fn declare_collapsible(
-        &mut self,
-        ui: &mut Ui<'_, M>,
-        element: &Element,
-        style: Option<Style>,
-        text: String,
-    ) {
+    fn declare_collapsible(&mut self, ui: &mut Ui<'_, M>, element: &Element) {
+        let section = self.section(ui, element);
         let send = self.handler(element, "on-toggle", true);
-        let mut section = Collapsible::new(text);
-        if let Some(style) = style {
-            section = section.style(style);
-        }
         let open = self.current(element, "open").truthy();
         ui.collapsible(
             section,
@@ -628,6 +642,18 @@ impl<M: 'static> Shower<'_, M> {
                 self.nodes(ui, &element.children, &Path::top(String::new()));
             },
         );
+    }
+
+    /// The header of a collapsible section. It is built apart from
+    /// `declare_collapsible`, which is on the stack once for each level of
+    /// nesting, so that what it takes to build one is not.
+    #[inline(never)]
+    fn section(&self, ui: &mut Ui<'_, M>, element: &Element) -> Collapsible {
+        let section = Collapsible::new(self.text(element));
+        match self.style(ui, element) {
+            Some(style) => section.style(style),
+            None => section,
+        }
     }
 }
 

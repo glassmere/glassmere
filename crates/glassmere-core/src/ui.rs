@@ -1174,21 +1174,16 @@ impl<'a, M: 'static> Ui<'a, M> {
         style: Style,
         content: impl FnOnce(&mut Ui<'_, M>),
     ) {
-        let element = Element {
-            handler: None,
-            seq: 0,
-            key,
-            kind,
-            text: String::new(),
-            style,
-            enabled: true,
-            children: Vec::new(),
-            custom: None,
-            tooltip: None,
-            field: None,
-            control: Control::None,
-        };
-        self.declare_with(element, content);
+        // The body of `declare_with`, spelled out here: a call would pass the
+        // element on as a copy of its own, half a kilobyte or more of stack
+        // for every level of nesting in a build that does not optimise.
+        let mut element = Element::new(key, kind);
+        element.style = style;
+        let parent = self.context.child_of(self.parent, &element);
+        let mut child = self.scope(parent);
+        content(&mut child);
+        element.children = child.elements;
+        self.push(element);
     }
 
     /// The node that `path` leads to from where this `Ui` declares, each
