@@ -1350,6 +1350,12 @@ fn profiled_frames_report_gpu_pass_times_where_the_adapter_has_timestamps() {
         gpu.render(1.0, &scene, frame == 0);
     }
     if !gpu.renderer.timestamps_supported() {
+        // Mesa's lavapipe, which the CI job runs on, has them: there a pass
+        // without them would leave the timestamp path untested.
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "the adapter has no TIMESTAMP_QUERY, so no GPU time was measured"
+        );
         println!("timestamp path: adapter has no TIMESTAMP_QUERY, no GPU times");
         assert!(gpu.renderer.gpu_profile().is_none());
         assert_eq!(gpu.renderer.stats().memory.profiling, 0);
