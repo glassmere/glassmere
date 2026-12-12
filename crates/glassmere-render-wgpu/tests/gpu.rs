@@ -399,8 +399,11 @@ fn pixel_snapshot_matches_reference_with_bundled_font() {
     });
 }
 
-/// Compares `actual`, `width` by `height` pixels, with the reference picture, or
-/// writes the reference when `UPDATE_SNAPSHOTS` is set or there is none.
+/// Compares `actual`, `width` by `height` pixels, with the reference picture:
+/// no channel may be more than 4 levels off, which the adapters tried (an
+/// NVIDIA GPU and Mesa's lavapipe) are within 1 of; a missing or moved glyph
+/// is far more. `UPDATE_SNAPSHOTS=1` writes the reference afresh, which is
+/// refused on CI, and so does a reference that is missing.
 fn assert_matches_reference(actual: &[u8], width: usize, height: usize) {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots");
     let reference = dir.join("reference.rgba");
@@ -411,8 +414,13 @@ fn assert_matches_reference(actual: &[u8], width: usize, height: usize) {
         ppm.extend(actual.chunks(4).flat_map(|p| p[..3].iter().copied()));
         std::fs::write(dir.join("reference.ppm"), ppm).unwrap();
     };
-    if std::env::var_os("UPDATE_SNAPSHOTS").is_some() {
+    if std::env::var("UPDATE_SNAPSHOTS").is_ok_and(|value| value == "1") {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "UPDATE_SNAPSHOTS=1 would rewrite the reference on CI"
+        );
         write();
+        eprintln!("wrote the reference at {}", reference.display());
         return;
     }
     let Ok(expected) = std::fs::read(&reference) else {
@@ -423,16 +431,15 @@ fn assert_matches_reference(actual: &[u8], width: usize, height: usize) {
         );
     };
     assert_eq!(expected.len(), actual.len(), "reference size changed");
-    let close = expected
+    let worst = expected
         .iter()
         .zip(actual)
-        .filter(|(a, b)| a.abs_diff(**b) <= 2)
-        .count();
-    let ratio = close as f64 / actual.len() as f64;
+        .map(|(a, b)| a.abs_diff(*b))
+        .max()
+        .unwrap_or(0);
     assert!(
-        ratio >= 0.995,
-        "{:.2}% of channels within tolerance; set UPDATE_SNAPSHOTS=1 if the change is intended",
-        ratio * 100.0
+        worst <= 4,
+        "a channel is {worst} levels off the reference; set UPDATE_SNAPSHOTS=1 if the change is intended"
     );
 }
 
@@ -2002,6 +2009,15 @@ fn shadow_blurs_around_its_rectangle_and_ends_three_deviations_out() {
     let near = grey(&pixels, 64, 86);
     assert!(near > grey(&pixels, 64, 64) && near < 240, "{near}");
     assert!(near < grey(&pixels, 64, 94));
+    // And it fades over the deviation of 6, not faster or slower: past the
+    // edge of the rectangle (at 84) the blurred edge is the Gaussian's tail,
+    // 1 - cdf(d / 6) of the black, blended in linear light and shown in sRGB.
+    // That is about 213 at 2.5 px and 239 at 6.5 px; a deviation of 3 gives 231
+    // and 252 there, and one of 12, 201 and 219.
+    for (y, shown) in [(86, 213), (90, 239)] {
+        let got = grey(&pixels, 64, y);
+        assert!(got.abs_diff(shown) <= 6, "at {y}: {got}, not about {shown}");
+    }
     assert!(grey(&pixels, 64, 94) <= grey(&pixels, 64, 100));
     // Three standard deviations out the Gaussian is spent; nothing is drawn
     // past it, and the corners of the target never hear about it.
