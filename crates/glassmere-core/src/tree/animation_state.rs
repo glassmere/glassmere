@@ -169,13 +169,12 @@ impl NodeAnim {
             self.keyframes_start = animation.as_ref().map(|_| now);
         }
         if let (Some(animation), Some(start)) = (animation, self.keyframes_start) {
-            let elapsed = if reduced {
-                Duration::MAX
+            let (frame, active) = if reduced {
+                (animation.frozen(), false)
             } else {
-                now.saturating_sub(start)
+                animation.sample(now.saturating_sub(start))
             };
-            let (frame, active) = animation.sample(elapsed);
-            running |= active && !reduced;
+            running |= active;
             if let Some(opacity) = frame.opacity {
                 shown.opacity *= opacity;
             }

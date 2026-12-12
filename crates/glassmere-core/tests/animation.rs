@@ -372,6 +372,52 @@ fn keyframes_loop_alternate_finish_and_freeze_under_reduced_motion() {
     assert!(!context.animating());
 }
 
+/// Under reduced motion an animation shows where it would end: an endless
+/// one its last keyframe, a counted one where its final iteration ends.
+#[test]
+fn reduced_motion_holds_where_the_animation_ends() {
+    let held = |milliseconds: u64, repeat: Repeat, alternate: bool| {
+        let mut context = Context::new();
+        context.set_reduced_motion(true);
+        frame_at(&mut context, 0, move |ui: &mut Ui<'_>| {
+            ui.keyed("pulse", |ui| {
+                ui.label(
+                    Label::new("x").style(
+                        Style::default().animation(
+                            Animation::new(
+                                vec![
+                                    Keyframe::at(0.0).opacity(1.0),
+                                    Keyframe::at(1.0).opacity(0.0),
+                                ],
+                                milliseconds,
+                            )
+                            .repeat(repeat)
+                            .alternate(alternate),
+                        ),
+                    ),
+                );
+            });
+        });
+        assert!(!context.animating());
+        layer(&context, bounds(&context, &["pulse"])).map_or(1.0, |(opacity, _)| opacity)
+    };
+    for milliseconds in [1, 100, 333, 700, 1000, 2500] {
+        for alternate in [false, true] {
+            for repeat in [Repeat::Once, Repeat::Count(1), Repeat::Forever] {
+                let opacity = held(milliseconds, repeat, alternate);
+                assert!(
+                    close(opacity, 0.0),
+                    "{milliseconds} ms {repeat:?} alternate {alternate}: {opacity}"
+                );
+            }
+        }
+        // Two alternating runs end where they began, three where the first ended.
+        assert!(close(held(milliseconds, Repeat::Count(2), true), 1.0));
+        assert!(close(held(milliseconds, Repeat::Count(3), true), 0.0));
+        assert!(close(held(milliseconds, Repeat::Count(2), false), 0.0));
+    }
+}
+
 #[test]
 fn a_looping_animation_keeps_its_phase_after_days() {
     let mut context = Context::new();
