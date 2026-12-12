@@ -6,7 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `Context::set_misuse_panics` chooses whether a misuse of the API panics or is reported as a `DiagnosticKind::Misuse` diagnostic, so a test can check either outcome whichever way it was built.
+
 ### Changed
+
+- `TextOverflow::default()` is `Ellipsis`, the text overflow `Style::default()` already has; it was `Clip`.
 
 - A time or date field (`time_input`, `date_input`) sends `on_change` when you press Enter, leave the field or pick from its list, no longer for every prefix you type. Typing `25:99` used to commit 2:00, and `2026-02-30` a day in February; now text that is not a valid time or date sends nothing and reverts. A valid one is rewritten in the locale's form.
 - The check box, radio button and switch have 6 px of padding instead of 4, so the focus ring leaves room between itself and the label. A toggle is 4 px wider.
@@ -24,6 +30,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The find bar keeps its height while you step through matches: the counter reserves the width of its longest form in the locale, and the replace field and buttons wrap with the search field, so the bar takes two lines where it took three.
 - The value column of a property grid keeps 230 px and the name column 80 px at both ends of the divider, so a number field no longer shrinks to a sliver with its steppers off the window. A name wider than its column ends in an ellipsis.
 - Comments and other syntax colours stay at 4.5:1 on the current-line band, the selection, find matches and bracket marks of a code editor. The current find match has an accent outline over the selection, so it is distinct in an editor that does not have focus.
+- An SVG whose patterns, masks, clip paths, filters or markers refer to each other in a chain deeper than 32, or that hides deep nesting in an SVG image data URL, is an `ImageError::TooLarge` error instead of a stack overflow that aborts the process.
+- An image over the side or byte limit reports `ImageError::TooLarge` instead of `ImageError::Decode`.
+- Markup nested to the 64-level limit is shown on a 1 MiB stack in an unoptimised build (`Ui::group`, tabs and collapsible take less stack per level). A show counts the levels through the components it uses too, and what is deeper than 64 is left out and reported in `Context::style_warnings` instead of overflowing the stack.
+- A reactive memo whose computation panics can be read again after the panic is caught, instead of reporting a false cycle.
+- Turning reduced motion on ends a running style transition at once, and a keyframe animation with `Repeat::Forever` holds its last keyframe.
+- `RichDocument::from_markdown` reads a lone `\r` as a line break.
+- `DockLayout::apply` no longer reports a change for a `Ratio` that leaves the stored share as it was (shares are kept between 0.05 and 0.95).
+- A `NumberOptions` with more than 100 `decimals` (markup `decimals: 1 / 0` reads as `usize::MAX`) panicked while formatting; at most 100 digits are shown.
+- The designer's Add property (and `edit::set_property`) ran the new property into one on the line of the opening brace (`column { padding: 12`), and the edit was refused as a parse error; it is now written before it.
+- Hot restart reads back the whole state from a state file with Windows line ends; the state started one byte early.
+- The inspector's Scene tab no longer runs past the bottom of the window when the scene has layers.
+- `UPDATE_SNAPSHOTS=0`, `false` or an empty value no longer rewrites snapshot references.
 - Examples: the `richtext` editors copy and cut to the clipboard (`apply_with`, not `apply`); a cancelled Save as in `platform` no longer counts as saved; `localization` has room for its find bar, and a few labels in `animations`, `controls`, `layout`, `memo`, `paths`, `embedded` and `ide` read correctly.
 
 ## [0.2.0] - 2026-12-11
