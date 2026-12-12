@@ -32,6 +32,55 @@ fn state_files_round_trip_with_and_without_window_geometry() {
 }
 
 #[test]
+fn a_window_line_without_a_usable_geometry_gives_none_and_keeps_the_state() {
+    let state = |window: &str| parse(&format!("{HEADER}\n{window}state\nx\ny\n"));
+    let kept = Some((None, "x\ny\n".to_owned()));
+    for window in [
+        // A window that has no size is not one to put back.
+        "window 1 2 0 4\n",
+        "window 1 2 3 0\n",
+        "window 1 2 -3 4\n",
+        "window 1 2 3 NaN\n",
+        // Not four numbers.
+        "window 1 2 3\n",
+        "window 1 2 3 4 5\n",
+        "window a b c d\n",
+        "window\n",
+        "unknown 1 2 3 4\n",
+    ] {
+        assert_eq!(state(window), kept, "{window:?}");
+    }
+    // The geometry is the last good window line, and a bad one after it
+    // takes nothing away.
+    let window = Some(SavedWindow {
+        x: 1,
+        y: 2,
+        width: 3.0,
+        height: 4.0,
+    });
+    assert_eq!(
+        state("window 1 2 3 4\nwindow 1 2 0 4\n"),
+        Some((window, "x\ny\n".to_owned()))
+    );
+}
+
+#[test]
+fn a_state_file_with_windows_line_ends_is_read_whole() {
+    let window = Some(SavedWindow {
+        x: 5,
+        y: 6,
+        width: 700.0,
+        height: 500.0,
+    });
+    let text = format(window, "count 3\nname\n").replace('\n', "\r\n");
+    // The state is the text after its keyword's line, as it was written.
+    assert_eq!(
+        parse(&text),
+        Some((window, "count 3\r\nname\r\n".to_owned()))
+    );
+}
+
+#[test]
 fn a_saved_state_is_read_back_whole_and_leaves_no_temporary_file() {
     let directory = scratch("save");
     let path = directory.join("state");
