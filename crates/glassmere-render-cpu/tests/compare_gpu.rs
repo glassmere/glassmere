@@ -331,7 +331,7 @@ fn compare(
     // COMPARE_DUMP=<directory> keeps both pictures as raw RGBA for a look.
     if let Some(directory) = std::env::var_os("COMPARE_DUMP") {
         let directory = std::path::PathBuf::from(directory);
-        std::fs::write(directory.join(format!("cpu-{name}{scale}.rgba")), &*pixels).unwrap();
+        std::fs::write(directory.join(format!("cpu-{name}{scale}.rgba")), pixels).unwrap();
         std::fs::write(
             directory.join(format!("gpu-{name}{scale}.rgba")),
             &reference,
@@ -390,8 +390,10 @@ const USUAL: Tolerance = Tolerance {
 /// pixel by pixel.
 fn differences(pixels: &[u8], reference: &[u8]) -> Vec<u8> {
     pixels
-        .chunks_exact(4)
-        .zip(reference.chunks_exact(4))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(reference.as_chunks::<4>().0)
         .map(|(a, b)| {
             (0..3)
                 .map(|channel| a[channel].abs_diff(b[channel]))
