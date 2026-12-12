@@ -390,6 +390,19 @@ impl Path {
 
 #[cfg(test)]
 mod tests {
+    /// Where each segment of `path` ends, or none for the close.
+    fn ends(path: &Path) -> Vec<Option<(f32, f32)>> {
+        path.segments()
+            .iter()
+            .map(|segment| match *segment {
+                Segment::Move(to) | Segment::Line(to) | Segment::Cubic(_, _, to) => {
+                    Some((to.x, to.y))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
     #[test]
     fn a_rounded_rect_stays_inside_its_rectangle_and_clamps_the_radius() {
         let rect = Rect {
@@ -398,14 +411,76 @@ mod tests {
             width: 40.0,
             height: 12.0,
         };
-        let path = Path::rounded_rect(rect, 100.0);
+        let stadium = |(left, top, right, bottom): (f32, f32, f32, f32)| {
+            let (width, height) = (right - left, bottom - top);
+            let radius = width.min(height) / 2.0;
+            [
+                Some((left + radius, top)),
+                Some((right - radius, top)),
+                Some((right, top + radius)),
+                Some((right, bottom - radius)),
+                Some((right - radius, bottom)),
+                Some((left + radius, bottom)),
+                Some((left, bottom - radius)),
+                Some((left, top + radius)),
+                Some((left + radius, top)),
+                None,
+            ]
+        };
+        // Clamped to a stadium: the straight runs along the top and bottom are as
+        // long as the difference of the sides, and none are left at the ends.
+        for radius in [100.0, 6.0, f32::INFINITY] {
+            let path = Path::rounded_rect(rect, radius);
+            assert_eq!(path.bounds(), rect, "{radius}");
+            assert_eq!(
+                ends(&path),
+                stadium((10.0, 20.0, 50.0, 32.0)),
+                "radius {radius}"
+            );
+        }
+        // The other way round, taller than wide.
+        let tall = Rect {
+            x: 10.0,
+            y: 20.0,
+            width: 12.0,
+            height: 40.0,
+        };
+        let path = Path::rounded_rect(tall, 100.0);
+        assert_eq!(path.bounds(), tall);
+        assert_eq!(ends(&path), stadium((10.0, 20.0, 22.0, 60.0)));
+        // Under the limit it is the radius asked for.
+        let path = Path::rounded_rect(rect, 3.0);
         assert_eq!(path.bounds(), rect);
-        // Clamped to a stadium: the straight runs along the top and bottom
-        // are as long as the difference of the sides.
         assert_eq!(path.segments().len(), 10);
-        let square = Path::rounded_rect(rect, 0.0);
-        assert_eq!(square.segments().len(), 5);
-        assert_eq!(square.bounds(), rect);
+        assert_eq!(
+            ends(&path)[..3],
+            [Some((13.0, 20.0)), Some((47.0, 20.0)), Some((50.0, 23.0))]
+        );
+        // A square is a circle, with no straight run at all.
+        let square = Rect {
+            width: 12.0,
+            ..rect
+        };
+        assert_eq!(
+            ends(&Path::rounded_rect(square, 50.0)),
+            stadium((10.0, 20.0, 22.0, 32.0))
+        );
+        // No radius, a negative one, or one that is not a number: square corners.
+        for radius in [0.0, -3.0, f32::NEG_INFINITY, f32::NAN] {
+            let path = Path::rounded_rect(rect, radius);
+            assert_eq!(path.bounds(), rect, "{radius}");
+            assert_eq!(
+                ends(&path),
+                [
+                    Some((10.0, 20.0)),
+                    Some((50.0, 20.0)),
+                    Some((50.0, 32.0)),
+                    Some((10.0, 32.0)),
+                    None,
+                ],
+                "radius {radius}"
+            );
+        }
     }
 
     use super::*;
