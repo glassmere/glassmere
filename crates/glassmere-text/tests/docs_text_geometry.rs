@@ -180,3 +180,35 @@ fn a_point_between_lines_picks_the_nearest_grapheme_of_the_nearest_line() {
     assert_eq!(geometry.hit(Point { x: 1.0, y: 40.0 }), 3);
     assert_eq!(geometry.hit(Point { x: 100.0, y: 40.0 }), 5);
 }
+
+#[test]
+fn the_nearest_line_wins_however_far_off_sideways_its_graphemes_are() {
+    // 12 wide cells, 28 tall lines: "abcdef" is 72 wide at y 0..28, "cd" is 24
+    // wide at y 28..56. Bytes: a to f are 0..6, the break is 6, c and d are 7, 8.
+    let geometry = system().geometry("abcdef\ncd", &style(), None);
+    // Just inside the second line, well to the right of its end and over the
+    // first line's graphemes: the line is the one the point is in.
+    assert_eq!(geometry.hit(Point { x: 60.0, y: 28.5 }), 9);
+    assert_eq!(geometry.hit(Point { x: 60.0, y: 55.0 }), 9);
+    // The same one pixel higher, it is the first line's: its `f` (60 to 72) and
+    // before its middle.
+    assert_eq!(geometry.hit(Point { x: 65.0, y: 27.5 }), 5);
+    // A point over the block or under it is the line nearest, and its nearest
+    // grapheme: the end of the first line, the start of the last one.
+    assert_eq!(
+        geometry.hit(Point {
+            x: 1000.0,
+            y: -10.0
+        }),
+        6
+    );
+    assert_eq!(geometry.hit(Point { x: 5.0, y: 100.0 }), 7);
+    assert_eq!(geometry.hit(Point { x: -50.0, y: 100.0 }), 7);
+    assert_eq!(
+        geometry.hit(Point {
+            x: 1000.0,
+            y: 100.0
+        }),
+        9
+    );
+}

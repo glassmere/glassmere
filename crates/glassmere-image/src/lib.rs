@@ -132,13 +132,19 @@ fn fits(width: u32, height: u32, bytes_per_pixel: u64) -> bool {
 /// An image over the limits in the [crate docs](crate), or one a decoder
 /// panics on, is an [`ImageError`].
 pub fn decode(bytes: &[u8]) -> Result<Image, ImageError> {
-    // The bytes are untrusted; a decoder that panics on them must not take
-    // the caller, or the loader thread, down.
-    std::panic::catch_unwind(|| match image::guess_format(bytes) {
+    guarded(|| match image::guess_format(bytes) {
         Ok(format) => animation(bytes, format).map_or_else(|| raster(bytes), Ok),
         Err(_) => svg(bytes),
     })
-    .unwrap_or_else(|_| Err(ImageError::Panicked))
+}
+
+/// Runs a decoder, and a panic in it is an `Err`: the bytes are untrusted, and
+/// a decoder that panics on them must not take the caller, or the loader
+/// thread, down.
+fn guarded(
+    decoder: impl FnOnce() -> Result<Image, ImageError> + std::panic::UnwindSafe,
+) -> Result<Image, ImageError> {
+    std::panic::catch_unwind(decoder).unwrap_or_else(|_| Err(ImageError::Panicked))
 }
 
 /// Reads and decodes a file; errors name the path.
@@ -148,6 +154,13 @@ pub fn decode(bytes: &[u8]) -> Result<Image, ImageError> {
 /// Returns [`ImageError::File`], with the path and the reason, when the file
 /// cannot be read or decoded.
 pub fn load(path: &Path) -> Result<Image, ImageError> {
+    load_with(path, decode)
+}
+
+fn load_with(
+    path: &Path,
+    decode: impl FnOnce(&[u8]) -> Result<Image, ImageError>,
+) -> Result<Image, ImageError> {
     read(path)
         .and_then(|bytes| decode(&bytes))
         .map_err(|error| ImageError::File {
@@ -175,7 +188,12 @@ fn read(path: &Path) -> Result<Vec<u8>, ImageError> {
 
 fn raster(bytes: &[u8]) -> Result<Image, ImageError> {
     use image::ImageDecoder;
-    let text = |error: image::ImageError| ImageError::Decode(Box::new(error));
+    let text = |error: image::ImageError| match error {
+        image::ImageError::Limits(_) => {
+            ImageError::TooLarge(format!("image is too large: {error}"))
+        }
+        error => ImageError::Decode(Box::new(error)),
+    };
     let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
         .with_guessed_format()
         .map_err(ImageError::Io)?;
@@ -319,6 +337,15 @@ fn behaves_as_srgb(transform: &dyn TransformExecutor<u8>, layout: Layout) -> boo
     })
 }
 
+/// Whether two frames of `width` by `height` pixels, 4 bytes each, are within
+/// the animation limit. The side limit has rejected a size that could overflow
+/// by the time this is asked, but the sum does not rely on that.
+fn animation_fits(width: u32, height: u32) -> bool {
+    (u64::from(width) * u64::from(height))
+        .checked_mul(8)
+        .is_some_and(|bytes| bytes <= MAX_ANIMATION_BYTES as u64)
+}
+
 /// The whole animation of a GIF, WebP or APNG. `None` for anything else, for
 /// a single frame (the still path decodes those) and for one that fails or is
 /// too big to keep.
@@ -330,8 +357,7 @@ fn animation(bytes: &[u8], format: image::ImageFormat) -> Option<Image> {
     fn bounded(decoder: &mut impl ImageDecoder) -> Option<()> {
         decoder.set_limits(limits()).ok()?;
         let (width, height) = decoder.dimensions();
-        let pixels = u64::from(width) * u64::from(height);
-        (pixels.checked_mul(8)? <= MAX_ANIMATION_BYTES as u64).then_some(())
+        animation_fits(width, height).then_some(())
     }
     let input = std::io::Cursor::new(bytes);
     match format {
@@ -540,6 +566,13 @@ impl Loader {
     ///
     /// Panics if the operating system cannot start the worker thread.
     pub fn new(done: impl Fn() + Send + 'static) -> Self {
+        Self::start(done, decode)
+    }
+
+    fn start(
+        done: impl Fn() + Send + 'static,
+        decode: fn(&[u8]) -> Result<Image, ImageError>,
+    ) -> Self {
         let (requests, inbox) = channel::<PathBuf>();
         let (outbox, results) = channel();
         std::thread::Builder::new()
@@ -547,9 +580,9 @@ impl Loader {
             .spawn(move || {
                 // Ends when the loader is dropped and the channel closes.
                 for path in inbox {
-                    // `load` turns a decoder panic into an `Err`, so every
+                    // `decode` turns a decoder panic into an `Err`, so every
                     // request gets an answer.
-                    let result = load(&path);
+                    let result = load_with(&path, decode);
                     if outbox.send((path, result)).is_err() {
                         break;
                     }
@@ -582,3 +615,6 @@ impl Loader {
         self.results.try_iter()
     }
 }
+
+#[cfg(test)]
+mod tests;
