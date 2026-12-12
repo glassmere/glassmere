@@ -624,7 +624,10 @@ mod tests {
         assert_eq!(zoom_key(&key("="), ModifiersState::empty()), None);
         assert_eq!(zoom_key(&key("="), primary | ModifiersState::ALT), None);
     }
-    use glassmere_core::{Action, App, AppDriver, Effects, MonospaceMeasurer, Ui};
+    use glassmere_core::{
+        Action, App, AppDriver, CodeEditorOptions, Effects, MonospaceMeasurer, RichDocument,
+        RichEditorOptions, RichOp, TextDocument, TextOp, Ui,
+    };
     use glassmere_scene::Size;
 
     #[derive(Default)]
@@ -706,6 +709,143 @@ mod tests {
             ]
         );
         assert!(events.iter().all(|(level, _)| level == "WARN"));
+    }
+
+    /// A rich editor and a read-only code editor, as the rich text example
+    /// lays them out: both keep their text in a document the application owns.
+    struct Editors {
+        rich: RichDocument,
+        code: TextDocument,
+    }
+
+    #[derive(Clone)]
+    enum Edited {
+        Rich(RichOp),
+        Code(TextOp),
+    }
+
+    impl App for Editors {
+        type Message = Edited;
+
+        fn update(&mut self, message: Edited, effects: &mut Effects<'_, Edited>) {
+            match message {
+                Edited::Rich(op) => self.rich.apply_with(op, effects),
+                Edited::Code(op) => self.code.apply_with(op, effects),
+            }
+        }
+
+        fn view(&self, ui: &mut Ui<'_, Edited>) {
+            ui.rich_editor(
+                &self.rich,
+                RichEditorOptions {
+                    label: "Rich".into(),
+                    ..RichEditorOptions::default()
+                },
+                Edited::Rich,
+            );
+            ui.code_editor(
+                &self.code,
+                CodeEditorOptions {
+                    label: "Code".into(),
+                    read_only: true,
+                    ..CodeEditorOptions::default()
+                },
+                Edited::Code,
+            );
+        }
+    }
+
+    /// What `a_copy_or_cut_key_...` presses: the key as the host maps it and
+    /// executes it, then the frame that lets the application answer.
+    struct Keys {
+        app: Editors,
+        driver: AppDriver<Edited>,
+        context: Context,
+        clipboard: Clipboard,
+    }
+
+    impl Keys {
+        fn frame(&mut self) {
+            self.driver.frame(
+                &mut self.app,
+                &mut self.context,
+                Size::new(600.0, 600.0),
+                &mut MonospaceMeasurer,
+            );
+        }
+
+        fn focus(&mut self, label: &str) {
+            let editor = self
+                .context
+                .snapshots()
+                .into_iter()
+                .find(|node| node.semantics.label == label)
+                .unwrap_or_else(|| panic!("no node labelled {label:?}"))
+                .id;
+            self.context.action(editor, Action::Focus);
+            self.frame();
+        }
+
+        /// Presses the shortcut modifier with `letter`, and returns the text
+        /// that reached the system clipboard, whichever way.
+        fn chord(&mut self, letter: &str) -> Option<String> {
+            let command = pressed(
+                &WinitKey::Character(letter.into()),
+                Some(letter),
+                COMMAND,
+                false,
+                self.context.accepts_text(),
+                false,
+            );
+            if let Some(command) = command {
+                execute(&mut self.context, None, &mut self.clipboard, command);
+            }
+            self.frame();
+            self.context
+                .take_clip()
+                .map(|clip| clip.text)
+                .or_else(|| (self.clipboard.writes > 0).then(|| self.clipboard.text.clone()))
+        }
+    }
+
+    fn keys() -> Keys {
+        let mut keys = Keys {
+            app: Editors {
+                rich: RichDocument::from_markdown("# Notes\n\nsome *rich* text"),
+                code: TextDocument::from_text("# Notes\n\nsome *rich* text"),
+            },
+            driver: AppDriver::new(|| true),
+            context: Context::new(),
+            clipboard: Clipboard::default(),
+        };
+        keys.frame();
+        keys.frame();
+        keys
+    }
+
+    #[test]
+    fn copy_and_cut_keys_reach_the_clipboard_of_an_editor_that_keeps_its_text_in_a_document() {
+        let mut keys = keys();
+        let text = keys.app.rich.plain_text();
+        assert!(text.starts_with("Notes"));
+        keys.focus("Rich");
+        assert_eq!(keys.chord("a"), None, "selecting copies nothing");
+        assert_eq!(keys.chord("c").as_deref(), Some(text.as_str()));
+        assert_eq!(keys.app.rich.plain_text(), text, "a copy leaves it");
+        assert_eq!(keys.chord("x").as_deref(), Some(text.as_str()));
+        assert_eq!(keys.app.rich.plain_text(), "", "a cut takes it");
+    }
+
+    #[test]
+    fn a_read_only_editor_is_copied_by_the_key_and_never_cut() {
+        let mut keys = keys();
+        let text = keys.app.code.text();
+        keys.focus("Code");
+        keys.chord("a");
+        assert_eq!(keys.chord("c").as_deref(), Some(text.as_str()));
+        // Nothing here accepts text, so the cut key is not a cut.
+        assert_eq!(keys.chord("x"), None);
+        assert_eq!(keys.app.code.text(), text);
     }
 
     #[test]
