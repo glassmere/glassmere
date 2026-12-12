@@ -105,9 +105,14 @@ jobs:
       # A real window on every platform, not only a build of one. Linux has
       # no display in CI, so Xvfb provides one and the CPU renderer paints
       # into it; the point is that the whole host path runs.
+      # Like the flagship step below, the counter prints a marker after the
+      # loop has ended cleanly, so an exit code alone cannot pass. The
+      # pipeline fails when cargo does, not only when grep does.
       - name: Windowed smoke run
         if: runner.os == 'Linux'
-        run: xvfb-run -a cargo run --example counter --locked -- --smoke
+        run: |
+          set -o pipefail
+          xvfb-run -a cargo run --example counter --locked -- --smoke | tee /dev/stderr | grep COUNTER_SMOKE_OK > /dev/null
         env:
           GLASSMERE_RENDERER: cpu
 
@@ -117,6 +122,7 @@ jobs:
       - name: Windowed smoke run of the flagship examples
         if: runner.os == 'Linux'
         run: |
+          set -o pipefail
           for example in ide dashboard shader; do
             marker="$(echo "$example" | tr a-z A-Z)_SMOKE_OK"
             xvfb-run -a cargo run -p glassmere-examples --example "$example" --locked -- --smoke | tee /dev/stderr | grep "$marker" > /dev/null
@@ -124,9 +130,15 @@ jobs:
         env:
           GLASSMERE_RENDERER: cpu
 
+      # Bash on Windows too. Git Bash there has no /dev/stderr, so the output
+      # is kept in a variable; the step fails when cargo does (bash -e).
       - name: Windowed smoke run
         if: runner.os != 'Linux'
-        run: cargo run --example counter --locked -- --smoke
+        shell: bash
+        run: |
+          out="$(cargo run --example counter --locked -- --smoke)"
+          echo "$out"
+          grep -q COUNTER_SMOKE_OK <<< "$out"
 
   docs:
     runs-on: ubuntu-latest

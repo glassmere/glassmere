@@ -107,6 +107,16 @@ try {
     Start-Sleep -Seconds 1
     Save-Window $inspector 'inspector-frames'
     Select-Tab $inspector 'Events'
+    # The tab and its list are both named Events, so the list is there once two
+    # elements carry the name.
+    $named = New-Object System.Windows.Automation.PropertyCondition -ArgumentList @(
+        [System.Windows.Automation.AutomationElement]::NameProperty, 'Events')
+    $count = 0
+    for ($attempt = 0; $attempt -lt 30 -and $count -lt 2; $attempt++) {
+        $count = $inspector.FindAll([System.Windows.Automation.TreeScope]::Descendants, $named).Count
+        if ($count -lt 2) { Start-Sleep -Milliseconds 100 }
+    }
+    if ($count -lt 2) { throw 'The Events tab is selected but shows no events list' }
     Start-Sleep -Seconds 1
     Save-Window $inspector 'inspector-events'
     Write-Output 'INSPECTOR_OK'

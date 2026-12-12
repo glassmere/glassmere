@@ -153,7 +153,10 @@ fn ambiguous_labels_report_both_key_paths() {
 
 #[test]
 fn mismatching_snapshots_name_the_first_differing_line() {
-    if std::env::var_os("UPDATE_SNAPSHOTS").is_some() {
+    let updating = std::env::var_os("UPDATE_SNAPSHOTS").is_some_and(|value| {
+        !(value.is_empty() || value == "0" || value.eq_ignore_ascii_case("false"))
+    });
+    if updating {
         return; // updating rewrites instead of comparing
     }
     let dir = std::env::temp_dir().join(format!("glassmere-testing-{}", std::process::id()));

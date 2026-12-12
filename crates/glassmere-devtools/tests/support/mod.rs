@@ -44,13 +44,17 @@ impl Shown {
     /// The inspector in a window of `viewport`.
     pub fn sized(inspector: Inspector, mut model: InspectorModel, viewport: Size) -> Self {
         model.viewport = viewport;
+        // The checks are off in a release build unless asked for, and the
+        // tests that expect none reported would then expect nothing.
+        let mut context = Context::new();
+        context.set_diagnostics(true);
         Self {
             host: Host {
                 inspector,
                 model,
                 response: InspectorResponse::default(),
             },
-            context: Context::new(),
+            context,
             driver: AppDriver::new(|| true),
             viewport,
         }
