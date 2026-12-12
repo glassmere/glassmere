@@ -983,10 +983,10 @@ fn a_reloaded_sheet_with_variables_and_nesting_replaces_the_installed_one() {
     assert!(stats.scene_rebuilt);
     assert!(quads(&context).contains(&Color::rgb(0, 0, 255)));
     assert_eq!(context.theme().accent, Color::rgb(0, 0, 255));
-    // A reload that does not parse never reaches the context: the host
-    // installs only a sheet that parsed, so the last good one stays.
-    assert!(StyleSheet::parse(&format!("{}\nclass bad {{ &.x", text("#123456"))).is_err());
-    assert_eq!(context.theme().accent, Color::rgb(0, 0, 255));
+    // A reload that does not parse is an error and has no sheet to install; that
+    // the host then keeps the last good one is tested in glassmere-winit.
+    let error = StyleSheet::parse(&format!("{}\nclass bad {{ &.x", text("#123456"))).unwrap_err();
+    assert_eq!(error.line, 4);
 }
 
 /// The WCAG 2 contrast of two opaque colours.

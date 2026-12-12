@@ -53,17 +53,27 @@ fn no_decoration_is_what_it_was() {
 
 #[test]
 fn an_underline_is_a_rule_under_the_text_as_wide_as_the_text() {
-    let (rules, text) = rules(&label(
+    let (narrow, text) = rules(&label(
         Style::default().text_decoration(TextDecoration::Underline),
     ));
-    assert_eq!(rules.len(), 1);
-    let rule = rules[0];
+    assert_eq!(narrow.len(), 1);
+    let rule = narrow[0];
     assert_eq!(rule.x, text.x);
     assert!(
         rule.y > text.y + text.height / 2.0,
         "{rule:?} against {text:?}"
     );
-    assert!(rule.width > 0.0 && rule.width <= text.width + 0.01);
+    // "Total" is five characters at 0.6 of the 16 px font.
+    let ink = 5.0 * 0.6 * 16.0;
+    assert!((rule.width - ink).abs() < 0.01, "{rule:?}");
+    // A box wider than its text does not stretch the rule.
+    let (wide, text) = rules(&label(
+        Style::default()
+            .width(Length::Px(200.0))
+            .text_decoration(TextDecoration::Underline),
+    ));
+    assert_eq!(text.width, 200.0);
+    assert!((wide[0].width - ink).abs() < 0.01, "{:?}", wide[0]);
 }
 
 #[test]

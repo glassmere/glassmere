@@ -44,6 +44,50 @@ fn each_side_pads_by_its_own_amount() {
     assert_eq!(frame.height, 36.0);
 }
 
+/// A stretched child of a column 200 wide, which takes what the padding and
+/// the border leave on the left and the right.
+fn stretched(outer: Style) -> (f32, f32) {
+    let mut context = Context::new();
+    context.run(
+        Size::new(400.0, 300.0),
+        &mut MonospaceMeasurer,
+        |ui: &mut Ui<'_>| {
+            ui.keyed("box", |ui| {
+                ui.column(
+                    outer
+                        .clone()
+                        .width(Length::Px(200.0))
+                        .align_items(Align::Stretch),
+                    |ui| {
+                        ui.keyed("child", |ui| {
+                            ui.container(Style::default().height(Length::Px(20.0)), |_| {});
+                        });
+                    },
+                );
+            });
+        },
+    );
+    let (frame, child) = (at(&context, &["box"]), at(&context, &["box", "child"]));
+    (child.x - frame.x, child.width)
+}
+
+#[test]
+fn the_right_and_the_bottom_pad_by_their_own_amount() {
+    // 200 less 3 on the left and 17 on the right.
+    let sides = stretched(Style::default().padding_sides(Edges::new(0.0, 17.0, 0.0, 3.0)));
+    assert_eq!(sides, (3.0, 180.0));
+    // The bottom is not the top: 4 above, 29 below.
+    let context = build(outer().padding_sides(Edges::new(4.0, 0.0, 29.0, 0.0)));
+    assert_eq!(at(&context, &["box"]).height, 4.0 + 20.0 + 29.0);
+    // Nor are the sides the border adds to: the padding stays its own.
+    let sides = stretched(
+        Style::default()
+            .padding_sides(Edges::new(0.0, 17.0, 0.0, 3.0))
+            .border_sides(Edges::new(0.0, 5.0, 0.0, 0.0)),
+    );
+    assert_eq!(sides, (3.0, 175.0));
+}
+
 #[test]
 fn padding_sides_replace_the_one_padding_and_the_border_still_adds() {
     let context = build(

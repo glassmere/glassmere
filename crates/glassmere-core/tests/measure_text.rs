@@ -102,7 +102,7 @@ fn it_works_inside_a_mapped_scope_too() {
     use glassmere_core::{App, AppDriver, Effects};
     #[derive(Clone)]
     enum Inner {}
-    struct Wrapper(Rc<Cell<f32>>);
+    struct Wrapper(Rc<Cell<Option<Size>>>);
     impl App for Wrapper {
         type Message = ();
         fn update(&mut self, _: (), _: &mut Effects<'_, ()>) {}
@@ -111,15 +111,22 @@ fn it_works_inside_a_mapped_scope_too() {
             ui.map(
                 |_: Inner| (),
                 move |ui: &mut Ui<'_, Inner>| {
-                    seen.set(ui.measure_text("inside", &ui.text_style()).width);
+                    seen.set(Some(ui.measure_text("inside", &ui.text_style())));
                 },
             );
         }
     }
-    let seen = Rc::new(Cell::new(0.0));
+    let seen = Rc::new(Cell::new(None));
     let mut app = Wrapper(seen.clone());
     let mut driver = AppDriver::new(|| true);
     let mut context = Context::new();
     driver.frame(&mut app, &mut context, WINDOW, &mut MonospaceMeasurer);
-    assert!(seen.get() > 0.0);
+    // Six characters at 0.6 of the 16 px font, the same as outside the scope.
+    let mut plain = Context::new();
+    let mut outside = None;
+    plain.run(WINDOW, &mut MonospaceMeasurer, |ui: &mut Ui<'_>| {
+        outside = Some(ui.measure_text("inside", &ui.text_style()));
+    });
+    assert_eq!(seen.get(), outside);
+    assert_eq!(seen.get().map(|size| size.width), Some(6.0 * 0.6 * 16.0));
 }

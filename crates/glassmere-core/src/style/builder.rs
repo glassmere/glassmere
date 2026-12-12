@@ -170,12 +170,14 @@ impl Style {
         self.margin_auto = edges;
         self
     }
-    /// An automatic margin on the left: in a row, the child goes to the end.
+    /// An automatic margin on the left: in a left-to-right row, the child goes
+    /// to the end.
     pub fn margin_left_auto(mut self) -> Self {
         self.margin_auto.left = true;
         self
     }
-    /// An automatic margin on the right: in a row, what follows goes to the end.
+    /// An automatic margin on the right: in a left-to-right row, what follows
+    /// goes to the end.
     pub fn margin_right_auto(mut self) -> Self {
         self.margin_auto.right = true;
         self
