@@ -1,4 +1,4 @@
-use glassmere_core::{App, Effects, Ui};
+use glassmere_core::{App, Effects, Role, Ui};
 use glassmere_markup::{Markup, MarkupEvent, Node, Value, Values};
 use glassmere_scene::{Point, Size};
 use glassmere_testing::Harness;
@@ -294,6 +294,38 @@ fn the_other_widgets_declare() {
         }
     "#;
     let mut harness = harness(source);
+    let context = harness.context();
+    let node = |label: &str| context.node(harness.by_label(label)).unwrap();
+    let volume = node("Volume");
+    assert_eq!(volume.semantics.role, Role::Slider);
+    assert_eq!(
+        volume.numeric.map(|n| (n.value, n.min, n.max)),
+        Some((30.0, 0.0, 50.0))
+    );
+    let size = node("Size");
+    assert_eq!(size.semantics.role, Role::SpinButton);
+    assert_eq!(size.value.as_deref(), Some("2 px"));
+    assert_eq!(node("Right").selected, Some(true));
+    assert_eq!(node("Dark").checked, Some(true));
+    let colour = node("Colour");
+    assert_eq!(colour.semantics.role, Role::ComboBox);
+    assert_eq!(colour.value.as_deref(), Some("Green"));
+    let loading = node("Loading");
+    assert_eq!(loading.semantics.role, Role::ProgressBar);
+    assert_eq!(loading.value.as_deref(), Some("50%"));
+    let working = node("Working");
+    assert_eq!(working.semantics.role, Role::ProgressBar);
+    assert!(working.semantics.busy);
+    let more = node("More");
+    assert_eq!(more.semantics.role, Role::Link);
+    assert_eq!(more.description.as_deref(), Some("Opens more"));
+    // The collapsible is open, and holds the grid with its box and its spacer.
+    let details = node("Details");
+    assert_eq!(details.expanded, Some(true));
+    let column = context.node(details.parent.unwrap()).unwrap();
+    let content = context.node(column.children[1]).unwrap();
+    let grid = context.node(content.children[0]).unwrap();
+    assert_eq!(grid.children.len(), 2);
     let left = harness.by_label("Left");
     harness.click(left);
     assert_eq!(

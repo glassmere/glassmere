@@ -91,35 +91,30 @@ impl core::hash::Hasher for FastHasher {
     }
 }
 
+/// The seed and odd multiplier of the keyed hash of names, that `random` draws.
+fn seed_from(random: impl core::hash::BuildHasher) -> (u64, u64) {
+    (
+        random.hash_one(0x6b65_795f_7365_6564_u64),
+        random.hash_one(0x6b65_795f_6d75_6c74_u64) | 1,
+    )
+}
+
 /// The seed and odd multiplier of the keyed hash of names, drawn once per
 /// process, so a table is made without drawing any randomness.
 #[cfg(feature = "std")]
 fn draw_seed() -> (u64, u64) {
-    use core::hash::BuildHasher;
     use std::collections::hash_map::RandomState;
     use std::sync::OnceLock;
 
     static SEED: OnceLock<(u64, u64)> = OnceLock::new();
-    *SEED.get_or_init(|| {
-        let random = RandomState::new();
-        (
-            random.hash_one(0x6b65_795f_7365_6564_u64),
-            random.hash_one(0x6b65_795f_6d75_6c74_u64) | 1,
-        )
-    })
+    *SEED.get_or_init(|| seed_from(RandomState::new()))
 }
 
 /// The seed and odd multiplier of the keyed hash of names, drawn for every
 /// state: there is no place to keep one per process without std.
 #[cfg(not(feature = "std"))]
 fn draw_seed() -> (u64, u64) {
-    use core::hash::BuildHasher;
-
-    let random = hashbrown::DefaultHashBuilder::default();
-    (
-        random.hash_one(0x6b65_795f_7365_6564_u64),
-        random.hash_one(0x6b65_795f_6d75_6c74_u64) | 1,
-    )
+    seed_from(hashbrown::DefaultHashBuilder::default())
 }
 
 /// The hasher state of the tables keyed by widget keys. A widget name can be
@@ -461,8 +456,19 @@ pub(crate) mod tests {
 
     #[test]
     fn the_multiplier_of_a_default_state_is_odd() {
-        for _ in 0..16 {
-            assert_eq!(KeyState::default().mul & 1, 1);
+        assert_eq!(KeyState::default().mul & 1, 1);
+    }
+
+    /// A default state draws once per process under std, so one state tells
+    /// nothing of the bit: draw from many random states instead.
+    #[test]
+    fn the_multiplier_drawn_from_any_random_state_is_odd() {
+        for _ in 0..64 {
+            #[cfg(feature = "std")]
+            let random = std::collections::hash_map::RandomState::new();
+            #[cfg(not(feature = "std"))]
+            let random = hashbrown::DefaultHashBuilder::default();
+            assert_eq!(seed_from(random).1 & 1, 1);
         }
     }
 }

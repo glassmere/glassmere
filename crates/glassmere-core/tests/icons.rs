@@ -5,7 +5,7 @@ mod support;
 
 use glassmere_core::app::Action as Msg;
 use glassmere_core::{
-    Action, Command, Icon, ImageTint, ItemId, ListModel, ListState, MenuItem, Tab, TreeItem,
+    Action, Command, Icon, ImageTint, ItemId, ListModel, ListState, MenuItem, Role, Tab, TreeItem,
     TreeModel, Ui, VirtualListOptions,
 };
 use glassmere_scene::{Color, Image, Primitive, Rect, Size};
@@ -175,7 +175,25 @@ fn a_tab_with_an_icon_is_wider_by_the_icon_and_draws_it_in_the_text_colour() {
         })
         .collect();
     assert_eq!(tints.len(), 1);
-    assert!(tints[0].is_some(), "Icon::new tints with the text colour");
+    let label = app
+        .context
+        .scene()
+        .primitives
+        .iter()
+        .find_map(|primitive| match primitive {
+            Primitive::Text { text, color, .. } | Primitive::StyledText { text, color, .. }
+                if text == "Files" =>
+            {
+                Some(*color)
+            }
+            _ => None,
+        })
+        .expect("the tab's label is drawn");
+    assert_eq!(
+        tints[0],
+        Some(label),
+        "Icon::new tints with the text colour"
+    );
 }
 
 fn tree_view(_: &(), ui: &mut Ui<'_, Msg<()>>) {
@@ -206,6 +224,17 @@ fn a_tree_row_with_an_icon_draws_it_and_keeps_its_name() {
         .count();
     assert_eq!(images, 1, "only the row with an icon has a picture");
     assert!(support::shows(&app.context, "src"));
+    // The picture is decoration: the row's name is its text alone.
+    let nodes = app.context.snapshots();
+    assert!(nodes.iter().all(|node| node.semantics.role != Role::Image));
+    let named = |role, label: &str| {
+        nodes
+            .iter()
+            .filter(|node| node.semantics.role == role && node.semantics.label == label)
+            .count()
+    };
+    assert_eq!(named(Role::TreeItem, "src"), 1);
+    assert_eq!(named(Role::Label, "src"), 1);
     // A row without one is drawn as before, its text in one label.
     assert!(support::shows(&app.context, "README.md"));
 }

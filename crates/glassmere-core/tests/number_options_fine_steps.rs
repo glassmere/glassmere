@@ -56,3 +56,16 @@ fn constrain_rounds_to_nine_decimal_places_before_it_clamps() {
     let capped = NumberOptions::default().step(0.0).range(0.0, 0.1234567894);
     assert_eq!(capped.constrain(5.0), 0.1234567894);
 }
+
+#[test]
+fn more_decimals_than_a_number_can_use_are_cut_to_a_hundred_and_never_panic() {
+    // `format!` itself stops at 65535 digits; markup reads `decimals: 1 / 0`
+    // as `usize::MAX`.
+    for decimals in [101, 65_536, usize::MAX] {
+        let shown = NumberOptions::default().decimals(decimals).format(1.5);
+        assert_eq!(shown.len(), "1.".len() + 100, "{decimals}");
+        assert!(shown.starts_with("1.5000"), "{decimals}");
+    }
+    let hundred = NumberOptions::default().decimals(100).format(1.5);
+    assert_eq!(hundred.len(), "1.".len() + 100);
+}

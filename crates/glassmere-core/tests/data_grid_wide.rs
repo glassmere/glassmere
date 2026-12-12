@@ -564,4 +564,14 @@ fn a_tap_on_a_half_visible_cell_brings_it_into_view() {
     }
     app.frame();
     assert_eq!(app.xs(1, false), [rows.x + 50.0; 3]);
+    // The tap chose the cell it fell on, not only the scroll: the next column
+    // is the fifth, and the key brings it whole into view.
+    assert_eq!(app.driven.state().grid.rows.selected(), Some(ItemId(0)));
+    app.driven.context.event(Event::KeyDown {
+        key: Key::ArrowRight,
+        modifiers: Modifiers::default(),
+        repeat: false,
+    });
+    app.frame();
+    assert_eq!(app.xs(5, false), [rows.x + 350.0; 3]);
 }

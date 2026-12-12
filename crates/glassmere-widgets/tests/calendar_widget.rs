@@ -423,12 +423,13 @@ impl WidgetKind for Grid {}
 impl WidgetKind for Stranger {}
 
 /// Declares `control` as a `Kind::Widget` under the grid's key, and gives
-/// the node `Ui::node_under` found for that key before the declaration.
-fn under_the_grid_key(context: &mut Context, control: Control) -> Option<NodeId> {
+/// the node `Ui::node_under` found for that key and `asked` before the
+/// declaration.
+fn under_the_grid_key(context: &mut Context, asked: Kind, control: Control) -> Option<NodeId> {
     let mut found = None;
     context.run(ROOT, &mut MonospaceMeasurer, |ui| {
         let key = WidgetKey::named("$grid");
-        found = ui.node_under(&[(&key, Kind::Widget)]);
+        found = ui.node_under(&[(&key, asked)]);
         ui.push(Element {
             control,
             ..Element::new(key, Kind::Widget)
@@ -440,19 +441,25 @@ fn under_the_grid_key(context: &mut Context, control: Control) -> Option<NodeId>
 #[test]
 fn node_under_finds_the_grid_by_its_kind_and_not_its_type() {
     let mut context = Context::new();
+    let widget = Kind::Widget;
     assert_eq!(
-        under_the_grid_key(&mut context, Control::Widget(Box::new(Grid))),
+        under_the_grid_key(&mut context, widget, Control::Widget(Box::new(Grid))),
         None
     );
     let node = context.find(&["$grid"]).unwrap();
+    // What stands under the key is a widget, so a column is not found there.
     assert_eq!(
-        under_the_grid_key(&mut context, Control::Widget(Box::new(Grid))),
+        under_the_grid_key(&mut context, Kind::Column, Control::Widget(Box::new(Grid))),
+        None
+    );
+    assert_eq!(
+        under_the_grid_key(&mut context, widget, Control::Widget(Box::new(Grid))),
         Some(node)
     );
     // Another type is handed over too, for the frame that replaces it. The
     // calendar reads no month from a node that did not keep one.
     assert_eq!(
-        under_the_grid_key(&mut context, Control::Widget(Box::new(Stranger))),
+        under_the_grid_key(&mut context, widget, Control::Widget(Box::new(Stranger))),
         Some(node)
     );
     assert_ne!(context.find(&["$grid"]), Some(node));
