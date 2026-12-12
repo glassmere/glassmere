@@ -424,8 +424,8 @@ mod enabled {
 
     #[cfg(test)]
     mod tests {
-        use super::{Post, Poster, WAITING, tray_title};
-        use glassmere_core::{Notification, Tray};
+        use super::{Post, Poster, WAITING, items, tray_title};
+        use glassmere_core::{Command, MenuEntry, Notification, Tray};
         use std::{
             sync::mpsc,
             thread,
@@ -433,6 +433,34 @@ mod enabled {
         };
 
         const PATIENCE: Duration = Duration::from_secs(10);
+
+        /// The native submenus `items` builds, by label with whether each is
+        /// enabled. macOS builds its menus on the main thread only.
+        #[cfg(not(target_os = "macos"))]
+        #[test]
+        fn a_native_submenu_is_disabled_while_nothing_in_it_can_be_chosen() {
+            let command = |id: &str, enabled: bool| {
+                MenuEntry::Command(Command::with_id(id, id, None).enabled(enabled))
+            };
+            let entries = [
+                MenuEntry::submenu("Nothing", [command("save", false)]),
+                MenuEntry::submenu("Something", [command("save", false), command("copy", true)]),
+            ];
+            let built: Vec<_> = items(&entries)
+                .iter()
+                .map(|item| match item.kind() {
+                    muda::MenuItemKind::Submenu(submenu) => (submenu.text(), submenu.is_enabled()),
+                    _ => panic!("a submenu is built as one"),
+                })
+                .collect();
+            assert_eq!(
+                built,
+                [
+                    ("Nothing".to_owned(), false),
+                    ("Something".to_owned(), true)
+                ]
+            );
+        }
 
         #[test]
         fn a_tray_is_titled_after_the_app() {
