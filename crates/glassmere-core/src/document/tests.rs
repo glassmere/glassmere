@@ -138,7 +138,7 @@ fn lines_in_does_not_panic_for_any_range() {
 }
 
 #[test]
-fn the_widest_line_stays_right_through_edits_without_reading_the_text_again() {
+fn the_widest_line_stays_right_through_edits() {
     // What a document that has just been opened would answer.
     let fresh = |document: &TextDocument| {
         let mut copy = TextDocument::from_text(&document.text());
@@ -197,6 +197,25 @@ fn the_widest_line_stays_right_through_edits_without_reading_the_text_again() {
     assert_eq!(document.widest_line(), fresh(&document));
     document.replace_range(0..0, "y");
     assert_eq!(document.widest_line(), fresh(&document));
+}
+
+#[test]
+fn the_widest_line_is_read_again_only_when_it_got_narrower() {
+    let mut document = TextDocument::from_text("short\na longer line here\nmid line");
+    assert_eq!(document.widest_line(), 1);
+    assert!(document.widest.get().is_some());
+    // An edit beside the widest line, and one that widens it, keep what is known.
+    document.replace_range(0..0, "x");
+    assert!(document.widest.get().is_some());
+    assert_eq!(document.widest_line(), 1);
+    document.replace_range(7..7, "very ");
+    assert!(document.widest.get().is_some());
+    assert_eq!(document.widest_line(), 1);
+    // Narrowing it leaves only a pass over the text to say which line is widest.
+    document.replace_range(7..30, "ab");
+    assert!(document.widest.get().is_none());
+    assert_eq!(document.text(), "xshort\nab\nmid line");
+    assert_eq!(document.widest_line(), 2);
 }
 
 #[test]
@@ -725,6 +744,46 @@ fn regex_matches_are_char_ranges_and_may_cross_line_breaks() {
 }
 
 #[test]
+fn a_regex_search_can_ignore_case() {
+    let document = TextDocument::from_text("foo Foo FOO bar");
+    assert_eq!(
+        document.find_all_regex("foo", false).unwrap(),
+        [0..3, 4..7, 8..11]
+    );
+    assert_eq!(document.find_all_regex("foo", true).unwrap(), vec![0..3]);
+}
+
+#[test]
+fn a_bracket_pair_too_far_apart_is_not_matched() {
+    // The scan looks at 20 000 chars in each direction.
+    let text = |gap: usize| format!("({})", "x".repeat(gap));
+    let near = TextDocument::from_text(&text(19_000));
+    assert_eq!(near.matching_bracket(0), Some((0, 19_001)));
+    assert_eq!(near.matching_bracket(19_002), Some((19_001, 0)));
+    let far = TextDocument::from_text(&text(25_000));
+    assert_eq!(far.matching_bracket(0), None);
+    assert_eq!(far.matching_bracket(25_002), None);
+}
+
+#[test]
+fn backspace_and_delete_take_a_whole_grapheme_in_every_direction() {
+    let mut document = TextDocument::from_text("e\u{301}\u{1f469}\u{200d}\u{1f4bb}");
+    let end = document.len_chars();
+    document.set_selection(end, end);
+    assert!(document.backspace(false));
+    assert_eq!(document.text(), "e\u{301}");
+    assert!(document.backspace(false));
+    assert_eq!(document.text(), "");
+    document.undo();
+    document.undo();
+    document.set_selection(0, 0);
+    assert!(document.delete(false));
+    assert_eq!(document.text(), "\u{1f469}\u{200d}\u{1f4bb}");
+    assert!(document.delete(false));
+    assert_eq!(document.text(), "");
+}
+
+#[test]
 fn revisions_report_the_first_changed_line_and_the_saved_state() {
     let mut document = TextDocument::from_text("one\ntwo\nthree");
     assert!(!document.is_modified());
@@ -741,9 +800,100 @@ fn revisions_report_the_first_changed_line_and_the_saved_state() {
     assert!(!document.is_modified());
     document.undo();
     assert!(document.is_modified());
-    assert!(document.replace_ranges(vec![(0..3, "1".into()), (2..5, "skipped".into())]));
-    assert_eq!(document.line(0), "1");
-    assert_eq!(document.word_at(3), 2..5);
+}
+
+#[test]
+fn changed_since_reaches_back_as_far_as_the_change_log_does() {
+    let mut document = TextDocument::from_text("a\nb\nc\nd");
+    let start = document.revision();
+    document.set_selection(4, 4);
+    // The log holds the last `CHANGE_LOG` changes, all of them on line 2.
+    for _ in 0..CHANGE_LOG {
+        assert!(document.insert("x"));
+    }
+    assert_eq!(document.changed_since(start), Some(2));
+    // One more and it no longer reaches back to `start`: every line may have changed.
+    assert!(document.insert("x"));
+    assert_eq!(document.changed_since(start), Some(0));
+    assert_eq!(document.changed_since(start + 1), Some(2));
+    assert_eq!(document.changed_since(document.revision()), None);
+    // What an undo changes is reported after the log has wrapped too.
+    let now = document.revision();
+    assert!(document.undo());
+    assert_eq!(document.changed_since(now), Some(2));
+    assert_eq!(document.changed_since(start), Some(0));
+    // A new text is a change of every line.
+    document.set_text("new");
+    assert_eq!(document.changed_since(now + 1), Some(0));
+}
+
+#[test]
+fn changed_since_reports_the_line_an_undo_or_redo_changed() {
+    let mut document = TextDocument::from_text("one\ntwo\nthree");
+    document.set_selection(0, 0);
+    document.insert("Y");
+    document.set_selection(document.len_chars(), document.len_chars());
+    document.insert("X");
+    let both = document.revision();
+    assert!(document.undo());
+    assert_eq!(document.changed_since(both), Some(2));
+    let undone = document.revision();
+    assert!(document.undo());
+    assert_eq!(document.changed_since(undone), Some(0));
+    assert_eq!(document.changed_since(both), Some(0));
+    let back = document.revision();
+    assert!(document.redo());
+    assert_eq!(document.changed_since(back), Some(0));
+    assert!(document.redo());
+    assert_eq!(document.changed_since(back), Some(0));
+    assert_eq!(document.changed_since(both + 2), Some(0));
+    let end = document.revision();
+    assert!(!document.redo());
+    assert_eq!(document.changed_since(end), None);
+}
+
+#[test]
+#[expect(
+    clippy::reversed_empty_ranges,
+    reason = "reversed ranges are the input under test"
+)]
+fn replace_ranges_skips_the_ranges_that_cannot_apply() {
+    let mut document = TextDocument::from_text("0123456789");
+    // Reversed, past the end and entirely past it: nothing is left to apply.
+    let revision = document.revision();
+    assert!(!document.replace_ranges(vec![
+        (5..2, "x".into()),
+        (0..9999, "y".into()),
+        (11..12, "z".into()),
+    ]));
+    assert!(!document.replace_ranges(Vec::new()));
+    assert_eq!(document.text(), "0123456789");
+    assert_eq!(document.revision(), revision);
+    assert!(!document.can_undo());
+
+    // Among valid ranges they are skipped, an overlapping one too, whatever the
+    // order they come in; ranges that only touch both apply.
+    assert!(document.replace_ranges(vec![
+        (6..7, "B".into()),
+        (8..4, "reversed".into()),
+        (0..2, "A".into()),
+        (1..3, "overlaps".into()),
+        (2..4, "C".into()),
+        (9..11, "past the end".into()),
+    ]));
+    assert_eq!(document.text(), "AC45B789");
+    // As one undo step.
+    assert!(document.undo());
+    assert_eq!(document.text(), "0123456789");
+    assert!(!document.can_undo());
+}
+
+#[test]
+fn replace_ranges_that_insert_at_one_place_keep_their_order() {
+    let mut document = TextDocument::from_text("ab");
+    assert!(document.replace_ranges(vec![(1..1, "1".into()), (1..1, "2".into())]));
+    assert_eq!(document.text(), "a12b");
+    assert_eq!(document.primary().range(), 3..3);
 }
 
 /// Types `text` at the end, as a user does: one step, merging with the typing

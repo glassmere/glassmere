@@ -90,6 +90,88 @@ fn enter_backspace_and_cross_block_deletes_keep_structure_sane() {
 }
 
 #[test]
+fn deletes_take_a_word_or_a_whole_grapheme_and_record_nothing_when_there_is_none() {
+    let mut document = RichDocument::from_blocks(vec![Block::new(BlockKind::Paragraph, "one two")]);
+    document.set_cursor(at(0, 7), false);
+    document.backspace(true);
+    assert_eq!(document.plain_text(), "one ");
+    // Forward, a word takes the spaces after it, up to the next word.
+    let mut document = RichDocument::from_blocks(vec![Block::new(BlockKind::Paragraph, "one two")]);
+    document.delete(true);
+    assert_eq!(document.plain_text(), "two");
+    // A combining accent and a ZWJ emoji go with the character they belong to.
+    let mut document = RichDocument::from_blocks(vec![Block::new(
+        BlockKind::Paragraph,
+        "e\u{301}\u{1f469}\u{200d}\u{1f4bb}x",
+    )]);
+    document.set_cursor(at(0, document.blocks()[0].len()), false);
+    document.backspace(false);
+    assert_eq!(document.plain_text(), "e\u{301}\u{1f469}\u{200d}\u{1f4bb}");
+    document.backspace(false);
+    assert_eq!(document.plain_text(), "e\u{301}");
+    document.backspace(false);
+    assert_eq!(document.plain_text(), "");
+    document.set_cursor(at(0, 0), false);
+    document.undo();
+    document.undo();
+    document.undo();
+    assert_eq!(document.plain_text(), "e\u{301}\u{1f469}\u{200d}\u{1f4bb}x");
+    document.set_cursor(at(0, 0), false);
+    document.delete(false);
+    assert_eq!(document.plain_text(), "\u{1f469}\u{200d}\u{1f4bb}x");
+    document.delete(false);
+    assert_eq!(document.plain_text(), "x");
+
+    // At the very start and the very end there is nothing to delete.
+    let mut document = RichDocument::from_blocks(vec![Block::new(BlockKind::Paragraph, "ab")]);
+    let revision = document.revision();
+    document.backspace(false);
+    document.backspace(true);
+    document.set_cursor(at(0, 2), false);
+    document.delete(false);
+    document.delete(true);
+    assert_eq!(document.revision(), revision);
+    assert!(!document.can_undo());
+}
+
+#[test]
+fn a_cursor_move_ends_a_typing_run_so_undo_takes_one_run_at_a_time() {
+    let mut document = RichDocument::new();
+    document.insert_text("a");
+    document.insert_text("b");
+    document.set_cursor(at(0, 0), false);
+    document.insert_text("c");
+    assert_eq!(document.plain_text(), "cab");
+    assert!(document.undo());
+    assert_eq!(document.plain_text(), "ab");
+    assert!(document.undo());
+    assert_eq!(document.plain_text(), "");
+}
+
+#[test]
+fn unlinking_a_selection_clears_the_link_and_merges_the_runs() {
+    let mut document =
+        RichDocument::from_blocks(vec![Block::new(BlockKind::Paragraph, "one two three")]);
+    document.set_cursor(at(0, 4), false);
+    document.set_cursor(at(0, 7), true);
+    document.set_link(Some("https://example.test"));
+    assert_eq!(document.blocks()[0].runs.len(), 3);
+    assert_eq!(
+        document.blocks()[0].runs[1].marks.link.as_deref(),
+        Some("https://example.test")
+    );
+    document.set_link(None);
+    assert_eq!(document.blocks()[0].runs.len(), 1);
+    assert_eq!(document.blocks()[0].runs[0].marks.link, None);
+    // With nothing selected it does nothing, not even a history step.
+    document.set_cursor(at(0, 2), false);
+    let revision = document.revision();
+    document.set_link(Some("https://example.test"));
+    assert_eq!(document.revision(), revision);
+    assert_eq!(document.blocks()[0].runs.len(), 1);
+}
+
+#[test]
 fn code_blocks_keep_line_breaks_and_a_second_enter_leaves_them() {
     let mut document = RichDocument::new();
     document.set_block_kind(BlockKind::Code);
@@ -181,6 +263,13 @@ fn markdown_round_trips_blocks_marks_links_and_escapes() {
         .find(|run| run.text == "both")
         .unwrap();
     assert!(both.marks.bold && both.marks.italic);
+    let marked = |text: &str| {
+        let run = paragraph.runs.iter().find(|run| run.text == text).unwrap();
+        (run.marks.strikethrough, run.marks.underline, run.marks.code)
+    };
+    assert_eq!(marked("gone"), (true, false, false));
+    assert_eq!(marked("under"), (false, true, false));
+    assert_eq!(marked("code"), (false, false, true));
     let link = paragraph
         .runs
         .iter()

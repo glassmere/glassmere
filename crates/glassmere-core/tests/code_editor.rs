@@ -715,8 +715,21 @@ fn find_and_replace_search_step_wrap_and_replace_from_the_bar_and_the_keyboard()
     assert_eq!(rig.app.document.text(), "foo bar\nFoo foo\nfoobar qux");
     press(&mut rig, Role::Button, "Replace all");
     assert_eq!(rig.app.document.text(), "qux bar\nFoo qux\nfoobar qux");
+    // The button holds the focus; Undo goes to the text once it has it back.
+    let area = labelled(&rig.context, Role::MultilineTextInput, "Source");
+    click(
+        &mut rig.context,
+        Point {
+            x: area.x + PADDING + 1.0,
+            y: area.y + PADDING + 4.0,
+        },
+    );
     rig.context.event(Event::Text(TextEdit::Undo));
     rig.frame();
+    assert_eq!(rig.app.document.text(), "foo bar\nFoo foo\nfoobar qux");
+    rig.context.event(Event::Text(TextEdit::Undo));
+    rig.frame();
+    assert_eq!(rig.app.document.text(), "foo bar\nFoo foo\nfoobar foo");
 
     // Escape in the bar closes it and gives the focus back to the text.
     press(&mut rig, Role::TextInput, "Find");
