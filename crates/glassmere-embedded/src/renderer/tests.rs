@@ -614,21 +614,26 @@ fn things_that_are_not_numbers_are_skipped() {
     assert_eq!(at(&pixels, 35, 15), [255; 3]);
 }
 
-#[test]
-fn numbers_that_are_not_finite_leave_the_picture_alone() {
-    let rect = |x, y, width, height| Rect {
+const NOT_FINITE: [f32; 3] = [f32::NAN, f32::INFINITY, f32::NEG_INFINITY];
+
+fn rect(x: f32, y: f32, width: f32, height: f32) -> Rect {
+    Rect {
         x,
         y,
         width,
         height,
-    };
-    let still_white = |what: &str, primitive: Primitive| {
-        let pixels = draw(vec![primitive]);
-        assert!(pixels.iter().all(|pixel| pixel.0 == [255; 3]), "{what}");
-    };
-    let image = Image::from_rgba8(2, 2, [0, 0, 0, 255].repeat(4)).unwrap();
-    let stop = |at, color| GradientStop { at, color };
-    for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+    }
+}
+
+/// Draws `primitive` alone and wants the white it was drawn on.
+fn still_white(what: &str, primitive: Primitive) {
+    let pixels = draw(vec![primitive]);
+    assert!(pixels.iter().all(|pixel| pixel.0 == [255; 3]), "{what}");
+}
+
+#[test]
+fn a_shadow_with_a_number_that_is_not_finite_leaves_the_picture_alone() {
+    for bad in NOT_FINITE {
         // A shadow that is outer or inset, with each number that shapes it.
         for inset in [false, true] {
             let shadow = |rect, radius, spread, offset: (f32, f32)| Primitive::Shadow {
@@ -667,6 +672,14 @@ fn numbers_that_are_not_finite_leave_the_picture_alone() {
                 still_white(&format!("{bad} shadow {what}, inset {inset}"), primitive);
             }
         }
+    }
+}
+
+#[test]
+fn a_gradient_or_an_image_with_a_number_that_is_not_finite_leaves_the_picture_alone() {
+    let image = Image::from_rgba8(2, 2, [0, 0, 0, 255].repeat(4)).unwrap();
+    let stop = |at, color| GradientStop { at, color };
+    for bad in NOT_FINITE {
         for radial in [false, true] {
             for (what, area) in [
                 ("x", rect(bad, 2.0, 20.0, 10.0)),
@@ -709,6 +722,12 @@ fn numbers_that_are_not_finite_leave_the_picture_alone() {
                 },
             );
         }
+    }
+}
+
+#[test]
+fn a_path_or_text_with_a_number_that_is_not_finite_leaves_the_picture_alone() {
+    for bad in NOT_FINITE {
         let mut path = Path::new();
         path.move_to(Point { x: 2.0, y: 2.0 })
             .line_to(Point { x: bad, y: 2.0 })

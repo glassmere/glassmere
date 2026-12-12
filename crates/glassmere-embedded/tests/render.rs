@@ -247,20 +247,26 @@ fn a_shadow_sits_where_its_offset_and_spread_put_it_and_fades_by_its_blur() {
         (
             "left",
             (17..41)
-                .map(|x| (x, 48, 29.0 - (x as f64 + 0.5)))
+                .map(|x| (x, 48, 29.0 - (f64::from(x) + 0.5)))
                 .collect::<Vec<_>>(),
         ),
         (
             "right",
-            (63..88).map(|x| (x, 48, x as f64 + 0.5 - 75.0)).collect(),
+            (63..88)
+                .map(|x| (x, 48, f64::from(x) + 0.5 - 75.0))
+                .collect(),
         ),
         (
             "top",
-            (18..42).map(|y| (52, y, 30.0 - (y as f64 + 0.5))).collect(),
+            (18..42)
+                .map(|y| (52, y, 30.0 - (f64::from(y) + 0.5)))
+                .collect(),
         ),
         (
             "bottom",
-            (54..79).map(|y| (52, y, y as f64 + 0.5 - 66.0)).collect(),
+            (54..79)
+                .map(|y| (52, y, f64::from(y) + 0.5 - 66.0))
+                .collect(),
         ),
     ] {
         for (x, y, outside) in line {
