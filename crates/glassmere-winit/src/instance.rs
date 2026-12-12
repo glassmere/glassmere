@@ -593,10 +593,13 @@ mod tests {
         let first = claim_in(&dir, "app", &[], &dir);
         assert!(matches!(first, Some(Claim::First(_))));
         drop(first);
-        assert!(
-            matches!(claim_in(&dir, "app", &[], &dir), Some(Claim::First(_))),
-            "a later start is the first again"
-        );
+        // A process another test is spawning holds a copy of the lock file
+        // until it execs, so on Linux the lock can come free a moment after
+        // the drop, and a start that finds it held gives up after three seconds.
+        let again = (0..5)
+            .map(|_| claim_in(&dir, "app", &[], &dir))
+            .find(|claim| matches!(claim, Some(Claim::First(_))));
+        assert!(again.is_some(), "a later start is the first again");
         let _ = fs::remove_dir_all(&dir);
     }
 
