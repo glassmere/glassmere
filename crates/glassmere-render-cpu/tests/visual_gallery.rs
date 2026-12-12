@@ -522,6 +522,58 @@ fn is(pixels: &[u8], x: f32, y: f32, color: Color) -> bool {
         .all(|(a, b)| a.abs_diff(b) <= 2)
 }
 
+/// Whether the first whole pixel at the start edge of `bounds`, halfway down,
+/// is `color`: the ring of a focused control, or the outline of one in error,
+/// which are 2 px wide.
+fn edge_is(pixels: &[u8], bounds: Rect, color: Color) -> bool {
+    is(
+        pixels,
+        bounds.x.ceil() + 0.5,
+        bounds.y + bounds.height / 2.0,
+        color,
+    )
+}
+
+/// How many pixels of `rect`, with `margin` px added to its every side (less
+/// when negative), are `color`.
+fn count(pixels: &[u8], rect: Rect, margin: i32, color: Color) -> usize {
+    let (x0, y0) = (rect.x as i32 - margin, rect.y as i32 - margin);
+    let (x1, y1) = (
+        (rect.x + rect.width).ceil() as i32 + margin,
+        (rect.y + rect.height).ceil() as i32 + margin,
+    );
+    (y0..y1)
+        .flat_map(|y| (x0..x1).map(move |x| (x as f32, y as f32)))
+        .filter(|&(x, y)| is(pixels, x, y, color))
+        .count()
+}
+
+/// The rects of the quads of `color` and `radius` the scene has.
+fn quads(rig: &Rig, color: Color, radius: f32) -> Vec<Rect> {
+    rig.context
+        .scene()
+        .primitives
+        .iter()
+        .filter_map(|primitive| match primitive {
+            Primitive::Quad {
+                rect,
+                color: c,
+                radius: r,
+            } if *c == color && *r == radius => Some(*rect),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Whether the check box that is checked shows its tick: its box is a square
+/// of the accent with the window's colour drawn in it.
+fn ticked(rig: &Rig, pixels: &[u8]) -> bool {
+    let theme = rig.context.theme();
+    quads(rig, theme.accent, 4.0)
+        .into_iter()
+        .any(|rect| rect.width == rect.height && count(pixels, rect, -3, theme.window) >= 6)
+}
+
 /// The x of the pixel in the bar's place at a row's start edge and of the one
 /// in its place at the row's end edge.
 fn bar_sides(row: Rect, rtl: bool) -> (f32, f32) {
@@ -529,11 +581,10 @@ fn bar_sides(row: Rect, rtl: bool) -> (f32, f32) {
     if rtl { (right, left) } else { (left, right) }
 }
 
-/// A snapshot tolerates a few hundred pixels, as many as the bars and the
-/// underline have, so what it shows is also checked pixel by pixel: the
-/// selected rows have the accent bar at the start edge and not at the end, the
-/// other rows have none, and the selected tab has its underline and the others
-/// none.
+/// The snapshot says what the page looks like; this says what it is made of:
+/// the selected rows have the accent bar at the start edge and not at the end,
+/// the other rows have none, and the selected tab has its underline and the
+/// others none.
 fn check_accent_edge(rig: &Rig, pixels: &[u8], rtl: bool) {
     let accent = rig.context.theme().accent;
     for label in ["Drafts", "Sent", "lib.rs"] {
@@ -797,12 +848,41 @@ fn the_label_of_a_toggle_keeps_clear_of_the_focus_ring() {
 }
 
 /// The focus ring on the accent button and on the switch and check box, in
-/// the dark and light themes.
+/// the dark and light themes: it is on the one that has the focus and on none
+/// of the others, and the check box, which is checked, has its tick.
 #[test]
 fn focused_buttons_and_toggles_look_as_they_did() {
+    let stops = [
+        (0, "button", Role::Button, "Delete"),
+        (2, "switch", Role::Checkbox, "Playing"),
+        (3, "checkbox", Role::Checkbox, "Notifications"),
+    ];
     for (name, high_contrast) in &THEMES[..2] {
-        for (stop, what) in [(0, "button"), (2, "switch"), (3, "checkbox")] {
-            let (_, pixels) = focused(theme_named(name), *high_contrast, stop);
+        for (stop, what, role, label) in stops {
+            let (rig, pixels) = focused(theme_named(name), *high_contrast, stop);
+            let theme = rig.context.theme();
+            let bounds = rig.bounds(role, label);
+            assert!(
+                edge_is(&pixels, bounds, theme.focus),
+                "{name} {label}: no ring"
+            );
+            if stop == 0 {
+                // The accent fill is the ring's colour: a line of the window's
+                // sets the two apart.
+                let y = bounds.y + bounds.height / 2.0;
+                let gap = is(&pixels, bounds.x.ceil() + 2.5, y, theme.window);
+                assert!(gap, "{name} {label}: no gap after the ring");
+            }
+            for (role, other) in [
+                (Role::Button, "Cancel"),
+                (Role::Checkbox, "Playing"),
+                (Role::Checkbox, "Notifications"),
+            ] {
+                let bounds = rig.bounds(role, other);
+                let ringed = edge_is(&pixels, bounds, theme.focus);
+                assert!(other == label || !ringed, "{name} {other}: a ring");
+            }
+            assert!(ticked(&rig, &pixels), "{name} {what}: no tick");
             snapshot(&format!("gallery-focus-{what}-{name}"), &pixels);
         }
     }
@@ -815,15 +895,26 @@ fn controls_look_as_they_did() {
         // The pointer on the first slider's thumb, then the tooltip shown.
         let thumb = rig.at(Role::Slider, "Volume", 0.31);
         rig.event(Event::pointer_moved(thumb));
-        snapshot(&format!("gallery-controls-{name}"), &rig.pixels());
+        let pixels = rig.pixels();
+        let theme = rig.context.theme().clone();
+        assert!(
+            is(&pixels, thumb.x, thumb.y, theme.thumb),
+            "{name}: the thumb"
+        );
+        assert!(ticked(&rig, &pixels), "{name}: the tick of the check box");
+        snapshot(&format!("gallery-controls-{name}"), &pixels);
         let tip = rig.at(Role::Button, "Tip", 0.5);
         rig.event(Event::pointer_moved(tip));
-        snapshot(&format!("gallery-tooltip-{name}"), &rig.pixels());
+        let pixels = rig.pixels();
+        label_box(&rig, "A tooltip");
+        snapshot(&format!("gallery-tooltip-{name}"), &pixels);
         // The drop-down list open.
         rig.event(Event::pointer_moved(rig.at(Role::ComboBox, "Theme", 0.5)));
         rig.event(Event::pointer_down());
         rig.event(Event::pointer_up());
-        snapshot(&format!("gallery-list-{name}"), &rig.pixels());
+        let pixels = rig.pixels();
+        label_box(&rig, "System");
+        snapshot(&format!("gallery-list-{name}"), &pixels);
         rig.event(Event::KeyDown {
             key: Key::Escape,
             modifiers: Modifiers::default(),
@@ -841,14 +932,59 @@ fn a_grid_shows_the_row_under_the_pointer_its_headers_and_its_thumbs() {
             x: row.x + 40.0,
             y: row.y + row.height / 2.0,
         }));
-        snapshot(&format!("gallery-grid-{name}"), &rig.pixels());
+        let pixels = rig.pixels();
+        let theme = rig.context.theme();
+        // The row under the pointer is in neither stripe's colour.
+        let hovered = rig.selectable("Item 3", false);
+        let fill = colour_at(&pixels, hovered.x + 280.0, hovered.y + 3.0);
+        assert!(!alike(fill, theme.row), "{name}: no hover");
+        assert!(!alike(fill, theme.row_alternate), "{name}: no hover");
+        for header in ["From ↑", "Subject", "Size"] {
+            label_box(&rig, header);
+        }
+        // Both scroll bars' thumbs, at the right and at the foot.
+        let thumbs = quads(&rig, theme.scrollbar, 2.0);
+        assert_eq!(thumbs.len(), 2, "{name}: the thumbs");
+        for thumb in thumbs {
+            let (x, y) = (thumb.x + thumb.width / 2.0, thumb.y + thumb.height / 2.0);
+            assert!(is(&pixels, x, y, theme.scrollbar), "{name}: a thumb");
+        }
+        snapshot(&format!("gallery-grid-{name}"), &pixels);
     }
 }
 
 #[test]
 fn a_narrow_dock_shows_the_selected_tab_of_each_strip() {
     let mut rig = Rig::new("dock", Theme::dark());
-    snapshot("gallery-dock-dark", &rig.pixels());
+    let pixels = rig.pixels();
+    let accent = rig.context.theme().accent;
+    for (label, selected) in [
+        ("Tasks", true),
+        ("Editor", true),
+        ("Problems", true),
+        ("Preview", false),
+        ("Output", false),
+    ] {
+        let tab = rig.selectable(label, selected);
+        let (x, y) = (tab.x + tab.width / 2.0, tab.y + tab.height - 1.5);
+        assert_eq!(
+            is(&pixels, x, y, accent),
+            selected,
+            "the underline of {label}"
+        );
+    }
+    // The left strip is too narrow for its tabs and scrolls to the selected one.
+    let tasks = rig.selectable("Tasks", true);
+    let (earlier, later) = (
+        rig.bounds(Role::Button, "Show earlier tabs"),
+        rig.bounds(Role::Button, "Show later tabs"),
+    );
+    let middle = tasks.x + tasks.width / 2.0;
+    assert!(
+        earlier.x + earlier.width < middle && middle < later.x,
+        "Tasks is out of view"
+    );
+    snapshot("gallery-dock-dark", &pixels);
 }
 
 #[test]
@@ -859,11 +995,31 @@ fn scroll_areas_and_dialogs_look_as_they_did() {
         for _ in 0..3 {
             rig.event(Event::scroll(0.0, 37.0));
         }
-        snapshot(&format!("gallery-scroll-{name}"), &rig.pixels());
+        let scrolled = rig.pixels();
+        // The thumb has left the top: the area is scrolled part way.
+        let scrollbar = rig.context.theme().scrollbar;
+        let thumbs = quads(&rig, scrollbar, 2.0);
+        assert_eq!(thumbs.len(), 1, "{name}: the thumb");
+        let (x, y) = (thumbs[0].x + 2.0, thumbs[0].y + thumbs[0].height / 2.0);
+        assert!(
+            is(&scrolled, x, y, scrollbar) && thumbs[0].y > 24.0,
+            "{name}: {thumbs:?}"
+        );
+        snapshot(&format!("gallery-scroll-{name}"), &scrolled);
         rig.app.dialog = true;
         rig.driver.invalidate();
         rig.frame();
-        snapshot(&format!("gallery-dialog-{name}"), &rig.pixels());
+        let pixels = rig.pixels();
+        // The dialog is shown, in the window, over a scrim that dims the page.
+        for text in ["Delete?", "It cannot be undone."] {
+            let text = label_box(&rig, text);
+            assert!(
+                text.x >= 0.0 && text.x + text.width <= SIZE.width,
+                "{name}: {text:?}"
+            );
+        }
+        assert_ne!(colour_at(&pixels, 2.0, 2.0), colour_at(&scrolled, 2.0, 2.0));
+        snapshot(&format!("gallery-dialog-{name}"), &pixels);
     }
 }
 
@@ -1136,7 +1292,22 @@ fn fields_look_as_they_did() {
         for page in ["fields", "fields-disabled"] {
             let mut rig = Rig::new(page, theme.clone());
             rig.context.set_high_contrast(high_contrast);
-            snapshot(&format!("gallery-{page}-{name}"), &rig.pixels());
+            let pixels = rig.pixels();
+            if page == "fields" {
+                // The field in error has its outline; one at rest has an edge
+                // that is neither the window's colour nor its own fill.
+                let email = rig.bounds(Role::TextInput, "Email");
+                assert!(edge_is(&pixels, email, theme.danger), "{name}: no outline");
+                let at_rest = rig.bounds(Role::TextInput, "Name");
+                let y = at_rest.y + at_rest.height / 2.0;
+                let edge = colour_at(&pixels, at_rest.x.ceil() + 0.5, y);
+                assert!(!alike(edge, theme.window), "{name}: no edge");
+                assert!(
+                    !alike(edge, colour_at(&pixels, at_rest.x + 5.0, y)),
+                    "{name}: an edge in the fill"
+                );
+            }
+            snapshot(&format!("gallery-{page}-{name}"), &pixels);
         }
         // Focus on the first field: the ring takes the edge's place.
         let mut rig = Rig::new("fields", theme);
@@ -1146,7 +1317,21 @@ fn fields_look_as_they_did() {
         rig.event(Event::pointer_moved(name_field));
         rig.event(Event::pointer_down());
         rig.event(Event::pointer_up());
-        snapshot(&format!("gallery-fields-focus-{name}"), &rig.pixels());
+        let pixels = rig.pixels();
+        let focused = rig.bounds(Role::TextInput, "Name");
+        assert!(
+            edge_is(&pixels, focused, rig.context.theme().focus),
+            "{name}: no ring"
+        );
+        // The caret is a thin bar inside the field.
+        let caret = rig.context.scene().primitives.iter().any(|primitive| {
+            matches!(primitive, Primitive::Quad { rect, .. } if rect.width <= 2.0
+                && rect.height >= 10.0 && rect.x > focused.x
+                && rect.x < focused.x + focused.width
+                && rect.y > focused.y && rect.y < focused.y + focused.height)
+        });
+        assert!(caret, "{name}: no caret");
+        snapshot(&format!("gallery-fields-focus-{name}"), &pixels);
     }
 }
 
@@ -1183,6 +1368,15 @@ fn a_typed_date_that_cannot_be_picked_rings_its_field_in_the_error_colour() {
             .find(|node| node.semantics.label == "Typed date")
             .unwrap();
         assert!(node.invalid && node.focused, "after settle");
+        let theme = rig.context.theme();
+        assert!(
+            edge_is(&pixels, node.bounds, theme.danger),
+            "{name}: not the error colour"
+        );
+        assert!(
+            !edge_is(&pixels, node.bounds, theme.focus),
+            "{name}: the focus colour"
+        );
         snapshot(&format!("gallery-fields-refused-{name}"), &pixels);
     }
 }
@@ -1191,10 +1385,15 @@ fn a_typed_date_that_cannot_be_picked_rings_its_field_in_the_error_colour() {
 #[test]
 fn the_colour_picker_hex_field_has_the_edge() {
     for (name, theme) in [("dark", Theme::dark()), ("light", Theme::light())] {
-        snapshot(
-            &format!("gallery-colour-{name}"),
-            &Rig::new("colour", theme).pixels(),
-        );
+        let mut rig = Rig::new("colour", theme);
+        let pixels = rig.pixels();
+        label_box(&rig, "#2563eb");
+        // The edge is the colour the other fields' have at rest.
+        let hex = rig.bounds(Role::TextInput, "Hex code");
+        let edge = colour_at(&pixels, hex.x.ceil() + 0.5, hex.y + hex.height / 2.0);
+        let track = rig.context.theme().track;
+        assert!(alike(edge, track), "{name}: {edge:?} is not {track:?}");
+        snapshot(&format!("gallery-colour-{name}"), &pixels);
     }
 }
 
@@ -1257,10 +1456,42 @@ fn find_bar(ui: &mut Ui<'_, Msg>) {
 #[test]
 fn a_narrow_find_bar_wraps_its_options() {
     for (name, theme) in [("dark", Theme::dark()), ("light", Theme::light())] {
-        snapshot(
-            &format!("gallery-find-{name}"),
-            &Rig::new("find", theme).pixels(),
+        let mut rig = Rig::new("find", theme);
+        let pixels = rig.pixels();
+        let editor = rig.bounds(Role::MultilineTextInput, "Editor");
+        let find = rig.bounds(Role::TextInput, "Find");
+        let close = rig.bounds(Role::Button, "Close the find bar");
+        let case = rig.bounds(Role::Checkbox, "Match case");
+        let regex = rig.bounds(Role::Checkbox, "Regular expression");
+        let with = rig.bounds(Role::TextInput, "Replace with");
+        // The close button ends the first line, and the options and the
+        // replace controls follow on lines of their own.
+        assert!(
+            close.x > find.x + find.width && close.y < case.y,
+            "{name}: close"
         );
+        assert!(
+            regex.y > case.y + case.height - 1.0,
+            "{name}: the options do not wrap"
+        );
+        assert!(
+            with.y > regex.y + regex.height - 1.0,
+            "{name}: replace does not wrap"
+        );
+        for (role, label) in [
+            (Role::Button, "Previous"),
+            (Role::Button, "Next"),
+            (Role::Checkbox, "Whole word"),
+            (Role::Button, "Replace all"),
+            (Role::Button, "Close the find bar"),
+        ] {
+            let bounds = rig.bounds(role, label);
+            assert!(
+                bounds.x + bounds.width <= editor.x + editor.width + 0.01,
+                "{name}: {label} sticks out"
+            );
+        }
+        snapshot(&format!("gallery-find-{name}"), &pixels);
     }
 }
 
@@ -1381,9 +1612,47 @@ fn syntax_colours_are_readable_on_the_highlights_and_the_current_match_is_outlin
         rig.event(Event::pointer_moved(editor));
         rig.event(Event::pointer_down());
         rig.event(Event::pointer_up());
-        snapshot(&format!("gallery-highlights-{name}"), &rig.pixels());
-        let mut rig = Rig::new("highlights-current", theme);
-        snapshot(&format!("gallery-highlights-current-{name}"), &rig.pixels());
+        let pixels = rig.pixels();
+        let (theme, accent) = (rig.context.theme().clone(), rig.context.theme().accent);
+        // The matches are the text's colour, faint: each has no outline, and
+        // the text on it stands out from it.
+        let matches = rig
+            .context
+            .scene()
+            .primitives
+            .iter()
+            .filter_map(|primitive| match primitive {
+                Primitive::Quad {
+                    rect,
+                    color,
+                    radius: 2.0,
+                } if (color.0, color.1, color.2) == (theme.text.0, theme.text.1, theme.text.2) => {
+                    Some(*rect)
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert!(matches.len() >= 5, "{name}: {} marks", matches.len());
+        for rect in &matches {
+            assert_eq!(
+                count(&pixels, *rect, 1, accent),
+                0,
+                "{name}: an outline on {rect:?}"
+            );
+        }
+        snapshot(&format!("gallery-highlights-{name}"), &pixels);
+        let mut rig = Rig::new("highlights-current", theme.clone());
+        let pixels = rig.pixels();
+        // The current match is the selection's fill, with an outline of the
+        // accent along its edge, which the selection would hide.
+        let current = quads(&rig, theme.selection, 2.0);
+        assert_eq!(current.len(), 1, "{name}: {current:?}");
+        let outline = count(&pixels, current[0], 0, accent);
+        assert!(
+            outline as f32 >= current[0].width,
+            "{name}: {outline} outline pixels"
+        );
+        snapshot(&format!("gallery-highlights-current-{name}"), &pixels);
     }
 }
 
@@ -1394,10 +1663,71 @@ fn syntax_colours_are_readable_on_the_highlights_and_the_current_match_is_outlin
 #[test]
 fn a_property_grid_keeps_both_columns_at_the_ends_of_its_divider() {
     for page in ["properties-name-min", "properties-value-min"] {
-        snapshot(
-            &format!("gallery-{page}-dark"),
-            &Rig::new(page, Theme::dark()).pixels(),
+        let mut rig = Rig::new(page, Theme::dark());
+        let pixels = rig.pixels();
+        let right = rig.bounds(Role::TextInput, "Filter Card");
+        let right = right.x + right.width;
+        let divider = rig.bounds(Role::Splitter, "Splitter");
+        let nodes = rig.context.snapshots();
+        let (names, values): (Vec<_>, Vec<_>) = nodes
+            .iter()
+            .filter(|node| !node.semantics.label.is_empty())
+            .filter(|node| node.bounds.y > divider.y + divider.height)
+            .partition(|node| node.bounds.x < divider.x);
+        // The names stay on their side of the divider and have a few letters.
+        for node in &names {
+            let bounds = node.bounds;
+            assert!(
+                bounds.x + bounds.width <= divider.x + 0.01,
+                "{page}: {}",
+                node.semantics.label
+            );
+            assert!(
+                bounds.width >= 60.0,
+                "{page}: {} is {} wide",
+                node.semantics.label,
+                bounds.width
+            );
+        }
+        assert_eq!(names.len(), 6, "{page}: the six names");
+        // Each row's editors, the box, the field, its steppers and the reset
+        // button, follow each other on the other side, inside the grid.
+        let mut rows: Vec<Vec<Rect>> = Vec::new();
+        for node in &values {
+            let bounds = node.bounds;
+            assert!(
+                bounds.x >= divider.x + divider.width - 0.01,
+                "{page}: {}",
+                node.semantics.label
+            );
+            assert!(
+                bounds.x + bounds.width <= right + 0.01,
+                "{page}: {} sticks out",
+                node.semantics.label
+            );
+            match rows.last_mut() {
+                Some(row)
+                    if row[0].y < bounds.y + bounds.height
+                        && bounds.y < row[0].y + row[0].height =>
+                {
+                    let end = row.last().map_or(0.0, |last| last.x + last.width);
+                    assert!(
+                        bounds.x >= end - 0.01,
+                        "{page}: {} overlaps",
+                        node.semantics.label
+                    );
+                    row.push(bounds);
+                }
+                _ => rows.push(vec![bounds]),
+            }
+        }
+        assert_eq!(rows.len(), 6, "{page}: the six rows");
+        assert_eq!(
+            rows[0].len(),
+            5,
+            "{page}: box, field, two steppers and reset"
         );
+        snapshot(&format!("gallery-{page}-dark"), &pixels);
     }
 }
 
