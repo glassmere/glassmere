@@ -617,8 +617,17 @@ mod tests {
             .collect();
         let held = |client: &mut TcpStream, wait: Duration| {
             client.set_read_timeout(Some(wait)).unwrap();
+            // A signal handler in the process, a child exiting under another
+            // test, interrupts a read that has a timeout, which answers
+            // nothing: read again.
+            let read = loop {
+                match client.read(&mut [0]) {
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                    read => break read,
+                }
+            };
             matches!(
-                client.read(&mut [0]),
+                read,
                 Err(error) if matches!(
                     error.kind(),
                     io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
