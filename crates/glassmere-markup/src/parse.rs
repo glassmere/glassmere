@@ -104,7 +104,7 @@ const COMMON: [&str; 3] = ["key", "enabled", "tooltip"];
 /// here is a bound on all three. How much stack that needs is another matter:
 /// showing needs far more per level in an unoptimised build (see
 /// `docs/markup.md`).
-const MAX_DEPTH: usize = 64;
+pub(crate) const MAX_DEPTH: usize = 64;
 
 pub(crate) struct Parsed {
     pub nodes: Vec<Node>,
