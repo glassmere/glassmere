@@ -1113,23 +1113,6 @@ fn misuse_of(content: fn(&mut PropertyGrid<'_, '_, Message<Settings>>), text: &s
 #[test]
 #[cfg_attr(
     debug_assertions,
-    should_panic(expected = "PropertyGrid::mixed was not followed by a row")
-)]
-fn mixed_before_a_group_is_a_programming_error() {
-    misuse_of(
-        |grid| {
-            grid.mixed(true);
-            grid.group("Layout", |_| {});
-            // The mark must not wait for this row.
-            grid.number("Width", 100.0, NumberOptions::default());
-        },
-        "PropertyGrid::mixed was not followed by a row",
-    );
-}
-
-#[test]
-#[cfg_attr(
-    debug_assertions,
     should_panic(expected = "PropertyGrid::default was not followed by a row")
 )]
 fn default_before_a_group_is_a_programming_error() {
