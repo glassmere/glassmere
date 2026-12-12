@@ -214,6 +214,418 @@ fn a_chain_of_use_elements_nested_over_the_limit_is_an_error() {
     assert!(error.to_string().contains("nodes limit"), "{error}");
 }
 
+// What an element refers to counts as nested in it: usvg walks into a pattern,
+// mask, clip path, filter or marker from the element that uses it, once per
+// hop, and a chain of them aborts the process like deep nesting does, with
+// every element of the chain side by side in the file.
+
+/// An SVG of `count` resources that each use the next one, and a shape that
+/// uses the first. `head` goes before the resources, and `resource(index, next)`
+/// is the markup of one resource, where `next` is the index of the resource it
+/// uses unless it is the last.
+fn chain(
+    count: usize,
+    head: &str,
+    resource: impl Fn(usize, Option<usize>) -> String,
+    user: &str,
+) -> Vec<u8> {
+    let mut svg = format!("{SVG_OPEN}<defs>{head}");
+    for index in 0..count {
+        svg += &resource(index, (index + 1 < count).then_some(index + 1));
+    }
+    format!("{svg}</defs>{user}</svg>").into_bytes()
+}
+
+const PATTERN_USER: &str = r##"<rect width="4" height="4" fill="url(#r0)"/>"##;
+const PATTERN_OPEN: &str = r#"width="2" height="2" patternUnits="userSpaceOnUse""#;
+
+/// Patterns whose content is `shape(paint)`, where `paint` is the next pattern.
+fn patterns(count: usize, shape: impl Fn(&str) -> String) -> Vec<u8> {
+    let resource = |index, next: Option<usize>| {
+        let paint = next.map_or("red".to_string(), |next| format!("url(#r{next})"));
+        format!(
+            r#"<pattern id="r{index}" {PATTERN_OPEN}>{}</pattern>"#,
+            shape(&paint)
+        )
+    };
+    chain(count, "", resource, PATTERN_USER)
+}
+
+fn pattern_fill(count: usize) -> Vec<u8> {
+    patterns(count, |paint| {
+        format!(r#"<rect width="2" height="2" fill="{paint}"/>"#)
+    })
+}
+
+fn pattern_stroke(count: usize) -> Vec<u8> {
+    patterns(count, |paint| {
+        format!(r#"<rect width="2" height="2" fill="none" stroke="{paint}"/>"#)
+    })
+}
+
+fn pattern_style_attribute(count: usize) -> Vec<u8> {
+    patterns(count, |paint| {
+        format!(r#"<rect width="2" height="2" style="fill:{paint}"/>"#)
+    })
+}
+
+fn pattern_inherited_paint(count: usize) -> Vec<u8> {
+    patterns(count, |paint| {
+        format!(r#"<g fill="{paint}"><rect width="2" height="2"/></g>"#)
+    })
+}
+
+fn pattern_paint_inherited_in_a_style_attribute(count: usize) -> Vec<u8> {
+    patterns(count, |paint| {
+        format!(r#"<g style="fill:{paint}"><rect width="2" height="2"/></g>"#)
+    })
+}
+
+/// Rules that pick the shape of each pattern by `selector`: `.c3` or `#c3`.
+fn pattern_style_sheet_by(selector: char, count: usize) -> Vec<u8> {
+    let rules: String = (0..count - 1)
+        .map(|index| format!("{selector}c{index} {{ fill: url(#r{}) }}", index + 1))
+        .collect();
+    let attribute = if selector == '.' { "class" } else { "id" };
+    let resource = |index, _| {
+        format!(
+            r#"<pattern id="r{index}" {PATTERN_OPEN}><rect {attribute}="c{index}" width="2" height="2"/></pattern>"#
+        )
+    };
+    chain(
+        count,
+        &format!("<style>{rules}</style>"),
+        resource,
+        PATTERN_USER,
+    )
+}
+
+fn pattern_style_sheet(count: usize) -> Vec<u8> {
+    pattern_style_sheet_by('.', count)
+}
+
+fn pattern_style_sheet_by_id(count: usize) -> Vec<u8> {
+    pattern_style_sheet_by('#', count)
+}
+
+fn pattern_through_use(count: usize) -> Vec<u8> {
+    let resource = |index, next: Option<usize>| {
+        let paint = next.map_or("red".to_string(), |next| format!("url(#r{next})"));
+        format!(
+            r##"<pattern id="r{index}" {PATTERN_OPEN}><use href="#u{index}"/></pattern><rect id="u{index}" width="2" height="2" fill="{paint}"/>"##
+        )
+    };
+    chain(count, "", resource, PATTERN_USER)
+}
+
+fn pattern_paint_reaching_a_use_target(count: usize) -> Vec<u8> {
+    // The paint of the group is inherited by what the `use` copies: 10 more levels.
+    let target = format!(
+        r#"<g id="deep">{}<rect width="2" height="2"/>{}</g>"#,
+        "<g>".repeat(9),
+        "</g>".repeat(9)
+    );
+    let resource = |index, next: Option<usize>| {
+        let paint = next.map_or("red".to_string(), |next| format!("url(#r{next})"));
+        format!(
+            r##"<pattern id="r{index}" {PATTERN_OPEN}><g fill="{paint}"><use href="#deep"/></g></pattern>"##
+        )
+    };
+    chain(count, &target, resource, PATTERN_USER)
+}
+
+fn mask_on_mask(count: usize) -> Vec<u8> {
+    let resource = |index, next: Option<usize>| {
+        let mask = next.map_or(String::new(), |next| format!(r##" mask="url(#r{next})""##));
+        format!(r#"<mask id="r{index}"{mask}><rect width="4" height="4" fill="white"/></mask>"#)
+    };
+    chain(
+        count,
+        "",
+        resource,
+        r##"<rect width="4" height="4" mask="url(#r0)"/>"##,
+    )
+}
+
+fn mask_content(count: usize) -> Vec<u8> {
+    let resource = |index, next: Option<usize>| {
+        let mask = next.map_or(String::new(), |next| format!(r##" mask="url(#r{next})""##));
+        format!(r#"<mask id="r{index}"><rect width="4" height="4" fill="white"{mask}/></mask>"#)
+    };
+    chain(
+        count,
+        "",
+        resource,
+        r##"<rect width="4" height="4" mask="url(#r0)"/>"##,
+    )
+}
+
+fn clip_path_on_clip_path(count: usize) -> Vec<u8> {
+    let resource = |index, next: Option<usize>| {
+        let clip = next.map_or(String::new(), |next| {
+            format!(r##" clip-path="url(#r{next})""##)
+        });
+        format!(r#"<clipPath id="r{index}"{clip}><rect width="4" height="4"/></clipPath>"#)
+    };
+    chain(
+        count,
+        "",
+        resource,
+        r##"<rect width="4" height="4" clip-path="url(#r0)"/>"##,
+    )
+}
+
+fn clip_path_content(count: usize) -> Vec<u8> {
+    let resource = |index, next: Option<usize>| {
+        let clip = next.map_or(String::new(), |next| {
+            format!(r##" clip-path="url(#r{next})""##)
+        });
+        format!(r#"<clipPath id="r{index}"><rect width="4" height="4"{clip}/></clipPath>"#)
+    };
+    chain(
+        count,
+        "",
+        resource,
+        r##"<rect width="4" height="4" clip-path="url(#r0)"/>"##,
+    )
+}
+
+fn filter_through_fe_image(count: usize) -> Vec<u8> {
+    let resource = |index, next: Option<usize>| {
+        let filter = next.map_or(String::new(), |next| {
+            format!(r##" filter="url(#r{next})""##)
+        });
+        format!(
+            r##"<filter id="r{index}"><feImage href="#g{index}"/></filter><g id="g{index}"><rect width="4" height="4"{filter}/></g>"##
+        )
+    };
+    chain(
+        count,
+        "",
+        resource,
+        r##"<rect width="4" height="4" filter="url(#r0)"/>"##,
+    )
+}
+
+fn marker_in_marker(count: usize) -> Vec<u8> {
+    let resource = |index, next: Option<usize>| {
+        let marker = next.map_or(String::new(), |next| {
+            format!(r##" marker-start="url(#r{next})""##)
+        });
+        format!(
+            r#"<marker id="r{index}" markerWidth="4" markerHeight="4"><path d="M0 0 L2 2" stroke="black"{marker}/></marker>"#
+        )
+    };
+    chain(
+        count,
+        "",
+        resource,
+        r##"<path d="M0 0 L4 4" stroke="black" marker-start="url(#r0)"/>"##,
+    )
+}
+
+/// Each way a resource uses the next, with the most resources in a chain that decode.
+#[expect(clippy::type_complexity, reason = "a table of the tests below")]
+const CHAINS: [(&str, fn(usize) -> Vec<u8>, usize); 15] = [
+    ("a pattern fill", pattern_fill, 15),
+    ("a pattern stroke", pattern_stroke, 15),
+    ("a pattern style attribute", pattern_style_attribute, 15),
+    (
+        "a pattern paint inherited from a group",
+        pattern_inherited_paint,
+        10,
+    ),
+    (
+        "a pattern paint inherited in a style attribute",
+        pattern_paint_inherited_in_a_style_attribute,
+        10,
+    ),
+    (
+        "a pattern paint from a style sheet",
+        pattern_style_sheet,
+        15,
+    ),
+    (
+        "a pattern paint from a style sheet by id",
+        pattern_style_sheet_by_id,
+        15,
+    ),
+    ("a pattern paint through a use", pattern_through_use, 10),
+    (
+        "a paint that a use passes to its target",
+        pattern_paint_reaching_a_use_target,
+        2,
+    ),
+    ("a mask on a mask", mask_on_mask, 29),
+    ("a mask on the content of a mask", mask_content, 15),
+    ("a clip path on a clip path", clip_path_on_clip_path, 29),
+    (
+        "a clip path on the content of a clip path",
+        clip_path_content,
+        15,
+    ),
+    ("a filter through feImage", filter_through_fe_image, 7),
+    ("a marker on the content of a marker", marker_in_marker, 15),
+];
+
+#[test]
+fn a_chain_of_resources_decodes_up_to_32_levels_and_not_past_them() {
+    for (name, make, most) in CHAINS {
+        assert!(decode(&make(most)).unwrap().vector().is_some(), "{name}");
+        let error = decode(&make(most + 1)).unwrap_err().to_string();
+        assert!(
+            error.contains("nested at most 32 levels"),
+            "{name}: {error}"
+        );
+    }
+}
+
+// Each of these overflowed the stack and aborted the process, from about 200
+// patterns, 930 masks and 990 clip paths.
+#[test]
+fn a_chain_of_1000_resources_is_an_error_instead_of_an_abort() {
+    for (name, make, _) in CHAINS {
+        let error = decode(&make(1000)).unwrap_err().to_string();
+        assert!(
+            error.contains("nested at most 32 levels"),
+            "{name}: {error}"
+        );
+    }
+}
+
+#[test]
+fn a_chain_of_href_is_walked_in_a_loop_so_it_has_no_limit() {
+    let mut svg = format!(
+        r##"{SVG_OPEN}<defs><linearGradient id="g1000"><stop offset="0" stop-color="red"/></linearGradient>
+        <pattern id="p1000" width="2" height="2" patternUnits="userSpaceOnUse"><rect width="2" height="2"/></pattern>
+        <filter id="f1000"><feOffset dx="1"/></filter>"##
+    );
+    for index in 0..1000 {
+        let next = index + 1;
+        svg += &format!(
+            r##"<linearGradient id="g{index}" href="#g{next}"/>
+            <pattern id="p{index}" href="#p{next}" width="2" height="2" patternUnits="userSpaceOnUse"/>
+            <filter id="f{index}" href="#f{next}"/>"##
+        );
+    }
+    svg += r##"</defs><rect width="2" height="4" fill="url(#g0)"/>
+        <rect x="2" width="2" height="4" fill="url(#p0)" filter="url(#f0)"/></svg>"##;
+    assert!(decode(svg.as_bytes()).unwrap().vector().is_some());
+}
+
+#[test]
+fn a_resource_that_uses_itself_or_a_cycle_of_them_decodes() {
+    let cycle = |count| {
+        let resource = |index: usize, _| {
+            let next = (index + 1) % count;
+            format!(
+                r##"<pattern id="r{index}" {PATTERN_OPEN}><rect width="2" height="2" fill="url(#r{next})"/></pattern>"##
+            )
+        };
+        chain(count, "", resource, PATTERN_USER)
+    };
+    for count in [1, 2, 3, 10] {
+        assert!(decode(&cycle(count)).unwrap().vector().is_some(), "{count}");
+    }
+    let mask = format!(
+        r##"{SVG_OPEN}<defs><mask id="m" mask="url(#m)"><rect width="4" height="4" fill="white"/></mask>
+        <clipPath id="c"><rect width="4" height="4" clip-path="url(#c)"/></clipPath></defs>
+        <rect width="4" height="4" mask="url(#m)" clip-path="url(#c)"/></svg>"##
+    );
+    assert!(decode(mask.as_bytes()).unwrap().vector().is_some());
+    // usvg drops only the reference that closes the cycle, so a long one is a long chain.
+    assert!(decode(&cycle(1000)).is_err());
+}
+
+#[test]
+fn resources_that_many_elements_share_decode() {
+    let mut svg = format!(
+        r##"{SVG_OPEN}<defs>
+        <linearGradient id="base"><stop offset="0" stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient>
+        <linearGradient id="a" href="#base"/><linearGradient id="b" href="#a"/>
+        <pattern id="dots" {PATTERN_OPEN}><rect width="1" height="1" fill="url(#b)"/></pattern>
+        <mask id="fade"><rect width="4" height="4" fill="url(#a)"/></mask>
+        <clipPath id="box"><rect width="3" height="3"/></clipPath>
+        <marker id="end" markerWidth="2" markerHeight="2"><rect width="1" height="1" fill="url(#b)"/></marker></defs>"##
+    );
+    for index in 0..300 {
+        svg += &format!(
+            r##"<g clip-path="url(#box)" mask="url(#fade)"><rect x="{index}" width="4" height="4" fill="url(#dots)" stroke="url(#b)"/><path d="M0 0 L4 4" stroke="url(#a)" marker-end="url(#end)"/></g>"##
+        );
+    }
+    svg += "</svg>";
+    assert!(decode(svg.as_bytes()).unwrap().vector().is_some());
+}
+
+#[test]
+fn a_chain_with_two_ways_through_each_resource_is_measured_without_trying_each() {
+    // Every pattern is used by two rects in the one before, so a walk that
+    // tried every path would take 2^40 steps.
+    let twice = |count| {
+        let resource = |index, next: Option<usize>| {
+            let paint = next.map_or("red".to_string(), |next| format!("url(#r{next})"));
+            format!(
+                r#"<pattern id="r{index}" {PATTERN_OPEN}><rect width="1" height="1" fill="{paint}"/><rect x="1" width="1" height="1" fill="{paint}"/></pattern>"#
+            )
+        };
+        chain(count, "", resource, PATTERN_USER)
+    };
+    assert!(decode(&twice(10)).unwrap().vector().is_some());
+    assert!(decode(&twice(40)).is_err());
+}
+
+/// An SVG with `inner` as an image in a data URL, `groups` levels down.
+fn holding(inner: &[u8], groups: usize) -> Vec<u8> {
+    // `%` and `#` would end the data of the URL, and `&`, `<` and `"` the attribute.
+    let url = String::from_utf8_lossy(inner)
+        .replace('%', "%25")
+        .replace('#', "%23")
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('"', "&quot;");
+    format!(
+        r#"{SVG_OPEN}{}<image width="4" height="4" href="data:image/svg+xml,{url}"/>{}</svg>"#,
+        "<g>".repeat(groups),
+        "</g>".repeat(groups)
+    )
+    .into_bytes()
+}
+
+// The converter decodes the SVG in an image element on its own, with the same
+// recursion, so the checks run on it too. 100000 groups overflowed the parser.
+#[test]
+fn an_svg_cannot_hide_its_nesting_or_its_chains_in_an_svg_image() {
+    for hidden in [nested_svg(100_000), pattern_fill(1000), mask_on_mask(1000)] {
+        let error = decode(&holding(&hidden, 0)).unwrap_err().to_string();
+        assert!(error.contains("nested at most 32 levels"), "{error}");
+    }
+}
+
+/// The `svgz` feature of `resvg` is off, so a gzip file was always an error that
+/// says so. It must not become "not UTF-8", and no check can run on its text.
+#[test]
+fn an_svgz_file_is_an_error_that_says_svgz_is_off() {
+    let gzip_header = [0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 3];
+    let error = decode(&gzip_header).unwrap_err().to_string();
+    assert!(error.contains("svgz"), "{error}");
+}
+
+#[test]
+fn an_svg_in_an_svg_adds_its_levels_to_the_levels_around_it() {
+    // 22 levels inside, and 10 around the image: the 32 that are allowed.
+    let inner = nested_svg(20);
+    assert!(decode(&holding(&inner, 8)).unwrap().vector().is_some());
+    assert!(decode(&holding(&inner, 9)).is_err());
+    // Four documents inside one another fit, and five do not.
+    let mut svg = nested_svg(5);
+    for count in 1..=5 {
+        if count > 1 {
+            svg = holding(&svg, 6);
+        }
+        assert_eq!(decode(&svg).is_ok(), count <= 4, "{count} documents");
+    }
+}
+
 #[test]
 fn an_svg_is_rasterized_up_to_16384_pixels_along_a_side() {
     let image = decode(SVG).unwrap();

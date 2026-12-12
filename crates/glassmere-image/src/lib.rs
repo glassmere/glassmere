@@ -12,15 +12,26 @@
 //!   along a side, and its decoded pixels, counted as at least 4 bytes each,
 //!   take at most 256 MiB, so the biggest square picture is 8192 by 8192.
 //! - An SVG file is at most 16 MiB, and its elements nest at most 32 levels
-//!   deep, because the parser recurses once per level and a stack overflow
-//!   aborts the process. An entity that holds markup counts as too deep. A
-//!   vector image is rasterized at up to the same side and byte limits; a
-//!   larger request gets no pixels, and the renderers draw nothing for it.
+//!   deep, because the parser and the converter recurse once per level and a
+//!   stack overflow aborts the process. An entity that holds markup counts as
+//!   too deep. An element counts what it uses as nested in it: a pattern,
+//!   mask, clip path, filter or marker that it names in an attribute, in
+//!   `style` or in a style sheet, or by inheriting a `fill`, `stroke` or
+//!   marker, the target of a `use` or `feImage`, and an SVG in an image, so
+//!   patterns that fill a shape with the next one are about 15 deep, and
+//!   masks on masks about 30. A cycle of references is cut where it closes,
+//!   and an `href` chain of patterns, gradients or filters is not counted,
+//!   since it takes no stack. The matching of a style sheet is approximate and
+//!   can only count too much. A vector image is rasterized at up to the same
+//!   side and byte limits; a larger request gets no pixels, and the renderers
+//!   draw nothing for it.
 //! - An animation is kept only while its frames add up to 32 MiB; past that
 //!   it is its first frame, as a still image.
 //! - A decoder that panics on a damaged file gives an `Err` for that file, and
 //!   the [`Loader`] goes on with the next one.
 #![warn(missing_docs)]
+
+mod references;
 
 use glassmere_scene::{Image, ImageFrame, Size, VectorImage};
 use image::{DynamicImage, ImageBuffer};
@@ -30,6 +41,7 @@ use std::error::Error;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
@@ -43,11 +55,13 @@ const MAX_IMAGE_SIDE: u32 = 16_384;
 const MAX_IMAGE_BYTES: u64 = 256 << 20;
 /// The largest SVG file that is parsed.
 const MAX_SVG_BYTES: usize = 16 << 20;
-/// The deepest element nesting of an SVG file that is parsed. The XML parser
+/// The deepest element nesting of an SVG file that is parsed, counting what an
+/// element uses as nested in it (see the `references` module). The XML parser
 /// and the converter recurse once per level, and a stack overflow aborts the
 /// process, so this stays well under the levels that overflow a stack in a
 /// build with unoptimized dependencies: 70 on 1 MiB (a Windows main thread)
-/// and 146 on the 2 MiB of the loader thread.
+/// and 146 on the 2 MiB of the loader thread for the parser, and about 150 and
+/// 300 for the converter in a chain of patterns.
 const MAX_SVG_DEPTH: u32 = 32;
 
 /// Why an image could not be loaded or decoded.
@@ -462,23 +476,89 @@ fn svg(bytes: &[u8]) -> Result<Image, ImageError> {
             MAX_SVG_BYTES >> 20
         )));
     }
-    if nests_too_deep(bytes) {
-        return Err(ImageError::TooLarge(format!(
-            "not a supported image: an SVG is nested at most {MAX_SVG_DEPTH} levels deep"
+    // The `svgz` feature of `resvg` is off, and `usvg` says so for a gzip file.
+    if bytes.starts_with(&[0x1f, 0x8b]) {
+        return Err(ImageError::Svg(Box::new(
+            usvg::Error::SvgzFeatureNotEnabled,
         )));
     }
+    let text = std::str::from_utf8(bytes)
+        .map_err(|_| ImageError::Svg(Box::new(usvg::Error::NotAnUtf8Str)))?;
+    let (xml, levels) = parse_checked(text, MAX_SVG_DEPTH)?;
+    // An SVG in an `<image>` is converted by `usvg` inside the conversion of the
+    // one around it, so it gets the same checks, and the levels of the SVGs
+    // around it count against it.
+    let held = AtomicU32::new(levels);
+    let refused = AtomicBool::new(false);
+    let default = usvg::ImageHrefResolver::default_data_resolver();
+    let image_href = usvg::ImageHrefResolver {
+        resolve_data: Box::new(|mime, data, options, resolvers| {
+            if let Ok(text) = std::str::from_utf8(&data) {
+                match parse_checked(
+                    text,
+                    MAX_SVG_DEPTH.saturating_sub(held.load(Ordering::Relaxed)),
+                ) {
+                    Ok((_, own)) => {
+                        held.fetch_add(own, Ordering::Relaxed);
+                        let image = default(mime, data, options, resolvers);
+                        held.fetch_sub(own, Ordering::Relaxed);
+                        return image;
+                    }
+                    Err(ImageError::TooLarge(_)) => {
+                        refused.store(true, Ordering::Relaxed);
+                        return None;
+                    }
+                    // Not an SVG, or not one `usvg` takes: it decides.
+                    Err(_) => {}
+                }
+            }
+            default(mime, data, options, resolvers)
+        }),
+        ..usvg::ImageHrefResolver::default()
+    };
     let resolvers = usvg::Resolvers {
+        image_href,
         font: &*FONTS,
-        ..usvg::Resolvers::default()
     };
     // The same depth for what a `<use>` chain expands to.
     let options = usvg::Options {
         max_depth: MAX_SVG_DEPTH,
         ..usvg::Options::default()
     };
-    let tree = usvg::Tree::from_data(bytes, &options, &resolvers)
+    let tree = usvg::Tree::from_xmltree(&xml, &options, &resolvers)
         .map_err(|error| ImageError::Svg(Box::new(error)))?;
+    if refused.load(Ordering::Relaxed) {
+        return Err(too_deep());
+    }
     Ok(Image::from_vector(Svg(tree)))
+}
+
+fn too_deep() -> ImageError {
+    ImageError::TooLarge(format!(
+        "not a supported image: an SVG is nested at most {MAX_SVG_DEPTH} levels deep, \
+         counting what an element uses as nested in it"
+    ))
+}
+
+/// Parses an SVG the way `usvg` does, after the checks that keep the parser and
+/// the converter under the stack limit: the nesting over the bytes, since the
+/// parser recurses, then the depth of what the elements refer to, which is at
+/// most `limit`. Returns the document and that depth.
+fn parse_checked(text: &str, limit: u32) -> Result<(roxmltree::Document<'_>, u32), ImageError> {
+    if nests_too_deep(text.as_bytes()) {
+        return Err(too_deep());
+    }
+    let options = roxmltree::ParsingOptions {
+        allow_dtd: true,
+        ..roxmltree::ParsingOptions::default()
+    };
+    let xml = roxmltree::Document::parse_with_options(text, options)
+        .map_err(|error| ImageError::Svg(Box::new(usvg::Error::ParsingFailed(error))))?;
+    let levels = references::levels(&xml);
+    if levels > limit {
+        return Err(too_deep());
+    }
+    Ok((xml, levels))
 }
 
 /// Whether the elements of an SVG nest deeper than `MAX_SVG_DEPTH`.
