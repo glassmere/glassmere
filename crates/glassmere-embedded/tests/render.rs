@@ -13,7 +13,8 @@ use glassmere_embedded::{
 };
 use glassmere_render_cpu::CpuRenderer;
 use glassmere_scene::{
-    Affine, Color, GradientStop, Image, Path, Point, Primitive, Rect, Scene, Size, Stroke,
+    Affine, Color, Fill, FillRule, GradientStop, Image, Path, Point, Primitive, Rect, Scene, Size,
+    Stroke,
 };
 
 const WIDTH: u32 = 128;
@@ -135,43 +136,69 @@ fn rounded_corners_agree_to_within_their_anti_aliasing() {
 
 #[test]
 fn gradients_follow_the_ramp() {
-    // Ends close in colour, so that mixing sRGB values or light is the same.
+    // The middle stop is 25 away from the line between the ends, and not in the
+    // middle of the ramp, so a ramp that ignored it or moved it would show. The
+    // steps are small, so that mixing sRGB values or light stays within 6.
     let ramp = vec![
         stop(0.0, Color(40, 90, 160, 255)),
-        stop(0.5, Color(60, 120, 180, 255)),
+        stop(0.4, Color(40, 120, 205, 255)),
         stop(1.0, Color(90, 150, 200, 255)),
     ];
+    let gradient = |rect, from, to, radial| Primitive::Gradient {
+        rect,
+        radius: 0.0,
+        from,
+        to,
+        stops: ramp.clone(),
+        radial,
+    };
     agree(
         "gradients",
         vec![
-            Primitive::Gradient {
-                rect: rect(4.0, 4.0, 60.0, 40.0),
-                radius: 0.0,
-                from: point(0.0, 0.0),
-                to: point(1.0, 1.0),
-                stops: ramp.clone(),
-                radial: false,
-            },
-            Primitive::Gradient {
-                rect: rect(68.0, 4.0, 50.0, 50.0),
-                radius: 10.0,
-                from: point(0.5, 0.5),
-                to: point(1.0, 0.5),
-                stops: ramp.clone(),
-                radial: true,
-            },
-            Primitive::Gradient {
-                rect: rect(4.0, 56.0, 100.0, 30.0),
-                radius: 0.0,
-                from: point(1.0, 0.0),
-                to: point(0.0, 0.0),
-                stops: ramp,
-                radial: false,
-            },
+            gradient(
+                rect(4.0, 4.0, 60.0, 40.0),
+                point(0.0, 0.0),
+                point(1.0, 1.0),
+                false,
+            ),
+            gradient(
+                rect(68.0, 4.0, 50.0, 50.0),
+                point(0.5, 0.5),
+                point(1.0, 0.5),
+                true,
+            ),
+            gradient(
+                rect(4.0, 56.0, 100.0, 30.0),
+                point(1.0, 0.0),
+                point(0.0, 0.0),
+                false,
+            ),
         ],
-        // The corners of the rounded one are where blending shows.
         RenderOptions::default(),
-        20,
+        8,
+    );
+}
+
+#[test]
+fn a_rounded_gradient_agrees_apart_from_its_anti_aliased_corners() {
+    let ramp = vec![
+        stop(0.0, Color(40, 90, 160, 255)),
+        stop(1.0, Color(90, 150, 200, 255)),
+    ];
+    agree(
+        "rounded_gradient",
+        vec![Primitive::Gradient {
+            rect: rect(8.0, 8.0, 80.0, 60.0),
+            radius: 12.0,
+            from: point(0.0, 0.0),
+            to: point(1.0, 1.0),
+            stops: ramp,
+            radial: false,
+        }],
+        RenderOptions::default(),
+        // The corner pixels blend a light ramp over the dark background, in sRGB
+        // here and in light there.
+        16,
     );
 }
 
@@ -180,7 +207,7 @@ fn shadows_are_close_to_the_gaussian() {
     let shadow = |rect, inset, spread: f32, offset| Primitive::Shadow {
         rect,
         radius: 6.0,
-        color: Color(0, 0, 0, 160),
+        color: Color(0, 0, 0, 80),
         blur: 4.0,
         spread,
         offset,
@@ -194,10 +221,67 @@ fn shadows_are_close_to_the_gaussian() {
             shadow(rect(10.0, 54.0, 50.0, 34.0), true, 0.0, point(0.0, 0.0)),
         ],
         RenderOptions::default(),
-        // Black over blue is far apart in sRGB and in light; the profile is
-        // the same, so the distance stays small next to the 160 of the colour.
-        20,
+        // Black over blue is far apart in sRGB and in light: the profile is
+        // the same, so the gap stays small next to the 80 of the colour.
+        12,
     );
+}
+
+#[test]
+fn a_shadow_sits_where_its_offset_and_spread_put_it_and_fades_by_its_blur() {
+    let (blur, alpha) = (4.0f64, 160.0 / 255.0);
+    // 40 by 30, moved by (2, 3) and grown by 3: x runs 29 to 75 and y 30 to 66.
+    let primitive = Primitive::Shadow {
+        rect: rect(30.0, 30.0, 40.0, 30.0),
+        radius: 6.0,
+        color: Color(0, 0, 0, 160),
+        blur: blur as f32,
+        spread: 3.0,
+        offset: point(2.0, 3.0),
+        inset: false,
+    };
+    let frame = embedded(&scene(vec![primitive]), RenderOptions::default());
+    // Along the middle of each side, where the distance to the edge is exact,
+    // a pixel is the background less the Gaussian's tail.
+    for (name, line) in [
+        (
+            "left",
+            (17..41)
+                .map(|x| (x, 48, 29.0 - (f64::from(x) + 0.5)))
+                .collect::<Vec<_>>(),
+        ),
+        (
+            "right",
+            (63..88)
+                .map(|x| (x, 48, f64::from(x) + 0.5 - 75.0))
+                .collect(),
+        ),
+        (
+            "top",
+            (18..42)
+                .map(|y| (52, y, 30.0 - (f64::from(y) + 0.5)))
+                .collect(),
+        ),
+        (
+            "bottom",
+            (54..79)
+                .map(|y| (52, y, f64::from(y) + 0.5 - 66.0))
+                .collect(),
+        ),
+    ] {
+        for (x, y, outside) in line {
+            let shade = alpha * 0.5 * libm::erfc(outside / (blur * core::f64::consts::SQRT_2));
+            let got = frame[(y * WIDTH + x) as usize];
+            for (channel, (&got, background)) in got.iter().zip([30.0, 40.0, 70.0]).enumerate() {
+                let expected = background * (1.0 - shade);
+                let gap = (f64::from(got) - expected).abs();
+                assert!(
+                    gap < 3.0,
+                    "{name} ({x}, {y}) channel {channel}: {got} against {expected:.1}"
+                );
+            }
+        }
+    }
 }
 
 #[test]
@@ -225,10 +309,15 @@ fn shadows_can_be_left_out() {
 
 fn checker() -> Image {
     // 4x4: opaque colours with a translucent diagonal.
+    checker_with(128)
+}
+
+/// The `checker`, with `diagonal` for the alpha of the texels on the diagonal.
+fn checker_with(diagonal: u8) -> Image {
     let mut rgba = Vec::new();
     for y in 0..4u8 {
         for x in 0..4u8 {
-            let alpha = if x == y { 128 } else { 255 };
+            let alpha = if x == y { diagonal } else { 255 };
             rgba.extend([x * 80, y * 80, 255 - x * 40 - y * 40, alpha]);
         }
     }
@@ -237,50 +326,91 @@ fn checker() -> Image {
 
 #[test]
 fn images_agree_at_their_own_size_and_scaled() {
-    let image = checker();
     let whole = rect(0.0, 0.0, 4.0, 4.0);
-    let draw = |at: Rect, source: Rect, tint, radius| Primitive::Image {
+    let draw = |image: &Image, at: Rect, source: Rect, tint, radius| Primitive::Image {
         rect: at,
         image: image.clone(),
         source,
         tint,
         radius,
     };
+    let (translucent, opaque) = (checker(), checker_with(255));
+    // At its own size: the same texels, and a translucent one blended in sRGB
+    // values here and in light there.
     agree(
-        "images",
+        "images_own",
+        vec![draw(
+            &translucent,
+            rect(4.0, 4.0, 4.0, 4.0),
+            whole,
+            None,
+            0.0,
+        )],
+        RenderOptions::default(),
+        44,
+    );
+    // Scaled up, with a part of it, and mirrored. The filters of the two
+    // renderers sample a little apart; `a_scaled_image_is_sampled_...` holds this
+    // one to what a bilinear filter gives.
+    agree(
+        "images_scaled",
         vec![
-            // At its own size: the same texels, a translucent one blended.
-            draw(rect(4.0, 4.0, 4.0, 4.0), whole, None, 0.0),
-            // Scaled up, with a part of it, and mirrored.
-            draw(rect(16.0, 4.0, 32.0, 32.0), whole, None, 0.0),
+            draw(&opaque, rect(16.0, 4.0, 32.0, 32.0), whole, None, 0.0),
             draw(
+                &opaque,
                 rect(56.0, 4.0, 32.0, 16.0),
                 rect(1.0, 1.0, 2.0, 1.0),
                 None,
                 0.0,
             ),
             draw(
+                &opaque,
                 rect(96.0, 4.0, 24.0, 24.0),
                 rect(4.0, 0.0, -4.0, 4.0),
                 None,
                 0.0,
             ),
-            // Tinted, rounded.
-            draw(
-                rect(16.0, 48.0, 32.0, 32.0),
-                whole,
-                Some(Color(250, 200, 60, 255)),
-                8.0,
-            ),
         ],
         RenderOptions::default(),
-        // Linear light against sRGB on a translucent texel, and a bilinear
-        // mix of strongly different texels, are the largest gaps.
-        64,
+        20,
+    );
+    // Tinted: the tint replaces the colours and keeps the alpha, which is blended
+    // in light there. A translucent texel is where that shows.
+    let tint = Some(Color(250, 200, 60, 255));
+    agree(
+        "images_tinted",
+        vec![draw(
+            &translucent,
+            rect(16.0, 48.0, 32.0, 32.0),
+            whole,
+            tint,
+            0.0,
+        )],
+        RenderOptions::default(),
+        48,
+    );
+    // Rounded: the corners blend over the background.
+    agree(
+        "images_rounded",
+        vec![draw(
+            &opaque,
+            rect(16.0, 48.0, 32.0, 32.0),
+            whole,
+            tint,
+            8.0,
+        )],
+        RenderOptions::default(),
+        62,
     );
     // At its own size and square, the pixels are the image's.
     let ours = embedded(
-        &scene(vec![draw(rect(4.0, 4.0, 4.0, 4.0), whole, None, 0.0)]),
+        &scene(vec![draw(
+            &translucent,
+            rect(4.0, 4.0, 4.0, 4.0),
+            whole,
+            None,
+            0.0,
+        )]),
         RenderOptions::default(),
     );
     assert_eq!(
@@ -288,6 +418,109 @@ fn images_agree_at_their_own_size_and_scaled() {
         [160, 80, 135],
         "opaque texel (2, 1)"
     );
+    // A tint takes the place of the colours.
+    let tinted = embedded(
+        &scene(vec![draw(
+            &opaque,
+            rect(4.0, 4.0, 4.0, 4.0),
+            whole,
+            tint,
+            0.0,
+        )]),
+        RenderOptions::default(),
+    );
+    assert_eq!(
+        tinted[(5 * WIDTH + 6) as usize],
+        [250, 200, 60],
+        "tinted texel (2, 1)"
+    );
+}
+
+/// The `checker`'s texel colour with its alpha left out: at `(x, y)`, clamped to the picture.
+fn texel(x: i32, y: i32) -> [f64; 3] {
+    let (x, y) = (f64::from(x.clamp(0, 3)), f64::from(y.clamp(0, 3)));
+    [x * 80.0, y * 80.0, 255.0 - x * 40.0 - y * 40.0]
+}
+
+/// Bilinear sampling of `texel`, as it should read the part `source` of the
+/// image at the centre of pixel `(px, py)` of `at`: between the four texels
+/// around the point, and never from outside `source`.
+fn bilinear(at: Rect, source: Rect, (px, py): (u32, u32)) -> [f64; 3] {
+    let point = |pixel: u32, from: f32, to: f32, start: f32, length: f32| {
+        f64::from(start)
+            + (f64::from(pixel) + 0.5 - f64::from(from)) / f64::from(to) * f64::from(length)
+    };
+    let u = point(px, at.x, at.width, source.x, source.width) - 0.5;
+    let v = point(py, at.y, at.height, source.y, source.height) - 0.5;
+    let span = |start: f32, length: f32| {
+        (
+            start.min(start + length).floor() as i32,
+            start.max(start + length).ceil() as i32 - 1,
+        )
+    };
+    let (x_span, y_span) = (span(source.x, source.width), span(source.y, source.height));
+    let (left, top) = (u.floor() as i32, v.floor() as i32);
+    let (across, down) = (u - f64::from(left), v - f64::from(top));
+    let mut mixed = [0.0; 3];
+    for (dx, dy, weight) in [
+        (0, 0, (1.0 - across) * (1.0 - down)),
+        (1, 0, across * (1.0 - down)),
+        (0, 1, (1.0 - across) * down),
+        (1, 1, across * down),
+    ] {
+        let from = texel(
+            (left + dx).clamp(x_span.0, x_span.1),
+            (top + dy).clamp(y_span.0, y_span.1),
+        );
+        for channel in 0..3 {
+            mixed[channel] += weight * from[channel];
+        }
+    }
+    mixed
+}
+
+#[test]
+fn a_scaled_image_is_sampled_between_texel_centres_inside_its_source() {
+    // Opaque, so that nothing but the sampling decides the colour.
+    let image = checker_with(255);
+    for (name, at, source) in [
+        (
+            "whole",
+            rect(16.0, 4.0, 32.0, 32.0),
+            rect(0.0, 0.0, 4.0, 4.0),
+        ),
+        (
+            "a part",
+            rect(56.0, 4.0, 32.0, 16.0),
+            rect(1.0, 1.0, 2.0, 1.0),
+        ),
+        (
+            "mirrored",
+            rect(96.0, 4.0, 24.0, 24.0),
+            rect(4.0, 0.0, -4.0, 4.0),
+        ),
+    ] {
+        let primitive = Primitive::Image {
+            rect: at,
+            image: image.clone(),
+            source,
+            tint: None,
+            radius: 0.0,
+        };
+        let frame = embedded(&scene(vec![primitive]), RenderOptions::default());
+        for py in at.y as u32..(at.y + at.height) as u32 {
+            for px in at.x as u32..(at.x + at.width) as u32 {
+                let expected = bilinear(at, source, (px, py));
+                let got = frame[(py * WIDTH + px) as usize];
+                for channel in 0..3 {
+                    assert!(
+                        (f64::from(got[channel]) - expected[channel]).abs() < 2.0,
+                        "{name} ({px}, {py}): {got:?} against {expected:?}"
+                    );
+                }
+            }
+        }
+    }
 }
 
 #[test]
@@ -366,8 +599,8 @@ fn clips_nest_and_cut_to_whole_pixels() {
     agree(
         "clips",
         vec![
-            Primitive::PushClip(rect(10.0, 10.0, 80.0, 60.0)),
-            Primitive::PushClip(rect(30.0, 5.0, 100.0, 40.0)),
+            Primitive::PushClip(rect(10.4, 10.0, 80.0, 60.0)),
+            Primitive::PushClip(rect(30.0, 5.5, 100.0, 40.0)),
             quad(rect(0.0, 0.0, 128.0, 96.0), Color(200, 100, 50, 255), 0.0),
             Primitive::PopClip,
             quad(rect(12.0, 50.0, 20.0, 40.0), Color(50, 100, 200, 255), 0.0),
@@ -433,10 +666,10 @@ fn paths_fill_and_stroke_like_the_cpu_renderer() {
         vec![
             Primitive::Path {
                 path: star(),
-                fill: Some(Color(240, 200, 60, 255).into()),
+                fill: Some(Color(70, 100, 140, 255).into()),
                 stroke: Some(Stroke {
                     width: 3.0,
-                    color: Color(200, 60, 60, 255),
+                    color: Color(100, 80, 120, 255),
                     ..Stroke::default()
                 }),
             },
@@ -445,7 +678,7 @@ fn paths_fill_and_stroke_like_the_cpu_renderer() {
                 fill: None,
                 stroke: Some(Stroke {
                     width: 4.0,
-                    color: Color(100, 230, 120, 255),
+                    color: Color(50, 80, 90, 255),
                     ..Stroke::default()
                 }),
             },
@@ -454,15 +687,53 @@ fn paths_fill_and_stroke_like_the_cpu_renderer() {
                 fill: None,
                 stroke: Some(Stroke {
                     width: 2.0,
-                    color: Color(230, 230, 250, 255),
+                    color: Color(80, 80, 110, 255),
                     ..Stroke::default()
                 }),
             },
         ],
-        // Edges only, and thin lines are all edge.
+        // Edges only, and thin lines are all edge. The colours are close to the
+        // background and to each other: where an edge blends, sRGB values here
+        // and light there are far apart for strong colours, and near for these.
         RenderOptions::default(),
-        90,
+        18,
     );
+}
+
+#[test]
+fn the_fill_rule_decides_whether_an_inner_square_is_a_hole() {
+    // Two squares wound the same way: the inner one is a hole only by even-odd.
+    let mut nested = Path::new();
+    for (at, size) in [(8.0, 48.0), (20.0, 24.0)] {
+        nested
+            .move_to(point(at, at))
+            .line_to(point(at + size, at))
+            .line_to(point(at + size, at + size))
+            .line_to(point(at, at + size))
+            .close();
+    }
+    let paint = |rule| Primitive::Path {
+        path: nested.clone(),
+        fill: Some(Fill {
+            rule,
+            ..Color(240, 200, 60, 255).into()
+        }),
+        stroke: None,
+    };
+    for (rule, middle) in [
+        (FillRule::NonZero, [240, 200, 60]),
+        (FillRule::EvenOdd, [30, 40, 70]),
+    ] {
+        // Whole pixels only, so the two renderers are identical.
+        agree("fill_rule", vec![paint(rule)], RenderOptions::default(), 0);
+        let frame = embedded(&scene(vec![paint(rule)]), RenderOptions::default());
+        assert_eq!(frame[(30 * WIDTH + 30) as usize], middle, "{rule:?}");
+        assert_eq!(
+            frame[(12 * WIDTH + 12) as usize],
+            [240, 200, 60],
+            "{rule:?}"
+        );
+    }
 }
 
 #[test]

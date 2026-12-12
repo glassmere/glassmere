@@ -177,9 +177,16 @@ fn child_assert_snapshot() {
     assert_snapshot(PathBuf::from(dir).join("nested"), "sample", "new\n");
 }
 
+/// Whether the environment of this run would make `assert_snapshot` rewrite.
+fn updating_snapshots() -> bool {
+    std::env::var_os("UPDATE_SNAPSHOTS").is_some_and(|value| {
+        !(value.is_empty() || value == "0" || value.eq_ignore_ascii_case("false"))
+    })
+}
+
 #[test]
-fn update_snapshots_with_any_value_rewrites() {
-    if std::env::var_os("UPDATE_SNAPSHOTS").is_some() {
+fn update_snapshots_with_a_true_value_rewrites_and_a_false_one_does_not() {
+    if updating_snapshots() {
         return;
     }
     let scratch = TempDir::new("update");
@@ -199,19 +206,27 @@ fn update_snapshots_with_any_value_rewrites() {
     // Without the variable: a missing file is written and the call panics.
     assert!(!run(None));
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "new\n");
-    // With it, to any value, the file is rewritten and nothing is compared.
-    for value in ["0", ""] {
+    // With a true value the file is rewritten and nothing is compared.
+    for value in ["1", "true", "yes"] {
         std::fs::write(&file, "old\n").unwrap();
         assert!(run(Some(value)), "{value:?}");
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "new\n");
     }
+    // With a false one it is as if the variable were not set: the difference
+    // fails the call and the file is left alone.
+    for value in ["0", "false", "FALSE", ""] {
+        std::fs::write(&file, "old\n").unwrap();
+        assert!(!run(Some(value)), "{value:?}");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "old\n");
+    }
+    std::fs::write(&file, "new\n").unwrap();
     // Without it, a matching file passes.
     assert!(run(None));
 }
 
 #[test]
 fn snapshot_differences_name_the_first_differing_line() {
-    if std::env::var_os("UPDATE_SNAPSHOTS").is_some() {
+    if updating_snapshots() {
         return;
     }
     let scratch = TempDir::new("diff");

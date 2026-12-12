@@ -414,7 +414,10 @@ fn assert_matches_reference(actual: &[u8], width: usize, height: usize) {
         ppm.extend(actual.chunks(4).flat_map(|p| p[..3].iter().copied()));
         std::fs::write(dir.join("reference.ppm"), ppm).unwrap();
     };
-    if std::env::var_os("UPDATE_SNAPSHOTS").is_some() {
+    let updating = std::env::var_os("UPDATE_SNAPSHOTS").is_some_and(|value| {
+        !(value.is_empty() || value == "0" || value.eq_ignore_ascii_case("false"))
+    });
+    if updating {
         write();
         return;
     }

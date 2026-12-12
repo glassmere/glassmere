@@ -167,7 +167,37 @@ fn delete_on_a_tab_sends_close_and_the_update_removes_the_panel() {
 }
 
 #[test]
-fn a_divider_drag_sends_the_new_share_of_the_split() {
+fn a_pointer_drag_of_a_divider_sends_the_share_under_the_pointer() {
+    let mut harness = harness();
+    let dividers = keyed(harness.context(), "$divider");
+    let divider = harness.center(dividers[0]);
+    let dock = harness.bounds(harness.context().root());
+    harness.event(Event::pointer_moved(divider));
+    harness.event(Event::pointer_down());
+    // The root splits the dock in a row, so the divider moves across.
+    let to = Point {
+        x: dock.x + dock.width * 0.4,
+        y: divider.y,
+    };
+    harness.event(Event::pointer_moved(to));
+    harness.event(Event::pointer_up());
+    let stats = harness.run();
+    assert!(stats.declared);
+    match last(&harness) {
+        Some(Msg::Dock(DockAction::Ratio { path, fraction, .. })) => {
+            assert!(path.is_empty());
+            assert!((fraction - 0.4).abs() < 0.02, "fraction {fraction}");
+        }
+        other => panic!("expected a ratio, got {other:?}"),
+    }
+    let DockNode::Split { fraction, .. } = harness.state().layout.root.as_ref().unwrap() else {
+        panic!("the root is a split");
+    };
+    assert!((fraction - 0.4).abs() < 0.02, "fraction {fraction}");
+}
+
+#[test]
+fn assistive_technology_sets_a_dividers_share_of_the_split() {
     let mut harness = harness();
     // The dock is declared before the split, so its divider comes first.
     // Dock root, the dock's column, then the split_msg below the dock.
@@ -214,13 +244,21 @@ fn dragging_a_tab_onto_another_group_sends_a_move() {
     harness.event(Event::pointer_up());
     let stats = harness.run();
     assert!(stats.declared);
-    assert!(matches!(
-        last(&harness),
-        Some(Msg::Dock(DockAction::Move { panel, .. })) if panel == "files"
-    ));
-    assert_ne!(
+    // Dropped on the left half of the Output tab, it goes in front of it.
+    assert!(
+        matches!(
+            last(&harness),
+            Some(Msg::Dock(DockAction::Move {
+                panel,
+                target: DockTarget::Tab { anchor, index: 0 },
+            })) if panel == "files" && anchor == "output"
+        ),
+        "{:?}",
+        last(&harness)
+    );
+    assert_eq!(
         harness.state().layout.group_of("files"),
-        Some(&["files".to_owned()][..])
+        Some(&["files".to_owned(), "output".to_owned()][..])
     );
 }
 
@@ -230,10 +268,11 @@ fn the_panel_menu_sends_its_pick_as_an_action() {
     // The first group's menu, in declaration order.
     let menu = keyed(harness.context(), "$menu")[0];
     harness.click(menu);
-    // Activation rather than a pointer click: the pick's popup item is clipped
-    // to a few pixels in this layout, which the pointer cannot reach.
     let close = harness.by_label("Close");
-    harness.action(close, Action::Activate);
+    // The item is whole, not clipped, so the pointer reaches it.
+    let item = harness.context().node(close).unwrap();
+    assert_eq!(item.clip, item.bounds);
+    harness.click(close);
     harness.run();
     assert!(matches!(
         last(&harness),

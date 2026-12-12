@@ -339,6 +339,13 @@ impl Inner {
         self.tracking.borrow_mut().push((id, Vec::new()));
     }
 
+    /// A computation that panicked: the memo stays out of date, so the next
+    /// read computes it again, and it is no longer computing.
+    fn abandon(&self, id: usize) {
+        self.tracking.borrow_mut().pop();
+        self.slots.borrow_mut()[id].computing = false;
+    }
+
     fn end(&self, id: usize) {
         let (_, inputs) = self.tracking.borrow_mut().pop().expect("a tracking frame");
         let mut slots = self.slots.borrow_mut();
@@ -360,6 +367,16 @@ impl Inner {
 
     fn version_of(&self, id: usize) -> u64 {
         self.slots.borrow()[id].version
+    }
+}
+
+/// Undoes `begin` when the computation unwinds, for a host that catches the
+/// panic and goes on.
+struct Abandon<'a>(&'a Inner, usize);
+
+impl Drop for Abandon<'_> {
+    fn drop(&mut self) {
+        self.0.abandon(self.1);
     }
 }
 
@@ -580,7 +597,9 @@ impl<T> Memo<T> {
             return;
         }
         self.store.begin(self.id);
+        let abandon = Abandon(&self.store, self.id);
         let value = (self.state.borrow_mut().compute)();
+        core::mem::forget(abandon);
         self.state.borrow_mut().value = Some(value);
         self.store.end(self.id);
     }
@@ -772,5 +791,36 @@ mod tests {
         writer.get();
         // A release build drops the write.
         assert_eq!(signal.get(), 1);
+    }
+
+    /// What a host that catches a panic leaves behind: the store has to work
+    /// as if the computation had never started.
+    #[test]
+    fn a_memo_that_panicked_while_computing_leaves_the_store_usable() {
+        use std::panic::{AssertUnwindSafe, catch_unwind};
+        let store = Store::new();
+        let signal = store.signal("count", 0u32);
+        let read = signal.clone();
+        let inner = store.memo("inner", move || {
+            let count = read.get();
+            assert!(count > 0, "nothing to count");
+            count * 2
+        });
+        let nested = inner.clone();
+        let outer = store.memo("outer", move || nested.get() + 1);
+        for memo in [&inner, &outer] {
+            let panic = catch_unwind(AssertUnwindSafe(|| memo.get())).unwrap_err();
+            assert_eq!(panic.downcast_ref::<&str>(), Some(&"nothing to count"));
+        }
+        // Not a cycle, which the computing flag left set would claim.
+        let panic = catch_unwind(AssertUnwindSafe(|| outer.get())).unwrap_err();
+        assert_eq!(panic.downcast_ref::<&str>(), Some(&"nothing to count"));
+        // Not a write inside a computation, which a frame left on the stack
+        // would claim; and it reaches what is derived from it.
+        signal.set(2);
+        assert_eq!(signal.get(), 2);
+        assert_eq!(outer.get(), 5);
+        assert!(store.graph().iter().all(|node| !node.dirty));
+        assert_eq!(store.graph()[2].inputs, [1]);
     }
 }

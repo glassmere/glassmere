@@ -173,13 +173,19 @@ fn nested_blocks_flatten_in_the_order_written_and_a_copy_does_not_inherit_them()
         "it starts from the finished parent, lines after it included"
     );
     assert!(sheet.class("k.s").is_none(), "an extending class is a copy");
-    let twice =
-        StyleSheet::parse("class card {\n  &.a { padding: 1 }\n  &.a { padding: 2 }\n}").unwrap();
-    assert_eq!(twice.class("card.a").unwrap().padding, 2.0);
+    // A second block of the name replaces the first; it does not add to it.
+    let twice = StyleSheet::parse(
+        "class card {\n  &.a { padding: 1\n background: #123456 }\n  &.a { padding: 2 }\n}",
+    )
+    .unwrap();
+    let a = twice.class("card.a").unwrap();
+    assert_eq!((a.padding, a.background), (2.0, None));
 }
 
 /// The names the parser's property groups match on: the quoted names at the
-/// start of an arm of `apply_size` to `apply_text_layout`.
+/// start of an arm of `apply_size` to `apply_text_layout`. It stops the test
+/// when it cannot be sure of having read them all: a group outside that range,
+/// or an arm that it does not understand.
 fn parser_keys() -> Vec<String> {
     let source = include_str!("../src/stylesheet.rs");
     let from = source.find("fn apply_size").expect("apply_size");
@@ -187,6 +193,13 @@ fn parser_keys() -> Vec<String> {
         .find("fn apply_text_layout")
         .expect("apply_text_layout");
     let to = to + source[to..].find("\n}").expect("end of apply_text_layout");
+    for (at, _) in source.match_indices("key: &str, value: &str) -> Result<bool, String>") {
+        assert!(
+            (from..to).contains(&at),
+            "a property group at byte {at} of stylesheet.rs is not between `apply_size` and \
+             `apply_text_layout`, where this test reads the names"
+        );
+    }
     let mut keys = Vec::new();
     for line in source[from..to].lines() {
         let Some(arm) = line.strip_prefix("        ") else {
@@ -201,6 +214,11 @@ fn parser_keys() -> Vec<String> {
                 .is_some_and(|name| !name.is_empty() && !name.contains('"'))
         }) {
             keys.extend(parts.iter().map(|part| part.trim_matches('"').to_owned()));
+        } else {
+            assert!(
+                !arm.starts_with('"'),
+                "an arm of a property group is not understood by this test: {line}"
+            );
         }
     }
     keys.sort();
@@ -219,7 +237,7 @@ fn the_public_stylesheet_reference_lists_every_property_the_parser_accepts() {
         .expect("StyleSheet");
     let reference = &source[from..from + to];
     let keys = parser_keys();
-    assert!(keys.len() > 80, "the scan found only {} names", keys.len());
+    assert!(keys.len() >= 85, "the scan found only {} names", keys.len());
     for key in &keys {
         assert!(Style::is_property(key), "`{key}` is not a property");
         // `enter-` and `exit-` are written once, as a prefix.

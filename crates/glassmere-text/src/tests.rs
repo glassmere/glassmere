@@ -265,6 +265,38 @@ fn generic_serif_resolves_to_an_installed_face_instead_of_sans_fallback() {
             .flat_map(|run| run.glyphs)
             .all(|glyph| glyph.font_id == expected)
     );
+    // And it is a face of its own, not the one the sans-serif block gets.
+    let sans = system.fonts.db().query(&cosmic_text::fontdb::Query {
+        families: &[Family::SansSerif],
+        ..Default::default()
+    });
+    if let Some(sans) = sans {
+        assert_ne!(expected, sans, "serif and sans-serif are one face");
+    }
+}
+
+#[test]
+fn the_first_grapheme_boundary_at_or_after_an_offset() {
+    // "e" and an acute accent on it (3 bytes), "x", a flag (two 4 byte regional
+    // indicators), then a CRLF.
+    let text = "e\u{301}x\u{1F1F8}\u{1F1F0}\r\n";
+    assert_eq!(text.len(), 3 + 1 + 8 + 2);
+    for (at, boundary) in [
+        (0, 0),
+        // Inside a cluster: the end of it.
+        (1, 3),
+        (3, 3),
+        (4, 4),
+        // Between the two halves of a flag.
+        (8, 12),
+        (12, 12),
+        // Between CR and LF.
+        (13, 14),
+        (14, 14),
+    ] {
+        assert_eq!(grapheme_boundary_from(text, at), boundary, "from {at}");
+    }
+    assert_eq!(grapheme_boundary_from("", 0), 0);
 }
 
 fn cases() -> Vec<(&'static str, TextStyle, Option<f32>)> {
@@ -659,25 +691,27 @@ fn the_ensure_path_shapes_the_spans_like_the_measure_path() {
 }
 
 #[test]
-fn measuring_agrees_with_the_buffer_of_the_ensure() {
+fn measuring_agrees_with_the_geometry_of_the_same_block() {
     let paragraph = "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda";
     let style = TextStyle {
         wrap: TextWrap::Word,
         ..TextStyle::default()
     };
+    let mut line_counts = Vec::new();
     for width in [Some(120.0), Some(360.0), None] {
-        let mut system = TextSystem::default();
+        let mut system = bundled();
         let measured = system.measure_styled(paragraph, &style, width);
-        let key = system.ensure_styled(paragraph, &style, width);
-        let buffer = &system.buffers[&key];
-        let mut expected = Size::new(0.0, buffer.metrics().line_height);
-        for run in buffer.layout_runs() {
-            expected.width = expected.width.max(run.line_w);
-            expected.height = expected.height.max(run.line_top + run.line_height);
-        }
-        assert_eq!(measured, expected);
-        assert_eq!(system.geometry(paragraph, &style, width).size, expected);
+        let geometry = system.geometry(paragraph, &style, width);
+        assert_eq!(measured, geometry.size, "{width:?}");
+        // The height is the lines it laid out, one under the other, and the
+        // width what fits in the one it was given.
+        let last = geometry.lines.last().unwrap();
+        assert_eq!(measured.height, last.y + last.height);
+        assert!(measured.width <= width.unwrap_or(f32::MAX), "{measured:?}");
+        line_counts.push(geometry.lines.len());
     }
+    assert!(line_counts[0] > line_counts[1] && line_counts[1] >= line_counts[2]);
+    assert_eq!(line_counts[2], 1);
 }
 
 #[test]
@@ -851,6 +885,13 @@ fn keys_that_differ_in_one_field_are_all_distinct() {
         with(|s| s.rtl = true),
         with(|s| s.base = Some(false)),
         with(|s| s.base = Some(true)),
+        with(|s| s.align = glassmere_scene::TextAlign::Center),
+        with(|s| s.align = glassmere_scene::TextAlign::End),
+        with(|s| s.align = glassmere_scene::TextAlign::Justify),
+        with(|s| s.letter_spacing = 1.0),
+        with(|s| s.letter_spacing = 2.0),
+        with(|s| s.line_height = 1.0),
+        with(|s| s.line_height = 2.0),
         rich(&[TextSpan::new("ab")]),
         rich(&[TextSpan::new("a"), TextSpan::new("b")]),
         rich(&[TextSpan::new("ab"), TextSpan::new("")]),
@@ -972,16 +1013,24 @@ fn a_key_feeds_a_hasher_one_word() {
 #[test]
 fn a_key_prints_the_way_its_fields_print() {
     let style = TextStyle::default();
+    // The sizes and widths are printed as the bits of the float, which is no
+    // part of what is pinned here: the shape of the output is.
+    let norm = |printed: String| {
+        printed
+            .replace(&16f32.to_bits().to_string(), "SIZE")
+            .replace(&style.resolved_line_height().to_bits().to_string(), "LINE")
+            .replace(&50f32.to_bits().to_string(), "WIDTH")
+    };
     let plain = plain_key("hi", &style, None);
     assert_eq!(
-        format!("{plain:?}"),
-        "TextKey { text: \"hi\", size: 1098907648, family: SansSerif, weight: 400, \
-             italic: false, wrap: None, rtl: false, align: Start, line_height: 1068708659, letter_spacing: 0, base: None, width: None, spans: [] }"
+        norm(format!("{plain:?}")),
+        "TextKey { text: \"hi\", size: SIZE, family: SansSerif, weight: 400, \
+             italic: false, wrap: None, rtl: false, align: Start, line_height: LINE, letter_spacing: 0, base: None, width: None, spans: [] }"
     );
     assert_eq!(
-        format!("{plain:#?}"),
-        "TextKey {\n    text: \"hi\",\n    size: 1098907648,\n    family: SansSerif,\n    \
-             weight: 400,\n    italic: false,\n    wrap: None,\n    rtl: false,\n    align: Start,\n    line_height: 1068708659,\n    letter_spacing: 0,\n    \
+        norm(format!("{plain:#?}")),
+        "TextKey {\n    text: \"hi\",\n    size: SIZE,\n    family: SansSerif,\n    \
+             weight: 400,\n    italic: false,\n    wrap: None,\n    rtl: false,\n    align: Start,\n    line_height: LINE,\n    letter_spacing: 0,\n    \
              base: None,\n    width: None,\n    spans: [],\n}"
     );
     let spans = [
@@ -1000,18 +1049,18 @@ fn a_key_prints_the_way_its_fields_print() {
     };
     let rich = TextSystem::key("ab", &spans, &style, Some(50.0)).0;
     assert_eq!(
-        format!("{rich:?}"),
-        "TextKey { text: \"ab\", size: 1098907648, family: Named(\"q\"), weight: 400, \
-             italic: false, wrap: Word, rtl: false, align: Start, line_height: 1068708659, letter_spacing: 0, base: Some(true), width: Some(1112014848), \
+        norm(format!("{rich:?}")),
+        "TextKey { text: \"ab\", size: SIZE, family: Named(\"q\"), weight: 400, \
+             italic: false, wrap: Word, rtl: false, align: Start, line_height: LINE, letter_spacing: 0, base: Some(true), width: Some(WIDTH), \
              spans: [(1, None, None, None, None), \
              (1, Some([1, 2, 3, 4]), Some(700), Some(true), Some(Named(\"z\")))] }"
     );
     assert_eq!(
-        format!("{rich:#?}"),
-        "TextKey {\n    text: \"ab\",\n    size: 1098907648,\n    family: Named(\n        \
+        norm(format!("{rich:#?}")),
+        "TextKey {\n    text: \"ab\",\n    size: SIZE,\n    family: Named(\n        \
              \"q\",\n    ),\n    weight: 400,\n    italic: false,\n    wrap: Word,\n    \
-             rtl: false,\n    align: Start,\n    line_height: 1068708659,\n    letter_spacing: 0,\n    base: Some(\n        true,\n    ),\n    width: Some(\n        \
-             1112014848,\n    ),\n    spans: [\n        (\n            1,\n            None,\n            \
+             rtl: false,\n    align: Start,\n    line_height: LINE,\n    letter_spacing: 0,\n    base: Some(\n        true,\n    ),\n    width: Some(\n        \
+             WIDTH,\n    ),\n    spans: [\n        (\n            1,\n            None,\n            \
              None,\n            None,\n            None,\n        ),\n        (\n            1,\n            \
              Some(\n                [\n                    1,\n                    2,\n                    \
              3,\n                    4,\n                ],\n            ),\n            \

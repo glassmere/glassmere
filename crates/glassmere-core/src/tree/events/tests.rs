@@ -1075,6 +1075,11 @@ fn hit_test_without_a_frame_or_a_window_or_children_finds_nothing() {
     let mut context = Context::new();
     for position in grid() {
         assert_eq!(context.hit_test(position), reference(&context, position));
+        assert_eq!(
+            context.hit_test(position),
+            None,
+            "before a frame, at {position:?}"
+        );
     }
     for size in [
         Size::new(0.0, 0.0),
@@ -1087,9 +1092,23 @@ fn hit_test_without_a_frame_or_a_window_or_children_finds_nothing() {
             });
         });
         agrees(&context, &[]);
+        for position in probes(&context) {
+            assert_eq!(
+                context.hit_test(position),
+                None,
+                "{size:?}, at {position:?}"
+            );
+        }
     }
     context.run(WINDOW, &mut MonospaceMeasurer, |_| ());
     agrees(&context, &[]);
+    for position in probes(&context) {
+        assert_eq!(
+            context.hit_test(position),
+            None,
+            "no children, at {position:?}"
+        );
+    }
     assert!(context.can_prune_at());
 }
 
@@ -1216,4 +1235,41 @@ fn the_editor_counters_follow_the_nodes_that_come_and_go() {
         assert_eq!(counts, expected);
         assert_eq!(counts, recounted(&context));
     }
+}
+
+#[test]
+fn what_reached_an_area_waits_for_the_next_declaration_only_while_the_area_is_there() {
+    let area = |ui: &mut Ui<'_>, key: &'static str| {
+        ui.keyed(key, |ui| {
+            ui.event_area(
+                sized(100.0, 40.0),
+                crate::AreaBuilder::new(crate::EventArea::pointer()),
+                |_| (),
+            );
+        });
+    };
+    let waiting = |context: &Context| {
+        let mut ids: Vec<u64> = context
+            .dispatch
+            .pending_area_events
+            .borrow()
+            .keys()
+            .map(|id| id.0)
+            .collect();
+        ids.sort_unstable();
+        ids
+    };
+    let mut context = Context::new();
+    context.run(WINDOW, &mut MonospaceMeasurer, |ui| {
+        area(ui, "gone");
+        area(ui, "kept");
+    });
+    let [gone, kept] = ["gone", "kept"].map(|key| context.find(&[key]).unwrap().0);
+    for key in ["gone", "kept"] {
+        context.event(Event::pointer_moved(center(&context, &[key])));
+    }
+    assert_eq!(waiting(&context), [gone, kept]);
+    // What reached an area that is gone has nobody to be answered by.
+    context.run(WINDOW, &mut MonospaceMeasurer, |ui| area(ui, "kept"));
+    assert_eq!(waiting(&context), [kept]);
 }

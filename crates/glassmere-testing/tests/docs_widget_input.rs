@@ -83,18 +83,18 @@ fn the_size_is_zero_the_frame_the_widget_appears_and_what_it_was_laid_out_at_aft
 
 #[test]
 fn a_pressed_role_is_hovered_pressed_and_focused_by_the_pointer() {
-    let mut ui = probe(Role::Button, false, false);
+    let mut ui = probe(Role::Button, true, false);
     let node = ui.by_label("Probe");
     assert!(!last(&ui).hovered && !last(&ui).pressed && !last(&ui).focused);
     ui.event(Event::pointer_moved(ui.center(node)));
     ui.run();
-    assert!(last(&ui).hovered && !last(&ui).pressed);
+    assert!(last(&ui).hovered && !last(&ui).pressed && !last(&ui).focused);
     ui.event(Event::pointer_down());
     ui.run();
-    assert!(last(&ui).hovered && last(&ui).pressed);
+    assert!(last(&ui).hovered && last(&ui).pressed && last(&ui).focused);
     ui.event(Event::pointer_up());
     ui.run();
-    assert!(!last(&ui).pressed);
+    assert!(!last(&ui).pressed && last(&ui).focused);
 }
 
 #[test]

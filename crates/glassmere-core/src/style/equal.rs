@@ -247,6 +247,66 @@ mod tests {
     }
 
     #[test]
+    fn a_different_value_in_a_field_that_is_set_on_both_is_seen() {
+        let base = Style::default();
+        let pairs: [(&str, Setter<'_>, Setter<'_>); 9] = [
+            (
+                "direction",
+                Box::new(|s| s.direction = Some(Direction::Ltr)),
+                Box::new(|s| s.direction = Some(Direction::Rtl)),
+            ),
+            (
+                "base_direction",
+                Box::new(|s| s.base_direction = Some(Direction::Ltr)),
+                Box::new(|s| s.base_direction = Some(Direction::Rtl)),
+            ),
+            (
+                "text_align",
+                Box::new(|s| s.text_align = Some(TextAlign::Start)),
+                Box::new(|s| s.text_align = Some(TextAlign::Center)),
+            ),
+            (
+                "align_self",
+                Box::new(|s| s.align_self = Some(Align::Start)),
+                Box::new(|s| s.align_self = Some(Align::Center)),
+            ),
+            (
+                "justify_self",
+                Box::new(|s| s.justify_self = Some(Align::Start)),
+                Box::new(|s| s.justify_self = Some(Align::Center)),
+            ),
+            (
+                "align_content",
+                Box::new(|s| s.align_content = Some(Justify::Start)),
+                Box::new(|s| s.align_content = Some(Justify::Center)),
+            ),
+            (
+                "cursor",
+                Box::new(|s| s.cursor = Some(Cursor::Default)),
+                Box::new(|s| s.cursor = Some(Cursor::Pointer)),
+            ),
+            (
+                "italic",
+                Box::new(|s| s.italic = Some(false)),
+                Box::new(|s| s.italic = Some(true)),
+            ),
+            (
+                "foreground",
+                Box::new(|s| s.foreground = Some(Color::WHITE)),
+                Box::new(|s| s.foreground = Some(Color(0, 0, 0, 255))),
+            ),
+        ];
+        for (field, first, second) in &pairs {
+            let (mut a, mut b) = (base.clone(), base.clone());
+            first(&mut a);
+            second(&mut b);
+            assert!(a != b, "{field} is left as it was");
+            assert!(!a.same_as(&b), "{field}: one value, then another");
+            assert!(!b.same_as(&a), "{field}: the other way");
+        }
+    }
+
+    #[test]
     fn a_change_to_any_part_of_the_margin_and_the_transform_is_seen() {
         let base = Style::default();
         let zero = Edges::ZERO;
