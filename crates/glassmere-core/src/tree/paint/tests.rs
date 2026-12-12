@@ -417,6 +417,7 @@ impl Twins {
                 scroll_bits(other.scroll),
                 "scroll of {node}"
             );
+            assert_eq!(one.hidden, other.hidden, "hidden of {node}");
             assert_eq!(
                 one.paint_cache.is_some(),
                 other.paint_cache.is_some(),
@@ -452,6 +453,7 @@ impl Twins {
         );
         assert_eq!(walked.pointer.hovered, reference.pointer.hovered);
         assert_eq!(walked.pending, reference.pending);
+        assert_eq!(walked.paint.has_unclipped, reference.paint.has_unclipped);
         assert_eq!(walked.paint.geometry_dirty, reference.paint.geometry_dirty);
         assert_eq!(walked.paint.clips_valid, reference.paint.clips_valid);
         let regions = |context: &Context| {
@@ -477,6 +479,9 @@ struct Page {
     popover: bool,
     /// Whether the boxes are closer together.
     tight: bool,
+    /// Whether the unclipped column with a button inside is hidden, and so is
+    /// the button.
+    hidden: bool,
 }
 
 /// A model of rows labelled by their index.
@@ -538,6 +543,18 @@ fn view(ui: &mut Ui<'_>, page: &Page) {
                         );
                     });
                 }
+            },
+        );
+    });
+    ui.keyed("veil", |ui| {
+        ui.column(
+            Style {
+                hidden: page.hidden,
+                unclipped: true,
+                ..Style::default()
+            },
+            |ui| {
+                ui.keyed("inside", |ui| ui.button("Inside"));
             },
         );
     });
@@ -644,6 +661,7 @@ fn gallery(direction: Direction) {
         selected: 0,
         popover: false,
         tight: false,
+        hidden: false,
     };
     twins.frame(BIG, &page);
 
@@ -678,6 +696,12 @@ fn gallery(direction: Direction) {
     }
 
     gallery_overlays(&mut twins, &mut page);
+
+    // A column that is hidden, with what is in it, and shown again.
+    for hidden in [true, false] {
+        page.hidden = hidden;
+        twins.frame(BIG, &page);
+    }
 
     // Content that shrinks, so that offsets are clamped, and grows again.
     twins.pointer_at(&["outer"]);

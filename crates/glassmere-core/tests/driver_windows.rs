@@ -1,7 +1,7 @@
 //! Where an effect goes when an app has several windows, and what queues.
 use glassmere_core::{
     App, AppDriver, Button, Clip, Context, Effects, Event, FileRequest, MonospaceMeasurer, Pacing,
-    Toast, Ui, WindowCommand, WindowId,
+    Style, Toast, Ui, WindowCommand, WindowId,
 };
 use glassmere_scene::{Point, Size};
 use std::path::PathBuf;
@@ -9,17 +9,23 @@ use std::path::PathBuf;
 const ROOT: Size = Size::new(400.0, 300.0);
 const MAIN: WindowId = WindowId::MAIN;
 const SECOND: WindowId = WindowId(1);
+/// A window that is never opened, or that closed.
+const GONE: WindowId = WindowId(9);
 
 #[derive(Clone)]
 enum Win {
     /// The button of a window: a toast, a window command and a focus request.
     Go,
+    /// A focus request from a button that cannot take focus itself.
+    Ask,
     /// A toast raised by a message that came from nowhere in particular.
     Plain,
     /// A toast aimed at a window.
     Aim(WindowId),
     /// A command aimed at a window.
     Command(WindowId),
+    /// A paste, a file dialog, a focus request and a close, all aimed at a window.
+    AimEverything(WindowId),
     TwoPastes,
     TwoDialogs,
     Pasted(&'static str),
@@ -44,6 +50,7 @@ impl App for Wins {
                 effects.window_command(WindowCommand::Minimize);
                 effects.request_focus("go");
             }
+            Win::Ask => effects.request_focus("go"),
             Win::Plain => effects.toast(Toast::new("plain")),
             Win::Aim(window) => {
                 effects.in_window(window).toast(Toast::new("aimed"));
@@ -52,6 +59,13 @@ impl App for Wins {
                 effects
                     .in_window(window)
                     .window_command(WindowCommand::Close);
+            }
+            Win::AimEverything(window) => {
+                let aimed = effects.in_window(window);
+                aimed.paste(|_| Win::Pasted("pasted"));
+                aimed.choose_files(FileRequest::default(), |_| Win::Chosen("chosen"));
+                aimed.request_focus("go");
+                aimed.window_command(WindowCommand::Close);
             }
             Win::TwoPastes => {
                 effects.paste(|_| Win::Pasted("first"));
@@ -80,6 +94,17 @@ impl App for Wins {
 
     fn view(&self, ui: &mut Ui<'_, Win>) {
         ui.keyed("go", |ui| ui.button(Button::new("go").on_click(Win::Go)));
+        // Taking focus away from what it clicked, it cannot be what focuses "go".
+        ui.keyed("ask", |ui| {
+            ui.button(
+                Button::new("ask")
+                    .style(Style {
+                        focusable: false,
+                        ..Style::button()
+                    })
+                    .on_click(Win::Ask),
+            )
+        });
     }
 }
 
@@ -131,9 +156,9 @@ impl Rig {
         );
     }
 
-    fn click_go(&mut self, window: WindowId) {
+    fn click(&mut self, window: WindowId, key: &str) {
         let context = self.context(window);
-        let bounds = context.node(context.find(&["go"]).unwrap()).unwrap().bounds;
+        let bounds = context.node(context.find(&[key]).unwrap()).unwrap().bounds;
         context.event(Event::pointer_moved(Point {
             x: bounds.x + bounds.width / 2.0,
             y: bounds.y + bounds.height / 2.0,
@@ -153,7 +178,7 @@ impl Rig {
 #[test]
 fn an_effect_goes_to_the_window_whose_input_sent_the_message() {
     let mut rig = Rig::new();
-    rig.click_go(SECOND);
+    rig.click(SECOND, "go");
     rig.frame(SECOND);
     assert_eq!(rig.toasts(SECOND), ["from input"]);
     assert!(rig.toasts(MAIN).is_empty());
@@ -181,11 +206,13 @@ fn an_effect_of_a_sent_message_goes_to_the_main_window_whoever_redraws_first() {
 #[test]
 fn a_focus_request_reaches_only_the_window_that_asked() {
     let mut rig = Rig::new();
-    rig.click_go(SECOND);
+    rig.click(SECOND, "ask");
+    assert_eq!(rig.context(SECOND).focused(), None);
     rig.frame(SECOND);
     let go = rig.context(SECOND).find(&["go"]);
     assert!(go.is_some());
     assert_eq!(rig.context(SECOND).focused(), go);
+    // The main window has a "go" of its own, which it did not ask to focus.
     rig.frame(MAIN);
     assert_eq!(rig.context(MAIN).focused(), None);
 }
@@ -243,6 +270,32 @@ fn what_is_aimed_at_a_window_that_closed_is_dropped() {
     assert_eq!(rig.driver.awaiting(), [WindowId(9)]);
     rig.driver.window_closed(&mut rig.app, WindowId(9));
     assert!(rig.driver.awaiting().is_empty());
+}
+
+#[test]
+fn nothing_aimed_at_a_window_that_closed_is_kept_to_ask_for_it_or_to_answer_it() {
+    let mut rig = Rig::new();
+    rig.driver.send(Win::AimEverything(GONE));
+    rig.frame(MAIN);
+    assert_eq!(rig.driver.awaiting(), [GONE]);
+    rig.driver.window_closed(&mut rig.app, GONE);
+    assert!(rig.driver.awaiting().is_empty());
+    // Its close was the app's own, once, and it went with the window: the
+    // next one from outside is asked.
+    rig.app.keep = true;
+    assert!(!rig.driver.close_requested(&mut rig.app, GONE));
+    assert_eq!(rig.app.asked, [Some(GONE)]);
+    // A window that comes by the same name hears none of the answers the
+    // closed one was waiting for.
+    rig.windows.push((GONE, Context::new(), Pacing::default()));
+    rig.context(GONE).set_clip(Clip::default());
+    rig.context(GONE).set_chosen_files(vec![PathBuf::from("a")]);
+    rig.frame(GONE);
+    assert!(rig.app.log.is_empty(), "{:?}", rig.app.log);
+    assert_eq!(rig.context(GONE).focused(), None);
+    assert!(rig.context(GONE).take_window_commands().is_empty());
+    assert!(rig.context(GONE).take_file_request().is_none());
+    assert!(!rig.context(GONE).take_paste_request());
 }
 
 #[test]
