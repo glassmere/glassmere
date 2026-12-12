@@ -1078,7 +1078,7 @@ fn mixed_numbers_step_from_the_first_value_and_ignore_text_that_is_no_number() {
     debug_assertions,
     should_panic(expected = "PropertyGrid::mixed was not followed by a row")
 )]
-fn mixed_before_a_group_or_a_custom_row_is_a_programming_error() {
+fn mixed_before_a_custom_row_is_a_programming_error() {
     let mut driven = Driven::new(ROOT, settings(), |_, ui| {
         ui.property_grid(
             &PropertyGridState::default(),
@@ -1108,23 +1108,6 @@ fn misuse_of(content: fn(&mut PropertyGrid<'_, '_, Message<Settings>>), text: &s
         );
     });
     assert!(misuse_reported(&driven.context, text));
-}
-
-#[test]
-#[cfg_attr(
-    debug_assertions,
-    should_panic(expected = "PropertyGrid::mixed was not followed by a row")
-)]
-fn mixed_before_a_group_is_a_programming_error() {
-    misuse_of(
-        |grid| {
-            grid.mixed(true);
-            grid.group("Layout", |_| {});
-            // The mark must not wait for this row.
-            grid.number("Width", 100.0, NumberOptions::default());
-        },
-        "PropertyGrid::mixed was not followed by a row",
-    );
 }
 
 #[test]
@@ -1191,6 +1174,36 @@ fn default_at_the_end_of_a_group_is_a_programming_error() {
         },
         "PropertyGrid::default was not followed by a row",
     );
+}
+
+#[test]
+#[cfg_attr(
+    debug_assertions,
+    should_panic(expected = "PropertyGrid::mixed was not followed by a row")
+)]
+fn mixed_before_a_group_is_a_programming_error() {
+    let mut driven = Driven::new(ROOT, settings(), |_, ui| {
+        ui.property_grid(
+            &PropertyGridState::default(),
+            PropertyGridOptions::new("Shape"),
+            property_msg,
+            |grid| {
+                grid.mixed(true).group("Layout", |_| {});
+                grid.number("Width", 120.0, NumberOptions::default());
+            },
+        );
+    });
+    driven.frame();
+    assert!(misuse_reported(
+        &driven.context,
+        "PropertyGrid::mixed was not followed by a row"
+    ));
+    // The mark is dropped at the group, and not carried to the row after it.
+    let mixed = driven.context.scene().primitives.iter().any(|primitive| {
+        matches!(primitive, glassmere_scene::Primitive::StyledText { text, .. }
+            | glassmere_scene::Primitive::Text { text, .. } if text.contains("Mixed"))
+    });
+    assert!(!mixed, "the row after the group shows Mixed");
 }
 
 #[test]
@@ -1338,6 +1351,7 @@ fn drag_divider(driven: &mut Driven<Settings>, x: f32) {
 /// What the divider leaves each column, as `PropertyMsg::NameShare` says.
 const NAME_MIN: f32 = 80.0;
 const VALUE_MIN: f32 = 230.0;
+const COLUMN_GAP: f32 = 6.0;
 
 /// Every row of `crowded_view`, its first editor and the widths to test at.
 const CROWDED: [&str; 5] = [
@@ -1410,7 +1424,17 @@ fn the_divider_keys_stop_at_the_same_limits() {
             .find(&["grid", "$columns", "$divider"])
             .unwrap();
         driven.context.action(divider, Action::Focus);
-        for key in [Key::End, Key::Home, Key::ArrowRight, Key::ArrowLeft] {
+        // What the divider sends is held by its own limits, which the layout
+        // would otherwise hide: it holds what it is sent, and shows its limit.
+        let (nearest, furthest) = (NAME_MIN / width, (width - COLUMN_GAP - VALUE_MIN) / width);
+        // Each key moves it from the limit the one before left it at: a divider
+        // that is where it is asked to be sends nothing.
+        for (key, limit) in [
+            (Key::Home, nearest),
+            (Key::End, furthest),
+            (Key::ArrowLeft, nearest),
+            (Key::ArrowRight, furthest),
+        ] {
             // Held down, so the divider is at its end when the key lifts.
             for _ in 0..80 {
                 support::key(&mut driven.context, key);
@@ -1418,7 +1442,21 @@ fn the_divider_keys_stop_at_the_same_limits() {
             driven.frame();
             driven.frame();
             assert_columns_hold(&driven, width, &format!("{width} wide, {key:?}"));
+            let share = driven.state().grid.name_share;
+            assert!(
+                (share - limit).abs() < 1e-4,
+                "{width} wide, {key:?}: sent {share}, the limit is {limit}"
+            );
         }
+        // One press from a limit leaves it at once.
+        support::key(&mut driven.context, Key::ArrowLeft);
+        driven.frame();
+        driven.frame();
+        let share = driven.state().grid.name_share;
+        assert!(
+            (share - (furthest - 10.0 / width)).abs() < 1e-4,
+            "{width} wide: one press moved to {share}"
+        );
     }
 }
 

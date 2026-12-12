@@ -62,6 +62,8 @@ struct Lists {
     model: Million,
     list: ListState,
     activated: Vec<ItemId>,
+    /// How many times the model's loss of the selection was reported.
+    deselected: u32,
 }
 
 fn lists(count: usize) -> Lists {
@@ -69,6 +71,7 @@ fn lists(count: usize) -> Lists {
         model: model(count),
         list: ListState::default(),
         activated: Vec::new(),
+        deselected: 0,
     }
 }
 
@@ -215,10 +218,10 @@ fn an_application_that_keeps_a_lost_selection_is_told_once() {
     let mut driven = Driven::new(ROOT, lists(10), |state, ui| {
         ui.keyed("list", |ui| {
             ui.virtual_list(&state.model, &state.list, options(), |message| {
-                act(move |s: &mut Lists| {
-                    if let GridMsg::Select(id) = message {
-                        s.list.select(Some(id));
-                    }
+                act(move |s: &mut Lists| match message {
+                    GridMsg::Select(id) => s.list.select(Some(id)),
+                    GridMsg::Deselect => s.deselected += 1,
+                    _ => {}
                 })
             });
         });
@@ -228,6 +231,7 @@ fn an_application_that_keeps_a_lost_selection_is_told_once() {
     driven.state_mut().model.count = 5;
     let declared = (0..6).filter(|_| driven.frame().declared).count();
     assert_eq!(driven.state().list.selected(), Some(ItemId(8)));
+    assert_eq!(driven.state().deselected, 1, "told once, and told");
     assert!(
         declared <= 2,
         "the view declared {declared} times in 6 batches"
@@ -282,6 +286,15 @@ fn empty_lists_and_disabled_collections_reject_selection() {
         driven.context.find(&["list", "item-0"]).unwrap(),
         Action::Activate
     ));
+    // Nothing was chosen in the empty list, nor by a key or a click here.
+    key(&mut driven, Key::End);
+    driven
+        .context
+        .event(Event::pointer_moved(Point { x: 15.0, y: 15.0 }));
+    driven.context.event(Event::pointer_down());
+    driven.context.event(Event::pointer_up());
+    driven.frame();
+    assert_eq!(driven.state().list.selected(), None);
 }
 
 /// A tree's state as the application keeps it: the model and the selection.

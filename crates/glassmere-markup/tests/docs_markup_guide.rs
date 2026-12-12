@@ -1,7 +1,7 @@
 //! Pins what docs/markup.md says: its example parses, errors read as quoted, and the
 //! language features the page lists behave as described.
-use glassmere_core::{App, Effects, Style, Ui};
-use glassmere_markup::{Markup, MarkupEvent, Values};
+use glassmere_core::{App, DiagnosticKind, Effects, Style, Ui};
+use glassmere_markup::{Element, Markup, MarkupEvent, Node, Values};
 use glassmere_scene::Size;
 use glassmere_testing::Harness;
 
@@ -57,7 +57,57 @@ fn properties_end_at_a_newline_or_a_semicolon_and_components_take_text_or_proper
         "component Card(title, body) {\n    column { label \"{title}\"; label \"{body}\" }\n}\n\
          column {\n    Card { title: \"Hello\"; body: text }\n    Card \"Hi\"\n    box { padding: 12\n gap: 3; radius: 4 }\n    box { padding: {n} 8; hover.background: #22b0a0 }\n}",
     );
-    assert!(markup.is_ok(), "{markup:?}");
+    let markup = markup.unwrap();
+    let Node::Element(column) = &markup.nodes()[0] else {
+        panic!("not an element");
+    };
+    let elements: Vec<&Element> = column
+        .children
+        .iter()
+        .map(|node| {
+            let Node::Element(element) = node else {
+                panic!("not an element");
+            };
+            element
+        })
+        .collect();
+    let written = |element: &Element| -> Vec<(String, String)> {
+        element
+            .properties
+            .iter()
+            .map(|property| (property.name.clone(), property.value.clone()))
+            .collect()
+    };
+    let pair = |name: &str, value: &str| (name.to_owned(), value.to_owned());
+    // A component is used with properties, or with the text of its first value.
+    assert_eq!(
+        elements
+            .iter()
+            .map(|element| element.kind.as_str())
+            .collect::<Vec<_>>(),
+        ["Card", "Card", "box", "box"]
+    );
+    assert_eq!(
+        written(elements[0]),
+        [pair("title", "\"Hello\""), pair("body", "text")]
+    );
+    assert_eq!(
+        elements[1].text.as_ref().map(|text| text.raw.as_str()),
+        Some("Hi")
+    );
+    assert!(elements[1].properties.is_empty());
+    // A newline and a semicolon both end a property.
+    assert_eq!(
+        written(elements[2]),
+        [pair("padding", "12"), pair("gap", "3"), pair("radius", "4")]
+    );
+    assert_eq!(
+        written(elements[3]),
+        [
+            pair("padding", "{n} 8"),
+            pair("hover.background", "#22b0a0")
+        ]
+    );
 }
 
 struct View {
@@ -219,6 +269,15 @@ fn two_files_and_a_rust_widget_share_a_window() {
                 "{label}, boxed: {boxed}"
             );
         }
+        // A key that two places declared is a misuse, which a release build
+        // reports and goes on, dropping one of the two.
+        let misuse = harness
+            .context()
+            .diagnostics()
+            .iter()
+            .find(|entry| entry.kind == DiagnosticKind::Misuse)
+            .map(|entry| entry.message.clone());
+        assert_eq!(misuse, None, "boxed: {boxed}");
     }
 }
 

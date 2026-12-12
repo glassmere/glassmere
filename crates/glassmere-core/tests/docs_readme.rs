@@ -1,5 +1,7 @@
 //! The code `crates/glassmere-core/README.md` shows, compiled as written: a
 //! `Context` declares a view, lays it out and paints it into a scene.
+mod support;
+
 use glassmere_core::{Context, MonospaceMeasurer, Ui};
 use glassmere_scene::Size;
 
@@ -14,6 +16,5 @@ fn the_readme_example_paints_a_label() {
             ui.label("Hello");
         },
     );
-    let scene = context.scene();
-    assert!(!scene.primitives.is_empty());
+    assert!(support::shows(&context, "Hello"));
 }
