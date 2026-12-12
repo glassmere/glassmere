@@ -565,6 +565,15 @@ fn an_svg_cannot_hide_its_nesting_or_its_chains_in_an_svg_image() {
     }
 }
 
+/// The `svgz` feature of `resvg` is off, so a gzip file was always an error that
+/// says so. It must not become "not UTF-8", and no check can run on its text.
+#[test]
+fn an_svgz_file_is_an_error_that_says_svgz_is_off() {
+    let gzip_header = [0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 3];
+    let error = decode(&gzip_header).unwrap_err().to_string();
+    assert!(error.contains("svgz"), "{error}");
+}
+
 #[test]
 fn an_svg_in_an_svg_adds_its_levels_to_the_levels_around_it() {
     // 22 levels inside, and 10 around the image: the 32 that are allowed.

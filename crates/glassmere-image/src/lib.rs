@@ -21,7 +21,8 @@
 //!   patterns that fill a shape with the next one are about 15 deep, and
 //!   masks on masks about 30. A cycle of references is cut where it closes,
 //!   and an `href` chain of patterns, gradients or filters is not counted,
-//!   since it takes no stack. A vector image is rasterized at up to the same
+//!   since it takes no stack. The matching of a style sheet is approximate and
+//!   can only count too much. A vector image is rasterized at up to the same
 //!   side and byte limits; a larger request gets no pixels, and the renderers
 //!   draw nothing for it.
 //! - An animation is kept only while its frames add up to 32 MiB; past that
@@ -447,6 +448,12 @@ fn svg(bytes: &[u8]) -> Result<Image, ImageError> {
         return Err(ImageError::TooLarge(format!(
             "not a supported image: an SVG file is at most {} MiB",
             MAX_SVG_BYTES >> 20
+        )));
+    }
+    // The `svgz` feature of `resvg` is off, and `usvg` says so for a gzip file.
+    if bytes.starts_with(&[0x1f, 0x8b]) {
+        return Err(ImageError::Svg(Box::new(
+            usvg::Error::SvgzFeatureNotEnabled,
         )));
     }
     let text = std::str::from_utf8(bytes)
