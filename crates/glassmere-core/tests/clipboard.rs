@@ -2,7 +2,7 @@ mod support;
 
 use glassmere_core::Clip;
 use glassmere_scene::{Image, Size};
-use support::{Driven, act};
+use support::{Driven, act, shows};
 
 const ROOT: Size = Size::new(400.0, 300.0);
 
@@ -68,9 +68,18 @@ fn a_copy_reaches_the_host_and_what_it_reads_reaches_the_view() {
 
 #[test]
 fn a_clip_carries_every_form_at_once() {
-    let clip = Clip::image(image()).with_text("A picture");
+    let picture = image();
+    let clip = Clip::image(picture.clone()).with_text("A picture");
     assert!(!clip.is_empty() && clip.custom.is_none());
     assert_eq!(clip.text, "A picture");
+    assert_eq!(clip.image, Some(picture.clone()));
+    // All three at once: each form survives the others being added.
+    let all = Clip::custom("app/thing", vec![9])
+        .with_text("Thing")
+        .with_image(picture.clone());
+    assert_eq!(all.text, "Thing");
+    assert_eq!(all.bytes("app/thing"), Some(&[9][..]));
+    assert_eq!(all.image, Some(picture));
     assert!(Clip::default().is_empty());
     assert_eq!(Clip::text("x").bytes("anything"), None);
     assert_eq!(
@@ -85,7 +94,14 @@ fn a_clip_carries_every_form_at_once() {
 fn copying_does_not_disturb_the_declaration() {
     let mut app = board();
     app.effects(|_, effects| effects.copy(Clip::text("from inside a container")));
-    app.frame();
+    let stats = app.frame();
+    // The copy is one message to the update, and the tree it left is the tree
+    // it found: nothing created, removed, laid out again or repainted.
+    assert_eq!(stats.messages, 1);
+    assert_eq!((stats.created, stats.removed, stats.reused), (0, 0, 1));
+    assert_eq!(stats.layout_passes, 0);
+    assert!(!stats.scene_rebuilt);
+    assert!(shows(&app.context, "ready"));
     assert_eq!(
         app.context.take_clip().map(|clip| clip.text),
         Some("from inside a container".to_owned())

@@ -6,7 +6,7 @@ use glassmere_core::{
     Modifiers, NodeId, Role, SortDirection, Ui, VirtualListOptions,
 };
 use glassmere_scene::{Point, Size};
-use support::{Driven, act};
+use support::{Driven, act, misuse_reported};
 
 const ROOT: Size = Size::new(900.0, 500.0);
 
@@ -576,4 +576,40 @@ fn the_header_stays_one_tab_stop_per_column() {
     }
     assert_eq!(&stops[..4], ["Name", "City", "Age", "Notes"]);
     assert_ne!(stops[4], stops[3], "then the rows, not more header parts");
+}
+
+/// No columns, or a column without a finite positive width, is a programming
+/// error: a debug build panics, and a release build leaves the grid out and
+/// reports it.
+#[test]
+fn a_grid_with_no_column_or_a_column_without_a_usable_width_is_a_programming_error() {
+    const TEXT: &str = "grid columns need finite positive widths";
+    type Edit = fn(&mut People);
+    let cases: [(&str, Edit); 5] = [
+        ("no column", |model| model.columns.clear()),
+        ("zero", |model| model.columns[1].width = 0.0),
+        ("negative", |model| model.columns[1].width = -5.0),
+        ("NaN", |model| model.columns[1].width = f32::NAN),
+        ("infinite", |model| model.columns[1].width = f32::INFINITY),
+    ];
+    for (name, edit) in cases {
+        let mut model = People::new();
+        edit(&mut model);
+        let grid = Grid {
+            model,
+            grid: GridState::default(),
+        };
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            Driven::new(ROOT, grid, grid_view)
+        }));
+        if cfg!(debug_assertions) {
+            let panic = outcome.err().unwrap_or_else(|| panic!("{name}: no panic"));
+            let message = panic.downcast_ref::<String>().map_or("", String::as_str);
+            assert!(message.contains(TEXT), "{name}: {message}");
+        } else {
+            let driven = outcome.unwrap_or_else(|_| panic!("{name}: a release build panicked"));
+            assert!(misuse_reported(&driven.context, TEXT), "{name}");
+            assert!(driven.context.find(&["grid"]).is_none(), "{name}: left out");
+        }
+    }
 }

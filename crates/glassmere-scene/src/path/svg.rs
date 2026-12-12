@@ -483,19 +483,79 @@ mod tests {
 
     #[test]
     fn the_sweep_and_the_large_flag_pick_which_of_the_four_arcs() {
-        let side = |large, sweep| {
+        // From (0, 0) to (10, 10) with a radius of 10 there are two circles, with
+        // their centres at (10, 0) and (0, 10), and an arc of each way round.
+        // Walk each arc and add up the angle it turns about its centre.
+        let turned = |large, sweep, centre: Point| {
             let mut path = Path::new();
             path.move_to(p(0.0, 0.0))
                 .arc_to((10.0, 10.0), 0.0, large, sweep, p(10.0, 10.0));
-            path.bounds()
+            let mut from = p(0.0, 0.0);
+            let mut angle = f32::atan2(from.y - centre.y, from.x - centre.x);
+            let mut total = 0.0;
+            for segment in &path.segments[1..] {
+                for step in 1..=8 {
+                    let at = cubic_at(from, segment, step as f32 / 8.0);
+                    let radius = f32::hypot(at.x - centre.x, at.y - centre.y);
+                    assert!((radius - 10.0).abs() < 0.02, "{at:?} is {radius} away");
+                    let next = f32::atan2(at.y - centre.y, at.x - centre.x);
+                    let mut change = next - angle;
+                    // Past the half turn is the other way round.
+                    if change > core::f32::consts::PI {
+                        change -= core::f32::consts::TAU;
+                    } else if change < -core::f32::consts::PI {
+                        change += core::f32::consts::TAU;
+                    }
+                    total += change;
+                    angle = next;
+                }
+                let Segment::Cubic(_, _, to) = *segment else {
+                    panic!("a cubic is expected");
+                };
+                from = to;
+            }
+            assert!(near(from, p(10.0, 10.0)), "{from:?}");
+            total.to_degrees()
         };
-        // The short arcs bulge to opposite sides of the chord.
-        let (short_cw, short_ccw) = (side(false, true), side(false, false));
-        assert!(short_cw.x + short_cw.width <= 10.0 + 1e-3 && short_cw.y >= -1e-3);
-        assert!(short_ccw.x >= -1e-3 && short_ccw.y + short_ccw.height <= 10.0 + 1e-3);
-        // The long arcs go around the far side of the circle.
-        let long = side(true, true);
-        assert!(long.y < -1.0 || long.x + long.width > 11.0, "{long:?}");
+        let (right, below) = (p(10.0, 0.0), p(0.0, 10.0));
+        // Positive is clockwise on screen, which is what the sweep flag asks for.
+        assert!((turned(false, true, below) - 90.0).abs() < 0.5);
+        assert!((turned(false, false, right) + 90.0).abs() < 0.5);
+        assert!((turned(true, true, right) - 270.0).abs() < 0.5);
+        assert!((turned(true, false, below) + 270.0).abs() < 0.5);
+    }
+
+    #[test]
+    fn the_axis_rotation_turns_the_ellipse_of_an_arc() {
+        // A chord of 20 down the diagonal. Where the long axis (10) lies along it
+        // the arc is a half ellipse as wide as the short axis (5). Where the long
+        // axis lies across it, the chord is too long for the radii, which are
+        // scaled up to twice: a half ellipse 20 wide. Rotation is clockwise on
+        // screen, and an ellipse is the same turned half a circle.
+        let bulge = |degrees| {
+            let mut path = Path::new();
+            let (from, to) = (p(-7.0711, -7.0711), p(7.0711, 7.0711));
+            path.move_to(from)
+                .arc_to((10.0, 5.0), degrees, false, true, to);
+            let mut start = from;
+            let mut widest = 0.0f32;
+            for segment in &path.segments[1..] {
+                for step in 1..=16 {
+                    let at = cubic_at(start, segment, step as f32 / 16.0);
+                    // The distance from the diagonal.
+                    widest = widest.max(((at.x - at.y) / 2.0f32.sqrt()).abs());
+                }
+                let Segment::Cubic(_, _, end) = *segment else {
+                    panic!("a cubic is expected");
+                };
+                start = end;
+            }
+            widest
+        };
+        for (degrees, across) in [(45.0, 5.0), (-135.0, 5.0), (-45.0, 20.0), (135.0, 20.0)] {
+            let widest = bulge(degrees);
+            assert!((widest - across).abs() < 0.05, "{degrees}: {widest}");
+        }
     }
 
     #[test]

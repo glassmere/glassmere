@@ -264,11 +264,52 @@ fn directions_come_from_the_blocks_and_neighbours_and_rtl_moves_lines_to_the_rig
 
 #[test]
 fn a_dash_with_a_non_finite_offset_draws_solid_like_one_with_a_bad_length() {
-    let offset = Dash {
-        offset: f32::NAN,
-        ..Dash::new([2.0, 1.0])
-    };
-    assert_eq!(offset.pattern(), None);
-    assert_eq!(Dash::new([1.0, 2.0, 3.0]).pattern().unwrap().len(), 6);
-    assert_eq!(Dash::MAX_COUNT, 2048);
+    // The documented ways to draw solid: no pattern, a negative, non-finite or
+    // empty length, a sum of nothing, and an offset that is not finite.
+    let bad_length = [
+        Dash::new([]),
+        Dash::new([-1.0, 2.0]),
+        Dash::new([f32::NAN, 2.0]),
+        Dash::new([f32::INFINITY, 2.0]),
+        Dash::new([0.0, 0.0]),
+        // Each is a length, but not together.
+        Dash::new([f32::MAX, f32::MAX]),
+    ];
+    for dash in &bad_length {
+        assert_eq!(dash.pattern(), None, "{dash:?}");
+    }
+    for offset in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        let dash = Dash {
+            offset,
+            ..Dash::new([2.0, 1.0])
+        };
+        assert_eq!(dash.pattern(), None, "an offset of {offset}");
+        // The same pattern with an offset that is a number draws dashes.
+        assert_eq!(
+            Dash {
+                offset: 1.0,
+                ..dash
+            }
+            .pattern(),
+            Some(vec![2.0, 1.0])
+        );
+    }
+    // However far the offset is, as long as it is finite: it wraps, and the
+    // pattern is not the renderer's to refuse.
+    for offset in [-1.0e6, 0.0, 1.0e30] {
+        let dash = Dash {
+            offset,
+            ..Dash::new([2.0, 1.0])
+        };
+        assert_eq!(
+            dash.pattern(),
+            Some(vec![2.0, 1.0]),
+            "an offset of {offset}"
+        );
+    }
+    // An odd list is repeated to pair up the drawn and the skipped.
+    assert_eq!(
+        Dash::new([1.0, 2.0, 3.0]).pattern(),
+        Some(vec![1.0, 2.0, 3.0, 1.0, 2.0, 3.0])
+    );
 }

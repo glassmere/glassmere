@@ -95,8 +95,9 @@ pub struct Style {
     pub margin: Edges,
     /// The sides whose margin is `auto`: it takes the room left over along
     /// that side, as `margin: auto` does in CSS, so `margin_left_auto` pushes a
-    /// child to the end of a row and auto margins on both sides of the cross
-    /// axis centre it. The `margin` of a side that is auto is ignored.
+    /// child to the end of a left-to-right row and auto margins on both sides
+    /// of the cross axis centre it. The `margin` of a side that is auto is
+    /// ignored.
     pub margin_auto: AutoEdges,
     /// The width of a border drawn along the edge of the box, inside it. It
     /// takes room like padding does, so the content starts inside it.

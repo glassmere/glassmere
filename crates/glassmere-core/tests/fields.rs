@@ -678,7 +678,25 @@ fn a_password_field_and_its_reveal_button_fill_the_width_of_a_plain_field() {
         app.context.node(field).unwrap().bounds,
         app.context.node(reveal).unwrap().bounds,
     );
-    assert_eq!(row.width, 280.0);
+    // The width and height of a plain field, as the application declares one.
+    let plain = Driven::new(
+        ROOT,
+        Login::default(),
+        |state: &Login, ui: &mut Ui<'_, Msg<Login>>| {
+            ui.keyed("password", |ui| {
+                ui.text_input(
+                    TextInput::new("Password").password(),
+                    &state.password,
+                    on(|s: &mut Login, text: String| s.password = text),
+                );
+            });
+        },
+    );
+    let plain = plain
+        .context
+        .node(plain.context.find(&["password"]).unwrap());
+    let plain = plain.unwrap().bounds;
+    assert_eq!((row.width, row.height), (plain.width, plain.height));
     assert_eq!(field.height, reveal.height);
     assert_eq!(field.width + 4.0 + reveal.width, row.width);
     assert!(

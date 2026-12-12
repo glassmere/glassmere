@@ -5,10 +5,11 @@ mod support;
 
 use glassmere_core::app::Action as Msg;
 use glassmere_core::{
-    Command, Event, FocusScope, Icon, Key, Label, Modifiers, Role, Shortcut, Style, Ui,
+    Command, Event, FocusScope, Icon, Key, Label, Modifiers, Role, Shortcut, Style, TOOLTIP_DELAY,
+    Ui,
 };
 use glassmere_scene::{Image, Primitive, Size};
-use support::{Driven, act};
+use support::{Driven, act, center};
 
 const ROOT: Size = Size::new(600.0, 400.0);
 
@@ -154,6 +155,38 @@ fn a_tool_button_is_its_commands_declaration() {
     assert!(app.context.event(Event::Command("save".into())));
     app.frame();
     assert_eq!(app.state().saved, 2, "a menu pick of the command");
+}
+
+#[test]
+fn a_tool_buttons_tooltip_is_its_label_and_adds_its_shortcut() {
+    let mut app = Driven::new(ROOT, State::default(), view);
+    let drawn = |app: &Driven<State>, needle: &str| {
+        app.context
+            .scene()
+            .primitives
+            .iter()
+            .filter(|primitive| {
+                matches!(primitive, Primitive::Text { text, .. } | Primitive::StyledText { text, .. } if text == needle)
+            })
+            .count()
+    };
+    let save = format!("Save ({})", Shortcut::primary('s').describe());
+    for (key, tooltip) in [("save", save.as_str()), ("wrap", "Wrap")] {
+        // A fresh pointer position and the time of a dwell on it.
+        app.context.set_now(std::time::Duration::ZERO);
+        app.context
+            .event(Event::pointer_moved(glassmere_scene::Point {
+                x: 590.0,
+                y: 390.0,
+            }));
+        app.frame();
+        let before = drawn(&app, tooltip);
+        let at = center(&app.context, &["tools", "$row", key]);
+        app.context.event(Event::pointer_moved(at));
+        app.context.set_now(TOOLTIP_DELAY);
+        app.frame();
+        assert_eq!(drawn(&app, tooltip), before + 1, "the tooltip of {key}");
+    }
 }
 
 #[test]
