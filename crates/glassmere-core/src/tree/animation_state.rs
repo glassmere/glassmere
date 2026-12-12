@@ -144,7 +144,9 @@ impl NodeAnim {
             let elapsed = now.saturating_sub(track.start);
             let (progress, finished) = ProgressMemo::progress(memo, &track.transition, elapsed);
             self.shown = Some(track.from.lerp(track.to, progress));
-            if finished {
+            // Reduced motion turned on while it runs ends it, as it does a
+            // layout transition and keyframes.
+            if finished || reduced {
                 self.shown = Some(track.to);
                 self.track = None;
             } else {
@@ -169,13 +171,12 @@ impl NodeAnim {
             self.keyframes_start = animation.as_ref().map(|_| now);
         }
         if let (Some(animation), Some(start)) = (animation, self.keyframes_start) {
-            let elapsed = if reduced {
-                Duration::MAX
+            let (frame, active) = if reduced {
+                (animation.frozen(), false)
             } else {
-                now.saturating_sub(start)
+                animation.sample(now.saturating_sub(start))
             };
-            let (frame, active) = animation.sample(elapsed);
-            running |= active && !reduced;
+            running |= active;
             if let Some(opacity) = frame.opacity {
                 shown.opacity *= opacity;
             }

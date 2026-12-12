@@ -80,16 +80,16 @@ fn a_number_above_the_range_is_clamped_before_it_is_sent() {
 #[test]
 fn a_draft_that_does_not_parse_sends_nothing_and_reverts() {
     let mut harness = harness();
-    harness.focus(harness.by_label("Width"));
+    let field = harness.by_label("Width");
+    harness.focus(field);
     harness.type_text("abc");
+    let shown = |harness: &Harness<Widths>| harness.context().node(field).unwrap().value;
+    assert_eq!(shown(&harness).as_deref(), Some("0abc"), "the draft");
     let stats = harness.press(Key::Enter);
     assert_eq!(stats.messages, 0);
     assert!(harness.state().messages.is_empty());
-
-    // Reverted: the next Enter has no draft to commit and sends nothing either.
-    let stats = harness.press(Key::Enter);
-    assert_eq!(stats.messages, 0);
-    assert!(harness.state().messages.is_empty());
+    // Reverted to the number the field was given.
+    assert_eq!(shown(&harness).as_deref(), Some("0"));
 }
 
 #[test]
@@ -116,12 +116,21 @@ fn the_stepper_sends_the_stepped_number_and_the_view_shows_it() {
 }
 
 #[test]
-fn up_and_page_down_step_through_the_same_commit() {
+fn up_page_up_and_page_down_step_through_the_same_commit() {
     let mut harness = harness();
     harness.focus(harness.by_label("Width"));
     let stats = harness.press(Key::ArrowUp);
     assert_eq!((stats.messages, stats.declared), (1, true));
     assert_eq!(harness.state().messages, [Msg::Width(5.0)]);
+    // A page is ten steps.
+    let stats = harness.press(Key::PageUp);
+    assert_eq!((stats.messages, stats.declared), (1, true));
+    let stats = harness.press(Key::PageDown);
+    assert_eq!((stats.messages, stats.declared), (1, true));
+    assert_eq!(
+        harness.state().messages,
+        [Msg::Width(5.0), Msg::Width(55.0), Msg::Width(5.0)]
+    );
 }
 
 #[test]

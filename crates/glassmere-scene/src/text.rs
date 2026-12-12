@@ -804,6 +804,82 @@ mod tests {
         MonospaceMeasurer.measure_styled(text, style, width)
     }
 
+    fn rect(x: f32, y: f32) -> Rect {
+        Rect {
+            x,
+            y,
+            width: 12.0,
+            height: 20.0,
+        }
+    }
+
+    #[test]
+    fn the_nearest_line_decides_before_the_nearest_column_where_there_are_only_caret_stops() {
+        // Two lines, the first one's stop far to the right.
+        let stop = |byte, x, y| CaretStop {
+            byte,
+            rect: rect(x, y),
+        };
+        let geometry = TextGeometry {
+            carets: vec![stop(0, 100.0, 0.0), stop(5, 0.0, 20.0)],
+            ..TextGeometry::default()
+        };
+        // Half a pixel into the second line, right over the first line's stop.
+        assert_eq!(geometry.hit(Point { x: 100.0, y: 20.5 }), 5);
+        assert_eq!(geometry.hit(Point { x: 100.0, y: 19.5 }), 0);
+        assert_eq!(geometry.hit(Point { x: 0.0, y: 19.5 }), 0);
+    }
+
+    #[test]
+    fn a_wrapped_offset_belongs_to_the_line_the_point_is_on() {
+        // A centred block wrapped after byte 3: its first line ends at the left
+        // and its second starts well to the right of it.
+        let cluster = |bytes, x, y| TextCluster {
+            bytes,
+            rect: rect(x, y),
+            rtl: false,
+        };
+        let geometry = TextGeometry {
+            clusters: vec![cluster(2..3, 0.0, 0.0), cluster(3..4, 50.0, 20.0)],
+            ..TextGeometry::default()
+        };
+        // Just inside the second line, and before the middle of its first
+        // grapheme: the offset the second line starts at, drawn on that line.
+        assert_eq!(
+            geometry.hit_affinity(Point { x: 10.0, y: 20.4 }),
+            (3, Affinity::Downstream)
+        );
+        // Just inside the first line, and past the middle of its last: the same
+        // offset, drawn at the end of the first line.
+        assert_eq!(
+            geometry.hit_affinity(Point { x: 10.0, y: 19.6 }),
+            (3, Affinity::Upstream)
+        );
+    }
+
+    #[test]
+    fn a_line_holds_the_whole_cells_that_fit_the_width_and_not_the_nearest_count() {
+        // 20 pixels: cells of 12.
+        let style = style(20.0, TextWrap::Word, false, None);
+        let lines = |width: f32| {
+            let geometry = MonospaceMeasurer.geometry("abcdefgh", &style, Some(width));
+            assert_eq!(
+                measured("abcdefgh", &style, Some(width)),
+                geometry.size,
+                "{width}"
+            );
+            geometry.lines.len()
+        };
+        // Eight cells: the lines are as long as a whole number of cells fits.
+        assert_eq!(lines(12.0), 8);
+        assert_eq!(lines(23.9), 8);
+        assert_eq!(lines(24.0), 4);
+        assert_eq!(lines(35.9), 4);
+        assert_eq!(lines(36.0), 3);
+        assert_eq!(lines(95.9), 2);
+        assert_eq!(lines(96.0), 1);
+    }
+
     #[test]
     fn a_line_height_that_is_not_finite_and_positive_resolves_to_the_default() {
         let resolved = |line_height| {

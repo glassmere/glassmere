@@ -7,6 +7,9 @@ use glassmere_testing::{Harness, assert_snapshot};
 use std::panic::{AssertUnwindSafe, catch_unwind, set_hook, take_hook};
 use std::sync::{Arc, Mutex};
 
+#[path = "support/compare_run.rs"]
+mod compare_run;
+
 struct Empty;
 
 impl App for Empty {
@@ -45,6 +48,10 @@ macro_rules! reports_its_caller {
 
 #[test]
 fn a_failing_helper_panics_at_the_line_of_its_caller() {
+    if compare_run::in_a_child_without_updating("a_failing_helper_panics_at_the_line_of_its_caller")
+    {
+        return;
+    }
     let mut harness = Harness::app(Size::new(200.0, 100.0), Empty);
     let gone = NodeId(u64::MAX);
     reports_its_caller!(harness.find(&["missing"]));

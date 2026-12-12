@@ -33,19 +33,24 @@ fn view(state: &State, ui: &mut Ui<'_, Msg<State>>) {
         );
     });
     ui.keyed("terms", |ui| {
-        ui.form_field("Terms", |ui| {
-            ui.keyed("row", |ui| {
-                ui.row(Style::default(), |ui| {
-                    ui.keyed("box", |ui| {
-                        ui.checkbox(
-                            "I agree",
-                            state.agreed,
-                            on(|s: &mut State, on| s.agreed = on),
-                        )
+        ui.form_field(
+            FormField::new("Terms")
+                .required(true)
+                .help("Needed to continue"),
+            |ui| {
+                ui.keyed("row", |ui| {
+                    ui.row(Style::default(), |ui| {
+                        ui.keyed("box", |ui| {
+                            ui.checkbox(
+                                "I agree",
+                                state.agreed,
+                                on(|s: &mut State, on| s.agreed = on),
+                            )
+                        });
                     });
                 });
-            });
-        });
+            },
+        );
     });
 }
 
@@ -148,9 +153,11 @@ fn a_control_with_a_name_of_its_own_keeps_it_and_is_found_inside_rows() {
     let check = node(&app, &["terms", "row", "box"]);
     assert_eq!(check.semantics.role, Role::Checkbox);
     assert_eq!(check.semantics.label, "I agree");
-    assert!(!check.required);
+    // The field's note reached the control through the row around it.
+    assert!(check.required);
+    assert_eq!(check.description.as_deref(), Some("Needed to continue"));
     assert!(!check.invalid);
-    assert!(shows(&app.context, "Terms"));
+    assert!(shows(&app.context, "Terms *"));
 }
 
 #[test]

@@ -7,7 +7,7 @@ use glassmere_core::{
     Align, AutoEdges, Context, Edges, Label, Length, MonospaceMeasurer, Style, TextInput,
     Transform, Ui,
 };
-use glassmere_scene::{Affine, Primitive, Rect, Size};
+use glassmere_scene::{Affine, Point, Primitive, Rect, Size};
 
 /// A 600 by 400 column holding the field, and a label drawn over it when `cover` is set.
 fn lay_out(style: &Style, reveal: bool, cover: bool) -> Context {
@@ -69,6 +69,10 @@ fn field(change: impl FnOnce(&mut Style)) -> Style {
 fn assert_same_box(style: &Style) {
     let (plain, row) = both(style);
     assert_eq!(row, plain);
+    // What placed the row stays off the field inside it, which starts where
+    // the row does.
+    let field = bounds(&lay_out(style, true, false), &["page", "f", "$field"]);
+    assert_eq!((field.x, field.y), (row.x, row.y));
 }
 
 #[test]
@@ -226,12 +230,15 @@ fn a_transform_moves_the_reveal_button_with_the_field() {
         }
     });
     let context = lay_out(&style, true, false);
+    // Where the layers around the text take the origin: the translation, once.
     let moved = |text| {
+        let origin = Point { x: 0.0, y: 0.0 };
         layers_around(&context, text)
             .iter()
-            .any(|(_, transform)| *transform != Affine::IDENTITY)
+            .fold(origin, |at, (_, transform)| transform.apply(at))
     };
-    assert_eq!((moved("\u{2022}"), moved("Show")), (true, true));
+    let at = Point { x: 40.0, y: 0.0 };
+    assert_eq!((moved("\u{2022}"), moved("Show")), (at, at));
 }
 
 #[test]

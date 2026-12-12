@@ -372,7 +372,7 @@ impl DockNode {
                 (Some(first), Some(second)) => Some(Self::Split {
                     axis,
                     fraction: if fraction.is_finite() {
-                        fraction.clamp(0.05, 0.95)
+                        fraction.clamp(SHARE_MIN, SHARE_MAX)
                     } else {
                         0.5
                     },
@@ -452,7 +452,8 @@ impl DockLayout {
     /// [`DockAction::FloatRect`] of the frontmost float with the rectangle it
     /// already has once [`DockLayout::normalize`] has repaired the numbers
     /// given (a width under 160 becomes 160, a height under 100 becomes 100),
-    /// are no change.
+    /// and [`DockAction::Ratio`] of the share the split already has once it is
+    /// kept between 0.05 and 0.95, are no change.
     pub fn apply(&mut self, action: DockAction) -> bool {
         // The two float actions are told apart by what they leave behind.
         let floats = matches!(action, DockAction::Raise(_) | DockAction::FloatRect { .. })
@@ -503,7 +504,8 @@ impl DockLayout {
                 fraction,
             } => match self.split_fraction_mut(area, &path) {
                 Some(share) if fraction.is_finite() => {
-                    let fraction = fraction.clamp(0.0, 1.0);
+                    // What `normalize` keeps, so `changed` is what is stored.
+                    let fraction = fraction.clamp(SHARE_MIN, SHARE_MAX);
                     let changed = *share != fraction;
                     *share = fraction;
                     changed
@@ -533,10 +535,10 @@ impl DockLayout {
             let DockNode::Split { first, second, .. } = node else {
                 return None;
             };
-            node = if step == 0 {
-                &mut **first
-            } else {
-                &mut **second
+            node = match step {
+                0 => &mut **first,
+                1 => &mut **second,
+                _ => return None,
             };
         }
         match node {
@@ -1063,6 +1065,10 @@ impl DockLayout {
         Ok(layout)
     }
 }
+
+/// The range [`DockLayout::normalize`] keeps the share of a split in.
+const SHARE_MIN: f32 = 0.05;
+const SHARE_MAX: f32 = 0.95;
 
 fn finite_or(value: f32, fallback: f32) -> f32 {
     if value.is_finite() { value } else { fallback }

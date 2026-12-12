@@ -291,7 +291,8 @@ struct Palette {
 }
 
 /// The palette's commands are `save`, `open` and a disabled `close`; a pick
-/// is the index of the command, and it closes the palette and clears the query.
+/// is the index of the command. Closing the palette and clearing the query
+/// are the application's to do, so a pick here only records it.
 fn palette_page(state: &Palette, ui: &mut Ui<'_, Handler<Palette>>) {
     let mut disabled = Command::with_id("close", "Close window", None);
     disabled.enabled = false;
@@ -307,11 +308,7 @@ fn palette_page(state: &Palette, ui: &mut Ui<'_, Handler<Palette>>) {
             &commands,
             CommandPalette::new(on(|s: &mut Palette, query: String| s.query = query))
                 .on_open(on(|s: &mut Palette, open: bool| s.open = open))
-                .on_pick(on(|s: &mut Palette, index: usize| {
-                    s.picks.push(index);
-                    s.open = false;
-                    s.query.clear();
-                })),
+                .on_pick(on(|s: &mut Palette, index: usize| s.picks.push(index))),
         );
     });
 }
@@ -347,19 +344,25 @@ fn the_palette_filters_commands_and_gives_back_the_one_that_was_chosen() {
     assert!(shown.iter().any(|label| label.starts_with("Open file")));
     assert!(!shown.iter().any(|label| label.starts_with("Save file")));
 
-    // Enter takes the first one that can run, closes the palette and clears
-    // what was typed, and the choice is reported once.
+    // Enter takes the first one that can run, and the choice is reported
+    // once. The palette stays as it was until the application closes it.
     submit(&mut driven.context, field);
     driven.frame();
     assert_eq!(driven.state().picks, [1]);
-    assert!(!driven.state().open && driven.state().query.is_empty());
+    assert!(driven.state().open);
+    assert_eq!(driven.state().query, "ope");
     driven.frame();
     assert_eq!(driven.state().picks, [1], "reported once");
-    assert!(
-        !labels(&driven.context)
+    let palette_shown = |driven: &Driven<Palette>| {
+        labels(&driven.context)
             .iter()
             .any(|label| label == "Commands")
-    );
+    };
+    assert!(palette_shown(&driven));
+    driven.state_mut().open = false;
+    driven.state_mut().query.clear();
+    driven.frame();
+    assert!(!palette_shown(&driven));
 
     // A command that cannot run cannot be chosen.
     driven.state_mut().open = true;
@@ -369,7 +372,6 @@ fn the_palette_filters_commands_and_gives_back_the_one_that_was_chosen() {
     submit(&mut driven.context, field);
     driven.frame();
     assert_eq!(driven.state().picks, [1]);
-    assert!(driven.state().open);
 }
 
 #[test]
@@ -1011,16 +1013,67 @@ fn an_open_palette_keeps_the_window_shortcuts_out_and_escape_closes_it() {
 }
 
 #[test]
-fn the_shortcut_of_the_palette_row_under_the_pointer_takes_the_text_colour() {
+fn a_palette_rows_shortcut_is_in_the_text_colour_on_its_fill_at_rest_and_under_the_pointer() {
+    use glassmere_scene::{Color, Primitive};
     let state = Palette {
         open: true,
         ..Palette::default()
     };
     let mut driven = Driven::new(ROOT, state, palette_page);
     driven.frame();
-    let hint = Shortcut::primary('s').describe();
-    let row = named(&driven.context, "Save file");
-    let bounds = driven.context.node(row).unwrap().bounds;
+    // The ink of a shortcut and the nearest fill drawn under it.
+    let ink_on_fill = |driven: &Driven<Palette>, hint: &str| -> (Color, Color) {
+        let primitives = &driven.context.scene().primitives;
+        let (at, ink, rect) = primitives
+            .iter()
+            .enumerate()
+            .find_map(|(at, primitive)| match primitive {
+                Primitive::StyledText {
+                    text, color, rect, ..
+                } if text == hint => Some((at, *color, *rect)),
+                _ => None,
+            })
+            .expect("the shortcut is drawn");
+        let fill = primitives[..at]
+            .iter()
+            .rev()
+            .find_map(|primitive| match primitive {
+                Primitive::Quad {
+                    rect: behind,
+                    color,
+                    ..
+                } if behind.x <= rect.x
+                    && behind.y <= rect.y
+                    && behind.x + behind.width >= rect.x + rect.width
+                    && behind.y + behind.height >= rect.y + rect.height =>
+                {
+                    Some(*color)
+                }
+                _ => None,
+            })
+            .expect("a fill behind the shortcut");
+        (ink, fill)
+    };
+    let (text, muted) = (
+        driven.context.theme().text,
+        driven.context.theme().text_muted,
+    );
+    let (save, open) = (
+        Shortcut::primary('s').describe(),
+        Shortcut::primary('o').describe(),
+    );
+    // Every row is filled, so the muted ink, too faint on a fill, is not used.
+    let (ink, rest) = ink_on_fill(&driven, &open);
+    assert_eq!((ink, rest.3 > 0), (text, true));
+    assert_ne!(ink, muted);
+    assert_eq!(ink_on_fill(&driven, &save).0, text);
+
+    // The second row, which is not the highlighted one, under the pointer.
+    let bounds = driven
+        .context
+        .node(named(&driven.context, "Open file"))
+        .unwrap()
+        .bounds;
     driven
         .context
         .event(Event::pointer_moved(glassmere_scene::Point {
@@ -1028,16 +1081,7 @@ fn the_shortcut_of_the_palette_row_under_the_pointer_takes_the_text_colour() {
             y: bounds.y + bounds.height / 2.0,
         }));
     driven.frame();
-    let ink = driven
-        .context
-        .scene()
-        .primitives
-        .iter()
-        .find_map(|primitive| match primitive {
-            glassmere_scene::Primitive::StyledText { text, color, .. } if *text == hint => {
-                Some(*color)
-            }
-            _ => None,
-        });
-    assert_eq!(ink, Some(driven.context.theme().text));
+    let (ink, hovered) = ink_on_fill(&driven, &open);
+    assert_eq!(ink, text);
+    assert_ne!(hovered, rest, "the pointer changes the fill");
 }
