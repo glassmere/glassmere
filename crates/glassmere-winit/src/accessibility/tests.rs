@@ -71,6 +71,12 @@ fn a_text_input_carries_text_runs_with_caret_and_selection() {
     let bounds = run.bounds().unwrap();
     let end = f64::from(positions[10] + widths[10]);
     assert!((bounds.x1 - bounds.x0 - end).abs() < 0.01);
+    // A line that reads left to right starts at the line's left edge.
+    let line = context.editor_text(field).unwrap().lines[0].bounds;
+    assert!(
+        (bounds.x0 - f64::from(line.x) * 2.0).abs() < 0.01,
+        "{bounds:?}"
+    );
     let selection = editor.text_selection().unwrap();
     assert_eq!(
         selection.anchor,
@@ -195,6 +201,34 @@ fn right_to_left_text_is_positioned_from_the_right_edge() {
     // furthest from the right edge.
     assert!(positions[4] > positions[5] && positions[5] > positions[6]);
     assert!((positions[4] - advance * 6.0).abs() < 0.01, "{positions:?}");
+}
+
+#[test]
+fn the_runs_of_a_long_right_to_left_line_are_placed_back_from_its_right_edge() {
+    let mut context = Context::new();
+    // Alef, 300 times: a run is 255 characters, so the line has two.
+    run_fields(&mut context, &"\u{5d0}".repeat(300));
+    let field = context.find(&["field"]).unwrap();
+    let update = tree(&context, "Fields", 1.0);
+    let runs = runs_in(&update, node_in(&update, NodeId(field.0)));
+    assert_eq!(runs.len(), 2);
+    let line = context.editor_text(field).unwrap().lines[0].bounds;
+    let (right, left) = (f64::from(line.x + line.width), f64::from(line.x));
+    let advance = f64::from(runs[0].1.character_widths().unwrap()[0]);
+    // The first characters are the rightmost: the first run ends at the edge
+    // the line starts from and the second ends where the first begins.
+    let (first, second) = (runs[0].1.bounds().unwrap(), runs[1].1.bounds().unwrap());
+    assert!((first.x1 - right).abs() < 0.1, "{first:?} in {line:?}");
+    assert!(
+        (first.x0 - (right - 255.0 * advance)).abs() < 0.1,
+        "{first:?}"
+    );
+    assert!((second.x1 - first.x0).abs() < 0.1, "{second:?}");
+    assert!(
+        (second.x0 - (first.x0 - 45.0 * advance)).abs() < 0.1,
+        "{second:?}"
+    );
+    assert!((second.x0 - left).abs() < 0.1, "{second:?} in {line:?}");
 }
 
 #[test]
@@ -1091,9 +1125,9 @@ fn a_tab_strip_clips_the_tabs_it_has_scrolled_out_of_view() {
 }
 
 #[test]
-fn maps_stable_ids_disabled_state_scaled_bounds_and_scroll_actions() {
-    let mut context = Context::new();
-    context.run(Size::new(200.0, 200.0), &mut MonospaceMeasurer, |ui| {
+fn maps_disabled_state_scaled_bounds_scroll_extents_and_scroll_actions() {
+    // Two buttons in a scroll view too short for them, one disabled.
+    let view = |ui: &mut glassmere_core::Ui<'_>| {
         ui.keyed("list", |ui| {
             ui.scroll(
                 Style {
@@ -1112,7 +1146,9 @@ fn maps_stable_ids_disabled_state_scaled_bounds_and_scroll_actions() {
                 },
             );
         });
-    });
+    };
+    let mut context = Context::new();
+    context.run(Size::new(200.0, 200.0), &mut MonospaceMeasurer, view);
     let disabled = context.find(&["list", "disabled"]).unwrap();
     let active = context.find(&["list", "active"]).unwrap();
     let list = context.find(&["list"]).unwrap();
@@ -1133,7 +1169,15 @@ fn maps_stable_ids_disabled_state_scaled_bounds_and_scroll_actions() {
         node(active).bounds().unwrap().y0,
         f64::from(context.node(active).unwrap().bounds.y) * 2.0
     );
-    assert!(node(list).scroll_y_max().unwrap() > 0.0);
+    // The offset and the extent are in physical pixels, like the bounds.
+    let scroll = context.node(list).unwrap().scroll.unwrap();
+    assert!(scroll.maximum > 0.0);
+    assert_eq!(node(list).scroll_y(), Some(f64::from(scroll.offset) * 2.0));
+    assert_eq!(node(list).scroll_y_min(), Some(0.0));
+    assert_eq!(
+        node(list).scroll_y_max(),
+        Some(f64::from(scroll.maximum) * 2.0)
+    );
     assert!(action(
         &mut context,
         ActionRequest {
@@ -1147,6 +1191,17 @@ fn maps_stable_ids_disabled_state_scaled_bounds_and_scroll_actions() {
         2.0
     ));
     assert_eq!(context.node(list).unwrap().scroll.unwrap().offset, 10.0);
+    context.run(Size::new(200.0, 200.0), &mut MonospaceMeasurer, view);
+    assert_eq!(
+        tree(&context, "Test window", 2.0)
+            .nodes
+            .iter()
+            .find(|(key, _)| key.0 == list.0)
+            .unwrap()
+            .1
+            .scroll_y(),
+        Some(20.0)
+    );
     assert!(action(
         &mut context,
         ActionRequest {
@@ -1277,8 +1332,325 @@ fn text_runs_of_editors_and_lines_far_along_still_have_ids_of_their_own() {
         id(1, 0, 513, 0),
         id(1, 0, 0, 256),
         id(1, 0, 0, 257),
+        // The same number as a paragraph, as a wrapped line and as a piece.
+        id(1, 1, 0, 0),
+        id(1, 0, 1, 0),
+        id(1, 0, 0, 1),
+        id(1, 2, 1, 0),
+        id(1, 1, 2, 0),
+        id(1, 0, 1, 2),
     ];
     let distinct: std::collections::HashSet<_> = ids.iter().collect();
     assert_eq!(distinct.len(), ids.len());
     assert!(ids.iter().all(|id| id & RUN_ID != 0), "no node has one");
+}
+
+/// Some node of a window, for a test to give the role and states it needs.
+fn a_snapshot(context: &Context) -> NodeSnapshot {
+    let root = context.root();
+    context
+        .snapshots()
+        .into_iter()
+        .find(|snapshot| snapshot.id != root)
+        .unwrap()
+}
+
+#[test]
+fn every_role_is_announced_as_the_platform_role_that_means_it() {
+    let mut context = Context::new();
+    run_fields(&mut context, "x");
+    let root = context.root();
+    let mut snapshot = a_snapshot(&context);
+    // `Role` can grow, so a new one has to be added here and in `platform_role`.
+    let roles = [
+        (CoreRole::Group, Role::GenericContainer),
+        (CoreRole::Label, Role::Label),
+        (CoreRole::Button, Role::Button),
+        (CoreRole::MenuButton, Role::Button),
+        (CoreRole::Link, Role::Link),
+        (CoreRole::ScrollView, Role::ScrollView),
+        (CoreRole::TextInput, Role::TextInput),
+        (CoreRole::MultilineTextInput, Role::MultilineTextInput),
+        (CoreRole::PasswordInput, Role::PasswordInput),
+        (CoreRole::Checkbox, Role::CheckBox),
+        (CoreRole::Radio, Role::RadioButton),
+        (CoreRole::Slider, Role::Slider),
+        (CoreRole::ComboBox, Role::ComboBox),
+        (CoreRole::Menu, Role::Menu),
+        (CoreRole::ListBox, Role::ListBox),
+        (CoreRole::Option, Role::ListBoxOption),
+        (CoreRole::MenuItem, Role::MenuItem),
+        (CoreRole::Tree, Role::Tree),
+        (CoreRole::TreeItem, Role::TreeItem),
+        (CoreRole::Grid, Role::Grid),
+        (CoreRole::Row, Role::Row),
+        (CoreRole::RowGroup, Role::RowGroup),
+        (CoreRole::Cell, Role::Cell),
+        (CoreRole::ColumnHeader, Role::ColumnHeader),
+        (CoreRole::Dialog, Role::Dialog),
+        (CoreRole::TabList, Role::TabList),
+        (CoreRole::Tab, Role::Tab),
+        (CoreRole::TabPanel, Role::TabPanel),
+        (CoreRole::Splitter, Role::Splitter),
+        (CoreRole::Image, Role::Image),
+        (CoreRole::SpinButton, Role::SpinButton),
+        (CoreRole::Status, Role::Status),
+        (CoreRole::Alert, Role::Alert),
+        (CoreRole::Toolbar, Role::Toolbar),
+        (CoreRole::StatusBar, Role::Status),
+        (CoreRole::ProgressBar, Role::ProgressIndicator),
+    ];
+    for (core, platform) in roles {
+        snapshot.semantics.role = core;
+        assert_eq!(platform_role(&snapshot, root), platform, "{core:?}");
+    }
+    // A check box is a switch when it says so, and a menu item that is on or
+    // off is a check item.
+    snapshot.semantics.role = CoreRole::Checkbox;
+    snapshot.semantics.switch = true;
+    assert_eq!(platform_role(&snapshot, root), Role::Switch);
+    snapshot.semantics.role = CoreRole::MenuItem;
+    snapshot.checked = Some(false);
+    assert_eq!(platform_role(&snapshot, root), Role::MenuItemCheckBox);
+    // Whatever the root says it is, it is the window.
+    snapshot.id = root;
+    assert_eq!(platform_role(&snapshot, root), Role::Window);
+}
+
+#[test]
+fn what_a_node_announces_reaches_the_platform_node() {
+    let mut context = Context::new();
+    run_fields(&mut context, "x");
+    let mut snapshot = a_snapshot(&context);
+    let flags = |snapshot: &NodeSnapshot| {
+        let mut node = Node::new(Role::Button);
+        set_flags(&mut node, snapshot);
+        node
+    };
+    let plain = flags(&snapshot);
+    assert_eq!(plain.live(), None);
+    assert!(!plain.is_modal() && !plain.is_required() && !plain.is_busy());
+    assert_eq!(plain.invalid(), None);
+    assert_eq!(plain.orientation(), None);
+    snapshot.live = Some(glassmere_core::Live::Polite);
+    assert_eq!(flags(&snapshot).live(), Some(accesskit::Live::Polite));
+    snapshot.live = Some(glassmere_core::Live::Assertive);
+    assert_eq!(flags(&snapshot).live(), Some(accesskit::Live::Assertive));
+    snapshot.modal = true;
+    snapshot.invalid = true;
+    snapshot.required = true;
+    snapshot.semantics.busy = true;
+    snapshot.description = Some("Enter a date".into());
+    snapshot.shortcut = Some("Ctrl+S".into());
+    let node = flags(&snapshot);
+    assert!(node.is_modal() && node.is_required() && node.is_busy());
+    assert_eq!(node.invalid(), Some(accesskit::Invalid::True));
+    assert_eq!(node.description(), Some("Enter a date"));
+    assert_eq!(node.keyboard_shortcut(), Some("Ctrl+S"));
+    // The divider between panes laid out side by side is a vertical bar.
+    snapshot.orientation = Some(glassmere_core::Axis::Horizontal);
+    assert_eq!(
+        flags(&snapshot).orientation(),
+        Some(accesskit::Orientation::Vertical)
+    );
+    snapshot.orientation = Some(glassmere_core::Axis::Vertical);
+    assert_eq!(
+        flags(&snapshot).orientation(),
+        Some(accesskit::Orientation::Horizontal)
+    );
+}
+
+/// A scroll view 60 pixels high and 100 wide, with content that is taller and
+/// wider than that.
+fn run_scroller(context: &mut Context) -> CoreNodeId {
+    context.run(Size::new(200.0, 200.0), &mut MonospaceMeasurer, |ui| {
+        ui.keyed("scroller", |ui| {
+            ui.scroll(
+                Style {
+                    width: Length::Px(100.0),
+                    height: Length::Px(60.0),
+                    ..Style::default()
+                },
+                |ui| {
+                    ui.keyed("wide", |ui| {
+                        ui.button(Button::new("Wide").style(Style {
+                            width: Length::Px(400.0),
+                            height: Length::Px(300.0),
+                            ..Style::default()
+                        }))
+                    });
+                },
+            );
+        });
+    });
+    context.find(&["scroller"]).unwrap()
+}
+
+fn request_for(target: CoreNodeId, action: Action, data: Option<ActionData>) -> ActionRequest {
+    ActionRequest {
+        action,
+        target_tree: TreeId::ROOT,
+        target_node: NodeId(target.0),
+        data,
+    }
+}
+
+#[test]
+fn scroll_requests_move_a_scroll_view_by_a_page_or_an_item() {
+    let mut context = Context::new();
+    let scroller = run_scroller(&mut context);
+    let offsets = |context: &Context| {
+        let scroll = context.node(scroller).unwrap().scroll.unwrap();
+        (scroll.offset, scroll.offset_x)
+    };
+    let item = || Some(ActionData::ScrollUnit(ScrollUnit::Item));
+    let page = || Some(ActionData::ScrollUnit(ScrollUnit::Page));
+    let height = context.node(scroller).unwrap().bounds.height;
+    let width = context.node(scroller).unwrap().bounds.width;
+    // Down is toward the end of the content, a page is nine tenths of the
+    // view, and an item is 40 pixels.
+    assert!(action(
+        &mut context,
+        request_for(scroller, Action::ScrollDown, page()),
+        1.0
+    ));
+    assert_eq!(offsets(&context).0, height * 0.9);
+    assert!(action(
+        &mut context,
+        request_for(scroller, Action::ScrollDown, item()),
+        1.0
+    ));
+    assert_eq!(offsets(&context).0, height * 0.9 + 40.0);
+    assert!(action(
+        &mut context,
+        request_for(scroller, Action::ScrollUp, item()),
+        1.0
+    ));
+    assert_eq!(offsets(&context).0, height * 0.9);
+    assert!(action(
+        &mut context,
+        request_for(scroller, Action::ScrollUp, None),
+        1.0
+    ));
+    assert_eq!(offsets(&context).0, 0.0);
+    // The same across.
+    assert!(action(
+        &mut context,
+        request_for(scroller, Action::ScrollRight, None),
+        1.0
+    ));
+    assert_eq!(offsets(&context).1, width * 0.9);
+    assert!(action(
+        &mut context,
+        request_for(scroller, Action::ScrollRight, item()),
+        1.0
+    ));
+    assert_eq!(offsets(&context).1, width * 0.9 + 40.0);
+    assert!(action(
+        &mut context,
+        request_for(scroller, Action::ScrollLeft, item()),
+        1.0
+    ));
+    assert!(action(
+        &mut context,
+        request_for(scroller, Action::ScrollLeft, None),
+        1.0
+    ));
+    assert_eq!(offsets(&context).1, 0.0);
+}
+
+#[test]
+fn a_request_the_window_does_not_understand_is_refused() {
+    let mut context = Context::new();
+    run_fields(&mut context, "x");
+    let field = context.find(&["field"]).unwrap();
+    // Another tree is not ours.
+    let mut elsewhere = request_for(field, Action::Focus, None);
+    elsewhere.target_tree = TreeId(accesskit::Uuid::from_u128(7));
+    assert!(!action(&mut context, elsewhere, 1.0));
+    // A value is set with data, and the data are of the right kind.
+    for data in [None, Some(ActionData::ScrollUnit(ScrollUnit::Item))] {
+        assert!(!action(
+            &mut context,
+            request_for(field, Action::SetValue, data),
+            1.0
+        ));
+    }
+    assert!(!action(
+        &mut context,
+        request_for(field, Action::SetScrollOffset, None),
+        1.0
+    ));
+    // Only the two actions a drag has are custom.
+    assert!(!action(
+        &mut context,
+        request_for(
+            field,
+            Action::CustomAction,
+            Some(ActionData::CustomAction(3))
+        ),
+        1.0
+    ));
+    assert!(!action(
+        &mut context,
+        request_for(field, Action::CustomAction, None),
+        1.0
+    ));
+    // A node that is gone cannot be scrolled.
+    let gone = CoreNodeId(u64::MAX - 1);
+    assert!(!action(
+        &mut context,
+        request_for(gone, Action::ScrollDown, None),
+        1.0
+    ));
+    // What the window has no use for.
+    assert!(!action(
+        &mut context,
+        request_for(field, Action::Blur, None),
+        1.0
+    ));
+}
+
+#[test]
+fn the_platform_can_pick_a_card_up_and_drop_it_where_it_is_accepted() {
+    let mut context = Context::new();
+    context.run(Size::new(600.0, 200.0), &mut MonospaceMeasurer, |ui| {
+        ui.keyed("card", |ui| {
+            ui.drag_source(
+                Style::default(),
+                glassmere_core::DragSourceBuilder::new(
+                    "Card",
+                    glassmere_core::DragPayload::Item {
+                        domain: "card".into(),
+                        id: ItemId(1),
+                    },
+                ),
+                |ui| ui.label("Card"),
+            );
+        });
+        ui.keyed("bin", |ui| {
+            ui.drop_target(
+                Style::default(),
+                glassmere_core::DropTargetBuilder::new("Bin", glassmere_core::DropKind::Item)
+                    .on_drop(|_| ()),
+                |ui| ui.label("Bin"),
+            );
+        });
+    });
+    let card = context.find(&["card"]).unwrap();
+    let bin = context.find(&["bin"]).unwrap();
+    let custom = |target, id| {
+        request_for(
+            target,
+            Action::CustomAction,
+            Some(ActionData::CustomAction(id)),
+        )
+    };
+    // Nothing is held yet, so nothing can be dropped.
+    assert!(!action(&mut context, custom(bin, 2), 1.0));
+    // Action 1 picks the card up, action 2 drops what is held where it is
+    // accepted, and then nothing is held again.
+    assert!(action(&mut context, custom(card, 1), 1.0));
+    assert!(action(&mut context, custom(bin, 2), 1.0));
+    assert!(!action(&mut context, custom(bin, 2), 1.0));
 }

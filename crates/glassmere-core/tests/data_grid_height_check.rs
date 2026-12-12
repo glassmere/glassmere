@@ -1,12 +1,12 @@
 //! Pins that `Ui::data_grid` applies the same check to `VirtualListOptions::height`
 //! as `virtual_list` and `tree_view`: it must be finite and positive, and a
 //! grid whose height is only a small positive number still declares. A
-//! misuse panics in a build with debug assertions, so these tests run there.
-#![cfg(debug_assertions)]
+//! misuse panics in a build with debug assertions and is reported as a
+//! diagnostic in a release build; the message says which check refused.
 
 use glassmere_core::{
-    Context, GridColumn, GridModel, GridMsg, GridState, ItemId, ListModel, MonospaceMeasurer,
-    SortDirection, Ui, VirtualListOptions,
+    Context, DiagnosticKind, GridColumn, GridModel, GridMsg, GridState, ItemId, ListModel,
+    MonospaceMeasurer, SortDirection, Ui, VirtualListOptions,
 };
 use glassmere_scene::Size;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -45,10 +45,11 @@ enum Kind {
     Grid,
 }
 
-fn is_misuse(kind: Kind, options: VirtualListOptions) -> bool {
+/// What the check says about the options, or `None` if they were shown.
+fn misuse(kind: Kind, options: VirtualListOptions) -> Option<String> {
     let state = GridState::default();
     let mut context = Context::new();
-    catch_unwind(AssertUnwindSafe(|| {
+    let run = catch_unwind(AssertUnwindSafe(|| {
         context.run(
             Size::new(400.0, 300.0),
             &mut MonospaceMeasurer,
@@ -58,8 +59,40 @@ fn is_misuse(kind: Kind, options: VirtualListOptions) -> bool {
                 Kind::Grid => ui.data_grid(&Table, &state, options, |_: GridMsg| ()),
             },
         );
-    }))
-    .is_err()
+    }));
+    if let Err(payload) = run {
+        // A panic of any other kind has no message of ours.
+        return Some(
+            payload
+                .downcast_ref::<String>()
+                .cloned()
+                .or_else(|| {
+                    payload
+                        .downcast_ref::<&str>()
+                        .map(|text| (*text).to_owned())
+                })
+                .unwrap_or_default(),
+        );
+    }
+    context
+        .diagnostics()
+        .iter()
+        .find(|entry| entry.kind == DiagnosticKind::Misuse)
+        .map(|entry| entry.message.clone())
+}
+
+/// Whether the options were refused, with the message of the height check.
+fn is_misuse(kind: Kind, options: VirtualListOptions) -> bool {
+    match misuse(kind, options) {
+        Some(message) => {
+            assert!(
+                message.contains("virtual lists require finite positive height"),
+                "refused for another reason: {message}"
+            );
+            true
+        }
+        None => false,
+    }
 }
 
 fn with_height(height: f32, fill: bool) -> VirtualListOptions {
@@ -118,6 +151,7 @@ fn a_grid_still_rejects_a_bad_row_height_or_overscan() {
     };
     assert!(is_misuse(Kind::Grid, options(0.5, 2)));
     assert!(is_misuse(Kind::Grid, options(f32::NAN, 2)));
-    assert!(is_misuse(Kind::Grid, options(32.0, 129)));
-    assert!(!is_misuse(Kind::Grid, options(1.0, 128)));
+    let overscan = misuse(Kind::Grid, options(32.0, 129)).unwrap();
+    assert!(overscan.contains("overscan must be bounded"), "{overscan}");
+    assert_eq!(misuse(Kind::Grid, options(1.0, 128)), None);
 }

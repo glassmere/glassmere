@@ -52,9 +52,23 @@ fn edits_need_a_file_that_parses() {
     let broken = "column {\n    label \"x\"\n";
     let (mut harness, path) = open("broken", broken);
     harness.send(Msg::Select(0));
-    harness.send(Msg::Text("y".into()));
-    harness.send(Msg::Delete);
-    assert_eq!(saved(&path), broken);
+    harness.send(Msg::NewName("gap".into()));
+    harness.send(Msg::NewValue("4".into()));
+    for message in [
+        Msg::Text("y".into()),
+        Msg::Class("c".into()),
+        Msg::Property("gap".into(), "4".into()),
+        Msg::RemoveProperty("gap".into()),
+        Msg::AddProperty,
+        Msg::Delete,
+        Msg::Move(true),
+        Msg::Move(false),
+        Msg::Add(true),
+        Msg::Add(false),
+    ] {
+        harness.send(message);
+        assert_eq!(saved(&path), broken);
+    }
     std::fs::remove_file(path).unwrap();
 }
 
@@ -94,13 +108,23 @@ fn move_limits() {
 fn add_property() {
     let (mut harness, path) = open("add", VIEW);
     harness.send(Msg::Select(0));
-    harness.send(Msg::AddProperty);
-    assert_eq!(saved(&path), VIEW);
+    // One field, or only spaces in either, is not enough.
+    for (name, value) in [("", ""), ("gap", ""), ("", "4"), ("  ", "4"), ("gap", "  ")] {
+        harness.send(Msg::NewName(name.into()));
+        harness.send(Msg::NewValue(value.into()));
+        harness.send(Msg::AddProperty);
+        assert_eq!(saved(&path), VIEW, "{name:?} {value:?}");
+    }
     harness.by_label("a property needs a name and a value");
     harness.send(Msg::NewName("padding".into()));
     harness.send(Msg::NewValue("20".into()));
     harness.send(Msg::AddProperty);
     assert!(saved(&path).contains("column { padding: 20\n"));
+    // Spaces around a name and a value are not written.
+    harness.send(Msg::NewName("  gap ".into()));
+    harness.send(Msg::NewValue(" 4  ".into()));
+    harness.send(Msg::AddProperty);
+    assert!(saved(&path).contains("column { gap: 4; padding: 20\n"));
     std::fs::remove_file(path).unwrap();
 }
 
@@ -197,5 +221,10 @@ fn a_palette_or_size_index_past_the_end_chooses_the_last() {
     harness.send(Msg::Select(0));
     harness.send(Msg::Add(true));
     harness.run();
+    // The last entry of the palette is a spacer, and of the sizes 390 x 844.
+    assert!(saved(&path).contains("    spacer\n}\n"), "{}", saved(&path));
+    let size = harness.by_label("Preview size");
+    let size = harness.context().node(size).unwrap();
+    assert_eq!(size.value.as_deref(), Some("390 x 844"));
     std::fs::remove_file(path).unwrap();
 }

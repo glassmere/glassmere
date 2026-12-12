@@ -52,6 +52,9 @@ fn a_progress_bar_reads_as_a_percentage_clamped_to_its_range() {
                 bar(ui, "quarter", Some(0.25));
                 bar(ui, "over", Some(3.0));
                 bar(ui, "under", Some(-1.0));
+                bar(ui, "nan", Some(f64::NAN));
+                bar(ui, "infinite", Some(f64::INFINITY));
+                bar(ui, "negative_infinite", Some(f64::NEG_INFINITY));
                 bar(ui, "unknown", None);
             });
         });
@@ -73,6 +76,20 @@ fn a_progress_bar_reads_as_a_percentage_clamped_to_its_range() {
     assert!(!quarter.semantics.focusable);
     assert_eq!(snapshot("over").value.as_deref(), Some("100%"));
     assert_eq!(snapshot("under").value.as_deref(), Some("0%"));
+    // What is no number is no progress yet, and an infinity is a bound.
+    for (name, percent) in [
+        ("nan", 0.0),
+        ("infinite", 100.0),
+        ("negative_infinite", 0.0),
+    ] {
+        let node = snapshot(name);
+        assert_eq!(node.value, Some(format!("{percent}%")), "{name}");
+        assert_eq!(
+            node.numeric.map(|n| (n.value, n.min, n.max)),
+            Some((percent, 0.0, 100.0)),
+            "{name}"
+        );
+    }
     let unknown = snapshot("unknown");
     assert_eq!(unknown.semantics.role, Role::ProgressBar);
     assert!(unknown.semantics.busy);
@@ -1709,15 +1726,27 @@ fn in_right_to_left_text_the_minimum_is_at_the_right_and_the_arrows_follow_the_s
     assert_eq!(pressed(&app), (0.0, 80.0));
 }
 
-#[test]
-#[cfg_attr(
-    debug_assertions,
-    should_panic(
-        expected = "range_slider requires finite ordered bounds and a positive step (min 0, max 10, step 0)"
-    )
-)]
-fn a_range_slider_without_a_step_is_misuse() {
+/// A context where a misuse is `panics`, which is what a debug build does, or
+/// is reported and left out, which is what a release build does.
+fn context_where_misuse_panics(panics: bool) -> Context {
     let mut context = Context::new();
+    context.set_misuse_panics(panics);
+    context
+}
+
+#[test]
+#[should_panic(
+    expected = "range_slider requires finite ordered bounds and a positive step (min 0, max 10, step 0)"
+)]
+fn a_range_slider_without_a_step_panics_where_misuse_panics() {
+    frame_at(&mut context_where_misuse_panics(true), 0, |ui| {
+        ui.range_slider("Price", 1.0..=2.0, 0.0..=10.0, 0.0, |_| ());
+    });
+}
+
+#[test]
+fn a_range_slider_without_a_step_is_misuse() {
+    let mut context = context_where_misuse_panics(false);
     frame_at(&mut context, 0, |ui| {
         ui.range_slider("Price", 1.0..=2.0, 0.0..=10.0, 0.0, |_| ());
     });
@@ -1725,9 +1754,16 @@ fn a_range_slider_without_a_step_is_misuse() {
 }
 
 #[test]
-#[cfg_attr(debug_assertions, should_panic(expected = "range_slider requires"))]
+#[should_panic(expected = "range_slider requires")]
+fn a_range_slider_over_an_empty_range_panics_where_misuse_panics() {
+    frame_at(&mut context_where_misuse_panics(true), 0, |ui| {
+        ui.range_slider("Price", 5.0..=5.0, 5.0..=5.0, 1.0, |_| ());
+    });
+}
+
+#[test]
 fn a_range_slider_over_an_empty_range_is_misuse() {
-    let mut context = Context::new();
+    let mut context = context_where_misuse_panics(false);
     frame_at(&mut context, 0, |ui| {
         ui.range_slider("Price", 5.0..=5.0, 5.0..=5.0, 1.0, |_| ());
     });
@@ -1735,14 +1771,18 @@ fn a_range_slider_over_an_empty_range_is_misuse() {
 }
 
 #[test]
-#[cfg_attr(
-    debug_assertions,
-    should_panic(
-        expected = "slider requires finite ordered bounds and a positive step (min 1, max 1, step 0.1)"
-    )
+#[should_panic(
+    expected = "slider requires finite ordered bounds and a positive step (min 1, max 1, step 0.1)"
 )]
+fn a_slider_over_an_empty_range_panics_where_misuse_panics() {
+    frame_at(&mut context_where_misuse_panics(true), 0, |ui| {
+        ui.slider("Volume", 0.0, 1.0..=1.0, 0.1, |_| ());
+    });
+}
+
+#[test]
 fn a_slider_over_an_empty_range_is_misuse() {
-    let mut context = Context::new();
+    let mut context = context_where_misuse_panics(false);
     frame_at(&mut context, 0, |ui| {
         ui.slider("Volume", 0.0, 1.0..=1.0, 0.1, |_| ());
     });
@@ -1750,9 +1790,16 @@ fn a_slider_over_an_empty_range_is_misuse() {
 }
 
 #[test]
-#[cfg_attr(debug_assertions, should_panic(expected = "(min NaN, max 10, step 1)"))]
+#[should_panic(expected = "(min NaN, max 10, step 1)")]
+fn a_slider_with_a_nan_bound_names_it_in_the_panic() {
+    frame_at(&mut context_where_misuse_panics(true), 0, |ui| {
+        ui.slider("Volume", 0.0, f64::NAN..=10.0, 1.0, |_| ());
+    });
+}
+
+#[test]
 fn a_slider_with_a_nan_bound_names_it_in_the_misuse() {
-    let mut context = Context::new();
+    let mut context = context_where_misuse_panics(false);
     frame_at(&mut context, 0, |ui| {
         ui.slider("Volume", 0.0, f64::NAN..=10.0, 1.0, |_| ());
     });

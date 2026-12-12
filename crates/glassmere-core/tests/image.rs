@@ -182,11 +182,16 @@ fn image_files_show_a_placeholder_until_the_host_delivers_and_keep_the_last_good
 fn a_file_image_sizes_itself_once_loaded_and_unused_images_are_dropped_past_a_budget() {
     let mut context = Context::new();
     let shown = std::cell::Cell::new(true);
+    let spare_shown = std::cell::Cell::new(true);
     let big = Path::new("big.png");
+    let spare = Path::new("spare.png");
     let frame = |context: &mut Context| {
         context.run(ROOT, &mut MonospaceMeasurer, |ui| {
             if shown.get() {
                 ui.keyed("big", |ui| ui.image_file(big, ImageOptions::default()));
+            }
+            if spare_shown.get() {
+                ui.keyed("spare", |ui| ui.image_file(spare, ImageOptions::default()));
             }
             ui.keyed("small", |ui| {
                 ui.image_file("small.png", ImageOptions::default());
@@ -198,12 +203,21 @@ fn a_file_image_sizes_itself_once_loaded_and_unused_images_are_dropped_past_a_bu
     // 4100 x 4100 x 4 bytes is just over the 64 MiB kept for unused images.
     context.set_image_file(big, Ok(picture(4100, 4100)));
     context.set_image_file(Path::new("small.png"), Ok(picture(8, 8)));
+    context.set_image_file(spare, Ok(picture(8, 8)));
     frame(&mut context);
     assert_eq!(bounds(&context, "small").width, 8.0);
     assert!(context.image_known(big));
+    // A picture nothing shows is kept while the unused ones are within budget.
+    spare_shown.set(false);
+    frame(&mut context);
+    assert!(context.image_known(spare));
     shown.set(false);
     frame(&mut context);
     assert!(!context.image_known(big));
+    assert!(
+        !context.image_known(spare),
+        "past the budget, all unused go"
+    );
     assert!(context.image_known(Path::new("small.png")));
 }
 
@@ -509,4 +523,8 @@ fn an_animation_scrolled_out_of_view_does_not_wake_the_host() {
     context.event(Event::scroll(0.0, 380.0));
     context.run(ROOT, &mut MonospaceMeasurer, view);
     assert_eq!(context.next_wake(), Some(Duration::from_millis(100)));
+    // And back out of view, it stops waking the host again.
+    context.event(Event::scroll(0.0, -380.0));
+    context.run(ROOT, &mut MonospaceMeasurer, view);
+    assert_eq!(context.next_wake(), None);
 }

@@ -81,8 +81,19 @@ pub(crate) fn apply_system_motion(context: &mut Context, seen: &mut usize, app: 
         FOLLOW_SYSTEM_MOTION.load(Ordering::Relaxed),
         std::env::var_os(SYSTEM_MOTION_VARIABLE).as_deref(),
     );
-    let answer = system_answer(followed, system_motion::snapshot);
-    take_system_motion(context, seen, app, answer);
+    apply_answer(context, seen, app, followed, system_motion::snapshot);
+}
+
+/// `apply_system_motion` for a preference that is `followed` or not, and the
+/// answer that `read` gives.
+fn apply_answer(
+    context: &mut Context,
+    seen: &mut usize,
+    app: bool,
+    followed: bool,
+    read: impl FnOnce() -> (usize, Option<bool>),
+) {
+    take_system_motion(context, seen, app, system_answer(followed, read));
 }
 
 /// `apply_system_motion` for the answer `snapshot` pairs with its generation.
@@ -106,7 +117,7 @@ pub(crate) fn follow_system_motion(context: &mut Context, seen: &mut usize, app:
 #[cfg(test)]
 mod reduced_motion_tests {
     use super::{
-        FOLLOW_SYSTEM_MOTION, apply_system_motion, follow_system_motion, probe_wanted,
+        FOLLOW_SYSTEM_MOTION, apply_answer, follow_system_motion, probe_wanted,
         resolve_reduced_motion, should_probe, system_answer, system_motion, system_motion_followed,
         system_motion_switched_off, take_system_motion,
     };
@@ -236,12 +247,35 @@ mod reduced_motion_tests {
     }
 
     #[test]
-    fn a_window_takes_the_answer_the_system_has_now() {
+    fn a_window_takes_the_system_answer_only_while_it_follows_it() {
+        for app in [false, true] {
+            for followed in [false, true] {
+                for system in [None, Some(false), Some(true)] {
+                    let mut context = Context::new();
+                    let mut seen = 99;
+                    apply_answer(&mut context, &mut seen, app, followed, || (3, system));
+                    assert_eq!(seen, if followed { 3 } else { 0 });
+                    let expected = app || (followed && system == Some(true));
+                    assert_eq!(
+                        skips_animations(&mut context),
+                        expected,
+                        "{app} {followed} {system:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// Which answer the host has is the machine's: on a CI host with no
+    /// preference only the agreement with the live answer is observed, and the
+    /// arms of the answer are the test above's.
+    #[test]
+    fn a_window_takes_the_live_answer_of_the_system_it_runs_on() {
         let (generation, system) = system_motion::snapshot();
         for app in [false, true] {
             let mut context = Context::new();
             let mut seen = generation + 5;
-            apply_system_motion(&mut context, &mut seen, app);
+            apply_answer(&mut context, &mut seen, app, true, system_motion::snapshot);
             assert_eq!(seen, generation);
             let expected = resolve_reduced_motion(app, system);
             assert_eq!(skips_animations(&mut context), expected, "{app}");

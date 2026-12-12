@@ -48,7 +48,7 @@ impl VectorImage for Rings {
 }
 
 /// A dark page with everything a scene can hold.
-fn scene(scale: f32) -> Scene {
+fn scene() -> Scene {
     // Opaque at the top and nearly clear at the bottom, so that translucent
     // pixels are laid over the page as well as over the card.
     let mut gradient = Vec::new();
@@ -62,7 +62,6 @@ fn scene(scale: f32) -> Scene {
         font_size: 15.0,
         ..TextStyle::default()
     };
-    let side = SIDE as f32 / scale;
     let mut primitives = vec![
         Primitive::Quad {
             rect: rect(8.0, 8.0, 120.0, 60.0),
@@ -117,7 +116,7 @@ fn scene(scale: f32) -> Scene {
     primitives.extend(rotated_layer(photo));
     primitives.extend(ramps_and_shadows());
     Scene {
-        size: Size::new(side, side),
+        size: Size::new(SIDE as f32, SIDE as f32),
         primitives,
     }
 }
@@ -150,7 +149,16 @@ fn rotated_layer(photo: Image) -> Vec<Primitive> {
 
 /// The gradients and shadows at the end of the scene.
 fn ramps_and_shadows() -> Vec<Primitive> {
+    // Light panels under the shadows: black on the dark page hardly shows
+    // how far it spreads.
+    let panel = |rect, radius| Primitive::Quad {
+        rect,
+        color: Color::rgb(226, 232, 240),
+        radius,
+    };
     vec![
+        panel(rect(198.0, 8.0, 58.0, 76.0), 0.0),
+        panel(rect(20.0, 190.0, 60.0, 40.0), 10.0),
         // A ramp and a shadow, which both renderers approximate the same
         // way and which are the easiest thing to get subtly wrong.
         Primitive::Shadow {
@@ -212,7 +220,7 @@ fn ramps_and_shadows() -> Vec<Primitive> {
     ]
 }
 
-fn gpu(scene: &Scene, scale: f32, clear: Color) -> Vec<u8> {
+fn gpu(scene: &Scene, size: [u32; 2], scale: f32, clear: Color) -> Vec<u8> {
     pollster::block_on(async {
         let instance =
             wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
@@ -228,8 +236,8 @@ fn gpu(scene: &Scene, scale: f32, clear: Color) -> Vec<u8> {
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("comparison target"),
             size: wgpu::Extent3d {
-                width: SIDE,
-                height: SIDE,
+                width: size[0],
+                height: size[1],
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
@@ -245,16 +253,18 @@ fn gpu(scene: &Scene, scale: f32, clear: Color) -> Vec<u8> {
                 &device,
                 &queue,
                 &texture.create_view(&wgpu::TextureViewDescriptor::default()),
-                [SIDE; 2],
+                size,
                 scale,
                 scene,
                 clear,
             )
             .unwrap();
-        // SIDE * 4 is a multiple of 256, so rows need no padding.
+        // Rows are padded to the copy alignment in the buffer.
+        let row = (size[0] * 4) as usize;
+        let padded = row.next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT as usize);
         let output = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("comparison readback"),
-            size: u64::from(SIDE * SIDE * 4),
+            size: (padded * size[1] as usize) as u64,
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
@@ -265,8 +275,8 @@ fn gpu(scene: &Scene, scale: f32, clear: Color) -> Vec<u8> {
                 buffer: &output,
                 layout: wgpu::TexelCopyBufferLayout {
                     offset: 0,
-                    bytes_per_row: Some(SIDE * 4),
-                    rows_per_image: Some(SIDE),
+                    bytes_per_row: Some(padded as u32),
+                    rows_per_image: Some(size[1]),
                 },
             },
             texture.size(),
@@ -280,57 +290,178 @@ fn gpu(scene: &Scene, scale: f32, clear: Color) -> Vec<u8> {
             });
         device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
         receiver.recv().unwrap().unwrap();
-        let pixels = output
+        let mapped = output
             .slice(..)
             .get_mapped_range()
-            .expect("the readback buffer is mapped")
-            .to_vec();
+            .expect("the readback buffer is mapped");
+        let pixels = mapped
+            .chunks(padded)
+            .flat_map(|line| &line[..row])
+            .copied()
+            .collect();
+        drop(mapped);
         output.unmap();
         pixels
     })
 }
 
+/// The whole scene in physical pixels, at any scale: the target is as big
+/// as the scene is, so that nothing is cropped away from the comparison.
+fn target(scene: &Scene, scale: f32) -> [u32; 2] {
+    [
+        (scene.size.width * scale).ceil() as u32,
+        (scene.size.height * scale).ceil() as u32,
+    ]
+}
+
+/// Renders `scene` with both renderers at `scale` and holds the pictures to
+/// `agree`.
+fn compare(
+    name: &str,
+    scene: &Scene,
+    scale: f32,
+    renderer: &mut CpuRenderer,
+    tolerance: Tolerance,
+) -> Vec<u8> {
+    let clear = Color::rgb(16, 23, 34);
+    let size = target(scene, scale);
+    let reference = gpu(scene, size, scale, clear);
+    let pixels = renderer.render(size, scale, scene, clear);
+    assert_eq!(pixels.len(), reference.len());
+    // COMPARE_DUMP=<directory> keeps both pictures as raw RGBA for a look.
+    if let Some(directory) = std::env::var_os("COMPARE_DUMP") {
+        let directory = std::path::PathBuf::from(directory);
+        std::fs::write(directory.join(format!("cpu-{name}{scale}.rgba")), pixels).unwrap();
+        std::fs::write(
+            directory.join(format!("gpu-{name}{scale}.rgba")),
+            &reference,
+        )
+        .unwrap();
+    }
+    agree(pixels, &reference, size, scale, tolerance)
+}
+
 #[test]
 #[ignore = "requires a graphics adapter"]
 fn the_cpu_and_the_gpu_draw_the_same_picture_within_a_stated_tolerance() {
-    let clear = Color::rgb(16, 23, 34);
+    let scene = scene();
     for scale in [1.0, 1.25, 2.0] {
-        let scene = scene(scale);
-        let reference = gpu(&scene, scale, clear);
         let mut renderer = CpuRenderer::with_text_system(fonts());
-        let first = renderer.render([SIDE; 2], scale, &scene, clear).to_vec();
+        let size = target(&scene, scale);
+        let first = renderer
+            .render(size, scale, &scene, Color::rgb(16, 23, 34))
+            .to_vec();
         // The same scene into the same reused target gives the same bytes.
-        let pixels = renderer.render([SIDE; 2], scale, &scene, clear);
-        assert_eq!(pixels, first, "not deterministic");
-        assert_eq!(pixels.len(), reference.len());
-        // COMPARE_DUMP=<directory> keeps both pictures as raw RGBA for a look.
-        if let Some(directory) = std::env::var_os("COMPARE_DUMP") {
-            let directory = std::path::PathBuf::from(directory);
-            std::fs::write(directory.join(format!("cpu-{scale}.rgba")), pixels).unwrap();
-            std::fs::write(directory.join(format!("gpu-{scale}.rgba")), &reference).unwrap();
-        }
-
-        agree(pixels, &reference, scale);
+        let again = renderer.render(size, scale, &scene, Color::rgb(16, 23, 34));
+        assert_eq!(again, first, "not deterministic");
+        compare("", &scene, scale, &mut renderer, USUAL);
     }
 }
 
+/// The side of the windows that `agree` holds to a mean of their own, and
+/// how far apart their steps are.
+const WINDOW: usize = 8;
+const STEP: usize = 4;
+/// How much the colours of the 3x3 pixels round a pixel may span, in both
+/// pictures, for it to count as flat: no edge for a renderer to put out by
+/// a fraction of a pixel.
+const FLAT_SPAN: u8 = 12;
+
+/// What `agree` allows on top of the statistics of the whole picture.
+#[derive(Clone, Copy)]
+struct Tolerance {
+    /// The most that the pictures differ by on average inside a window of
+    /// pixels: a shape or a glyph that is missing, or in the wrong place,
+    /// fills a few.
+    window: f64,
+    /// The most that they differ by where both are flat, in a fill, a ramp
+    /// or a shadow.
+    flat: u8,
+}
+
+/// What the scenes measure within, with room for another adapter: the
+/// busiest window at 20 and the flat pixels at 3.
+const USUAL: Tolerance = Tolerance {
+    window: 40.0,
+    flat: 8,
+};
+
+/// How far apart the worst of the colour channels of two pictures are,
+/// pixel by pixel.
+fn differences(pixels: &[u8], reference: &[u8]) -> Vec<u8> {
+    pixels
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(reference.as_chunks::<4>().0)
+        .map(|(a, b)| {
+            (0..3)
+                .map(|channel| a[channel].abs_diff(b[channel]))
+                .max()
+                .unwrap()
+        })
+        .collect()
+}
+
+/// How far apart the brightest and the darkest of the 3x3 pixels round
+/// `(x, y)` are, in the channel where they are furthest.
+fn span(image: &[u8], size: [usize; 2], x: usize, y: usize) -> u8 {
+    (0..3)
+        .map(|channel| {
+            let (mut low, mut high) = (255u8, 0u8);
+            for y in y.saturating_sub(1)..(y + 2).min(size[1]) {
+                for x in x.saturating_sub(1)..(x + 2).min(size[0]) {
+                    let value = image[(y * size[0] + x) * 4 + channel];
+                    (low, high) = (low.min(value), high.max(value));
+                }
+            }
+            high - low
+        })
+        .max()
+        .unwrap()
+}
+
+/// Holds the two pictures to the stated tolerance, and returns how far
+/// apart they are at each pixel.
 #[expect(
     clippy::print_stdout,
     reason = "the numbers are read by hand when the comparison drifts"
 )]
-fn agree(pixels: &[u8], reference: &[u8], scale: f32) {
-    let count = f64::from(SIDE * SIDE);
-    let worst = |at: usize| {
-        (0..3)
-            .map(|channel| pixels[at * 4 + channel].abs_diff(reference[at * 4 + channel]))
-            .max()
-            .unwrap()
-    };
-    let differences: Vec<u8> = (0..(SIDE * SIDE) as usize).map(worst).collect();
+fn agree(
+    pixels: &[u8],
+    reference: &[u8],
+    size: [u32; 2],
+    scale: f32,
+    tolerance: Tolerance,
+) -> Vec<u8> {
+    let size = size.map(|side| side as usize);
+    let count = (size[0] * size[1]) as f64;
+    let differences = differences(pixels, reference);
     let mean = differences.iter().map(|d| f64::from(*d)).sum::<f64>() / count;
     let share = |over: u8| differences.iter().filter(|d| **d > over).count() as f64 / count;
+    // The mean difference inside each window that fits the picture.
+    let mut busiest = 0.0f64;
+    for top in (0..size[1].saturating_sub(WINDOW - 1)).step_by(STEP) {
+        for left in (0..size[0].saturating_sub(WINDOW - 1)).step_by(STEP) {
+            let sum: usize = (top..top + WINDOW)
+                .flat_map(|y| &differences[y * size[0] + left..][..WINDOW])
+                .map(|d| usize::from(*d))
+                .sum();
+            busiest = busiest.max(sum as f64 / (WINDOW * WINDOW) as f64);
+        }
+    }
+    // Where both pictures are flat, however much they differ.
+    let mut flattest = 0u8;
+    for y in 0..size[1] {
+        for x in 0..size[0] {
+            if span(pixels, size, x, y).max(span(reference, size, x, y)) <= FLAT_SPAN {
+                flattest = flattest.max(differences[y * size[0] + x]);
+            }
+        }
+    }
     println!(
-        "scale {scale}: mean {mean:.3}, over 8: {:.2}%, over 32: {:.2}%, over 96: {:.3}%, max {}",
+        "scale {scale}: mean {mean:.3}, over 8: {:.2}%, over 32: {:.2}%, over 96: {:.3}%, \
+         max {}, busiest window {busiest:.1}, flat {flattest}",
         share(8) * 100.0,
         share(32) * 100.0,
         share(96) * 100.0,
@@ -339,7 +470,7 @@ fn agree(pixels: &[u8], reference: &[u8], scale: f32) {
     // What differs is edges: a line of pixels around shapes and glyphs.
     // Flat areas agree, large errors are rare, and nothing is misplaced,
     // which would show as whole regions far apart. Measured on this
-    // machine: a mean of 0.16 to 0.60, at most 0.44% of pixels over 32.
+    // machine: a mean of 0.16 to 0.60, at most 0.69% of pixels over 32.
     // The bounds leave room for another adapter's filtering.
     assert!(mean < 1.2, "mean difference {mean}");
     assert!(
@@ -357,6 +488,19 @@ fn agree(pixels: &[u8], reference: &[u8], scale: f32) {
         "{:.3}% of pixels differ by more than 96",
         share(96) * 100.0
     );
+    // The same, window by window, where a defect in one shape or one glyph
+    // is a sliver of the whole picture.
+    assert!(
+        busiest < tolerance.window,
+        "pictures differ by {busiest:.1} on average in one {WINDOW}-pixel window"
+    );
+    // And a smooth area is the same to a few levels.
+    assert!(
+        flattest <= tolerance.flat,
+        "flat areas differ by {flattest}, at most {} allowed",
+        tolerance.flat
+    );
+    differences
 }
 
 /// Fills with curves, a hole and sharp corners; strokes open and closed,
@@ -448,22 +592,9 @@ fn paths() -> Scene {
 #[test]
 #[ignore = "requires a graphics adapter"]
 fn paths_look_the_same_on_both_renderers() {
-    let clear = Color::rgb(16, 23, 34);
+    let scene = paths();
     for scale in [1.0, 1.25, 2.0] {
-        let scene = paths();
-        let reference = gpu(&scene, scale, clear);
-        let mut renderer = CpuRenderer::new();
-        let pixels = renderer.render([SIDE; 2], scale, &scene, clear).to_vec();
-        if let Some(directory) = std::env::var_os("COMPARE_DUMP") {
-            let directory = std::path::PathBuf::from(directory);
-            std::fs::write(directory.join(format!("cpu-paths-{scale}.rgba")), &pixels).unwrap();
-            std::fs::write(
-                directory.join(format!("gpu-paths-{scale}.rgba")),
-                &reference,
-            )
-            .unwrap();
-        }
-        agree(&pixels, &reference, scale);
+        compare("paths-", &scene, scale, &mut CpuRenderer::new(), USUAL);
     }
 }
 
@@ -630,28 +761,26 @@ fn filled_paths() -> Vec<Primitive> {
 #[test]
 #[ignore = "requires a graphics adapter"]
 fn path_styles_look_the_same_on_both_renderers() {
-    let clear = Color::rgb(16, 23, 34);
+    let scene = path_styles();
     for scale in [1.0, 1.25, 2.0] {
-        let scene = path_styles();
-        let reference = gpu(&scene, scale, clear);
-        let mut renderer = CpuRenderer::new();
-        let pixels = renderer.render([SIDE; 2], scale, &scene, clear).to_vec();
-        if let Some(directory) = std::env::var_os("COMPARE_DUMP") {
-            let directory = std::path::PathBuf::from(directory);
-            std::fs::write(
-                directory.join(format!("cpu-path-styles-{scale}.rgba")),
-                &pixels,
-            )
-            .unwrap();
-            std::fs::write(
-                directory.join(format!("gpu-path-styles-{scale}.rgba")),
-                &reference,
-            )
-            .unwrap();
-        }
-        agree(&pixels, &reference, scale);
+        compare(
+            "path-styles-",
+            &scene,
+            scale,
+            &mut CpuRenderer::new(),
+            USUAL,
+        );
     }
 }
+
+/// The scene of strokes that are nearly nothing is looser: dashes of 0.4 and
+/// 0.6 are finer than a pixel, so the CPU draws a band of the coverage they
+/// add up to and the GPU one a little darker (25 levels at scale 1, none at
+/// the others), and the busiest window measures 36.
+const FINE: Tolerance = Tolerance {
+    window: 60.0,
+    flat: 32,
+};
 
 /// Where a stroke is nearly nothing: dashes of no length and under a pixel,
 /// strokes that go nowhere, a line closed on itself, and a pattern too fine
@@ -729,26 +858,9 @@ fn path_edges() -> Scene {
 #[test]
 #[ignore = "requires a graphics adapter"]
 fn path_edges_look_the_same_on_both_renderers() {
-    let clear = Color::rgb(16, 23, 34);
+    let scene = path_edges();
     for scale in [1.0, 1.25, 2.0] {
-        let scene = path_edges();
-        let reference = gpu(&scene, scale, clear);
-        let mut renderer = CpuRenderer::new();
-        let pixels = renderer.render([SIDE; 2], scale, &scene, clear).to_vec();
-        if let Some(directory) = std::env::var_os("COMPARE_DUMP") {
-            let directory = std::path::PathBuf::from(directory);
-            std::fs::write(
-                directory.join(format!("cpu-path-edges-{scale}.rgba")),
-                &pixels,
-            )
-            .unwrap();
-            std::fs::write(
-                directory.join(format!("gpu-path-edges-{scale}.rgba")),
-                &reference,
-            )
-            .unwrap();
-        }
-        agree(&pixels, &reference, scale);
+        compare("path-edges-", &scene, scale, &mut CpuRenderer::new(), FINE);
     }
 }
 
@@ -789,13 +901,13 @@ fn shrunken() -> Scene {
 #[test]
 #[ignore = "requires a graphics adapter"]
 fn shrunken_images_look_the_same_on_both_renderers() {
-    let clear = Color::rgb(16, 23, 34);
+    let scene = shrunken();
     for scale in [1.0, 1.25] {
-        let scene = shrunken();
-        let reference = gpu(&scene, scale, clear);
-        let mut renderer = CpuRenderer::new();
-        let pixels = renderer.render([SIDE; 2], scale, &scene, clear).to_vec();
-        agree(&pixels, &reference, scale);
+        let differences = compare("shrunken-", &scene, scale, &mut CpuRenderer::new(), USUAL);
+        // Smooth content, so a filter weight or a colour space that is wrong
+        // shows everywhere (measured: 2).
+        let worst = differences.iter().max().unwrap();
+        assert!(*worst <= 8, "shrunken images differ by {worst}");
     }
 }
 
@@ -829,7 +941,7 @@ fn pixelated() -> Scene {
             draw(rect(130.3, 4.3, 99.1, 77.3), whole),
             draw(rect(4.3, 130.2, 80.7, 80.7), rect(1.0, 1.0, 2.0, 2.0)),
             draw(rect(90.2, 130.3, 61.7, 61.7), rect(4.0, 0.0, -4.0, 4.0)),
-            draw(rect(160.1, 130.1, 3.3, 3.3), whole),
+            draw(rect(160.15, 130.15, 3.3, 3.3), whole),
         ],
     }
 }
@@ -837,13 +949,12 @@ fn pixelated() -> Scene {
 #[test]
 #[ignore = "requires a graphics adapter"]
 fn pixelated_images_look_the_same_on_both_renderers() {
-    let clear = Color::rgb(16, 23, 34);
+    let scene = pixelated();
     for scale in [1.0, 1.25, 2.0] {
-        let scene = pixelated();
-        let reference = gpu(&scene, scale, clear);
-        let mut renderer = CpuRenderer::new();
-        let pixels = renderer.render([SIDE; 2], scale, &scene, clear).to_vec();
-        // Measured on this machine: the same bytes at every scale.
-        agree(&pixels, &reference, scale);
+        let differences = compare("pixelated-", &scene, scale, &mut CpuRenderer::new(), USUAL);
+        // Hard edges, so smoothing one side shows as a difference at each
+        // (measured: none).
+        let worst = differences.iter().max().unwrap();
+        assert!(*worst <= 8, "pixelated images differ by {worst}");
     }
 }
