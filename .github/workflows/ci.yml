@@ -130,13 +130,15 @@ jobs:
         env:
           GLASSMERE_RENDERER: cpu
 
-      # Bash on Windows too, so that the pipeline and its status are the same.
+      # Bash on Windows too. Git Bash there has no /dev/stderr, so the output
+      # is kept in a variable; the step fails when cargo does (bash -e).
       - name: Windowed smoke run
         if: runner.os != 'Linux'
         shell: bash
         run: |
-          set -o pipefail
-          cargo run --example counter --locked -- --smoke | tee /dev/stderr | grep COUNTER_SMOKE_OK > /dev/null
+          out="$(cargo run --example counter --locked -- --smoke)"
+          echo "$out"
+          grep -q COUNTER_SMOKE_OK <<< "$out"
 
   docs:
     runs-on: ubuntu-latest
