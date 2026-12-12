@@ -451,3 +451,6 @@ impl<M: Clone + 'static> AppDriver<M> {
         own_end
     }
 }
+
+#[cfg(test)]
+mod tests;

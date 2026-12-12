@@ -812,6 +812,39 @@ fn the_walk_gives_what_the_plain_one_does_in_a_right_to_left_tree() {
     gallery(Direction::Rtl);
 }
 
+/// `run` takes `hidden_changed` once the walk has set it, so the walk is run
+/// by hand here.
+#[test]
+fn the_walk_notes_a_node_that_is_hidden_or_shown_and_what_is_in_it() {
+    let mut twins = Twins::new(Direction::Ltr);
+    let page = Page {
+        rows: 2,
+        tabs: 2,
+        selected: 0,
+        popover: false,
+        tight: false,
+        hidden: false,
+    };
+    twins.frame(BIG, &page);
+    // Whether the walk noted a change, and whether the button inside is hidden.
+    let mut walk = |hidden: Option<bool>| {
+        twins.each(|context| {
+            if let Some(hidden) = hidden {
+                let id = context.find(&["veil"]).unwrap();
+                live_mut(&mut context.nodes, id).style.hidden = hidden;
+            }
+            context.paint.hidden_changed = false;
+            context.refresh_bounds(context.window.size);
+            let inside = context.find(&["veil", "inside"]).unwrap();
+            (context.paint.hidden_changed, context.nodes[&inside].hidden)
+        })
+    };
+    assert_eq!(walk(None), (false, false), "nothing moved");
+    assert_eq!(walk(Some(true)), (true, true), "hidden, and the button");
+    assert_eq!(walk(Some(true)), (false, true), "still hidden");
+    assert_eq!(walk(Some(false)), (true, false), "shown again");
+}
+
 /// Values for which `y + h - h` is below `y`.
 fn rounds_below(heights: &[f32]) -> Vec<(f32, f32)> {
     let mut found = Vec::new();
