@@ -157,7 +157,12 @@ pub fn high_contrast() -> Option<bool> {
             0,
         )
     } != 0;
-    read.then_some(contrast.dwFlags & HCF_HIGHCONTRASTON != 0)
+    read.then_some(contrast_is_on(contrast.dwFlags))
+}
+
+/// Whether the flags `SPI_GETHIGHCONTRAST` gave say a contrast theme is on.
+fn contrast_is_on(flags: u32) -> bool {
+    flags & HCF_HIGHCONTRASTON != 0
 }
 
 /// Whether the window colour of the system's colours is a light one. While
@@ -509,10 +514,22 @@ mod app_id_tests {
 
 #[cfg(test)]
 mod high_contrast_tests {
+    use windows_sys::Win32::UI::Accessibility::{HCF_AVAILABLE, HCF_HIGHCONTRASTON};
+
     #[test]
     fn the_high_contrast_setting_can_be_read() {
         // Only read: nothing here changes the setting.
         assert!(super::high_contrast().is_some());
+    }
+
+    #[test]
+    fn a_contrast_theme_is_on_only_when_its_flag_is_set() {
+        assert!(super::contrast_is_on(HCF_HIGHCONTRASTON));
+        // The other flags alone, or none, do not turn it on.
+        assert!(!super::contrast_is_on(0));
+        assert!(!super::contrast_is_on(HCF_AVAILABLE));
+        // Windows sets several flags together.
+        assert!(super::contrast_is_on(HCF_HIGHCONTRASTON | HCF_AVAILABLE));
     }
 
     #[test]

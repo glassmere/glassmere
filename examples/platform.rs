@@ -399,6 +399,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use glassmere::{AppDriver, Context, FileKind, MonospaceMeasurer};
     use glassmere_testing::Harness;
 
     fn platform() -> Harness<Platform> {
@@ -415,11 +416,57 @@ mod tests {
         )
     }
 
+    /// The file dialog the app puts up for `message`, if it does.
+    fn dialog_for(message: Msg, app: &mut Platform) -> Option<FileRequest> {
+        let mut context = Context::new();
+        let mut driver = AppDriver::<Msg>::new(|| true);
+        driver.send(message);
+        driver.frame(
+            app,
+            &mut context,
+            Size::new(640.0, 460.0),
+            &mut MonospaceMeasurer,
+        );
+        context.take_file_request()
+    }
+
+    fn app_with(smoke: bool) -> Platform {
+        Platform {
+            smoke,
+            bar: Bar::Inside,
+            chosen: Vec::new(),
+            saved: false,
+            warned: false,
+            said: 0,
+        }
+    }
+
     #[test]
     fn asking_to_save_saves_nothing_until_the_dialog_answers() {
-        let mut harness = platform();
-        harness.send(Msg::Save);
-        assert!(!harness.state().saved);
+        let mut app = app_with(false);
+        let request = dialog_for(Msg::Save, &mut app).expect("a save dialog");
+        assert_eq!(request.kind, FileKind::Save);
+        assert_eq!(request.file_name.as_deref(), Some("notes.txt"));
+        assert!(!app.saved);
+        // The answer is what saves.
+        let mut harness = Harness::app(Size::new(640.0, 460.0), app);
+        harness.send(Msg::Saved(vec![PathBuf::from("notes.txt")]));
+        assert!(harness.state().saved);
+    }
+
+    #[test]
+    fn a_smoke_run_saves_without_a_dialog() {
+        let mut app = app_with(true);
+        assert!(dialog_for(Msg::Save, &mut app).is_none());
+        assert!(app.saved);
+    }
+
+    #[test]
+    fn asking_to_open_puts_up_a_dialog_for_several_files() {
+        let mut app = app_with(false);
+        let request = dialog_for(Msg::Open, &mut app).expect("an open dialog");
+        assert_eq!(request.kind, FileKind::OpenMany);
+        assert!(dialog_for(Msg::Open, &mut app_with(true)).is_none());
     }
 
     #[test]

@@ -268,17 +268,19 @@ mod tests {
         assert_eq!(context.theme().accent, Theme::dark().accent);
     }
 
+    /// Which answer the host has is the machine's, and a CI host has none to
+    /// give: the arms of the answer are the tests above's, and this one reads
+    /// the live answer into a window and sees that it agrees with it. Reading
+    /// is all this does; nothing here changes a setting.
     #[test]
-    fn a_window_takes_the_answer_the_system_has_now() {
-        // Reading is all this does; nothing here changes a setting.
+    fn a_window_takes_the_live_answer_of_the_system_it_runs_on() {
         let (generation, system) = system_motion::contrast_snapshot();
-        let (taken, theme) = contrast_theme(true, system_motion::contrast_snapshot);
-        assert_eq!(taken, generation);
-        let expected = match system {
-            Some(SystemContrast::Dark) => Some("high-contrast"),
-            Some(SystemContrast::Light) => Some("high-contrast-light"),
-            Some(SystemContrast::Off) | None => None,
-        };
-        assert_eq!(theme.map(|theme| theme.name).as_deref(), expected);
+        let mut context = Context::new();
+        let mut contrast = Contrast::default();
+        contrast.take_from(&mut context, true, system_motion::contrast_snapshot);
+        assert_eq!(contrast.seen, generation);
+        let asks = matches!(system, Some(SystemContrast::Dark | SystemContrast::Light));
+        assert_eq!(context.high_contrast(), asks, "{system:?}");
+        assert_eq!(context.theme().name.starts_with("high-contrast"), asks);
     }
 }

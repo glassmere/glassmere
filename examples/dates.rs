@@ -281,20 +281,40 @@ mod tests {
             .unwrap()
     }
 
+    /// The departure as the first frame writes it: the long form of the
+    /// English locale with `icu`, and the ISO date without.
+    #[cfg(feature = "icu")]
+    const ENGLISH: &str = "September 21, 2026";
+    #[cfg(not(feature = "icu"))]
+    const ENGLISH: &str = "2026-09-21";
+
     #[test]
-    fn it_starts_in_english_so_choosing_english_changes_nothing() {
+    fn it_starts_in_english_in_the_date_format_of_the_build() {
+        assert!(departure(&dates(SIZE)).contains(ENGLISH));
+    }
+
+    #[test]
+    fn choosing_english_at_the_start_changes_nothing() {
         let mut harness = dates(SIZE);
         let at_start = departure(&harness);
-        // The long form of the English locale with `icu`, `2026-09-21` without.
-        let english = if cfg!(feature = "icu") {
-            "September 21, 2026"
-        } else {
-            "2026-09-21"
-        };
-        assert!(at_start.contains(english), "{at_start}");
         let button = harness.by_label("English");
         harness.click(button);
         assert_eq!(departure(&harness), at_start);
+    }
+
+    /// The dates follow the language only where `icu` is built in; without it
+    /// they stay as the ISO date, whatever the language.
+    #[test]
+    fn choosing_german_writes_the_date_the_german_way_only_with_icu() {
+        let mut harness = dates(SIZE);
+        let button = harness.by_label("Deutsch");
+        harness.click(button);
+        let german = departure(&harness);
+        if cfg!(feature = "icu") {
+            assert!(german.contains("21. September 2026"), "{german}");
+        } else {
+            assert_eq!(german, ENGLISH);
+        }
     }
 
     #[test]

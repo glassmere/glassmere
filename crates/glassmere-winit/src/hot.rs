@@ -49,11 +49,12 @@ pub struct SavedWindow {
 
 fn parse(text: &str) -> Option<(Option<SavedWindow>, String)> {
     let mut lines = text.split_inclusive('\n');
-    if lines.next()?.trim_end() != HEADER {
+    let header = lines.next()?;
+    if header.trim_end() != HEADER {
         return None;
     }
     let mut window = None;
-    let mut consumed = HEADER.len() + 1;
+    let mut consumed = header.len();
     for line in lines {
         consumed += line.len();
         let line = line.trim_end();

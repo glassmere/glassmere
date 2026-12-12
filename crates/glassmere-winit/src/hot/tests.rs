@@ -32,6 +32,55 @@ fn state_files_round_trip_with_and_without_window_geometry() {
 }
 
 #[test]
+fn a_window_line_without_a_usable_geometry_gives_none_and_keeps_the_state() {
+    let state = |window: &str| parse(&format!("{HEADER}\n{window}state\nx\ny\n"));
+    let kept = Some((None, "x\ny\n".to_owned()));
+    for window in [
+        // A window that has no size is not one to put back.
+        "window 1 2 0 4\n",
+        "window 1 2 3 0\n",
+        "window 1 2 -3 4\n",
+        "window 1 2 3 NaN\n",
+        // Not four numbers.
+        "window 1 2 3\n",
+        "window 1 2 3 4 5\n",
+        "window a b c d\n",
+        "window\n",
+        "unknown 1 2 3 4\n",
+    ] {
+        assert_eq!(state(window), kept, "{window:?}");
+    }
+    // The geometry is the last good window line, and a bad one after it
+    // takes nothing away.
+    let window = Some(SavedWindow {
+        x: 1,
+        y: 2,
+        width: 3.0,
+        height: 4.0,
+    });
+    assert_eq!(
+        state("window 1 2 3 4\nwindow 1 2 0 4\n"),
+        Some((window, "x\ny\n".to_owned()))
+    );
+}
+
+#[test]
+fn a_state_file_with_windows_line_ends_is_read_whole() {
+    let window = Some(SavedWindow {
+        x: 5,
+        y: 6,
+        width: 700.0,
+        height: 500.0,
+    });
+    let text = format(window, "count 3\nname\n").replace('\n', "\r\n");
+    // The state is the text after its keyword's line, as it was written.
+    assert_eq!(
+        parse(&text),
+        Some((window, "count 3\r\nname\r\n".to_owned()))
+    );
+}
+
+#[test]
 fn a_saved_state_is_read_back_whole_and_leaves_no_temporary_file() {
     let directory = scratch("save");
     let path = directory.join("state");
@@ -759,13 +808,58 @@ fn only_what_there_is_to_follow_is_scheduled() {
 
 #[test]
 fn the_intervals_are_the_ones_the_documentation_states() {
-    // docs/limitations.md, docs/platform.md, docs/styling.md and the
-    // changelog quote these numbers.
     assert_eq!(FILE_POLL, ms(100));
     assert_eq!(SLOW_POLL, ms(500));
     assert_eq!(SETTLE, ms(40));
     assert_eq!(SETTLE_LIMIT, ms(500));
     assert_eq!(ACTIVE_FOR, Duration::from_secs(120));
+    // The pages that quote them, worded as they are: a number changed in
+    // only one place fails here.
+    let (fast, slow) = (FILE_POLL.as_millis(), SLOW_POLL.as_millis());
+    let (settle, limit) = (SETTLE.as_millis(), SETTLE_LIMIT.as_millis());
+    let two_minutes = "for two minutes after the window opens";
+    for (page, text, quoted) in [
+        (
+            "limitations",
+            include_str!("../../../../docs/limitations.md"),
+            [
+                format!(
+                    "every {fast} ms {two_minutes} or one of them changes, and every {slow} ms after that"
+                ),
+                format!("stopped changing for {settle} ms"),
+                format!("only {limit} ms after the change was first seen"),
+            ],
+        ),
+        (
+            "platform",
+            include_str!("../../../../docs/platform.md"),
+            [
+                format!(
+                    "every {fast} ms {two_minutes} or one of them changes, and every {slow} ms after that"
+                ),
+                format!("stopped changing for {settle} ms"),
+                format!("only {limit} ms after the change was first seen"),
+            ],
+        ),
+        (
+            "styling",
+            include_str!("../../../../docs/styling.md"),
+            [
+                format!(
+                    "every {fast} ms {two_minutes} and after each time a sheet is installed or fails to load, and every {slow} ms otherwise"
+                ),
+                format!("stayed the same for {settle} ms"),
+                format!("read {limit} ms after the change was first seen"),
+            ],
+        ),
+    ] {
+        for sentence in quoted {
+            assert!(
+                text.contains(&sentence),
+                "{page}.md does not say {sentence:?}"
+            );
+        }
+    }
 }
 
 #[test]
