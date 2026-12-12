@@ -1,6 +1,7 @@
 //! Declares the widgets of a parsed file.
 use crate::ast::{Component, Element, For, If, Node, PropertyKind};
 use crate::eval::Scope;
+use crate::parse::MAX_DEPTH;
 use crate::{Markup, MarkupEvent, ShowOptions, Value};
 use glassmere_core::{
     Button, ComboBox, ImageFit, ImageOptions, Label, Length, Link, NumberOptions, Shadow, Style,
@@ -23,6 +24,9 @@ pub(crate) struct Shower<'m, M> {
     pub on: Rc<dyn Fn(MarkupEvent) -> M>,
     pub options: &'m ShowOptions,
     pub depth: usize,
+    /// How many lists of nodes enclose the one being shown, through the bodies
+    /// of components as well: the parser bounds each body, not what they add up to.
+    pub level: usize,
     /// What is left of `BUDGET`.
     pub budget: usize,
 }
@@ -103,13 +107,25 @@ impl<M: 'static> Shower<'_, M> {
     /// `path` keeps the keys of siblings apart where a loop, a condition or
     /// a component puts the same elements into one parent more than once.
     pub fn nodes(&mut self, ui: &mut Ui<'_, M>, nodes: &[Node], path: &Path) {
+        // The limit of the parser, for the show: each level takes stack, and
+        // a file at the limit is shown in 1 MiB, but components multiply it.
+        if self.level > MAX_DEPTH {
+            if !nodes.is_empty() {
+                ui.style_warning(format!(
+                    "markup is nested more than {MAX_DEPTH} levels deep, counting the \
+                     components it uses, and what is deeper was left out"
+                ));
+            }
+            return;
+        }
+        self.level += 1;
         for node in nodes {
             if self.budget == 0 {
                 ui.style_warning(format!(
                     "markup stopped after {BUDGET} elements, conditions and loops; \
                      does a component use itself twice?"
                 ));
-                return;
+                break;
             }
             self.budget -= 1;
             match node {
@@ -118,6 +134,7 @@ impl<M: 'static> Shower<'_, M> {
                 Node::For(node) => self.repeat(ui, node, path),
             }
         }
+        self.level -= 1;
     }
 
     fn condition(&mut self, ui: &mut Ui<'_, M>, node: &If, path: &Path) {

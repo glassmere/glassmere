@@ -226,4 +226,39 @@ fn markup_nested_to_the_limit_is_shown_on_a_1_mib_stack() {
         let warnings = show(source, false);
         assert!(warnings.is_empty(), "{what}: {warnings:?}");
     }
+    // An element with nothing in it at the bottom is the one that is deepest.
+    let bare = |depth: usize| {
+        vec![(
+            "a bare element",
+            format!("{}column\n{}", "column {".repeat(depth), "}".repeat(depth)),
+        )]
+    };
+    for (what, source) in deepest(bare) {
+        let warnings = show(source, false);
+        assert!(warnings.is_empty(), "{what}: {warnings:?}");
+    }
+}
+
+/// The body of a component is read apart from where it is used, so the limit
+/// of the file bounds each body and not what a show adds up to. A show counts
+/// the levels through the components, and leaves out what is past the limit.
+#[test]
+fn nesting_through_components_is_cut_at_the_limit_with_a_warning() {
+    // 31 components, as many as can use each other, each around 50 columns.
+    let source = (1..=31).fold(
+        "component C0() { label \"x\" }\n".to_owned(),
+        |source, n| {
+            format!(
+                "{source}component C{n}() {{ {}C{}{} }}\n",
+                "column { ".repeat(50),
+                n - 1,
+                " }".repeat(50)
+            )
+        },
+    ) + "C31\n";
+    let warnings = show(source, false);
+    assert!(!warnings.is_empty(), "nothing was reported");
+    for warning in warnings {
+        assert!(warning.contains("64 levels"), "{warning}");
+    }
 }
