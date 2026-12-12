@@ -195,78 +195,99 @@ impl<M: 'static> Ui<'_, M> {
         };
         let count = tabs.len();
         let fill = dock_panel.is_some();
-        let stretch = |style: Style| {
-            if fill {
-                style.grow(1.0).shrink(1.0)
-            } else {
-                style
-            }
-        };
-        self.group(
-            key,
-            Kind::Tabs,
-            stretch(Style::default().width(Length::Percent(1.0)).gap(0.0)),
-            |ui| {
-                let strip = Style::default().gap(2.0).align_items(Align::End);
-                ui.group(
-                    WidgetKey::named("$strip"),
-                    Kind::TabList,
-                    if fill {
-                        strip.width(Length::Percent(1.0))
-                    } else {
-                        // As wide as its tabs, up to the width there is:
-                        // past that the strip scrolls.
-                        strip.max_width(Length::Percent(1.0))
-                    },
-                    |ui| {
-                        for (index, tab) in tabs.iter().enumerate() {
-                            let active = index == current;
-                            ui.push(Element {
-                                text: tab.label.clone(),
-                                style: tab_look(tab_style, active, surface, hover),
-                                enabled: ui.enabled,
-                                control: Control::Widget(Box::new(TabWidget {
-                                    index,
-                                    count,
-                                    selected: active,
-                                    closable: tab.closable,
-                                    icon: tab.icon.clone(),
-                                    // A style of its own draws the selected tab.
-                                    underlined: active && tab_style.is_none(),
-                                })),
-                                ..Element::new(WidgetKey::Named(index.to_string()), Kind::Tab)
-                            });
-                            if tab.closable {
-                                close_tab_button(ui, index, tab, on_close);
-                            }
+        self.group(key, Kind::Tabs, tabs_look(fill), |ui| {
+            ui.group(
+                WidgetKey::named("$strip"),
+                Kind::TabList,
+                strip_look(fill),
+                |ui| {
+                    for (index, tab) in tabs.iter().enumerate() {
+                        let active = index == current;
+                        ui.push(Element {
+                            text: tab.label.clone(),
+                            style: tab_look(tab_style, active, surface, hover),
+                            enabled: ui.enabled,
+                            control: Control::Widget(Box::new(TabWidget {
+                                index,
+                                count,
+                                selected: active,
+                                closable: tab.closable,
+                                icon: tab.icon.clone(),
+                                // A style of its own draws the selected tab.
+                                underlined: active && tab_style.is_none(),
+                            })),
+                            ..Element::new(WidgetKey::Named(index.to_string()), Kind::Tab)
+                        });
+                        if tab.closable {
+                            close_tab_button(ui, index, tab, on_close);
                         }
-                        strip_extra(ui, current);
-                        scroll_buttons(ui);
-                    },
-                );
-                ui.set_control(Control::Widget(Box::new(Strip)));
-                ui.group(
-                    dock_panel.map_or_else(
-                        || WidgetKey::named("$panel"),
-                        |id| WidgetKey::Panel(id.into()),
-                    ),
-                    Kind::TabPanel,
-                    stretch(
-                        Style::default()
-                            .width(Length::Percent(1.0))
-                            .padding(if fill { 10.0 } else { 16.0 })
-                            .radius(8.0)
-                            .background(surface),
-                    ),
-                    |ui| content(ui, current),
-                );
-                ui.set_control(Control::Widget(Box::new(Panel)));
-            },
-        );
+                    }
+                    strip_extra(ui, current);
+                    scroll_buttons(ui);
+                },
+            );
+            ui.set_control(Control::Widget(Box::new(Strip)));
+            ui.group(
+                dock_panel.map_or_else(
+                    || WidgetKey::named("$panel"),
+                    |id| WidgetKey::Panel(id.into()),
+                ),
+                Kind::TabPanel,
+                panel_look(fill, surface),
+                |ui| content(ui, current),
+            );
+            ui.set_control(Control::Widget(Box::new(Panel)));
+        });
         self.set_control(Control::Widget(Box::new(TabsWidget {
             count,
             selected: current,
         })));
+    }
+}
+
+// The three styles below are built in functions of their own: `tabs_with` and
+// the closure that declares the panel are on the stack once for each level of
+// nested tabs, and the temporaries of a builder chain, over half a kilobyte
+// each, would stay in their frames in a build that does not optimise.
+
+/// The tabs group: the strip over the panel.
+#[inline(never)]
+fn tabs_look(fill: bool) -> Style {
+    stretch(fill, Style::default().width(Length::Percent(1.0)).gap(0.0))
+}
+
+/// The strip that holds the tabs.
+#[inline(never)]
+fn strip_look(fill: bool) -> Style {
+    let strip = Style::default().gap(2.0).align_items(Align::End);
+    if fill {
+        strip.width(Length::Percent(1.0))
+    } else {
+        // As wide as its tabs, up to the width there is: past that the strip
+        // scrolls.
+        strip.max_width(Length::Percent(1.0))
+    }
+}
+
+/// The panel of the selected tab.
+#[inline(never)]
+fn panel_look(fill: bool, surface: Color) -> Style {
+    stretch(
+        fill,
+        Style::default()
+            .width(Length::Percent(1.0))
+            .padding(if fill { 10.0 } else { 16.0 })
+            .radius(8.0)
+            .background(surface),
+    )
+}
+
+/// `style`, grown to take the room the parent has left when `fill`.
+fn stretch(fill: bool, style: Style) -> Style {
+    if fill {
+        style.grow(1.0).shrink(1.0)
+    } else {
+        style
     }
 }
 
