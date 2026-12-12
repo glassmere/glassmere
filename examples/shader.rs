@@ -550,6 +550,59 @@ mod tests {
         assert_eq!(PARAMS_BYTES, 2 * 4 * 4);
     }
 
+    /// Waits for a future on this thread. The wgpu futures used here are ready
+    /// on native, so the park is never long.
+    fn block_on<F: Future>(future: F) -> F::Output {
+        struct Unpark(std::thread::Thread);
+        impl std::task::Wake for Unpark {
+            fn wake(self: Arc<Self>) {
+                self.0.unpark();
+            }
+        }
+        let waker = std::task::Waker::from(Arc::new(Unpark(std::thread::current())));
+        let mut context = std::task::Context::from_waker(&waker);
+        let mut future = std::pin::pin!(future);
+        loop {
+            if let std::task::Poll::Ready(output) = future.as_mut().poll(&mut context) {
+                return output;
+            }
+            std::thread::park();
+        }
+    }
+
+    /// The real `Drawing`: the shader module, the pipeline with the layout
+    /// taken from the shader, and the bind group, on a device. The substring
+    /// test above cannot tell valid WGSL from a typo; wgpu's validation can.
+    ///
+    /// Requires a graphics adapter (CI uses lavapipe). Run it with
+    /// `cargo test -p glassmere-examples --example shader -- --ignored`.
+    #[test]
+    #[ignore = "requires a graphics adapter"]
+    fn the_shader_compiles_into_a_pipeline_the_device_accepts() {
+        let instance =
+            wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+        let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+            .expect("graphics adapter");
+        let (device, _queue) =
+            block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).unwrap();
+        // A driver that cannot compile the shader reports it as an internal
+        // error, wgpu's own checks as a validation error; without a scope
+        // either would reach the device's handler and panic there.
+        let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
+        let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        drop(Drawing::new(&device, wgpu::TextureFormat::Rgba8UnormSrgb));
+        let errors: Vec<String> = [block_on(validation.pop()), block_on(internal.pop())]
+            .into_iter()
+            .flatten()
+            .map(|error| error.to_string())
+            .collect();
+        assert!(
+            errors.is_empty(),
+            "shader.wgsl does not build:\n{}",
+            errors.join("\n")
+        );
+    }
+
     #[test]
     fn the_uniforms_hold_what_the_controls_say() {
         let mut shared = Shared::new();

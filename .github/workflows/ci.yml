@@ -204,6 +204,8 @@ jobs:
       # Filtered: the host's other ignored test writes to the clipboard.
       - run: 'cargo test -p glassmere-winit --lib --locked graphics:: -- --ignored --test-threads=1'
       - run: cargo test -p glassmere-render-cpu --test compare_gpu --locked -- --ignored --test-threads=1
+      # The shader example builds its pipeline from shader.wgsl, which no other job compiles.
+      - run: cargo test -p glassmere-examples --example shader --locked -- --ignored --test-threads=1
 
   # What `cargo publish --workspace` will do, without uploading anything: every
   # manifest must resolve against the registry in publish order, so a
