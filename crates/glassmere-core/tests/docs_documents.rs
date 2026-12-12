@@ -28,6 +28,7 @@ fn lines_break_at_line_feeds() {
             text.matches("\r\n").count() + text.replace("\r\n", "").matches(['\n', '\r']).count();
         assert_eq!(document.len_lines(), breaks + 1, "{text:?}");
     }
+    assert_eq!(TextDocument::from_text("a\r\nb").len_chars(), 3);
 }
 
 /// `text` writes `\r\n` for every break when the text had one, and `\n`

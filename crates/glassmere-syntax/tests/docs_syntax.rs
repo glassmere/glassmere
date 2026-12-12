@@ -19,7 +19,11 @@ fn languages_are_found_by_extension_or_name_without_regard_to_case() {
     highlighter.set_language("json");
     assert_eq!(highlighter.language(), "JSON");
     let languages = SyntectHighlighter::languages();
-    assert!(languages.contains(&"Plain Text") && languages.contains(&"Rust"));
+    assert!(
+        languages.contains(&"Plain Text")
+            && languages.contains(&"Rust")
+            && languages.contains(&"JSON")
+    );
     let themes = SyntectHighlighter::themes();
     assert!(themes.contains(&"base16-ocean.dark") && themes.contains(&"InspiredGitHub"));
     assert!(SyntectHighlighter::with_theme("rs", "InspiredGitHub").is_some());
