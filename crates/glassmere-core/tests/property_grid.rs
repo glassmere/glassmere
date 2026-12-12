@@ -2,8 +2,8 @@ mod support;
 
 use glassmere_core::app::Action as Message;
 use glassmere_core::{
-    Action, Button, Direction, Event, Key, Modifiers, NodeId, NumberOptions, PropertyGridOptions,
-    PropertyGridState, PropertyMsg, Role, TextEdit, Ui,
+    Action, Button, Direction, Event, Key, Modifiers, NodeId, NumberOptions, PropertyGrid,
+    PropertyGridOptions, PropertyGridState, PropertyMsg, Role, TextEdit, Ui,
 };
 use glassmere_scene::{Color, Point, Size};
 use support::{Driven, act, misuse_reported, shows};
@@ -1082,6 +1082,103 @@ fn mixed_before_a_group_or_a_custom_row_is_a_programming_error() {
         &driven.context,
         "PropertyGrid::mixed was not followed by a row"
     ));
+}
+
+/// One frame of a grid with `content`, and what a release build says of it: a
+/// debug build panics in the first frame, which the tests expect.
+fn misuse_of(content: fn(&mut PropertyGrid<'_, '_, Message<Settings>>), text: &str) {
+    let driven = Driven::new(ROOT, settings(), move |_, ui| {
+        ui.property_grid(
+            &PropertyGridState::default(),
+            PropertyGridOptions::new("Shape"),
+            property_msg,
+            content,
+        );
+    });
+    assert!(misuse_reported(&driven.context, text));
+}
+
+#[test]
+#[cfg_attr(
+    debug_assertions,
+    should_panic(expected = "PropertyGrid::mixed was not followed by a row")
+)]
+fn mixed_before_a_group_is_a_programming_error() {
+    misuse_of(
+        |grid| {
+            grid.mixed(true);
+            grid.group("Layout", |_| {});
+            // The mark must not wait for this row.
+            grid.number("Width", 100.0, NumberOptions::default());
+        },
+        "PropertyGrid::mixed was not followed by a row",
+    );
+}
+
+#[test]
+#[cfg_attr(
+    debug_assertions,
+    should_panic(expected = "PropertyGrid::default was not followed by a row")
+)]
+fn default_before_a_group_is_a_programming_error() {
+    misuse_of(
+        |grid| {
+            grid.default(100.0_f64);
+            grid.group("Layout", |_| {});
+            // The default must not wait for this row.
+            grid.number("Width", 100.0, NumberOptions::default());
+        },
+        "PropertyGrid::default was not followed by a row",
+    );
+}
+
+#[test]
+#[cfg_attr(
+    debug_assertions,
+    should_panic(expected = "PropertyGrid::default was not followed by a row")
+)]
+fn default_before_a_custom_row_is_a_programming_error() {
+    misuse_of(
+        |grid| {
+            grid.default(100.0_f64);
+            grid.custom("Clicks", |_, _| {});
+            // The default must not wait for this row.
+            grid.number("Width", 100.0, NumberOptions::default());
+        },
+        "PropertyGrid::default was not followed by a row",
+    );
+}
+
+#[test]
+#[cfg_attr(
+    debug_assertions,
+    should_panic(expected = "PropertyGrid::default was not followed by a row")
+)]
+fn default_at_the_end_of_the_grid_is_a_programming_error() {
+    misuse_of(
+        |grid| {
+            grid.number("Width", 1.0, NumberOptions::default());
+            grid.default(100.0_f64);
+        },
+        "PropertyGrid::default was not followed by a row",
+    );
+}
+
+#[test]
+#[cfg_attr(
+    debug_assertions,
+    should_panic(expected = "PropertyGrid::default was not followed by a row")
+)]
+fn default_at_the_end_of_a_group_is_a_programming_error() {
+    misuse_of(
+        |grid| {
+            grid.group("Layout", |grid| {
+                grid.number("Width", 1.0, NumberOptions::default());
+                grid.default(100.0_f64);
+            });
+        },
+        "PropertyGrid::default was not followed by a row",
+    );
 }
 
 #[test]

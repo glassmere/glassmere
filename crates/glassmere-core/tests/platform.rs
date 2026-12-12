@@ -80,6 +80,57 @@ fn a_file_dialog_is_asked_for_once_and_answered_later() {
 }
 
 #[derive(Clone)]
+enum DialogMsg {
+    Ask(FileRequest),
+    Chosen(Vec<PathBuf>),
+}
+
+#[derive(Default)]
+struct Dialogs {
+    chosen: Option<Vec<PathBuf>>,
+}
+
+impl App for Dialogs {
+    type Message = DialogMsg;
+
+    fn update(&mut self, message: DialogMsg, effects: &mut Effects<'_, DialogMsg>) {
+        match message {
+            DialogMsg::Ask(request) => effects.choose_files(request, DialogMsg::Chosen),
+            DialogMsg::Chosen(paths) => self.chosen = Some(paths),
+        }
+    }
+
+    fn view(&self, ui: &mut Ui<'_, DialogMsg>) {
+        ui.keyed("state", |ui| ui.label("ready"));
+    }
+}
+
+#[test]
+fn each_kind_of_file_dialog_is_asked_for_as_what_it_is() {
+    assert_eq!(FileRequest::default().kind, FileKind::Open);
+    let mut host = Host::new(Dialogs::default(), ROOT);
+    host.frame();
+    for (request, kind) in [
+        (FileRequest::open("Open one"), FileKind::Open),
+        (FileRequest::open_many("Open some"), FileKind::OpenMany),
+        (FileRequest::save("Save it"), FileKind::Save),
+        (FileRequest::directory("Pick a folder"), FileKind::Directory),
+    ] {
+        assert_eq!(request.kind, kind, "{}", request.title);
+        host.send(DialogMsg::Ask(request.clone()));
+        host.frame();
+        let asked = host.context.take_file_request().expect("the dialog");
+        assert_eq!(asked.kind, kind, "{}", request.title);
+        assert_eq!(asked, request);
+        // Several files come back as several paths, in the order given.
+        let paths = vec![PathBuf::from("a.txt"), PathBuf::from("b.txt")];
+        host.context.set_chosen_files(paths.clone());
+        host.frame();
+        assert_eq!(host.app.chosen.take(), Some(paths), "{}", request.title);
+    }
+}
+
+#[derive(Clone)]
 enum NoticeMsg {
     Post,
 }
@@ -195,6 +246,47 @@ fn a_tray_built_again_with_the_same_icon_pixels_is_handed_over_once() {
     declare(&mut context, "Two reports", true);
     let tray = context.take_tray().flatten().expect("a changed tooltip");
     assert_eq!(tray.tooltip, "Two reports");
+}
+
+#[test]
+fn a_tray_with_another_icon_or_none_is_handed_over_and_taking_it_away_is_too() {
+    let mut context = Context::new();
+    let pixels = |first: u8| {
+        glassmere_scene::Image::from_rgba8(2, 1, vec![first, 20, 30, 255, 0, 0, 0, 0]).unwrap()
+    };
+    let declare = |context: &mut Context, tray: Option<Tray>| {
+        context.run(ROOT, &mut MonospaceMeasurer, |ui: &mut Ui<'_>| {
+            ui.set_tray(tray.clone());
+            ui.keyed("state", |ui| ui.label("ready"));
+        });
+    };
+    let reports = || Tray::new("Reports");
+
+    // Taking away a tray that was never put up asks the host for nothing.
+    declare(&mut context, None);
+    assert_eq!(context.take_tray(), None);
+
+    declare(&mut context, Some(reports().with_icon(pixels(10))));
+    assert!(context.take_tray().is_some(), "the first tray");
+    // Only the pixels differ: the icon on the platform must change.
+    declare(&mut context, Some(reports().with_icon(pixels(11))));
+    let changed = context.take_tray().flatten().expect("another icon");
+    assert_eq!(changed.icon.unwrap().pixels(), pixels(11).pixels());
+    // The icon taken off, then put back.
+    declare(&mut context, Some(reports()));
+    let bare = context.take_tray().flatten().expect("no icon");
+    assert_eq!(bare.icon, None);
+    declare(&mut context, Some(reports().with_icon(pixels(11))));
+    assert!(context.take_tray().flatten().is_some(), "the icon again");
+
+    // The tray taken away: `Some(None)`, once.
+    declare(&mut context, None);
+    assert_eq!(context.take_tray(), Some(None));
+    declare(&mut context, None);
+    assert_eq!(context.take_tray(), None, "nothing left to take away");
+    // And it can come back.
+    declare(&mut context, Some(reports().with_icon(pixels(11))));
+    assert!(context.take_tray().flatten().is_some(), "the tray again");
 }
 
 #[derive(Default)]
