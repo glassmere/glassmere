@@ -233,7 +233,7 @@ fn a_button_and_a_label_too_long_for_their_box_end_with_an_ellipsis_inside_it() 
 fn clip_keeps_the_whole_line_as_wide_as_its_text() {
     let mut context = Context::new();
     run(&mut context, SMALL[0], |ui| {
-        narrow(ui, Some(TextOverflow::Clip))
+        narrow(ui, Some(TextOverflow::Clip));
     });
     let area = bounds(&context, &["area"]);
     assert!(bounds(&context, &["area", "label"]).width > area.width);

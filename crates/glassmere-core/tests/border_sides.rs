@@ -113,39 +113,34 @@ fn the_one_border_still_works_and_sides_take_its_place() {
     let context = run(base().border(2.0));
     let frame = bounds(&context, &["box"]);
     assert_eq!(frame.height, 24.0);
-    // Four equal sides take the room and cover the ground the one border does.
+    // Four equal sides take the same room and cover the ring the one border does.
     let area =
         |context: &Context| -> f32 { quads(context).iter().map(|r| r.width * r.height).sum() };
     let sided = run(base().border_sides(Edges::all(2.0)));
     assert_eq!(bounds(&sided, &["box"]), frame);
-    // The one border's strips overlap in the four 2 by 2 corners; these do not.
-    assert_eq!(area(&sided), area(&context) - 16.0);
-    // A node that draws its own content ignores the sides.
-    let mut context = Context::new();
-    context.run(
-        Size::new(300.0, 200.0),
-        &mut MonospaceMeasurer,
-        |ui: &mut Ui<'_>| {
-            ui.keyed("b", |ui| {
-                ui.button(
-                    glassmere_core::Button::new("Go")
-                        .style(Style::button().border_sides(Edges::new(0.0, 30.0, 0.0, 0.0))),
-                )
-            });
-        },
-    );
-    let plain = {
-        let mut c = Context::new();
-        c.run(
+    let ring = frame.width * frame.height - (frame.width - 4.0) * (frame.height - 4.0);
+    assert_eq!(area(&sided), ring);
+    assert!(area(&context) >= ring, "the one border covers the ring too");
+}
+
+#[test]
+fn a_node_that_draws_its_own_content_ignores_the_sides() {
+    let size_of = |style: Style| {
+        let mut context = Context::new();
+        context.run(
             Size::new(300.0, 200.0),
             &mut MonospaceMeasurer,
             |ui: &mut Ui<'_>| {
-                ui.keyed("b", |ui| ui.button(glassmere_core::Button::new("Go")));
+                ui.keyed("b", |ui| {
+                    ui.button(glassmere_core::Button::new("Go").style(style.clone()))
+                });
             },
         );
-        bounds(&c, &["b"])
+        bounds(&context, &["b"])
     };
-    assert_eq!(bounds(&context, &["b"]).width, plain.width);
+    let plain = size_of(Style::button());
+    let sided = size_of(Style::button().border_sides(Edges::new(0.0, 30.0, 0.0, 0.0)));
+    assert_eq!((sided.width, sided.height), (plain.width, plain.height));
 }
 
 #[test]
