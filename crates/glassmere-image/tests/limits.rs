@@ -209,9 +209,9 @@ fn use_chain(hops: usize) -> Vec<u8> {
 fn a_chain_of_use_elements_nested_over_the_limit_is_an_error() {
     assert!(decode(&use_chain(5)).unwrap().vector().is_some());
     let error = decode(&use_chain(200)).unwrap_err();
-    // The SVG parser's own depth limit, which the options set to the same 32 levels.
-    assert!(matches!(error, ImageError::Svg(_)), "{error:?}");
-    assert!(error.to_string().contains("nodes limit"), "{error}");
+    // The reference check sees the chain before the SVG parser's own depth limit does.
+    assert!(matches!(error, ImageError::TooLarge(_)), "{error:?}");
+    assert!(error.to_string().contains("32 levels"), "{error}");
 }
 
 // What an element refers to counts as nested in it: usvg walks into a pattern,
