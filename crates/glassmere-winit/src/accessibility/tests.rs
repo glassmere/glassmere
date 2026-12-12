@@ -1126,8 +1126,8 @@ fn a_tab_strip_clips_the_tabs_it_has_scrolled_out_of_view() {
 
 #[test]
 fn maps_disabled_state_scaled_bounds_scroll_extents_and_scroll_actions() {
-    let mut context = Context::new();
-    context.run(Size::new(200.0, 200.0), &mut MonospaceMeasurer, |ui| {
+    // Two buttons in a scroll view too short for them, one disabled.
+    let view = |ui: &mut glassmere_core::Ui<'_>| {
         ui.keyed("list", |ui| {
             ui.scroll(
                 Style {
@@ -1146,7 +1146,9 @@ fn maps_disabled_state_scaled_bounds_scroll_extents_and_scroll_actions() {
                 },
             );
         });
-    });
+    };
+    let mut context = Context::new();
+    context.run(Size::new(200.0, 200.0), &mut MonospaceMeasurer, view);
     let disabled = context.find(&["list", "disabled"]).unwrap();
     let active = context.find(&["list", "active"]).unwrap();
     let list = context.find(&["list"]).unwrap();
@@ -1189,26 +1191,7 @@ fn maps_disabled_state_scaled_bounds_scroll_extents_and_scroll_actions() {
         2.0
     ));
     assert_eq!(context.node(list).unwrap().scroll.unwrap().offset, 10.0);
-    context.run(Size::new(200.0, 200.0), &mut MonospaceMeasurer, |ui| {
-        ui.keyed("list", |ui| {
-            ui.scroll(
-                Style {
-                    height: Length::Px(60.0),
-                    ..Style::default()
-                },
-                |ui| {
-                    ui.keyed("disabled", |ui| {
-                        ui.button(
-                            Button::new("Disabled")
-                                .enabled(false)
-                                .style(Style::button()),
-                        )
-                    });
-                    ui.keyed("active", |ui| ui.button("Active"));
-                },
-            );
-        });
-    });
+    context.run(Size::new(200.0, 200.0), &mut MonospaceMeasurer, view);
     assert_eq!(
         tree(&context, "Test window", 2.0)
             .nodes
