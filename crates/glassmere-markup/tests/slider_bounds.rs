@@ -93,7 +93,8 @@ fn a_slider_value_that_is_not_a_number_is_shown_as_its_minimum() {
         ("min: 0; max: 10; value: 0 / 0", 0.0),
         ("min: 5; max: 10; value: 0 / 0", 5.0),
     ] {
-        let harness = shown(properties, Values::new()).ok().expect(properties);
+        let harness = shown(properties, Values::new())
+            .unwrap_or_else(|message| panic!("{properties}: {message}"));
         let slider = harness.context().node(harness.by_label("Volume")).unwrap();
         let numeric = slider.numeric.unwrap();
         assert_eq!(
