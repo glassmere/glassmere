@@ -1061,7 +1061,8 @@ impl RichDocument {
         out
     }
 
-    /// Reads Markdown as one block per line: `#`, `##` and `###` headings,
+    /// Reads Markdown as one block per line, a line ending at `\n`, `\r\n` or a
+    /// lone `\r`: `#`, `##` and `###` headings,
     /// `-` and `*` bullets, numbered items (digits, a full stop and a space)
     /// and `> ` quotes, each at the start of the line, with the inline marks
     /// `to_markdown` writes and backslash escapes. A line that starts with
@@ -1074,7 +1075,7 @@ impl RichDocument {
     pub fn from_markdown(text: &str) -> Self {
         let mut blocks = Vec::new();
         let mut code: Option<(usize, Vec<&str>)> = None;
-        let normalized = text.replace("\r\n", "\n");
+        let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
         for line in normalized.lines() {
             if let Some((fence, lines)) = &mut code {
                 let end = line.trim();

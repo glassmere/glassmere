@@ -227,6 +227,26 @@ fn an_indented_closing_fence_ends_a_code_block_like_an_indented_opening_one() {
 }
 
 #[test]
+fn markdown_breaks_lines_at_a_lone_carriage_return_as_at_a_line_feed() {
+    let text = "one\rtwo\r\n- three\r```\rx\ry\r```\rfour";
+    let document = RichDocument::from_markdown(text);
+    assert_eq!(
+        shape(&document),
+        [
+            (BlockKind::Paragraph, "one".to_owned()),
+            (BlockKind::Paragraph, "two".to_owned()),
+            (BlockKind::Bullet, "three".to_owned()),
+            (BlockKind::Code, "x\ny".to_owned()),
+            (BlockKind::Paragraph, "four".to_owned()),
+        ]
+    );
+    assert_eq!(
+        document.blocks(),
+        RichDocument::from_markdown(&text.replace('\r', "\n")).blocks()
+    );
+}
+
+#[test]
 fn a_code_block_with_indented_backtick_lines_round_trips() {
     let code = "a\n  ```\n\t```\nb";
     let document = RichDocument::from_blocks(vec![Block::new(BlockKind::Code, code)]);
