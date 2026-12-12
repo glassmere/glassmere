@@ -203,14 +203,22 @@ fn pressing_the_gap_moves_the_window_and_pressing_a_menu_opens_it() {
     );
 }
 
-/// Whether the scene draws the focus colour anywhere.
+/// Whether the scene draws the focus colour anywhere: a square ring is four
+/// quads, a rounded one a stroked path.
 fn draws_a_focus_ring(context: &Context) -> bool {
     let focus = context.theme().focus;
     context
         .scene()
         .primitives
         .iter()
-        .any(|primitive| matches!(primitive, Primitive::Quad { color, .. } if *color == focus))
+        .any(|primitive| match primitive {
+            Primitive::Quad { color, .. } => *color == focus,
+            Primitive::Path {
+                stroke: Some(stroke),
+                ..
+            } => stroke.color == focus,
+            _ => false,
+        })
 }
 
 #[test]

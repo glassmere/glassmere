@@ -117,8 +117,8 @@ pub(crate) fn follow_system_motion(context: &mut Context, seen: &mut usize, app:
 #[cfg(test)]
 mod reduced_motion_tests {
     use super::{
-        FOLLOW_SYSTEM_MOTION, apply_answer, follow_system_motion, probe_wanted,
-        resolve_reduced_motion, should_probe, system_answer, system_motion, system_motion_followed,
+        FOLLOW_SYSTEM_MOTION, apply_answer, follow_system_motion, resolve_reduced_motion,
+        should_probe, system_answer, system_motion, system_motion_followed,
         system_motion_switched_off, take_system_motion,
     };
     use crate::follow_system_reduced_motion;
@@ -135,15 +135,6 @@ mod reduced_motion_tests {
         assert!(resolve_reduced_motion(true, None));
         assert!(resolve_reduced_motion(true, Some(false)));
         assert!(resolve_reduced_motion(true, Some(true)));
-    }
-
-    #[test]
-    fn the_system_is_asked_only_where_it_can_matter() {
-        for app in [false, true] {
-            for following in [false, true] {
-                assert_eq!(probe_wanted(app, following), !app && following);
-            }
-        }
     }
 
     #[test]

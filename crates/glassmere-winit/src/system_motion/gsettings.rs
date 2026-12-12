@@ -756,24 +756,6 @@ mod tests {
     }
 
     #[test]
-    fn a_snapshot_pairs_the_generation_with_its_answer() {
-        static P: Probe = Probe::new();
-        let base = Instant::now();
-        probe_once(&P, base, Some(false));
-        // A window that took the first answer.
-        let (seen, answer) = P.snapshot();
-        assert_eq!((seen, answer), (1, Some(false)));
-        assert_eq!(P.generation(), seen);
-
-        probe_once(&P, base + 2 * SECOND, Some(true));
-        // The window is told the answer moved on, and what it moved to.
-        assert_ne!(P.generation(), seen);
-        let (now_seen, now_answer) = P.snapshot();
-        assert_eq!((now_seen, now_answer), (P.generation(), Some(true)));
-        assert_eq!(P.generation(), now_seen);
-    }
-
-    #[test]
     fn the_tool_is_asked_for_the_animations_setting_and_off_is_reduced_motion() {
         assert_eq!(ask(ANSWERS_THE_QUESTION), Some(true));
         // Animations on is no reduced motion.

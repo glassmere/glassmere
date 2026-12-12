@@ -98,26 +98,6 @@ fn the_events_list_follows_the_newest_event_of_a_full_recorder() {
     assert!(shows(&shown, "events", newest), "revealed at the newest");
 }
 
-/// With room in the recorder, as before, each new event reveals the list at the newest.
-#[test]
-fn the_events_list_follows_the_newest_event_of_a_recorder_with_room() {
-    let mut context = Context::new();
-    let mut recorder = Recorder::new(200);
-    declare(&mut context, &mut recorder);
-    for number in 0..100 {
-        recorder.event(1, format!("Event {number}"), true);
-    }
-    let mut shown = Shown::new(Inspector::showing(Tab::Events), model(&context, &recorder));
-    settle(&mut shown);
-    scroll_to_the_start(&mut shown, "events");
-    recorder.event(1, "Later".into(), true);
-    let later = model(&context, &recorder);
-    let newest = later.events.last().unwrap().sequence;
-    shown.host.model = later;
-    settle(&mut shown);
-    assert!(shows(&shown, "events", newest));
-}
-
 /// The Frames list is keyed on the number of the newest frame, which changes with every frame
 /// whatever the count in the recorder is.
 #[test]

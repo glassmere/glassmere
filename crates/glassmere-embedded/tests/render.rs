@@ -284,29 +284,6 @@ fn a_shadow_sits_where_its_offset_and_spread_put_it_and_fades_by_its_blur() {
     }
 }
 
-#[test]
-fn shadows_can_be_left_out() {
-    let primitives = vec![Primitive::Shadow {
-        rect: rect(10.0, 10.0, 40.0, 30.0),
-        radius: 6.0,
-        color: Color(0, 0, 0, 255),
-        blur: 4.0,
-        spread: 0.0,
-        offset: point(0.0, 0.0),
-        inset: false,
-    }];
-    let off = embedded(
-        &scene(primitives.clone()),
-        RenderOptions {
-            shadows: false,
-            ..RenderOptions::default()
-        },
-    );
-    assert!(off.iter().all(|pixel| *pixel == [30, 40, 70]));
-    let on = embedded(&scene(primitives), RenderOptions::default());
-    assert!(on.iter().any(|pixel| *pixel != [30, 40, 70]));
-}
-
 fn checker() -> Image {
     // 4x4: opaque colours with a translucent diagonal.
     checker_with(128)

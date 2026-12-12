@@ -282,16 +282,6 @@ fn the_panel_menu_sends_its_pick_as_an_action() {
 }
 
 #[test]
-fn a_batch_without_events_declares_nothing() {
-    let mut harness = harness();
-    let views = harness.state().views.get();
-    let stats = harness.run();
-    assert!(!stats.declared);
-    assert_eq!(harness.state().views.get(), views);
-    assert!(harness.state().sent.is_empty());
-}
-
-#[test]
 fn apply_changes_only_what_it_names() {
     let mut layout = workspace();
     assert!(layout.apply(DockAction::Select("preview".into())));

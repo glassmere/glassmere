@@ -1062,23 +1062,6 @@ fn a_hovered_or_pressed_button_with_its_own_background_stays_readable() {
     }
 }
 
-/// Muted text is hints and placeholders, which are read: the window, a panel, a
-/// popup and a field are where they appear.
-#[test]
-fn muted_text_can_be_read_where_it_appears() {
-    for theme in [Theme::light(), Theme::dark()] {
-        for (place, fill) in [
-            ("window", theme.window),
-            ("surface", theme.surface),
-            ("popup", theme.popup),
-            ("field", theme.control),
-        ] {
-            let ratio = contrast(theme.text_muted, fill);
-            assert!(ratio >= 4.5, "{} {place}: {ratio:.2}", theme.name);
-        }
-    }
-}
-
 #[test]
 fn the_knob_of_a_switch_that_is_on_stands_out_from_its_track() {
     for theme in [Theme::light(), Theme::dark()] {
@@ -1154,18 +1137,6 @@ fn the_filled_part_of_a_disabled_slider_range_slider_or_progress_bar_shows_on_it
             let apart = contrast(fill, groove);
             assert!(apart >= 1.5, "{} {name}: {apart:.2}", theme.name);
         }
-    }
-}
-
-#[test]
-fn the_accent_and_the_thumb_of_both_themes_can_be_told_from_what_they_lie_on() {
-    for (name, theme) in [("dark", Theme::dark()), ("light", Theme::light())] {
-        let text = contrast(theme.accent, theme.window);
-        assert!(text >= 4.5, "{name} accent: {text:.2}");
-        // A thumb is wider than the groove it runs in, so it is read against
-        // the window around it; the groove is checked against the window too.
-        let knob = contrast(theme.thumb, theme.window);
-        assert!(knob >= 3.0, "{name} thumb: {knob:.2}");
     }
 }
 

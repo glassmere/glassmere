@@ -330,6 +330,11 @@ fn more_dashes_than_the_most_draw_solid_and_quickly() {
     let area = covered(&corners);
     assert!((area - 40_000.0).abs() < 10.0, "{area}");
     assert!(started.elapsed() < std::time::Duration::from_secs(2));
+
+    // Sub-pixel dashes on a short line are past the most as well.
+    let whole = stroked(&line(100.0), &solid(2.0));
+    let fine = stroked(&line(100.0), &dashes(vec![0.01, 0.01], 0.0, Cap::Butt));
+    assert!((whole - fine).abs() < 0.5);
 }
 
 #[test]
@@ -451,13 +456,6 @@ fn a_dash_offset_wraps_the_pattern_either_way() {
         let wrapped = area(offset);
         assert!((wrapped - base).abs() < 1.0, "{offset}: {wrapped} / {base}");
     }
-}
-
-#[test]
-fn a_stroke_past_the_most_dashes_is_drawn_solid() {
-    let whole = stroked(&line(100.0), &solid(2.0));
-    let fine = stroked(&line(100.0), &dashes(vec![0.01, 0.01], 0.0, Cap::Butt));
-    assert!((whole - fine).abs() < 0.5);
 }
 
 /// How much of the pixel at `point` the triangles cover, where they overlap

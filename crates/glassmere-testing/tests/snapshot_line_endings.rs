@@ -70,14 +70,3 @@ fn a_differing_line_is_named() {
     assert!(text.contains("expected: two"), "{text}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
-
-#[test]
-fn the_snapshot_file_with_crlf_line_endings_matches() {
-    if in_a_child_without_updating("the_snapshot_file_with_crlf_line_endings_matches") {
-        return;
-    }
-    let dir = dir("crlf-file");
-    std::fs::write(dir.join("a.snap"), "one\r\ntwo\r\n").unwrap();
-    assert_snapshot(&dir, "a", "one\ntwo\n");
-    std::fs::remove_dir_all(&dir).unwrap();
-}

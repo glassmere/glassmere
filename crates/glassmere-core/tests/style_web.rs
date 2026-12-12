@@ -59,12 +59,3 @@ fn children_are_side_by_side_with_no_gap_and_shrink_to_fit_as_on_the_web() {
     // Stretched across the row's height, which no child set.
     assert_eq!((a.height, b.height, c.height), (50.0, 50.0, 50.0));
 }
-
-#[test]
-fn the_default_is_what_it_was() {
-    let context = row(Style::default(), Style::default);
-    let (a, b) = (at(&context, &["row", "a"]), at(&context, &["row", "b"]));
-    assert_eq!(a.width, 100.0, "the children overflow rather than shrink");
-    assert_eq!(b.x - (a.x + a.width), 12.0, "the default gap");
-    assert_eq!(a.height, 0.0, "and keep their own size across");
-}

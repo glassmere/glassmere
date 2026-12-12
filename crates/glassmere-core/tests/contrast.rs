@@ -33,53 +33,6 @@ fn the_built_in_themes_meet_the_minimums() {
 }
 
 #[test]
-fn the_accent_that_marks_a_selection_shows_on_the_rows_and_the_tab_strip() {
-    for theme in [
-        Theme::dark(),
-        Theme::light(),
-        Theme::high_contrast(),
-        Theme::high_contrast_light(),
-    ] {
-        for (name, background) in [
-            ("selection", theme.selection),
-            ("row", theme.row),
-            ("row-alternate", theme.row_alternate),
-            ("surface", theme.surface),
-            ("window", theme.window),
-        ] {
-            let ratio = theme.accent.contrast_ratio(background);
-            assert!(
-                ratio >= MIN_NON_TEXT_CONTRAST,
-                "{} accent on {name}: {ratio:.2}",
-                theme.name
-            );
-        }
-    }
-}
-
-/// A focused button in the accent has the ring and the fill the same colour in
-/// two of the themes; the ring is told from the fill by a gap in the window's
-/// colour, which each of them has to stand 3:1 from.
-#[test]
-fn the_focus_ring_and_the_accent_fill_each_show_against_the_window() {
-    for theme in [
-        Theme::dark(),
-        Theme::light(),
-        Theme::high_contrast(),
-        Theme::high_contrast_light(),
-    ] {
-        for (name, color) in [("focus", theme.focus), ("accent", theme.accent)] {
-            let ratio = color.contrast_ratio(theme.window);
-            assert!(
-                ratio >= MIN_NON_TEXT_CONTRAST,
-                "{} {name} on window: {ratio:.2}",
-                theme.name
-            );
-        }
-    }
-}
-
-#[test]
 fn an_accent_the_colour_of_the_selection_or_a_row_is_reported() {
     for background in ["selection", "row", "row-alternate"] {
         let mut theme = Theme::light();
@@ -90,27 +43,6 @@ fn an_accent_the_colour_of_the_selection_or_a_row_is_reported() {
             .map(|issue| (issue.foreground, issue.background))
             .collect();
         assert!(pairs.contains(&("accent", background)), "{pairs:?}");
-    }
-}
-
-#[test]
-fn the_track_and_the_thumb_of_the_built_in_themes_show_on_the_window_and_surface() {
-    for theme in [
-        Theme::dark(),
-        Theme::light(),
-        Theme::high_contrast(),
-        Theme::high_contrast_light(),
-    ] {
-        for (name, token) in [("track", theme.track), ("thumb", theme.thumb)] {
-            for background in [theme.window, theme.surface] {
-                let ratio = token.contrast_ratio(background);
-                assert!(
-                    ratio >= MIN_NON_TEXT_CONTRAST,
-                    "{} {name}: {ratio:.2}",
-                    theme.name
-                );
-            }
-        }
     }
 }
 

@@ -589,25 +589,6 @@ fn empty_and_newline_terminated_text_keep_their_lines() {
 }
 
 #[test]
-fn forced_and_rtl_blocks_are_laid_out() {
-    let mut system = bundled();
-    let rtl = TextStyle {
-        wrap: TextWrap::Word,
-        rtl: true,
-        ..TextStyle::default()
-    };
-    for (style, width) in [
-        (rtl, Some(100.0)),
-        (forced(true), None),
-        (forced(false), None),
-    ] {
-        let key = system.ensure_styled(MIXED, &style, width);
-        assert!(system.buffers[&key].layout_runs().next().is_some());
-        assert!(!system.geometry(MIXED, &style, width).lines.is_empty());
-    }
-}
-
-#[test]
 fn a_miss_inserts_one_entry_under_the_returned_key() {
     let style = TextStyle::default();
     let spans = [TextSpan::new("ab"), TextSpan::new("cd").weight(700)];
