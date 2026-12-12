@@ -302,6 +302,17 @@ mod tests {
         assert_eq!(premultiply.convert(255, 254, &tables), 254);
         assert_eq!(premultiply.convert(255, 1, &tables), 1);
         assert_eq!(premultiply.evaluated, 7);
+        // Every pair has a slot of its own, and gets what the tables say.
+        let mut all = Premultiply::new();
+        for _ in 0..2 {
+            for alpha in 1..=254 {
+                for channel in 0..=255 {
+                    let expected = tables.premultiplied(channel, alpha);
+                    assert_eq!(all.convert(channel, alpha, &tables), expected);
+                }
+            }
+        }
+        assert_eq!(all.evaluated, 254 * 256);
     }
 
     /// `halve` into a buffer of the size it comes to.
