@@ -402,8 +402,9 @@ fn pixel_snapshot_matches_reference_with_bundled_font() {
 /// Compares `actual`, `width` by `height` pixels, with the reference picture:
 /// no channel may be more than 4 levels off, which the adapters tried (an
 /// NVIDIA GPU and Mesa's lavapipe) are within 1 of; a missing or moved glyph
-/// is far more. `UPDATE_SNAPSHOTS=1` writes the reference afresh, which is
-/// refused on CI, and so does a reference that is missing.
+/// is far more. `UPDATE_SNAPSHOTS=1` writes the reference afresh, refused on
+/// CI, and so does a missing reference; either way the test then fails, so a
+/// rewrite is never a green run to be missed.
 fn assert_matches_reference(actual: &[u8], width: usize, height: usize) {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots");
     let reference = dir.join("reference.rgba");
@@ -420,8 +421,10 @@ fn assert_matches_reference(actual: &[u8], width: usize, height: usize) {
             "UPDATE_SNAPSHOTS=1 would rewrite the reference on CI"
         );
         write();
-        eprintln!("wrote the reference at {}", reference.display());
-        return;
+        panic!(
+            "pixel snapshot rewritten at {}; review reference.ppm and rerun without UPDATE_SNAPSHOTS",
+            reference.display()
+        );
     }
     let Ok(expected) = std::fs::read(&reference) else {
         write();
